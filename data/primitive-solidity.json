@@ -79,5 +79,557 @@
    "items"
   ],
   "evidence": "Part 3b station Q, lab copies qCposThin, qCpos of the base and layer: the player dropped 5 u onto the box top stood on it (scored launch 03:26, score_q.json); a salt pile released 5 u above the top rested on it (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 03E5AE. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. a1 795a9ac48bd7, a2 eca5db5383fc.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1727.1016,
+    2,
+    1112.8096
+   ],
+   "rotation": [
+    0,
+    0,
+    0.7853982
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 03E5AF. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    591.96094,
+    2,
+    1122.5303
+   ],
+   "rotation": [
+    0,
+    0,
+    2.3561945
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 03E5B0. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1157.9297,
+    2,
+    802.2393
+   ],
+   "rotation": [
+    0,
+    0,
+    2.3561945
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 03E5B2. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    584.9688,
+    2,
+    802.2393
+   ],
+   "rotation": [
+    0,
+    0,
+    1.5811964
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 03E5B3. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1150.5234,
+    2,
+    802.2393
+   ],
+   "rotation": [
+    0,
+    0,
+    0.7853982
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 03E610. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    2086.5781,
+    2,
+    1503.4624
+   ],
+   "rotation": [
+    0,
+    0,
+    0.7853982
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 040E4F. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    999,
+    2,
+    696.1221
+   ],
+   "rotation": [
+    0,
+    0,
+    0.7853982
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 040E5C. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    323.10938,
+    2,
+    847.7285
+   ],
+   "rotation": [
+    0,
+    0,
+    5.4977875
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0F36F5. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1841.1641,
+    2,
+    1094.3857
+   ],
+   "rotation": [
+    0,
+    0,
+    2.868515
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0F36F7. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1081.9297,
+    2,
+    1124.6846
+   ],
+   "rotation": [
+    0,
+    0,
+    1.1260668
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0F36F8. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1384.6562,
+    2,
+    1461.6445
+   ],
+   "rotation": [
+    0,
+    0,
+    0.0010709189
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0F36FB. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    2076.5703,
+    2,
+    1400.3623
+   ],
+   "rotation": [
+    0,
+    0,
+    0.2760725
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0FE259. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. a1 795a9ac48bd7, a2 eca5db5383fc.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1884.75,
+    2,
+    996.58203
+   ],
+   "rotation": [
+    0,
+    0,
+    6.164994
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0FE25A. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    695.5,
+    2,
+    996.58203
+   ],
+   "rotation": [
+    0,
+    0,
+    4.712389
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0FE263. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1949.5312,
+    2,
+    1030.8418
+   ],
+   "rotation": [
+    0,
+    0,
+    4.712389
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0FE264. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    2365.2812,
+    2,
+    1030.8418
+   ],
+   "rotation": [
+    0,
+    0,
+    4.712389
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0FE267. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    1884.75,
+    2,
+    996.58203
+   ],
+   "rotation": [
+    0,
+    0,
+    6.164994
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 0FE268. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. b1r 75265e274040, b2 f61778d83e82.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    740.25,
+    2,
+    996.58203
+   ],
+   "rotation": [
+    0,
+    0,
+    4.712389
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_UNIDENTIFIED",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 102BFC. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. a1 795a9ac48bd7, a2 eca5db5383fc.",
+  "itemSurface": {
+   "shape": "Box",
+   "size": [
+    117.48584,
+    13.768799,
+    105.67844
+   ],
+   "rotation": [
+    0,
+    0,
+    0.06999998
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_UNIDENTIFIED",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 102C14. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. a1 795a9ac48bd7, a2 eca5db5383fc.",
+  "itemSurface": {
+   "shape": "Box",
+   "size": [
+    11.128662,
+    52.6416,
+    105.67844
+   ],
+   "rotation": [
+    0,
+    0,
+    0.06999998
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_UNIDENTIFIED",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 102C17. A salt bowl rested at the middle and near the end. A fresh drop fell through when the marker was removed. a1 795a9ac48bd7, a2 eca5db5383fc.",
+  "itemSurface": {
+   "shape": "Box",
+   "size": [
+    124.430664,
+    52.6416,
+    9.782623
+   ],
+   "rotation": [
+    0,
+    0,
+    0.06999998
+   ],
+   "use": "level-top"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 10CC78. The bowl stayed on the curved cap. The rim control dropped through. Use the extent only to rule out distant objects. a1 795a9ac48bd7, a2 eca5db5383fc.",
+  "itemSurface": {
+   "shape": "Sphere",
+   "size": [
+    11298.344,
+    11298.344,
+    11298.344
+   ],
+   "rotation": [
+    0.00584973,
+    0.050209973,
+    0.32370287
+   ],
+   "use": "extent"
+  }
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "items"
+  ],
+  "evidence": "December 20, 2026 marker study. Skyrim.esm 10CC7A. The tilted wall deflected the bowl. It reached the floor. Use the extent only to rule out distant objects. a1 795a9ac48bd7, a2 eca5db5383fc.",
+  "itemSurface": {
+   "shape": "PortalBox",
+   "size": [
+    25813.562,
+    2,
+    8073.499
+   ],
+   "rotation": [
+    0.0052992464,
+    -0.3319575,
+    0.77804655
+   ],
+   "use": "extent"
+  }
  }
 ]

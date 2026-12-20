@@ -21,9 +21,16 @@ static class ItemSupportCases
         void Case(string name, Vec3 pos, bool departing = false, bool expected = false, string evidence = "items",
                   bool replace = false, bool fixedObject = false, bool mesh = false, float scale = 1,
                   float pitch = 0, char itemSource = 'c', string? candidate = null, bool uncertain = false, bool moved = false, bool sunk = false, bool dynamicBody = false,
-                  bool portal = false, bool measured = false)
+                  bool portal = false, bool measured = false, float radius = 0, bool failedShell = false, float itemScale = 1)
         {
-            var index = new ContactIndex(k => k == body ? Mesh(2, 2, 2) with { DepSrc = itemSource, SolidBodies = dynamicBody ? [("SKYL_CLUTTER", "MO_SYS_SPHERE_STABILIZED")] : [] }
+            var bodyModel = Mesh(2, 2, 2);
+            if (radius > 0)
+            {
+                var shell = Mesh(2 + radius, 2 + radius, 2 + radius);
+                var core = bodyModel.DepSoup with { TriangleRadii = Enumerable.Repeat(radius, bodyModel.DepSoup.TriangleCount).ToArray() };
+                bodyModel = new(bodyModel.Box, core, core, 'c', 'c', true, [], false, DepShell: failedShell ? null : shell.DepSoup);
+            }
+            var index = new ContactIndex(k => k == body ? bodyModel with { DepSrc = itemSource, SolidBodies = dynamicBody ? [("SKYL_CLUTTER", "MO_SYS_SPHERE_STABILIZED")] : [] }
                 : k == shelf ? Mesh(60, 20, 10)
                 : k == unread && candidate == "phantom" ? Mesh(10, 10, 5) with { HostUsable = false, PhantomOnly = true, HostSrc = 'r', DepSrc = 'r' }
                 : null, 32L << 20);
@@ -36,7 +43,7 @@ static class ItemSupportCases
             idx.BaseInfo[shelf] = ("Static", "Shelf");
             void Place(FormKey key, FormKey basis, Vec3 at, Vec3 bounds = default, float angle = 0, bool linked = false, bool opposite = false) =>
                 idx.Record(0, cell, FormKey.Null, new(key, "PlacedObject", null, at, new(key == a ? pitch : 0, 0, angle),
-                    basis == marker ? scale : 1f, basis, false, false, false, linked ? root : null, opposite,
+                    basis == marker ? scale : basis == body ? itemScale : 1f, basis, false, false, false, linked ? root : null, opposite,
                     Primitive: basis == marker ? new(portal && key == a ? "PortalBox" : "Box", bounds) : null));
             Place(root, K(104), new(0, 0, 500));
             if (mesh) Place(a, shelf, new(100, 200, 30), linked: departing);
@@ -109,6 +116,38 @@ static class ItemSupportCases
         }
 
         Vec3 onA = new(150, 200, 42);
+        // Starting the search a tile earlier reverses these two overlapping hosts.
+        // Preserve their order even for a loose item near a third, supporting marker.
+        var spatial = new BoxHash<FormKey>();
+        var first = new Aabb(new(1, 30, 30), new(40, 60, 40), false);
+        var second = first with { Min = new(-20, 30, 30) };
+        var remote = new Aabb(new(10, 30, 16), new(40, 60, 19), false);
+        var subject = new Aabb(new(11, 40, 30), new(24, 50, 42), false);
+        spatial.Add(cell, first, a);
+        spatial.Add(cell, second, b);
+        spatial.Add(cell, remote, spare);
+        spatial.Add(cell, remote, marker);
+        var contacts = new ContactIndex(_ => null, 32L << 20);
+        var boxes = new Dictionary<FormKey, ContactIndex.ItemSupportBox> { [marker] = new(marker, marker, default, remote) };
+        var order = contacts.SupportNeighbours(spatial, cell, subject, 10, 12, boxes).Select(n => n.Item).ToArray();
+        t.Check("item support keeps the mesh tie order and extends only the marker search",
+            spatial.Near(cell, subject, 12).First().Item == b && order.SequenceEqual(new[] { a, b, marker }), string.Join(", ", order));
+
+        // Like the Riften fruit, the core sits more than four units above the top.
+        // Its actual collision shell is nearer. This changes neither the limit nor wall contact.
+        Vec3 raised = new(150, 200, 47.25f);
+        Case("radius closes the top gap", raised, radius:2, expected:true);
+        Case("radius preserves replacement", raised, radius:2, departing:true, replace:true);
+        Case("radius on lost top", raised, radius:2, departing:true, expected:true);
+        Case("no growth leaves gap", raised);
+        Case("above the shell", new(150,200,48.25f), radius:2);
+        Case("body scale also scales radius", raised, radius:2, itemScale:.5f);
+        Case("beyond the core box query", new(150,200,53), radius:8, expected:true);
+        Case("beyond the core box on removal", new(150,200,53), radius:8, departing:true, expected:true);
+        Case("shell beside the wall", new(150,226,30), radius:2);
+        Case("shell below the top", new(150,200,15), radius:2);
+        Case("shell missing on arrival", raised, portal:true, measured:true, radius:2, failedShell:true, uncertain:true);
+        Case("shell missing on departure", raised, portal:true, measured:true, radius:2, failedShell:true, departing:true, uncertain:true);
         Case("portal at the measured top", onA, portal:true, measured:true, expected:true);
         Case("portal beside the item", new(100,226,42), portal:true, measured:true);
         Case("portal loses support", onA, departing:true, portal:true, measured:true, expected:true);

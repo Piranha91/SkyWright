@@ -34,6 +34,24 @@ sealed class StateGeometry
         return (g, error);
     }
 
+    // A loose item's core and its outer shell serve different roles. Only a query
+    // against a measured marker needs the latter. Avoid re-decoding the whole order.
+    readonly Dictionary<string, TriangleSoup?> _itemShells = new(StringComparer.OrdinalIgnoreCase);
+    public TriangleSoup? ItemShell(FormKey key)
+    {
+        if (!Contact!.Index.BaseMesh.TryGetValue(key, out var rel)) return null;
+        var path = rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel);
+        lock (MeshGate)
+        {
+            if (_itemShells.TryGetValue(path, out var hit)) return hit;
+            var model = _read(path) is { } bytes
+                ? NifGeometry.Measure(bytes, includeTriangles: true, collisionRadius: true).Model : null;
+            var shell = model is { CollisionComplete: true }
+                ? model.CollisionSoupFor(b => b.Solid && b.Layer != "SKYL_NONCOLLIDABLE") : null;
+            return _itemShells[path] = shell is { TriangleCount: > 0 } ? shell : null;
+        }
+    }
+
     readonly Dictionary<string, (TriangleSoup? Soup, string? Reason)> _render = new(StringComparer.OrdinalIgnoreCase);
     public (TriangleSoup? Soup, string? Reason) Surface(FormKey key)
     {

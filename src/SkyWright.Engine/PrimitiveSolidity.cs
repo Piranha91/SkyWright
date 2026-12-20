@@ -46,7 +46,7 @@ public sealed record PrimitiveFacts(string? BaseKey, string? BaseType, string? L
 public static class PrimitiveSolidity
 {
     public const string FileName = "primitive-solidity.json";
-    public const string ShippedHash = "8b442b75db360e6c215aac68386d862f59a25a196d0654534412d3ae03603e00";
+    public const string ShippedHash = "87de8aee048eee26b090815b5e59ede694f9961817600735bb457c515033c395";
 
     // A failed COLL lookup is not evidence that XTRI was absent. Station Q used unit scale.
     public static ReachRegion ForPlacement(PrimitiveFacts facts, float scale, uint? layerIndex,

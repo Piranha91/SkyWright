@@ -1069,6 +1069,21 @@ public sealed class ContactIndex
     /// <summary>One marker at its winning pose. The reference owns its XPRM, never the base or its mesh cache.</summary>
     public sealed record ItemSupportBox(FormKey Reference, FormKey Base, Snap Pose, Aabb Model);
 
+    internal Func<FormKey, TriangleSoup?>? ItemShell { get; init; }
+    internal float ItemPad(FormKey basis, Snap pose) => Summary(basis) is { DepSrc: 'c' } g ? g.DepRadiusMax * pose.Scale : 0f;
+
+    // Widening the ordinary query changes its first tile. That can swap two equally deep
+    // contacts (Fort Greenwall 06916F). Visit the extra marker candidates afterwards.
+    internal IEnumerable<(FormKey Item, Aabb Box, float Distance)> SupportNeighbours(
+        BoxHash<FormKey> hash, FormKey space, Aabb box, float band, float markerBand,
+        IReadOnlyDictionary<FormKey, ItemSupportBox> supports)
+    {
+        var original = Neighbours(hash, space, box, band);
+        if (markerBand <= band) return original;
+        return original.Concat(Neighbours(hash, space, box, markerBand)
+            .Where(n => n.Distance > band && supports.ContainsKey(n.Item)));
+    }
+
     public bool SupportsItem(SoupContact hit) =>
         hit.NormalUp >= SupportCos && hit.FacingDistance <= Epsilon && hit.EffectivePenetration <= Epsilon;
 
@@ -1589,7 +1604,11 @@ public sealed class ContactIndex
         float bestRaw = float.PositiveInfinity; FormKey rawAgainst = default;
         float depPad = DepPadW(depBase, depSnap);
         if (e is not null) e.Lap(ref e.OtherTicks);
-        foreach (var (nKey, nBox, _) in Neighbours(hash, depSnap.Space, depBox, BoxBand + depPad + (ReadRadius ? HostReachNow : 0f)))
+        float normalBand = BoxBand + depPad + (ReadRadius ? HostReachNow : 0f);
+        var candidates = supports is { Count: > 0 } && IsCollisionItem(depBase)
+            ? SupportNeighbours(hash, depSnap.Space, depBox, normalBand, BoxBand + ItemPad(depBase, depSnap), supports)
+            : Neighbours(hash, depSnap.Space, depBox, normalBand);
+        foreach (var (nKey, nBox, _) in candidates)
         {
             if (e is not null) { e.Lap(ref e.BroadTicks); e.Neighbours++; }
             if (nKey == depKey) { if (e is not null) e.SelfSkips++; continue; }
@@ -1764,8 +1783,25 @@ public sealed class ContactIndex
             var world = SpatialOverlap.TransformSoup(BoxSoup(support.Model), hostSnap.Pos, hostSnap.Rot, hostSnap.Scale);
             var surface = TriangleGrid.BuildAdaptive(world, targetBucketApproxBytes: GridBucketTarget);
             var hit = SpatialOverlap.Contact(item, surface, Reach, NearBand);
-            float span = hit.Normal.LengthSquared() > 1e-12f ? surface.ExtentAlong(Vector3.Normalize(hit.Normal)) : float.NaN;
-            return new ArmContact(hit, hostKey, 'c', 'c', span, RawDistance: hit.Distance, RawAgainst: hostKey) { CoreGap = hit.FacingDistance };
+            // The core of Riften apple 0DB267 clears two tops by over four units. It stays on either
+            // when released. Measure the facing gap over just the finite top, using
+            // the item's grown collision. A nearby side or bottom cannot supply this gap.
+            // Keep penetration against the closed box on the core, as in MeasureOnce.
+            if (SupportReadErrors.ContainsKey(depBase)) return null;
+            var outer = item;
+            if (ItemPad(depBase, depSnap) > 0f)
+            {
+                var local = GeomOf(depBase)?.DepShell ?? ItemShell?.Invoke(depBase);
+                if (local is not { TriangleCount: > 0 }) return null;
+                outer = SpatialOverlap.TransformSoup(local, depSnap.Pos, depSnap.Rot, depSnap.Scale);
+            }
+            // The second pair of triangles in BoxSoup is the upward face.
+            var top = TriangleGrid.BuildAdaptive(new TriangleSoup(world.Vertices, world.Indices[6..12]), targetBucketApproxBytes: GridBucketTarget);
+            float gap = SpatialOverlap.ContactFacing(outer, top, Reach, NearBand, default, null);
+            float coreTopGap = ReferenceEquals(outer, item) ? gap : SpatialOverlap.ContactFacing(item, top, Reach, NearBand, default, null);
+            var reading = hit with { FacingDistance = gap, Normal = gap < Reach ? Vector3.UnitZ : Vector3.Zero };
+            return new ArmContact(reading, hostKey, 'c', 'c', surface.ExtentAlong(Vector3.UnitZ),
+                RawDistance: hit.Distance, RawAgainst: hostKey) { CoreGap = coreTopGap };
         }
         var tm = ActiveTimer;
         var e = tm is null ? null : _thread.Value!.JudgeDepth > 0 ? tm.PairInJudge : tm.Pair;

@@ -12,8 +12,8 @@ using SkyWright.RunLog;
 
 // STATEPROBE — the state-conditional class (roadmap 4.11, handoff 2026-09-20 Part C.2): every switch (or the states
 // named) flipped, and the geometry detectors run across the flip on the switch's own sets. Contact and route retain
-// their established predicates. State overlap is explicitly withheld until this evaluator consumes the strict placed
-// render surfaces used by the current overlap predicate; legacy box overlap is never emitted as a current finding.
+// their established predicates. State overlap uses the overlap check's placed render surfaces for each pair
+// that the switch brings together or separates. Keep geometry failures with the affected condition.
 //
 // The evaluation is _shared/StateClass.cs (StateEvaluator over ContactIndex + SwitchIndex); the census is
 // _shared/WorldState.cs; the decision DetectorModel.StateDifferential. This file is I/O: the load order into the
@@ -100,7 +100,8 @@ const string ActorLine = "changed placed actors";
 // v10: an unmeasured potential replacement can withhold an item support loss.
 // v11: arrival and departure both account for possible marker and unreadable mesh supports.
 // v12: explicit read failures and collision-body motion on both sides of a switch.
-string StatePolicyBase = "state-contact-route-v14|state-surfaces-v3|" + OverlapIndex.SurfaceCandidateIdentity(StateEvaluator.SurfaceTolerance);
+// v15 uses the loose item’s collision radius over a measured marker top, on both sides of a change.
+string StatePolicyBase = "state-contact-route-v15|state-surfaces-v3|" + OverlapIndex.SurfaceCandidateIdentity(StateEvaluator.SurfaceTolerance);
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;
@@ -129,7 +130,7 @@ var stateSpecs = new List<string>(); var cellFilters = new List<string>();
 var enablePlugins = new List<string>(); var disablePlugins = new List<string>();
 string? orderFile = null;
 string? populationPath = null, populationAuditEmit = null, populationAuditOut = null;
-string? primitiveSolidityPath = null;   // --primitive-solidity FILE: station Q's measured (base, layer) table for marker primitives
+string? primitiveSolidityPath = null;   // --primitive-solidity FILE: measured marker and placement data
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--list" && i + 1 < args.Length) listN = int.Parse(args[++i]);
@@ -207,7 +208,7 @@ HarnessOrderCli.Print(cfg);
 // ---------------------------------------------------------------------------------------
 ContactIndex? cidx = null;
 var geo = new StateGeometry(full => assets.ResolveForPlacement(full) is { Sources.Count: > 0 } res ? AssetResolver.ReadPlacementSource(res.Sources[0]).Bytes : null);   // stateprobe/StateGeometry.cs
-try { cidx = new ContactIndex(geo.Of, automaticThreads: threads); geo.Contact = cidx; }
+try { cidx = new ContactIndex(geo.Of, automaticThreads: threads) { ItemShell = geo.ItemShell }; geo.Contact = cidx; }
 catch (CacheBudget.AutomaticBudgetUnavailableException ex) { Console.Error.WriteLine(ex.Message + "; " + ex.Selection.Describe()); return 2; }
 var idx = cidx.Index;
 
@@ -799,7 +800,7 @@ if (placedTrapBases.Count > 0)
                     + (placedTrapBases.Count > 12 ? $"; {placedTrapBases.Count - 12:N0} more in --json" : ""));
 Console.WriteLine(primitiveTable is null
     ? $"   marker primitives: no --primitive-solidity table given, so all {tally.MarkerPrimitive:N0} stay unjudged (MarkerPrimitive)"
-    : $"   marker primitives by station Q's table ({primitiveTable.Count} entries): {tally.MarkerPrimitiveNotSolid:N0} measured not solid (set aside), {tally.MarkerPrimitiveSolid:N0} measured solid, {tally.MarkerPrimitive:N0} outside the measurement (unjudged)");
+    : $"   marker primitives by the measured table ({primitiveTable.Count} entries): {tally.MarkerPrimitiveNotSolid:N0} measured not solid (set aside), {tally.MarkerPrimitiveSolid:N0} measured solid, {tally.MarkerPrimitive:N0} outside the measurement (unjudged)");
 Console.WriteLine($"   placed actors: {tally.ActorDeparts:N0} leave (set aside); of those arriving, {tally.ActorClear:N0} judged from placement (over the navmesh, on the floor, no solid in the body; not checked in game), {tally.ActorOffNavmesh:N0} off the navmesh, {tally.ActorInSolid:N0} with a solid in the body, {tally.ActorFloating:N0} floating, {tally.ActorBuried:N0} buried, {tally.ActorUnmeasured:N0} not measured (unjudged); {actorColumnsBuilt:N0} solids read, {actorSolidTests:N0} body tests, {actorSeconds:0.0} s summed over threads");
 Console.WriteLine($"   state surfaces: {tally.SurfaceChanges:N0} placed changes, {tally.StateOverlapUnmeasured:N0} without surfaces, {tally.SurfacePairs.Count:N0} pairs assessed, {tally.SurfaceGaps.Count(x => x.Other != null):N0} pairs unreadable");
 
@@ -959,7 +960,7 @@ if (jsonPath is not null)
         placedTrapBases,
         actorCensus = tally.ActorCensus.Select(a => new { state = a.State, actor = a.Key.ToString(), placement = a.Placement.ToString(), detail = a.Detail }),
         markerContacts = tally.MarkerContacts.Select(m => new { state = m.State, host = m.Host?.ToString(),
-            item = m.Item.ToString(), marker = m.Marker.ToString(), result = m.Result, gap = m.Gap }),
+            item = m.Item.ToString(), marker = m.Marker.ToString(), result = m.Result, gap = m.Gap, coreTopGap = m.CoreGap }),
         unmeasuredSupports = tally.UnmeasuredSupports.Select(s => new { state = s.State, host = s.Host?.ToString(),
             item = s.Item.ToString(), candidate = s.Candidate.ToString(), reason = s.Reason }),
         unboundedSupports = tally.UnboundedSupports.Select(s => new { state = s.State, reference = s.Reference.ToString(),
@@ -1031,7 +1032,7 @@ if (emitPath is not null)
                                            ["MarkerPrimitiveNotSolid"] = tally.MarkerPrimitiveNotSolid, ["Decal"] = tally.Decal },
             primitiveTable is null
                 ? "no primitive table given (--primitive-solidity): every collision marker's primitive stays unjudged (MarkerPrimitive)"
-                : $"Solid boxes found with Station Q's collision table (sha256 {primitiveTableSha}, {primitiveTable.Count} entries) total {tally.MarkerPrimitiveSolid:N0}. Player collision informs route checks. Level box tops can support loose items where the table records item collision. Player collision cannot establish what attaches to a box or where NPCs can walk."),
+                : $"Solid boxes found with the marker measurements (sha256 {primitiveTableSha}, {primitiveTable.Count} entries) total {tally.MarkerPrimitiveSolid:N0}. Player collision informs route checks. For loose items we check the collision surface, including its radius, over the measured box top. This cannot predict whether an item will roll off. Player collision cannot establish what attaches to a box or where NPCs can walk."),
         new(ActorLine, tally.ActorClear,
             new Dictionary<string, long> { ["ActorOffNavmesh"] = tally.ActorOffNavmesh, ["ActorInSolid"] = tally.ActorInSolid, ["ActorFloating"] = tally.ActorFloating,
                                            ["ActorBuried"] = tally.ActorBuried, ["ActorUnmeasured"] = tally.ActorUnmeasured },

@@ -11,9 +11,8 @@ namespace HarnessShared;
 // state's class is the differential over the references that ARRIVE (disabled at baseline, enabled in
 // the state) and DEPART (the reverse):
 //
-//   OVERLAP  is withheld until this evaluator has the strict placed render surfaces used by the current
-//            overlap predicate. Its former world-box rule remains reachable only by the synthetic historical
-//            proof fixture; production must never publish those box decisions as STATE-OVERLAP findings.
+//   OVERLAP  compares placed render surfaces before and after the transition. World boxes narrow the
+//            search. The synthetic historical fixture alone uses the former box decisions.
 //   CONTACT  a HOST that departs (physical, furniture-scale or larger, solid collision) strands what
 //            rested on or hung from it, unless something else in the state holds it — the contact rule
 //            with the switch as the mover (the R1 shape, a plugin's disable replaced by a flip). A host
@@ -65,7 +64,7 @@ public sealed class StateTally
     // Keep every candidate, counting each unresolved arrival or host/item pair once.
     // An arriving item has no departing host.
     public readonly List<(string State, FormKey? Host, FormKey Item, FormKey Candidate, string Reason)> UnmeasuredSupports = new();
-    public readonly List<(string State, FormKey? Host, FormKey Item, FormKey Marker, string Result, float? Gap)> MarkerContacts = new();
+    public readonly List<(string State, FormKey? Host, FormKey Item, FormKey Marker, string Result, float? Gap, float? CoreGap)> MarkerContacts = new();
     public readonly List<(string State, FormKey Reference)> UnboundedSupports = new();
     public int RouteAsked, RouteUnjudged, RouteNoLine, RouteClipped, RouteNone;
     /// <summary>Of <see cref="RouteUnjudged"/>, those the route oracle left Unjudgeable for where they stand against the state's
@@ -150,7 +149,7 @@ public sealed class StateEvaluator
     public ActorAsk? ActorAt { get; set; }
     /// <summary>The box searched for solids around an arriving actor's placed point: the capsule radius sideways, up to this.</summary>
     public const float ActorSearchTop = 260f;
-    /// <summary>Station Q's measured primitive table (stateprobe --primitive-solidity): decides a marker's primitive. Null: none given.
+    /// <summary>The measured primitive table (stateprobe --primitive-solidity): decides a marker's primitive. Null: none given.
     /// Setting it gives every marker primitive it measures solid its primitive box (task 2), as a navcut has: set it once.</summary>
     public IReadOnlyList<PrimitiveMeasurement>? PrimitiveTable
     {
@@ -179,6 +178,7 @@ public sealed class StateEvaluator
                 if (measurement.Stops.Contains("items") && m.Pose.Rot.X == 0 && m.Pose.Rot.Y == 0)
                 {
                     _supports[key] = new(key, m.Base, m.Pose, model);
+                    _measuredExtents[key] = box;
                     roles |= Role.ItemSupport;
                 }
                 if (roles == Role.None) continue;
@@ -413,6 +413,7 @@ public sealed class StateEvaluator
                     : !Obstructing.Contains(type) && !cidx.IsDependentType(b) && !cidx.IsPhysicalType(b) && !cidx.IsHostType(b) ? Why.TypeOutsideRoles : Why.None;
                 continue;
             }
+            if ((role & Role.Dependent) != 0 && g.DepSrc == 'c') _maxItemPad = MathF.Max(_maxItemPad, g.DepRadiusMax * s.Scale);
             _facts[key] = (box, role, b);
             _boxes.Add(s.Space, box, key);
         }
@@ -425,6 +426,7 @@ public sealed class StateEvaluator
     readonly HashSet<FormKey> _actors = new();
     readonly Dictionary<FormKey, Why> _why = new();
     readonly Dictionary<FormKey, (FormKey Base, Snap Pose)> _markerPrimitive = new();
+    readonly float _maxItemPad;
     readonly HashSet<FormKey> _nonSolid = new();
     readonly Dictionary<FormKey, ContactIndex.ItemSupportBox> _supports = new();
     readonly Dictionary<FormKey, Aabb> _measuredExtents = new();
@@ -459,11 +461,15 @@ public sealed class StateEvaluator
         else _largeEnvelopes.Add((pose.Space, key, bounds));
     }
 
-    IEnumerable<FormKey> PossibleSupports(FormKey space, Aabb item)
+    float MarkerBand(FormKey item) => Contact.BoxBand +
+        (Index.History.Winning(item) is { } snap ? Contact.ItemPad(Contact.WinnerBase(item), snap) : 0f);
+
+    IEnumerable<FormKey> PossibleSupports(FormKey space, Aabb item, float band)
     {
-        foreach (var (key, _, _) in _supportEnvelopes.Near(space, item, Contact.BoxBand)) yield return key;
+        foreach (var (key, _, d) in _supportEnvelopes.Near(space, item, band))
+            if (d <= Contact.BoxBand || _markerPrimitive.ContainsKey(key)) yield return key;
         foreach (var (s, key, box) in _largeEnvelopes)
-            if (s == space && SpatialOverlap.BoxDistance(item, box) <= Contact.BoxBand) yield return key;
+            if (s == space && SpatialOverlap.BoxDistance(item, box) <= (_markerPrimitive.ContainsKey(key) ? band : Contact.BoxBand)) yield return key;
     }
 
     public static string ContactLimit(ContactVerdict? verdict) =>
@@ -532,13 +538,14 @@ public sealed class StateEvaluator
         void MarkerContacts(FormKey? host, FormKey item, FormKey space, Aabb box)
         {
             if (_measuredExtents.Count == 0 || !Contact.IsCollisionItem(Contact.WinnerBase(item))) return;
-            foreach (var k in PossibleSupports(space, box))
+            float band = MarkerBand(item);
+            foreach (var k in PossibleSupports(space, box, band))
             {
                 if (k == host || k == item || !_measuredExtents.TryGetValue(k, out var extent) || !Placed(k) || !InState(k)) continue;
                 var distance = SpatialOverlap.BoxDistance(box, extent);
                 string result;
-                float? gap = null;
-                if (distance > Contact.BoxBand)
+                float? gap = null, coreGap = null;
+                if (distance > band)
                 {
                     result = "outside the marker";
                     gap = distance;
@@ -548,17 +555,18 @@ public sealed class StateEvaluator
                     var history = Index.History.Of(item)!;
                     var reading = Contact.PairContact(item, history.Count-1, Contact.WinnerBase(item), history[^1],
                         k, Index.History.Of(k)!.Count-1, support.Base, support.Pose, support: support);
-                    result = "item collision could not be read";
+                    result = "the item's full collision surface, including its radius, could not be read";
                     if (reading != null)
                     {
                         var hit = reading.Contact;
-                        if (float.IsFinite(hit.FacingDistance)) gap = hit.FacingDistance;
+                        if (float.IsFinite(hit.FacingDistance) && hit.FacingDistance < Contact.Reach) gap = hit.FacingDistance;
+                        if (float.IsFinite(reading.CoreGap) && reading.CoreGap < Contact.Reach) coreGap = reading.CoreGap;
                         result = Contact.SupportsItem(hit) ? "top under the item" : "no supporting top under the item";
                     }
                     else missingMarkerContacts.Add((item, k));
                 }
                 else result = MissingSupportReason(k);
-                tally.MarkerContacts.Add((arm.Name, host, item, k, result, gap));
+                tally.MarkerContacts.Add((arm.Name, host, item, k, result, gap, coreGap));
             }
         }
         bool UncertainSupport(FormKey? host, FormKey item, FormKey space, Aabb box)
@@ -568,16 +576,17 @@ public sealed class StateEvaluator
                     if (Placed(k) && InState(k)) tally.UnboundedSupports.Add((arm.Name, k));
 
             int prior = tally.UnmeasuredSupports.Count;
-            foreach (var k in PossibleSupports(space, box))
+            float band = MarkerBand(item);
+            foreach (var k in PossibleSupports(space, box, band))
             {
                 if (k == host || k == item || _nonSolid.Contains(k) || !Placed(k) || !InState(k)) continue;
                 if (_supports.ContainsKey(k))
                 {
                     if (missingMarkerContacts.Contains((item, k)))
-                        tally.UnmeasuredSupports.Add((arm.Name, host, item, k, "the item's collision surface could not be read"));
+                        tally.UnmeasuredSupports.Add((arm.Name, host, item, k, "the item's full collision surface, including its radius, could not be read"));
                     continue;
                 }
-                if (_measuredExtents.TryGetValue(k, out var extent) && SpatialOverlap.BoxDistance(box, extent) > Contact.BoxBand) continue;
+                if (_measuredExtents.TryGetValue(k, out var extent) && SpatialOverlap.BoxDistance(box, extent) > band) continue;
                 tally.UnmeasuredSupports.Add((arm.Name, host, item, k, MissingSupportReason(k)));
             }
             if (tally.UnmeasuredSupports.Count == prior) return false;
@@ -768,24 +777,32 @@ public sealed class StateEvaluator
                 {
                     tally.HostsLeaving++;
                     try {
-                    foreach (var (d, dbox, _) in _boxes.Near(win.Space, f.Box, Contact.Reach))
+                    float search = itemSupport ? MathF.Max(Contact.Reach, Contact.BoxBand + _maxItemPad) : Contact.Reach;
+                    foreach (var (d, dbox, _) in _boxes.Near(win.Space, f.Box, search))
                     {
                         if (d == key) continue;
                         var df = _facts[d];
                         if ((df.Role & Role.Dependent) == 0) continue;
                         if (itemSupport && !Contact.IsCollisionItem(df.Base)) continue;
                         if (!InBase(d) || !InState(d)) { if (InBase(d)) tally.DepsLeaving++; continue; }   // it leaves too, or was never there
-                        if (SpatialOverlap.BoxDistance(dbox, f.Box) > Contact.BoxBand) continue;
+                        if (SpatialOverlap.BoxDistance(dbox, f.Box) > (itemSupport ? MarkerBand(d) : Contact.BoxBand)) continue;
                         var dsnaps = Index.History.Of(d)!; var dwin = dsnaps[^1];
                         var auth = Contact.PairContact(d, dsnaps.Count - 1, df.Base, dwin, key, hostSnap, f.Base, win,
                             support: _supports.GetValueOrDefault(key));
-                        if (auth is null) { tally.MissingContactGeometry++; tally.ContactUnmeasured++; continue; }
+                        if (auth is null)
+                        {
+                            if (itemSupport) tally.UnmeasuredSupports.Add((arm.Name, key, d, key,
+                                "the item's full collision surface, including its radius, could not be read before the box disappeared"));
+                            tally.MissingContactGeometry++;
+                            tally.ContactUnmeasured++;
+                            continue;
+                        }
                         var motion = Contact.MotionOf(df.Base);
                         var f0 = new DetectorModel.ContactFacts(true, true, true, auth.Contact.FacingDistance, auth.Contact.EffectivePenetration, auth.Contact.NormalUp,
                             false, false, false, false, float.NaN, float.NaN, false, motion);
                         var r0 = DetectorModel.PlacementContact(f0, Contact.Epsilon, Contact.SupportCos, Contact.AttachCos);
                         if (r0.Relation == ContactRelation.None) continue;                    // it was not on this host
-                        if (itemSupport && r0.Relation != ContactRelation.Supported) continue;
+                        if (itemSupport && (r0.Relation != ContactRelation.Supported || !Contact.SupportsItem(auth.Contact))) continue;
                         // The state arm: everything physical and enabled in the state, the departed host excluded.
                         var best = Contact.BestContact(d, dsnaps.Count - 1, df.Base, dwin, dbox, _boxes,
                             k => k != key && (_facts[k].Role & (Role.Physical | Role.ItemSupport)) != 0 && Placed(k) && InState(k) ? (Index.History.Winning(k)!.Value, Index.History.Of(k)!.Count - 1) : null,
