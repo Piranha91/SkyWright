@@ -14,7 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="fixtures\whiterun-report-only.json" LogicalName="occlprobe.whiterun.json" />
-    <EmbeddedResource Include="..\..\data\occlusion-rule-held.json" LogicalName="occlprobe.held-rule.json" />
+    <EmbeddedResource Include="..\..\data\occlusion-rule-upright.json" LogicalName="occlprobe.held-rule.json" />
     <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />

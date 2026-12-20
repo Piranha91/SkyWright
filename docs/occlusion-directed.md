@@ -138,8 +138,16 @@ supplies no visibility negative.
 
 `occlprobe --check --target PLUGIN --out RESULT.json` derives this scope for
 every plugin owned by the selected mod and measures proven candidates under
-one allowance, including scope preparation. It uses the packaged held A10
-research rule unless `--occlusion-rule` names another rule. World topology
+one allowance, including scope preparation. It uses the packaged research
+rule A12 unless `--occlusion-rule` names another rule. A12 accepts an upright
+PortalBox whose normal has an absolute vertical component up to 0.021,
+or an upright Box whose two horizontal axes each meet that limit.
+The horizontal PortalBox test keeps its 0.001 limit. For example, a fence
+behind a slightly leaning panel can now appear as a place to check. The
+panel's tilt alone says nothing about whether the fence disappears.
+Earlier A10 results retain their own rule. Start a new search to apply A12.
+The original A10 bytes remain in `data/occlusion-rule-held.json`.
+World topology
 comes from world records only and is reused by later scene preparation.
 
 The normal result uses `skywright.occlusion-check/1`. It carries held possible

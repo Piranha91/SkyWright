@@ -148,6 +148,10 @@ static class OcclSelfTest
             views = Enumerable.Range(0, 129).Select(i => new { id = i.ToString(), plane = planeKey.ToString(), content = contentKey.ToString(), eye = new[] { 1, 2, 3 } })
         }));
 
+        var supplied = OcclusionRule.Load(OcclCheck.HeldRule());
+        C("The optional search widens upright panels only", supplied.Sha256 == "95A17E5C21A5BEF2812BBF83E5BAD9C4F8A564F6013E5091067FB769E5BE1E76"
+            && supplied.Rule.UprightTolerance == .021f && supplied.Rule.MaximumAbsNormalZ == .001f,
+            $"packaged {supplied.Sha256}, upright {supplied.Rule.UprightTolerance}, horizontal {supplied.Rule.MaximumAbsNormalZ}");
         OcclDirectedSelfTest.Run(C);
         OcclShapesSelfTest.Run(C);
         OcclFloorSelfTest.Run(C);
