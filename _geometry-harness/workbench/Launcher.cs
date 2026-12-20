@@ -1137,11 +1137,27 @@ internal sealed class Launcher : IAsyncDisposable
     internal const string ContinueSaid = "continuing the original scan after checking its saved inputs; earlier results are retained";
     internal const string ContinuingLine = "Continuing the saved scan for one further allowance";
 
-    internal static object EvaluationSelection(IReadOnlyCollection<string> checks, string depth) => new
+    // Each new state scan supplies the same measured file, even in a relocated installation.
+    // The controller freezes it with the plan. Resume continues to use that original copy.
+    internal static object EvaluationSelection(IReadOnlyCollection<string> checks, string depth, string directory)
     {
-        select = checks.ToArray(), depth,
-        optIn = Registry().Where(c => c.Held && checks.Contains(c.Id)).Select(c => c.Id).ToArray(),
-    };
+        var select = checks.ToArray();
+        var optIn = Registry().Where(c => c.Held && checks.Contains(c.Id)).Select(c => c.Id).ToArray();
+        if (!checks.Contains(Conditional)) return new { select, depth, optIn };
+
+        const string file = "primitive-solidity.json";
+        const string digest = "8b442b75db360e6c215aac68386d862f59a25a196d0654534412d3ae03603e00";
+        var root = HarnessShared.CheckoutLayout.FindRoot();
+        if (root is null || !File.Exists(Path.Combine(root, "Data", file)))
+            throw new InvalidOperationException("This copy of SkyWright lacks the measurements for invisible collision boxes.");
+        var bytes = File.ReadAllBytes(Path.Combine(root, "Data", file));
+        if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)) != digest)
+            throw new InvalidOperationException("The measurements for invisible collision boxes differ from those shipped with this version of SkyWright.");
+        var primitiveSolidity = Path.GetFullPath(Path.Combine(directory, file));
+        using (var copy = new FileStream(primitiveSolidity, FileMode.CreateNew, FileAccess.Write))
+            copy.Write(bytes);
+        return new { select, depth, optIn, primitiveSolidity };
+    }
 
     /// <summary>The checks a run of <paramref name="only"/> needs: each must be a probe that can run here; the switch census
     /// is added for conditional geometry, which also makes the run deep.</summary>
@@ -1444,7 +1460,7 @@ internal sealed class Launcher : IAsyncDisposable
         {
             schema = 1, id = "wb-" + stamp, inPlace = new { instance = Instance, profile = Profile, game = Game },
             selection = PluginChoice() is { Count: > 0 } choice ? (object)new { mods = sel, plugins = choice } : new { mods = sel },
-            evaluation = EvaluationSelection(checks, depth),
+            evaluation = EvaluationSelection(checks, depth, dir),
         }, new JsonSerializerOptions { WriteIndented = true }));
         // the machine file: WB_MACHINE's (heavy-stage prefix and the rest); with no readerCmd in it, the run reads the names
         // with houseCARL's code compiled into runcontrol, starting no reader program

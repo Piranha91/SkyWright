@@ -223,7 +223,7 @@ public sealed class OcclusionRowsTests
     {
         var l = new Launcher(); l.SelectProbes(["all"]); Assert.DoesNotContain(OcclusionRows.CheckId, l.Probes);
         l.SelectProbes([OcclusionRows.CheckId]); Assert.Equal(OcclusionRows.CheckId, Assert.Single(l.Probes));
-        using var entry = JsonDocument.Parse(JsonSerializer.Serialize(Launcher.EvaluationSelection(l.Probes, "standard")));
+        using var entry = JsonDocument.Parse(JsonSerializer.Serialize(Launcher.EvaluationSelection(l.Probes, "standard", Path.GetTempPath())));
         Assert.Equal(OcclusionRows.CheckId, Assert.Single(entry.RootElement.GetProperty("optIn").EnumerateArray()).GetString());
         Assert.NotNull(l.WhyNotHere(new("held-fixture", "probe-json", "fixture", "fixture", true, "held for evidence")));
     }

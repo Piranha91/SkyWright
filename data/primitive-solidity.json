@@ -1,0 +1,83 @@
+[
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "none",
+  "verdict": "solid",
+  "stops": [
+   "player",
+   "items"
+  ],
+  "evidence": "Part 3b station Q, lab copies qCM0a, qCM0b of the base and layer: the player dropped 5 u onto the box top stood on it (scored launch 03:26, score_q.json); a salt pile released 5 u above the top rested on it (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_TRANSPARENT_SMALL",
+  "verdict": "solid",
+  "stops": [
+   "player",
+   "items"
+  ],
+  "evidence": "Part 3b station Q, lab copies qCMtsA, qCMtsB of the base and layer: the player dropped 5 u onto the box top stood on it (scored launch 03:26, score_q.json); a salt pile released 5 u above the top rested on it (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_NAVCUT",
+  "verdict": "not_solid",
+  "stops": [],
+  "evidence": "Part 3b station Q, lab copies qCMnav of the base and layer: the player dropped 5 u onto the box top fell through to the floor (scored launch 03:26, score_q.json); a salt pile released 5 u above the top entered the box volume and fell to the floor (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "000017:Skyrim.esm",
+  "layer": "none",
+  "verdict": "not_solid",
+  "stops": [],
+  "evidence": "Part 3b station Q, lab copies qPLa, qPLb of the base and layer: the player dropped 5 u onto the box top fell through to the floor (scored launch 03:26, score_q.json); a salt pile released 5 u above the top entered the box volume and fell to the floor (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "00001F:Skyrim.esm",
+  "layer": "none",
+  "verdict": "not_solid",
+  "stops": [],
+  "evidence": "Part 3b station Q, lab copies qRMa, qRMb of the base and layer: the player dropped 5 u onto the box top fell through to the floor (scored launch 03:26, score_q.json); a salt pile released 5 u above the top entered the box volume and fell to the floor (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "000020:Skyrim.esm",
+  "layer": "none",
+  "verdict": "not_solid",
+  "stops": [],
+  "evidence": "Part 3b station Q, lab copies qPMa, qPMb of the base and layer: the player dropped 5 u onto the box top fell through to the floor (scored launch 03:26, score_q.json); a salt pile released 5 u above the top entered the box volume and fell to the floor (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "0FF495:Skyrim.esm",
+  "layer": "none",
+  "verdict": "not_solid",
+  "stops": [],
+  "evidence": "Part 3b station Q, lab copies qAS of the base and layer: the player dropped 5 u onto the box top fell through to the floor (scored launch 03:26, score_q.json); a salt pile released 5 u above the top entered the box volume and fell to the floor (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "02B961:Skyrim.esm",
+  "layer": "none",
+  "verdict": "not_solid",
+  "stops": [],
+  "evidence": "Part 3b station Q, lab copies qAS2 of the base and layer: the player dropped 5 u onto the box top fell through to the floor (scored launch 03:26, score_q.json); a salt pile released 5 u above the top entered the box volume and fell to the floor (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ },
+ {
+  "kind": "base",
+  "value": "000021:Skyrim.esm",
+  "layer": "L_STATIC",
+  "verdict": "solid",
+  "stops": [
+   "player",
+   "items"
+  ],
+  "evidence": "Part 3b station Q, lab copies qCposThin, qCpos of the base and layer: the player dropped 5 u onto the box top stood on it (scored launch 03:26, score_q.json); a salt pile released 5 u above the top rested on it (reserve launch R1 03:54, z history, score_q_r1.json); controls repeated Part 3 station T; runs/2026-10-03-reach-refusals-to-zero/lab3b (clips Q.mp4, Q-R1-*.mp4)"
+ }
+]

@@ -27,6 +27,86 @@ public sealed class IncludeSomeTests : IDisposable
     public void Dispose() { try { Directory.Delete(_root, true); } catch { } }
 
     [Fact]
+    public async Task State_scan_carries_the_recorded_box_measurements_and_other_scans_omit_them()
+    {
+        var inst = Path.Combine(_root, "inst");
+        var l = new Launcher { SettingsPath = Path.Combine(_root, "settings.json") };
+        await l.OpenProfileAsync("free", inst, "P", inst);
+        l.SelectMods(["JK"], "set");
+        l.SetOutput(Path.Combine(_root, "out"));
+        const string check = "state.conditional-geometry";
+        var old = Environment.GetEnvironmentVariable("WB_RUNCONTROL");
+        try
+        {
+            Environment.SetEnvironmentVariable("WB_RUNCONTROL", Path.Combine(_root, "fake_runcontrol.cmd"));
+            Assert.Contains(check, l.SwitchedOn());
+            l.SwitchedOff.UnionWith(l.SwitchedOn().Except([check, "state.switch-census"]));
+            l.RunChecked();
+            await l.RunTask!.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        finally { Environment.SetEnvironmentVariable("WB_RUNCONTROL", old); }
+        using var entry = JsonDocument.Parse(File.ReadAllText(Path.Combine(l.RunFolder!, "entry.json")));
+        var path = entry.RootElement.GetProperty("evaluation").GetProperty("primitiveSolidity").GetString()!;
+        Assert.Equal(l.RunFolder, Path.GetDirectoryName(path));
+        var bytes = File.ReadAllBytes(path);
+        Assert.Equal("8b442b75db360e6c215aac68386d862f59a25a196d0654534412d3ae03603e00",
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+        using var table = JsonDocument.Parse(bytes);
+        Assert.Equal(9, table.RootElement.GetArrayLength());
+        Assert.All(table.RootElement.EnumerateArray(), row => Assert.False(string.IsNullOrWhiteSpace(row.GetProperty("evidence").GetString())));
+        var other = Launcher.EvaluationSelection(["state.switch-census"], "standard", _root);
+        Assert.False(JsonSerializer.SerializeToElement(other).TryGetProperty("primitiveSolidity", out _));
+        Assert.False(File.Exists(Path.Combine(_root, "primitive-solidity.json")));
+    }
+
+    // Lab() in test_state_marker_box_and_actors.py writes the two-plugin instance. The usual
+    // MxRoom base is absent from the table. A paired fixture uses Skyrim's measured 000021
+    // instead. Its sphere and unmatched layer must still remain unassessed.
+    [WhenSetFact("WB_STATE_SCAN_FIXTURE")]
+    public async Task State_scan_runs_the_packaged_table_through_the_real_controller()
+    {
+        var root = Environment.GetEnvironmentVariable("WB_STATE_SCAN_FIXTURE")!;
+        var l = new Launcher { SettingsPath = Path.Combine(root, "settings.json") };
+        await l.OpenProfileAsync("free", Path.Combine(root, "instance"), "P", Path.Combine(root, "game"));
+        l.SelectMods(["MxObjects"], "set");
+        l.SetOutput(Path.Combine(root, "out"));
+        string[] pair = ["state.switch-census", "state.conditional-geometry"];
+        l.SwitchedOff.UnionWith(l.SwitchedOn().Except(pair));
+        Assert.Equal(pair.Order(), l.SwitchedOn().Order());
+        Assert.Null(Environment.GetEnvironmentVariable("WB_PIPELINE_CMD"));
+        l.RunChecked();
+        var folder = l.RunFolder!;
+        File.WriteAllText(Path.Combine(root, "scan.txt"), folder);
+        await l.RunTask!.WaitAsync(TimeSpan.FromMinutes(4));
+        using var entry = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "entry.json")));
+        var source = entry.RootElement.GetProperty("evaluation").GetProperty("primitiveSolidity").GetString()!;
+        var run = Path.Combine(folder, "run", "evaluation");
+        using var plan = JsonDocument.Parse(File.ReadAllText(Path.Combine(run, "plan.json")));
+        var table = plan.RootElement.GetProperty("inputs").GetProperty("primitiveSolidity");
+        Assert.True(table.GetProperty("given").GetBoolean());
+        Assert.Equal(source, table.GetProperty("path").GetString(), ignoreCase: true);
+        Assert.Equal("--primitive-solidity", table.GetProperty("source").GetString());
+        Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(Path.Combine(run, table.GetProperty("file").GetString()!)));
+        Assert.Equal("8b442b75db360e6c215aac68386d862f59a25a196d0654534412d3ae03603e00", table.GetProperty("sha256").GetString());
+
+        using var receipt = JsonDocument.Parse(File.ReadAllText(Path.Combine(run, "receipts", "state.conditional-geometry__candidate-01.json")));
+        var actual = receipt.RootElement;
+        Assert.Equal("completed", actual.GetProperty("result").GetProperty("execution").GetString());
+        var args = actual.GetProperty("argvShape").EnumerateArray().Select(x => x.GetString()).ToList();
+        int flag = args.IndexOf("--primitive-solidity");
+        Assert.True(flag >= 0);
+        Assert.Equal("<RUN>/inputs/primitive-solidity.json", args[flag + 1]);
+        var output = Assert.Single(actual.GetProperty("outputs").EnumerateArray());
+        using var emit = JsonDocument.Parse(File.ReadAllText(Path.Combine(run, output.GetProperty("path").GetString()!)));
+        Assert.EndsWith("|primitive-table=8b442b75db36", emit.RootElement.GetProperty("MeasurementPolicy").GetString());
+        var boxes = Assert.Single(emit.RootElement.GetProperty("Coverage").EnumerateArray(),
+            x => x.GetProperty("Population").GetString() == "changed references with a box");
+        bool measured = File.Exists(Path.Combine(root, "instance", "mods", "Skyrim", "Skyrim.esm"));
+        Assert.Equal(measured ? 2 : 12, boxes.GetProperty("Unjudgeable").GetProperty("MarkerPrimitive").GetInt32());
+        Assert.Contains(measured ? "total 10." : "total 0.", boxes.GetProperty("Note").GetString());
+    }
+
+    [Fact]
     public void TheMainButtonChecksTheSelectedModTogetherWithTheTickedDisabledMods()
     {
         var inst = Path.Combine(_root, "inst");
