@@ -109,7 +109,7 @@
       "geometry.route-cut": "screen: blockprobe, every plugin with cells as a target",
       "functional.quest-alias-split": "screen: driftprobe",
       "state.switch-census": "screen: switchprobe",
-      "state.conditional-geometry": "screen: stateprobe, baseline state and generated flips. State overlap is withheld by the probe",
+      "state.conditional-geometry": "Compare contacts, placed surface crossings and routes in the baseline and the requested switch states.",
       "environment.water-boundaries": "screen: waterprobe",
       "environment.land-seams": "screen: seamprobe",
       "geometry.terrain-support": "unassessed: the registry marks it unsupported",

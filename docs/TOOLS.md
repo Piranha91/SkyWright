@@ -7,7 +7,7 @@ Default status: current means source present; it does not prove deployment or a 
 
 ## Missing objects and world state
 
-Not drawn / missing object / enable parent / initially disabled: start with [viewprobe draw verdicts](#tool-viewprobe.refs-at), then [switch census and trigger map](#tool-switchprobe), then [state findings](#tool-stateprobe) and [state rendering](#tool-viewprobe.state). Retain the baseline. Disabled singletons are counted separately; read a named one's enablers with [switchprobe --targets](#tool-switchprobe.targets). State-overlap is unmeasured.
+Not drawn / missing object / enable parent / initially disabled: start with [viewprobe draw verdicts](#tool-viewprobe.refs-at), then [switch census and trigger map](#tool-switchprobe), then [state findings](#tool-stateprobe) and [state rendering](#tool-viewprobe.state). Retain the baseline. Disabled singletons are counted separately; read a named one's enablers with [switchprobe --targets](#tool-switchprobe.targets). For surface crossings, check which pairs and conditions were measured. An animation can leave the pose unresolved.
 
 ## Questions
 
@@ -412,8 +412,8 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which clashes does the review reel show, as vignettes or data stills, and what does it say about each?](#tool-reel-plan) — `reel-plan`
 - [Which code adds evidence derived after measurement to an evaluation bundle, and how is it verified?](#tool-bundleenrich) — `bundleenrich`
 - [Which conflicts did a candidate patch remove, preserve or introduce?](#tool-conflictdiff) — `conflictdiff`
-- [Which contact and route findings change in the selected state?](#tool-stateprobe.selected) — `stateprobe.selected`
-- [Which contact or route findings appear or disappear when a world-state switch flips?](#tool-stateprobe) — `stateprobe`
+- [Which contacts, crossings and route problems change in the selected state?](#tool-stateprobe.selected) — `stateprobe.selected`
+- [Which contacts, surface crossings and route problems change when a switch flips?](#tool-stateprobe) — `stateprobe`
 - [Which dangling-reference findings are already present in the base-game floor?](#tool-floorprobe) — `floorprobe`
 - [Which declared placement dependencies lost or moved their hosts?](#tool-depprobe) — `depprobe`
 - [Which doors does a plugin's version of a navmesh record link (its door triangles)?](#tool-pluginread) — `pluginread`
@@ -6608,6 +6608,7 @@ Modifiers (do not select a separate mode):
 - `--self-test` — Run every known answer; exit 0 when all pass. The live cases with the Python tools that remain are skipped, visibly, when python is not on PATH.
 - `--settings` — plan: refused in one sentence: the plan reads no evaluation settings file; give --depth, --no-reverse, --budget-minutes and --opt-in
 - `--states` — plan: name the states by hand (baseline[,NAME...]); overrides the depth
+- `--stranded-self-test` — Run the optional reach check's integration tests. A failed or skipped case makes the command fail.
 - `--supplied` — plan: PLUGIN[,PLUGIN...]=candidate-NN.json, an ESP-only supplied-combination arm (repeatable)
 - `--through` — run: stop after this stage; census to bundle run here, report-plan and later are refused
 - `--working-dir` — Project directory for housecarl-launch's project-before-user resolution.
@@ -7094,15 +7095,15 @@ Modifiers (do not select a separate mode):
 
 ### stateprobe
 
-**Which contact or route findings appear or disappear when a world-state switch flips?**
+**Which contacts, surface crossings and route problems change when a switch flips?**
 
-Measure whether an identified enable-parent or quest-stage transition changes a contact or navigation diagnosis.
+Check objects that appear or disappear together. Supply the switch map to include simulated joint quest stages.
 
 Inputs: Selected switches/cells, winning geometry and optional switch-map JSON.
 
-Outputs: State contact/route findings; state-overlap remains unmeasured.
+Outputs: Per-condition contacts, crossings of placed model surfaces, route findings and coverage gaps.
 
-Limit: State-overlap is withheld and must not be reported as measured.
+Limit: The map requests switch changes. Actual quest scripts can leave different objects enabled. Missing geometry, unknown poses and damaged surfaces can leave particular pairs unresolved.
 
 Source: [_geometry-harness/stateprobe/Program.cs](../_geometry-harness/stateprobe/Program.cs) — `// STATEPROBE — the state-conditional class`
 
@@ -7119,7 +7120,7 @@ Selector: `--all`
 
 Inputs: Winning order and optional switch map.
 
-Outputs: Per-state contact/route results.
+Outputs: Separate contact, surface and route evidence for each simulated state.
 
 Source: [_geometry-harness/stateprobe/Program.cs](../_geometry-harness/stateprobe/Program.cs) — `--all`
 
@@ -7162,7 +7163,7 @@ Source: [_geometry-harness/stateprobe/Program.cs](../_geometry-harness/stateprob
 
 ### stateprobe.selected
 
-**Which contact and route findings change in the selected state?**
+**Which contacts, crossings and route problems change in the selected state?**
 
 Compare a specific transition once its switch identities or joint stage definition are known.
 
@@ -7170,13 +7171,14 @@ Selector: `--state`
 
 Inputs: State specification and optional switch map.
 
-Outputs: State contact and route evidence; no state-overlap claim.
+Outputs: Contact, placed surface and route measurements for the selected condition.
 
 Source: [_geometry-harness/stateprobe/Program.cs](../_geometry-harness/stateprobe/Program.cs) — `--state`
 
 
 Modifiers (do not select a separate mode):
 
+- `--base` — Repeat each original pair and condition in the current order. Keep a crossing, a measured clearance and a failed measurement separate.
 - `--disable` — Set disable for this invocation; consult the linked parser for accepted values.
 - `--emit` — Set emit for this invocation; consult the linked parser for accepted values.
 - `--empty-space` — --empty-space FILE: LEFT IN EMPTY SPACE for each state's arriving references: a fixture whose assembly (what it touches within 4 u, transitively, and the items its weapon racks mount) reached a floor or wall that a plugin removed or moved, and reaches none in that state under the winner. Interiors only. Rows go to FILE, the class to --emit as STATE-EMPTY @ state. Default off: outputs unchanged.
@@ -7189,7 +7191,7 @@ Modifiers (do not select a separate mode):
 - `--phase-timers` — FILE: wall seconds per phase and the state evaluator's own split (setup, route, host leaving, host arriving, dependent arriving) printed and recorded as run features, and one JSON line per state in FILE (its milliseconds, changes, rows and a digest of its rows and tally); with it, the contact code's own split (as contactprobe --phase-timers) printed, recorded and written to FILE.contact.json; for measuring where the time goes. Changes no output.
 - `--population` — The plan's population file: a changed reference is processed only when the population reaches it - a population reference or one within contact reach of it; one in an interior population cell or a delta terrain/navmesh cell; one in an exterior cell within 5 cells of a seed's position, a delta terrain/navmesh cell or a reference a delta worldspace lists as large - and per-state empty space reports fixtures of the population's interior cells only. The whole-order index is kept, so every kept row is the whole-order run's; a delta carrying RACE records is refused (every actor band reads it). The emit's population names the file's hash.
 - `--population-audit` — With --population, EMIT OUT: for each row of another emit (a whole-order run's), whether this run keeps it and by which rule (contact, route-interior, route-ring, large-ref, empty-space).
-- `--primitive-solidity` — FILE: station Q's measured primitive table (the overlapprobe --primitive-solidity format and reader): a changed marker whose reference carries a Box or PortalBox primitive, at scale 1, with no layer or a named one, is decided by its (base, layer) entry: measured not solid is set aside (MarkerPrimitiveNotSolid); measured solid gets its primitive box and is judged as a route obstacle (an invisible collision box; NPC pathing through it is inferred from the player measurement); any other stays MarkerPrimitive. The emit's policy names the table (primitive-table=<sha12>, or none without it) and the box line's note says which; a table entry without evidence refuses the run.
+- `--primitive-solidity` — Read the measured marker table. Item support uses the finite top and the item's outer collision shape. A measured extent can rule out a distant marker. It cannot establish support on a slope. Only player measurements from the original box study inform routes. NPC movement remains an inference.
 - `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
 - `--route` — Set route for this invocation; consult the linked parser for accepted values.
 - `--self-test` — Run the known-answer self-test over the probe's synthetic fixture; exit 0 when every case passes.
@@ -7208,11 +7210,11 @@ Modifiers (do not select a separate mode):
 
 **Which objects does a load order leave out of reach of walkable ground that the navmesh their own mod was made with reached?**
 
-The geometry.stranded-object check (held: a scan does not run it until a look in game confirms it). Indoors, an object more than 150 u from the navmesh that wins and within 150 u of the navmesh its plugin and that plugin's masters give it, touching no solid object of another mod; within 12 u of the reach, a refused distance or an unread model is not judged. No row when the plugin whose navmesh wins lists the object's plugin among its masters, when both are the game's own files, or for an editor marker. --self-test runs its known answers; --write-ks09-emits writes runcontrol's conflictdiff fixture.
+Optional interior check. Compare distance to walkable ground in the winning order and in the object's own plugin with its masters. The ordinary threshold is 150 units. Distances within 12 units of the limit are inconclusive. Triggers use the walkable band. A player can sometimes reach a reported object. In the first study 10 of 15 reports were confirmed, all on the pair used to develop the check. None of three on the other pair was confirmed. Only one of 16 controls could be read.
 
-Inputs: A load order (profile or --order candidate); optionally an earlier emit (--base) and station Q's primitive table (--primitive-solidity).
+Inputs: A load order from a profile or --order, an optional earlier result (--base) and the measured marker table (--primitive-solidity).
 
-Outputs: A conflict file of STRANDED rows: reported (Holds, with the object's class) and not judged (Unmeasured, with the reason), and the coverage counts by reason; with --base, the earlier rows re-measured (Holds, Unmeasured, or Gone).; Beside it OUT.json.reach.json: every row's distances, its box and its nearest solid object's body, rendered-triangle bounds and reach region; with --cells, every object without a row and its reason.
+Outputs: A conflict file with reported and unmeasured objects and counts by reason. With --base, a previous subject needs a measured return to reach for clearance. A missing row alone leaves the outcome unresolved.; Beside it OUT.json.reach.json: every row's distances, its box and its nearest solid object's body, rendered-triangle bounds and reach region; with --cells, every object without a row and its reason.
 
 Source: [_geometry-harness/strandprobe/Program.cs](../_geometry-harness/strandprobe/Program.cs) — `// strandprobe — objects another mod's navmesh leaves out of reach`
 
@@ -7226,7 +7228,7 @@ Modifiers (do not select a separate mode):
 - `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run; otherwise instance-not-explicit).
 - `--no-mirror` — An instrument flag: also judge rows the winning navmesh's own author had in the editor (measuring the reach rule alone).
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
-- `--primitive-solidity` — Station Q's measured primitive table; without it a nearby primitive is a bound only.
+- `--primitive-solidity` — Read the marker measurements. Without a matching measurement, a nearby marker can leave contact uncertain. An unread collision layer differs from an absent one. The packaged sweep supplies and fingerprints the table.
 - `--profile` — MO2 profile name (supplied for this run).
 - `--self-test` — Run the known answers on a synthetic order and exit.
 - `--write-ks09-emits` — Write the self-test's KS09 emits (baseline, arm, reverse) into a folder, for runcontrol's self-test, and exit.

@@ -34,7 +34,7 @@
   "indexSections": [
     {
       "title": "Missing objects and world state",
-      "text": "Not drawn / missing object / enable parent / initially disabled: start with [viewprobe draw verdicts](#tool-viewprobe.refs-at), then [switch census and trigger map](#tool-switchprobe), then [state findings](#tool-stateprobe) and [state rendering](#tool-viewprobe.state). Retain the baseline. Disabled singletons are counted separately; read a named one's enablers with [switchprobe --targets](#tool-switchprobe.targets). State-overlap is unmeasured."
+      "text": "Not drawn / missing object / enable parent / initially disabled: start with [viewprobe draw verdicts](#tool-viewprobe.refs-at), then [switch census and trigger map](#tool-switchprobe), then [state findings](#tool-stateprobe) and [state rendering](#tool-viewprobe.state). Retain the baseline. Disabled singletons are counted separately; read a named one's enablers with [switchprobe --targets](#tool-switchprobe.targets). For surface crossings, check which pairs and conditions were measured. An animation can leave the pose unresolved."
     }
   ],
   "entryPoints": [
@@ -881,7 +881,7 @@
       "answers": [
         "Which objects does a load order leave out of reach of walkable ground that the navmesh their own mod was made with reached?"
       ],
-      "useWhen": "The geometry.stranded-object check (held: a scan does not run it until a look in game confirms it). Indoors, an object more than 150 u from the navmesh that wins and within 150 u of the navmesh its plugin and that plugin's masters give it, touching no solid object of another mod; within 12 u of the reach, a refused distance or an unread model is not judged. No row when the plugin whose navmesh wins lists the object's plugin among its masters, when both are the game's own files, or for an editor marker. --self-test runs its known answers; --write-ks09-emits writes runcontrol's conflictdiff fixture.",
+      "useWhen": "Optional interior check. Compare distance to walkable ground in the winning order and in the object's own plugin with its masters. The ordinary threshold is 150 units. Distances within 12 units of the limit are inconclusive. Triggers use the walkable band. A player can sometimes reach a reported object. In the first study 10 of 15 reports were confirmed, all on the pair used to develop the check. None of three on the other pair was confirmed. Only one of 16 controls could be read.",
       "evidence": [
         {
           "path": "_geometry-harness/strandprobe/Program.cs",
@@ -889,10 +889,10 @@
         }
       ],
       "inputs": [
-        "A load order (profile or --order candidate); optionally an earlier emit (--base) and station Q's primitive table (--primitive-solidity)."
+        "A load order from a profile or --order, an optional earlier result (--base) and the measured marker table (--primitive-solidity)."
       ],
       "outputs": [
-        "A conflict file of STRANDED rows: reported (Holds, with the object's class) and not judged (Unmeasured, with the reason), and the coverage counts by reason; with --base, the earlier rows re-measured (Holds, Unmeasured, or Gone).",
+        "A conflict file with reported and unmeasured objects and counts by reason. With --base, a previous subject needs a measured return to reach for clearance. A missing row alone leaves the outcome unresolved.",
         "Beside it OUT.json.reach.json: every row's distances, its box and its nearest solid object's body, rendered-triangle bounds and reach region; with --cells, every object without a row and its reason."
       ],
       "flagCoverage": {
@@ -906,7 +906,7 @@
         "--order": "Walk this candidate configuration (CandidateFile) instead of the profile's order.",
         "--emit": "Write the conflict file here (required); OUT.json.reach.json beside it.",
         "--base": "An earlier strandprobe emit: each of its rows re-measured under this order (Predicates).",
-        "--primitive-solidity": "Station Q's measured primitive table; without it a nearby primitive is a bound only.",
+        "--primitive-solidity": "Read the marker measurements. Without a matching measurement, a nearby marker can leave contact uncertain. An unread collision layer differs from an absent one. The packaged sweep supplies and fingerprints the table.",
         "--cells": "Only these cells (editor ids or FormKeys, comma-separated): an instrument run.",
         "--no-mirror": "An instrument flag: also judge rows the winning navmesh's own author had in the editor (measuring the reach rule alone).",
         "--self-test": "Run the known answers on a synthetic order and exit.",
@@ -1971,9 +1971,9 @@
       "adapter": "csharp",
       "stageSource": "counted",
       "answers": [
-        "Which contact or route findings appear or disappear when a world-state switch flips?"
+        "Which contacts, surface crossings and route problems change when a switch flips?"
       ],
-      "useWhen": "Measure whether an identified enable-parent or quest-stage transition changes a contact or navigation diagnosis.",
+      "useWhen": "Check objects that appear or disappear together. Supply the switch map to include simulated joint quest stages.",
       "evidence": [
         {
           "path": "_geometry-harness/stateprobe/Program.cs",
@@ -1984,23 +1984,23 @@
         "Selected switches/cells, winning geometry and optional switch-map JSON."
       ],
       "outputs": [
-        "State contact/route findings; state-overlap remains unmeasured."
+        "Per-condition contacts, crossings of placed model surfaces, route findings and coverage gaps."
       ],
       "limits": [
-        "State-overlap is withheld and must not be reported as measured."
+        "The map requests switch changes. Actual quest scripts can leave different objects enabled. Missing geometry, unknown poses and damaged surfaces can leave particular pairs unresolved."
       ],
       "capabilities": [
         {
           "id": "stateprobe.selected",
           "answers": [
-            "Which contact and route findings change in the selected state?"
+            "Which contacts, crossings and route problems change in the selected state?"
           ],
           "useWhen": "Compare a specific transition once its switch identities or joint stage definition are known.",
           "inputs": [
             "State specification and optional switch map."
           ],
           "outputs": [
-            "State contact and route evidence; no state-overlap claim."
+            "Contact, placed surface and route measurements for the selected condition."
           ],
           "selector": {
             "kind": "cli",
@@ -2025,7 +2025,7 @@
             "Winning order and optional switch map."
           ],
           "outputs": [
-            "Per-state contact/route results."
+            "Separate contact, surface and route evidence for each simulated state."
           ],
           "selector": {
             "kind": "cli",
@@ -2116,7 +2116,8 @@
         "--write-scope-fixture": "--write-scope-fixture DIR: write the population scope fixture (_shared/ScopeFixture.cs) that tests/test_population_scope.py runs the real probes on; test-only.",
         "--write-row-identity-fixture": "--write-row-identity-fixture DIR: write the row identity fixture (_shared/RowIdentityFixture.cs) that tests/test_state_row_identity.py runs the real probe on; test-only.",
         "--write-modelless-light-fixture": "--write-modelless-light-fixture DIR: write the modelless light fixture (_shared/ModellessLightFixture.cs) that tests/test_modelless_light.py runs the real stateprobe and contactprobe on; test-only.",
-        "--primitive-solidity": "FILE: station Q's measured primitive table (the overlapprobe --primitive-solidity format and reader): a changed marker whose reference carries a Box or PortalBox primitive, at scale 1, with no layer or a named one, is decided by its (base, layer) entry: measured not solid is set aside (MarkerPrimitiveNotSolid); measured solid gets its primitive box and is judged as a route obstacle (an invisible collision box; NPC pathing through it is inferred from the player measurement); any other stays MarkerPrimitive. The emit's policy names the table (primitive-table=<sha12>, or none without it) and the box line's note says which; a table entry without evidence refuses the run.",
+        "--primitive-solidity": "Read the measured marker table. Item support uses the finite top and the item's outer collision shape. A measured extent can rule out a distant marker. It cannot establish support on a slope. Only player measurements from the original box study inform routes. NPC movement remains an inference.",
+        "--base": "Repeat each original pair and condition in the current order. Keep a crossing, a measured clearance and a failed measurement separate.",
         "--write-state-lane-fixture": "--write-state-lane-fixture DIR: write the marker-box and placed-actor fixture (_shared/StateLaneFixture.cs) that tests/test_state_marker_box_and_actors.py runs the real stateprobe on; test-only.",
         "--write-modelless-activator-fixture": "--write-modelless-activator-fixture DIR: write the modelless activator, door and marker fixture (_shared/ModellessActivatorFixture.cs) that tests/test_modelless_activators_doors.py runs the real stateprobe and contactprobe on; test-only.",
         "--phase-timers": "FILE: wall seconds per phase and the state evaluator's own split (setup, route, host leaving, host arriving, dependent arriving) printed and recorded as run features, and one JSON line per state in FILE (its milliseconds, changes, rows and a digest of its rows and tally); with it, the contact code's own split (as contactprobe --phase-timers) printed, recorded and written to FILE.contact.json; for measuring where the time goes. Changes no output."
@@ -7505,6 +7506,7 @@
       "modifiers": {
         "--self-test": "Run every known answer; exit 0 when all pass. The live cases with the Python tools that remain are skipped, visibly, when python is not on PATH.",
         "--doors-self-test": "Run only the held-door registry and real differential integration controls; missing required probe builds fail instead of passing by omission.",
+        "--stranded-self-test": "Run the optional reach check's integration tests. A failed or skipped case makes the command fail.",
         "--names-self-test": "Run the record-name batching and real bundle-creation known answers without a live load-order read.",
         "--pairs-self-test": "Run the pair planning, differential sweep, and finalized-row known answers without a live load-order read.",
         "--occlusion-self-test": "Run the held occlusion registry, partial-result validation, portable artifact closure and executor receipt controls without a render or game.",

@@ -20,9 +20,8 @@ using SkyWright.Engine;
 //                    [--no-mirror] --instance DIR --profile NAME --game DIR
 //   --emit     the conflict file: one STRANDED row per reported or not-judged object (Physical Holds / Unmeasured), the
 //              coverage counts; beside it OUT.json.reach.json, every measured object's distances and verdict
-//   --base     an earlier emit: each of its rows re-measured under this order (Predicates: Holds, Unmeasured, or Gone when
-//              this order has no row for it)
-//   --primitive-solidity  station Q's measured table (SkyWright.Engine.PrimitiveSolidity); without it a primitive near an
+//   --base     remeasure the previous subjects. Only a measured return within reach clears a subject.
+//   --primitive-solidity  measured marker table (SkyWright.Engine.PrimitiveSolidity). Without it a primitive near an
 //              object is a bound, and makes the row not judged when it comes nearer than the nearest known body
 //   --cells    only these cells (editor ids or FormKeys): an instrument run
 //   --no-mirror  an instrument flag: judge rows the navmesh's own author had in the editor too (for measuring the reach
