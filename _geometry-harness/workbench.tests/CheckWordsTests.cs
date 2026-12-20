@@ -46,6 +46,18 @@ public sealed class CheckWordsTests
         Assert.Contains(expected, LineOf(c with { Rows = 1 }));
     }
 
+    [Theory]
+    [InlineData("a nearby PortalBox is outside the level box check", "a nearby invisible marker has a shape SkyWright cannot measure")]
+    [InlineData("a nearby PortalBox is outside the level box check or a nearby Sphere is outside the level box check", "a nearby invisible marker has a shape SkyWright cannot measure")]
+    [InlineData("box collision data was missing", "this scan received no measurements of which invisible boxes can support items")]
+    public void Saved_contact_reasons_explain_the_invisible_marker(string saved, string reason)
+    {
+        var coverage = new CoverageLine("contact pairs", 1, new Dictionary<string, long> { ["Unmeasured"] = 1 },
+            Note: $"Support could not be confirmed because {saved}.");
+        Assert.Equal($"1 contact could not be assessed. Support could not be confirmed because {reason}.",
+            Assert.Single(CheckStatusWords.ContactLines(coverage)));
+    }
+
     [Fact]
     public void R64_a_check_whose_rows_are_all_the_mods_own_says_so_in_the_default_choice()
     {

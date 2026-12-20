@@ -329,7 +329,7 @@ public class StateBundleTests
             var c = Assert.Single(b.Checks);
             var coverage = file.Coverage!.Single(x => x.Population == "contact pairs");
             long n = coverage.Unjudgeable!["Unmeasured"];
-            if (n > 0) Assert.Contains($"{n} contact", Assert.Single(c.Lines));
+            if (n > 0) Assert.Contains($"{n:N0} contact", Assert.Single(c.Lines));
             Assert.Equal(b.Findings.Count, c.Rows);
             Assert.Equal(0, c.Before);
             File.WriteAllText(Path.ChangeExtension(path, "projection.txt"), JsonSerializer.Serialize(new {

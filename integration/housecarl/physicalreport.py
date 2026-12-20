@@ -47,7 +47,9 @@ def attach(groups, sources):
 
 def reading(predicate):
     """Translate historical absence messages on input. Modern probes emit Unmeasured directly.
-    Do not reinterpret a producer's other measured Gone results, including separation with uncertain cause.
+    The three literals are saved wire values. Reports can run without the desktop, and the desktop
+    reads saved files without this compiler. Keep DifferentialRows.Reading in sync. Preserve other
+    measured Gone results, including separation with uncertain cause.
     """
     state = predicate.get("Physical")
     detail = str(predicate.get("Detail") or "")

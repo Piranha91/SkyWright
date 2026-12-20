@@ -94,6 +94,9 @@ static class ItemSupportCases
                     && (moved && !uncertain && !expected ? rows.Count == 1 && rows[0].ContactVerdict == ContactVerdict.Stranded : rows.Count == 0);
             t.Check("item support " + name, ok && index.Summary(marker) is null && index.GeomOf(marker) is null,
                 $"touching {counts.TouchingOnArrival}, floating {counts.FloatingOnArrival}, supported again {counts.ReSupported}, unmeasured {counts.ContactUnmeasured}, rows {rows.Count}");
+            if (evidence == "absent" && uncertain)
+                t.Check("missing box measurements explained", counts.UnmeasuredSupports.Any(s =>
+                    s.Reason.Contains("this scan received no measurements")), string.Join(", ", counts.UnmeasuredSupports.Select(s => s.Reason)));
             if (departing && expected && mesh && !fixedObject)
                 t.Check("movable shelf wording " + name, rows.Count == 1 && !rows[0].PrimitiveBox
                     && rows[0].Why.Contains("in-game physics") && !rows[0].Why.Contains("cell load")

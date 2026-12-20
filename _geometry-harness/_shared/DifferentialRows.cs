@@ -30,7 +30,9 @@ public static class DifferentialRows
     }
 
     // Historical probes emitted Gone even for subjects they never measured.
-    // Translate only their exact absence messages, as the saved Python reader does.
+    // These three exact messages are saved wire values. The desktop reads files without
+    // the Python compiler, which can also run alone. Keep its physicalreport.reading
+    // in sync so either reader preserves other measured Gone results.
     static Predicate Reading(Predicate p) =>
         p.Physical == PhysicalState.Gone && p.Detail is "no stranded row under this order"
             or "no row for this door under this order" or "the class no longer holds under this order"

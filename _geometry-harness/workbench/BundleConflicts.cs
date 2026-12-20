@@ -102,6 +102,13 @@ internal static class CheckStatusWords
         if (contacts?.Unjudgeable is not { } gaps || !gaps.TryGetValue("Unmeasured", out long count) || count < 0)
             return ["Contact coverage was not recorded."];
         string note = contacts.Note?.Trim() ?? "";
+        // Older saved results named the internal primitive type or implied a broken installation.
+        const string shape = "a nearby invisible marker has a shape SkyWright cannot measure";
+        note = note.Replace("a nearby PortalBox is outside the level box check", shape, StringComparison.Ordinal)
+                   .Replace("a nearby Sphere is outside the level box check", shape, StringComparison.Ordinal)
+                   .Replace(shape + " or " + shape, shape, StringComparison.Ordinal)
+                   .Replace("this collision layer lacks a measurement", "this kind of invisible box has no recorded measurement", StringComparison.Ordinal)
+                   .Replace("box collision data was missing", "this scan received no measurements of which invisible boxes can support items", StringComparison.Ordinal);
         // The v10 note repeats the count's caveat and names an internal JSON field.
         if (note.StartsWith("Some support changes could not be assessed because a nearby collision primitive might still support the item.", StringComparison.Ordinal))
             note = "A nearby collision shape might still support the item.";

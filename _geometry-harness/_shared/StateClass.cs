@@ -333,11 +333,11 @@ public sealed class StateEvaluator
         if (!_markerPrimitive.TryGetValue(key, out var marker)) return Contact.SupportReadErrors[Contact.WinnerBase(key)];
         var pose = marker.Pose;
         var prim = Index.RefPrimitive[key];
-        if (!NavcutGeometry.Modelled(prim)) return $"a nearby {prim.Type} is outside the level box check";
+        if (!NavcutGeometry.Modelled(prim)) return "a nearby invisible marker has a shape SkyWright cannot measure";
         if (!(MathF.Abs(pose.Scale - 1f) <= 1e-4f)) return "the box scale was outside the measured range";
         if (pose.Rot.X != 0 || pose.Rot.Y != 0) return "the marker top is tilted";
-        if (PrimitiveTable is null) return "box collision data was missing";
-        if (Measurement(key) is not { } m) return "this collision layer lacks a measurement";
+        if (PrimitiveTable is null) return "this scan received no measurements of which invisible boxes can support items";
+        if (Measurement(key) is not { } m) return "this kind of invisible box has no recorded measurement";
         return m.Stops.Contains("items") ? "the marker bounds could not be read" : "item collision was not measured";
     }
 
