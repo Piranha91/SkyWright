@@ -225,6 +225,23 @@ static class StrandSelfTest
         cycleA.EnableParent.Reference.SetTo(cycleB.FormKey); cycleB.EnableParent = new EnableParent();
         cycleB.EnableParent.Reference.SetTo(cycleA.FormKey); b.Cell(39).Temporary.Add(cycleA); b.Cell(39).Temporary.Add(cycleB);
 
+        var chest = K(M, 0x80C);
+        m.Mod.Containers.Add(new Mutagen.Bethesda.Skyrim.Container(chest, Rel) { EditorID = "SfChest" });
+        void BesideChest(int room, FormKey marker, float scale, uint? layer, StrandedState expected, string? reason)
+        {
+            var subject = Stranded(room, chest);
+            var box = Ref(c.New(), marker, 0, 0, 100, box64);
+            box.Scale = scale;
+            box.CollisionLayer = layer;
+            c.Cell(room).Temporary.Add(box);
+            ex.Add(new($"KS{room}", $"chest beside {marker}, scale {scale}, layer {layer}", subject, expected, reason));
+        }
+        BesideChest(40, Cm, 1, null, StrandedState.NotJudged, "touches");
+        BesideChest(41, Rm, 1, null, StrandedState.Reported, null);
+        BesideChest(42, Rm, 2, null, StrandedState.NotJudged, "scale");
+        BesideChest(43, Rm, 1, 217, StrandedState.NotJudged, "layer 217");
+        BesideChest(44, Unk, 1, null, StrandedState.NotJudged, "no measurement");
+
         // write the order
         var written = new Dictionary<ModKey, string>();
         string Save(Build pb, params ModKey[] masters)

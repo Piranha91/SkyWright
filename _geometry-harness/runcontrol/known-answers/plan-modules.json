@@ -2714,7 +2714,7 @@
      ]
     ],
     "problems": [
-     "geometry.declared-dependencies: adapter.primitiveSolidityFlag is passed only to stateprobe's probe-emit check, not by kind probe-json"
+     "geometry.declared-dependencies: only the state and stranded object checks accept adapter.primitiveSolidityFlag"
     ]
    },
    {
@@ -2732,7 +2732,7 @@
      ]
     ],
     "problems": [
-     "state.conditional-geometry: adapter.primitiveSolidityFlag must be \"--primitive-solidity\", the flag stateprobe takes"
+     "state.conditional-geometry: adapter.primitiveSolidityFlag must be \"--primitive-solidity\""
     ]
    },
    {

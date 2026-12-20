@@ -24,6 +24,27 @@ public sealed record PrimitiveFacts(string? BaseKey, string? BaseType, string? L
 
 public static class PrimitiveSolidity
 {
+    public const string FileName = "primitive-solidity.json";
+    public const string ShippedHash = "8b442b75db360e6c215aac68386d862f59a25a196d0654534412d3ae03603e00";
+
+    // A failed COLL lookup is not evidence that XTRI was absent. Station Q used unit scale.
+    public static ReachRegion ForPlacement(PrimitiveFacts facts, float scale, uint? layerIndex,
+        CollisionLayerTable layers, IReadOnlyList<PrimitiveMeasurement>? table, out PrimitiveMeasurement? measured)
+    {
+        measured = null;
+        ReachRegion Refused(string reason) => new("refused", reason, Aabb.Empty, MeshReach.PolicyVersion, [], []);
+        if (!(MathF.Abs(scale - 1f) <= 1e-4f)) return Refused("the box scale was outside the measured range");
+        string? layer = null;
+        if (layerIndex is { } index)
+        {
+            if (!layers.TryGet(index, out var row) || string.IsNullOrWhiteSpace(row.EditorId))
+                return Refused($"collision layer {index} could not be read");
+            layer = row.EditorId;
+        }
+        if (table is null) return Refused("this scan received no measurements for invisible boxes");
+        return Decide(facts with { LayerName = layer }, table, "no measurement", out measured);
+    }
+
     /// <summary>Read a measurement list (JSON array of PrimitiveMeasurement, camelCase). An unknown kind or verdict, or an entry
     /// without evidence, refuses the whole list with an ArgumentException naming it.</summary>
     public static IReadOnlyList<PrimitiveMeasurement> Read(string json)

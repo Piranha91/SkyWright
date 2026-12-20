@@ -151,6 +151,26 @@ public static class SweepRows
             sweepChecks = sweepChecks.Except(stopped).ToList();
             if (sweepChecks.Count == 0) return;
         }
+        // Test the frozen input before the all-reused fast path. A missing table invalidates
+        // only the checks that read it. Other sweep jobs have separate cache identities.
+        var table = Ev.OrEmpty(Ev.OrEmpty(ex.Plan.Get("inputs")).Get("primitiveSolidity"));
+        if (PyValue.Truthy(table.Get("given")))
+        {
+            var consumers = sweepChecks.Where(c => PyValue.Truthy(PyValue.Dict(c["adapter"]).Get("primitiveSolidityFlag"))).ToList();
+            if (consumers.Count > 0 && !Ev.Eq(Hashing.Sha256FileOrNull(PyPath.Join(ex.Run, Ev.Str(table["file"]))), table["sha256"]))
+            {
+                foreach (var check in consumers)
+                    foreach (var row in ArmRows(check).Where(row => Ev.Eq(row.Get("status"), "planned")))
+                    {
+                        var arm = ex.Arm(row["armId"]);
+                        foreach (string part in SweepParts(ex, arm))
+                            ex.Account(check, arm, "blocked(primitive-table-changed)", "stale-inputs",
+                                "The saved box measurements changed or are missing. Start a new scan.", part: part);
+                    }
+                sweepChecks = sweepChecks.Except(consumers).ToList();
+                if (sweepChecks.Count == 0) return;
+            }
+        }
         var allowed = ArmsAllowed(ex, sweepChecks);
         bool pending = Needed(ex, sweepChecks, []);
         if (pending && !ex.BudgetLeft())
@@ -372,6 +392,9 @@ public static class SweepRows
         if (PyValue.Truthy(ex.Opts.Get("diffTolerance"))) args.AddRange(["--diff-tolerance", Ev.Str(ex.Opts["diffTolerance"])]);
         if (NoReverse(ex)) args.Add("--no-reverse");
         args.AddRange(populationArgs);
+        var table = Ev.OrEmpty(Ev.OrEmpty(plan.Get("inputs")).Get("primitiveSolidity"));
+        if (exes.Contains("strandprobe") && PyValue.Truthy(table.Get("given")))
+            args.AddRange(["--primitive-solidity", PyPath.Join(run, Ev.Str(table["file"]))]);
         foreach (var (name, prefix) in Ev.OrEmpty(ex.Opts.Get("probeCmd"))) args.AddRange(["--probe-cmd", $"{name}={Ev.Str(prefix)}"]);
         foreach (string f in Enumerable.Reverse(earlier))
             if (Ev.Exists(PyPath.Join(f, "cache.json"))) args.AddRange(["--reuse-cache", PyPath.Join(f, "cache.json")]);

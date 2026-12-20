@@ -15,7 +15,7 @@ public sealed class SweepExit(int code, string sentence = "") : Exception(senten
 public sealed class SweepArgs
 {
     public string Candidates = "", Out = "", Probes = "navownprobe,overlapprobe,contactprobe", ProbeArgs = "", Harness = "", PopulationProbes = "", MeshFolders = "", MeshFolderProbes = "";
-    public string? Instance, Profile, Game, Baseline, DiffTolerance, Population, PriorPairs;
+    public string? Instance, Profile, Game, Baseline, DiffTolerance, Population, PrimitiveSolidity, PriorPairs;
     public BigInteger? MaxCandidates;
     public double? DeadlineSeconds;
     public bool NoReverse, NoPairResults, FullReverse;
@@ -27,7 +27,7 @@ public sealed class SweepArgs
         ("-h", false), ("--help", false), ("--candidates", true), ("--out", true), ("--probes", true), ("--instance", true),
         ("--profile", true), ("--game", true), ("--probe-args", true), ("--harness", true), ("--baseline", true),
         ("--max-candidates", true), ("--diff-tolerance", true), ("--no-reverse", false), ("--no-pair-results", false),
-        ("--full-reverse", false), ("--deadline-seconds", true), ("--probe-cmd", true), ("--population", true),
+        ("--full-reverse", false), ("--deadline-seconds", true), ("--probe-cmd", true), ("--population", true), ("--primitive-solidity", true),
         ("--population-probes", true), ("--reuse-cache", true), ("--mesh-folders", true), ("--mesh-folder-probes", true),
         ("--prior-pairs", true),
     ];
@@ -35,7 +35,7 @@ public sealed class SweepArgs
     public const string Usage = "usage: runcontrol ordersweep --candidates DIR --out DIR [--probes a,b,c] [--instance DIR --profile NAME --game DIR] "
         + "[--probe-args \"...\"] [--harness DIR] [--baseline FILE] [--max-candidates N] [--diff-tolerance T] [--no-reverse] "
         + "[--no-pair-results] [--full-reverse] [--deadline-seconds S] [--probe-cmd NAME=<argv prefix>]... "
-        + "[--population FILE --population-probes a,b] [--reuse-cache FILE]... [--prior-pairs FILE] [--mesh-folders JSON-LIST --mesh-folder-probes a,b]";
+        + "[--primitive-solidity FILE] [--population FILE --population-probes a,b] [--reuse-cache FILE]... [--prior-pairs FILE] [--mesh-folders JSON-LIST --mesh-folder-probes a,b]";
 
     static readonly Regex NegativeNumber = new(@"^-\d+$|^-\d*\.\d+$", RegexOptions.CultureInvariant);
 
@@ -119,6 +119,7 @@ public sealed class SweepArgs
                 case "--baseline": a.Baseline = value; break;
                 case "--diff-tolerance": a.DiffTolerance = value; break;
                 case "--population": a.Population = value; break;
+                case "--primitive-solidity": a.PrimitiveSolidity = value; break;
                 case "--population-probes": a.PopulationProbes = value; break;
                 case "--mesh-folders": a.MeshFolders = value; break;
                 case "--mesh-folder-probes": a.MeshFolderProbes = value; break;

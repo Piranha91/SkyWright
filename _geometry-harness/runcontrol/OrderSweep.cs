@@ -315,7 +315,12 @@ public static class OrderSweep
         foreach (var (flag, val) in new[] { ("--instance", a.Instance), ("--profile", a.Profile), ("--game", a.Game) })
             if (!string.IsNullOrEmpty(val)) { common.Add(flag); common.Add(val); }
         var extra = a.ProbeArgs.Length > 0 ? PyText.Split(a.ProbeArgs) : [];
+        if (extra.Contains("--primitive-solidity"))
+            throw new SweepExit(1, "Use --primitive-solidity FILE on ordersweep so it can verify the file before reusing results.");
         var shared = common.Concat(extra).ToList();
+        var boxes = probes.Contains("strandprobe") && a.PrimitiveSolidity != null ? PyPath.Resolve(a.PrimitiveSolidity) : null;
+        string? boxHash = boxes == null ? null : Hashing.Sha256FileOrNull(boxes)
+            ?? throw new SweepExit(1, "The invisible box measurements could not be read. Check --primitive-solidity.");
         var (baseline, cands) = CandidateFiles(cdir, string.IsNullOrEmpty(a.Baseline) ? null : PyPath.Str(a.Baseline), a.MaxCandidates);
         var manifest = LoadManifest(cdir);
         // Which advice rules each candidate violates or satisfies, from the manifest.
@@ -397,7 +402,8 @@ public static class OrderSweep
             scanDoors && probe == "overlapprobe" && popProbes.Contains(probe) ? shared.Append("--door-reach") : shared;
 
         string KeyFor(string probe, string orderFile, string? baseEmit, string? reverseOf) =>
-            RequestKey(probe, exeSha[probe], Hashing.Sha256File(orderFile), baseEmit != null ? Hashing.Sha256File(baseEmit) : null, ProbeArguments(probe),
+            RequestKey(probe, exeSha[probe], Hashing.Sha256File(orderFile), baseEmit != null ? Hashing.Sha256File(baseEmit) : null,
+                       probe == "strandprobe" && boxes != null ? shared.Append("primitive-table:" + boxHash) : ProbeArguments(probe),
                        popProbes.Contains(probe) ? popSha : null, reverseOf != null ? Hashing.Sha256File(reverseOf) : null,
                        meshProbes.Contains(probe) ? string.Join("\n", meshFolders) : null);
 
@@ -410,9 +416,13 @@ public static class OrderSweep
         (long exit, bool refused, bool illegal, string emit, bool measured) RunProbe(string jobId, string probe, string orderFile,
                                                                                     string? baseEmit, string emit, string? reverseOf = null)
         {
+            bool usesBoxes = probe == "strandprobe" && boxes != null;
+            if (usesBoxes && Hashing.Sha256FileOrNull(boxes!) != boxHash)
+                throw new SweepExit(1, "The box measurements changed during the sweep. Start a new scan.");
             string k = KeyFor(probe, orderFile, baseEmit, reverseOf);
             var hit = cache.Lookup(k, jobId);
             var inputs = new PyDict { ["order"] = orderFile, ["base"] = baseEmit };
+            if (usesBoxes) inputs["primitiveSoliditySha256"] = boxHash;
             if (reverseOf != null) inputs["baselineEmit"] = reverseOf;
             if (hit is { } served)
             {
@@ -423,6 +433,7 @@ public static class OrderSweep
             if (baseEmit != null) argv.AddRange(["--base", baseEmit]);
             argv.AddRange(["--emit", emit]);
             argv.AddRange(ProbeArguments(probe));
+            if (usesBoxes) argv.AddRange(["--primitive-solidity", boxes!]);
             if (reverseOf != null) argv.AddRange([ReconcileReverse[probe], reverseOf]);
             string? pairOutput = null;
             if (PairResults.Contains(probe) && !a.NoPairResults)

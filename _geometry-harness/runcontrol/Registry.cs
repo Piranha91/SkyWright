@@ -149,10 +149,11 @@ public static class Registry
 
             if (adapter.ContainsKey("primitiveSolidityFlag"))
             {
-                if (!PyValue.Eq(kind, "probe-emit") || !PyValue.Eq(adapter.Get("exe"), "stateprobe"))
-                    problems.Add($"{cid}: adapter.primitiveSolidityFlag is passed only to stateprobe's probe-emit check, not by kind {kindText}");
+                if (!((PyValue.Eq(kind, "probe-emit") && PyValue.Eq(adapter.Get("exe"), "stateprobe"))
+                    || (PyValue.Eq(kind, "ordersweep-probe") && PyValue.Eq(adapter.Get("exe"), "strandprobe"))))
+                    problems.Add($"{cid}: only the state and stranded object checks accept adapter.primitiveSolidityFlag");
                 else if (!PyValue.Eq(adapter["primitiveSolidityFlag"], "--primitive-solidity"))
-                    problems.Add($"{cid}: adapter.primitiveSolidityFlag must be \"--primitive-solidity\", the flag stateprobe takes");
+                    problems.Add($"{cid}: adapter.primitiveSolidityFlag must be \"--primitive-solidity\"");
             }
             if (adapter.ContainsKey("populationFlag"))
             {

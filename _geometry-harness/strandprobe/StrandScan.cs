@@ -31,6 +31,7 @@ sealed record ScanRow(FormKey Ref, FormKey Cell, string? CellEdid, string Placer
 
 sealed class ScanResult
 {
+    public string TableHash { get; set; } = "none";
     public readonly HashSet<string> Plugins = new(StringComparer.OrdinalIgnoreCase);
     public readonly List<ScanRow> Rows = new();
     public readonly SortedDictionary<string, long> Coverage = new(StringComparer.Ordinal);
@@ -157,13 +158,11 @@ static class StrandScan
                     var lo = new Vec3(-half.X, -half.Y, -half.Z); var hi = new Vec3(half.X, half.Y, half.Z);
                     var rule = MeshReach.OfPrimitiveRule(bi.Type, false, r.CollisionLayerIndex, "not settled by the reach rules");
                     var decided = rule.Status == "no_geometry" ? rule
-                        : input.Table is { } table
-                            ? PrimitiveSolidity.Decide(new PrimitiveFacts(bk.ToString(), bi.Type, r.CollisionLayerIndex is { } li && layers.TryGet(li, out var ln) ? ln.EditorId ?? ln.FormKey.ToString() : null,
-                                                                          prim.Type, half, r.Position, r.Rotation), table, "no measurement")
-                            : new ReachRegion("refused", "no primitive table was given", Aabb.Empty, MeshReach.PolicyVersion, Array.Empty<string>(), Array.Empty<ReachPart>());
+                        : PrimitiveSolidity.ForPlacement(new PrimitiveFacts(bk.ToString(), bi.Type, null,
+                            prim.Type, half, r.Position, r.Rotation), r.Scale, r.CollisionLayerIndex, layers, input.Table, out _);
                     var blocks = StrandedRule.PrimitiveBlocks(decided.Status);
                     if (blocks == true) list.Add(new Blocker(fam, PlacedBox(lo, hi, r), null, name));
-                    else if (blocks is null) list.Add(new Blocker(fam, null, PlacedBox(lo, hi, r), name + ": " + decided.Reason));
+                    else if (blocks is null) list.Add(new Blocker(fam, null, PlacedBox(lo, hi, r), name, Why: decided.Reason));
                 }
             }
             return blockers[cell] = list;

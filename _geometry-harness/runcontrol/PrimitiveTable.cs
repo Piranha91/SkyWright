@@ -1,7 +1,7 @@
 namespace RunControl;
 
 /// <summary>The caller's measured primitive table. A plan freezes the explicitly named file and passes
-/// that copy to stateprobe; ambient environment variables and harness settings never select a table.</summary>
+/// that copy to stateprobe and strandprobe. Ambient settings never select a table.</summary>
 public static class PrimitiveTable
 {
     public const string FileName = "inputs/primitive-solidity.json";

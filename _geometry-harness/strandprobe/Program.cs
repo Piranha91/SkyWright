@@ -66,9 +66,15 @@ string profileDir = Path.Combine(mo2Folders.ProfilesDir, profileName), modsDir =
 string overwriteDir = mo2Folders.OverwriteDir, dataDir = Path.Combine(GamePath, "Data");
 
 IReadOnlyList<PrimitiveMeasurement>? table = null;
+string tableHash = "none";
 if (tablePath is not null)
 {
-    try { table = PrimitiveSolidity.Read(File.ReadAllText(tablePath)); }
+    try
+    {
+        var bytes = File.ReadAllBytes(tablePath);
+        tableHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        table = PrimitiveSolidity.Read(System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF'));
+    }
     catch (Exception ex) when (ex is IOException or ArgumentException or JsonException)
     { Console.Error.WriteLine($"strandprobe: the primitive table {tablePath} could not be read ({ex.Message}); point --primitive-solidity at station Q's table."); return 2; }
 }
@@ -116,6 +122,7 @@ Console.WriteLine($"strandprobe: {result.Population:N0} interior objects there a
 Console.WriteLine($"   clearance work: {result.ClearanceQueries:N0} questions, {result.BlockerCells:N0} room populations; {result.ReachShortcuts:N0} no-row reach decisions need no clearance");
 if (result.UncertainClearanceCells > 0) Console.WriteLine($"   {result.UncertainClearanceCells:N0} rooms retain full clearance work because an enable chain is unresolved");
 foreach (var (why, n) in result.Coverage) Console.WriteLine($"   {n,8:N0}  {why}");
+result.TableHash = tableHash;
 StrandEmit.Write(emitPath, result, baseFile, basePath, Instance, cfg.Identity("load-time", "baseline"), mirror);
 Console.WriteLine($"wrote {result.Rows.Count:N0} row(s) -> {emitPath}; elapsed {sw.Elapsed.TotalSeconds:0.0} s");
 return 0;

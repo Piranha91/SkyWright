@@ -56,7 +56,8 @@ static class StrandEmit
                 + string.Join("; ", noRow.Select(kv => $"{kv.Key} {kv.Value}")) + (mirror ? "" : "; instrument run: --no-mirror")),
         };
         return new ConflictFile("strandprobe", instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage,
-                                baseFile is null ? null : Predicates(baseFile, res), basePath, "load-time", "baseline", identity);
+                                baseFile is null ? null : Predicates(baseFile, res), basePath, "load-time", "baseline", identity,
+                                MeasurementPolicy: "strand-v2|primitive-table=" + res.TableHash);
     }
 
     static float[][]? Box(Aabb? b) => b is { IsEmpty: false } x ? new[] { new[] { x.Min.X, x.Min.Y, x.Min.Z }, new[] { x.Max.X, x.Max.Y, x.Max.Z } } : null;
@@ -76,7 +77,7 @@ static class StrandEmit
         System.IO.File.WriteAllText(path + ".reach.json", JsonSerializer.Serialize(new
         {
             rule = new { StrandedRule.Reach, StrandedRule.Tolerance, band = new[] { StrandedRule.BandLo, StrandedRule.BandHi }, mirror },
-            population = res.Population, leftByCut = res.LeftByCut, measured = res.Measured, coverage = res.Coverage, rows,
+            primitiveTable = res.TableHash, population = res.Population, leftByCut = res.LeftByCut, measured = res.Measured, coverage = res.Coverage, rows,
             work = new { res.ClearanceQueries, res.BlockerCells, res.ReachShortcuts, res.UncertainClearanceCells },
             // an instrument run over named cells (--cells) also lists every object without a row, with its reason
             noRows = res.All.Where(kv => kv.Value.State == StrandedState.NoRow).OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal)

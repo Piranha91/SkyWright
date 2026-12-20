@@ -227,7 +227,7 @@ public static class GenericRows
             argv.AddRange([PyValue.Truthy(adapter.Get("populationFlag")) ? (string)adapter["populationFlag"]! : "--population", pfile]);
         }
         var table = Ev.OrEmpty(Ev.OrEmpty(plan.Get("inputs")).Get("primitiveSolidity"));
-        if (Ev.Eq(kind, "probe-emit") && PyValue.Truthy(adapter.Get("primitiveSolidityFlag")) && PyValue.Truthy(table.Get("given")))
+        if (PyValue.Truthy(adapter.Get("primitiveSolidityFlag")) && PyValue.Truthy(table.Get("given")))
         {
             // the plan's frozen copy of the measured primitive table, gated by its hash
             string tfile = PyPath.Join(ex.Run, (string)table["file"]!);
