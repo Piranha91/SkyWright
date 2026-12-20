@@ -82,7 +82,14 @@ if (args.Length >= 3 && args[0] == "--navgrid-oracle") return NavGridOracle.Run(
 if (args.Length is 1 or 2 && args[0] == "--navgrid-selftest") return NavGridSelfTest.Run(args.Length == 2 ? args[1] : null);
 if (args.Length >= 2 && args[0] == "--write-navi-master-fixture") { Console.WriteLine(NavRepairFixture.WriteNaviMasterCase(args[1])); return 0; }
 if (args.Length >= 3 && args[0] == "--write-mover-fixture" && args[2].StartsWith("set", StringComparison.Ordinal)) { Console.WriteLine(NavRepairFixture.WriteSetCase(args[1], args[2])); return 0; }
-if (args.Length >= 2 && args[0] == "--write-mover-fixture") { Console.WriteLine(NavRepairFixture.WriteMoverCase(args[1], doors: args.Skip(2).Contains("doors"), neighbour: args.Skip(2).Contains("neighbour"), island: args.Skip(2).FirstOrDefault(a => a.StartsWith("island-", StringComparison.Ordinal)))); return 0; }
+if (args.Length >= 2 && args[0] == "--write-mover-fixture")
+{
+    var flags = args.Skip(2).ToArray();
+    Console.WriteLine(NavRepairFixture.WriteMoverCase(args[1], doors: flags.Contains("doors"), neighbour: flags.Contains("neighbour"),
+        island: flags.SingleOrDefault(a => a.StartsWith("island-", StringComparison.Ordinal)),
+        approach: flags.SingleOrDefault(a => a.StartsWith("doors-", StringComparison.Ordinal))));
+    return 0;
+}
 if (args.Length >= 2 && args[0] == "--write-navrepair-fixture") { Console.WriteLine(string.Join(Environment.NewLine, NavRepairFixture.Write(args[1]))); return 0; }
 
 // The command line (NavownArgs.cs): an argument it does not know is refused by name, before anything is read.
@@ -1211,7 +1218,11 @@ if (emitPath is not null)
             return new MoverVersion(mover, owner, navSize[(r.Nav, p.Mover)].T, navSize[(r.Nav, r.Owner)].T,
                                     clobbered ? $"{r.Nav} ({mover} > {owner})" : null, p.Others.Select(o => pluginKey[o].FileName.String).ToList());
         }
-        NavRepairPlan GroundNow() => NavRepair.Ground(winGeom, groundFindings.Select(r => new GroundRow(r.Nav, r.Facts ?? Array.Empty<GroundVertex>(), MoverOf(r))).ToList(), ground.Band, edgeTol, scope, islands, naviView.Problem);
+        using var uvResolver = LoadOrderResolver.Build(paths);
+        var uvView = uvResolver.Capture();
+        using var doorSession = uvView.OpenSession();
+        NavRepairPlan GroundNow() => NavRepair.Ground(winGeom, groundFindings.Select(r => new GroundRow(r.Nav, r.Facts ?? Array.Empty<GroundVertex>(), MoverOf(r))).ToList(), ground.Band, edgeTol, scope, islands, naviView.Problem,
+            door => NavUseVersionPlan.ArrivalOf(uvView, doorSession, door));
         var groundPlan = GroundNow();
         NaviPlan naviPlan;
         var useVersions = new List<System.Text.Json.Nodes.JsonObject>();
@@ -1229,8 +1240,6 @@ if (emitPath is not null)
             var naviRefused = new Dictionary<FormKey, string>();
             var uvPlans = new Dictionary<FormKey, (string? Refused, UseVersionPlan? U)>();   // a set's own plan does not depend on the other rows
             Dictionary<FormKey, (string Path, List<NavEdgeLink> Links)>? inbound = null;
-            using var uvResolver = LoadOrderResolver.Build(paths);
-            var uvView = uvResolver.Capture();
             while (true)
             {
                 useVersions.Clear(); superseded.Clear();

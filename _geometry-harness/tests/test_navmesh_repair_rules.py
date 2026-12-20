@@ -50,8 +50,8 @@ once plainly, once with --edge-tolerance 8,64 (the border rules, independent of 
           is refused beside a row touching what it changes or was matched against (2603).
     2599-2601  the mover case (navownprobe --write-mover-fixture: Mover.esp raises the ground under GM and re-cuts it, Revert.esp
           reverts it): the ground row is refused and a use_version row carries Mover's version (2599); R1 writes it, reads it
-          back against the re-planned version and masters Revert.esp (2600); a tampered row and a stand-alone read-back of
-          a use_version row are refused (2601).
+          back against the re-planned version and masters Revert.esp (2600); both reopening and writing refuse a tampered row,
+          and reopening verifies the unchanged version (2601).
     2490-2493  the plan on in-memory navmeshes (navownprobe --navrepair-selftest): a cut renumbers a later table entry; a
           height move that would leave a matched link 200 u apart is refused; the same move with the neighbour moving too
           is planned; a vertex that cannot be told refuses its navmesh.
@@ -703,7 +703,7 @@ class MoverLab:
     """navownprobe --write-mover-fixture laid out as an MO2 instance; one plan run and one R1 write."""
 
     def __init__(self, tmp: Path, doors: bool = False):
-        inst, game = _mover_instance(tmp, ["doors"] if doors else [])
+        inst, game = _mover_instance(tmp, ["doors-level"] if doors else [])
         self.tmp, self.plan_path = tmp, tmp / "plan.json"
         self.log = run([exe("navownprobe"), "--instance", inst, "--game", game, "--profile", "P", "--emit", tmp / "emit.json", "--repair-plan", self.plan_path])
         self.plan = json.loads(self.plan_path.read_text(encoding="utf-8")) if self.log.returncode == 0 and self.plan_path.exists() else None
@@ -792,10 +792,23 @@ def t2601():
     assert w.returncode != 0 and "no longer plans the same" in (w.stdout + w.stderr), f"exit {w.returncode}: {(w.stdout + w.stderr)[-600:]}"
     assert not (M.tmp / "patch2" / "Tampered.esp").exists(), "a patch was written from a tampered use_version row"
     r = run([exe("navownprobe"), "--repair-readback", M.plan_path, M.out, M.tmp / "standalone-readback.json"])
-    assert r.returncode == 1 and "only navedit write --repair-plan can hold" in (r.stdout + r.stderr), f"exit {r.returncode}: {(r.stdout + r.stderr)[-600:]}"
+    assert r.returncode == 0, f"exit {r.returncode}: {(r.stdout + r.stderr)[-600:]}"
+    r = run([exe("navownprobe"), "--repair-readback", bp, M.out, M.tmp / "tampered-readback.json"])
+    assert r.returncode == 1 and "no longer plans the same" in (r.stdout + r.stderr), (r.stdout + r.stderr)[-600:]
 
 
 DA, DB, DC = sk("000D31"), sk("000D32"), sk("000D33")
+
+
+def check_entrances(version):
+    doors = {d["door"].lower(): d for d in version["doorConnections"]}
+    assert len(doors) == len(version["doorConnections"]) == 3, doors
+    for key, other, x in ((DA, DB, 13030), (DB, DA, 13230)):
+        d = doors[key.lower()]
+        assert d["destination"].lower() == other.lower() and d["returnPosition"] == [x, 530, 202], d
+        assert d["near"]["position"] == [x, 530, 200] and d["far"]["to"].lower() == key.lower(), d
+        assert not d.get("problem"), d
+    assert not doors[DC.lower()].get("destination") and not doors[DC.lower()].get("problem"), doors
 
 
 def t2604():
@@ -818,6 +831,7 @@ def t2604():
     navi = [c for c in rb["carried"] if c.get("type") == "NavigationMeshInfoMap"]
     assert rb["holds"] is True and navi and navi[0]["holds"] and navi[0].get("planned"), f"read-back: holds {rb['holds']}, NAVI {navi}"
     u = uv[0]["useVersion"]
+    check_entrances(u)
     assert [d["door"].lower() for d in u["doors"]["added"]] == [DC.lower()] and u["doors"]["dropped"] == [], u["doors"]
     entries = (u.get("navi") or {}).get("entries") or []
     assert len(entries) == 1 and entries[0]["navmesh"].lower() == GM.lower() and entries[0]["winnerIndex"] == 0, entries
@@ -833,7 +847,7 @@ def navedit_mover():
     global _NAVEDIT_MOVER
     if _NAVEDIT_MOVER is None:
         tmp = Path(tempfile.mkdtemp(prefix="navmesh-repair-navedit-mover-"))
-        inst, game = _mover_instance(tmp, ["doors", "neighbour"])
+        inst, game = _mover_instance(tmp, ["doors-level", "neighbour"])
         navedit = buildlayout.program_under(PROBES, "navedit")
         (tmp / "edits.json").write_text(json.dumps({"edits": [{"navmesh": GM, "use_version": "Mover.esp"}]}), encoding="utf-8")
         plan = run([navedit, "plan", "--edits", tmp / "edits.json", "--out", tmp / "plan.json", "--instance", inst, "--game", game, "--profile", "P"])
@@ -859,6 +873,7 @@ def t2606():
     assert write is not None and write.returncode == 0, f"navedit write exit {write.returncode if write else None}: {said}"
     assert "ok   NAVI follows Mover.esp's version of 000B10:Skyrim.esm" in write.stdout, f"the version check: {said}"
     assert "ok   NAVI 000C00:Skyrim.esm is its winner's with exactly the planned entries changed" in write.stdout, f"the NAVI check: {said}"
+    check_entrances(rows[0]["useVersion"])
     entries = rows[0]["navi"]["entries"]
     assert [e["navmesh"].lower() for e in entries] == [GM.lower()], f"entries {entries} (GN's must not be touched)"
     e = entries[0]
@@ -904,6 +919,67 @@ def navedit_edit(variant, edits, name):
     out = d / "out" / f"{name}.esp"
     write = run([navedit, "write", "--plan", d / "plan.json", "--out", out]) if plan.returncode == 0 else None
     return rows, plan, write, out
+
+
+def door_refusals():
+    """Keep both raised entrances as a refusal. Each damaged connection must also fail before any file is written."""
+    edits = [{"navmesh": GM, "use_version": "Mover.esp"}]
+    navedit = buildlayout.program_under(PROBES, "navedit")
+    for variant, reason in (("doors", "different surface"), ("doors-lost", "remove door"), ("doors-invalid", "cannot read"),
+                            ("doors-duplicate", "ambiguous"), ("doors-redirect", "returns to"), ("doors-unreadable", "base record")):
+        rows, plan, write, out = navedit_edit(variant, edits, variant)
+        assert len(rows) == 1 and plan.returncode == 1 and rows[0]["status"] == "refused", (variant, rows)
+        why = str(rows[0]["why"]).lower()
+        assert reason in why and DA.lower() in why, (variant, why)
+        if variant == "doors":
+            assert DB.lower() in why, why
+        assert write is None, variant
+        forced = run([navedit, "write", "--plan", out.parent.parent / "plan.json", "--out", out])
+        assert forced.returncode and "refused edits" in forced.stdout + forced.stderr and not out.exists(), variant
+
+
+def reopen_entrances():
+    """A separate process verifies a real write against each current door. Neither the patch nor the plan is edited."""
+    with tempfile.TemporaryDirectory(prefix="nr-door-readback-") as root:
+        m = MoverLab(Path(root), doors=True)
+        assert m.write and m.write.returncode == 0
+        original = m.out.read_bytes()
+        for variant in ("doors-level", "doors-redirect", "doors-unreadable", "doors-return", "doors-moved",
+                        "doors-lost", "doors-duplicate", "doors-invalid", "doors-level"):
+            src = island_lab(variant)[3]
+            for plugin in MOVER_ORDER:
+                shutil.copyfile(src / plugin, m.tmp / "instance" / "mods" / Path(plugin).stem / plugin)
+            report = m.tmp / (variant + ".json")
+            r = run([exe("navownprobe"), "--repair-readback", m.plan_path, m.out, report])
+            rb = json.loads(report.read_text(encoding="utf-8"))
+            ok = variant == "doors-level"
+            assert r.returncode == (0 if ok else 1) and rb["holds"] == ok, (variant, rb)
+            if not ok:
+                assert DA.lower() in str(rb["doorFailures"] + rb["reopenFailures"]).lower(), (variant, rb)
+                assert DA.lower() in (r.stdout + r.stderr).lower(), variant
+            assert original == m.out.read_bytes()
+
+
+def stale_doors():
+    """The order and navmesh bytes stay identical. Reopen the records behind the plan before writing."""
+    navedit = buildlayout.program_under(PROBES, "navedit")
+    with tempfile.TemporaryDirectory(prefix="nr-entrances-") as folder:
+        tmp = Path(folder)
+        inst, game = _mover_instance(tmp, ["doors-level"])
+        edits = tmp / "edits.json"
+        edits.write_text(json.dumps({"edits": [{"navmesh": GM, "use_version": "Mover.esp"}]}), encoding="utf-8")
+        plan = tmp / "plan.json"
+        p = run([navedit, "plan", "--edits", edits, "--out", plan, "--instance", inst, "--game", game, "--profile", "P"])
+        assert p.returncode == 0, p.stdout + p.stderr
+        check_entrances(json.loads(plan.read_text(encoding="utf-8"))["edits"][0]["useVersion"])
+        for variant, why in (("doors-moved", "changed since the preview"), ("doors-return", "changed since the preview"),
+                             ("doors-redirect", "returns to"), ("doors-unreadable", "base record")):
+            src = island_lab(variant)[3] / "Skyrim.esm"
+            shutil.copyfile(src, inst / "mods" / "Skyrim" / "Skyrim.esm")
+            out = tmp / "out" / (variant + ".esp")
+            w = run([navedit, "write", "--plan", plan, "--out", out])
+            msg = (w.stdout + w.stderr).lower()
+            assert w.returncode and why in msg and DA.lower() in msg and not out.exists(), (variant, msg[-800:])
 
 
 def row_said(rows):
@@ -1641,12 +1717,15 @@ CASES = [
     ("2597 self-test: the mover refusal keeps the refusal order", lambda: selftest("2597")),
     ("2598 self-test: a band one-way link yields to an in-tolerance match", lambda: selftest("2598")),
     ("2603 self-test: a use_version row shares a patch only with rows it does not touch", lambda: selftest("2603")),
+    ("approach navedit refuses raised, missing, ambiguous, redirected and unreadable entrances", door_refusals),
+    ("reopendoor re-plan and check the patch in a new process after changing only the source records", reopen_entrances),
+    ("staledoor navedit checks both door placements and return points again before writing", stale_doors),
     ("2604 R1, mover door case: the navmesh info map's linked doors follow the version's door table", t2604),
     ("2605 self-test: the navmesh info map change for a carried version", lambda: selftest("2605")),
     ("2606 navedit, mover neighbour case: the navmesh info map drops a neighbour the version no longer links into", t2606),
     ("2599 plan, mover case: ground refused, use_version planned", t2599),
     ("2600 R1, mover case: the mover's version written, read back, its superseded plugin mastered", t2600),
-    ("2601 R1, mover case: a tampered use_version row and a stand-alone read-back are refused", t2601),
+    ("2601 R1, mover case: a tampered use_version row is refused on write and on reopen", t2601),
     ("2658 self-test: following the ground on an island plans, with its island data", lambda: selftest("2658")),
     ("2659 self-test: a ground row's island change beside a relink of the same entry is refused", lambda: selftest("2659")),
     ("2660 navedit, island-version: use_version carries the version's own island data", t2660),

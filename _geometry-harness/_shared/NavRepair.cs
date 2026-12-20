@@ -352,7 +352,8 @@ public static class NavRepair
     /// <summary>The follow-the-ground plan for <paramref name="rows"/>: every used vertex within <paramref name="band"/> of its
     /// author's ground moves by what the ground moved under it, and the box's z is recomputed.</summary>
     public static NavRepairPlan Ground(IReadOnlyDictionary<FormKey, WinningNav> nav, IReadOnlyList<GroundRow> rows, float band, EdgeTolerance tol,
-                                       ISet<FormKey>? scope = null, IReadOnlyDictionary<FormKey, NavIslandData>? islands = null, string? naviProblem = null)
+                                       ISet<FormKey>? scope = null, IReadOnlyDictionary<FormKey, NavIslandData>? islands = null, string? naviProblem = null,
+                                       Func<FormKey, (Vec3? Position, string? Problem)>? arrival = null)
     {
         var plan = new NavRepairPlan();
         var moved = new Dictionary<FormKey, NavmeshGeometry>();
@@ -375,9 +376,9 @@ public static class NavRepair
                 p.Status = "refused";
                 p.Why.Add($"{mv.Mover} moved the ground under {r.Nav} and ships its own re-cut of it "
                         + $"({mv.MoverTris} triangles; {mv.Winner}'s has {mv.WinnerTris}), but {mv.Winner}'s version overrides it; following the ground "
-                        + $"would lay {mv.Winner}'s navmesh over what {mv.Mover} built there, so carry {mv.Mover}'s version instead (navedit use_version)"
+                        + $"would lay {mv.Winner}'s navmesh over what {mv.Mover} built there. The separate use_version check decides whether {mv.Mover}'s version can be used safely"
                         + (mv.Clobbered is { } cl ? $"; this is the CLOBBERED row {cl}, seen from the ground" : "")
-                        + (mv.OtherMovers is { Count: > 0 } om ? $"; {string.Join(", ", om)} also moved ground under it, which that version may not fit, so check those parts after carrying it" : ""));
+                        + (mv.OtherMovers is { Count: > 0 } om ? $"; {string.Join(", ", om)} also moved ground under it, which that version may not fit, so those parts need a separate check" : ""));
                 continue;
             }
             int unclear = r.Vertices.Count(v => v.CannotTell);
@@ -394,6 +395,18 @@ public static class NavRepair
             if (ch.Vertices.Count == 0) { p.Status = "refused"; p.Why.Add("no vertex sits on its author's ground where the ground moved"); continue; }
             if (unclear > 0) { p.Status = "refused"; p.Why.Add($"{unclear} of its vertices cannot be told (the terrain's two diagonals disagree), so moving their neighbours could tear it; it is left as it is"); continue; }
             var used = UsedExtent(w.Geom.Triangles, verts);
+            if (w.Geom.DoorTriangles is { Count: > 0 })
+            {
+                Vec3? ReturnPoint(FormKey door)
+                {
+                    if (arrival == null) return null;
+                    var marker = arrival(door);
+                    if (marker.Problem is { } reason) p.Why.Add(reason);
+                    return marker.Position;
+                }
+                NavEdit.CheckDoorApproaches([new(w.Geom, w.Geom with { Vertices = verts })], p.Why, ReturnPoint);
+                if (p.Why.Count > 0) { p.Status = "refused"; continue; }
+            }
             ch.Min = w.Geom.Min with { Z = used.Min.Z }; ch.Max = w.Geom.Max with { Z = used.Max.Z };
             p.Change = ch;
             p.Why.Add($"{ch.Vertices.Count} vertices follow the ground the later plugin moved; the box's z becomes {F(used.Min.Z)} to {F(used.Max.Z)}");

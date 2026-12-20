@@ -66,7 +66,7 @@ public sealed record UseVersionResult(string Status, IReadOnlyList<string> Why, 
 }
 
 /// <summary>One member of a carried set (R10): the navmesh as the game takes it now, and the version carried over it.</summary>
-public sealed record SetMember(NavmeshGeometry Winner, NavmeshGeometry Version);
+public sealed record SetMember(NavmeshGeometry Winner, NavmeshGeometry Version, FormKey? Space = null, FormKey? NewSpace = null);
 
 /// <summary>A carried set's outcome (R10): "planned" with each member's result (its geometry, grid and own ops), every outside
 /// navmesh whose links into the set were re-pointed (one merged change each), all the write ops, and how many neighbour links
@@ -845,7 +845,7 @@ public static class NavEdit
         return true;
     }
 
-    static void CheckDoorApproaches(IReadOnlyList<SetMember> members, List<string> why, Func<FormKey, Vec3?>? landing)
+    internal static void CheckDoorApproaches(IReadOnlyList<SetMember> members, List<string> why, Func<FormKey, Vec3?>? landing)
     {
         var before = new List<(FormKey Door, string At, Approach Floor, NavmeshGeometry Mesh, int Index)>();
         var after = new List<(FormKey Door, string At, Approach Floor, NavmeshGeometry Mesh, int Index)>();
@@ -866,6 +866,8 @@ public static class NavEdit
             Read(m.Winner, false);
             Read(m.Version, true);
         }
+        var originalSpaces = members.ToDictionary(m => m.Winner.FormKey, m => m.Space);
+        var proposedSpaces = members.ToDictionary(m => m.Version.FormKey, m => m.NewSpace);
         foreach (var row in before)
         {
             var targets = after.Where(t => t.Door == row.Door).ToList();
@@ -877,23 +879,33 @@ public static class NavEdit
             {
                 var dest = targets[0];
                 var marker = landing?.Invoke(row.Door);
-                if (!Covers(row.Floor, dest.Mesh, dest.Index, dest.Floor, marker))
+                var space = originalSpaces[row.Mesh.FormKey];
+                if (space != proposedSpaces[dest.Mesh.FormKey] || space is { IsNull: true }
+                    || !Covers(row.Floor, dest.Mesh, dest.Index, dest.Floor, marker))
                     why.Add($"Door {row.Door} would use a different surface. SkyWright could not match {row.At} to {dest.At}.");
                 if (marker is not { } point) continue;
-                // XTEL may land beyond the triangle listed for the door. Preserve each level
-                // at that position without making assumptions about which level the game picks.
-                for (int i = 0; i < row.Mesh.Triangles.Count; i++)
+                // A return can be on another member of the set. Compare every level
+                // at that point in the same world or interior. Coincident interior
+                // coordinates in an unrelated cell must never supply a floor.
+                var originals = members.Where(m => m.Space == space).Select(m => m.Winner);
+                var replacements = members.Where(m => m.NewSpace == space).Select(m => m.Version);
+                IEnumerable<(NavmeshGeometry Mesh, int Index, Approach Floor)> AtPoint(IEnumerable<NavmeshGeometry> meshes)
                 {
-                    if (Approach.Read(row.Mesh, i) is not { } old || !old.Inside(point)) continue;
-                    int matches = 0;
-                    for (int j = 0; j < dest.Mesh.Triangles.Count; j++)
-                    {
-                        if (Approach.Read(dest.Mesh, j) is not { } next || !next.Inside(point)) continue;
-                        if (Covers(old, dest.Mesh, j, next, point)) matches++;
-                    }
-                    if (matches != 1)
-                        why.Add($"The return to door {row.Door} would have {(matches == 0 ? "no matching floor" : "more than one matching floor")} at {row.Mesh.FormKey} triangle {i}.");
+                    foreach (var mesh in meshes)
+                        for (int i = 0; i < mesh.Triangles.Count; i++)
+                            if (Approach.Read(mesh, i) is { } f && f.Inside(point)) yield return (mesh, i, f);
                 }
+                var floors = AtPoint(originals).ToList();
+                var next = AtPoint(replacements).ToList();
+                foreach (var old in floors)
+                {
+                    int matches = next.Count(n => Covers(old.Floor, n.Mesh, n.Index, n.Floor, point));
+                    if (matches != 1)
+                        why.Add($"The return to door {row.Door} would have {(matches == 0 ? "no matching floor" : "more than one matching floor")} at {old.Mesh.FormKey} triangle {old.Index}.");
+                }
+                foreach (var extra in next)
+                    if (!floors.Any(f => f.Floor.SamePlane(extra.Floor)))
+                        why.Add($"The return to door {row.Door} would have a different floor at {extra.Mesh.FormKey} triangle {extra.Index}.");
             }
         }
         foreach (var added in after.GroupBy(d => d.Door).Where(g => g.Count() > 1 && !before.Any(t => t.Door == g.Key)))
@@ -1272,6 +1284,12 @@ public static class NavUseVersionPlan
 
     static JsonArray Vector(Vec3 p) => new(p.X, p.Y, p.Z);
 
+    public static (Vec3? Position, string? Problem) ArrivalOf(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey key)
+    {
+        var door = ReadDoor(view, session, key);
+        return (door.Arrival, door.Why);
+    }
+
     static DoorReview ReadDoor(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey key)
     {
         JsonObject Pose(Mutagen.Bethesda.Skyrim.IPlacedObjectGetter door)
@@ -1441,6 +1459,17 @@ public static class NavUseVersionPlan
         var doorReviews = new Dictionary<FormKey, DoorReview>();
         DoorReview ReviewDoor(FormKey key)
             => doorReviews.TryGetValue(key, out var read) ? read : doorReviews[key] = ReadDoor(view, session, key);
+        FormKey Space(string plugin, FormKey id)
+        {
+            var record = view.GetRecord(session, plugin, id, typeof(Mutagen.Bethesda.Skyrim.INavigationMeshGetter))
+                as Mutagen.Bethesda.Skyrim.INavigationMeshGetter;
+            return record?.Data?.Parent switch
+            {
+                Mutagen.Bethesda.Skyrim.IWorldspaceNavmeshParentGetter w => w.Parent.FormKey,
+                Mutagen.Bethesda.Skyrim.ICellNavmeshParentGetter c => c.Parent.FormKey,
+                _ => FormKey.Null
+            };
+        }
         // planned, and grown, until nothing more can join
         var inboundIndex = inbound();
         var incoming = InboundSources(inboundIndex);
@@ -1457,7 +1486,11 @@ public static class NavUseVersionPlan
                     foreach (var fk in sources)
                         if (!members.Contains(fk) && !near.ContainsKey(fk) && Game(fk) is { } g) near[fk] = g;
             }
-            r = NavEdit.UseVersionSet(members.Select(k => new SetMember(winners[k].Geom, VersionOf(k)!)).ToList(), Path.GetFileName(fromPath), near,
+            bool hasEntrances = members.Any(k => winners[k].Geom.DoorTriangles is { Count: > 0 });
+            var compared = members.Select(k => hasEntrances
+                ? new SetMember(winners[k].Geom, VersionOf(k)!, Space(winners[k].Plugin, k), Space(from, k))
+                : new SetMember(winners[k].Geom, VersionOf(k)!)).ToList();
+            r = NavEdit.UseVersionSet(compared, Path.GetFileName(fromPath), near,
                                       NavRuleDefaults.Edge, m => view.ResolveWinner(m)?.WinnerPlugin, PWins, Ending, d => ReviewDoor(d).Arrival);
             if (mode != UseVersionSetMode.Grown || r.Status == "planned") break;
             var join = r.Need.Where(m => !members.Contains(m) && CanGrow(m)).ToList();

@@ -303,8 +303,15 @@ static class NavRepairFixture
     static IslandData IG() => Isl((12300, 500, 0), (12800, 800, 0), new[] { (12300f, 650f, 0f), (12650f, 650f, 5f), (12900f, 650f, 0f) }, (0, 1, 2));
     static NavigationMapInfo Island(NavigationMapInfo i, IslandData? d) { if (d is not null) { i.Unknown = 32; i.Island = d; } return i; }
 
-    public static string WriteMoverCase(string dir, bool doors = false, bool neighbour = false, string? island = null)
+    public static string WriteMoverCase(string dir, bool doors = false, bool neighbour = false, string? island = null, string? approach = null)
     {
+        if (approach is not null)
+        {
+            if (doors || approach is not ("doors-level" or "doors-lost" or "doors-duplicate" or "doors-redirect"
+                or "doors-unreadable" or "doors-moved" or "doors-return" or "doors-invalid"))
+                throw new ArgumentException($"Unexpected door fixture {approach}");
+            doors = true;
+        }
         if (island is not null && !IslandVariants.Contains(island)) throw new ArgumentException($"'{island}' is not an island variant ({string.Join(", ", IslandVariants)})");
         if (island is not null && (doors || neighbour)) throw new ArgumentException("an island variant is written without the doors and neighbour variants");
         if (island is not null) return WriteIslandCase(dir, island);
@@ -315,16 +322,80 @@ static class NavRepairFixture
         Directory.CreateDirectory(dir);
         var mKey = new ModKey("Mover", ModType.Plugin); var rKey = new ModKey("Revert", ModType.Plugin);
         string sp = Path.Combine(dir, "Skyrim.esm"), mp = Path.Combine(dir, "Mover.esp"), rp = Path.Combine(dir, "Revert.esp");
+        // The original "doors" case raises both entrances with the land. In the level
+        // cases the ground changes elsewhere. The three entrances keep their floors,
+        // even though their triangle indices and the order of the door rows change.
+        int Slot(FormKey k) => k == DA ? 0 : k == DB ? 1 : 2;
+        float DoorX(FormKey k) => 13000 + Slot(k) * 200;
         NavigationMesh WithDoors(NavigationMesh n, params (FormKey Door, short Tri)[] ds)
         {
-            if (doors) foreach (var (d, t) in ds) n.Data!.DoorTriangles.Add(new DoorTriangle { Door = new FormLink<IPlacedObjectGetter>(d), TriangleBeforeDoor = t, Unknown = HarnessShared.NavRepairNavi.LinkedDoorUnknown });
+            if (!doors) return n;
+            var data = n.Data!;
+            int first = data.Triangles.Count;
+            if (approach != null)
+            {
+                foreach (var door in new[] { DA, DB, DC })
+                {
+                    float x = DoorX(door);
+                    short a = (short)data.Vertices.Count;
+                    data.Vertices.Add(new P3Float(x, 500, 200));
+                    data.Vertices.Add(new P3Float(x + 150, 500, 200));
+                    data.Vertices.Add(new P3Float(x, 650, 200));
+                    data.Triangles.Add(new NavmeshTriangle
+                    {
+                        Vertices = new P3Int16(a, (short)(a + 1), (short)(a + 2)),
+                        EdgeLink_0_1 = -1, EdgeLink_1_2 = -1, EdgeLink_2_0 = -1
+                    });
+                }
+                data.Max = new P3Float(DoorX(DC) + 150, data.Max.Y, 200);
+                data.MaxDistanceX = data.Max.X - data.Min.X;
+                var grid = new List<byte>(BitConverter.GetBytes((uint)data.Triangles.Count));
+                for (ushort i = 0; i < data.Triangles.Count; i++) grid.AddRange(BitConverter.GetBytes(i));
+                data.NavmeshGrid = grid.ToArray();
+            }
+            foreach (var (d, t) in ds)
+            {
+                bool changed = d == DA && first == 4;
+                if (changed && approach == "doors-lost") continue;
+                void Add(short index) => data.DoorTriangles.Add(new DoorTriangle
+                {
+                    Door = new FormLink<IPlacedObjectGetter>(d), TriangleBeforeDoor = index,
+                    Unknown = HarnessShared.NavRepairNavi.LinkedDoorUnknown
+                });
+                if (changed && approach == "doors-duplicate") Add(0);
+                Add(approach == null ? t : changed && approach == "doors-invalid" ? (short)77 : (short)(first + Slot(d)));
+            }
             return n;
         }
         var sky = new SkyrimMod(SkyKey, Rel);
         var c3 = GridCell(3, Flat(LandK(3), 0));
         c3.NavigationMeshes.Add(WithDoors(VanillaGM(), (DA, 0), (DB, 1)));
         if (neighbour) c3.NavigationMeshes.Add(Fan(GN, 3, 14000, 500, 0));
-        if (doors)
+        if (approach != null)
+        {
+            var doorBase = S(0xD37);
+            sky.Doors.Add(new Door(doorBase, Rel) { EditorID = "RpLandingDoor" });
+            foreach (var key in new[] { DA, DB, DC })
+            {
+                float dx = key == DA && approach == "doors-moved" ? 5 : 0;
+                var placed = new PlacedObject(key, Rel)
+                {
+                    EditorID = $"RpMoverDoor{key.ID:X}",
+                    Placement = new Placement { Position = new P3Float(DoorX(key) + 30 + dx, 530, 200) }
+                };
+                placed.Base.SetTo(key == DA && approach == "doors-unreadable" ? S(0xD38) : doorBase);
+                if (key != DC)
+                {
+                    var far = key == DA ? DB : approach == "doors-redirect" ? DC : DA;
+                    float dy = key == DB && approach == "doors-return" ? 10 : 0;
+                    var trip = new TeleportDestination { Position = new P3Float(DoorX(far) + 30, 530 + dy, 202) };
+                    trip.Door.SetTo(far);
+                    placed.TeleportDestination = trip;
+                }
+                c3.Temporary.Add(placed);
+            }
+        }
+        else if (doors)
             foreach (var (d, x) in new[] { (DA, 12520f), (DB, 12600f), (DC, 12700f) })
                 c3.Temporary.Add(new PlacedObject(d, Rel) { EditorID = $"RpMoverDoor{d.ID:X}", Placement = new Placement { Position = new P3Float(x, 560, 0) } });
         sky.Worldspaces.Add(World(c3));

@@ -74,6 +74,26 @@ static class NavEditSelfTest
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         });
 
+        Case("a return can land on another mesh, but a different cell cannot replace that floor", () =>
+        {
+            var door = new FormKey(new ModKey("Clock", ModType.Plugin), 0x48C17);
+            var v = new List<Vec3> { new(0,0,0), new(100,0,0), new(0,100,0), new(100,100,0) };
+            var entrance = Geom(v, [new NavTri(0,1,2,0x400)]) with { DoorTriangles = [new(door,0)] };
+            var neighbourKey = new FormKey(door.ModKey, 0xE02);
+            var neighbour = Geom(v, [new NavTri(1,3,2,0)]) with { FormKey = neighbourKey };
+            var unrelated = neighbour with { FormKey = new FormKey(door.ModKey, 0x2345) };
+            var empty = neighbour with { Triangles = [] };
+            bool Safe(NavmeshGeometry other, FormKey space)
+            {
+                var reasons = new List<string>();
+                NavEdit.CheckDoorApproaches([new(entrance, entrance, neighbourKey, neighbourKey), new(neighbour, other, neighbourKey, space),
+                    new(unrelated, unrelated, door, door)], reasons, _ => new Vec3(80,80,2));
+                return reasons.Count == 0;
+            }
+            return Safe(neighbour, neighbourKey) && !Safe(empty, neighbourKey) && !Safe(neighbour, door)
+                ? null : "the neighbouring landing was lost or matched to a different cell";
+        });
+
         Case("a door can move or redirect without changing the mesh operations", () =>
         {
             const string key = "048C17:Clockwork.esp";

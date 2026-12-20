@@ -528,13 +528,49 @@ public static class NavRepairReadBack
         return m;
     }
 
+    /// <summary>Rebuild the version rows from their source plugins before writing or verifying an existing patch.</summary>
+    public static List<(JsonNode Row, UseVersionPlan U)> Replan(JsonNode plan, IReadOnlyList<string> order)
+    {
+        var uvRows = UseVersionRows(plan);
+        var uv = new List<(JsonNode Row, UseVersionPlan U)>();
+        if (uvRows.Count > 0)
+        {
+            using var uvResolver = LoadOrderResolver.Build(order);
+            var uvView = uvResolver.Capture();
+            var (uvNavi, uvNaviOpen) = NaviView.Read(order);
+            Dictionary<FormKey, (string Path, List<NavEdgeLink> Links)>? inbound = null;
+            try
+            {
+                foreach (var row in uvRows)
+                {
+                    var key = FormKey.Factory((string)row["source"]!);
+                    var from = (string)row["winner"]!["plugin"]!;
+                    var w = uvView.ResolveWinner(key);
+                    var wp = w is null ? null : order.FirstOrDefault(o => string.Equals(Path.GetFileName(o), w.Value.WinnerPlugin, StringComparison.OrdinalIgnoreCase));
+                    var geom = wp is null ? null : NavUseVersionPlan.Winning(wp, key);
+                    if (geom is null) throw new InvalidDataException($"{key} has no winning geometry on the plan's order now, so carrying {from}'s version cannot be re-planned; plan again.");
+                    var u = NavUseVersionPlan.NaviRefusal(uvNavi, key) is { } nvr
+                        ? new UseVersionPlan(nvr, Array.Empty<string>(), new List<RepairOp>(), new(), null)
+                        : NavUseVersionPlan.PlanSet(uvView, uvNavi, order, new[] { key }, from, UseVersionSetMode.Grown, () => inbound ??= NavUseVersionPlan.InboundIndex(order), (geom, w!.Value.WinnerPlugin));
+                    if (!u.Planned || NavRepairRunJson.OpsJson(u.Ops).ToJsonString() != row["edits"]!.ToJsonString())
+                        throw new InvalidDataException($"carrying {from}'s version of {key} no longer plans the same on this load order ({u.Refuse ?? (u.Why.Count > 0 ? string.Join(" ", u.Why) : "other ops")}); plan again.");
+                    if (NavUseVersionPlan.ChangedDoors(row["useVersion"], u.Row) is { } problem)
+                        throw new InvalidDataException($"{problem} Make a new repair plan.");
+                    uv.Add((row, u));
+                }
+            }
+            finally { foreach (var m in uvNaviOpen) m.Dispose(); }
+        }
+        return uv;
+    }
+
     /// <summary><c>navownprobe --repair-readback PLAN.json PATCH.esp OUT.json</c>: every planned navmesh in the patch against
     /// its winner with the plan applied, every NAVM in the patch a planned one, and every carried CELL and WRLD holding its parent plan on the
     /// plan's order (ParentDelta.ReadBack), any other carried record equal to its winner. Exit 0 when every check holds, 1 when one
     /// fails (each said in one sentence; a failing parent element names the take that fixes it), 2 when the inputs cannot be
     /// read. A planned use_version row (navownprobe's class "use_version") is held to <paramref name="expect"/>, the expected
-    /// state navedit write --repair-plan re-plans it to (GeometryDifferences, and its NAVI entries); without that map the row
-    /// fails, saying where it is checked, since this read alone cannot re-plan it.</summary>
+    /// state navedit write --repair-plan re-plans it to (GeometryDifferences, and its NAVI entries). When reopened separately, re-plan against
+    /// the same order and check two-way links and door destinations again.</summary>
     public static int Run(string planPath, string patchPath, string outPath,
                           IReadOnlyDictionary<FormKey, (NavmeshGeometry Geom, int[] OldIndex, string WinnerPath, bool Rebuilt)>? expect = null,
                           IReadOnlyList<ParentTake>? takes = null)
@@ -546,6 +582,24 @@ public static class NavRepairReadBack
         using var patch = SkyrimMod.CreateFromBinaryOverlay(patchPath, SkyrimRelease.SkyrimSE);
         var written = patch.EnumerateMajorRecords<INavigationMeshGetter>().ToDictionary(n => n.FormKey);
         var results = new JsonArray(); int failed = 0;
+        var order = plan["order"]?.AsArray().Select(x => (string)x!).ToList() ?? new List<string>();
+        var reopenErrors = new List<string>();
+        if (expect == null && UseVersionRows(plan).Count > 0)
+        {
+            try
+            {
+                var rows = Replan(plan, order);
+                expect = rows.SelectMany(x => x.U.Expect).ToDictionary(kv => kv.Key, kv => kv.Value);
+                var members = rows.SelectMany(x => Members(x.Row)).ToList();
+                reopenErrors.AddRange(TwoWay(order, patchPath, members).Why);
+            }
+            catch (Exception ex)
+            {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
+                reopenErrors.Add($"The saved plan could not be verified. {ex.Message}");
+            }
+            failed += reopenErrors.Count;
+        }
         var planned = new HashSet<FormKey>();
         var opened = new Dictionary<string, ISkyrimModDisposableGetter>(StringComparer.OrdinalIgnoreCase);
         try
@@ -580,7 +634,7 @@ public static class NavRepairReadBack
                     planned.Add(k);
                     List<string> diff;
                     if (expect is null || !expect.TryGetValue(k, out var e))
-                        diff = new() { $"{k} is carried by a use_version row, whose written state only navedit write --repair-plan can hold to the re-planned version; read the patch back with it" };
+                        diff = new() { $"{k} has no verified replacement to compare with the written version" };
                     else diff = GeometryDifferences(k, e.Geom, e.OldIndex, e.WinnerPath, e.Rebuilt, geoms.GetValueOrDefault(k), written.GetValueOrDefault(k))
                                 ?? new() { $"{k} is planned but not in the patch" };
                     // the carried navmesh's NAVI entry, as the game takes it with the patch last, against the version itself
@@ -593,7 +647,6 @@ public static class NavRepairReadBack
         finally { foreach (var m in opened.Values) m.Dispose(); }
         var extra = written.Keys.Where(k => !planned.Contains(k)).ToList();
         failed += extra.Count;
-        var order = plan["order"]?.AsArray().Select(x => (string)x!).ToList() ?? new List<string>();
         JsonArray carried, fixes; int carriedFailed;
         if (order.Count == 0) { carried = new JsonArray(); fixes = new JsonArray(); carriedFailed = 0; Console.Error.WriteLine("the plan names no order, so the carried records cannot be held to their winners; re-write it with navownprobe --repair-plan."); return 2; }
         var navi = plan["navi"];
@@ -634,6 +687,7 @@ public static class NavRepairReadBack
         var doc = new JsonObject
         {
             ["patch"] = patchPath, ["plan"] = planPath, ["holds"] = failed == 0, ["records"] = results,
+            ["reopenFailures"] = new JsonArray(reopenErrors.Select(x => (JsonNode)x).ToArray()),
             ["doorFailures"] = new JsonArray(connections.Select(x => (JsonNode)x).ToArray()),
             ["unplannedNavmeshes"] = new JsonArray(extra.Select(k => (JsonNode)k.ToString()).ToArray()),
             ["carried"] = carried, ["carriedFixes"] = fixes,
@@ -641,6 +695,7 @@ public static class NavRepairReadBack
         File.WriteAllText(outPath, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         foreach (var r in results)
             Console.WriteLine($"   {((bool)r!["holds"]! ? "holds" : "FAILS")}  {r["navmesh"]}" + ((bool)r["holds"]! ? "" : ": " + string.Join("; ", r["differences"]!.AsArray().Select(x => (string)x!))));
+        foreach (var reason in reopenErrors.Concat(connections).Distinct()) Console.WriteLine($"   FAILS  {reason}");
         foreach (var k in extra) Console.WriteLine($"   FAILS  {k}: in the patch but not in the plan");
         foreach (var c in carried)
             Console.WriteLine($"   {((bool)c!["holds"]! ? "holds" : "FAILS")}  carried {c["type"]} {c["record"]} ({CarriedHow(c)})"

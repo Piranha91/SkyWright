@@ -273,7 +273,11 @@ internal static class NavRepairLane
         if (exit != 0 || !File.Exists(plan))
             throw new InvalidOperationException($"navownprobe could not plan the repair (exit {exit}); its log is {Path.Combine(work, "preview.log")}: {Last(text)}");
         var doc = JsonNode.Parse(File.ReadAllText(plan))!;
-        var entries = doc["plans"]!.AsArray().Select(p => new RepairEntry((string)p!["source"]!, (string)p["class"]!, (string)p["status"]!, (string)p["why"]!,
+        // The probe's short summary names only its first refusal. Retain every affected entrance.
+        static string Reason(JsonNode p) => p["whyAll"] is JsonArray { Count: > 1 } reasons
+            ? string.Join(" ", reasons.Select(reason => (string)reason!))
+            : (string)p["why"]!;
+        var entries = doc["plans"]!.AsArray().Select(p => new RepairEntry((string)p!["source"]!, (string)p["class"]!, (string)p["status"]!, Reason(p),
             (bool)p["adjacencyChange"]!, p["edits"]!.AsArray().Count,
             p["invariants"]!.AsArray().Select(i => $"{((bool)i!["holds"]! ? "holds" : "FAILS")}: {(string)i["name"]!} ({(string)i["detail"]!})").ToList())).ToList();
         var unproven = doc["unproven"]!.AsArray().Where(u => string.Equals((string)u!["source"]!, navmesh, StringComparison.OrdinalIgnoreCase) || string.Equals((string)u["target"]!, navmesh, StringComparison.OrdinalIgnoreCase))
@@ -544,6 +548,8 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
     {
         Check(f);
         var p = _state.ForWrite(f.Row.Identity);
+        if (p.Set is null && p.Ops.Count == 0)
+            throw new InvalidOperationException($"The plan for {p.Navmesh} has no edit to write. {p.Sentence}");
         var (candidate, t, probe, work) = inputs();
         var before = NavRepairLane.FoldersOf(t);
         var route = p.Set is not null ? "navedit" : "houseCARL";

@@ -817,36 +817,9 @@ static class NavEditCli
         var ops = (plan["ops"] as JsonArray ?? new JsonArray()).Select(o => o!).ToList();
         // use_version rows: re-planned here on the plan's order by navedit's own code (NavUseVersionPlan), and written from that
         // plan after its ops are required to equal the row's, as navedit write --plan does; their ops carry a CopyFrom's source
-        var uvRows = NavRepairReadBack.UseVersionRows(plan);
-        var uv = new List<(JsonNode Row, UseVersionPlan U)>();
-        if (uvRows.Count > 0)
-        {
-            using var uvResolver = LoadOrderResolver.Build(order);
-            var uvView = uvResolver.Capture();
-            var (uvNavi, uvNaviOpen) = NaviView.Read(order);
-            Dictionary<FormKey, (string Path, List<NavEdgeLink> Links)>? inbound = null;
-            try
-            {
-                foreach (var row in uvRows)
-                {
-                    var key = FormKey.Factory((string)row["source"]!);
-                    var from = (string)row["winner"]!["plugin"]!;
-                    var w = uvView.ResolveWinner(key);
-                    var wp = w is null ? null : order.FirstOrDefault(o => string.Equals(Path.GetFileName(o), w.Value.WinnerPlugin, StringComparison.OrdinalIgnoreCase));
-                    var geom = wp is null ? null : Winning(wp, key);
-                    if (geom is null) throw new Refusal($"navedit write: {key} has no winning geometry on the plan's order now, so carrying {from}'s version cannot be re-planned; plan again.");
-                    var u = NavUseVersionPlan.NaviRefusal(uvNavi, key) is { } nvr
-                        ? new UseVersionPlan(nvr, Array.Empty<string>(), new List<RepairOp>(), new(), null)
-                        : NavUseVersionPlan.PlanSet(uvView, uvNavi, order, new[] { key }, from, UseVersionSetMode.Grown, () => inbound ??= InboundIndex(order), (geom, w!.Value.WinnerPlugin));
-                    if (!u.Planned || NavRepairRunJson.OpsJson(u.Ops).ToJsonString() != row["edits"]!.ToJsonString())
-                        throw new Refusal($"navedit write: carrying {from}'s version of {key} no longer plans the same on this load order ({u.Refuse ?? (u.Why.Count > 0 ? string.Join(" ", u.Why) : "other ops")}); plan again.");
-                    if (NavUseVersionPlan.ChangedDoors(row["useVersion"], u.Row) is { } problem)
-                        throw new Refusal($"navedit write: {problem} Make a new repair plan.");
-                    uv.Add((row, u));
-                }
-            }
-            finally { foreach (var m in uvNaviOpen) m.Dispose(); }
-        }
+        List<(JsonNode Row, UseVersionPlan U)> uv;
+        try { uv = NavRepairReadBack.Replan(plan, order); }
+        catch (InvalidDataException e) { throw new Refusal($"navedit write: {e.Message}"); }
         if (ops.Count == 0 && uv.Count == 0) throw new Refusal("navedit write: the repair plan carries no ops; write it again with navownprobe --repair-plan.");
         // the planner's exclusions, held again before anything is written (review of slice B, finding 3): a stale or edited plan
         // must not leave a patch on disk that no read-back can hold

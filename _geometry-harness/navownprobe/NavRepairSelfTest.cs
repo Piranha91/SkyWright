@@ -62,6 +62,19 @@ static class NavRepairSelfTest
             return State("EDGE-ONEWAY", 0) == PhysicalState.Unmeasured ? null : "ambiguous edge credited";
         });
 
+        Case("ground follows terrain without losing an entrance or its return", () =>
+        {
+            var (nav, g, h) = Pair();
+            var door = new FormKey(g.ModKey, 0x48C17);
+            nav[g] = nav[g] with { Geom = nav[g].Geom with { DoorTriangles = [new(door, 0)] } };
+            var full = NavRepair.Ground(nav, [Moved(g, 4, 200), Moved(h, 3, 200)], 38, Tol);
+            if (full.Plans.Any(p => p.Status != "refused" || p.Edits.Count != 0)
+                || !full.Plans.Single(p => p.Nav == g).Why.Any(s => s.Contains("048C17"))) return "moved an entrance or tore its link";
+            GroundRow edit = new(g, [new GroundVertex(3, 0, 200, false)]);
+            string Check(Vec3 position) => NavRepair.Ground(nav, [edit], 38, Tol, arrival: _ => (position, null)).Plans.Single().Status;
+            return Check(new(20,80,0)) == "refused" && Check(new(80,20,0)) == "planned" ? null : "return point on the adjacent triangle";
+        });
+
         // C2490: a cut takes its table entry, and a later entry's edge field is renumbered to follow it.
         Case("2490 cut-renumbers", () =>
         {

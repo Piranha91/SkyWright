@@ -72,6 +72,73 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
     readonly NavSetWorld _w;
     public NavSetLaneTests(NavSetWorld w) => _w = w;
 
+    const string EntranceMesh = "000B10:Skyrim.esm";
+
+    static RankedFinding EntranceRow() => new(1, new FindingRow("geometry.navmesh-ownership", "NAV-GROUND", "Skyrim.esm", "Mover.esp",
+        "The ground has moved", EntranceMesh, null, "the entrance test cell", "finding", "nav-ground|" + EntranceMesh), false, "", 0);
+
+    static RepairDesk EntranceDesk(NavSetWorld w) => new(
+        () => (w.Candidate, new WriteTarget(w.Instance, "P", w.DataDir, Path.Combine(w.Root, "output")),
+            NavRepairWorld.Probe, Path.Combine(w.Root, "work")),
+        t => Task.FromResult(PatchWriter.OpenInProcess(t, Path.Combine(w.Root, "core"), TestCorpus.Path, _ => { })),
+        () => NavRepairLane.NaveditExe(TestBuild.Layout.Root));
+
+    [Theory]
+    [InlineData("doors", "000D32")]
+    [InlineData("doors-redirect", "000D33")]
+    [InlineData("doors-unreadable", "base record")]
+    [InlineData("doors-lost", "remove door")]
+    [InlineData("doors-duplicate", "ambiguous")]
+    public async Task Damaged_entrance_is_named_and_not_recommended(string fixture, string problem)
+    {
+        using var w = new NavSetWorld(fixture);
+        var desk = EntranceDesk(w);
+        var row = EntranceRow();
+        var preview = await desk.PreviewAsync(row);
+        Assert.Null(preview.Set);
+        Assert.Empty(preview.Ops);
+        Assert.Contains("000D31", preview.Sentence);
+        Assert.Contains(problem, preview.Sentence);
+        Assert.DoesNotContain("so carry", preview.Sentence);
+        var why = await Assert.ThrowsAsync<InvalidOperationException>(() => desk.WriteAsync(row, "DoNotWrite"));
+        Assert.Contains("000D31", why.Message);
+        Assert.False(Directory.Exists(Path.Combine(w.Root, "output")));
+        await Assert.ThrowsAsync<InvalidOperationException>(EntranceDesk(w).TakeBackAsync);
+    }
+
+    [Fact]
+    public async Task Stable_entrances_survive_recheck_and_the_reopened_repair_can_be_taken_back()
+    {
+        using var w = new NavSetWorld("doors-level");
+        var desk = EntranceDesk(w);
+        var row = EntranceRow();
+        var preview = await desk.PreviewAsync(row);
+        Assert.NotNull(preview.Set);
+        RepairWritten saved;
+        try { saved = await desk.WriteAsync(row, "StableEntrances"); }
+        finally { await desk.DisposeWriterAsync(); }
+        Assert.Null(saved.NotChecked);
+        Assert.True(saved.ReadBackHolds, saved.Sentence);
+        Assert.Contains(saved.Checked, v => v.Record == EntranceMesh && v.Holds);
+        Assert.Contains(saved.Checked, v => v.Record.Contains("NavigationMeshInfoMap") && v.Holds);
+        Assert.DoesNotContain("could not compare", saved.Sentence);
+        Assert.Empty(saved.Created);
+        Assert.True(File.Exists(saved.Patch));
+        var reopened = EntranceDesk(w);
+        await reopened.TakeBackAsync();
+        Assert.False(File.Exists(saved.Patch));
+        await Assert.ThrowsAsync<InvalidOperationException>(reopened.TakeBackAsync);
+        var original = await reopened.PreviewAsync(row);
+        Assert.Equal(preview.Sentence, original.Sentence);
+        static JsonNode Evidence(RepairPreview p)
+        {
+            var result = JsonNode.Parse(File.ReadAllText(p.UnpatchedEmit))!.AsObject();
+            result.Remove("GeneratedUtc");
+            return result;
+        }
+        Assert.True(JsonNode.DeepEquals(Evidence(preview), Evidence(original)));
+    }
+
     [Fact]
     public async Task Incoming_only_neighbour_refuses_a_carried_set_that_would_leave_its_border()
     {
