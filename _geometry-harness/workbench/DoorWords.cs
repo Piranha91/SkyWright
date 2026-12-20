@@ -24,7 +24,10 @@ internal static partial class DoorWords
         try
         {
             var lines = System.Text.Json.JsonSerializer.Deserialize<CoverageLine[]>(data);
-            if (lines is not { Length: 2 } || lines.Any(x => x is null) || Limits(lines) is not { } limit) return null;
+            if (lines is null || lines.Any(x => x is null) || Limits(lines) is not { } limit) return null;
+            var missing = lines.Single(x => x.Population == walking).UnjudgeableTotal;
+            if (reason != $"extraction-failed: population '{walking}' judged 0 with {missing} unjudgeable: zero findings here is zero assessed subjects")
+                return null;
             return $"The earlier scan rejected this check because it could not assess walking. Its saved counts show {limit}";
         }
         catch (System.Text.Json.JsonException) { return null; }
@@ -34,8 +37,11 @@ internal static partial class DoorWords
     // Look up populations by name. Earlier files listed the unassessed walk first.
     internal static string? Limits(IReadOnlyList<CoverageLine>? lines)
     {
-        var links = lines?.FirstOrDefault(c => c.Population == "load doors: the far door leads back");
-        var walks = lines?.FirstOrDefault(c => c.Population == "load doors: characters walking on from where the door puts them");
+        if (lines is null || lines.Any(c => c == null)
+            || lines.Count(c => c.Population == "load doors: the far door leads back") != 1
+            || lines.Count(c => c.Population == "load doors: characters walking on from where the door puts them") != 1) return null;
+        var links = lines.First(c => c.Population == "load doors: the far door leads back");
+        var walks = lines.First(c => c.Population == "load doors: characters walking on from where the door puts them");
         if (links is not { Judged: > 0 } || walks is not { Judged: 0, UnjudgeableTotal: > 0 }) return null;
         var count = links.Judged == 1 ? "1 return link checked." : $"{links.Judged:N0} return links checked.";
         return count + " Door records alone cannot show whether the player lands safely or characters can walk away.";

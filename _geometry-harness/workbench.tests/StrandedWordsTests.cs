@@ -32,6 +32,29 @@ public sealed class StrandedWordsTests
             { Standing = RowScope.NotTested };
         Assert.Contains("animation", ScanScope.NotTestedWhy(row));
         Assert.Contains("SfStatic", StrandedWords.Sentence(row.CheckId, row.Summary));
+        var reported = row with { Identity = "clash", Physical = HarnessShared.PhysicalState.Holds,
+            Standing = RowScope.Conflict, Summary = Reported("decoration (light)") };
+        var ran = new CheckStatus(row.CheckId, "ran", 0, null);
+        BundleConflicts View(ReportMode mode, CheckStatus status, params ConflictRow[] rows) =>
+            new BundleConflicts { Dir = "test", PlanId = "fixture", Arm = "both", Targets = [], VerifyPath = "",
+                VerifySummary = "test", Checks = [status], Rows = rows, Notes = [], EmitsRead = [] }.In(mode);
+        foreach (var mode in new[] { ReportMode.LoadOrder, ReportMode.Everything })
+        {
+            var both = View(mode, ran, row, reported);
+            Assert.Same(reported, Assert.Single(both.Rows));
+            var count = Assert.Single(both.Checks);
+            Assert.Equal(1, count.NotTested);
+            Assert.Equal(1, count.Rows);
+            Assert.Contains("animation", CheckStatusWords.Short(count));
+            Assert.Contains("000809:SfA.esp", count.NotTestedDetails);
+            var clear = Assert.Single(View(mode, ran).Checks);
+            Assert.Equal(0, clear.NotTested);
+            Assert.Equal("nothing found", CheckStatusWords.Short(clear));
+            var skipped = Assert.Single(View(mode, ran with { State = "unsupported", Why = "missing floor data", Rows = null }).Checks);
+            Assert.Contains("missing floor data", Shell.CheckStateWords(skipped).Words);
+            var gap = Assert.Single(View(mode, ran, row).Checks);
+            Assert.DoesNotContain("nothing found", CheckStatusWords.Short(gap));
+        }
     }
 
     [Fact]

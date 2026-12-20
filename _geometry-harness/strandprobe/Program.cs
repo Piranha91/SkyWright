@@ -71,12 +71,10 @@ if (tablePath is not null)
 {
     try
     {
-        var bytes = File.ReadAllBytes(tablePath);
-        tableHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
-        table = PrimitiveSolidity.Read(System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF'));
+        (table, tableHash) = PrimitiveSolidity.ReadFile(tablePath);
     }
-    catch (Exception ex) when (ex is IOException or ArgumentException or JsonException)
-    { Console.Error.WriteLine($"strandprobe: the primitive table {tablePath} could not be read ({ex.Message}); point --primitive-solidity at station Q's table."); return 2; }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
+    { Console.Error.WriteLine($"strandprobe: the marker measurements in {tablePath} could not be read ({ex.Message}). Check --primitive-solidity."); return 2; }
 }
 ConflictFile? baseFile = null;
 if (basePath is not null)

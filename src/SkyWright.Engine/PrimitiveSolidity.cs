@@ -16,7 +16,28 @@ namespace SkyWright.Engine;
 /// <c>baseType</c> (Value = the base record type, e.g. "AcousticSpace"). <c>Layer</c>: the stated XTRI layer's editor id, or
 /// <c>none</c>. <c>Verdict</c>: <c>solid</c> (the box is geometry; <c>Stops</c> names what it was measured to stop) or
 /// <c>not_solid</c>.</summary>
-public sealed record PrimitiveMeasurement(string Kind, string Value, string Layer, string Verdict, IReadOnlyList<string> Stops, string Evidence);
+public sealed record PrimitiveMeasurement(string Kind, string Value, string Layer, string Verdict, IReadOnlyList<string> Stops, string Evidence)
+{
+    // A placement-specific measurement can narrow the search for support without
+    // certifying a path obstacle or changing other objects with the same base.
+    public ItemSurfaceMeasurement? ItemSurface { get; init; }
+}
+
+public sealed record ItemSurfaceMeasurement(string Shape, float[] Size, float[] Rotation, string Use)
+{
+    internal bool Valid => Size is { Length: 3 } && Size.All(x => float.IsFinite(x) && x > 0)
+        && Rotation is { Length: 3 } && Rotation.All(float.IsFinite)
+        && (Use switch
+        {
+            "level-top" => Shape is "Box" or "PortalBox" && Rotation[0] == 0 && Rotation[1] == 0,
+            "extent" => Shape == "PortalBox" || Shape == "Sphere" && Size[0] == Size[1] && Size[1] == Size[2],
+            _ => false
+        });
+
+    internal bool Matches(PrimitiveFacts f) => Valid && Shape == f.Shape
+        && Size[0] == 2 * f.HalfExtents.X && Size[1] == 2 * f.HalfExtents.Y && Size[2] == 2 * f.HalfExtents.Z
+        && Rotation[0] == f.Rotation.X && Rotation[1] == f.Rotation.Y && Rotation[2] == f.Rotation.Z;
+}
 
 /// <summary>A reference's primitive as the rule reads it: base FormKey and record type, stated layer editor id (null = none
 /// stated), the primitive's shape (XPRM type: Box, Sphere, PortalBox), the box's half extents (XPRM bounds / 2) and the reference placement (radians).</summary>
@@ -33,16 +54,39 @@ public static class PrimitiveSolidity
     {
         measured = null;
         ReachRegion Refused(string reason) => new("refused", reason, Aabb.Empty, MeshReach.PolicyVersion, [], []);
-        if (!(MathF.Abs(scale - 1f) <= 1e-4f)) return Refused("the box scale was outside the measured range");
-        string? layer = null;
+        if (PlacementLimit(scale, layerIndex, layers, out string? layer) is { } why) return Refused(why);
+        if (table is null) return Refused("this scan received no measurements for invisible boxes");
+        return Decide(facts with { LayerName = layer }, table, "no measurement", out measured);
+    }
+
+    static string? PlacementLimit(float scale, uint? layerIndex, CollisionLayerTable layers, out string? layer)
+    {
+        layer = null;
+        if (!(MathF.Abs(scale - 1f) <= 1e-4f)) return "the box scale was outside the measured range";
         if (layerIndex is { } index)
         {
             if (!layers.TryGet(index, out var row) || string.IsNullOrWhiteSpace(row.EditorId))
-                return Refused($"collision layer {index} could not be read");
+                return $"collision layer {index} could not be read";
             layer = row.EditorId;
         }
-        if (table is null) return Refused("this scan received no measurements for invisible boxes");
-        return Decide(facts with { LayerName = layer }, table, "no measurement", out measured);
+        return null;
+    }
+
+    public static PrimitiveMeasurement? ForItemSurface(PrimitiveFacts facts, float scale, uint? layerIndex,
+        CollisionLayerTable layers, IReadOnlyList<PrimitiveMeasurement> table)
+    {
+        if (PlacementLimit(scale, layerIndex, layers, out string? layer) != null || scale != 1) return null;
+        return table.FirstOrDefault(m => m.ItemSurface is { } geometry && m.Kind == "base"
+            && string.Equals(m.Value, facts.BaseKey, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(m.Layer, layer ?? "none", StringComparison.OrdinalIgnoreCase) && geometry.Matches(facts));
+    }
+
+    /// <summary>Validate and fingerprint the same bytes, including when an earlier scan might be reused.</summary>
+    public static (IReadOnlyList<PrimitiveMeasurement> Table, string Sha256) ReadFile(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var table = Read(System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF'));
+        return (table, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
     }
 
     /// <summary>Read a measurement list (JSON array of PrimitiveMeasurement, camelCase). An unknown kind or verdict, or an entry
@@ -53,6 +97,10 @@ public static class PrimitiveSolidity
                    ?? throw new ArgumentException("primitive measurement list: empty document");
         foreach (var m in list)
         {
+            if (m == null) throw new ArgumentException("primitive measurement list contains a null entry");
+            if (m.ItemSurface != null && (!m.ItemSurface.Valid || m.Kind != "base" || m.Verdict != "solid"
+                || m.Stops is null || !m.Stops.Contains("items")))
+                throw new ArgumentException("invalid item support measurement");
             if (m.Kind is not ("base" or "baseType")) throw new ArgumentException($"primitive measurement list: unknown kind '{m.Kind}'");
             if (m.Verdict is not ("solid" or "not_solid")) throw new ArgumentException($"primitive measurement list: unknown verdict '{m.Verdict}'");
             if (string.IsNullOrWhiteSpace(m.Value) || string.IsNullOrWhiteSpace(m.Layer)) throw new ArgumentException("primitive measurement list: an entry without value or layer");
@@ -79,7 +127,7 @@ public static class PrimitiveSolidity
     {
         measured = null;
         string layer = facts.LayerName ?? "none";
-        bool LayerIs(PrimitiveMeasurement m) => string.Equals(m.Layer, layer, StringComparison.OrdinalIgnoreCase);
+        bool LayerIs(PrimitiveMeasurement m) => m.ItemSurface is null && string.Equals(m.Layer, layer, StringComparison.OrdinalIgnoreCase);
         var hit = table.FirstOrDefault(m => m.Kind == "base" && facts.BaseKey is not null && string.Equals(m.Value, facts.BaseKey, StringComparison.OrdinalIgnoreCase) && LayerIs(m))
                ?? table.FirstOrDefault(m => m.Kind == "baseType" && facts.BaseType is not null && string.Equals(m.Value, facts.BaseType, StringComparison.OrdinalIgnoreCase) && LayerIs(m));
         string who = $"{facts.BaseType ?? "?"} {facts.BaseKey ?? "?"}, layer {layer}";

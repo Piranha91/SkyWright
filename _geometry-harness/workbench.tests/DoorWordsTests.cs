@@ -54,9 +54,17 @@ public sealed class DoorWordsTests
         string rejection = $"extraction-failed: population '{walk.Population}' judged 0 with 2212 unjudgeable: zero findings here is zero assessed subjects";
         var line = Assert.IsType<string>(DoorWords.EarlierReceipt(saved, rejection));
         Assert.Contains(limit, line);
+        var full = System.Text.Json.JsonSerializer.SerializeToElement(new { coverage = new[] { walk, links,
+            walk with { Population = "load doors: the player where the door puts them (falls, stuck, inside an object)" },
+            walk with { Population = "load doors: harmful fall after arrival" } } });
+        Assert.Equal(line, DoorWords.EarlierReceipt(full, rejection));
+        Assert.Null(DoorWords.EarlierReceipt(full, rejection.Replace("2212", "4")));
+        Assert.Null(DoorWords.EarlierReceipt(System.Text.Json.JsonSerializer.SerializeToElement(
+            new { coverage = new[] { walk, links, links } }), rejection));
         Assert.Null(DoorWords.EarlierReceipt(saved, "a plugin was unreadable"));
         var earlier = new CheckStatus(DoorWords.CheckId, "rejected", null, rejection) { Lines = [line] };
         Assert.Equal(line, CheckStatusWords.Short(earlier));
+        Assert.Equal(line, Shell.CheckStateWords(earlier).Words);
         var c = new CheckStatus(DoorWords.CheckId, "ran", 0, null, 2) { Lines = [limit] };
         Assert.Contains("0 new", CheckStatusWords.Short(c));
         Assert.Contains($"{2212:N0} return links checked.", CheckStatusWords.Short(c));

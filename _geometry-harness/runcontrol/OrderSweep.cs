@@ -319,8 +319,13 @@ public static class OrderSweep
             throw new SweepExit(1, "Use --primitive-solidity FILE on ordersweep so it can verify the file before reusing results.");
         var shared = common.Concat(extra).ToList();
         var boxes = probes.Contains("strandprobe") && a.PrimitiveSolidity != null ? PyPath.Resolve(a.PrimitiveSolidity) : null;
-        string? boxHash = boxes == null ? null : Hashing.Sha256FileOrNull(boxes)
-            ?? throw new SweepExit(1, "The invisible box measurements could not be read. Check --primitive-solidity.");
+        string? boxHash = null;
+        if (boxes != null)
+        {
+            try { boxHash = SkyWright.Engine.PrimitiveSolidity.ReadFile(boxes).Sha256; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+            { throw new SweepExit(1, $"The marker measurements in {boxes} could not be read ({ex.Message}). Check --primitive-solidity."); }
+        }
         var (baseline, cands) = CandidateFiles(cdir, string.IsNullOrEmpty(a.Baseline) ? null : PyPath.Str(a.Baseline), a.MaxCandidates);
         var manifest = LoadManifest(cdir);
         // Which advice rules each candidate violates or satisfies, from the manifest.
@@ -361,7 +366,8 @@ public static class OrderSweep
                 ["reusedFrom"] = reusedFrom != null ? PyPath.Resolve(reusedFrom) : null,
                 ["log"] = log != null && SweepFiles.Exists(log) ? PyPath.Resolve(log) : null,
                 ["inputs"] = new PyDict((inputs ?? new PyDict()).Select(kv =>
-                    new KeyValuePair<string, object?>(kv.Key, kv.Value is string { Length: > 0 } v ? PyPath.Resolve(v) : null))),
+                    new KeyValuePair<string, object?>(kv.Key, kv.Key == "primitiveSoliditySha256" ? kv.Value
+                        : kv.Value is string { Length: > 0 } v ? PyPath.Resolve(v) : null))),
             };
             if (pairResults != null) rec["pairResults"] = pairResults;
             SweepFiles.AppendText(jobsLog, PyJson.Dumps(rec) + "\n");
