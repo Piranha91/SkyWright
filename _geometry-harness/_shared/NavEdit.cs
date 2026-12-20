@@ -897,6 +897,8 @@ public static class NavEdit
                 }
                 var floors = AtPoint(originals).ToList();
                 var next = AtPoint(replacements).ToList();
+                if (floors.Count == 0)
+                    why.Add($"SkyWright could not verify the return to door {row.Door}. The marker is outside the original walking surfaces in this comparison.");
                 foreach (var old in floors)
                 {
                     int matches = next.Count(n => Covers(old.Floor, n.Mesh, n.Index, n.Floor, point));
@@ -1290,13 +1292,20 @@ public static class NavUseVersionPlan
         return (door.Arrival, door.Why);
     }
 
+    public static JsonArray DoorConnections(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, IEnumerable<FormKey> keys)
+        => new(keys.Select(k => (JsonNode)ReadDoor(view, session, k).Evidence(k)).ToArray());
+
     static DoorReview ReadDoor(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey key)
     {
+        static bool Valid(Vec3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
         JsonObject Pose(Mutagen.Bethesda.Skyrim.IPlacedObjectGetter door)
         {
             var trip = LoadDoors.LinkOf(door);
             var cell = view.ParentOf(door.FormKey) ?? throw new InvalidDataException($"no parent cell for {door.FormKey}");
             var p = door.Placement!;
+            if (!Valid(Vec3.From(p.Position)) || !Valid(Vec3.From(p.Rotation))
+                || !float.IsFinite(door.Scale ?? 1) || door.Scale is <= 0)
+                throw new InvalidDataException($"The placement of door {door.FormKey} is unreadable.");
             return new JsonObject
             {
                 ["door"] = door.FormKey.ToString(), ["cell"] = cell.ToString(), ["base"] = door.Base.FormKey.ToString(),
@@ -1326,7 +1335,6 @@ public static class NavUseVersionPlan
                 return new(null, trip.Door, $"SkyWright cannot read a return from {trip.Door} to door {key}.");
             if (!LoadDoors.LeadsBack(key, back.Door))
                 return new(null, trip.Door, $"Door {key} leads to {trip.Door}, which returns to {back.Door} instead.");
-            bool Valid(Vec3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
             if (!Valid(trip.Arrival) || !Valid(back.Arrival) || !Valid(trip.Rotation) || !Valid(back.Rotation))
                 return new(null, trip.Door, $"The trip between {key} and {trip.Door} has an unreadable destination.");
             return new(back.Arrival, trip.Door, null, Pose(door), Pose(far));
@@ -1360,9 +1368,25 @@ public static class NavUseVersionPlan
         return null;
     }
 
+    // The terrain can move below a preserved entrance. A different plugin can still
+    // change its return while leaving the terrain and the navmesh bytes untouched.
+    public static string? GroundDoorChange(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, JsonNode plan)
+    {
+        var key = FormKey.Factory((string)plan["source"]!);
+        if (view.ResolveWinner(key) is not { } winner ||
+            view.GetRecord(session, winner.WinnerPlugin, key, typeof(Mutagen.Bethesda.Skyrim.INavigationMeshGetter))
+                is not Mutagen.Bethesda.Skyrim.INavigationMeshGetter { IsDeleted: false, Data: { } data })
+            return $"SkyWright cannot read the doors on {key}.";
+        var keys = data.DoorTriangles.Select(t => t.Door.FormKey).ToList();
+        if (keys.Count == 0 && plan["doorConnections"] is null) return null;
+        if (plan["doorConnections"] is null)
+            return $"The terrain plan does not record the connection at door {keys[0]} on {key}. Make a fresh plan.";
+        return ChangedDoors(plan, new JsonObject { ["doorConnections"] = DoorConnections(view, session, keys) });
+    }
+
     public static List<string> CheckWrittenDoors(IReadOnlyList<string> order, string patchPath, IEnumerable<JsonNode> versions)
     {
-        var planned = versions.Where(v => v["doorConnections"] is JsonArray { Count: > 0 }
+        var planned = versions.Where(v => (string?)v["class"] == "ground" || v["doorConnections"] is JsonArray { Count: > 0 }
             || ((int?)v["doorsChecked"] ?? 0) > 0).ToList();
         var errors = new List<string>();
         if (planned.Count == 0) return errors;
@@ -1373,17 +1397,17 @@ public static class NavUseVersionPlan
             using var session = view.OpenSession();
             foreach (var v in planned)
             {
+                if ((string?)v["class"] == "ground")
+                {
+                    if (GroundDoorChange(view, session, v) is { } changed) errors.Add(changed);
+                    continue;
+                }
                 if (v["doorConnections"] is not JsonArray { Count: > 0 } entries)
                 {
                     errors.Add("The plan has no recorded door connections. Make a fresh plan.");
                     continue;
                 }
-                var live = new JsonArray();
-                foreach (var item in entries)
-                {
-                    var door = FormKey.Factory((string)item!["door"]!);
-                    live.Add(ReadDoor(view, session, door).Evidence(door));
-                }
+                var live = DoorConnections(view, session, entries.Select(item => FormKey.Factory((string)item!["door"]!)));
                 if (ChangedDoors(v, new JsonObject { ["doorConnections"] = live }) is { } problem) errors.Add(problem);
             }
         }

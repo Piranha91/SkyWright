@@ -13,7 +13,8 @@ static class NavRepairRun
     public static JsonObject Write(string path, NavRepairPlan relink, NavRepairPlan ground, IEnumerable<NavBorderLinks.Row> unproven,
                                    Func<FormKey, (string Plugin, string Path)?> winner, EdgeTolerance tol, EdgeTolerance wide, IReadOnlyList<string> order,
                                    NaviPlan navi, IReadOnlyList<JsonObject>? useVersions = null,
-                                   IReadOnlyDictionary<FormKey, (FormKey Seed, string Mover, string Why)>? superseded = null)
+                                   IReadOnlyDictionary<FormKey, (FormKey Seed, string Mover, string Why)>? superseded = null,
+                                   Func<FormKey, JsonArray>? groundDoors = null)
     {
         var plans = new JsonArray();
         foreach (var u in useVersions ?? Array.Empty<JsonObject>()) plans.Add(u);
@@ -34,6 +35,8 @@ static class NavRepairRun
                 ["edits"] = Ops(p.Edits),
                 ["change"] = ChangeJson(p.Change),
             });
+            if (p.Class == "ground" && p.Status != "refused" && groundDoors is not null)
+                plans[^1]!["doorConnections"] = groundDoors(p.Nav);
             // a row a planned set wins over (Superseded): which set, of which plugin, so a reader names it without parsing "why";
             // only a row refused for that reason (a ground row refused for its mover, or one refused with a neighbour, is not)
             if (p.Status == "refused" && superseded is not null && superseded.TryGetValue(p.Nav, out var sup) && p.Why.Contains("refused: " + sup.Why))

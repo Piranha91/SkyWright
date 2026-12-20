@@ -1320,7 +1320,8 @@ if (emitPath is not null)
         }
         finally { foreach (var m in naviOpen) m.Dispose(); }
         NavRepairRun.Write(planPath, relinkPlan, groundPlan, borderUnproven,
-            k => winNav.TryGetValue(k, out var x) ? (pluginKey[x.Owner].FileName.String, paths[x.Owner]) : null, edgeTol, wideTol, paths, naviPlan, useVersions, superseded);
+            k => winNav.TryGetValue(k, out var x) ? (pluginKey[x.Owner].FileName.String, paths[x.Owner]) : null, edgeTol, wideTol, paths, naviPlan, useVersions, superseded,
+            k => NavUseVersionPlan.DoorConnections(uvView, doorSession, (winGeom[k].Geom.DoorTriangles ?? []).Select(d => d.Door)));
         foreach (var u in useVersions)
             Console.WriteLine($"   {(string)u["status"]!,-8} use_version {(string)u["source"]!} from {(string)u["winner"]!["plugin"]!}: {(string)u["why"]!}");
         var all = relinkPlan.Plans.Concat(groundPlan.Plans).ToList();

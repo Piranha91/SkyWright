@@ -308,7 +308,7 @@ static class NavRepairFixture
         if (approach is not null)
         {
             if (doors || approach is not ("doors-level" or "doors-lost" or "doors-duplicate" or "doors-redirect"
-                or "doors-unreadable" or "doors-moved" or "doors-return" or "doors-invalid"))
+                or "doors-unreadable" or "doors-moved" or "doors-return" or "doors-invalid" or "doors-ground" or "doors-badpose"))
                 throw new ArgumentException($"Unexpected door fixture {approach}");
             doors = true;
         }
@@ -377,7 +377,7 @@ static class NavRepairFixture
             sky.Doors.Add(new Door(doorBase, Rel) { EditorID = "RpLandingDoor" });
             foreach (var key in new[] { DA, DB, DC })
             {
-                float dx = key == DA && approach == "doors-moved" ? 5 : 0;
+                float dx = key == DA && approach == "doors-badpose" ? float.NaN : key == DA && approach == "doors-moved" ? 5 : 0;
                 var placed = new PlacedObject(key, Rel)
                 {
                     EditorID = $"RpMoverDoor{key.ID:X}",
@@ -406,7 +406,8 @@ static class NavRepairFixture
         using var skyRead = SkyrimMod.CreateFromBinaryOverlay(sp, Rel);
         var mover = new SkyrimMod(mKey, Rel);
         var m3 = GridCell(3, Flat(LandK(3), 200));
-        m3.NavigationMeshes.Add(WithDoors(Nav(GM, InGrid(3), new[] { (12300f, 500f, 200f), (12800f, 500f, 200f), (12800f, 800f, 200f), (12300f, 800f, 200f), (12550f, 650f, 200f) },
+        if (approach != "doors-ground")
+            m3.NavigationMeshes.Add(WithDoors(Nav(GM, InGrid(3), new[] { (12300f, 500f, 200f), (12800f, 500f, 200f), (12800f, 800f, 200f), (12300f, 800f, 200f), (12550f, 650f, 200f) },
                                     new T3(0, 1, 4), new T3(1, 2, 4), new T3(2, 3, 4), new T3(3, 0, 4)), (DB, 0), (DC, 2), (DA, 3)));
         mover.Worldspaces.Add(World(m3));
         mover.BeginWrite.ToPath(mp).WithLoadOrder(skyRead).Write();

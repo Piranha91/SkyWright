@@ -137,6 +137,7 @@ static class NavEditSelfTest
                 NavEdit.UseVersionSet([new SetMember(a, b)], "Ver.esp", new Dictionary<FormKey, NavmeshGeometry>(), NavRuleDefaults.Edge,
                     landing: _ => landing).Status;
             Vec3 marker = new(10,20,2);
+            if (Check(a, new Vec3(130,130,2)) != "refused") return "no landing in either version";
             if (Check(Floor(left, right), marker) != "planned") return "connected split refused";
             if (Check(Floor(left, right), new Vec3(70,10,2)) != "refused") return "redirected door accepted";
             if (Check(Floor(left, right), null) != "refused") return "missing return point accepted";

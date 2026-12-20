@@ -926,7 +926,8 @@ def door_refusals():
     edits = [{"navmesh": GM, "use_version": "Mover.esp"}]
     navedit = buildlayout.program_under(PROBES, "navedit")
     for variant, reason in (("doors", "different surface"), ("doors-lost", "remove door"), ("doors-invalid", "cannot read"),
-                            ("doors-duplicate", "ambiguous"), ("doors-redirect", "returns to"), ("doors-unreadable", "base record")):
+                            ("doors-duplicate", "ambiguous"), ("doors-redirect", "returns to"), ("doors-unreadable", "base record"),
+                            ("doors-badpose", "placement")):
         rows, plan, write, out = navedit_edit(variant, edits, variant)
         assert len(rows) == 1 and plan.returncode == 1 and rows[0]["status"] == "refused", (variant, rows)
         why = str(rows[0]["why"]).lower()
@@ -958,6 +959,45 @@ def reopen_entrances():
                 assert DA.lower() in str(rb["doorFailures"] + rb["reopenFailures"]).lower(), (variant, rb)
                 assert DA.lower() in (r.stdout + r.stderr).lower(), variant
             assert original == m.out.read_bytes()
+
+
+def terrain_door():
+    """A separate plugin changes just the landing at a preserved entrance above raised terrain."""
+    with tempfile.TemporaryDirectory(prefix="nr-door-terrain-") as folder:
+        tmp = Path(folder)
+        inst, game = _mover_instance(tmp, ["doors-ground"])
+        plan = tmp / "plan.json"
+        p = run([exe("navownprobe"), "--instance", inst, "--game", game, "--profile", "P",
+                 "--emit", tmp / "findings.json", "--repair-plan", plan])
+        assert p.returncode == 0, p.stdout + p.stderr
+        saved = json.loads(plan.read_text(encoding="utf-8"))
+        rows = [q for q in saved["plans"] if q["status"] == "planned"]
+        assert len(rows) == 1 and rows[0]["class"] == "ground" and rows[0]["source"] == GM, rows
+        navedit = buildlayout.program_under(PROBES, "navedit")
+        patch = tmp / "out" / "Raise.esp"
+        q = run([navedit, "write", "--repair-plan", plan, "--out", patch])
+        assert q.returncode == 0 and patch.is_file(), q.stdout + q.stderr
+        original = patch.read_bytes()
+        for variant in ("doors-return", "doors-moved", "doors-redirect", "doors-level"):
+            shutil.copyfile(island_lab(variant)[3] / "Skyrim.esm", inst / "mods" / "Skyrim" / "Skyrim.esm")
+            report = tmp / (variant + ".json")
+            old = run([exe("navownprobe"), "--repair-readback", plan, patch, report])
+            rb = json.loads(report.read_text(encoding="utf-8"))
+            out = tmp / "out" / (variant + ".esp")
+            new = run([navedit, "write", "--repair-plan", plan, "--out", out])
+            ok = variant == "doors-level"
+            assert (new.returncode == 0) == out.exists() == ok, (variant, new.stdout + new.stderr)
+            assert old.returncode == (0 if ok else 1) and rb["holds"] == ok, (variant, rb)
+            if not ok:
+                assert DA.lower() in (new.stdout + new.stderr).lower(), variant
+                assert DA.lower() in str(rb["doorFailures"] + rb["reopenFailures"]).lower(), rb
+            assert patch.read_bytes() == original
+        assert {x["door"] for x in rows[0]["doorConnections"]} == {DA, DB}
+        # The same file is not proof of repair without the original entrance evidence.
+        del rows[0]["doorConnections"]
+        plan.write_text(json.dumps(saved), encoding="utf-8")
+        missing = run([exe("navownprobe"), "--repair-readback", plan, patch, report])
+        assert missing.returncode == 1 and "door" in (missing.stdout + missing.stderr).lower()
 
 
 def stale_doors():
@@ -1719,6 +1759,7 @@ CASES = [
     ("2603 self-test: a use_version row shares a patch only with rows it does not touch", lambda: selftest("2603")),
     ("approach navedit refuses raised, missing, ambiguous, redirected and unreadable entrances", door_refusals),
     ("reopendoor re-plan and check the patch in a new process after changing only the source records", reopen_entrances),
+    ("terraindoor moving ground keeps the two entrances through write and readback", terrain_door),
     ("staledoor navedit checks both door placements and return points again before writing", stale_doors),
     ("2604 R1, mover door case: the navmesh info map's linked doors follow the version's door table", t2604),
     ("2605 self-test: the navmesh info map change for a carried version", lambda: selftest("2605")),

@@ -501,6 +501,9 @@ public static class NavRepairReadBack
         return (TwoWayBorders(taken, sources, NavRuleDefaults.Edge, members), sources.Count);
     }
 
+    static List<JsonNode> GroundRows(JsonNode plan) => (plan["plans"] as JsonArray ?? new JsonArray())
+        .Where(p => (string?)p!["class"] == "ground" && (string?)p["status"] != "refused").OfType<JsonNode>().ToList();
+
     /// <summary>A repair plan's planned use_version rows.</summary>
     public static List<JsonNode> UseVersionRows(JsonNode plan) => (plan["plans"] as JsonArray ?? new JsonArray())
         .Where(p => (string?)p!["class"] == "use_version" && (string?)p["status"] != "refused" && p["carriedWith"] is null).Select(p => p!).ToList();
@@ -533,10 +536,16 @@ public static class NavRepairReadBack
     {
         var uvRows = UseVersionRows(plan);
         var uv = new List<(JsonNode Row, UseVersionPlan U)>();
-        if (uvRows.Count > 0)
+        var terrain = GroundRows(plan);
+        if (uvRows.Count > 0 || terrain.Count > 0)
         {
             using var uvResolver = LoadOrderResolver.Build(order);
             var uvView = uvResolver.Capture();
+            using (var session = uvView.OpenSession())
+                foreach (var row in terrain)
+                    if (NavUseVersionPlan.GroundDoorChange(uvView, session, row) is { } why)
+                        throw new InvalidDataException(why);
+            if (uvRows.Count == 0) return uv;
             var (uvNavi, uvNaviOpen) = NaviView.Read(order);
             Dictionary<FormKey, (string Path, List<NavEdgeLink> Links)>? inbound = null;
             try
@@ -645,6 +654,11 @@ public static class NavRepairReadBack
                 }
         }
         finally { foreach (var m in opened.Values) m.Dispose(); }
+        if (planned.Count == 0)
+        {
+            reopenErrors.Add("The plan contains no navmesh repair to verify.");
+            failed++;
+        }
         var extra = written.Keys.Where(k => !planned.Contains(k)).ToList();
         failed += extra.Count;
         JsonArray carried, fixes; int carriedFailed;
@@ -661,7 +675,7 @@ public static class NavRepairReadBack
         catch (Exception ex) { Console.Error.WriteLine($"the plan's order could not be read to find the carried records' winners ({ex.Message}); check the plugins it names are on disk."); return 2; }
         failed += carriedFailed;
         var connections = NavUseVersionPlan.CheckWrittenDoors(order, patchPath,
-            UseVersionRows(plan).Select(p => p["useVersion"]).OfType<JsonObject>());
+            UseVersionRows(plan).Select(p => p["useVersion"]).OfType<JsonObject>().Concat(GroundRows(plan)));
         failed += connections.Count;
         if (naviPlanned)
         {
