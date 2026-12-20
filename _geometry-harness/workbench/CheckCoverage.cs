@@ -90,6 +90,8 @@ internal static class CheckCoverage
         "ActorFloating" => "a character above the floor",
         "ActorBuried" => "a character below the floor",
         "ActorUnmeasured" => "a character not measured",
+        "self_intersecting_or_self_touching_mesh" => "a model crosses or touches itself, so the check could not tell which side was inside",
+        "inconsistent_surface_orientation" => "the faces of a model disagree about which side is inside",
         "ActualSurfacePredicateUnavailable" => "its surface could not be tested",
         "Unmeasured" => "a contact not measured",
         _ when key.Contains(' ') => key,

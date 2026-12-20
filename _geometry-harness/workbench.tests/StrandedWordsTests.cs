@@ -24,11 +24,22 @@ public sealed class StrandedWordsTests
     static string NotJudged(string why) => $"Static SfStatic from SfA.esp in SfRoom01: not judged, {why}";
 
     [Fact]
+    public void Unreadable_pose_explains_the_count_and_identifies_the_object_in_both_filters()
+    {
+        var row = new ConflictRow("row", StrandedWords.CheckId, "STRANDED", "SfA.esp", "SfB.esp",
+            NotJudged("its shape could not be read: its shape is posed at run time"), "000809:SfA.esp", null,
+            HarnessShared.PhysicalState.Unmeasured, "SfRoom01", "Static", "SfStatic", null, null, "", true)
+            { Standing = RowScope.NotTested };
+        Assert.Contains("animation", ScanScope.NotTestedWhy(row));
+        Assert.Contains("SfStatic", StrandedWords.Sentence(row.CheckId, row.Summary));
+    }
+
+    [Fact]
     public void A_reported_row_names_the_object_the_two_mods_the_room_and_the_distances_in_units()
     {
         var s = StrandedWords.Sentence(StrandedWords.CheckId, Reported("decoration (light)"))!;
-        Assert.Equal("A light from Lux.esp is out of reach in MorthalAlvasHouse: with COTN - Morthal.esp's navmesh it is 613 units from anywhere a character "
-                     + "can walk, and 100 units with the navmesh Lux.esp was made for. It touches nothing of another mod. It is a light.", s);
+        Assert.Equal("A light from Lux.esp in MorthalAlvasHouse is 613 units from NPC walking ground with COTN - Morthal.esp's navmesh. "
+                     + "The distance was 100 units with the navmesh Lux.esp was made for. The player may still be able to reach it. It is a light.", s);
         Plain(s);
     }
 

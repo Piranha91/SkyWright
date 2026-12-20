@@ -58,6 +58,8 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>A switch-on row's change, read off its sentence with the switch census's facts (item 44): its line in the
     /// lists says it (<see cref="SwitchWords"/>); null for any other row.</summary>
     internal SwitchChange? Switch { get; init; }
+    internal string? ContactDescription { get; init; }
+    internal IReadOnlyList<SwitchCondition> Conditions { get; init; } = [];
     /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(FindingRow)"/>), stamped as the bundle
     /// is read; a row made by hand stands as a conflict.</summary>
     internal RowScope Standing { get; init; } = RowScope.Conflict;
@@ -383,7 +385,7 @@ internal static class FindingWords
     internal static string KindTitle(string kind) => kind.Split('@')[0] switch
     {
         // a switch's rows head their section with the check's own name, on both tabs (item 44: one owner, true for on and off)
-        "STATE-CONTACT" or "STATE-ROUTE" => ProbeNames.Of("state.conditional-geometry"),
+        "STATE-CONTACT" or "STATE-ROUTE" or "STATE-OVERLAP" => ProbeNames.Of("state.conditional-geometry"),
         "CLOBBERED" => "Navmesh changed by two mods",
         "EDGE-IDX" => "Navmesh edges linked to a triangle that is not there",
         "EDGE-NOMATCH" => "Navmesh edges linked where they do not line up",

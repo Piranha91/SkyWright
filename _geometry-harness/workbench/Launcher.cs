@@ -1137,17 +1137,17 @@ internal sealed class Launcher : IAsyncDisposable
     internal const string ContinueSaid = "continuing the original scan after checking its saved inputs; earlier results are retained";
     internal const string ContinuingLine = "Continuing the saved scan for one further allowance";
 
-    // Each new state scan supplies the same measured file, even in a relocated installation.
+    // Both checks that use the measured file receive it even in a relocated installation.
     // The controller freezes it with the plan. Resume continues to use that original copy.
     internal static object EvaluationSelection(IReadOnlyCollection<string> checks, string depth, string directory)
     {
         var select = checks.ToArray();
         var optIn = Registry().Where(c => c.Held && checks.Contains(c.Id)).Select(c => c.Id).ToArray();
-        if (!checks.Contains(Conditional)) return new { select, depth, optIn };
+        if (!checks.Contains(Conditional) && !checks.Contains(StrandedWords.CheckId)) return new { select, depth, optIn };
 
-        const string file = "primitive-solidity.json";
-        const string digest = "8b442b75db360e6c215aac68386d862f59a25a196d0654534412d3ae03603e00";
-        var root = HarnessShared.CheckoutLayout.FindRoot();
+        const string file = SkyWright.Engine.PrimitiveSolidity.FileName;
+        const string digest = SkyWright.Engine.PrimitiveSolidity.ShippedHash;
+        var root = HarnessShared.CheckoutLayout.Locate(null, out _)?.Root;
         if (root is null || !File.Exists(Path.Combine(root, "Data", file)))
             throw new InvalidOperationException("This copy of SkyWright lacks the measurements for invisible collision boxes.");
         var bytes = File.ReadAllBytes(Path.Combine(root, "Data", file));

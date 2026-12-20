@@ -129,7 +129,7 @@ internal static class ProbeHelp
 
             For each object indoors, the check measures how far it lies from the walkable ground that wins in your load order, and how far it lay from the walkable ground its own mod was made with. An object more than 150 units away now (the distance at which the player can use something) but within that distance before is reported, unless it touches a solid object of another mod, which suggests it still stands in that mod's room. Distances within 12 units of the limit are not judged, because the walkable ground and the real floor can differ by that much. Triggers are judged by whether a standing person could still step into them.
 
-            It does not report objects when the mod that changed the walkable ground was made with the object's mod loaded, or when both are the game's own files. Editor markers are left out. No result of this check has yet been confirmed in the game, so this check is off by default.
+            It does not report objects when the mod that changed the walkable ground was made with the object's mod loaded, or when both are the game's own files. Editor markers are left out. The check stays off by default. In game, 10 of 15 reports were confirmed, all on the mod pair used to develop the check. None of the three reports on the other pair was confirmed. Only one of 16 controls could be read. A player could reach a rug 383 units from NPC walkable ground. Check what the player can do before moving an object.
             """),
 
         ["geometry.load-door"] = new(
@@ -227,13 +227,13 @@ internal static class ProbeHelp
             """),
 
         ["state.conditional-geometry"] = new(
-            "Looks for floating objects, lost supports and blocked paths after a quest or script switches objects on or off.",
+            "Looks for objects crossing each other, losing support or blocking paths after a quest or script switches them on or off.",
             $"""
             The other checks of placed objects look at the world as it is when an area first loads, so objects a quest or script switches on later are invisible to them. This check takes the list from the {Named("state.switch-census")} check and, for each switch, builds the world as it would be with that switch flipped. Then it runs the checks on the objects that arrive or leave.
 
-            It looks for objects left floating with nothing under them, objects that now stand across a path characters walk, and fixed objects left in empty space indoors. Each problem is pinned on the switch, on what flips it, and on the mods on both sides.
+            For example, a wall that appears during a quest can cut through a table. SkyWright compares the visible surfaces of both models in their placed positions. A barrel that fits freely inside an arch can stay there. A missing mesh or a position set by animation can prevent the comparison. A single problem can list several quest stages. The check also looks for missing supports, obstacles on walking routes and fixed objects left in empty space indoors.
 
-            SkyWright runs it only in a thorough run, which checks every switch on its own and every quest stage that flips several switches at once. Cases it cannot set up, such as a loop of switches, are listed as not assessed. Objects passing through each other after a flip are not checked yet, and characters a switch brings in are never reported as problems. The path check looks at each object alone, although in the game a group of objects switched on together has blocked a room that no single one of them blocked.
+            SkyWright runs it only in a thorough run, which checks every switch on its own and every quest stage that flips several switches at once. Cases it cannot set up, such as a loop of switches, are listed as not assessed. Characters a switch brings in are never reported as problems. The path check looks at each object alone, although in the game a group of objects switched on together has blocked a room that no single one of them blocked.
             """),
 
         ["environment.water-boundaries"] = new(

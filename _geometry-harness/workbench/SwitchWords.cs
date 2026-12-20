@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace Workbench;
 
+internal sealed record SwitchCondition(string Identity, string Kind, string Label, string? SurfaceIdentity = null);
+
 /// <summary>What the switch census knows of one enable marker (state.switch-census's "switches" entry): whether it is on
 /// when a game starts (null when the census could not settle it), whether what flips it is known, how, and what SkyWright
 /// saw flip it (scripts, quest stages, dialogue), each as the census words it.</summary>
@@ -27,7 +29,7 @@ internal static class SwitchWords
     // "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test]
     // leaves — Sunk: the host leaves with the flip — hung from the host as authored (0u gap); under the winner it sits 32.7u
     // inside something else in 01A270:Skyrim.esm (ext)" (conditional-geometry's own sentence)
-    static readonly Regex Sentence = new(@"^(?<lane>\w+) StateConditional under (?<sw>.+?) \((?<swp>[^()]+)\): (?<key>\S+)(?: \S+)? \[\w+ [^\]]+\] (?<dir>arrives|leaves) — (?<verdict>\w+): (?<rest>.*)$",
+    static readonly Regex Sentence = new(@"^(?<lane>\w+) StateConditional under (?<sw>.+?) \((?<swp>.+?)\): (?<key>.+?) \[\w+ [^\]]+\] (?<dir>arrives|leaves) — (?:(?<verdict>\w+): |(?=the placed model surfaces intersect ))(?<rest>.*)$",
                                          RegexOptions.CultureInvariant);
     static readonly Regex Inside = new(@"sits (?<n>[\d.]+) ?u inside", RegexOptions.CultureInvariant);
     static readonly Regex Deep = new(@"encloses the dependent (?<n>[\d.]+) ?u deep", RegexOptions.CultureInvariant);
@@ -46,13 +48,65 @@ internal static class SwitchWords
         bool appears = m.Groups["dir"].Value == "arrives";
         string rest = m.Groups["rest"].Value, effect;
         string? depth = null;
-        if (m.Groups["lane"].Value == "Route") effect = m.Groups["verdict"].Value == "LikelyBlocked" ? "likely-blocks" : "blocks";
+        if (m.Groups["lane"].Value == "Overlap") effect = "crosses";
+        else if (m.Groups["lane"].Value == "Route") effect = m.Groups["verdict"].Value == "LikelyBlocked" ? "likely-blocks" : "blocks";
         else if (!appears) { effect = "left"; depth = Inside.Match(rest) is { Success: true } i ? i.Groups["n"].Value : null; }
         else if (Deep.Match(rest) is { Success: true } d) { effect = "encloses"; depth = d.Groups["n"].Value; }
         else { effect = "inside"; depth = Inside.Match(rest) is { Success: true } i2 ? i2.Groups["n"].Value : null; }
         string? asPlaced = Placed.Match(rest) is { Success: true } p ? $"{p.Groups["how"].Value.Replace("was mounted against", "mounted against")}|{p.Groups["gap"].Value}" : null;
         var facts = marker is null ? null : census?.Invoke(marker);
         return new SwitchChange(m.Groups["sw"].Value, m.Groups["swp"].Value, appears, effect, depth, asPlaced, known || facts?.Status == "Triggered", facts);
+    }
+
+    // Keep every original row identity. The probe description includes the cause, direction and depth.
+    internal static List<FindingRow> GroupContacts(List<FindingRow> rows)
+    {
+        // A confirmed visible crossing and matching enclosure describe one repair. Keep both proofs.
+        var surfaceRows = rows.Where(r => r.CheckId == CheckId && r.Kind.StartsWith("STATE-OVERLAP@")
+            && r.Physical == HarnessShared.PhysicalState.Holds && r.Switch?.Effect == "crosses")
+            .ToLookup(r => (r.Identity, r.NewOnArm, r.Standing, r.Arm, r.Source));
+        var linked = new Dictionary<FindingRow, FindingRow>();
+        foreach (var c in rows.Where(r => r.CheckId == CheckId && r.Kind.StartsWith("STATE-CONTACT@")
+            && r.RefKey != null && r.OtherKey != null && r.Physical == HarnessShared.PhysicalState.Holds
+            && r.Switch?.Effect is "encloses" or "inside"))
+        {
+            var id = HarnessShared.ConflictIo.RowIdentity(c.Kind.Replace("STATE-CONTACT@", "STATE-OVERLAP@"), c.RefKey!, c.OtherKey, c.A);
+            var matches = surfaceRows[(id, c.NewOnArm, c.Standing, c.Arm, c.Source)];
+            if (matches.Count() == 1 && matches.First().Switch?.Switch == c.Switch?.Switch)
+                linked[c] = matches.First();
+        }
+        var folded = linked.Values.ToHashSet();
+        var result = new List<FindingRow>(rows.Count);
+        var groups = new Dictionary<(string?, string?, string, string, string, string, bool?, string?, string?, RowScope), int>();
+        foreach (var row in rows)
+        {
+            if (folded.Contains(row)) continue;
+            var parts = row.Kind.Split('@');
+            string description = row.ContactDescription ?? row.Summary;
+            if (row.CheckId != CheckId || row.Physical != HarnessShared.PhysicalState.Holds ||
+                row.RefKey is null || row.OtherKey is null || parts.Length != 3 || parts[0] is not ("STATE-CONTACT" or "STATE-OVERLAP") ||
+                parts[1].Length == 0 || (row.Switch ?? Of(row.Kind, description, null)) is not { } change)
+            {
+                result.Add(row);
+                continue;
+            }
+            var key = (row.RefKey, row.OtherKey, row.A, row.B, description, parts[2], row.NewOnArm, row.Arm, row.Source, row.Standing);
+            string label = parts[1].Split(':') is ["stage", var quest, var stage]
+                ? $"{quest} stage {stage}" : $"{change.Switch} ({parts[1]})";
+            var condition = new SwitchCondition(row.Identity, row.Kind, label, linked.GetValueOrDefault(row)?.Identity);
+            if (!groups.TryGetValue(key, out int position))
+            {
+                groups.Add(key, result.Count);
+                var one = row with { Switch = change, Conditions = [condition] };
+                result.Add(one with { Summary = Detail(one, change) });
+                continue;
+            }
+            var first = result[position];
+            var updated = first with { Conditions = [.. first.Conditions, condition] };
+            result[position] = updated with { Summary = Detail(updated, updated.Switch!) + " Conditions — "
+                + string.Join(", ", updated.Conditions.Select(c => c.Label)) + "." };
+        }
+        return result;
     }
 
     /// <summary>The row's short line: the object, whether it appears or goes away, the switch, what then happens to the
@@ -68,11 +122,13 @@ internal static class SwitchWords
         {
             "left" => $"{who} goes away when {sw} flips; {other} then sits {u}inside what is there instead.",
             "encloses" => $"{who} appears when {sw} flips and closes over {other}{(c.Depth is { } d2 ? $", {d2} u deep" : "")}.",
+            "crosses" => $"{who} appears when {sw} flips. Its visible surface intersects {other}.",
             "inside" => $"{who} appears when {sw} flips and sits {u}inside {other}.",
             "blocks" => $"{who} appears when {sw} flips and blocks a path NPCs walk.",
             _ => $"{who} appears when {sw} flips and likely blocks a path NPCs walk.",
         };
-        return $"{what} {(c.TriggerKnown ? Known(c.Facts?.How) : Unknown)}";
+        return $"{what} {(c.TriggerKnown ? Known(c.Facts?.How) : Unknown)}"
+            + (r.Conditions.Count > 1 ? $" {r.Conditions.Count} conditions." : "");
     }
 
     /// <summary>What the row's toggle shows under it: the line with the objects' IDs, how the other object stood as its mod
@@ -80,6 +136,8 @@ internal static class SwitchWords
     internal static string Detail(FindingRow r, SwitchChange c)
     {
         var s = Line(r, c, true);
+        if (r.Conditions.Any(x => x.SurfaceIdentity != null))
+            s += " The visible model surfaces also intersect.";
         if (c.AsPlaced is { } ap && r.OtherKey is { } o)
         {
             var bits = ap.Split('|');

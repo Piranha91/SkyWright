@@ -14,6 +14,23 @@ internal static partial class DoorWords
     internal const string CheckId = "geometry.load-door";
     internal const string PlayerNotChecked = "The landing height alone cannot establish whether the player arrives safely.";
 
+    internal static string? EarlierReceipt(System.Text.Json.JsonElement result, string reason)
+    {
+        const string walking = "load doors: characters walking on from where the door puts them";
+        if (!reason.StartsWith($"extraction-failed: population '{walking}' judged 0 with ", StringComparison.Ordinal)
+            || !reason.EndsWith(" unjudgeable: zero findings here is zero assessed subjects", StringComparison.Ordinal)
+            || !result.TryGetProperty("coverage", out var data) || data.ValueKind != System.Text.Json.JsonValueKind.Array)
+            return null;
+        try
+        {
+            var lines = System.Text.Json.JsonSerializer.Deserialize<CoverageLine[]>(data);
+            if (lines is not { Length: 2 } || lines.Any(x => x is null) || Limits(lines) is not { } limit) return null;
+            return $"The earlier scan rejected this check because it could not assess walking. Its saved counts show {limit}";
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+        catch (OverflowException) { return null; }
+    }
+
     // Look up populations by name. Earlier files listed the unassessed walk first.
     internal static string? Limits(IReadOnlyList<CoverageLine>? lines)
     {

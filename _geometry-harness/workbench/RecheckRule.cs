@@ -17,6 +17,30 @@ internal sealed record RowVerdict(string Id, string Word, string ConflictdiffWor
 /// </list></summary>
 internal static class RecheckRule
 {
+    internal static RowVerdict ForFinding(DifferentialRows.Credited rows, FindingRow finding)
+    {
+        if (finding.Conditions.Count == 0) return Of(rows, finding.Identity);
+        var held = new List<string>();
+        var gaps = new List<string>();
+        foreach (var condition in finding.Conditions)
+        {
+            foreach (var id in new[] { condition.Identity, condition.SurfaceIdentity }.OfType<string>())
+            {
+                if (rows.Outcome.GetValueOrDefault(id) == CreditOutcome.Repaired) continue;
+                var result = rows.After.GetValueOrDefault(id);
+                var proof = rows.Predicates.GetValueOrDefault(id);
+                if ((result?.Physical ?? proof?.Physical) == PhysicalState.Holds)
+                    held.Add($"{condition.Label} ({result?.Detail ?? proof?.Detail ?? "the problem remains"})");
+                else gaps.Add($"{condition.Label} ({result?.Detail ?? proof?.Detail ?? "the recheck supplied no measurement for this pair"})");
+            }
+        }
+        string missing = gaps.Count == 0 ? "" : $" Could not verify {string.Join(", ", gaps)}.";
+        if (held.Count > 0) return new(finding.Identity, "still there", "unchanged",
+            $"The problem remains under {string.Join(", ", held)}." + missing);
+        if (gaps.Count > 0) return new(finding.Identity, "unmeasured", "unmeasured", missing.Trim());
+        return new(finding.Identity, "resolved", "repaired", $"Checked this pair in all {finding.Conditions.Count} conditions. Each was clear.");
+    }
+
     internal static RowVerdict Of(DifferentialRows.Credited c, string id)
     {
         if (!c.Outcome.TryGetValue(id, out var o)) o = CreditOutcome.Absent;

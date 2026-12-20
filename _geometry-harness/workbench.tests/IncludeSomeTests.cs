@@ -57,6 +57,9 @@ public sealed class IncludeSomeTests : IDisposable
         var other = Launcher.EvaluationSelection(["state.switch-census"], "standard", _root);
         Assert.False(JsonSerializer.SerializeToElement(other).TryGetProperty("primitiveSolidity", out _));
         Assert.False(File.Exists(Path.Combine(_root, "primitive-solidity.json")));
+        var strand = Launcher.EvaluationSelection(["geometry.stranded-object"], "standard", _root);
+        var data = JsonSerializer.SerializeToElement(strand).GetProperty("primitiveSolidity").GetString();
+        Assert.Equal(bytes, File.ReadAllBytes(data!));
     }
 
     // Lab() in test_state_marker_box_and_actors.py writes the two-plugin instance. The usual
@@ -98,7 +101,7 @@ public sealed class IncludeSomeTests : IDisposable
         Assert.Equal("<RUN>/inputs/primitive-solidity.json", args[flag + 1]);
         var output = Assert.Single(actual.GetProperty("outputs").EnumerateArray());
         using var emit = JsonDocument.Parse(File.ReadAllText(Path.Combine(run, output.GetProperty("path").GetString()!)));
-        Assert.EndsWith("|primitive-table=8b442b75db36", emit.RootElement.GetProperty("MeasurementPolicy").GetString());
+        Assert.EndsWith("|primitive-table=" + table.GetProperty("sha256").GetString(), emit.RootElement.GetProperty("MeasurementPolicy").GetString());
         var boxes = Assert.Single(emit.RootElement.GetProperty("Coverage").EnumerateArray(),
             x => x.GetProperty("Population").GetString() == "changed references with a box");
         bool measured = File.Exists(Path.Combine(root, "instance", "mods", "Skyrim", "Skyrim.esm"));

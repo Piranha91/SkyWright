@@ -10,6 +10,13 @@ internal static partial class StrandedWords
 {
     internal const string CheckId = "geometry.stranded-object";
 
+    internal static string? Reason(string summary) =>
+        NotJudged().Match(summary) is { Success: true } match ? Explain(match.Groups["why"].Value) : null;
+
+    static string Explain(string reason) => reason.Contains("its shape is posed at run time", StringComparison.OrdinalIgnoreCase)
+        ? "animation sets the object's position in game, so its distance from walkable ground could not be measured"
+        : reason;
+
     [GeneratedRegex(@"^(?<type>\S+) (?<edid>.*?) from (?<a>.+?) in (?<cell>[^:]+): (?<w>[\d.]+) u from walkable ground with (?<b>.+?)'s navmesh, (?<o>[\d.]+) u with the navmesh its mod was made with; (?<cls>.+)$")]
     private static partial Regex Reported();
 
@@ -39,17 +46,20 @@ internal static partial class StrandedWords
         string s = Regex.Replace(summary, @"\s+", " ").Trim();
         if (Reported().Match(s) is { Success: true } m)
         {
-            string text = $"{An(m.Groups["type"].Value)} from {m.Groups["a"].Value} is out of reach in {m.Groups["cell"].Value}: with {m.Groups["b"].Value}'s navmesh it is "
-                          + $"{Units(m.Groups["w"].Value)} from anywhere a character can walk, and {Units(m.Groups["o"].Value)} with the navmesh {m.Groups["a"].Value} was made for. "
-                          + "It touches nothing of another mod.";
+            string text = $"{An(m.Groups["type"].Value)} from {m.Groups["a"].Value} in {m.Groups["cell"].Value} is "
+                          + $"{Units(m.Groups["w"].Value)} from NPC walking ground with {m.Groups["b"].Value}'s navmesh. "
+                          + $"The distance was {Units(m.Groups["o"].Value)} with the navmesh {m.Groups["a"].Value} was made for. "
+                          + "The player may still be able to reach it.";
             string cs = ClassSentence(m.Groups["cls"].Value);
             return char.ToUpperInvariant(text[0]) + text[1..] + (cs.Length > 0 ? " " + cs : "");
         }
         if (NotJudged().Match(s) is { Success: true } n)
         {
             string text = $"{An(n.Groups["type"].Value)} from {n.Groups["a"].Value} in {n.Groups["cell"].Value}: not judged. ";
-            string why = n.Groups["why"].Value;
-            return char.ToUpperInvariant(text[0]) + text[1..] + char.ToUpperInvariant(why[0]) + why[1..] + (why.EndsWith('.') ? "" : ".");
+            string why = Explain(n.Groups["why"].Value);
+            string name = n.Groups["edid"].Value;
+            return char.ToUpperInvariant(text[0]) + text[1..] + char.ToUpperInvariant(why[0]) + why[1..] + (why.EndsWith('.') ? "" : ".")
+                + (name.Length == 0 ? "" : $" Object {name}.");
         }
         return null;
     }

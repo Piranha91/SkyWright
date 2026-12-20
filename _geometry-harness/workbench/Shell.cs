@@ -1237,6 +1237,7 @@ internal static class Shell
         return c.State switch
         {
             "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
+            "rejected" when c.CheckId == DoorWords.CheckId && c.Lines.Count == 1 => (c.Lines[0], true),
             "rejected" when c.ExclusionReason is { } reason => (reason, true),
             "not-applicable" => ($"does not apply here: {c.Why}", false),
             "unsupported" => ($"cannot be checked yet: {c.Why}", false),
@@ -1255,7 +1256,9 @@ internal static class Shell
         if (c.NotTested <= 0) return null;
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 0, 0, 0) };
         line.Inlines.Add(new System.Windows.Documents.Run($"Not tested ({c.NotTested.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})"));
-        line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(c.NotTestedWhy ?? "the check could not judge these places")) { BaselineAlignment = BaselineAlignment.Center });
+        if (c.NotTestedDetails is not null && c.NotTestedWhy is { } why)
+            line.Inlines.Add(new System.Windows.Documents.Run(" — " + why + ". "));
+        line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(c.NotTestedDetails ?? c.NotTestedWhy ?? "the check could not judge these places")) { BaselineAlignment = BaselineAlignment.Center });
         return new ListBoxItem { Content = line, Foreground = Brushes.DarkGray, Tag = "not tested" };
     }
 

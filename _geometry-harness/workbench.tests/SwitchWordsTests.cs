@@ -21,6 +21,56 @@ public sealed class SwitchWordsTests
         new("state.conditional-geometry", kind, "SurWR.esp", "SkyrimSewers.esp", summary, "259CA7:SurWR.esp", "01A270:Skyrim.esm", null, "finding", "x")
         { RefBaseEditorId = "WRScafGuardTowerBase01Test", OtherKey = other, OtherBaseEditorId = otherEd };
 
+    [Theory]
+    [InlineData("Gone", "resolved")]
+    [InlineData("Holds", "still there")]
+    [InlineData("Unmeasured", "unmeasured")]
+    [InlineData("missing", "unmeasured")]
+    public void Clearance_needs_every_original_condition_and_the_matching_surface(string last, string outcome)
+    {
+        const string a = "000821:House.esp", b = "00090C:Town.esp";
+        string[] names = ["000802:House.esp", "stage:House:10", "stage:House:20", "stage:House:30"];
+        var rows = new List<HarnessShared.Conflict>();
+        var proofs = new List<HarnessShared.Predicate>();
+        foreach (string name in names)
+        foreach (string check in new[] { "Contact", "Overlap" })
+        {
+            string kind = $"STATE-{check.ToUpperInvariant()}@{name}@Triggered";
+            string prefix = $"{check} StateConditional under Rebuilt (House.esp): {a} [Static Scaffold] arrives — ";
+            rows.Add(new(kind, "House.esp", "Town.esp", prefix + (check == "Contact"
+                ? "Sunk: the arriving host encloses the dependent 38.8u deep in Morthal"
+                : "the placed model surfaces intersect after the switch in Morthal"),
+                [new(a, "placed-ref", null, HarnessShared.PhysicalState.Holds)], [new(b, "placed-ref", null)]));
+            string reading = name == names[^1] && check == "Overlap" ? last : "Gone";
+            if (reading != "missing") proofs.Add(new(kind, "House.esp", "Town.esp", a, b,
+                Enum.Parse<HarnessShared.PhysicalState>(reading), reading == "Unmeasured" ? "model failed to load" : "surface test"));
+        }
+        var before = new HarnessShared.ConflictFile("stateprobe", "lab", "fixture", rows);
+        var after = before with { Conflicts = [], Predicates = proofs };
+        var finding = Assert.Single(SwitchWords.GroupContacts(BundleConflicts.FindingRowsOf(before, SwitchWords.CheckId, null)));
+        Assert.Equal(4, finding.Conditions.Count);
+        Assert.All(finding.Conditions, c => Assert.NotNull(c.SurfaceIdentity));
+        var verdict = RecheckRule.ForFinding(HarnessShared.DifferentialRows.Credit(before, after), finding);
+        Assert.Equal(outcome, verdict.Word);
+        if (outcome != "resolved") Assert.Contains("stage 30", verdict.Sentence);
+    }
+
+    [Fact]
+    public void One_contact_keeps_every_trigger_and_separates_a_different_repair()
+    {
+        var summary = "Contact StateConditional under Rebuilt (My House.esp): 000821:My House.esp [Static Scaffold] arrives — Sunk: the arriving host encloses the dependent 38.8u deep in Morthal";
+        var same = new[] { "000802:My House.esp", "stage:HouseQuest:10", "stage:HouseQuest:20", "stage:HouseQuest:30" }
+            .Select(id => Row($"STATE-CONTACT@{id}@Triggered", summary, "00090C:Mod.esp", "Timber") with
+                { Identity = id, NewOnArm = true, Physical = HarnessShared.PhysicalState.Holds }).ToList();
+        var results = SwitchWords.GroupContacts([.. same, same[1] with { OtherKey = "00090D:Mod.esp" },
+            same[2] with { NewOnArm = false }, same[3] with { Summary = summary.Replace("38.8", "39.8") }]);
+        Assert.Equal(4, results.Count);
+        Assert.Equal(4, results[0].Conditions.Count);
+        Assert.Contains("stage 30", results[0].Summary);
+        Assert.Contains("000802:My House.esp", results[0].Summary);
+        Assert.Contains("4 conditions", FindingWords.Participants(results[0]));
+    }
+
     [Fact]
     public void EachShapeOfTheChecksSentenceReadsAsOneShortPlainLine()
     {

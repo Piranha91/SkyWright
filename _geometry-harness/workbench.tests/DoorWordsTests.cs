@@ -50,6 +50,13 @@ public sealed class DoorWordsTests
         Assert.Equal(limit, DoorWords.Limits([walk, links]));
         Assert.Null(DoorWords.Limits([links, walk with { Judged = 1 }]));
         Assert.Null(DoorWords.Limits([walk]));
+        var saved = System.Text.Json.JsonSerializer.SerializeToElement(new { coverage = new[] { walk, links } });
+        string rejection = $"extraction-failed: population '{walk.Population}' judged 0 with 2212 unjudgeable: zero findings here is zero assessed subjects";
+        var line = Assert.IsType<string>(DoorWords.EarlierReceipt(saved, rejection));
+        Assert.Contains(limit, line);
+        Assert.Null(DoorWords.EarlierReceipt(saved, "a plugin was unreadable"));
+        var earlier = new CheckStatus(DoorWords.CheckId, "rejected", null, rejection) { Lines = [line] };
+        Assert.Equal(line, CheckStatusWords.Short(earlier));
         var c = new CheckStatus(DoorWords.CheckId, "ran", 0, null, 2) { Lines = [limit] };
         Assert.Contains("0 new", CheckStatusWords.Short(c));
         Assert.Contains($"{2212:N0} return links checked.", CheckStatusWords.Short(c));

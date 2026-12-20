@@ -67,7 +67,7 @@ internal static class ProbeNames
     {
         "loadability.dangling-references" or "loadability.missing-assets" or "records.registration-and-dialogue"
             => "held back until it has found a real clash between two mods",
-        "geometry.stranded-object" => "held back until one of its results has been confirmed in the game",
+        "geometry.stranded-object" => "all 10 confirmed reports came from one mod pair and none of the three reports on another pair was confirmed",
         "geometry.load-door" => "held back until how characters arrive through a door has been confirmed in the game",
         "environment.occlusion" => "experimental: held back until it has been tested in the game and on load orders it was not built with; you can try it on its own",
         _ => null,
@@ -106,7 +106,8 @@ internal static class ProbeNames
         "changed references with a box" => "switched objects it does not measure for overlaps, such as markers, traps and effect volumes, or ones with no size",
         // ActorOffNavmesh, ActorInSolid, ActorFloating, ActorBuried, ActorUnmeasured
         "changed placed actors" => "switched characters whose standing place it could not judge (off the navmesh, inside, above or below an object, or not measured)",
-        // ActualSurfacePredicateUnavailable
+        "state-overlap placed surface pairs" => "pairs whose visible surfaces could not be compared after a switch",
+        // Earlier files used ActualSurfacePredicateUnavailable.
         "state-overlap changed obstructing references" => "switched objects that may be in the way, whose actual surface it could not test",
         // NoNavmesh, NoGeometry, Unjudged; NavcutUnder, NavcutBeside, NavcutStraddles, NavcutUnreadable, NavcutOverCutNear, NavcutNotModelled, ShapeUnread, ShapeTooLarge, ModelNotFound (under, beside or across a navcut box, over-cut ground or a navcut sphere near it, or its shape unread); each worded by CheckCoverage.KeyWords
         "route obstacles" => "objects near NPC paths it could not test for blocking them",

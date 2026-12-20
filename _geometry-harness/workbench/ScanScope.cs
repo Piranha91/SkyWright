@@ -188,6 +188,7 @@ internal sealed class ScanScope
     /// <summary>Why a not-tested placed-object row was not judged.</summary>
     internal static string NotTestedWhy(ConflictRow r) => r.Light is not null
         ? r.Light.Reason is { Length: > 0 } why ? why : "the check could not judge this light"
+        : r.CheckId == StrandedWords.CheckId && StrandedWords.Reason(r.Summary) is { } reach ? reach
         : r.Physical == HarnessShared.PhysicalState.Gone ? "the check found it but its own measure says the objects do not clash there"
         : "the check found it but could not measure whether the objects clash there";
 

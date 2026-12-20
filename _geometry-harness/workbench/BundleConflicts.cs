@@ -76,6 +76,7 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     /// <summary>Places the check could not judge (never rows, items 61 (a) and 49), and why, for the one "Not tested" line.</summary>
     internal int NotTested { get; init; }
     internal string? NotTestedWhy { get; init; }
+    internal string? NotTestedDetails { get; init; }
     /// <summary>Rows that cannot be sorted (B1, <see cref="RowScope.Unsorted"/>): listed among <see cref="Rows"/> under
     /// "Everything" (<see cref="UnsortedListed"/>); in the default choice not listed, and said in one line.</summary>
     internal int Unsorted { get; init; }
@@ -124,7 +125,16 @@ internal static class CheckStatusWords
 
     /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
-    internal static string Short(CheckStatus c, int held = 0) =>
+    internal static string Short(CheckStatus c, int held = 0)
+    {
+        if (c.State == "rejected" && c.CheckId == DoorWords.CheckId && c.Lines.Count == 1) return c.Lines[0];
+        var summary = Counts(c, held);
+        if (c.CheckId != StrandedWords.CheckId || c.NotTested == 0 || c.NotTestedWhy is not { Length: > 0 } why)
+            return summary;
+        return $"{summary.TrimEnd('.')}. Skipped {c.NotTested} because {why.TrimEnd('.')}.";
+    }
+
+    static string Counts(CheckStatus c, int held) =>
         (c.CheckId == SwitchWords.CheckId || c.CheckId == DoorWords.CheckId) && c.Rows == 0 && c.Lines.Count > 0 && held == 0 && c.Own == 0 && c.Unsorted == 0
             ? (c.Before is null ? "0 findings. " : "0 new findings. ") + string.Join(" ", c.Lines) :
         c.Rows == 0 && c.Lines.Any(l => l.StartsWith("coverage ", StringComparison.Ordinal)) ? string.Join(" · ", c.Lines) :
@@ -306,6 +316,13 @@ internal sealed class BundleConflicts
             var untested = whole.Findings.Where(f => f.CheckId == c.CheckId && f.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)
                 .Concat(whole.Rows.Where(r => r.CheckId == c.CheckId && r.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)).ToList();
             var why = untested.Count == 0 ? null : string.Join("; ", untested.GroupBy(w => w).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()}: {g.Key}"));
+            if (c.CheckId == StrandedWords.CheckId && untested.Count > 0)
+            {
+                var details = whole.Rows.Where(r => r.CheckId == c.CheckId && r.Standing == RowScope.NotTested)
+                    .Select(r => $"{r.RefBaseEditorId ?? r.RefBaseType ?? "Object"} ({r.RefKey}) — {ScanScope.NotTestedWhy(r)}.");
+                c = c with { NotTestedDetails = string.Join(Environment.NewLine, details) };
+                if (untested.Distinct().Count() == 1) why = untested[0];
+            }
             if (c.State != "ran" || c.Rows is null) return c with { NotTested = untested.Count, NotTestedWhy = why };
             int listed = rows.Count(r => r.CheckId == c.CheckId) + findings.Count(f => f.CheckId == c.CheckId && Counted(f));
             // R64: the mod's own rows counted in every choice; OwnShown of them are among the rows the choice lists
@@ -623,6 +640,8 @@ internal sealed class BundleConflicts
                     findings.Add(f with { Arm = arm, Source = rel, EvidenceStrength = ev, NewOnArm = before is null ? null : !before.Contains(f.Identity) });
             }
         }
+        // Only group after comparison. A pre-existing contact and a new one have different owners.
+        findings = SwitchWords.GroupContacts(findings);
         IEnumerable<PlacementEvidence> Linked(ConflictRow row)
         {
             if (!orders.TryGetValue(row.CheckId, out var order) || order is null) yield break;
@@ -667,6 +686,8 @@ internal sealed class BundleConflicts
             // Contact gaps describe the selected setup. They change neither the rows nor their comparison.
             bool showBefore = state == "ran" && manual && compared && (!checkLines.ContainsKey(check) || check == "geometry.object-overlap" && motionCompared);
             var lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? [] : new List<string>();
+            if (state == "rejected" && check == DoorWords.CheckId && exec == "rejected(extraction-failed)"
+                && DoorWords.EarlierReceipt(res, why) is { } saved) lines.Add(saved);
             if (state == "ran" && check == DoorWords.CheckId && doorLimits != null)
             {
                 // Keep the coverage status for comparison eligibility. Show its specific limit once.
@@ -839,7 +860,7 @@ internal sealed class BundleConflicts
                 PairCells = CellRule.PairKey(rn?.Cell, x.Other is { } o2 ? names?.Ref(o2)?.Cell : null),
             };
         }).Select(f => f.CheckId == SwitchWords.CheckId && SwitchWords.Of(f.Kind, f.Summary, census) is { } sc
-            ? f with { Switch = sc, Summary = SwitchWords.Detail(f, sc) } : f).ToList();
+            ? f with { Switch = sc, ContactDescription = f.Summary, Summary = SwitchWords.Detail(f, sc) } : f).ToList();
     }
 
     /// <summary>The conflict rows of a placed-object check's conflict file: one per necessary record, its other object the

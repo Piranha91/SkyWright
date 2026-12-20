@@ -83,8 +83,14 @@ internal static class Recheck
         if (exit != 0)
             throw new InvalidOperationException($"conflictdiff refused the comparison (exit {exit}): " + (lines.FirstOrDefault(l => l.Contains("REFUSED") || l.Contains("! ")) ?? lines.LastOrDefault() ?? "no output").Trim());
         var verdict = lines.FirstOrDefault(l => l.TrimStart().StartsWith("verdict :"))?.Trim() ?? "no verdict line";
-        var credited = DifferentialRows.Credit(ConflictIo.Read(unpatched.Emit), ConflictIo.Read(patched.Emit));
-        return (RecheckRule.Of(credited, rowId), RecheckRule.NewRows(credited), verdict, lines, credited);
+        var before = ConflictIo.Read(unpatched.Emit);
+        var credited = DifferentialRows.Credit(before, ConflictIo.Read(patched.Emit));
+        var finding = before.Probe == "stateprobe"
+            ? SwitchWords.GroupContacts(BundleConflicts.FindingRowsOf(before, SwitchWords.CheckId, null))
+                .FirstOrDefault(f => f.Identity == rowId || f.Conditions.Any(c => c.Identity == rowId || c.SurfaceIdentity == rowId))
+            : null;
+        var row = finding is null ? RecheckRule.Of(credited, rowId) : RecheckRule.ForFinding(credited, finding);
+        return (row, RecheckRule.NewRows(credited), verdict, lines, credited);
     }
 
     /// <summary>The bundle receipt's adapter for the check on the arm, and the arm's candidate file.</summary>
