@@ -106,5 +106,21 @@ public class RecheckRuleTests
         Assert.Contains($"reclassified {n(CreditOutcome.Reclassified)}, unmeasured {n(CreditOutcome.Unmeasured)})", o.Result);
         Assert.Contains("verdict : DIFFERENTIAL-NEUTRAL", o.Result);
         Assert.Equal((1, 1, 1), (n(CreditOutcome.Repaired), n(CreditOutcome.Created), n(CreditOutcome.Reclassified)));
+
+        // The patch brought a measured same-author intersection into the warning list.
+        // Its first printed line must agree with the credit and the app.
+        var prior = b with { OutsideClass = [new("OVERLAP", "Base.esm", "Base.esm",
+            "000804:Base.esm", "000904:Base.esm", PhysicalState.Holds, "already crossing")] };
+        ConflictIo.Write(Path.Combine(dir, "base.json"), prior);
+        using var repeat = Process.Start(psi)!;
+        var output = repeat.StandardOutput.ReadToEndAsync();
+        var err = repeat.StandardError.ReadToEndAsync();
+        repeat.WaitForExit();
+        Assert.True(repeat.ExitCode == 0, err.Result);
+        Assert.Contains("RE-ATTR OVERLAP", output.Result);
+        Assert.DoesNotContain("GREW", output.Result);
+        Assert.DoesNotContain("NEW ", output.Result);
+        Assert.Contains("created 0", output.Result);
+        Assert.Empty(RecheckRule.NewRows(DifferentialRows.Credit(prior, c)));
     }
 }

@@ -162,6 +162,14 @@ foreach (var (k, ids) in groupsAfter.OrderBy(kv => kv.Key.Kind).ThenBy(kv => kv.
 {
     var was = groupsBefore.GetValueOrDefault(k);
     var fresh = ids.Where(id => !before.ContainsKey(id)).ToList();
+    // This pair can be new to the list because the patch became a participant.
+    // Keep existing crossings separate even if the group also gained a new one.
+    var existing = fresh.Where(id => outcome[id] == CreditOutcome.Reclassified && after[id].Physical == PhysicalState.Holds).ToHashSet();
+    if (existing.Count > 0)
+    {
+        Console.WriteLine($"   RE-ATTR {k.Kind,-10} {k.A}  x  {k.B}   {existing.Count} record(s) already measured before the change, now attributed to this pair");
+        fresh.RemoveAll(existing.Contains);
+    }
     if (fresh.Count == 0) continue;
     Console.WriteLine($"   {(was is null || was.Count == 0 ? "NEW   " : "GREW  "),-7} {k.Kind,-10} {k.A}  x  {k.B}   +{fresh.Count} record(s): {Breakdown(fresh.Select(id => outcome[id]))}");
 }
