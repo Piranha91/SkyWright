@@ -33,6 +33,9 @@ internal static class WindowCapture
     /// <summary>Save the composite as PNG; returns its size in device pixels.</summary>
     internal static (int W, int H) SaveComposite(Window window, FrameworkElement viewSlot, string viewPng, string path)
     {
+        // Cell streaming can finish between layout passes. Paint the current selection
+        // and legend beside the current frame, including a partner in a neighbouring cell.
+        window.UpdateLayout();
         if (window.Content is not FrameworkElement content || content.ActualWidth <= 0)
             throw new InvalidOperationException("the workbench window has no laid-out content yet, so it cannot be captured.");
         var dpi = VisualTreeHelper.GetDpi(window);

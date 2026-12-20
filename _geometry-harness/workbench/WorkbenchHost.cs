@@ -328,7 +328,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 : Item(C(ConflictMarks.SelectedColour), false, $"{NameOf(sel)}, selected", "tinted cyan; Outlines shows its outline through anything in front")));
         if (_marks.Enabled && _marks.Partner is { } par) _key.Children.Add(WithEye(par, Item(C(ConflictMarks.PartnerColour), false, $"{NameOf(par)}, the other object of the clash", "tinted magenta; Outlines shows its outline through anything in front")));
         // item 63 (b): one entry for the overlap, the solid inside both and its edge
-        if (_marks.Enabled && _marks.OverlapKey() is { } ov) _key.Children.Add(Item(C(ConflictMarks.OverlapColour), false, ov.Words, ov.Tip));
+        if (_marks.Enabled && _marks.OverlapKey() is { } ov)
+        {
+            string overlapText = ov.Words;
+            if (Shell.CurrentRow?.Row.SwitchFinding is { Switch: { Effect: "encloses" or "inside", Depth: { } depth } }
+                && overlapText == "their surfaces do not cross")
+                overlapText = $"The visible surfaces do not cross. The scan measured {depth} units of enclosure.";
+            _key.Children.Add(Item(C(ConflictMarks.OverlapColour), false, overlapText, ov.Tip));
+        }
         foreach (var ne in _navCompare.KeyEntries()) _key.Children.Add(Item(C(ne.Colour), false, ne.Words, ne.Tip));
         if (NavLayerNote(_navLayerOn, _navCompare.Shown) is { } nn)   // P4: a note, not a mark: no swatch (an empty square read as an unticked box)
             _key.Children.Add(new TextBlock { Text = nn.Text, ToolTip = nn.Tip, FontStyle = FontStyles.Italic,
@@ -612,7 +619,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         System.Windows.Automation.AutomationProperties.SetHelpText(_status, paths ?? "");
         RefreshWriteControls(wt);
         string masters = wt is null ? "" : PatchMasters.Note(_session.Pending.Select(p => p.Ref), OffInProfile(wt), wt.Profile) is { } mn ? "\n" + mn : "";
-        _status.Text = $"{sel}  |  {StagedWords(_session.Pending.Count, _session.Pending.Select(e => e.Ref).Distinct().Count())}  |  {destination}" + (warning is null ? "" : "\n" + warning) + (recheck.Length > 0 ? "  |  " + recheck : "") + masters + written + (marks.Length > 0 ? "\n" + marks : "");
+        string preview = SceneDirector.Order?.DrawState is { } state ? $"Simulated switch change ({state})\n" : "";
+        _status.Text = preview + $"{sel}  |  {StagedWords(_session.Pending.Count, _session.Pending.Select(e => e.Ref).Distinct().Count())}  |  {destination}" + (warning is null ? "" : "\n" + warning) + (recheck.Length > 0 ? "  |  " + recheck : "") + masters + written + (marks.Length > 0 ? "\n" + marks : "");
     }
 
     // ---- the window ---------------------------------------------------------------------------------------------------
@@ -1870,6 +1878,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 + (before > 0 ? FormattableString.Invariant($", {before} already loaded") : "");
             Say(said); Shell.SetBanner(FormattableString.Invariant($"Loaded {held} cells."), said);
             UpdateMarks();
+            UpdateStatus(); // A partner in a neighbouring cell may only just have joined the scene.
         }
         else
         {

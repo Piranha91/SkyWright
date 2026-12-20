@@ -39,6 +39,7 @@ internal sealed record ConflictRow(
     internal IReadOnlyList<PlacementEvidence> History { get; init; } = [];
     /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
     internal LightDetail? Light { get; init; }
+    internal FindingRow? SwitchFinding { get; init; }
     internal OcclusionWitness? Occlusion { get; init; }
     /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(ConflictRow)"/>), stamped as the bundle
     /// is read; a row made by hand stands as a conflict.</summary>
@@ -98,6 +99,32 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
 /// <summary>A check's rows in words: in a manual run, how many are new with the selected mods and how many were there before.</summary>
 internal static class CheckStatusWords
 {
+    internal static string SurfaceLine(IReadOnlyList<CoverageLine>? coverage)
+    {
+        var changes = coverage?.FirstOrDefault(c => c.Population == "state-overlap changed obstructing references");
+        var pairs = coverage?.FirstOrDefault(c => c.Population == "state-overlap placed surface pairs");
+        if (changes == null || pairs == null) return "This scan saved no surface measurements for switch changes.";
+        var parts = new List<string> { $"Placed surfaces measured for {changes.Judged:N0} changes across switch conditions. {pairs.Judged:N0} pairs checked." };
+        if (coverage?.FirstOrDefault(c => c.Population == "joint switch requests")?.Note is { Length: > 0 } stageNote)
+            parts.Add(stageNote);
+        if (changes.UnjudgeableTotal > 0)
+            parts.Add($"For {changes.UnjudgeableTotal:N0} changes the model or its position could not be read reliably.");
+        if (changes.SetAside?.GetValueOrDefault("OnlyEditorMarkers") is > 0 and var skipped)
+            parts.Add($"{skipped:N0} changes involved only editor markers.");
+        if (pairs.UnjudgeableTotal > 0)
+        {
+            var reasons = pairs.Unjudgeable!.Select(g => g.Key switch
+            {
+                "self_intersecting_or_self_touching_mesh" => $"{g.Value:N0} involved a model that touches or cuts through itself",
+                "inconsistent_surface_orientation" => $"{g.Value:N0} involved faces pointing in inconsistent directions",
+                _ => $"{g.Value:N0} had incomplete geometry ({g.Key})"
+            });
+            parts.Add($"SkyWright could not check {pairs.UnjudgeableTotal:N0} more pairs. {string.Join(". ", reasons)}.");
+        }
+        if (pairs.Note is { Length: > 0 } note) parts.Add(note);
+        return string.Join(" ", parts);
+    }
+
     internal static List<string> ContactLines(CoverageLine? contacts)
     {
         if (contacts?.Unjudgeable is not { } gaps || !gaps.TryGetValue("Unmeasured", out long count) || count < 0)
@@ -129,9 +156,13 @@ internal static class CheckStatusWords
     {
         if (c.State == "rejected" && c.CheckId == DoorWords.CheckId && c.Lines.Count == 1) return c.Lines[0];
         var summary = Counts(c, held);
+        if (c.CheckId == SwitchWords.CheckId)
+            return summary.Replace(".; ", ". ", StringComparison.Ordinal).Replace("; ", ". ", StringComparison.Ordinal);
         if (c.CheckId != StrandedWords.CheckId || c.NotTested == 0 || c.NotTestedWhy is not { Length: > 0 } why)
             return summary;
-        return $"{summary.TrimEnd('.')}. Skipped {c.NotTested} because {why.TrimEnd('.')}.";
+        bool onlyGaps = c.Rows == 0 && c.Own == 0 && c.Unsorted == 0 && held == 0 && c.Lines.Count == 0 && !c.ComparedNothing;
+        var counted = onlyGaps ? "" : summary.TrimEnd('.') + ". ";
+        return $"{counted}Skipped {c.NotTested} because {why.TrimEnd('.')}.";
     }
 
     static string Counts(CheckStatus c, int held) =>
@@ -587,6 +618,7 @@ internal sealed class BundleConflicts
         if (unlisted.Count > 0)
             notes.Add($"{unlisted.Count} receipt(s) are of checks this SkyWright does not list ({string.Join(", ", unlisted.Distinct().OrderBy(x => x, StringComparer.Ordinal))}): an AI-side evaluation's rows, not shown here.");
         var contacts = new Dictionary<string, CoverageLine?>(StringComparer.OrdinalIgnoreCase);
+        var surfaces = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var findings = new List<FindingRow>(lightCounted);
         foreach (var c in plan.GetProperty("checks").EnumerateArray())
         {
@@ -611,12 +643,15 @@ internal sealed class BundleConflicts
                 {
                     var file = ConflictIo.Read(full);
                     if (check == SwitchWords.CheckId)
+                    {
                         contacts[full] = file.Coverage?.FirstOrDefault(line => line.Population == "contact pairs");
+                        surfaces[full] = CheckStatusWords.SurfaceLine(file.Coverage);
+                    }
                     config ??= file.Configuration;
                     if (baseFile is { } bf) before = DifferentialRows.Of(PlacementEvidence.Project(ConflictIo.Read(bf))).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     // a switch-on row says whether its switch is on when a game starts and what flips it: the census of the same arm
-                    Dictionary<string, SwitchFacts>? census = check == SwitchWords.CheckId && ReceiptKey("state.switch-census", arm) is { } ck
-                        && ArmEmit(ck) is { } cf ? SwitchWords.Census(cf) : null;
+                    var censusFile = check == SwitchWords.CheckId && ReceiptKey("state.switch-census", arm) is { } ck ? ArmEmit(ck) : null;
+                    var census = censusFile is null ? null : SwitchWords.Census(censusFile);
                     var order = PlacementEvidence.Order(file.Configuration);
                     var plugins = file.Configuration?.Plugins.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     got = FindingRowsOf(file, check, names, census is null ? null : k => census.GetValueOrDefault(k), (c, r, field) =>
@@ -628,6 +663,17 @@ internal sealed class BundleConflicts
                         if (!byRef.TryGetValue(id, out var list)) byRef[id] = list = [];
                         list.Add(item);
                     });
+                    if (censusFile != null && got.Any(f => f.Kind.Contains("@stage:", StringComparison.Ordinal) || f.Kind.Contains("@calls:", StringComparison.Ordinal)))
+                    {
+                        var map = HarnessShared.SwitchMap.Read(censusFile);
+                        got = got.Select(f =>
+                        {
+                            if (f.Kind.Split('@') is not [_, var stage, _]) return f;
+                            var flips = stage.StartsWith("stage:", StringComparison.Ordinal) ? map.StageFlips(stage[6..])
+                                : stage.StartsWith("calls:", StringComparison.Ordinal) ? map.Requested.GetValueOrDefault(stage[6..]) : null;
+                            return flips is { Count: > 0 } ? f with { StageSwitches = string.Join(",", flips) } : f;
+                        }).ToList();
+                    }
                 }
                 else
                 {
@@ -702,6 +748,7 @@ internal sealed class BundleConflicts
                 else foreach (var (path, contactLine) in contacts)
                     foreach (string detail in CheckStatusWords.ContactLines(contactLine))
                         lines.Add($"{Path.GetFileName(path)} — {detail}");
+                lines.AddRange(surfaces.Values);
             }
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, showBefore ? before : null)
                        { Lines = lines, Execution = exec,

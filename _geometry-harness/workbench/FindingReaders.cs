@@ -60,6 +60,7 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     internal SwitchChange? Switch { get; init; }
     internal string? ContactDescription { get; init; }
     internal IReadOnlyList<SwitchCondition> Conditions { get; init; } = [];
+    internal string? StageSwitches { get; init; }
     /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(FindingRow)"/>), stamped as the bundle
     /// is read; a row made by hand stands as a conflict.</summary>
     internal RowScope Standing { get; init; } = RowScope.Conflict;

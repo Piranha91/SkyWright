@@ -50,9 +50,104 @@ public sealed class SwitchWordsTests
         var finding = Assert.Single(SwitchWords.GroupContacts(BundleConflicts.FindingRowsOf(before, SwitchWords.CheckId, null)));
         Assert.Equal(4, finding.Conditions.Count);
         Assert.All(finding.Conditions, c => Assert.NotNull(c.SurfaceIdentity));
+        Assert.Equal(names[0], SwitchWords.DrawState(finding));
+        var joint = finding with { Conditions = [finding.Conditions[1]] };
+        Assert.Null(SwitchWords.DrawState(joint));
+        Assert.Equal("A,B", SwitchWords.DrawState(joint with { StageSwitches = "A,B" }));
+        Assert.Null(SwitchWords.DrawState(finding with { Switch = finding.Switch! with { Appears = false } }));
+        var normal = new LoadOrderSpec("lab", "fixture", "game", null, "Combined");
+        var changed = normal with { DrawState = SwitchWords.DrawState(finding) };
+        Assert.False(SceneDirector.SameScene(normal, "", changed, ""));
+        Assert.Equal(changed.Key, LoadOrderSpec.FromArgs(changed.Args().ToArray(), "Read back")!.Key);
+        Assert.DoesNotContain("--state", normal.Args());
+        Assert.Equal("stateprobe", Recheck.ProbeOfCheck.GetValueOrDefault(finding.CheckId));
+        var selected = SwitchWords.Selection(new RankedFinding(3, finding, true, "new", 1))!;
+        Assert.Same(finding, selected.Row.SwitchFinding);
+        Assert.Equal(3, selected.Rank);
+        Assert.Equal(a, selected.Row.RefKey);
+        Assert.Equal(b, selected.Row.OtherKey);
+        Assert.Equal(names, selected.Row.SwitchFinding!.Conditions.Select(c => c.Kind.Split('@')[1]));
+        var fewer = before with { Conflicts = rows.Take(6).ToList() };
+        var stale = RecheckRule.ForFinding(HarnessShared.DifferentialRows.Credit(fewer, after), selected.Row.SwitchFinding);
+        Assert.NotEqual("resolved", stale.Word);
         var verdict = RecheckRule.ForFinding(HarnessShared.DifferentialRows.Credit(before, after), finding);
         Assert.Equal(outcome, verdict.Word);
         if (outcome != "resolved") Assert.Contains("stage 30", verdict.Sentence);
+    }
+
+    [Theory]
+    [InlineData("Holds", "Reclassified")]
+    [InlineData("Gone", "Created")]
+    [InlineData("Unmeasured", "Unmeasured")]
+    public void Moving_the_scaffold_into_another_plugin_does_not_by_itself_create_a_crossing(string measured, string expected)
+    {
+        const string a = "000821:House.esp", b = "00086B:House.esp";
+        const string kind = "STATE-OVERLAP@stage:HouseQuest:20@Triggered";
+        var baseline = new HarnessShared.ConflictFile("stateprobe", "lab", "test", [])
+        {
+            OutsideClass = [new(kind, "House.esp", "House.esp", b, a, Enum.Parse<HarnessShared.PhysicalState>(measured), "original pair")]
+        };
+        var after = new HarnessShared.ConflictFile("stateprobe", "lab", "test", [
+            new(kind, "Patch.esp", "House.esp", "surface crossing", [new(a, "placed-ref", null, HarnessShared.PhysicalState.Holds)], [new(b, "placed-ref", null)])]);
+        var result = HarnessShared.DifferentialRows.Credit(baseline, after);
+        Assert.Empty(result.Before);
+        Assert.Equal(expected, Assert.Single(result.Outcome.Values).ToString());
+        Assert.Equal(expected == "Created" ? 1 : 0, RecheckRule.NewRows(result).Count);
+        var different = baseline with { OutsideClass = [baseline.OutsideClass[0] with { Kind = kind.Replace(":20", ":30") }] };
+        Assert.Equal("Created", Assert.Single(HarnessShared.DifferentialRows.Credit(different, after).Outcome.Values).ToString());
+    }
+
+    [Theory]
+    [InlineData("Enable", false, false, 2)]
+    [InlineData("Disable", false, false, 1)]
+    [InlineData("Disable", true, false, -1)]
+    [InlineData("Enable", false, true, -1)]
+    public void Stage_requests_keep_switches_already_off_separate_from_changes(string op, bool conflicting, bool chained, int expected)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            const string a = "000801:House.esp", b = "00085E:House.esp", c = "000802:House.esp";
+            object Entry(string key, string edid, string call, bool multiple = false, string? parent = null)
+            {
+                var by = new List<string> { $"quest Q stage 20 (QF.Fragment_1: Marker.{call}()" };
+                if (multiple) by.Add("quest Q stage 20 (QF.Fragment_1: Marker.EnableNoWait()");
+                return new { key, edid, baselineEnabled = false, baselineResolved = true, parent, trigger = new { status = "Triggered", by } };
+            }
+            File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                switches = new[] { Entry(a, "Frame", "Enable"), Entry(b, "Progress", op, conflicting, chained ? a : null), Entry(c, "Built", "Disable") },
+                jointFlips = new[] { new { stage = "Q:20", switches = new[] { "Frame", "Progress", "Built" } } }
+            }));
+            var map = HarnessShared.SwitchMap.Read(file);
+            Assert.Equal(3, map.StageFlips("Q:20")!.Count);
+            if (expected < 0)
+            {
+                Assert.Contains("Progress", map.RequestGaps["Q:20"]);
+                Assert.False(map.Requested.ContainsKey("Q:20"));
+            }
+            else Assert.Equal(expected == 1 ? new[] { a } : new[] { a, b }, map.Requested["Q:20"]);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void Surface_coverage_separates_missing_geometry_from_clear_pairs()
+    {
+        HarnessShared.CoverageLine a = new("state-overlap changed obstructing references", 435,
+            new Dictionary<string, long> { ["unsupported live pose"] = 32 }, new Dictionary<string, long> { ["OnlyEditorMarkers"] = 4 });
+        HarnessShared.CoverageLine b = new("state-overlap placed surface pairs", 4375,
+            new Dictionary<string, long> { ["self_intersecting_or_self_touching_mesh"] = 79, ["inconsistent_surface_orientation"] = 2 });
+        var text = CheckStatusWords.SurfaceLine([b, a]);
+        Assert.Contains("32", text);
+        Assert.Contains("81", text);
+        Assert.Contains("79", text);
+        Assert.Contains("face", text);
+        Assert.Contains("editor", text);
+        Assert.Contains("no surface", CheckStatusWords.SurfaceLine([]));
+        var complete = CheckStatusWords.SurfaceLine([a with { Unjudgeable = null, SetAside = null }, b with { Unjudgeable = null }]);
+        Assert.Contains("pairs checked", complete);
+        Assert.DoesNotContain("could not", complete);
     }
 
     [Fact]
@@ -69,6 +164,17 @@ public sealed class SwitchWordsTests
         Assert.Contains("stage 30", results[0].Summary);
         Assert.Contains("000802:My House.esp", results[0].Summary);
         Assert.Contains("4 conditions", FindingWords.Participants(results[0]));
+        Assert.Contains("simulated", results[0].Summary, StringComparison.OrdinalIgnoreCase);
+        var seen = new SwitchFacts(false, "Triggered", "quest stage",
+            ["quest HouseQuest stage 10 (QF.Fragment_1: Marker.Disable())",
+             "quest HouseQuest stage 20 (QF.Fragment_2: Marker.Disable())",
+             "quest HouseQuest stage 30 (QF.Fragment_3: Marker.Enable())"]);
+        var withScript = same.Select(row => row with { Switch = SwitchWords.Of(row.Kind, summary, _ => seen) }).ToList();
+        var result = Assert.Single(SwitchWords.GroupContacts(withScript));
+        Assert.Contains("stage 10 requests off", result.Summary);
+        Assert.Contains("stage 20 requests off", result.Summary);
+        Assert.Contains("stage 30 requests on", result.Summary);
+        Assert.DoesNotContain("Seen flipping it", result.Summary);
     }
 
     [Fact]

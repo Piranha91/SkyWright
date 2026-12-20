@@ -46,6 +46,9 @@ namespace Workbench;
 /// msgclickref FORMKEY           the same, at the reference's box centre (where a landing points the camera)
 /// msgdragworld AXIS D            the same as dragworld, by posted WM_LBUTTONDOWN/MOUSEMOVE/LBUTTONUP messages
 /// expect selected FORMKEY|none   pass or fail on the selection (a failure makes the exit code 4)
+/// issue KIND FORMKEY OTHER       open the unique issue for this pair and kind, including switch conditions
+/// report MODE                   apply the load-order or everything filter
+/// expect conditions N           count the selected issue's original conditions
 /// expect staged N                pass or fail on the number of staged edits
 /// expect moved FORMKEY DX,DY,DZ T   pass or fail on the selected reference's staged move from its built position, within T units
 /// expect marked                 pass or fail: cyan pixels in the selected reference's projected box (and magenta in the partner's)
@@ -277,6 +280,19 @@ internal sealed class Script
                     return (string?)null;
                 });
                 break;
+            case "report":
+                WorkbenchHost.Say(Shell.ApplyReport(Enum.Parse<ReportMode>(a[1], true))); _wait = 3; break;
+            case "issue":
+            {
+                var match = Shell.Findings.Single(r => r.Row.Kind.Split('@')[0] == a[1]
+                    && string.Equals(r.Row.RefKey, a[2], StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(r.Row.OtherKey, a[3], StringComparison.OrdinalIgnoreCase));
+                Shell.ShowTab("Findings");
+                Shell.SelectFinding(match);
+                Shell.OpenFindingRow(match);
+                _wait = 5;
+                break;
+            }
             case "conflict":
             {
                 int n = int.Parse(a[1]);
@@ -415,6 +431,9 @@ internal sealed class Script
         var s = _h.Session;
         switch (a[1])
         {
+            case "conditions":
+                got = Shell.CurrentRow?.Row.SwitchFinding?.Conditions.Count.ToString(CultureInfo.InvariantCulture) ?? "none";
+                ok = got == a[2]; break;
             case "selected":
                 got = s.Selected?.ToString() ?? "none"; ok = string.Equals(got, a[2], StringComparison.OrdinalIgnoreCase); break;
             case "staged":
@@ -476,6 +495,8 @@ internal sealed class Script
             case "partner":
                 got = _h.Marks.Partner?.Ref.RefKey.ToString() ?? "none"; ok = string.Equals(got, a[2], StringComparison.OrdinalIgnoreCase);
                 if (_h.PartnerNote is { } pn) got += "; " + pn;
+                if (ok && _h.StatusText.Contains("so it cannot be marked", StringComparison.Ordinal))
+                { got += " (status still says this partner is missing)"; ok = false; }
                 break;
             default: got = "unknown expectation"; ok = false; break;
         }

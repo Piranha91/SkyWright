@@ -82,7 +82,8 @@ internal static class Shell
     /// <summary><see cref="PartnerOf(FormKey)"/> over the open conflict row and the partner a list named.</summary>
     internal static FormKey? PartnerOf(FormKey selected, RankedRow? open, Func<string, string?>? partnerFor)
     {
-        string? o = open is { } r ? r.Row.OtherKey : partnerFor?.Invoke(selected.ToString());
+        string? o = open?.Row.SwitchFinding is { } issue ? PairOf(issue.RefKey, issue.OtherKey)?.Invoke(selected.ToString())
+            : open is { } r ? r.Row.OtherKey : partnerFor?.Invoke(selected.ToString());
         return o is not null && FormKey.TryFactory(o, out var k) && k != selected ? k : null;
     }
 
@@ -94,6 +95,7 @@ internal static class Shell
     /// the other object it names marked, keyed and kept by Isolate beside it (item 44), as an Overlap row's are.</summary>
     internal static void OpenFindingRow(RankedFinding f)
     {
+        if (SwitchWords.Selection(f) is { } pair) { OpenRow(pair); return; }
         var ticket = SceneDirector.BeginOpen();
         CurrentRow = null;
         Current?.RowOpened();
@@ -389,7 +391,8 @@ internal static class Shell
     internal static int HeldOwnNow() => ViewNow()?.HeldOwn ?? 0;
 
     /// <summary>A conflict row with what it holds in the list as it is now (item 34); the row as it is when it holds nothing.</summary>
-    internal static RankedRow WithHeld(RankedRow r) => ViewNow()?.Holding.GetValueOrDefault(r.Rank) ?? r;
+    internal static RankedRow WithHeld(RankedRow r) => r.Row.SwitchFinding is null
+        ? ViewNow()?.Holding.GetValueOrDefault(r.Rank) ?? r : r;
 
     /// <summary>The mod's rows the Conflicts tab lists: every row the report choice lists (<see cref="BundleConflicts.In"/>,
     /// whose rows are the mod's by <see cref="ScanScope.Mods"/>), box ticked or not. W1f (RW1e-1, WC-2): the box adds only the
@@ -1283,7 +1286,9 @@ internal static class Shell
         Bundle = (b.Whole ?? b).In(mode);
         Ranked = ConflictRanking.Rank(Bundle.Rows, Severity);
         Findings = FindingRanking.Rank(Bundle.Findings, Severity);
-        if (at is not null) CurrentRow = Ranked.FirstOrDefault(r => r.Row.Identity == at);
+        if (at is not null) CurrentRow = CurrentRow?.Row.SwitchFinding is null
+            ? Ranked.FirstOrDefault(r => r.Row.Identity == at)
+            : SwitchWords.Selection(Findings.FirstOrDefault(r => r.Row.Identity == at));
         if (Window is not null) { FillConflicts(); FillFindings(); }
         return $"the results now list {ReportChoice.Words(mode).ToLowerInvariant()}: {Ranked.Count} on In the world, {Findings.Count} on Other issues.";
     }
@@ -1495,6 +1500,24 @@ internal static class Shell
         var ticket = SceneDirector.BeginOpen();
         WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r; PartnerFor = null;
         Current?.RowOpened();                    // item 44: the key's eyes last until another row is opened
+        if (r.Row.SwitchFinding is { Switch.Appears: true } arrival)
+        {
+            if (BundleOrder is not { } load || r.Row.Cell is not { } cell || SwitchWords.DrawState(arrival) is not { Length: > 0 } state)
+            {
+                ticket.Drop();
+                SetBanner("This result lacks the load order, cell or switches needed to draw the change.");
+                return;
+            }
+            ticket.Row = r.Row.Identity;
+            PartnerFor = PairOf(r.Row.RefKey, r.Row.OtherKey);
+            try
+            {
+                SceneDirector.Request(new SceneRequest(load with { DrawState = state }, cell, r.Row.RefKey,
+                    $"to show the objects after switching {state}", ReadOnly: false), ticket: ticket);
+            }
+            catch (InvalidOperationException ex) { ticket.Drop(); if (ticket.IsCurrent) SetBanner(ex.Message); }
+            return;
+        }
         if (r.Row.Occlusion is { } witness)
         {
             if (BundleOrder is not { } order)

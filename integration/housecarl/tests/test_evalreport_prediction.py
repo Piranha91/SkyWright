@@ -3088,6 +3088,7 @@ def main():
         added, *_ = render(both + [dict(contact, Summary=contact["Summary"].replace("38.8", "6.5"))])
         return (count == 1 and len(kept) == 1 and len(kept[0]["rows"]) == 8 and len(kept[0]["states"]) == 4
                 and all(f"Rebuild stage {i}" in md and f"Rebuild stage {i}" in html for i in (10,20,30))
+                and all("simulated switch changes" in s.lower() for s in (md, html))
                 and added == 2), f"count {count}, source rows {[len(r.get('rows', [])) for r in kept]}, changed depth {added}"
 
     cell("audit19/state-conditions", audit_state_conditions)

@@ -42,6 +42,7 @@ internal static class Recheck
 {
     internal static readonly Dictionary<string, string> ProbeOfCheck = new()
     {
+        [SwitchWords.CheckId] = "stateprobe",
         ["geometry.object-overlap"] = "overlapprobe", ["geometry.placement-contact"] = "contactprobe", ["geometry.fixture-empty-space"] = "contactprobe",
     };
 
@@ -72,7 +73,7 @@ internal static class Recheck
     /// <summary>Compare the two runs: conflictdiff's lines and verdict (a refusal by its gates is the re-check's refusal), then
     /// the row's outcome and every created row by the frozen rule.</summary>
     internal static (RowVerdict Row, IReadOnlyList<RowVerdict> New, string Verdict, List<string> Lines, DifferentialRows.Credited Rows) Compare(ProbeRun unpatched, ProbeRun patched, string rowId, string conflictdiffExe,
-        CancellationToken ct = default)
+        CancellationToken ct = default, FindingRow? selected = null)
     {
         SameBuildOrRefuse(unpatched, patched);
         var psi = RunLogFolder.Start(conflictdiffExe, RunLogFolder.Beside(patched.Emit));   // no log of its own: its run records beside the emits
@@ -85,10 +86,10 @@ internal static class Recheck
         var verdict = lines.FirstOrDefault(l => l.TrimStart().StartsWith("verdict :"))?.Trim() ?? "no verdict line";
         var before = ConflictIo.Read(unpatched.Emit);
         var credited = DifferentialRows.Credit(before, ConflictIo.Read(patched.Emit));
-        var finding = before.Probe == "stateprobe"
+        var finding = selected ?? (before.Probe == "stateprobe"
             ? SwitchWords.GroupContacts(BundleConflicts.FindingRowsOf(before, SwitchWords.CheckId, null))
                 .FirstOrDefault(f => f.Identity == rowId || f.Conditions.Any(c => c.Identity == rowId || c.SurfaceIdentity == rowId))
-            : null;
+            : null);
         var row = finding is null ? RecheckRule.Of(credited, rowId) : RecheckRule.ForFinding(credited, finding);
         return (row, RecheckRule.NewRows(credited), verdict, lines, credited);
     }
@@ -227,6 +228,50 @@ internal static class Recheck
         say(pt.Trim());
 
         var (unOrder, paOrder) = Orders(candidate, profile, patchPlugin, patchMod, workDir);
+        // Rebuild the switch map independently on each order. The selected issue owns the list of original conditions.
+        string? switchBuild = null;
+        void StateInputs(List<string> args, string order, string label, string? baseEmit)
+        {
+            if (row.SwitchFinding is not { Conditions.Count: > 0 } selected)
+                throw new InvalidOperationException("The open issue has no saved switch conditions.");
+            const string name = "switchprobe";
+            var candidates = buildDirs.Select(d => Path.Combine(d, name)).ToList();
+            if (BundleLocator(bundleDir, name) is { } loc) candidates.Add(loc);
+            var local = localProbesRoot is null ? null : HarnessShared.CheckoutLayout.ProgramFolder(localProbesRoot, name);
+            var (folder, digest, explanation) = ChooseBuild(name, BundleDigest(bundleDir, name), candidates, local, f => engine.PackageDigest(f, workDir));
+            if (folder is null || string.IsNullOrEmpty(digest)) throw new InvalidOperationException(explanation);
+            if (switchBuild != null && switchBuild != digest) throw new InvalidOperationException("The switch reader changed between measurements.");
+            switchBuild = digest;
+            say(explanation);
+            var map = Path.Combine(workDir, label + ".switches.json");
+            var log = Path.Combine(workDir, label + ".switches.log");
+            var (exit, _) = Run(Path.Combine(folder, name + ".exe"),
+                ["--instance", instance, "--profile", profile, "--game", game, "--order", order, "--json", map], log, ct);
+            if (exit != 0 || !File.Exists(map) || engine.PackageDigest(folder, workDir) != digest)
+                throw new InvalidOperationException($"Could not verify the switches in the {label} load order. See {log}.");
+            int i = args.IndexOf("{switchMap}");
+            if (i < 0) args.AddRange(["--switch-map", map]);
+            else args[i] = map;
+            foreach (var state in selected.Conditions.Select(c => c.Kind.Split('@')[1]).Distinct(StringComparer.Ordinal))
+                args.AddRange(["--state", state]);
+            if (baseEmit != null && !args.Contains("--base")) args.AddRange(["--base", baseEmit]);
+            using var plan = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundleDir, "plan.json")));
+            if (plan.RootElement.TryGetProperty("inputs", out var inputs) && inputs.TryGetProperty("primitiveSolidity", out var table)
+                && table.TryGetProperty("given", out var given) && given.ValueKind == JsonValueKind.True)
+            {
+                var file = Path.Combine(bundleDir, "inputs", "primitive-solidity.json");
+                // Old bundles retained only the digest. An identical installed copy can supply their bytes.
+                if (!File.Exists(file))
+                {
+                    using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(bundleDir, "manifest.json")));
+                    if (!manifest.RootElement.TryGetProperty("primitiveSolidity", out _))
+                        file = Path.Combine(AppContext.BaseDirectory, "Data", "primitive-solidity.json");
+                }
+                if (!File.Exists(file) || !RecheckDelta.Sha256Of(file).Equals(table.GetProperty("sha256").GetString(), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The saved marker measurements are missing or have changed. Scan again before checking this repair.");
+                args.AddRange(["--primitive-solidity", file]);
+            }
+        }
         // one probe, both arms, one build (H2): its emits and the sentence naming the build
         (ProbeRun Un, ProbeRun Pa, string Build) Arms(string probe, JsonElement adapter, string prefix)
         {
@@ -242,6 +287,7 @@ internal static class Recheck
             {
                 var emit = Path.Combine(workDir, $"{prefix}{label}.json");
                 var args = Args(adapter, order, emit, baseEmit, workDir, label, population, instance, profile, game);
+                if (probe == "stateprobe") StateInputs(args, order, label, baseEmit);
                 var pairJob = reusePairs ? pairReuse.Prepare(probe, folder, local, digest ?? "", workDir, args) : null;
                 if (pairJob is not null)
                 {
@@ -274,7 +320,7 @@ internal static class Recheck
             + $" ({delta.Plugin} {delta.Sha256[..12]})");
         if (asked is not null && RecheckDelta.Against(delta, asked) is { Exact: false } off && (off.Missing.Count + off.Displaced.Count > 0 || batch))
             throw new InvalidOperationException(off.Sentence);
-        var (rv, news, verdict, lines, primary) = Compare(un, pa, row.Identity, conflictdiffExe, ct);
+        var (rv, news, verdict, lines, primary) = Compare(un, pa, row.Identity, conflictdiffExe, ct, row.SwitchFinding);
         File.WriteAllLines(Path.Combine(workDir, "conflictdiff.txt"), lines);
         armReported?.Invoke("probe");
         // contactprobe's two runs: bound to the same patch bytes, and to the load order the row probe measured

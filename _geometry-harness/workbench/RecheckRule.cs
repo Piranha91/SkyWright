@@ -48,6 +48,8 @@ internal static class RecheckRule
         {
             CreditOutcome.Repaired => new(id, "resolved", "repaired", "resolved: its physical predicate went Holds -> Gone under the patch."),
             CreditOutcome.Created => new(id, "new", "created", "new: it appears under the patch with its physical predicate holding."),
+            CreditOutcome.Reclassified when !c.Before.ContainsKey(id) && c.After.GetValueOrDefault(id)?.Physical == PhysicalState.Holds
+                => new(id, "still there", "reclassified", "This pair now qualifies for a warning. The original scan measured the same problem."),
             CreditOutcome.Reclassified => new(id, "reclassified", "reclassified",
                 "reclassified: it changed class without its physical predicate going away, so it is not shown resolved."),
             CreditOutcome.Unchanged => new(id, "still there", "unchanged", "still there: the re-run finds it as before."),

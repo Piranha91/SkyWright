@@ -55,7 +55,32 @@ internal static class SwitchWords
         else { effect = "inside"; depth = Inside.Match(rest) is { Success: true } i2 ? i2.Groups["n"].Value : null; }
         string? asPlaced = Placed.Match(rest) is { Success: true } p ? $"{p.Groups["how"].Value.Replace("was mounted against", "mounted against")}|{p.Groups["gap"].Value}" : null;
         var facts = marker is null ? null : census?.Invoke(marker);
+        if (facts is null && (marker?.StartsWith("stage:") == true || marker?.StartsWith("calls:") == true))
+            facts = census?.Invoke("label:" + m.Groups["sw"].Value);
         return new SwitchChange(m.Groups["sw"].Value, m.Groups["swp"].Value, appears, effect, depth, asPlaced, known || facts?.Status == "Triggered", facts);
+    }
+
+    // Show a condition that was actually measured. Departures need both objects before the change.
+    // A joint change is usable only with its own arm's list of switches.
+    internal static string? DrawState(FindingRow row)
+    {
+        if (row.Switch?.Appears != true) return null;
+        foreach (var condition in row.Conditions)
+            if (condition.Kind.Split('@') is [_, var trigger, _] && !trigger.StartsWith("stage:", StringComparison.OrdinalIgnoreCase)
+                && !trigger.StartsWith("calls:", StringComparison.OrdinalIgnoreCase))
+                return trigger;
+        return row.StageSwitches;
+    }
+
+    // The selected issue uses the normal two-object scene and proof path. It remains a single issue in the list.
+    internal static RankedRow? Selection(RankedFinding? issue)
+    {
+        if (issue?.Row is not { CheckId: CheckId, Conditions.Count: > 0, RefKey: { } a, OtherKey: { } b } f) return null;
+        var pair = new ConflictRow(f.Identity, f.CheckId, f.Kind, f.A, f.B, f.Summary, a, b, f.Physical,
+            f.Cell, f.BaseType, f.RefBaseEditorId, null, f.OtherBaseEditorId, f.EvidenceStrength, f.NewOnArm)
+            { SwitchFinding = f, PairCells = f.PairCells, Standing = f.Standing };
+        return new RankedRow(issue.Rank, pair, issue.InvolvesTarget, 0, "measured", 0, f.EvidenceStrength,
+            0, issue.NewLabel, issue.Severity, FindingWords.KindTitle(f.Kind));
     }
 
     // Keep every original row identity. The probe description includes the cause, direction and depth.
@@ -91,8 +116,12 @@ internal static class SwitchWords
                 continue;
             }
             var key = (row.RefKey, row.OtherKey, row.A, row.B, description, parts[2], row.NewOnArm, row.Arm, row.Source, row.Standing);
-            string label = parts[1].Split(':') is ["stage", var quest, var stage]
-                ? $"{quest} stage {stage}" : $"{change.Switch} ({parts[1]})";
+            string label = parts[1].Split(':') switch
+            {
+                ["stage", var quest, var stage] => $"{quest} stage {stage}",
+                ["calls", var quest, var stage] => $"{quest} stage {stage} (only the changes the script requests)",
+                _ => $"{change.Switch} ({parts[1]})"
+            };
             var condition = new SwitchCondition(row.Identity, row.Kind, label, linked.GetValueOrDefault(row)?.Identity);
             if (!groups.TryGetValue(key, out int position))
             {
@@ -103,8 +132,7 @@ internal static class SwitchWords
             }
             var first = result[position];
             var updated = first with { Conditions = [.. first.Conditions, condition] };
-            result[position] = updated with { Summary = Detail(updated, updated.Switch!) + " Conditions — "
-                + string.Join(", ", updated.Conditions.Select(c => c.Label)) + "." };
+            result[position] = updated with { Summary = Detail(updated, updated.Switch!) };
         }
         return result;
     }
@@ -143,7 +171,30 @@ internal static class SwitchWords
             var bits = ap.Split('|');
             s += $" As its mod placed it, {FindingWords.Object(o, r.OtherBaseEditorId)} {bits[0]} {FindingWords.Object(r.RefKey ?? "", r.RefBaseEditorId)} with a {bits[1]} u gap.";
         }
-        if (c.Facts is { SeenFlipping.Count: > 0 } f) s += " Seen flipping it: " + string.Join("; ", f.SeenFlipping) + ".";
+        bool joint = r.Conditions.Any(x => x.Kind.Contains("@stage:", StringComparison.Ordinal));
+        if (joint)
+        {
+            string Direction(SwitchCondition condition)
+            {
+                if (condition.Kind.Split('@') is not [_, var state, _] || !state.StartsWith("stage:", StringComparison.Ordinal))
+                    return condition.Label;
+                var calls = (c.Facts?.SeenFlipping ?? []).Where(line =>
+                    line.StartsWith($"quest {condition.Label} (", StringComparison.OrdinalIgnoreCase)).ToList();
+                var actions = calls.Select(line => Regex.Match(line, @"\.(Enable|Disable)(?:NoWait)?\(", RegexOptions.IgnoreCase))
+                    .Select(m => m.Success ? m.Groups[1].Value.ToLowerInvariant() : "").Distinct().ToList();
+                return condition.Label + (actions switch
+                {
+                    ["enable"] => " requests on",
+                    ["disable"] => " requests off",
+                    _ => " (the switch direction could not be established)"
+                });
+            }
+            s += " Simulated switch changes include " + string.Join(", ", r.Conditions.Select(Direction))
+                + ". A stage can leave a switch as it was. The full simulation reverses every listed switch, even when the script asks for its starting state.";
+        }
+        else if (r.Conditions.Count > 1) s += " Simulated switch changes include " + string.Join(", ", r.Conditions.Select(x => x.Label)) + ".";
+        if (c.Facts is { SeenFlipping.Count: > 0 } f)
+            s += (joint ? " The scripts and stage list name " : " Seen flipping it: ") + string.Join(joint ? ", " : "; ", f.SeenFlipping) + ".";
         else if (!c.TriggerKnown)
             s += " No script, quest stage or dialogue SkyWright read flips it; the console, an SKSE plugin or a script SkyWright cannot follow may.";
         return s;
@@ -186,6 +237,9 @@ internal static class SwitchWords
                             l.Add(FindingWords.QuestStage(stage) + ", with other switches");
                         }
         if (!r.TryGetProperty("switches", out var sw) || sw.ValueKind != JsonValueKind.Array) return res;
+        var unique = sw.EnumerateArray().Select(e => Str(e, "edid")).OfType<string>()
+            .GroupBy(s => s, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() == 1)
+            .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var e in sw.EnumerateArray())
         {
             if (Str(e, "key") is not { } key) continue;
@@ -200,6 +254,7 @@ internal static class SwitchWords
             }
             if (Str(e, "edid") is { } ed && joint.TryGetValue(ed, out var js)) seen.AddRange(js);
             res[key] = new SwitchFacts(on, status, how, seen.Distinct().ToList());
+            if (Str(e, "edid") is { } label && unique.Contains(label) && joint.ContainsKey(label)) res["label:" + label] = res[key];
         }
         return res;
     }

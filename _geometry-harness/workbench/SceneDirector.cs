@@ -11,8 +11,11 @@ internal sealed record LoadOrderSpec(string Instance, string Profile, string Gam
 {
     /// <summary>Draw the navmesh in scenes built on this order (viewprobe decides it once per run, so it is part of the key).</summary>
     internal bool Navmesh { get; init; } = true;
+    /// <summary>Only a switch preview draws arrivals in place of the objects present at load time.</summary>
+    internal string? DrawState { get; init; }
     /// <summary>Two specs with one key build the same scene for a cell.</summary>
-    internal string Key => string.Join("|", Full(Instance), Profile, Full(Game), OrderFile is null ? "" : Full(OrderFile), Navmesh ? "nav" : "no-nav").ToLowerInvariant();
+    internal string Key => (string.Join("|", Full(Instance), Profile, Full(Game), OrderFile is null ? "" : Full(OrderFile), Navmesh ? "nav" : "no-nav")
+        + (DrawState is null ? "" : "|state=" + DrawState)).ToLowerInvariant();
     static string Full(string p) => Path.GetFullPath(p).TrimEnd('\\', '/');
 
     internal IEnumerable<string> Args()
@@ -22,6 +25,7 @@ internal sealed record LoadOrderSpec(string Instance, string Profile, string Gam
         yield return "--game"; yield return Game;
         if (OrderFile is not null) { yield return "--order"; yield return OrderFile; }
         if (!Navmesh) { yield return "--nav"; yield return "off"; }
+        if (DrawState is not null) { yield return "--state"; yield return DrawState; }
     }
 
     /// <summary>The spec viewprobe's own arguments name, or null when they leave a part to the environment.</summary>
@@ -29,7 +33,7 @@ internal sealed record LoadOrderSpec(string Instance, string Profile, string Gam
     {
         string? V(string n) { for (int i = 0; i + 1 < args.Count; i++) if (args[i] == n) return args[i + 1]; return null; }
         return V("--instance") is { } i && V("--profile") is { } p && V("--game") is { } g
-            ? new LoadOrderSpec(i, p, g, V("--order"), label) { Navmesh = V("--nav") != "off" } : null;
+            ? new LoadOrderSpec(i, p, g, V("--order"), label) { Navmesh = V("--nav") != "off", DrawState = V("--state") } : null;
     }
 }
 

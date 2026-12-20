@@ -4881,6 +4881,8 @@ def build_prediction(ctx: dict) -> dict:
             detail.append(bind(words["itemObjectPairs"], {"pairs": "; ".join(obj_pairs_)}))
         st_entries = g.pop("_stateEntries", None)
         several = [len(e_["states"]) for e_ in st_entries or [] if len(e_["states"]) > 1]
+        if any(s.startswith("stage:") for entry in st_entries or [] for s in entry["states"]):
+            detail.append("The listed stages are simulated switch changes. A script can ask for a switch to stay as it is, so a stage listed here may leave the objects unchanged.")
         if several and words.get("itemStates"):
             # one object in several world states is one clash, and the item says in how many (P72)
             detail.append(bind(words["itemStates"][0 if g["count"] == 1 else 1],
@@ -4889,6 +4891,8 @@ def build_prediction(ctx: dict) -> dict:
                 parts = state.split(":")
                 if len(parts) == 3 and parts[0] == "stage":
                     return f"{parts[1]} stage {parts[2]}"
+                if len(parts) == 3 and parts[0] == "calls":
+                    return f"{parts[1]} stage {parts[2]} (only the changes the script requests)"
                 return state
             for e_ in st_entries:
                 if len(e_["states"]) > 1:
