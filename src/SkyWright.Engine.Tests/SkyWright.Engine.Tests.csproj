@@ -25,6 +25,9 @@
 
   <ItemGroup>
     <None Update="fixtures\record-pairs.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The access checks' test calibration files: never shipped (AccessTestCalibrationGuardTests fails if one reaches a
+         build's Data folder). -->
+    <None Update="fixtures\access-calibration\*.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- The shipped access calibration file, which the calibration tests and the acceptance cases read. -->
     <None Include="..\..\data\access-calibration.json" Link="fixtures\shipped\access-calibration.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- RunLogMoveTests' oracle: the bytes the pinned houseCARL run log wrote for the same calls (fixtures/runlog-oracle/README.md) -->
