@@ -54,6 +54,7 @@ CELLATTR = "records.cell-attributes"
 FIXTURE = "geometry.fixture-empty-space"
 OVERLAP = "geometry.object-overlap"
 PROBE = {"loadability.dangling-references": "recordprobe", "geometry.load-door": "doorprobe", "geometry.stranded-object": "strandprobe",
+         "state.switch-census": "switchprobe",
          CONTACT: "contactprobe", SEAMS: "seamprobe", WATER: "waterprobe", RECORDS: None, CELLATTR: None,
          FIXTURE: None, OVERLAP: "overlapprobe", "geometry.navmesh-ownership": "navownprobe",
          "loadability.missing-assets": None, "state.conditional-geometry": "stateprobe",
@@ -153,7 +154,7 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
                 enrichment=None, receipt_configs=None, names=None, enrichment_unjudged=None, predicates=None,
                 diff_logs=None, states_not_explored=None, transcripts=None, masters=None, coverage_pops=None,
                 single_run=(), route_rows=None, programs=None, enrichment_coverage=None,
-                plugin_flags=None, order_variant=None, manifest_extra=None):
+                plugin_flags=None, order_variant=None, manifest_extra=None, switch_rows=None):
     """results: {(checkId, armId): [conflict rows]} -- an empty list is a completed check with no finding.
     missing: [(checkId, armId, status)]. unjudgeable: disposition unassessed.unjudgeablePopulations rows.
     order: {armId: {probe: perProbe counts}} -- the controller's order evaluation of that arm against the baseline.
@@ -235,6 +236,8 @@ def make_bundle(root: Path, arms, results, targets, patches=(), missing=(), unju
                     {"Name": x["name"], "Sha256": x["sha256"], "Masters": list((masters or {}).get(x["name"]) or []),
                      **((plugin_flags or {}).get(x["name"]) or {})}
                     for x in config_of(check_id, arm_id)]}})}
+        if check_id == "state.switch-census" and switch_rows:
+            emit["switches"] = switch_rows[arm_id]
         (root / "receipts" / f"{rid}.json").write_text(json.dumps(receipt), encoding="utf-8")
         (root / "evidence" / f"{rid}.json").write_text(json.dumps(emit), encoding="utf-8")
         evidence.append({"id": f"{2 * n:016x}", "kind": "receipt", "path": f"receipts/{rid}.json", "sha256": "0" * 64,
@@ -3093,6 +3096,35 @@ def main():
                 and added == 2), f"count {count}, source rows {[len(r.get('rows', [])) for r in kept]}, changed depth {added}"
 
     cell("audit19/state-conditions", audit_state_conditions)
+
+    def audit_stage_calls():
+        marker = "000812:" + OTHER
+        def calls(key, action):
+            return dict(key=key, trigger={"by": [
+                f"quest Rebuild stage 10 (Fragment_2: RebuiltMarker.{action}()",
+                "quest Rebuild stage 100 (Fragment_3: RebuiltMarker.Enable()",
+                "quest Rebuild stage 20 (Fragment_4: RebuiltMarker.Enable()",
+                "quest Rebuild stage 20 (Fragment_5: RebuiltMarker.Disable()",
+                "quest Rebuild stage 30 (Fragment_6: RebuiltMarker.EnableNoWait()"]})
+        def render(include):
+            stages = [marker, "stage:Rebuild:10", "stage:Rebuild:20", "stage:Rebuild:30"]
+            results = {(STATE, a["armId"]): [] for a in STATE_ARMS}
+            results[STATE, "without-patch"] = [state_row(st, MOD_A, MOD_B, X, Y) for st in stages]
+            census = "state.switch-census"
+            if include:
+                results.update({(census, k): [] for k in ("baseline", "without-patch")})
+            switches = {"baseline": [calls(marker, "Enable")],
+                        "without-patch": [calls(marker, "Disable"), calls("000913:" + OTHER, "Enable")]}
+            plan, md, html = compile_and_render(STATE_ARMS, results, [MOD_A], patches=[PATCH],
+                                                single_run=(census,), switch_rows=switches)
+            return reader(plan)["prediction"]["items"][0]["plain"], md, html
+        resolved, old = render(True), render(False)
+        ok = all("stage 10 requests off" in text and "stage 30 requests on" in text
+                 and "stage 20 (the script requests both on and off)" in text for text in resolved)
+        return ok and all("stage 10 (no clear request recorded for this switch)" in text
+                          and "requests off" not in text for text in old), resolved[0][:580]
+
+    cell("audit19/stage-calls", audit_stage_calls)
 
     def audit_profile(provenance):
         # For a manual scan the baseline removes both selections. Only the combined

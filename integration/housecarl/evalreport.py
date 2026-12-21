@@ -4577,6 +4577,56 @@ def build_prediction(ctx: dict) -> dict:
 
     titles, in_game, phrases = ctx["checkTitles"], ctx["inGame"], ctx["kindPhrases"]
 
+    @functools.cache
+    def switch_calls():
+        # Use the receipt belonging to these rows. A sibling or a baseline may
+        # have the same quest name and marker but different compiled fragments.
+        sib, arm = sib_split(p_of("state.conditional-geometry"))
+        bundle = sib["bundle"] if sib else ctx.get("mainBundle")
+        check = "state.switch-census"
+        if not bundle:
+            return {}
+        rc = bundle.receipt_by_key.get((check, arm, "arm")) or bundle.receipt_by_key.get((check, arm, None))
+        if not rc or (rc.get("validation") or {}).get("accepted") is not True:
+            return {}
+        path = bundle.arm_output_path(check, arm)
+        doc = bundle.emit(path) if path else None
+        if not isinstance(doc, dict) or not isinstance(doc.get("switches"), list):
+            return {}
+        calls = collections.defaultdict(set)
+        for sw in doc["switches"]:
+            if not isinstance(sw, dict) or not isinstance(sw.get("key"), str):
+                continue
+            key = sw["key"].casefold()
+            trigger = sw.get("trigger")
+            if not isinstance(trigger, dict) or not isinstance(trigger.get("by"), list):
+                continue
+            for line in trigger["by"]:
+                stage = isinstance(line, str) and re.match(r"quest (.+? stage [0-9]+) \(", line, re.I)
+                if stage:
+                    action = re.search(r"\.(Enable|Disable)(?:NoWait)?\(", line, re.I)
+                    calls[key, stage[1].casefold()].add(action[1].lower() if action else None)
+        return calls
+
+    def condition_name(state, states):
+        parts = state.split(":")
+        if len(parts) == 3 and parts[0] == "calls":
+            return f"{parts[1]} stage {parts[2]} (only the changes the script requests)"
+        if len(parts) != 3 or parts[0] != "stage":
+            return state
+        label = f"{parts[1]} stage {parts[2]}"
+        markers = [k for k in states if re.fullmatch(r"[0-9a-fA-F]{6}:.+", k)]
+        if len(markers) != 1:
+            return label + " (the row does not identify a single switch)"
+        actions = switch_calls().get((markers[0].casefold(), label.casefold()), set())
+        if actions == {"enable"}:
+            return label + " requests on"
+        if actions == {"disable"}:
+            return label + " requests off"
+        if {"enable", "disable"} <= actions:
+            return label + " (the script requests both on and off)"
+        return label + " (no clear request recorded for this switch)"
+
     def title_of(check_id):
         return titles.get(str(check_id)) or ctx["checkTitle"](check_id)
 
@@ -4899,18 +4949,11 @@ def build_prediction(ctx: dict) -> dict:
             # one object in several world states is one clash, and the item says in how many (P72)
             detail.append(bind(words["itemStates"][0 if g["count"] == 1 else 1],
                                {"states": fmt_n(max(several)), "count": fmt_n(len(several))}))
-            def condition_name(state):
-                parts = state.split(":")
-                if len(parts) == 3 and parts[0] == "stage":
-                    return f"{parts[1]} stage {parts[2]}"
-                if len(parts) == 3 and parts[0] == "calls":
-                    return f"{parts[1]} stage {parts[2]} (only the changes the script requests)"
-                return state
             for e_ in st_entries:
                 if len(e_["states"]) > 1:
                     who = [e_["formKey"], *(e_.get("other") or [])]
                     detail.append(" and ".join(str(x) for x in who if x) + " — "
-                                  + ", ".join(condition_name(s) for s in e_["states"]) + ".")
+                                  + ", ".join(condition_name(s, e_["states"]) for s in e_["states"]) + ".")
 
         also_ = g.pop("_alsoFoundBy", None)
         also_sib_ = g.pop("_alsoFromSibling", None) or set()
