@@ -9,7 +9,7 @@ static class OcclCellWaterSelfTest
 {
     internal static void Run(Action<string, bool, string> check)
     {
-        foreach (string shape in new[] { "partial", "flagged-definer", "all-partial", "full-child", "full-moved", "partial-moved" })
+        foreach (string shape in new[] { "partial", "flagged-definer", "all-partial", "full-child", "full-moved", "partial-moved", "persistent-at-origin", "two-grid-cells" })
         {
             string dir = Path.Combine(Path.GetTempPath(), "occl-cell-water-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
@@ -26,6 +26,20 @@ static class OcclCellWaterSelfTest
                     var block = new WorldspaceBlock { GroupType = GroupTypeEnum.ExteriorCellBlock };
                     var sub = new WorldspaceSubBlock { GroupType = GroupTypeEnum.ExteriorCellSubBlock };
                     sub.Items.Add(cell); block.Items.Add(sub); world.SubCells.Add(block);
+                    if (height == -14000 && shape is "persistent-at-origin" or "two-grid-cells")
+                    {
+                        var other = new Cell(new FormKey(key, 0x802), rel)
+                        {
+                            Flags = Mutagen.Bethesda.Skyrim.Cell.Flag.HasWater, WaterHeight = -10000,
+                            Grid = new CellGrid { Point = new P2Int(0, 0) }
+                        };
+                        if (shape == "persistent-at-origin")
+                        {
+                            other.MajorRecordFlagsRaw = 0x400;
+                            world.TopCell = other;
+                        }
+                        else sub.Items.Add(other);
+                    }
                     return world;
                 }
                 var basis = new SkyrimMod(key, rel);
@@ -45,10 +59,25 @@ static class OcclCellWaterSelfTest
                 var masters = read.PluginNames.Select(_ => (IReadOnlyCollection<string>)Array.Empty<string>()).ToArray();
                 var snapshot = OcclusionSnapshot.Read(read, cells, Array.Empty<FormKey>(), read.PluginNames, masters);
                 var facts = new StationSceneFacts(source, snapshot, worldKey, new HashSet<(int, int)> { (0, 0) });
+                if (shape == "two-grid-cells")
+                {
+                    check("SF-water two actual grids at the origin are ambiguous",
+                        !facts.Complete && facts.Refusals.Any(r => r.Contains("different winning cells")),
+                        string.Join(", ", facts.Refusals));
+                    read.ConfirmUnchanged();
+                    continue;
+                }
+                if (!facts.Complete)
+                {
+                    check("SF-water CELL " + shape, false, string.Join(", ", facts.Refusals));
+                    continue;
+                }
                 var actual = facts.Reader(_ => Array.Empty<NavmeshGeometry>(), _ => new(null, true, "none", null), 1).Read(100, 100).Env;
                 float? expected = shape == "full-moved" ? null : shape is "full-child" or "all-partial" ? -13800 : -14000;
                 check("SF-water CELL " + shape + (shape is "all-partial" or "flagged-definer" ? " (extension)" : ""),
-                    facts.Complete && actual.Water.SurfaceZ == expected && (shape != "full-moved" || actual.Cell == ""),
+                    facts.Complete && actual.Water.SurfaceZ == expected && (shape != "full-moved" || actual.Cell == "")
+                    && (shape != "persistent-at-origin"
+                        || actual.Cell == cellKey.ToString() && facts.RecordCells.Contains(new FormKey(key, 0x802))),
                     $"surface {actual.Water.SurfaceZ}, expected {expected}; cell {actual.Cell}");
                 read.ConfirmUnchanged();
             }

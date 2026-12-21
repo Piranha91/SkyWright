@@ -51,7 +51,12 @@ an explicit deletion still establishes absence. A deleted enable parent cannot i
 `--audit-records keys.txt` exports only the bounded record/parent chains and needs no rule or models. Both audit modes
 share the same record reader. `--self-test` checks parsing and refusals without game data; engine tests own the rule.
 
-The directed-view provider uses policy `occlusion-directed-observing/5`: k = [0.5, 1], lateral = [0], and bearings =
+Under policy `occlusion-directed-observing/6` the camera uses water from the exterior grid cell.
+At (0, 0) a worldspace's persistent cell can carry the same coordinates. Its objects still count.
+Two different exterior cells at the same coordinates still leave the station unassessed.
+Start a fresh search for checkpoints made under an earlier policy.
+
+The directed-view provider uses k = [0.5, 1], lateral = [0], and bearings =
 [0, 45, 135, 180, 225, 315] degrees. That gives twelve PortalBox or twenty-four Box proposals per pair. The existing
 observing composer supplies physical floor, water, eye height and level gaze; the target XY changes where
 the camera looks while preserving its height. At each eye the camera looks at the content shape inside the plane's

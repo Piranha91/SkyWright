@@ -22,7 +22,8 @@ static class OcclDirectedViews
     // /3: hidden shapes are not subjects, and a mesh read only in part is unassessed (OcclShapes.Subjects).
     // /4: a shape named EditorMarker is not a subject (ShapeDrawing.IsEditorMarker).
     // /5: a mesh read only in part nominates views from its rigid drawn shapes; its pair stays unassessed.
-    internal const string Policy = "occlusion-directed-observing/5";
+    // /6: a world's persistent cell can share XCLC with the origin square. Only the grid cell supplies water.
+    internal const string Policy = "occlusion-directed-observing/6";
     internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 

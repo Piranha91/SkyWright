@@ -198,7 +198,10 @@ sealed class StationSceneFacts
             .Where(x => selectedCells.Contains(x.Cell.Cell)).ToArray()).ToArray();
         // Every copy of a relevant cell participates in body selection, including a later copy
         // filed outside the square. A full move removes the old water; a partial move does not.
-        var waterCells = chosen.SelectMany(x => x).Where(x => !x.Cell.Interior && x.Cell.Worldspace == world
+        // In TestCWHoldStart the persistent cell and the exterior both store XCLC (0, 0).
+        // Swapping their heights in game changed the water with the exterior in all four runs.
+        // Keep the persistent row in chosen for its references. Only grid cells supply water.
+        var waterCells = chosen.SelectMany(x => x).Where(x => !x.Cell.Interior && !x.Cell.IsPersistentCell && x.Cell.Worldspace == world
             && x.Cell.Grid is { } g && floorSquares.Contains(g)).Select(x => x.Cell.Cell).ToHashSet();
         source.Costs.Mark("floorSelection", ref mark);
         for (int p = 0; p < paths.Count; p++)
@@ -263,7 +266,7 @@ sealed class StationSceneFacts
                 if (waterWinners.TryGetValue(cell.FormKey, out var previous)
                     && !SkyWright.Core.PartialForms.LaterCopyWins(previous.Partial, partial)) continue;
                 var where = tables[p][row];
-                (int X, int Y)? grid = !where.Interior && where.Worldspace == world && cell.Grid?.Point is { } point
+                (int X, int Y)? grid = !where.Interior && !where.IsPersistentCell && where.Worldspace == world && cell.Grid?.Point is { } point
                     ? (point.X, point.Y) : null;
                 var facts = new GridCellFacts(cell.FormKey.ToString(), where.Worldspace.ToString(), new DetectorModel.WaterTuple(
                     cell.Flags.HasFlag(Mutagen.Bethesda.Skyrim.Cell.Flag.HasWater), false,
