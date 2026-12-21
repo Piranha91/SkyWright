@@ -84,13 +84,15 @@ def closing_is_the_sentence(reel):
 
 # --------------------------------------------------------------------- a verdict and a next step for each patch
 
-def contact_patch_bundle(patch=PATCH, masters=None, base_extra=(), left=1, missing=()):
+def contact_patch_bundle(patch=PATCH, masters=None, base_extra=(), left=1, missing=(), measured=True):
     """Three objects of ModA left without support by ModB; the setup adding `patch` leaves `left` of them."""
     arms = [P.arm("baseline", [BASE, *base_extra, A, B], kind="baseline"),
             P.arm("with-patch", [BASE, *base_extra, A, B, patch])]
     rows = [P.row("CONTACT", B, A, f"00080{i}:{A}") for i in (1, 2, 3)]
     results = {(CONTACT, "baseline"): rows, (CONTACT, "with-patch"): rows[3 - left:]}
     return P.compile_and_render(arms, results, [A, B], patches=[patch], missing=list(missing),
+                                predicates={(CONTACT, "with-patch"): [P.measurement(r, "Gone") for r in rows[:3 - left]]}
+                                if measured else None,
                                 masters=masters if masters is not None else {patch: [BASE, A, B], A: [BASE], B: [BASE]})
 
 
@@ -101,6 +103,14 @@ def case_verdict_names_what_the_patch_resolves():
     line = next((x for x in todo if x.startswith(want)), "")
     ok = (bool(line) and "It adds no new clash the completed checks see." in line and line in md and line in unesc(html))
     return ok, f"what to do {todo}"
+
+
+def case_a_missing_row_cannot_establish_a_repair():
+    plan, md, html = contact_patch_bundle(measured=False)
+    todo = " ".join(pred_of(plan)["whatToDo"])
+    ok = all("1 remained and 2 could not be measured" in s and "resolves 2" not in s
+             and "no measurement for the original subject" in s for s in (todo, md, unesc(html)))
+    return ok, todo
 
 
 def case_verdict_on_a_patch_for_another_pair():
@@ -1329,7 +1339,8 @@ def case_a_state_example_is_an_object_and_its_lost_support():
     rows = [P.row(f"STATE-EMPTY@0008A8:{A}@Triggered", B, A, fk, other=host)]
     plan, md, html = P.compile_and_render(arms, {("state.conditional-geometry", "baseline"): rows}, [A], names=names)
     line = next((ln for ln in md.splitlines() if "Common Wardrobe 01" in ln), "")
-    ok = "left in empty space because" in line and " against " not in line
+    ok = ("has no measured support in this state" in line and "Farm Int Basement" in line
+          and "may hang in empty space" in line and " against " not in line)
     return ok, f"line {line[:300]!r}"
 
 
@@ -1439,6 +1450,7 @@ def case_a_patch_pair_leaves_out_shared_dependencies():
     rows_dep = [P.row("CONTACT", DEP, A, f"00090{i}:{A}") for i in (1, 2, 3)]
     plan, md, html = P.compile_and_render(arms, {(CONTACT, "baseline"): rows_ab + rows_dep,
                                                  (CONTACT, "with-patch"): rows_dep}, [A], patches=[PATCH],
+                                          predicates={(CONTACT, "with-patch"): [P.measurement(r, "Gone") for r in rows_ab]},
                                           masters={PATCH: [BASE, DEP, A, B], A: [BASE, DEP], B: [BASE, DEP], DEP: [BASE]})
     todo = " ".join(pred_of(plan).get("whatToDo") or [])
     ok = (f"if you load {A} and {B}: it resolves 2 of the 2 predicted clashes between them" in todo
@@ -1463,7 +1475,8 @@ def case_a_patch_pair_from_headers_when_no_probe_recorded_masters():
         arms = [arm_("baseline", [BASE, A, B], "baseline"), arm_("with-patch", [BASE, A, B, PATCH])]
         rows = [P.row("CONTACT", B, A, f"00080{i}:{A}") for i in (1, 2)]
         plan, md, html = P.compile_and_render(arms, {(CONTACT, "baseline"): rows, (CONTACT, "with-patch"): rows[1:]},
-                                              [A], patches=[PATCH], masters=False)
+                                              [A], patches=[PATCH], masters=False,
+                                              predicates={(CONTACT, "with-patch"): [P.measurement(rows[0], "Gone")]})
     todo = " ".join(pred_of(plan).get("whatToDo") or [])
     ok = f"Use {PATCH} if you load {A} and {B}: it resolves 1 of the 2" in todo
     return ok, f"what to do {todo[:300]!r}"
@@ -1708,6 +1721,7 @@ def case_a_patch_measured_alone_gets_its_own_verdict():
     plan, md, html = P.compile_and_render(
         arms, {(CONTACT, "baseline"): rows, (CONTACT, "with-both"): [], (CONTACT, "with-p1"): [],
                (CONTACT, "with-p2"): rows}, [A], patches=[P1, P2],
+        predicates={(CONTACT, k): [P.measurement(r, "Gone") for r in rows] for k in ("with-p1", "with-both")},
         masters={P1: [BASE, A, B], P2: [BASE, A, B], A: [BASE], B: [BASE]})
     todo = " ".join(pred_of(plan).get("whatToDo") or [])
     ok = (f"Use {P1} if you load {A} and {B}: it resolves 2 of the 2" in todo

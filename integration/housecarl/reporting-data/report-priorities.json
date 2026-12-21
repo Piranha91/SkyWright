@@ -161,12 +161,22 @@
       "verdictOrigin": "The cause remains uncertain for {kinds}.",
       "verdictFound": "The checks that completed find that adding {subject} introduces these clashes between mods unless a patch resolves them: {kinds}.",
       "verdictNone": "Adding {subject} will not introduce inconsistencies between mods that the completed checks can see.",
+      "verdictSingleOnly": "Each problem the scan found already occurs with one mod alone.",
       "headlineUnit": "relationships",
       "verdictKinds": {
         "about": "How the verdict states each kind of clash (a check, or check|kind), each in its own unit and never summed with another: relationships are the check's rows, objects the distinct records they name. `unit` fixes a kind's unit regardless of headlineUnit: a record field is a path, not a thing, so the record checks count records here and their field counts stay in the item's own line. {title} is the check's title.",
         "default": {
           "relationships": ["inconsistency found by the check \"{title}\"", "inconsistencies found by the check \"{title}\""],
           "objects": ["object or record with an inconsistency found by the check \"{title}\"", "objects or records with inconsistencies found by the check \"{title}\""]
+        },
+        "state.conditional-geometry|STATE-OVERLAP": {
+          "relationships": ["pair of intersecting models in a simulated state", "pairs of intersecting models in simulated states"]
+        },
+        "state.conditional-geometry|STATE-CONTACT": {
+          "relationships": ["contact problem in a simulated state", "contact problems in simulated states"]
+        },
+        "state.conditional-geometry|STATE-EMPTY": {
+          "relationships": ["fixture without measured support in a simulated state", "fixtures without measured support in simulated states"]
         },
         "geometry.object-overlap": {
           "relationships": ["pair of objects found by the check \"{title}\"", "pairs of objects found by the check \"{title}\""],
@@ -192,7 +202,7 @@
           "objects": ["quest, dialogue or list record whose change by one mod is lost to the other", "quest, dialogue or list records whose change by one mod is lost to the other"]
         }
       },
-      "verdictNotSeparable": "A further {kinds} could not be tied to both mods together or to one of them.",
+      "verdictNotSeparable": "With {subject}, the scan found {kinds}. The scan could not tell which mods are needed to reproduce this result.",
       "singleModDefault": "show",
       "singleModHeading": "Already there with one of these mods alone (not counted above)",
       "noneFoundBasis": "This rests on {checks} completed {checkNoun} on the setup with {subject}; what they could not judge is listed below.",
@@ -518,7 +528,7 @@
       "itemCarriedFrom": "The value lost on {record} ({field}: {value}) was first set by {origin} and is carried by {carriers}.",
       "itemPlacesSpread": "They are in {places}{more}.",
       "itemObjectPair": "{a} against {b}",
-      "itemObjectEmpty": "{a}, left in empty space because {b}, which it rested on, was moved or removed",
+      "itemObjectEmpty": "{a} has no measured support in this state after the move or removal of {b}",
       "itemObjectPairs": "For example: {pairs}.",
       "itemObjectPairsMax": 5,
       "itemOnePartner": "All {count} are against one {noun}, {object}.",
@@ -888,7 +898,8 @@
       "geometry.placement-contact": "an object left floating, or sunk into another, because the surface it rested on was moved or removed",
       "geometry.fixture-empty-space": "a fixture (a weapon rack, a bed, the items on them) hanging in empty space because another mod removed or moved the floor or wall it was fixed to",
       "geometry.object-overlap": "two objects drawn through each other; worth a look in game, not a confirmed visible problem",
-      "state.conditional-geometry|STATE-EMPTY": "once the quest or switch that brings these objects in fires, they hang in empty space, because another mod moved or removed what they rest on",
+      "state.conditional-geometry|STATE-EMPTY": "these fixtures may hang in empty space if the switch brings them in. The scan found no contact with a floor or wall in that state",
+      "state.conditional-geometry|STATE-OVERLAP": "the objects may cut through each other if the switch puts them in the measured state",
       "geometry.navmesh-ownership|EDGE-IDX": "NPCs may stop or turn back where one navmesh links to a triangle the other mod removed",
       "environment.land-seams": "a step, gap or crack in the ground along a cell border",
       "geometry.landscape-seams": "a step, gap or crack in the ground along a cell border",

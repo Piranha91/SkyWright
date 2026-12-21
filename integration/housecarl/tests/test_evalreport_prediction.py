@@ -1231,7 +1231,8 @@ def main():
         plan, md, html = get("patched", patched_bundle)
         v = str(reader(plan).get("verdict") or "")
         ok, why = three_part_order(plan, md, html)
-        ok = ok and v.startswith("Adding ") and PATCH not in v
+        ok = (ok and v.startswith(f"With {MOD_A} and {MOD_B} together, the scan found 3 ")
+              and "which mods are needed" in v and "will not introduce" not in v and PATCH not in v)
         return ok, f"verdict {v[:110]!r}; {why}"
 
     def patched_validation_counts():
@@ -3061,10 +3062,10 @@ def main():
         plan, md, html = state_bundle()
         p = reader(plan).get("prediction") or {}
         its = [i for i in p.get("items") or [] if i["checkId"] == STATE]
-        title = priorities()["reader"]["checkTitles"].get(STATE) or STATE
         rec = [e for e in p.get("record") or [] if e["checkId"] == STATE]
         ok = (len(its) == 1 and its[0]["count"] == 1 and "3 world states" in its[0]["plain"]
-              and (p.get("verdict") or "").count(title) == 1 and sum(e["admission"] == "admitted" for e in rec) == 1
+              and (p.get("verdict") or "").count("1 contact problem in a simulated state") == 1
+              and sum(e["admission"] == "admitted" for e in rec) == 1
               and "3 world states" in md)
         return ok, f"items {[(i['count'], i['plain'][:160]) for i in its]}; verdict {p.get('verdict')!r}"
 
@@ -3125,11 +3126,39 @@ def main():
         for name in ("evidence-index.md", "evidence-index.html"):
             if not any("000821:" + OTHER in line and Y in line for line in pages[name].splitlines()):
                 missing.append("both IDs in " + name)
+        for text in (p["verdict"], md, html):
+            if ("will not introduce" in text or "which mods are needed" not in text
+                    or "1 contact problem" not in text):
+                missing.append("attribution in verdict")
         return (actual == ("candidate-01", "baseline", [(STATE, 1)]) and not missing
-                and "2 records show reported conflicts" not in md), f"{actual} missing {missing}"
+                and "2 records show reported conflicts" not in md), f"{actual} missing {missing} {p['verdict']}"
 
     cell("audit19/manual", lambda: audit_profile(True))
     cell("audit19/unmarked-candidate", lambda: audit_profile(False))
+
+    def audit_state_examples():
+        surface = row("STATE-OVERLAP@SwitchA@Triggered", MOD_A, MOD_B, X, label="Camp (ext)", other=Y)
+        surface["Summary"] = f"Overlap StateConditional under CampEnable: {X} arrives — the placed model surfaces intersect after the switch"
+        empty = row("STATE-EMPTY@SwitchB@Triggered", MOD_A, MOD_B, "000D71:" + MOD_A, label="Hall (int)")
+        empty["Summary"] = (f"LeftInEmptySpace: Furniture Cot (fixed) in Hall (int); {MOD_B} removed or moved "
+                            f"000H36:Skyrim.esm; its assembly of 1 touches no floor or wall now (nearest floor or wall 12u) @ SwitchB")
+        results = {(STATE, "baseline"): [], (STATE, "without-patch"): [surface, empty],
+                   (STATE, "without-b"): [], (STATE, "without-a"): []}
+        plan, md, html = compile_and_render(STATE_ARMS, results, [MOD_A, MOD_B], patches=[PATCH])
+        p = reader(plan)["prediction"]
+        terms = ("1 pair of intersecting models", "1 fixture without measured support",
+                 "may cut through each other", "may hang in empty space")
+        missing = [x for x in terms if any(x not in t for t in (md, html))]
+        return not missing and "once the quest or switch" not in md, f"{missing} {p['verdict']}"
+
+    cell("audit19/switch-examples", audit_state_examples)
+
+    def audit_one_mod_already_sufficient():
+        plan, md, html = object_identity_bundle()
+        v = reader(plan)["prediction"]["verdict"]
+        return all("one mod alone" in x and "will not introduce" not in x for x in (v, md, html)), v
+
+    cell("audit19/single-mod-only", audit_one_mod_already_sufficient)
 
     def audit_coverage(legacy, damaged=False):
         strand = "geometry.stranded-object"
@@ -3284,7 +3313,8 @@ def main():
         p = reader(plan).get("prediction") or {}
         its = [i for i in p.get("items") or [] if i["checkId"] == STATE]
         rec = [e for e in p.get("record") or [] if e["checkId"] == STATE]
-        ok = len(its) == 1 and its[0]["count"] == 2 and len(rec) == 2 and "2 inconsistencies" in (p.get("verdict") or "")
+        ok = (len(its) == 1 and its[0]["count"] == 2 and len(rec) == 2
+              and "2 contact problems in simulated states" in (p.get("verdict") or ""))
         return ok, f"items {[i['count'] for i in its]}; record rows {len(rec)}; verdict {p.get('verdict')!r}"
 
     # C586. One object left without two supports is two clashes, never "2 objects" (Sewers: one object printed as 2 and

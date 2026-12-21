@@ -6176,8 +6176,10 @@ def build_prediction(ctx: dict) -> dict:
     checks_on_p = sorted({c for (c, a) in measured if a == p_of(c)})
     if verdict_counts:
         verdict = bind(words["verdictFound"], {"subject": subject, "kinds": listed([e["phrase"] for e in verdict_counts])})
-    elif uncertain_items:
+    elif unseparated or uncertain_items:
         verdict = ""
+    elif multi and by_attr["single-mod"]:
+        verdict = words["verdictSingleOnly"]
     else:
         verdict = bind(words["verdictNone"], {"subject": subject})
     if uncertain_items:
@@ -6185,7 +6187,10 @@ def build_prediction(ctx: dict) -> dict:
         uncertain_kinds = listed([e["phrase"] for e in stated(counts["uncertainOrigin"])])
         verdict = (verdict + " " + bind(words["verdictOrigin"], {"kinds": uncertain_kinds})).strip()
     if unseparated:
-        verdict += " " + bind(words["verdictNotSeparable"], {"kinds": listed([e["phrase"] for e in unseparated])})
+        # A missing comparison with each mod alone limits attribution. It cannot
+        # turn observed problems in the combined setup into a clean result.
+        clause = bind(words["verdictNotSeparable"], {"subject": subject, "kinds": and_list(e["phrase"] for e in unseparated)})
+        verdict = (verdict + " " + clause).strip()
     if ground_lost and words.get("verdictNavmeshLoss"):
         # (fourth review, Clockwork S4) the largest measured navmesh effect is said at the top too, not counted
         by_w_ = collections.OrderedDict()
