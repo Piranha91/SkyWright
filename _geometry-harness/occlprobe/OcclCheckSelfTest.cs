@@ -12,6 +12,12 @@ static class OcclCheckSelfTest
         bool Refuses(Action action)
         { try { action(); return false; } catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException) { return true; } }
         var rule = OcclCheck.HeldRule();
+        var crossCell = new OcclMeasuredView("a/1", "a", "north", null, null, null, null, "missing mesh", false);
+        var firstCell = crossCell with { ViewId = "a/2", Cell = "south" };
+        var replay = new[] { crossCell, firstCell };
+        check("OC27 fresh batches and Continue list the same viewpoints in the same order",
+            OcclDirectedSearch.ReportViews(replay.Reverse()).SequenceEqual(OcclDirectedSearch.ReportViews(replay)),
+            "cell batching can finish the second view first");
         check("OC1 the packaged research rule keeps its explicit evidence limits", OcclusionRule.Load(rule).Rule.Identity.Contains("research", StringComparison.Ordinal)
             && JsonDocument.Parse(rule).RootElement.GetProperty("frozen").GetBoolean() == false, "packaging is not admission");
         check("OC17 selecting a plugin retains the other plugins owned by the same mod", OcclCheck.SelectPlugins(

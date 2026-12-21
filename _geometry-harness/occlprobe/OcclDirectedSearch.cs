@@ -13,6 +13,9 @@ using SkyWright.Engine;
 static class OcclDirectedSearch
 {
     internal const string Schema = "occlprobe/directed-geometry/2";
+    // Fresh batches finish by camera cell. Continue imports by pair. Keep a stable order in the saved list.
+    internal static IEnumerable<OcclMeasuredView> ReportViews(IEnumerable<OcclMeasuredView> measurements)
+        => measurements.OrderBy(v => v.ViewId, StringComparer.Ordinal);
     internal const int RemoteLinksPerPlane = 64;
     internal const float ContentReach = OcclusionCheckReport.ContentReach;
     const long MemoryLimit = 6L * 1024 * 1024 * 1024;
@@ -405,7 +408,7 @@ static class OcclDirectedSearch
                 metadataPluginReads = source?.MetadataPluginReads, worldMetadataPluginReads = source?.WorldMetadataPluginReads,
                 records = snapshot?.Cost, prepared = source?.Read.Prepared, reused = source?.Read.Reused },
             measurement = renderer is null ? null : new { renderer.Identity, renderer.FirstVisibleSeconds, renderer.ChildJobs,
-                children = renderer.Children, views = renderer.Results, assets = renderer.AssetInputs },
+                children = renderer.Children, views = ReportViews(renderer.Results), assets = renderer.AssetInputs },
             scope = "planes filed in requested/persistent cells; lightweight content records from relevant worlds retain giant/remote candidates; load-time authored models and existing station/floor policies; record-chain removal retains winning bases/assets and is not a loadable-order counterfactual",
             models = modelSources.Identities, pairDetails = "all newline-committed pair and view details are in the checkpoint"
         });
