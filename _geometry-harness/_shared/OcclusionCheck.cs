@@ -21,6 +21,9 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
     IReadOnlyList<OcclusionArtifact> Artifacts, long? PairsBeyondReach = null)
 {
     internal const string CurrentSchema = "skywright.occlusion-check/1";
+    // Each camera is evidence for the same potential problem with this placed object and plane.
+    internal IEnumerable<IGrouping<(string Plane, string Content), OcclusionWitness>> PossiblePairs()
+        => Witnesses.GroupBy(w => (w.Plane, w.Content));
     /// <summary>The search pads the ground squares a plane is viewed from by this many units, in plan, and leaves out
     /// content wholly beyond that padding, so it can leave out content farther than this from the plane's viewing places
     /// (and may still look at some farther content inside the padded squares). <see cref="PairsBeyondReach"/> counts the

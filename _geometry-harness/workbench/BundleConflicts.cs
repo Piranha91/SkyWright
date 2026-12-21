@@ -41,6 +41,7 @@ internal sealed record ConflictRow(
     internal LightDetail? Light { get; init; }
     internal FindingRow? SwitchFinding { get; init; }
     internal OcclusionWitness? Occlusion { get; init; }
+    internal IReadOnlyList<OcclusionWitness> ObserverViews { get; init; } = [];
     /// <summary>Where the row stands against the checked mod (<see cref="ScanScope.Of(ConflictRow)"/>), stamped as the bundle
     /// is read; a row made by hand stands as a conflict.</summary>
     internal RowScope Standing { get; init; } = RowScope.Conflict;

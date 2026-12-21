@@ -60,6 +60,55 @@ public sealed class OcclusionRowsTests
     }
 
     [Fact]
+    public void Multiple_cameras_for_one_object_are_one_possible_problem()
+    {
+        using var f = new Fixture();
+        var w = f.Report.Witnesses.Single();
+        var wide = w with { ViewId = "view-3", Eye = [110, 200, 300], InBandPixels = 8 };
+        var other = w with { ViewId = "view-4", Content = "000006:Selected.esp" };
+        f.Report = f.Report with { Witnesses = [w, wide, other],
+            Coverage = f.Report.Coverage with { CandidateViews = 5, MeasuredViews = 4 } };
+        f.Write();
+        var (rows, lines, _) = OcclusionRows.Read(f.Primary, "calibrated-inference");
+        Assert.Equal(2, rows.Count);
+        Assert.Contains(lines, line => line.Contains("2 possible") && line.Contains("3 viewpoints"));
+        var pair = Assert.Single(rows, r => r.RefKey == w.Content);
+        Assert.Equal(wide.ViewId, pair.Occlusion!.ViewId);
+        Assert.Equal(new[] { wide.ViewId, w.ViewId }, pair.ObserverViews.Select(v => v.ViewId));
+        Assert.Equal(w.Eye, OcclusionRows.Request(pair.ObserverViews[1], new("instance", "profile", "game", "order", "fixture")).Camera!.Eye);
+        Assert.Equal(2, f.Report.PossiblePairs().Count());
+        f.Report = f.Report with { Witnesses = [other, wide, w] };
+        f.Write();
+        var again = OcclusionRows.Read(f.Primary, "calibrated-inference").Rows;
+        Assert.Equal(pair.Identity, Assert.Single(again, r => r.RefKey == w.Content).Identity);
+    }
+
+    [Fact]
+    public void Each_saved_camera_is_selectable_in_the_viewpoint_menu()
+    {
+        using var f = new Fixture();
+        var w = f.Report.Witnesses.Single();
+        var other = w with { ViewId = "view-3", Eye = [110, 200, 300], Cell = "000005:Skyrim.esm" };
+        var chosen = new List<OcclusionWitness>();
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var menu = OcclusionRows.ViewMenu([w, other], chosen.Add);
+                foreach (System.Windows.Controls.MenuItem item in menu.Items)
+                    item.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+            }
+            catch (Exception e) { failure = e; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+        Assert.Equal(new[] { w, other }, chosen);
+    }
+
+    [Fact]
     public void Observer_camera_is_read_only_and_does_not_land_on_the_hidden_object()
     {
         using var f = new Fixture(); var w = f.Report.Witnesses[0];

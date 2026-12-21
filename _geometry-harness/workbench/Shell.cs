@@ -1068,7 +1068,11 @@ internal static class Shell
         // W1i (rule 2): a whole label names the plugin its clash rests on after what it names (a line under its section has
         // the words from ReviewList.Items)
         string shown = inSection ?? RowLabel(r) + ClashWith(r.Row.Standing, ScanScope.Parties(r.Row), RowLabel(r)) + AppearsWith(r.Row);
+        if (r.Row.ObserverViews.Count > 1)
+            shown += $"\n   Right-click to choose from {r.Row.ObserverViews.Count} saved viewpoints.";
         var item = new ListBoxItem { Content = inSection is not null ? Wrapped(shown + decided) : Line(shown + decided), Tag = r, ToolTip = tip ?? RowText(r) };
+        if (r.Row.ObserverViews.Count > 1)
+            item.ContextMenu = OcclusionRows.ViewMenu(r.Row.ObserverViews, view => OpenRowAt(r, view));
         if (r.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
         if (e.Standing.Standing == Standing.Reconsider) item.Foreground = Brushes.Salmon;
         else if (e.Decision is not null) item.Foreground = Brushes.DarkGray;
@@ -1495,7 +1499,9 @@ internal static class Shell
         Ranked.Select(r => r.Row).FirstOrDefault(r => string.Equals(r.RefKey, refKey, StringComparison.OrdinalIgnoreCase))?.Cell;
 
     /// <summary>A click on a Conflicts row: land on the row's reference (its Necessary record, the one a fix touches).</summary>
-    internal static void OpenRow(RankedRow r)
+    internal static void OpenRow(RankedRow r) => OpenRowAt(r, r.Row.Occlusion);
+
+    static void OpenRowAt(RankedRow r, HarnessShared.OcclusionWitness? camera)
     {
         var ticket = SceneDirector.BeginOpen();
         WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r; PartnerFor = null;
@@ -1518,7 +1524,7 @@ internal static class Shell
             catch (InvalidOperationException ex) { ticket.Drop(); if (ticket.IsCurrent) SetBanner(ex.Message); }
             return;
         }
-        if (r.Row.Occlusion is { } witness)
+        if (camera is { } witness)
         {
             if (BundleOrder is not { } order)
             { SetBanner("This check's load order is not available.", "reopen the check's results with their MO2 instance and game folders"); return; }

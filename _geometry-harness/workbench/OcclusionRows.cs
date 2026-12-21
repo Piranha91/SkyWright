@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Windows.Controls;
 using HarnessShared;
 
 namespace Workbench;
@@ -7,6 +8,19 @@ namespace Workbench;
 internal static class OcclusionRows
 {
     internal const string CheckId = "environment.occlusion";
+
+    internal static ContextMenu ViewMenu(IReadOnlyList<OcclusionWitness> views, Action<OcclusionWitness> open)
+    {
+        var menu = new ContextMenu();
+        foreach (var view in views)
+        {
+            string unit = view.InBandPixels == 1 ? "pixel" : "pixels";
+            var choice = new MenuItem { Header = $"View {menu.Items.Count + 1} · {view.InBandPixels:N0} affected {unit} · {view.Cell}" };
+            choice.Click += (_, _) => open(view);
+            menu.Items.Add(choice);
+        }
+        return menu;
+    }
 
     /// <summary>The check's row on the Start tab after it was continued and the continuation stopped (time, memory, a
     /// stop) before it had its earlier results back: the scan kept those results as the check's own
@@ -32,8 +46,9 @@ internal static class OcclusionRows
         int assessed = c.MeasuredViews - refused;
         bool gaps = !report.SearchFinished || c.UnassessedPairs > 0 || c.UnknownRecords > 0
             || c.MissingDependencies > 0 || report.UnassessedViews.Count > 0;
-        string result = report.Witnesses.Count > 0
-            ? $"Possible cases of objects disappearing: {report.Witnesses.Count}. Verify in game."
+        var pairs = report.PossiblePairs().ToList();
+        string result = pairs.Count > 0
+            ? $"{pairs.Count} possible disappearance{(pairs.Count == 1 ? "" : "s")} across {report.Witnesses.Count} viewpoint{(report.Witnesses.Count == 1 ? "" : "s")}. Verify in game."
             : report.NowhereToLook ? "No outdoor area to check."
             : gaps ? "No possible disappearance recorded."
             : assessed == 0 ? "No view required a pixel check."
@@ -57,13 +72,22 @@ internal static class OcclusionRows
         };
         lines.AddRange(report.ScopeLimits.Select(x => "Scope limit: " + x));
         lines.AddRange(report.UnassessedViews.GroupBy(x => x.Reason).Select(g => $"Unassessed views: {g.Count()} — {g.Key}"));
-        var rows = report.Witnesses.Select(w => new ConflictRow(
-            "occlusion:" + JsonSerializer.Serialize(new[] { w.ViewId, w.Plane, w.Content }), CheckId, "OCCLUSION-POSSIBLE",
-            w.PlaneMod, w.ContentMod,
-            $"{w.PlaneMod}'s occlusion plane {w.Plane} may hide {w.ContentMod}'s object {w.Content} from this viewpoint. "
-            + $"The search counted {w.InBandPixels:N0} pixel{(w.InBandPixels == 1 ? "" : "s")} across the affected shapes in the measured part of the image. "
-            + "Check in game from the same viewpoint with and without the plane.",
-            w.Content, w.Plane, null, w.Cell, null, null, null, null, strength, null) { Occlusion = w }).ToList();
+        var rows = new List<ConflictRow>();
+        foreach (var pair in pairs)
+        {
+            var views = pair.OrderByDescending(v => v.InBandPixels).ThenBy(v => v.ViewId, StringComparer.Ordinal).ToArray();
+            var w = views[0];
+            // Keep existing single-view decisions. A new camera changes the evidence to review.
+            string identity = views.Length == 1
+                ? JsonSerializer.Serialize(new[] { w.ViewId, w.Plane, w.Content })
+                : JsonSerializer.Serialize(new { w.Plane, w.Content, Cameras = views.Select(v => v.ViewId).Order(StringComparer.Ordinal) });
+            string where = views.Length == 1 ? "this viewpoint" : $"{views.Length} viewpoints";
+            rows.Add(new ConflictRow("occlusion:" + identity, CheckId, "OCCLUSION-POSSIBLE", w.PlaneMod, w.ContentMod,
+                $"{w.PlaneMod}'s occlusion plane {w.Plane} may hide {w.ContentMod}'s object {w.Content} from {where}. "
+                + $"The search counted {w.InBandPixels:N0} pixel{(w.InBandPixels == 1 ? "" : "s")} across the affected shapes in the measured part of the first view. "
+                + "Check in game from the same viewpoint with and without the plane.",
+                w.Content, w.Plane, null, w.Cell, null, null, null, null, strength, null) { Occlusion = w, ObserverViews = views });
+        }
         return (rows, lines, !report.SearchFinished && !report.NowhereToLook, report.NowhereToLook);
     }
 

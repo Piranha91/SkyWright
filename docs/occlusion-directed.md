@@ -6,8 +6,10 @@
 Use the result to choose a place to inspect. The check cannot confirm that
 something disappeared in Skyrim.
 
-* A possible disappearance names the plane and the object. Open the row to
-  preview its saved viewpoint. The pixel count sums the visible pixels of
+* Each row names one plane and one object it may hide. If the same crate
+  might disappear from six viewpoints, you get one row. Open it to preview
+  the view with the largest affected pixel count. Right-click to choose
+  any of the six saved viewpoints. The pixel count sums the visible pixels of
   predicted hidden shapes in rows 262 through 937 of the 1200-square image.
   Overlapping shapes can count the same pixel twice. This is neither a
   percentage of the screen nor an in-game measurement.

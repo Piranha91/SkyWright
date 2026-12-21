@@ -404,7 +404,7 @@ public sealed class Validator
                 {
                     if (OcclusionRun.TargetMismatch(Plan, occlusionReport) is { } mismatch) rej.Add(Rejection("wrong-targets", mismatch));
                     coverage = OcclusionRun.Coverage(occlusionReport);
-                    findings = (long)occlusionReport.Witnesses.Count;
+                    findings = occlusionReport.PossiblePairs().LongCount();
                 }
             }
             else
