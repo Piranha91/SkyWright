@@ -95,6 +95,25 @@ internal static partial class SelfTestOcclusion
             return PyValue.Truthy(v.Get("accepted")) && Ev.Eq(v.Get("detector"), "inconclusive")
                 && Ev.Items(v.Get("artifactOutputs")).Count() == 1 && Ev.Items(v.Get("coverage")).Count() == 2 ? null : PyJson.Dumps(v);
         });
+        Case("occlusion: two cameras on the same plane and object count once but both views are assessed", () =>
+        {
+            using var f = new Fixture();
+            string file = Path.Combine(Path.GetDirectoryName(f.Primary)!, "views.json");
+            File.WriteAllText(file, "camera evidence");
+            var view = new OcclusionWitness("view-1", "000123:Base.esm", "000456:Selected.esp", "00003C:Base.esm",
+                "000011:Base.esm", [0, 0, 120], [0, 500, 120], 80, "Base", "Selected", 12, 123, "occlusion-visible-band/1", "views.json");
+            f.Report = f.Report with
+            {
+                Coverage = f.Report.Coverage with { CandidateViews = 3, MeasuredViews = 2 },
+                Witnesses = [view, view with { ViewId = "view-2", Eye = [10, 0, 120] }],
+                Artifacts = [.. f.Report.Artifacts, OcclusionCheckReport.Capture(f.Primary, file, "report")],
+            };
+            f.Write();
+            var v = f.Validate();
+            var views = PyValue.Dict(Ev.Items(v.Get("coverage")).Last());
+            return PyValue.Truthy(v.Get("accepted")) && Ev.Eq(v.Get("detector"), "inconclusive")
+                && Ev.Eq(v.Get("findings"), 1L) && Ev.Eq(views.Get("Judged"), 2L) ? null : PyJson.Dumps(v);
+        });
         Case("occlusion: an unassessed pair is not counted as judged", () =>
         {
             // 3 completed pairs, 1 of them unassessed (for example, unknown water at its only admissible eye):
