@@ -107,6 +107,15 @@ static class OcclRenderSelfTest
             && !Read(baseMissing).Score.Assessed, "retain unknowns even with positive samples");
         var inputsMissing = Report(); inputsMissing["appearance"]!["measurementMode"]!["depthInputs"]!["complete"] = false;
         check("RV27 incomplete alpha/geometry inputs stay unassessed", !Read(inputsMissing).Score.Assessed, "verified does not mean complete");
+        var combined = Report();
+        combined["depthScene"]!["unreadBase"] = 17;
+        combined["depthScene"]!["issues"]!.AsArray().Add("trees/aspen.nif: moving shape");
+        var reasons = Read(combined).Score;
+        check("RV36 a refused view explains missing bases and incomplete blocker shapes", !reasons.Assessed
+            && reasons.Issues.Any(x => x.Contains("17 placements")) && reasons.Issues.Any(x => x.Contains("trees/aspen.nif"))
+            && Read(baseMissing).Score.Issues.Any(x => x.Contains("1 placement.") && !x.Contains("1 placements"))
+            && Read(issue).Score.Issues.Any(x => x.Contains("missing far wall")),
+            "where a wall might hide the object the modder needs the reason for withholding the score");
         bool changed = false;
         try { OcclRenderEvidence.Read(Report(), plan, expected, _ => throw new IOException("asset changed")); } catch (IOException) { changed = true; }
         check("RV28 changed consumed assets cannot publish a score", changed, "fresh resolver verification is required");
