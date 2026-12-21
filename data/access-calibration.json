@@ -1,0 +1,283 @@
+{
+  "schema": "skywright-access-calibration",
+  "version": 1,
+  "purpose": "shipped",
+  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4). 'generous' is the end of the band that favours access, 'strict' the end that is certain; null is an open end. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence; nothing else holds these numbers.",
+  "behaviours": [
+    {
+      "id": "npc.step-up", "row": "NPC step",
+      "quantity": "the top of a beam above a walking humanoid NPC's feet that it gets up",
+      "unit": "u", "status": "band",
+      "generous": 76, "generousInclusive": false, "strict": 64, "strictInclusive": true,
+      "known": "Every rung up to 64 u above the feet was climbed every time at three stations; 65-74 u is a coin; 76 u was refused every time. Navmesh-relative, every humanoid from SetScale 0.7 to 1.3 and the child race got up 48 u in every repeat (Q23); that per-arm count is not stated in the record and is not used here.",
+      "counts": [
+        { "class": "temple, top 59.4-64 u above the feet", "numerator": 9, "denominator": 9, "scored": true },
+        { "class": "prison (beams on the feet), top 58-62 u", "numerator": 6, "denominator": 6, "scored": true },
+        { "class": "Ratway (Q23), top 58.4 and 62.4 u", "numerator": 12, "denominator": 12, "scored": true },
+        { "class": "temple, top 66-72 u", "numerator": 7, "denominator": 18, "scored": true },
+        { "class": "prison (beams on the feet), top 66-74 u", "numerator": 16, "denominator": 21, "scored": true },
+        { "class": "temple 77.4 u and prison 76 u", "numerator": 0, "denominator": 6, "scored": true }
+      ],
+      "evidence": [ "S:/Dev/houseCARL/_claude/Research/FLOOR-OFFSET-IN-GAME-2026-09-05.md#3", "S:/Dev/houseCARL/_claude/Research/ACTOR-BAND-BOTTOM-2026-09-05.md" ],
+      "date": "2026-09-05", "owner": "Claude lab (reuse)", "test": "reuse Q23 and Q25", "withholds": "NPC routes over a rise between 64 and 76 u above the feet"
+    },
+    {
+      "id": "npc.narrowing", "row": "NPC narrowing",
+      "quantity": "the open width beside an object that cuts an NPC's path line at body width, at which the NPC gets past",
+      "unit": "u", "status": "band",
+      "generous": 0, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "A path line left uncut at body width was walked every time; a full-width cut (0 u open) was never passed; with the line cut, a passage beside it was taken in some repeats at every width tried, and no width was taken every time. 48-64 u was not measured. The strict pass therefore passes only an uncut path line.",
+      "counts": [
+        { "class": "path line uncut at capsule width (CLIPPED)", "numerator": 10, "denominator": 10, "scored": true },
+        { "class": "full-width cut, 0 u open", "numerator": 0, "denominator": 5, "scored": true },
+        { "class": "cut, widest passage 44 u or under", "numerator": 3, "denominator": 11, "scored": true },
+        { "class": "cut, passage 64 u", "numerator": 7, "denominator": 11, "scored": true },
+        { "class": "cut, passage 76-160 u", "numerator": 5, "denominator": 11, "scored": true }
+      ],
+      "evidence": [ "S:/Dev/houseCARL/_claude/Research/ROUTE-CUT-RULE-2026-09-02.md", "_geometry-harness/_shared/DetectorModel.cs (RouteCut, BlockedBelow)" ],
+      "date": "2026-09-02", "owner": "Claude lab phase D", "test": "passage ladder 44, 48, 56, 64, 80, 96 u, five repeats each",
+      "withholds": "baselines whose only way has a cut path line; NPC losses short of a full-width cut"
+    },
+    {
+      "id": "npc.body-radius", "row": "NPC body radius",
+      "quantity": "the radius of a walking humanoid NPC's body against walls",
+      "unit": "u", "status": "band",
+      "generous": 22, "generousInclusive": true, "strict": 28.1, "strictInclusive": true,
+      "known": "The route rule uses 22 u (Part C's walker stopped 20-29 u short of a face). Q23's walkers stopped 24.9-28.1 u short of a wall at every scale and race; the radius does not follow SetScale.",
+      "counts": [
+        { "class": "walls stopped short at 24.9-28.1 u (Nord at 0.7, 0.78, 1.0, 1.3; child race; Dorthe)", "numerator": 12, "denominator": 12, "scored": true }
+      ],
+      "evidence": [ "S:/Dev/houseCARL/_claude/Research/ACTOR-BAND-BOTTOM-2026-09-05.md#3", "S:/Dev/houseCARL/_claude/Research/ROUTE-CUT-RULE-2026-09-02.md" ],
+      "date": "2026-09-05", "owner": "Claude lab (reuse)", "test": "reuse Q23 and Part C", "withholds": "none"
+    },
+    {
+      "id": "npc.float-wall", "row": "NPC float wall",
+      "quantity": "how high above the feet an object's underside may float and still be stepped over by a walking NPC",
+      "unit": "u", "status": "band",
+      "generous": 22, "generousInclusive": false, "strict": 14, "strictInclusive": true,
+      "known": "A beam whose underside floated 0-14 u was stepped every time, 16 u was a coin, 22-32 u was refused with no climb. The route rule folds this at 20 u (DetectorModel.FloatWall).",
+      "counts": [
+        { "class": "underside 0-14 u above the feet", "numerator": 22, "denominator": 22, "scored": true },
+        { "class": "underside 16 u", "numerator": 5, "denominator": 8, "scored": true },
+        { "class": "underside 22-32 u", "numerator": 0, "denominator": 14, "scored": true }
+      ],
+      "evidence": [ "S:/Dev/houseCARL/_claude/Research/FLOOR-OFFSET-IN-GAME-2026-09-05.md#4" ],
+      "date": "2026-09-05", "owner": "Claude lab (reuse)", "test": "reuse Q25", "withholds": "NPC routes past an object floating 16-20 u above the floor"
+    },
+    {
+      "id": "npc.walking-ground-gap", "row": "NPC gap in walking ground on intact floor (B-5)",
+      "quantity": "the width of a gap in walking ground over an intact floor that a package NPC crosses",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not scored.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Codex", "test": "UseLab G", "withholds": "NPC loss by a gap in the walking ground"
+    },
+    {
+      "id": "npc.wall-on-walking-ground", "row": "NPC physical wall on intact walking ground; enclosure; detour (B-6)",
+      "quantity": "whether a solid wall standing on intact walking ground stops a package NPC, and whether it walks round",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not scored.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Codex", "test": "UseLab W, X, L, D", "withholds": "NPC loss by a solid; another way round"
+    },
+    {
+      "id": "npc.seat-use", "row": "NPC seat use: completion, front blocker, side entry (B-7)",
+      "quantity": "whether a package NPC sits on a seat it reaches, with a front blocker, and by a side entry",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "One unscored pilot: three package NPCs walked to three chairs on a flat navmeshed floor and sat.",
+      "counts": [ { "class": "pilot try2, condition O, package NPC seated", "numerator": 3, "denominator": 3, "scored": false } ],
+      "evidence": [ "C:/hc-runs/2026-12-19-audit-finish/interact/try2/log.jsonl", "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A2.3" ],
+      "date": "2026-12-21", "owner": "Codex", "test": "UseLab O, F, S", "withholds": "NPC use of seats at all"
+    },
+    {
+      "id": "seat.last-stretch", "row": "Last stretch into the seat: blocker at 30, 45, 60, 80 u (B-3), NPC and player",
+      "quantity": "how far in front of a seat an obstacle may stand without stopping someone sitting down",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured. The sit transition was first sampled about 60-64 u in front of the seat in one unscored pilot.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "blocker ladder 30, 45, 60, 80 u", "withholds": "local blocker verdicts"
+    },
+    {
+      "id": "seat.entry-off-walking-ground", "row": "Seat entry off walking ground at 100, 150, 200 u (B-4)",
+      "quantity": "how far a seat's entry may lie from NPC walking ground and still be used",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Codex (agreed 2026-12-21)", "test": "chair A at 100, 150, 200 u beyond connected walking ground on an intact floor",
+      "withholds": "no walking ground at the entry"
+    },
+    {
+      "id": "npc.navcut-box", "row": "Navcut box: planning or physics (B-13)",
+      "quantity": "whether a navcut box stops NPCs by planning or by its body",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "At Bear's Cave Mill a commanded walker went west and stopped short every time with two navcut boxes enabled, and took the east route with them disabled. The mechanism is unresolved.",
+      "counts": [ { "class": "Bear's Cave Mill, boxes enabled, A to B west and short", "numerator": 9, "denominator": 9, "scored": true } ],
+      "evidence": [ "S:/Dev/SkyWright/_claude/Handoffs/Tasks/2026-11-11-navgraph-runtime-navcut-obstacles.md", "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A2.9" ],
+      "date": "2026-11-11", "owner": "Codex", "test": "Strip", "withholds": "NPC loss by a navcut box"
+    },
+    {
+      "id": "npc.closed-door", "row": "Closed unlocked door on an NPC route (B-19)",
+      "quantity": "whether a package NPC opens a closed unlocked interior door on its way",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "fixture with a door between start and chair", "withholds": "NPC uses behind an interior door"
+    },
+    {
+      "id": "rule.warp-not-access", "row": "A warp is not access (Piranha's ruling)",
+      "quantity": "a move faster than walking between samples earns no walk or use credit",
+      "unit": null, "status": "rule",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Piranha's ruling: a warp is as bad as getting stuck. Applied when scoring lab rows.", "counts": [],
+      "evidence": [ "S:/Dev/houseCARL/_claude/GlobalDocs/CLAIMS.md (ROUTE CUT row)" ],
+      "date": "2026-09-05", "owner": "Piranha", "test": "none", "withholds": "none"
+    },
+    {
+      "id": "seat.reservation", "row": "A seat claimed by a package NPC who can no longer reach it (B-9)",
+      "quantity": "whether a seat claimed by an NPC that cannot arrive stays claimed and refuses the player",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "In one unscored pilot each chair read in use from the package's start, its NPC 393 to 773 u away.",
+      "counts": [ { "class": "pilot try2, chair in use while its NPC stood at the start", "numerator": 3, "denominator": 3, "scored": false } ],
+      "evidence": [ "C:/hc-runs/2026-12-19-audit-finish/interact/try2/log.jsonl", "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A2.5" ],
+      "date": "2026-12-21", "owner": "Claude lab phase D", "test": "player aimed at a reserved chair whose NPC cannot arrive",
+      "withholds": "player verdicts on seats whose package NPC is lost or not assessed in the combined order"
+    },
+    {
+      "id": "player.step-up", "row": "Player step-up (B-10)",
+      "quantity": "the top of a ledge above the player's feet that the player walks up",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "P1", "withholds": "player route over a rise"
+    },
+    {
+      "id": "player.body-radius", "row": "Player body radius and height; crouch not modelled",
+      "quantity": "the radius of the player's body against walls",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "P2", "withholds": "player route through gaps"
+    },
+    {
+      "id": "player.body-height", "row": "Player body radius and height; crouch not modelled",
+      "quantity": "the height under which the standing player cannot pass",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "P3", "withholds": "player route under low ceilings"
+    },
+    {
+      "id": "player.slope-terrain", "row": "Player slope: stands 43.7 degrees, slides 48.4 degrees on terrain (B-11)",
+      "quantity": "the steepest bare-land slope the player stands on",
+      "unit": "degrees", "status": "band",
+      "generous": 48.4, "generousInclusive": false, "strict": 43.7, "strictInclusive": true,
+      "known": "On planar 128 u land quads, the player placed by MoveTo stood at 43.7 degrees and slid at 48.4 degrees. Non-planar footprints were not measured.",
+      "counts": [
+        { "class": "stood at 43.7 degrees", "numerator": 3, "denominator": 3, "scored": true },
+        { "class": "stood at 48.4 degrees", "numerator": 0, "denominator": 3, "scored": true }
+      ],
+      "evidence": [ "S:/Dev/houseCARL/_claude/runs/2026-11-12-terrain-standing-slope/RESULT.md" ],
+      "date": "2026-11-12", "owner": "Claude lab", "test": "P4 (terrain reused)", "withholds": "player route over land slopes between 43.7 and 48.4 degrees"
+    },
+    {
+      "id": "player.slope-mesh", "row": "Player slope on meshes and stair helpers",
+      "quantity": "the steepest mesh or stair-helper slope the player stands on and walks up",
+      "unit": "degrees", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "P4", "withholds": "player route over slopes on meshes and stairs"
+    },
+    {
+      "id": "player.jump.standing-height", "row": "Player jump, ordinary game (B-12)",
+      "quantity": "the highest ledge a standing jump lands on and holds, above the feet",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured; no jump was performed in any trial.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "P5", "withholds": "routes by a jump"
+    },
+    {
+      "id": "player.jump.running-height", "row": "Player jump, ordinary game (B-12)",
+      "quantity": "the highest ledge a running jump lands on and holds, above the feet",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "P5", "withholds": "routes by a jump"
+    },
+    {
+      "id": "player.jump.gap", "row": "Player jump, ordinary game (B-12)",
+      "quantity": "the widest gap a running jump crosses and lands on, level",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "P6", "withholds": "routes by a jump"
+    },
+    {
+      "id": "player.jump.setups", "row": "The same per jump-mod setup",
+      "quantity": "the jump limits with each jump-mod setup",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "No setup is calibrated. Better Jumping NG 1.9.4 is first in the lab's order.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "phase C", "withholds": "per-setup verdicts"
+    },
+    {
+      "id": "player.drop-no-damage", "row": "Highest drop without damage, per setup",
+      "quantity": "the highest drop the player takes without damage",
+      "unit": "u", "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured (a game setting; mods change it).", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "P7", "withholds": "strict-pass drops"
+    },
+    {
+      "id": "player.pick-length", "row": "Pick length and what it is measured between (B-2)",
+      "quantity": "the distance from the eye to the target's box at which the player is offered the target",
+      "unit": "u", "status": "band",
+      "generous": null, "generousInclusive": false, "strict": 61.25, "strictInclusive": true,
+      "known": "The game setting iActivatePickLength read 150 live. The Sit prompt was offered on every walk with the eye 46.6-61.25 u from the chair's box; nothing was tried near 150, and what 150 is measured between is unknown, so the far end is open.",
+      "counts": [
+        { "class": "Dengeir's Hall chair, Snazzy alone, walked from the entrance, eye to box 47.4-61.25 u", "numerator": 6, "denominator": 6, "scored": true },
+        { "class": "the same chair, placed beside it, eye to box 46.6-48.0 u", "numerator": 4, "denominator": 4, "scored": true }
+      ],
+      "evidence": [ "C:/hc-runs/2026-12-19-audit-finish/groundFinal/walks.json", "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A1.3" ],
+      "date": "2026-12-20", "owner": "Claude lab", "test": "P8", "withholds": "stances beyond the near range"
+    },
+    {
+      "id": "player.pick-line-stops", "row": "What stops the pick line (B-1)",
+      "quantity": "which kinds of collision stop the line from the player's eye to the target",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "One real wall of wood and stone removed the Sit prompt with the eye 112 u from the chair's box; the element that stopped the line was not isolated.",
+      "counts": [ { "class": "Dengeir's Hall, both mods, near route: no prompt at 112 u", "numerator": 2, "denominator": 2, "scored": true } ],
+      "evidence": [ "C:/hc-runs/2026-12-19-audit-finish/groundFinal/walks.json", "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A1.2" ],
+      "date": "2026-12-20", "owner": "Claude lab", "test": "P9", "withholds": "loss by a blocked line"
+    },
+    {
+      "id": "player.load-door-landing", "row": "Where a load door puts the player relative to its marker",
+      "quantity": "where a load door's arrival puts the player when more than one surface lies near its marker",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "At the unpatched Clockwork exterior the player arrived 260.55 u below the stored arrival and stayed there in every game; with Clockwork alone 1.62 u, with the patch 0.40 u. No general rule.",
+      "counts": [ { "class": "unpatched Clockwork exterior, arrival 260.55 u below the marker", "numerator": 4, "denominator": 4, "scored": true } ],
+      "evidence": [ "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Terminus-result.md", "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A3.12" ],
+      "date": "2026-12-20", "owner": "Claude lab", "test": "P10", "withholds": "starts not directly on one surface"
+    },
+    {
+      "id": "layers.static-walls-floors", "row": "Layers: which block, support, stop the pick",
+      "quantity": "whether static walls and floors block the body, support it and stop the pick line",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Static walls and floors blocked and supported in every trial; no trial isolated a layer, so no count is stated.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "S1 census lists the layers met", "withholds": "shapes on unlisted layers"
+    },
+    {
+      "id": "layers.other", "row": "Layers: which block, support, stop the pick",
+      "quantity": "what every other collision layer met in the census blocks, supports and stops",
+      "unit": null, "status": "open",
+      "generous": null, "generousInclusive": false, "strict": null, "strictInclusive": false,
+      "known": "Not measured.", "counts": [], "evidence": [],
+      "date": "2026-12-21", "owner": "Claude lab", "test": "S1 census, then the lab for the layers that decide verdicts", "withholds": "shapes on unlisted layers"
+    }
+  ]
+}
