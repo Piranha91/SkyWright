@@ -33,7 +33,7 @@ internal static class ProbeNames
         "loadability.dangling-references" => "References to missing records",
         "loadability.missing-assets" => "Files hidden by another mod",
         "records.registration-and-dialogue" => "Undone list, quest and dialogue changes",
-        "geometry.stranded-object" => "Unreachable objects",
+        "geometry.stranded-object" => "Distance from NPC walking ground",
         "geometry.load-door" => "Broken load doors",
         "environment.occlusion" => "Wrongly hidden objects (experimental)",
         "geometry.terrain-support" => "Objects on reshaped ground",
@@ -67,7 +67,7 @@ internal static class ProbeNames
     {
         "loadability.dangling-references" or "loadability.missing-assets" or "records.registration-and-dialogue"
             => "held back until it has found a real clash between two mods",
-        "geometry.stranded-object" => "all 10 confirmed reports came from one mod pair and none of the three reports on another pair was confirmed",
+        "geometry.stranded-object" => "all 10 earlier confirmations came from the mod pair used to develop the check and none of four new reports was confirmed",
         "geometry.load-door" => "held back until how characters arrive through a door has been confirmed in the game",
         "environment.occlusion" => "experimental: held back until it has been tested in the game and on load orders it was not built with; you can try it on its own",
         _ => null,

@@ -540,6 +540,14 @@ def case_rc18():
     summary = report.summary(lines, evalreport.load_priorities()["reader"]["prediction"])
     assert any("no geometry to measure" in s for s in summary)
     assert all("NoGeometry" not in s for s in summary)
+    reach = "geometry.stranded-object"
+    bundle.plan["checks"][0]["checkId"] = reach
+    bundle.receipt_by_key = {(reach, arm, part): rc for (_, arm, part), rc in receipts.items()}
+    reach_lines = report.coverage(bundle)
+    assert {x["check"] for x in reach_lines} == {"Distance from NPC walking ground"}
+    assert all(x["armId"] == x["status"] for x in reach_lines)
+    assert any("Distance from NPC walking ground" in s for s in
+               report.summary(reach_lines, evalreport.load_priorities()["reader"]["prediction"]))
     assert next(x for x in lines if x["status"] == "incomplete")["unjudgeable"] == {"NoGeometry": 2}
 
 

@@ -3224,7 +3224,7 @@ def main():
         plan, md, html = compile_and_render(STATE_ARMS, results, [MOD_A], patches=[PATCH], coverage_pops=cov)
         text = str(reader(plan)["coverage"]["lines"])
         need = ["animation or a switch" if legacy else "an animation controller", "FarmBTrapdoor01", "RuinsFloorCandleLampSmallOn", "000802", "000809",
-                "distance from walkable ground", "measured overlap exceeded"]
+                "distance from walkable ground", "measured overlap exceeded", "player access", "four new reports", "three could not be assessed"]
         need += (["no surface measurements"] if legacy else ["46 pairs", "which were nearby", "requested switch changes"])
         missing = [s for s in need if not all(s in t for t in (text, md, html))]
         if damaged:

@@ -123,13 +123,17 @@ internal static class ProbeHelp
             """),
 
         ["geometry.stranded-object"] = new(
-            "Flags objects that a change to the navmesh may have left out of reach.",
+            "Finds objects left farther from NPC walking ground. The player may still be able to reach them.",
             """
-            NPCs use the navmesh to plan where to walk. When a later mod replaces or moves the navmesh of a room, objects another mod placed for the old room can end up far from anywhere a character can walk.
+            NPCs plan routes on a surface called the navmesh. Another mod can change that surface without moving the objects in a room. Check the route and whether the player can use the object before moving it.
 
-            For each object indoors, the check measures how far it lies from the walkable ground that wins in your load order, and how far it lay from the walkable ground its own mod was made with. An object more than 150 units away now (the distance at which the player can use something) but within that distance before is reported, unless it touches a solid object of another mod, which suggests it still stands in that mod's room. Distances within 12 units of the limit are not judged, because the walkable ground and the real floor can differ by that much. Triggers are judged by whether a standing person could still step into them.
+            SkyWright compares each indoor object with the navmesh its mod was made with and the one in your load order. A warning needs the distance to increase from below 138 units to above 162. The 12 units either side of 150 allow for the gap between the navmesh and the floor. For a trigger, the check looks for a loss of contact with the space up to 128 units above the navmesh.
 
-            It does not report objects when the mod that changed the walkable ground was made with the object's mod loaded, or when both are the game's own files. Editor markers are left out. The check stays off by default. In game, 10 of 15 reports were confirmed, all on the mod pair used to develop the check. None of the three reports on the other pair was confirmed. Only one of 16 controls could be read. A player could reach a rug 383 units from NPC walkable ground. Check what the player can do before moving an object.
+            A solid object from another mod touching this one makes the result uncertain. SkyWright skips editor markers, changes between original game files and changes from a mod that requires the object's mod.
+
+            This check stays off by default. The first study confirmed 10 of 15 reports, all on the mod pair used to develop the check. None of three reports on the other pair was confirmed. The study could not assess 15 of 16 controls. A player reached a rug 383 units from NPC walking ground.
+
+            None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed. Boards hid a bottle, leaves hid the soil and a lute moved. Of the controls, 13 of 24 passed, two missed and nine could not be assessed.
             """),
 
         ["geometry.load-door"] = new(

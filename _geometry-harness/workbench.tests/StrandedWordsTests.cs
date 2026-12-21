@@ -9,6 +9,29 @@ namespace WorkbenchTests;
 [Trait("tier", "unit")]
 public sealed class StrandedWordsTests
 {
+    [Fact]
+    public void The_title_and_both_skip_reasons_describe_the_limit_of_the_player_evidence()
+    {
+        var id = StrandedWords.CheckId;
+        var check = Assert.Single(Launcher.Registry(), c => c.Id == id);
+        Assert.True(check.Held);
+        Assert.Equal("Distance from NPC walking ground", ProbeNames.Title(id));
+        Assert.Contains("NPC", check.Title);
+        Assert.Equal(ProbeNames.HeldWhy(id), new Launcher().WhyNotHere(check));
+        Assert.Contains("none of four", Launcher.HeldReasonOf(id));
+        Assert.Contains("NPC", ProbeNames.Says(id));
+    }
+
+    [Fact]
+    public void Help_separates_trials_of_the_rule_from_player_access_and_unreadable_cases()
+    {
+        string how = ProbeHelp.Of(StrandedWords.CheckId)!.How;
+        foreach (var fact in new[] { "10 of 15", "15 of 16", "383 units", "138", "162", "Falkreath",
+                     "three could not be assessed", "13 of 24", "two missed", "nine could not be assessed" })
+            Assert.Contains(fact, how);
+        Assert.DoesNotContain("the distance at which the player can use something", how);
+    }
+
     // words a modder should never meet in the rows or the tile
     static readonly string[] Banned = { "own view", "form", "optIn", "opt-in", "bound", "emit", "predicate", "STRANDED", "Unmeasured", "Holds", "winning" };
 

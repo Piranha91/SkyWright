@@ -427,6 +427,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which findings change across every enumerated switch flip?](#tool-stateprobe.all) — `stateprobe.all`
 - [Which fixture do the capture-fallback tests render?](#tool-viewprobe.write-capture-fixture) — `viewprobe.write-capture-fixture`
 - [Which helpers do the evaluation tools on both sides of the houseCARL integration fence share?](#tool-evalbase) — `evalbase`
+- [Which indoor objects are farther from NPC walking ground after another mod changes the navmesh?](#tool-strandprobe) — `strandprobe`
 - [Which installed houseCARL command, arguments and environment does the client name?](#tool-runcontrol.housecarl-launch) — `runcontrol.housecarl-launch`
 - [Which installed plugins should one new mod be evaluated against, and why is each other plugin left out?](#tool-selectprobe) — `selectprobe`
 - [Which items did one mod add to a form list, or quest, dialogue, location and package fields did it change, that a later mod's plugin, not made with it, undoes?](#tool-recordprobe) — `recordprobe`
@@ -440,7 +441,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which motion settings preserve known crossings and clearances at lower cost?](#tool-motion_tune) — `motion_tune`
 - [Which navmesh belongs to the storey being inspected?](#tool-viewprobe.nav-z) — `viewprobe.nav-z`
 - [Which numbers and names may a narrator use for each finding?](#tool-evalreport.narrate-packet) — `evalreport.narrate-packet`
-- [Which objects does a load order leave out of reach of walkable ground that the navmesh their own mod was made with reached?](#tool-strandprobe) — `strandprobe`
 - [Which objects stand in front of this object in this view, and over how many of its pixels?](#tool-viewprobe.occluders-of) — `viewprobe.occluders-of`
 - [Which occlusion candidates cover the measured frame geometry?](#tool-viewprobe.planes-report) — `viewprobe.planes-report`
 - [Which occlusion planes hide an object of another mod from a standing place, and does the hiding need both mods?](#tool-occlprobe) — `occlprobe`
@@ -7208,9 +7208,9 @@ Modifiers (do not select a separate mode):
 
 ### strandprobe
 
-**Which objects does a load order leave out of reach of walkable ground that the navmesh their own mod was made with reached?**
+**Which indoor objects are farther from NPC walking ground after another mod changes the navmesh?**
 
-Optional interior check. Compare distance to walkable ground in the winning order and in the object's own plugin with its masters. The ordinary threshold is 150 units. Distances within 12 units of the limit are inconclusive. Triggers use the walkable band. A player can sometimes reach a reported object. In the first study 10 of 15 reports were confirmed, all on the pair used to develop the check. None of three on the other pair was confirmed. Only one of 16 controls could be read.
+Optional. Compare distance with the object's own plugin and its masters against the current load order. Ordinary warnings require an increase from below 138 units to above 162. Distances within 12 units of 150 cannot establish a warning. Triggers use contact with the space above the navmesh. Check the player's route before moving an object. The first study confirmed 10 of 15 reports, all on the mod pair used to develop the check. None of three reports on the other pair was confirmed. The study could not assess 15 of 16 controls. A player reached a rug 383 units from NPC walking ground. None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed. Boards hid a bottle, leaves hid the soil and a lute moved. Of the controls, 13 of 24 passed, two missed and nine could not be assessed.
 
 Inputs: A load order from a profile or --order, an optional earlier result (--base) and the measured marker table (--primitive-solidity).
 

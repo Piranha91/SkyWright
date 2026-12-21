@@ -879,9 +879,9 @@
       "adapter": "csharp",
       "stageSource": "counted",
       "answers": [
-        "Which objects does a load order leave out of reach of walkable ground that the navmesh their own mod was made with reached?"
+        "Which indoor objects are farther from NPC walking ground after another mod changes the navmesh?"
       ],
-      "useWhen": "Optional interior check. Compare distance to walkable ground in the winning order and in the object's own plugin with its masters. The ordinary threshold is 150 units. Distances within 12 units of the limit are inconclusive. Triggers use the walkable band. A player can sometimes reach a reported object. In the first study 10 of 15 reports were confirmed, all on the pair used to develop the check. None of three on the other pair was confirmed. Only one of 16 controls could be read.",
+      "useWhen": "Optional. Compare distance with the object's own plugin and its masters against the current load order. Ordinary warnings require an increase from below 138 units to above 162. Distances within 12 units of 150 cannot establish a warning. Triggers use contact with the space above the navmesh. Check the player's route before moving an object. The first study confirmed 10 of 15 reports, all on the mod pair used to develop the check. None of three reports on the other pair was confirmed. The study could not assess 15 of 16 controls. A player reached a rug 383 units from NPC walking ground. None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed. Boards hid a bottle, leaves hid the soil and a lute moved. Of the controls, 13 of 24 passed, two missed and nine could not be assessed.",
       "evidence": [
         {
           "path": "_geometry-harness/strandprobe/Program.cs",

@@ -6781,6 +6781,10 @@ def build_prediction(ctx: dict) -> dict:
                 for entry in entries if isinstance(entries, list) else []:
                     if not isinstance(entry, dict) or entry.get("Kind") != "STRANDED":
                         continue
+                    coverage_detail[check_id] = (
+                        "Distance alone cannot establish player access. A player reached a rug 383 units from NPC walking ground. "
+                        "All 10 confirmations in the first 15 reports came from the mod pair used to develop this check. "
+                        "None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed.")
                     objects = entry.get("Necessary")
                     for obj in objects if isinstance(objects, list) else []:
                         if not isinstance(obj, dict) or obj.get("Physical") != "Unmeasured" or not obj.get("FormKey"):
@@ -6885,7 +6889,7 @@ def build_prediction(ctx: dict) -> dict:
                     prefix = "SkyWright could not assess "
                 suffix = "" if same else " because " + cause.rstrip(".")
                 parts.append(prefix + ", ".join(labels) + suffix + ".")
-            extra = " ".join(parts)
+            extra = " ".join(parts + ([extra] if extra else []))
         if extra and (not pops or fields_line):
             lines.append({"reason": title_of(check_id), "count": None, "subject": extra})
         if not pops or fields_line:

@@ -485,9 +485,10 @@
     {
       "id": "geometry.stranded-object",
       "family": "geometry",
-      "title": "Objects left out of reach of walkable ground after another mod moved the navmesh away from them",
+      "title": "Distance from NPC walking ground",
       "required": false,
       "optIn": true,
+      "heldWhy": "all 10 earlier confirmations came from the mod pair used to develop the check and none of four new reports was confirmed",
       "applicability": {
         "trigger": {
           "anyOf": [
@@ -526,8 +527,8 @@
       },
       "evidence": {
         "strength": "calibrated-inference",
-        "claim": "STRANDED BY THE OTHER MOD",
-        "limits": "Optional. In game, 10 of 15 reports were confirmed, all on the mod pair used to develop the check. None of the three reports on the other pair was confirmed. Of 16 controls, 15 could not be read. Distance to NPC walkable ground alone cannot establish player access. Indoors only. An object is stranded when it lies more than 150 u (the activation reach) from the navmesh that wins and within 150 u of the navmesh its own plugin was made with (that plugin and its masters), and touches no solid object of another mod. Within 12 u of the reach on either side (the measured spread between navmesh and floor) it is not judged, nor when a distance cannot be measured (also when neither can), when its model cannot be read, or when another mod's object near it has a shape that cannot be settled. A trigger is judged by contact with the walkable band, 0-128 u over the navmesh. No row when the navmesh that wins is the one its own plugin was made with, when the plugin whose navmesh wins lists the object's plugin among its masters, when both are the game's own files, or for an editor marker. The navmesh is where characters walk, not every place a player can stand. Quest aliases and AI packages that point at an object are not read."
+        "claim": "Increased distance from NPC walking ground",
+        "limits": "Optional indoor comparison of distance to NPC walking ground. Player access requires a separate check. The first study confirmed 10 of 15 reports, all on the mod pair used to develop the check. None of three reports on the other pair was confirmed. The study could not assess 15 of 16 controls. A player reached a rug 383 units from NPC walking ground. None of four new reports in Falkreath was confirmed. The route to a chair was unresolved and three could not be assessed. Boards hid a bottle, leaves hid the soil and a lute moved. Of the controls, 13 of 24 passed, two missed and nine could not be assessed. An ordinary warning requires a change from less than 138 units with the object's plugin and its masters to more than 162 with the current navmesh. The 12 units either side of 150 allow for the difference between navmesh and floor. Triggers must lose contact with the space 0–128 units above the navmesh by more than 12 units. A missing measurement needed for the decision, unreadable model, absent or uncertain nearby solid or contact with another mod's solid leaves the case unassessed. Excludes unchanged navmesh, changes by a plugin that requires the object's plugin, pairs of original game files and editor markers. Does not read quest aliases or AI packages."
       },
       "manualDecisionAllowed": false
     },

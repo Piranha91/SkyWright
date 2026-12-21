@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 import recordreporting
 
 CHECKS = {"geometry.object-overlap": "Object overlap", "geometry.placement-contact": "Support",
-          "geometry.fixture-empty-space": "Empty space", "geometry.stranded-object": "Stranded objects",
+          "geometry.fixture-empty-space": "Empty space", "geometry.stranded-object": "Distance from NPC walking ground",
           "geometry.load-door": "Doors", "environment.lighting": "Lighting", "environment.occlusion": "Occlusion"}
 
 
