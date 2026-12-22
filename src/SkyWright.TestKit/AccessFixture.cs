@@ -16,7 +16,9 @@ namespace SkyWright.TestKit;
 // layers, its furniture entries, its provider), and a test hands the access checks a reader over that table. A model left out
 // of the table cannot be read, which is how a fixture makes an unread shape.
 //
-// Units are game units; a room's floor is at z 0 unless a case says otherwise. Yaw is in radians about +z.
+// Units are game units; a room's floor is at z 0 unless a case says otherwise. Yaw is the record's z angle in radians, as the
+// engine reads it (SpatialOverlap.RefrRotation: clockwise-positive, a compass heading, so yaw pi/2 turns a model's +y to world
+// +x); a wall's yaw is derived from its two ends through the engine's own inverse (FixturePlugin.YawAlong).
 
 /// <summary>One collision box of a synthetic model, in model space, on a collision layer (its editor id).</summary>
 public sealed record FixtureBox(Vector3 Min, Vector3 Max, string Layer);
@@ -194,7 +196,7 @@ public sealed record FixtureRoom(FormKey Cell, FormKey Navmesh, string EditorId)
 public sealed record FixtureRef(FormKey Key, FormKey Base, FixtureRoom? Room, Vector3 Position, float Yaw, bool IsActor = false);
 
 /// <summary>One plugin of the fixture and the records it adds or overrides.</summary>
-public sealed class FixturePlugin
+public sealed partial class FixturePlugin
 {
     public readonly SkyrimMod Mod;
     public readonly IReadOnlyList<FixturePlugin> Masters;
@@ -248,8 +250,14 @@ public sealed class FixturePlugin
     public FixtureRef Wall(FixtureRoom room, Vector2 from, Vector2 to, float z = 0, float height = 256, float thickness = 16, string layer = AccessFixture.Static)
     {
         var mid = (from + to) / 2; var d = to - from;
-        return Solid(room, new Vector3(mid, z), new Vector3(d.Length(), thickness, height), MathF.Atan2(d.Y, d.X), layer);
+        return Solid(room, new Vector3(mid, z), new Vector3(d.Length(), thickness, height), YawAlong(d), layer);
     }
+
+    /// <summary>The record yaw that turns a model's +x axis onto <paramref name="direction"/> in the world: the rotation is
+    /// stated as a matrix and turned into the record's angles by the engine's own inverse (SpatialOverlap.RefrAngles), so
+    /// the fixture never restates the sign or order of the REFR rotation.</summary>
+    public static float YawAlong(Vector2 direction) =>
+        SkyWright.Engine.SpatialOverlap.RefrAngles(Matrix4x4.CreateRotationZ(MathF.Atan2(direction.Y, direction.X))).Z;
 
     /// <summary>A box marker: a primitive box (XPRM) on a base whose solidity the marker table settles, with an XTRI layer index
     /// (null: none stated).</summary>
@@ -401,7 +409,7 @@ public sealed class FixtureOrder : IDisposable
 
 /// <summary>A synthetic order for the access checks. The master (<see cref="Master"/>, "&lt;prefix&gt;Master.esm") holds the
 /// bases, the rooms and their first navmesh; other plugins are made with <see cref="Plugin"/>.</summary>
-public sealed class AccessFixture
+public sealed partial class AccessFixture
 {
     public const SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
     public const string Static = "SKYL_STATIC", Clutter = "SKYL_CLUTTER", NonCollidable = "SKYL_NONCOLLIDABLE";

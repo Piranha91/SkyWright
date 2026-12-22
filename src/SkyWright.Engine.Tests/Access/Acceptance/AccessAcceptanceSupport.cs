@@ -105,17 +105,25 @@ public sealed class Scene : IDisposable
     /// <summary>The navmesh as a later plugin states it, with the hall door's triangle kept.</summary>
     public NavShape HallNavWithDoor(Func<float, float, bool>? omit = null) => HallNav(omit).DoorAt(new Vector2(32, 256), HallDoor!.Key);
 
-    /// <summary><paramref name="count"/> chairs of the master in a row along the north wall, east half, each facing south.</summary>
-    public List<FixtureRef> Chairs(FixtureRoom hall, int count = 20, float fromX = 640, float toX = 980, float y = 440, FormKey? chairBase = null)
+    /// <summary>Column and row spacing of the chairs: a chair is 48 x 48, so 92 leaves 44 u between neighbours (an NPC of the
+    /// test calibration's radius 22) and 120 leaves 72 u in front of each row.</summary>
+    public const float ChairColumnSpacing = 92, ChairRowSpacing = 120;
+
+    /// <summary><paramref name="count"/> chairs of the master in rows of five from (<paramref name="fromX"/>, <paramref name="y"/>)
+    /// eastwards, each further row <see cref="ChairRowSpacing"/> to the south, each chair facing south. The default 20 fill the
+    /// hall east of x 584 (x 608..976, y 468..108); <paramref name="toX"/> is kept for the one-chair calls and must not be
+    /// passed below the last column.</summary>
+    public List<FixtureRef> Chairs(FixtureRoom hall, int count = 20, float fromX = 608, float toX = 976, float y = 468, FormKey? chairBase = null)
     {
         var b = chairBase ?? F.Chair();
         var list = new List<FixtureRef>();
-        int perRow = Math.Min(count, 10);
+        int perRow = Math.Min(count, 5);
+        if (count > 1 && fromX + (perRow - 1) * ChairColumnSpacing > toX + 0.01f)
+            throw new ArgumentException($"{count} chairs in rows of {perRow} from x {fromX} do not fit before x {toX}");
         for (int i = 0; i < count; i++)
         {
             int row = i / perRow, col = i % perRow;
-            float x = perRow == 1 ? fromX : fromX + (toX - fromX) * col / (perRow - 1);
-            list.Add(L(F.Master.Place(hall, b, new Vector3(x, y - row * 96, 0), MathF.PI), $"chair{i + 1:00}"));
+            list.Add(L(F.Master.Place(hall, b, new Vector3(fromX + col * ChairColumnSpacing, y - row * ChairRowSpacing, 0), MathF.PI), $"chair{i + 1:00}"));
         }
         return list;
     }

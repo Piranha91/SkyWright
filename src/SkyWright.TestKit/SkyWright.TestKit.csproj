@@ -19,6 +19,8 @@
   <ItemGroup>
     <!-- Mutagen's .pex model, at the version SkyWright.Core reads with -->
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
+    <!-- the access fixtures place walls through the engine's own REFR rotation (SpatialOverlap), never a copy of it -->
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
   </ItemGroup>
 
 </Project>
