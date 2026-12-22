@@ -81,6 +81,8 @@ static class LabRule
             o["strict"] = strict; o["strictInclusive"] = true;
             o["generous"] = generous; o["generousInclusive"] = false;
             o["counts"] = new System.Text.Json.Nodes.JsonArray(Count($"{row} at {strict}", 3, 3, strict, "t1"), Count($"{row} at {generous}", 0, 3, generous, "t1"));
+            // a row the test file leaves open has no evidence, and values or counts need some
+            if (o["evidence"] is System.Text.Json.Nodes.JsonArray ev && ev.Count == 0) ev.Add("test: a short row");
         });
         var raw = cal.Band(row);
         Assert.Equal((strict, generous), (raw.Strict!.Value, raw.Generous!.Value));
@@ -114,6 +116,23 @@ static class LabRule
 
 public class AccessS2DetectionReviewTests
 {
+    // ---- turn 8 (a): a short row the test file leaves open -----------------------------------------------------------------
+
+    [Fact]
+    public void Addition8_a_lab_rule_short_reads_a_row_the_test_file_leaves_open()
+    {
+        // The test file leaves player.gap-without-jump open with no evidence. Made short under the lab's rule, the row states
+        // values and counts, so it carries one test entry as its evidence; the premises of Short (raw band 128 / 160, no end
+        // a verdict may use, under the lab's rule) hold.
+        const string row = AccessBehaviours.PlayerGapWithoutJump;
+        var before = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.TestPath(), allowTest: true).Entry(row);
+        Assert.Equal(("open", 0), (before.Status, before.Evidence.Count));
+        AccessCalibration? cal = null;
+        var error = Record.Exception(() => cal = LabRule.Short(row, 128, 160));
+        Assert.Null(error?.Message);
+        Assert.Equal(["test: a short row"], cal!.Entry(row).Evidence);
+    }
+
     // ---- point 1: every arrival counts ---------------------------------------------------------------------------------
 
     [Theory]
