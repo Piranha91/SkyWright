@@ -24,6 +24,16 @@ using SkyWright.RunLog;
 //              hash and the engine build (MotionDiskCache; default: SKYWRIGHT_MOTION_CACHE_DIR or %LOCALAPPDATA%\SkyWright), or none
 //   --whole-synthetic-arms  resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk
 //
+// usage: npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B]
+//                       [--calibration FILE] [--primitive-solidity FILE]
+//   runs the NPC access check (NpcAccessCheck.Run) on the evaluation's arms named by FILE, each arm read from the instance on
+//   its own (AccessRealScenes), and writes npc-access.json (the result as saved) and npc-access.md (uses judged, outcomes,
+//   not-assessed by reason, the arms built, the rooms read, time per room and in total, peak memory) in --output.
+//   --cells    judge only the uses of these interior cells (editor ids or form keys); every other cell stays readable, so the
+//              walks through doors still follow into them
+//   --calibration, --primitive-solidity  default: the build's shipped Data\access-calibration.json and Data\primitive-solidity.json
+//   An undo set (the cause search) is not built in this version: such a measurement is said to be not built, with that reason.
+//
 // usage: npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE
 //   writes the arm-orders file of an in-place evaluation already on disk (its entry and its candidates folder)
 // Reads the instance, the game and the plugins; writes only into --output, which must lie outside the instance and the game.
@@ -33,27 +43,29 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 {
     Console.WriteLine("npcaccessprobe --census [--order FILE | --arm-orders FILE] --instance DIR --profile NAME --game DIR --output DIR [--primitive-solidity FILE] [--cells A,B]");
     Console.WriteLine("    with --arm-orders: [--motion-cache DIR | --no-motion-cache] [--whole-synthetic-arms]");
+    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B] [--calibration FILE] [--primitive-solidity FILE]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
     return args.Length == 0 ? 2 : 0;
 }
 try
 {
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool census = false, writeArms = false, noCache = false, wholeArms = false;
+    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false;
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
         if (flag == "--census") { census = true; continue; }
+        if (flag == "--check") { check = true; continue; }
         if (flag == "--write-arm-orders") { writeArms = true; continue; }
         if (flag == "--no-motion-cache") { noCache = true; continue; }
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--order" or "--primitive-solidity" or "--cells"
-                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache")
+                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration")
             || i + 1 >= args.Length || args[i + 1].StartsWith("--") || !values.TryAdd(flag, args[++i]))
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
     string Need(string key) => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v
-        : throw new InvalidDataException($"{key} is required; name it explicitly for a census run.");
+        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : "census")} run.");
     if (writeArms)
     {
         var ao = AccessArmOrders.FromInPlaceRun(Need("--entry"), Need("--candidates"), Mo2Instance.Folders(Path.GetFullPath(Need("--instance"))).ModsDir);
@@ -63,7 +75,8 @@ try
         Console.WriteLine($"npcaccessprobe: wrote {outFile}: {ao.Previous.Arm} -> {ao.Candidate.Arm}, {ao.Selection.Count} selected mods");
         return 0;
     }
-    if (!census) throw new InvalidDataException("Only --census is built in this version; add --census to run it.");
+    if (check && census) throw new InvalidDataException("--check and --census are two runs; give one of them.");
+    if (!census && !check) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
     string instance = Path.GetFullPath(Need("--instance")), game = Path.GetFullPath(Need("--game")), profile = Need("--profile");
     string output = Path.GetFullPath(Need("--output"));
     var folders = Mo2Instance.Folders(instance);
@@ -74,6 +87,20 @@ try
     HashSet<string>? cells = values.TryGetValue("--cells", out var c)
         ? c.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
 
+    if (check)
+    {
+        if (values.ContainsKey("--order"))
+            throw new InvalidDataException("--check compares the evaluation's arms, so it takes --arm-orders, not --order; write that file with --write-arm-orders.");
+        string data = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "Data"));
+        Directory.CreateDirectory(output);
+        var sum = AccessNpcCheckRun.Run(new AccessNpcCheckRun.Input(Need("--arm-orders"), instance, profile, game, output,
+                                                                    values.GetValueOrDefault("--calibration") ?? Path.Combine(data, AccessCalibration.FileName),
+                                                                    values.GetValueOrDefault("--primitive-solidity") ?? Path.Combine(data, "primitive-solidity.json"), cells),
+                                        Console.WriteLine);
+        Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses judged ({string.Join(", ", sum.Outcomes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value:N0}"))}); "
+                          + $"{sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "npc-access.md")}");
+        return 0;
+    }
     if (values.TryGetValue("--arm-orders", out var armFile))
     {
         if (values.ContainsKey("--order")) throw new InvalidDataException("--order and --arm-orders name the orders twice; give only --arm-orders.");

@@ -1,0 +1,122 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using HarnessShared;
+using SkyWright.Engine;
+
+// npcaccessprobe --check (stage S3 part a): the NPC access check (NpcAccessCheck.Run) on an evaluation's own arms, read from
+// the MO2 instance through the real scene source (AccessRealScenes over AccessMo2ArmOpener), with the calibration and the
+// marker table named. It writes the result as saved (AccessJson) and a short summary: uses judged, outcomes by kind,
+// not-assessed by reason code, the arms built, the rooms whose scenes were read, time per room and in total, peak memory.
+public static class AccessNpcCheckRun
+{
+    public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration,
+                               string MarkerTable, IReadOnlySet<string>? Cells);
+
+    public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
+                                 string Markdown);
+
+    public static Summary Run(Input input, Action<string> log)
+    {
+        var total = Stopwatch.StartNew();
+        var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
+        var calibration = AccessCalibration.ReadFile(input.Calibration);
+        var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
+        var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
+        var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log);
+        using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells);
+        var comb = source.Build(AccessArms.Combined, []);
+        if (!comb.Built || comb.View is not AccessReadArmView view)
+            throw new InvalidDataException($"The combined arm could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
+        if (input.Cells is { } named)
+        {
+            var known = view.Cells.Where(view.Judged).ToList();
+            if (known.Count == 0)
+                throw new InvalidDataException($"No interior cell of the combined arm is named {string.Join(", ", named)}; give editor ids or form keys of interior cells.");
+        }
+        var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
+                                              ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default)
+        { Arms = source.Selection, Scenes = source };
+        log($"   check: {source.Log.Count} arm(s) open; judging {(input.Cells is null ? "every interior cell" : string.Join(", ", view.Cells.Where(view.Judged).Select(view.Place)))}");
+        var checkClock = Stopwatch.StartNew();
+        var result = NpcAccessCheck.Run(checkInput);
+        var checkSeconds = checkClock.Elapsed.TotalSeconds;
+        var checkEnd = view.Clock.Elapsed;
+        File.WriteAllText(Path.Combine(input.Output, "npc-access.json"), AccessJson.Write(result));
+
+        var outcomes = result.Uses.GroupBy(u => u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
+        var na = result.Uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code.ToString()).ToDictionary(g => g.Key, g => g.Count());
+        var proc = Process.GetCurrentProcess(); proc.Refresh();
+        long peak = proc.PeakWorkingSet64 >> 20;
+
+        var md = new StringBuilder();
+        string N(double s) => s.ToString("0.0", CultureInfo.InvariantCulture);
+        md.AppendLine("# npcaccessprobe --check");
+        md.AppendLine();
+        md.AppendLine($"Arm orders: `{input.ArmOrders}`; profile `{input.Profile}`; calibration `{input.Calibration}`; marker table `{input.MarkerTable}` ({tableSha[..Math.Min(12, tableSha.Length)]}).");
+        md.AppendLine($"Rooms judged: {(input.Cells is null ? "every interior cell of the combined arm" : string.Join(", ", view.Cells.Where(view.Judged).Select(c => $"{view.Place(c)} ({c})")))}.");
+        md.AppendLine("Times were taken beside other work on a shared machine and are provisional.");
+        md.AppendLine();
+        md.AppendLine($"| measure | value |\n|---|---|");
+        md.AppendLine($"| NPC uses judged | {result.Uses.Count:N0} |");
+        foreach (var (k, n) in outcomes.OrderByDescending(p => p.Value)) md.AppendLine($"| outcome {k} | {n:N0} |");
+        foreach (var (k, n) in na.OrderByDescending(p => p.Value)) md.AppendLine($"| not assessed: {k} | {n:N0} |");
+        foreach (var c in result.Coverage) md.AppendLine($"| coverage \"{c.Population}\" | judged {c.Judged:N0} |");
+        md.AppendLine($"| earlier setups built, cause searches (result.Work) | {result.Work.EarlierSetupsBuilt}, {result.Work.CauseSearches} |");
+        md.AppendLine($"| model files read (not from cache); seconds | {opener.ShapesRead:N0}; {N(opener.ShapeSeconds)} |");
+        md.AppendLine($"| the check itself (s) | {N(checkSeconds)} |");
+        md.AppendLine($"| whole run (s) | {N(total.Elapsed.TotalSeconds)} |");
+        md.AppendLine($"| peak working set (MB) | {peak:N0} |");
+        md.AppendLine();
+        md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
+        foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");
+        md.AppendLine();
+        md.AppendLine("## Time per judged room (from its uses being listed to the next room's; scene reads of other rooms fall in it)\n\n| room | uses | s |\n|---|---|---|");
+        for (int i = 0; i < view.UsesAsked.Count; i++)
+        {
+            var (cell, n, at) = view.UsesAsked[i];
+            var end = i + 1 < view.UsesAsked.Count ? view.UsesAsked[i + 1].At : checkEnd;
+            md.AppendLine($"| {view.Place(cell)} ({cell}) | {n:N0} | {N((end - at).TotalSeconds)} |");
+        }
+        md.AppendLine();
+        md.AppendLine("## Rooms whose scene was read, per arm (the judged rooms and every room a walk through doors followed)\n\n| arm | room | scene s |\n|---|---|---|");
+        foreach (var (arm, _, _) in source.Log)
+            if (source.Build(arm, []) is { View: AccessReadArmView v })
+                foreach (var (cell, s) in v.SceneSeconds.OrderByDescending(p => p.Value)) md.AppendLine($"| `{arm}` | {v.Place(cell)} ({cell}) | {N(s)} |");
+        // the starts of the class "NPCs who are in or enter this room" in each judged room, per arm: where each load-door arrival
+        // and each placed actor stands, whether walking ground lies under it, and how many walking-ground samples each pass
+        // starts from there (NpcAccessCheck's own ground and StartAt), so a use stopped at its start can be traced to the start
+        md.AppendLine();
+        md.AppendLine("## Starts in each judged room, per arm (the room's arrivals and placed actors; samples each pass starts from)\n");
+        md.AppendLine("The last column names what the strict pass meets between the start and the generous pass's start samples (AccessNpcGround.StoppersOn), with how many samples each stops.\n");
+        md.AppendLine("| arm | room | start | at | walking ground under it | strict samples | generous samples | strict stoppers |\n|---|---|---|---|---|---|---|---|");
+        foreach (var (arm, _, _) in source.Log)
+        {
+            if (source.Build(arm, []) is not { View: AccessReadArmView v }) continue;
+            foreach (var cell in v.Cells.Where(v.Judged))
+            {
+                if (v.Scene(cell) is not { } scene) continue;
+                var g = new AccessNpcGround(scene, calibration);
+                var points = v.Arrivals(cell).Select(a => ($"arrival through {v.Name(a.Door)} from {(a.FromCell is null ? "outdoors" : v.Place(a.FromCell))}", a.Point))
+                    .Concat(scene.Actors.Select(a => scene.Refs[a.Ref]).Select(r => ($"placed actor {r.Key}", new System.Numerics.Vector3(r.Position.X, r.Position.Y, r.Position.Z))));
+                foreach (var (what, p) in points)
+                {
+                    var gen = g.StartAt(p, AccessPass.Generous);
+                    var stoppers = gen.SelectMany(k => g.StoppersOn(p, g.Samples[k].P, AccessPass.Strict).Distinct())
+                                      .GroupBy(o => o).OrderByDescending(x => x.Count()).Take(4)
+                                      .Select(x => $"{Who(scene, x.Key, v)} ×{x.Count()}");
+                    md.AppendLine($"| `{arm}` | {v.Place(cell)} | {what} | ({N(p.X)}, {N(p.Y)}, {N(p.Z)}) | {(g.GroundUnder(p) ? "yes" : "no")} | {g.StartAt(p, AccessPass.Strict).Count} | {gen.Count} | {string.Join("; ", stoppers)} |");
+                }
+            }
+        }
+        File.WriteAllText(Path.Combine(input.Output, "npc-access.md"), md.ToString());
+        return new Summary(result.Uses.Count, outcomes, na, total.Elapsed.TotalSeconds, peak, md.ToString());
+    }
+
+    /// <summary>A scene reference as the summary names it: its name, kind, role and how its shape was read.</summary>
+    static string Who(AccessScene scene, int owner, AccessReadArmView v)
+    {
+        var r = scene.Refs[owner];
+        return $"{v.Name(r.Key)} [{r.BaseType ?? r.RecordType}, {r.Role}, shape {r.Shape}]";
+    }
+}
