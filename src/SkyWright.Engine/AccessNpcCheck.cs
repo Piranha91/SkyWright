@@ -368,7 +368,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
 
     float BandOf(AccessPass pass)
     {
-        var b = _cal.Band(AccessBehaviours.SeatEntryOffWalkingGround);
+        var b = _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band;
         return (pass == AccessPass.Strict ? b.Strict : b.Generous) ?? (pass == AccessPass.Strict ? 0 : float.PositiveInfinity);
     }
 
@@ -534,7 +534,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             if (g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).FirstOrDefault(-1) is var across && across >= 0)
                 return Wall(across);
         }
-        if (_cal.Band(AccessBehaviours.SeatEntryOffWalkingGround).Strict is null)
+        if (_cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, ("side", stands[0].Side), ("target", targetName),
                                         ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))));
         return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what narrows an NPC's way where only the strict pass is stopped"));

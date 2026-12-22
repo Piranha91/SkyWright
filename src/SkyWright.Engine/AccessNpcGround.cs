@@ -17,8 +17,8 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
     public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass)
     {
         bool strict = pass == AccessPass.Strict;
-        var step = cal.Band(AccessBehaviours.NpcStepUp);
-        var flt = cal.Band(AccessBehaviours.NpcFloatWall);
+        var step = cal.ForVerdict(AccessBehaviours.NpcStepUp).Band;
+        var flt = cal.ForVerdict(AccessBehaviours.NpcFloatWall).Band;
         float stepUp = (strict ? step.Strict : step.Generous) ?? (strict ? 0 : float.PositiveInfinity);
         float floatWall = (strict ? flt.Strict : flt.Generous) ?? (strict ? 0 : float.PositiveInfinity);
         // no row states the NPC's height: the strict pass takes every object above the step band as a wall; the generous pass
@@ -452,7 +452,7 @@ public sealed class AccessNpcGround
     /// pass (npc.walking-ground-gap): while the row is open the strict pass crosses none and the generous pass any.</summary>
     bool GapCrossed(float width, AccessPass pass)
     {
-        var b = _cal.Band(AccessBehaviours.NpcWalkingGroundGap);
+        var b = _cal.ForVerdict(AccessBehaviours.NpcWalkingGroundGap).Band;
         var (end, inclusive) = pass == AccessPass.Strict ? (b.Strict, b.StrictInclusive) : (b.Generous, b.GenerousInclusive);
         if (end is not { } e) return pass == AccessPass.Generous;
         return inclusive ? width <= e : width < e;

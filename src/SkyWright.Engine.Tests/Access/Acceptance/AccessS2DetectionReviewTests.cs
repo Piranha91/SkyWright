@@ -300,4 +300,42 @@ public class AccessS2DetectionReviewTests
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
     }
+
+    // ---- point 15 (plan 13.25 (2)): a verdict reads only the ends the lab's rule has settled -------------------------
+
+    /// <summary>The test calibration with the NPC gap row measured in the lab but short of the lab's rule: 64 u crossed 3 of 3
+    /// and 96 u refused 0 of 3, each in one game. The band as measured crosses a 64 u gap in both passes; the band a verdict may
+    /// use holds both ends open.</summary>
+    static AccessCalibration ShortGapEnds()
+    {
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.TestPath()))!.AsObject();
+        var gap = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.NpcWalkingGroundGap);
+        gap["status"] = "measured";
+        gap["strict"] = 64; gap["strictInclusive"] = true;
+        gap["generous"] = 96; gap["generousInclusive"] = false;
+        System.Text.Json.Nodes.JsonObject Count(string cls, int n, float at) => new()
+        {
+            ["class"] = cls, ["numerator"] = n, ["denominator"] = 3, ["scored"] = true, ["at"] = new System.Text.Json.Nodes.JsonArray(at),
+            ["games"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["game"] = "t1", ["trials"] = 3 }),
+        };
+        gap["counts"] = new System.Text.Json.Nodes.JsonArray(Count("gap 64 u", 3, 64), Count("gap 96 u", 0, 96));
+        var cal = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-measured.json", allowTest: true);
+        // the premise: the band as measured has both ends, the band for verdicts has neither
+        Assert.Equal((64f, 96f), (cal.Band(AccessBehaviours.NpcWalkingGroundGap).Strict!.Value, cal.Band(AccessBehaviours.NpcWalkingGroundGap).Generous!.Value));
+        Assert.Equal(((float?)null, (float?)null), (cal.StrictEnd(AccessBehaviours.NpcWalkingGroundGap), cal.GenerousEnd(AccessBehaviours.NpcWalkingGroundGap)));
+        return cal;
+    }
+
+    [Fact]
+    public void Point15_a_gap_end_the_lab_has_not_settled_leaves_the_stranded_chairs_open_not_crossed()
+    {
+        // The stranded hall (case 1): Strip cuts a 64 u gap in the hall's walking ground over the intact floor between the door
+        // and the 20 chairs. The gap row's ends rest on one game each, so no verdict may use them: every chair is open with the
+        // gap's reason, never reached by crossing a gap the lab has not settled.
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]) with { Calibration = ShortGapEnds() });
+        Assert.Equal(Expected("npc", [.. chairs.Select(c => Block(LossBeforeMod.Npc.Replace("chair01", s.Sub(c.Key.ToString())), "outcome NotAssessed at WalkingGroundAtUsePoint: NpcGapUnmeasured"))]),
+                     Uses(s, r, Part.Outcome | Part.Codes));
+    }
 }
