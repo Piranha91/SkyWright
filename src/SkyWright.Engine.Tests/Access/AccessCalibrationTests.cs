@@ -653,9 +653,9 @@ public class AccessCalibrationTests
 
         // the scope a detector reads: race height 1.03, own height 1.0, no placed scale (load-time scale 1.03), flat
         // underside, walking
-        Assert.True(e.AppliesTo?.Actor is not null, "the head room states no actor scope");
-        Assert.True(e.AppliesTo.Actor.Matches(LadderNpc), $"the head room's actor is {e.AppliesTo.Actor}");
-        Assert.True(MathF.Abs(e.AppliesTo.Actor.LoadScale - 1.03f) < 1e-3f, $"load-time scale {e.AppliesTo.Actor.LoadScale}");
+        var body = Assert.Single(e.AppliesTo!.Actors);
+        Assert.True(body.Matches(LadderNpc), $"the head room's actor is {body}");
+        Assert.True(MathF.Abs(body.LoadScale - 1.03f) < 1e-3f, $"load-time scale {body.LoadScale}");
 
         // the measured body gets both ends, with the scope of the trials that settled them
         var mine = cal.ForScope(id, new AccessScopeClaim(LadderNpc));
@@ -733,9 +733,9 @@ public class AccessCalibrationTests
         Assert.Equal(Because("the threshold 'npc.head-room' states the unit 'times standing height', which is not one of degrees, u"),
                      Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["unit"] = "times standing height")));
         Assert.Equal(Because("the behaviour 'npc.head-room' states the body 'teen', which is not one of adult, child, creature"),
-                     Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["appliesTo"]!["actor"]!["body"] = "teen")));
+                     Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => FirstBody(o["appliesTo"]!["actor"]!)["body"] = "teen")));
         Assert.Equal(Because("the behaviour 'npc.head-room' does not state its actor's placedScale as a positive number"),
-                     Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["appliesTo"]!["actor"]!.AsObject().Remove("placedScale"))));
+                     Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => FirstBody(o["appliesTo"]!["actor"]!).Remove("placedScale"))));
         Assert.Equal(Because("the behaviour 'npc.head-room' states a scope of trials that names nothing"),
                      Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["appliesTo"] = new System.Text.Json.Nodes.JsonObject())));
         Assert.Equal(Because("the category 'npc.seat-use' states a scope of trials, which only a threshold has"),
@@ -781,7 +781,7 @@ public class AccessCalibrationTests
         // the scope: the animated-static layer, the target as in its trials, the stretch to the body unobstructed
         Assert.Equal("SKYL_ANIMSTATIC", e.AppliesTo?.Layer);
         Assert.Equal([AccessScopeConditions.TargetInViewAtTrialDistance, AccessScopeConditions.AimLineToBodyUnobstructed], e.AppliesTo!.Conditions);
-        Assert.Null(e.AppliesTo.Actor);
+        Assert.Empty(e.AppliesTo.Actors);
         Assert.Contains("16.58 + 0.32 + 0.4 = 17.30", string.Join(" ", e.Evidence), StringComparison.Ordinal);
         Assert.Contains("c2s and c2", string.Join(" ", e.Evidence), StringComparison.Ordinal);
         Assert.Contains("Whether a static wall in that stretch cuts the reach is not measured", e.Known, StringComparison.Ordinal);
@@ -1378,5 +1378,114 @@ public class AccessCalibrationTests
         Assert.Equal(136f, cal.ForScope(id, new AccessScopeClaim(Actor: LadderNpc)).Band.Strict);
         Assert.Null(cal.ForScope(id, new AccessScopeClaim(Actor: LadderNpc with { OwnHeight = 0.9f })).Band.Strict);
         Assert.Contains("Game V4H1 (fixture out-v4, one game, nothing settled)", e.Known, StringComparison.Ordinal);
+    }
+
+    // ---- a row's scope may list several exact NPC bodies, each settled on its own counts (plan 13.67 (2), 13.69) ----
+
+    static System.Text.Json.Nodes.JsonObject BodyJson(AccessActorScope a) => new()
+    {
+        ["body"] = a.Body.ToString().ToLowerInvariant(), ["raceHeight"] = a.RaceHeight, ["ownHeight"] = a.OwnHeight, ["placedScale"] = a.PlacedScale,
+        ["underside"] = a.Underside.ToString().ToLowerInvariant(), ["gait"] = a.Gait.ToString().ToLowerInvariant(),
+    };
+
+    /// <summary>The first NPC body of a scope of trials, whether the file gives one body or a list.</summary>
+    static System.Text.Json.Nodes.JsonObject FirstBody(System.Text.Json.Nodes.JsonNode actor) =>
+        actor is System.Text.Json.Nodes.JsonArray list ? list[0]!.AsObject() : actor.AsObject();
+
+    static bool IsStandardBody(System.Text.Json.Nodes.JsonNode? actor) =>
+        actor is null || ((double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
+
+    /// <summary>The shipped head-room row with its scope listing <paramref name="bodies"/>: every count at a value keeps (or gets)
+    /// the standard body and the counts of other bodies are dropped; then <paramref name="extra"/> are added, each a count of the
+    /// walk to a chair at its one value for the body it names (none: no body named).</summary>
+    static string HeadRoomListing(AccessActorScope[] bodies, params (AccessActorScope? Body, float At, int N, int D, (string Game, int Trials)[] Games)[] extra) =>
+        ShippedWith(AccessBehaviours.NpcHeadRoom, o =>
+        {
+            o["appliesTo"]!["actor"] = new System.Text.Json.Nodes.JsonArray(bodies.Select(b => (System.Text.Json.Nodes.JsonNode)BodyJson(b)).ToArray());
+            var counts = o["counts"]!.AsArray();
+            foreach (var c in counts.Select(n => n!.AsObject()).ToList())
+            {
+                if (c["at"] is not System.Text.Json.Nodes.JsonArray { Count: > 0 }) continue;
+                if (!IsStandardBody(c["actor"])) counts.Remove(c);
+                else c["actor"] = BodyJson(LadderNpc);
+            }
+            foreach (var (body, at, n, d, games) in extra)
+            {
+                var c = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["class"] = $"test count at {at} u", ["at"] = new System.Text.Json.Nodes.JsonArray(at), ["numerator"] = n, ["denominator"] = d,
+                    ["scored"] = true, ["technique"] = "the default walk to a chair at walking pace",
+                    ["games"] = new System.Text.Json.Nodes.JsonArray(games.Select(g => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject { ["game"] = g.Game, ["trials"] = g.Trials }).ToArray()),
+                };
+                if (body is { } b) c["actor"] = BodyJson(b);
+                counts.Add(c);
+            }
+        });
+
+    /// <summary>The file read, or a failed assertion that names the refusal.</summary>
+    static AccessCalibration ReadOrFail(string json)
+    {
+        try { return AccessCalibration.Parse(Encoding.UTF8.GetBytes(json), "bodies.json"); }
+        catch (AccessCalibrationException x) { Assert.Fail("the file was refused: " + x.Message); throw; }
+    }
+
+    [Fact]
+    public void A_row_may_list_several_exact_bodies_and_each_reads_its_ends_from_its_own_counts_only()
+    {
+        string id = AccessBehaviours.NpcHeadRoom;
+        AccessActorScope own = LadderNpc with { OwnHeight = 1.3f };
+        AccessActorScope[] two = [LadderNpc, own];
+        var cal = ReadOrFail(HeadRoomListing(two, (own, 136f, 4, 4, [("V4H1", 2), ("V4H2", 2)])));
+        foreach (var body in two)
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(body));
+            Assert.Equal(((float?)136f, true, (string?)null), (v.Band.Strict, v.Band.StrictInclusive, v.StrictHeldOpen));
+            Assert.Equal("the default walk to a chair at walking pace", v.StrictScope?.Technique);
+        }
+        // a body the row does not list gets the row open, even one between the listed bodies or with the same load-time scale
+        string why = "The ends of 'npc.head-room' hold only for the NPC bodies its trials measured, each on its own counts ("
+                     + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
+                     + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking"
+                     + "); this NPC's body was not measured, so neither end is settled for it.";
+        foreach (var other in new[] { LadderNpc with { OwnHeight = 1.15f }, LadderNpc with { PlacedScale = 1.3f }, LadderNpc with { RaceHeight = 1.339f } })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(other));
+            Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{other}: the head room reads as {v.Band}");
+            Assert.Equal((why, why), (v.GenerousHeldOpen, v.StrictHeldOpen));
+        }
+        // own height 1.3 with 2 attempts in one game at 136 u: its strict end is open; the standard body's count does not lend it one
+        var one = ReadOrFail(HeadRoomListing(two, (own, 136f, 2, 2, [("V4H1", 2)])));
+        Assert.Equal(136f, one.ForScope(id, new AccessScopeClaim(LadderNpc)).Band.Strict);
+        var ov = one.ForScope(id, new AccessScopeClaim(own));
+        Assert.Null(ov.Band.Strict);
+        Assert.Equal("The strict end 136 u of 'npc.head-room' is open for verdicts: it rests on 2 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game.",
+                     ov.StrictHeldOpen);
+        // a listed body with no count of its own
+        Assert.Equal("The strict end 136 u of 'npc.head-room' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.",
+                     ReadOrFail(HeadRoomListing(two)).ForScope(id, new AccessScopeClaim(own)).StrictHeldOpen);
+    }
+
+    [Fact]
+    public void A_list_of_bodies_or_a_counts_body_that_does_not_fit_is_refused()
+    {
+        string id = AccessBehaviours.NpcHeadRoom;
+        AccessActorScope own = LadderNpc with { OwnHeight = 1.3f };
+        (string, int)[] games = [("V4H1", 2), ("V4H2", 2)];
+        Assert.Equal(Because("the behaviour 'npc.head-room' states an empty list of NPC bodies"),
+                     Refused(ShippedWith(id, o => o["appliesTo"]!["actor"] = new System.Text.Json.Nodes.JsonArray())));
+        Assert.Equal(Because("the behaviour 'npc.head-room' names the same NPC body twice in its scope of trials, and each measured body is one entry"),
+                     Refused(HeadRoomListing([LadderNpc, own, LadderNpc])));
+        Assert.Equal(Because("the behaviour 'npc.head-room' does not state its actor's ownHeight as a positive number"),
+                     Refused(ShippedWith(id, o => o["appliesTo"]!["actor"] = new System.Text.Json.Nodes.JsonArray(BodyJson(LadderNpc), BodyJson(own with { OwnHeight = 0 })))));
+        Assert.Equal(Because("the count 'test count at 136 u' of 'npc.head-room' names an NPC body that is not one of the bodies its scope of trials lists"),
+                     Refused(HeadRoomListing([LadderNpc], (own, 136f, 4, 4, games))));
+        Assert.Equal(Because("the count 'test count at 136 u' of 'npc.head-room' does not name which of the row's NPC bodies its trials ran on"),
+                     Refused(HeadRoomListing([LadderNpc, own], (null, 136f, 4, 4, games))));
+        Assert.Equal(Because("the count 'test count at 136 u' of 'player.jump.running-height' names an NPC body, and its row states none"),
+                     Refused(ShippedWith(AccessBehaviours.PlayerJumpRunningHeight, o =>
+                     {
+                         var c = o["counts"]!.AsArray()[0]!.AsObject();
+                         c["class"] = "test count at 136 u"; c["actor"] = BodyJson(own);
+                     })));
     }
 }

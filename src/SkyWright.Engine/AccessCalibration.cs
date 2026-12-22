@@ -102,6 +102,9 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// <summary>What the count's trials did ("technique", "target", "start" and "takeOff" in the file); null when the count
     /// does not say. Every count that settles an end of a row under the lab's rule says it (plan 13.42 (1)).</summary>
     public AccessTrialScope? Scope { get; init; }
+    /// <summary>The NPC body the count's trials ran on ("actor" in the file), one of the bodies the row's scope lists; null
+    /// for a count that names none, which in a row of one body is that body's and in a row of several is no body's.</summary>
+    public AccessActorScope? Actor { get; init; }
 }
 
 /// <summary>A distance the trials of a count were run over, in u, low first.</summary>
@@ -147,11 +150,12 @@ public sealed record AccessActorScope(AccessNpcBodyKind Body, float RaceHeight, 
     static bool Near(float a, float b) => MathF.Abs(a - b) < 1e-3f;
 }
 
-/// <summary>What a row's ends were measured on ("appliesTo" in the file): the NPC body its trials measured, the collision
+/// <summary>What a row's ends were measured on ("appliesTo" in the file): the NPC bodies its trials measured (each an exact
+/// body with its own counts; empty when the row states none; plan 13.67 (2), 13.69), the collision
 /// layer of the bodies its trials measured, the conditions every trial had (names from <see cref="AccessScopeConditions"/>), and
 /// the range of eye distances its trials looked from ("eyeDistance", u from the eye to the target), or null where it states none.
 /// A row with one gives its ends only to a caller whose stated scope matches every part (<see cref="AccessCalibration.ForScope"/>).</summary>
-public sealed record AccessRowScope(AccessActorScope? Actor, string? Layer, IReadOnlyList<string> Conditions, AccessSpan? EyeDistance = null);
+public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, string? Layer, IReadOnlyList<string> Conditions, AccessSpan? EyeDistance = null);
 
 /// <summary>The scope a detector states for one use: the body of the NPC it judges, the collision layer of the body it judges,
 /// the conditions it has established for the use (names from <see cref="AccessScopeConditions"/>), and the distance in u from the
@@ -204,6 +208,10 @@ public sealed record AccessVerdictBand(AccessBand Band, string? GenerousHeldOpen
         [.. Band.Strict is { } s ? new[] { new AccessScopedEnd(s, Band.StrictInclusive, StrictScope, null) } : [], .. MoreStrict.Where(m => m.Value is not null)];
 }
 
+/// <summary>The band one NPC body of a row's scope reads (<see cref="AccessCalibration.ForScope"/>): the lab's rule applied to
+/// that body's own counts only.</summary>
+public sealed record AccessBodyVerdict(AccessActorScope Actor, AccessVerdictBand Verdict);
+
 /// <summary>What kind of thing an entry calibrates: a numeric threshold, a yes-or-no (or named) behaviour, or a ruling.</summary>
 public enum AccessEntryType { Threshold, Category, Rule }
 
@@ -241,8 +249,11 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     /// <summary>What the row's ends were measured on ("appliesTo"); null when the row states none.</summary>
     public AccessRowScope? AppliesTo { get; init; }
     /// <summary>The band a caller whose stated scope matches <see cref="AppliesTo"/> reads (the lab's rule applied as in
-    /// <see cref="Verdict"/>); the same as <see cref="Verdict"/> for a row with no scope.</summary>
+    /// <see cref="Verdict"/>); the same as <see cref="Verdict"/> for a row with no scope. A row that lists NPC bodies gives
+    /// each body's band in <see cref="BodyVerdicts"/>, and this one is held open.</summary>
     public AccessVerdictBand ScopedVerdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
+    /// <summary>For a row whose scope lists NPC bodies, each body's band, read from its own counts; empty otherwise.</summary>
+    public IReadOnlyList<AccessBodyVerdict> BodyVerdicts { get; init; } = [];
     /// <summary>The row's other strict ends as measured ("moreStrict"), each with the scope of the count it rests on, settled
     /// or not; a detector reads them through <see cref="Verdict"/> or <see cref="AccessCalibration.ForScope"/>.</summary>
     public IReadOnlyList<AccessScopedEnd> MoreStrict { get; init; } = Array.Empty<AccessScopedEnd>();
@@ -290,15 +301,18 @@ public sealed class AccessCalibration
         var e = Entry(id);
         if (e.AppliesTo is null) return e.Verdict;
         string? outside = OutsideScope(id, e.AppliesTo, claim);
-        return outside is null ? e.ScopedVerdict : HeldForScope(outside, e.MoreStrict);
+        if (outside is not null) return HeldForScope(outside, e.MoreStrict);
+        return e.AppliesTo.Actors.Count == 0 ? e.ScopedVerdict : e.BodyVerdicts.First(b => b.Actor.Matches(claim.Actor!)).Verdict;
     }
 
     /// <summary>Null when <paramref name="claim"/> matches the row's scope, else the one plain sentence that says what it does
     /// not match; a null claim states nothing.</summary>
     static string? OutsideScope(string id, AccessRowScope scope, AccessScopeClaim? claim)
     {
-        if (scope.Actor is { } a && (claim?.Actor is not { } stated || !a.Matches(stated)))
-            return $"The ends of '{id}' hold only for the NPC body its trials measured ({Describe(a)}); this NPC's body was not measured, so neither end is settled for it.";
+        if (scope.Actors.Count > 0 && (claim?.Actor is not { } stated || !scope.Actors.Any(a => a.Matches(stated))))
+            return (scope.Actors.Count == 1 ? $"The ends of '{id}' hold only for the NPC body its trials measured ({Describe(scope.Actors[0])})"
+                       : $"The ends of '{id}' hold only for the NPC bodies its trials measured, each on its own counts ({string.Join("; ", scope.Actors.Select(Describe))})")
+                   + "; this NPC's body was not measured, so neither end is settled for it.";
         if (scope.Layer is { } l && claim?.Layer != l)
             return $"The ends of '{id}' hold only on bodies of the collision layer {l}, the one its trials measured; "
                    + $"{(claim?.Layer is null ? "no layer was stated" : $"the layer {claim.Layer} was not measured")}, so neither end is settled for it.";
@@ -559,7 +573,18 @@ public sealed class AccessCalibration
             if (technique.Length == 0 && (target.Length > 0 || start is not null || takeOff is not null))
                 throw Refuse(source, $"the count '{cls}' of '{id}' gives distances without the technique its trials used");
             var trialScope = technique.Length > 0 ? new AccessTrialScope(technique, target.Length > 0 ? target : null, start, takeOff) : null;
-            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at, Games = games, Scope = trialScope });
+            AccessActorScope? countBody = null;
+            if (c.TryGetProperty("actor", out var cb) && cb.ValueKind != JsonValueKind.Null)
+            {
+                countBody = Body(cb, id, source);
+                if (appliesTo is not { Actors.Count: > 0 })
+                    throw Refuse(source, $"the count '{cls}' of '{id}' names an NPC body, and its row states none");
+                if (!appliesTo.Actors.Any(a => a.Matches(countBody)))
+                    throw Refuse(source, $"the count '{cls}' of '{id}' names an NPC body that is not one of the bodies its scope of trials lists");
+            }
+            else if (appliesTo is { Actors.Count: > 1 } && at.Count > 0)
+                throw Refuse(source, $"the count '{cls}' of '{id}' does not name which of the row's NPC bodies its trials ran on");
+            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at, Games = games, Scope = trialScope, Actor = countBody });
         }
         var observations = new List<AccessObservation>();
         if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)
@@ -610,51 +635,66 @@ public sealed class AccessCalibration
         bool underLabRule = purpose == "shipped" && type == AccessEntryType.Threshold && anyEnd && !earlier.Contains(id.Split('@')[0]);
         if (underLabRule && counts.FirstOrDefault(k => k.Games.Count == 0) is { } bare)
             throw Refuse(source, $"the count '{bare.Class}' of '{id}' names no games, and every count of a row that rests on this lab's games must name them");
-        string? gHeld = null, sHeld = null;
-        AccessCount? gBy = null, sBy = null;
-        if (underLabRule)
+        // the band the lab's rule gives on some of the row's counts: all of them, or one NPC body's own (plan 13.67 (2))
+        AccessVerdictBand Rule(IReadOnlyList<AccessCount> counts)
         {
-            bool higher = favours == AccessFavours.Higher;
-            if (s is { } sEnd)
-                (sHeld, sBy) = HeldOpen(id, unit, "strict", sEnd, true,
-                    counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)));
-            if (g is { } gEnd)
-                (gHeld, gBy) = HeldOpen(id, unit, "generous", gEnd, false,
-                    counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)));
-            // a settled end carries the scope its trials had (plan 13.42 (1)), so a verdict can credit it only inside that scope
-            foreach (var (side, by) in new[] { ("generous", gBy), ("strict", sBy) })
-                if (by is { Scope: null })
-                    throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its {side} end and does not state the technique its trials used");
+            string? gHeld = null, sHeld = null;
+            AccessCount? gBy = null, sBy = null;
+            if (underLabRule)
+            {
+                bool higher = favours == AccessFavours.Higher;
+                if (s is { } sEnd)
+                    (sHeld, sBy) = HeldOpen(id, unit, "strict", sEnd, true,
+                        counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)));
+                if (g is { } gEnd)
+                    (gHeld, gBy) = HeldOpen(id, unit, "generous", gEnd, false,
+                        counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)));
+                // a settled end carries the scope its trials had (plan 13.42 (1)), so a verdict can credit it only inside that scope
+                foreach (var (side, by) in new[] { ("generous", gBy), ("strict", sBy) })
+                    if (by is { Scope: null })
+                        throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its {side} end and does not state the technique its trials used");
+            }
+            if (gKept is not null) (gHeld, gBy) = (gKept, null);
+            if (sKept is not null) (sHeld, sBy) = (sKept, null);
+            // each other strict end follows the same rule on its own count, and carries that count's scope; a row the rule does not
+            // bind gives them as measured, with the scope of the count at the value where one states it
+            var moreRead = new List<AccessScopedEnd>();
+            foreach (var (mv, mi) in more)
+            {
+                bool higher = favours == AccessFavours.Higher;
+                var atEnd = counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, mv, higher ? MathF.Floor : MathF.Ceiling)).ToList();
+                var (held, by) = underLabRule ? HeldOpen(id, unit, "strict", mv, true, atEnd) : ((string?)null, atEnd.FirstOrDefault());
+                if (underLabRule && by is { Scope: null })
+                    throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its other strict end {Num(mv)} and does not state the technique its trials used");
+                moreRead.Add(held is null ? new AccessScopedEnd(mv, mi, by?.Scope, null) : new AccessScopedEnd(null, false, null, held));
+            }
+            // a model row is never two settled physical ends (plan 13.41 (3)): the settled view holds both ends open, and the one
+            // rule it names reads its value through the scoped accessor (ModelValue) alone
+            string? modelHeld = status == "model"
+                ? $"'{id}' is a model value that only the rule '{scope}' may use, through its scoped accessor, so it gives no settled end." : null;
+            return modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
+                : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld)
+                  {
+                      GenerousScope = gHeld is null ? gBy?.Scope : null, StrictScope = sHeld is null ? sBy?.Scope : null,
+                      MoreStrict = moreRead.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreRead,
+                  };
         }
-        if (gKept is not null) (gHeld, gBy) = (gKept, null);
-        if (sKept is not null) (sHeld, sBy) = (sKept, null);
-        // each other strict end follows the same rule on its own count, and carries that count's scope; a row the rule does not
-        // bind gives them as measured, with the scope of the count at the value where one states it
-        var moreRead = new List<AccessScopedEnd>();
         var moreMeasured = new List<AccessScopedEnd>();
         foreach (var (mv, mi) in more)
         {
             bool higher = favours == AccessFavours.Higher;
-            var atEnd = counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, mv, higher ? MathF.Floor : MathF.Ceiling)).ToList();
-            var (held, by) = underLabRule ? HeldOpen(id, unit, "strict", mv, true, atEnd) : ((string?)null, atEnd.FirstOrDefault());
-            if (underLabRule && by is { Scope: null })
-                throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its other strict end {Num(mv)} and does not state the technique its trials used");
+            var atEnd = counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, mv, higher ? MathF.Floor : MathF.Ceiling));
             moreMeasured.Add(new AccessScopedEnd(mv, mi, atEnd.FirstOrDefault(k => k.Scope is not null)?.Scope, null));
-            moreRead.Add(held is null ? new AccessScopedEnd(mv, mi, by?.Scope, null) : new AccessScopedEnd(null, false, null, held));
         }
-        // a model row is never two settled physical ends (plan 13.41 (3)): the settled view holds both ends open, and the one
-        // rule it names reads its value through the scoped accessor (ModelValue) alone
-        string? modelHeld = status == "model"
-            ? $"'{id}' is a model value that only the rule '{scope}' may use, through its scoped accessor, so it gives no settled end." : null;
-        var ruled = modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
-            : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld)
-              {
-                  GenerousScope = gHeld is null ? gBy?.Scope : null, StrictScope = sHeld is null ? sBy?.Scope : null,
-                  MoreStrict = moreRead.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreRead,
-              };
+        var ruled = Rule(counts);
+        // each listed NPC body reads the rule on its own counts only: a count that names it, or in a row of one body a count
+        // that names none; no body lends another its counts (plan 13.67 (2), 13.69)
+        var bodyVerdicts = appliesTo is not { Actors.Count: > 0 } ? new List<AccessBodyVerdict>()
+            : appliesTo.Actors.Select(a => new AccessBodyVerdict(a, Rule(counts.Where(k => k.Actor is { } kb ? kb.Matches(a) : appliesTo.Actors.Count == 1).ToList()))).ToList();
         // a row that states what its ends were measured on gives them only through ForScope, to a caller whose scope matches;
         // every other reader gets the row open with the reason (plan 13.48 (2), (4))
         var verdict = appliesTo is null ? ruled : HeldForScope(OutsideScope(id, appliesTo, null)!, moreMeasured);
+        if (bodyVerdicts.Count > 0) ruled = verdict;
 
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
@@ -674,7 +714,7 @@ public sealed class AccessCalibration
         {
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
             Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict, UnderLabRule = underLabRule,
-            AppliesTo = appliesTo, ScopedVerdict = ruled,
+            AppliesTo = appliesTo, ScopedVerdict = ruled, BodyVerdicts = bodyVerdicts,
             MoreStrict = moreMeasured.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreMeasured,
         };
     }
@@ -691,15 +731,21 @@ public sealed class AccessCalibration
         if (type != AccessEntryType.Threshold) throw Refuse(source, $"the {type.ToString().ToLowerInvariant()} '{id}' states a scope of trials, which only a threshold has");
         if (status == "model") throw Refuse(source, $"the model value '{id}' states a scope of trials, and only the one rule it names may use it");
         if (a.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the scope of trials of '{id}' is not a JSON object");
-        AccessActorScope? actor = null;
+        var actors = new List<AccessActorScope>();
         if (a.TryGetProperty("actor", out var ac) && ac.ValueKind != JsonValueKind.Null)
         {
-            if (ac.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the actor of '{id}' is not a JSON object");
-            actor = new AccessActorScope(
-                EnumField(ac, "body", id, source, Bodies) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's body"),
-                Positive(ac, "raceHeight", id, source), Positive(ac, "ownHeight", id, source), Positive(ac, "placedScale", id, source),
-                EnumField(ac, "underside", id, source, Undersides) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's underside"),
-                EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"));
+            if (ac.ValueKind == JsonValueKind.Array)
+            {
+                if (ac.GetArrayLength() == 0) throw Refuse(source, $"the behaviour '{id}' states an empty list of NPC bodies");
+                foreach (var one in ac.EnumerateArray())
+                {
+                    var body = Body(one, id, source);
+                    if (actors.Any(x => x.Matches(body)))
+                        throw Refuse(source, $"the behaviour '{id}' names the same NPC body twice in its scope of trials, and each measured body is one entry");
+                    actors.Add(body);
+                }
+            }
+            else actors.Add(Body(ac, id, source));
         }
         string layer = Str(a, "layer", source, optional: true);
         var conditions = new List<string>();
@@ -710,8 +756,19 @@ public sealed class AccessCalibration
             conditions.AddRange(cs.EnumerateArray().Select(c => c.GetString()!).Distinct(StringComparer.Ordinal));
         }
         var eye = Span(a, "eyeDistance", $"the scope of trials of '{id}'", source);
-        if (actor is null && layer.Length == 0 && conditions.Count == 0 && eye is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
-        return new AccessRowScope(actor, layer.Length > 0 ? layer : null, conditions, eye);
+        if (actors.Count == 0 && layer.Length == 0 && conditions.Count == 0 && eye is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
+        return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye);
+    }
+
+    /// <summary>One NPC body as the file gives it: its kind, race height, own height setting, placed scale, underside and gait.</summary>
+    static AccessActorScope Body(JsonElement ac, string id, string source)
+    {
+        if (ac.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the actor of '{id}' is not a JSON object");
+        return new AccessActorScope(
+            EnumField(ac, "body", id, source, Bodies) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's body"),
+            Positive(ac, "raceHeight", id, source), Positive(ac, "ownHeight", id, source), Positive(ac, "placedScale", id, source),
+            EnumField(ac, "underside", id, source, Undersides) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's underside"),
+            EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"));
     }
 
     static float Positive(JsonElement o, string name, string id, string source) =>
