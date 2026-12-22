@@ -5215,7 +5215,7 @@
       "generousInclusive": false,
       "strict": 560,
       "strictInclusive": true,
-      "known": "Walking off a tile platform onto the floor, health read 1 s after landing with health regeneration off: no loss from 128 u to 560 u; at 600 u no loss 3 of 4 (the fourth, a fall of 600.1 u, lost 0.03); a loss every time from 640 u. The loss is absolute (the same points at base health 1000 and 10000) and follows the game settings fJumpFallHeightMin 600, fJumpFallHeightMult 0.1 and fJumpFallHeightExponent 1.45 with a factor 0.35 at Adept (within 2 points at every scored drop), so a 100-health player dies from about 840 u at Adept. Novice lost 0.50 times Adept at 800 and 1024 u. Where the loss starts follows fJumpFallHeightMin, which mods change; Legendary was not measured because setting the difficulty in a running game did not take effect (losses stayed at Novice's), and it is settled by drops at 800 and 1024 u with Legendary set in the profile before launch. Difficulty (plan 13.42 (5)): the game applies the live difficulty's multiplier to a fall, and every fall measured fits the Adept figure times the multiplier, never more than the Adept figure. Measured multipliers: 0.25 (c1), 0.5 (Novice, b6b), 1.0 (Adept, b4) and 3.0 (Legendary, c1). Not measured: 0.75 (Apprentice), 1.5 (Expert) and 2.0 (Master). No end of this row is settled from these readings.",
+      "known": "Walking off a tile platform onto the floor, health read 1 s after landing with health regeneration off: no loss from 128 u to 560 u; at 600 u no loss 3 of 4 (the fourth, a fall of 600.1 u, lost 0.03); a loss every time from 640 u. The loss is absolute (the same points at base health 1000 and 10000) and follows the game settings fJumpFallHeightMin 600, fJumpFallHeightMult 0.1 and fJumpFallHeightExponent 1.45 with a factor 0.35 at Adept (within 2 points at every scored drop), so a 100-health player dies from about 840 u at Adept. Novice lost 0.50 times Adept at 800 and 1024 u. Where the loss starts follows fJumpFallHeightMin, which mods change; Legendary was not measured because setting the difficulty in a running game did not take effect (losses stayed at Novice's), and it is settled by drops at 800 and 1024 u with Legendary set in the profile before launch. Difficulty (plan 13.42 (5)): the game applies the live difficulty's multiplier to a fall, and every fall measured fits the Adept figure times the multiplier, never more than the Adept figure. Measured multipliers: 0.25 (c1), 0.5 (Novice, b6b), 1.0 (Adept, b4) and 3.0 (Legendary, c1). Games c2s and c2 (launched at Legendary, fDiffMultHPToPCL set in turn, read back and restored) measured the loss from 800 u at the others, 4 of 4 each over the two games: at 2.0 the Adept figure (76.37, 76.36, 76.36, 76.33), at 1.5 the Adept figure (76.33, 76.35, 76.55, 76.35), at 0.75 three quarters of it (57.27, 57.26, 57.27, 57.27) and at 0.25 a quarter (19.09, 19.09, 19.07, 19.09; 6 of 6 with c1). So the loss at 800 u is the Adept figure (76.34) times the multiplier, capped at the Adept figure: on Expert and Master a fall costs no more than on Adept. This is evidence text only: no machine field reads the multiplier (plan 13.52 (3), 13.57 (4)), the row is stated at the Adept figure, and no end of this row is settled from these readings.",
       "counts": [
         {
           "class": "drop 560 u (b2 1, b4 3)",
@@ -5543,7 +5543,11 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2S.md (4. Fall arms)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md (4. Fall arms)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md (Falls under fDiffMultHPToPCL)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.52 (3), 13.57 (4))"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",

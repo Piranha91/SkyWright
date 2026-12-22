@@ -1034,7 +1034,7 @@ public class AccessCalibrationTests
         // the falls by difficulty multiplier (plan 13.42 (5)): kept as counts of another condition; no end moves
         var drop = cal.Entry(AccessBehaviours.PlayerDropNoDamage);
         Assert.Equal(4, drop.Counts.Count(c => c.Games.Any(g => g.Game == "c1") && c.At.Count == 0));
-        Assert.Contains("Not measured: 0.75 (Apprentice), 1.5 (Expert) and 2.0 (Master).", drop.Known, StringComparison.Ordinal);
+        Assert.Contains("no machine field reads the multiplier", drop.Known, StringComparison.Ordinal);
         Assert.Equal(new AccessBand(640, false, 560, true), cal.ForVerdict(AccessBehaviours.PlayerDropNoDamage).Band);
     }
 
@@ -1247,5 +1247,17 @@ public class AccessCalibrationTests
         foreach (var (name, cal2) in EveryFile().Skip(1))
             foreach (var id in new[] { AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PlayerJumpGapRunUp })
                 Assert.True(OpenForVerdicts == cal2.ForVerdict(id), $"{name}: '{id}' reads as {cal2.ForVerdict(id)}");
+    }
+    [Fact]
+    public void The_drop_rows_multipliers_from_c2s_and_c2_are_evidence_text_and_no_field()
+    {
+        // plan 13.52 (3), 13.57 (4): the loss at 800 u is the Adept figure at 1.5 and 2.0, three quarters at 0.75, a quarter at 0.25
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.PlayerDropNoDamage);
+        foreach (var s in new[] { "at 2.0 the Adept figure", "at 1.5 the Adept figure", "at 0.75 three quarters of it", "at 0.25 a quarter", "no machine field reads the multiplier" })
+            Assert.Contains(s, e.Known, StringComparison.Ordinal);
+        Assert.DoesNotContain("Not measured: 0.75", e.Known, StringComparison.Ordinal);
+        Assert.Empty(e.Counts.Where(c => c.Games.Any(g => g.Game is "c2s" or "c2")));
+        Assert.Equal(new AccessBand(640, false, 560, true), cal.ForVerdict(AccessBehaviours.PlayerDropNoDamage).Band);
     }
 }
