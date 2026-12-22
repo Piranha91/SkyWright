@@ -103,6 +103,16 @@ public sealed class Scene : IDisposable
     public static NavShape HallNav(Func<float, float, bool>? omit = null) => NavShape.Grid(0, 0, HallX, HallY, 0, 64, omit);
 
     /// <summary>The navmesh as a later plugin states it, with the hall door's triangle kept.</summary>
+    /// <summary>The two triangles of <paramref name="shape"/> that share the edge from <paramref name="a"/> to <paramref name="b"/>
+    /// (by their index in the shape as written), for naming a lost edge.</summary>
+    public static (int From, int To) TrianglesAcross(NavShape shape, Vector3 a, Vector3 b)
+    {
+        static bool Has(Vector3 p, (Vector3 A, Vector3 B, Vector3 C, bool Deleted) t) => t.A == p || t.B == p || t.C == p;
+        var hits = Enumerable.Range(0, shape.Triangles.Count).Where(i => Has(a, shape.Triangles[i]) && Has(b, shape.Triangles[i])).ToList();
+        if (hits.Count != 2) throw new InvalidOperationException($"the fixture's navmesh has {hits.Count} triangles on the edge {a} to {b}, not 2");
+        return (hits[0], hits[1]);
+    }
+
     public NavShape HallNavWithDoor(Func<float, float, bool>? omit = null) => HallNav(omit).DoorAt(new Vector2(32, 256), HallDoor!.Key);
 
     /// <summary>Column and row spacing of the chairs: a chair is 48 x 48, so 92 leaves 44 u between neighbours (an NPC of the
@@ -247,7 +257,7 @@ public sealed class Scene : IDisposable
         bool codes = show.HasFlag(Show.CodesOnly);
         if (o.Reason is not null) s += codes ? $": {o.Reason.Code}" : $": {o.Reason.Code} \"{Sub(o.Reason.Sentence)}\"";
         foreach (var a in o.AlsoWithheldBy) s += codes ? $"; also withheld: {a.Code}" : $"; also withheld: {a.Code} \"{Sub(a.Sentence)}\"";
-        if (o.Condition is not null) s += $" (if {o.Condition.Kind} {o.Condition.Subject}: {o.Condition.State})";
+        foreach (var c in o.Conditions) s += $" (if {c.Kind} {c.Subject}: {c.State})";
         if (o.Note is not null) s += $" [{Sub(o.Note)}]";
         return s;
     }

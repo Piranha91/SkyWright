@@ -1,10 +1,11 @@
+using System.Numerics;
 using SkyWright.Engine;
 using Xunit;
 
 namespace SkyWright.Engine.Tests.Access.Contracts;
 
-/// <summary>The access contracts that are code already in stage S0: the row identity, the not-assessed sentences, the repair
-/// and "needed" proof shapes, and the configuration identity. Green from S0 on.</summary>
+/// <summary>The access contracts that are code already in stage S0: the row identity, the not-assessed sentences and their
+/// order, the conditions an outcome holds under, and the configuration identity. Green from S0 on.</summary>
 public class AccessContractTests
 {
     const string Chair = "000801:AxMaster.esm", Chest = "000802:AxMaster.esm", DoorA = "000803:AxMaster.esm";
@@ -27,37 +28,61 @@ public class AccessContractTests
         Assert.Equal("NPC-ACCESS|sit|000801:AxMaster.esm|npcs-in-room|-|unknown", AccessIdentity.Row(use, null));
     }
 
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("Unknown")]
+    [InlineData(" unknown ")]
+    public void The_word_unknown_can_never_be_a_real_cause(string cause)
+    {
+        var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", Chair, AccessActors.NpcsInRoom);
+        var e = Assert.Throws<ArgumentException>(() => AccessIdentity.Row(use, cause));
+        Assert.Equal("'unknown' is reserved for a cause that is not isolated and cannot be a cause", e.Message);
+    }
+
+    [Fact]
+    public void Form_keys_are_written_in_the_one_canonical_form_and_anything_else_is_refused()
+    {
+        // FormIdToken.Of (SkyWright.Core) is the one place the saved files spell a FormKey: Mutagen's text, upper-case hex.
+        var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", "000abc:AxMaster.esm", AccessActors.NpcsInRoom, "000a01:AxA.esp");
+        Assert.Equal("NPC-ACCESS|sit|000ABC:AxMaster.esm|npcs-in-room|000A01:AxA.esp|000B01:AxC.esp", AccessIdentity.Row(use, "000b01:AxC.esp"));
+        Assert.Throws<ArgumentException>(() => AccessIdentity.Row(use with { Target = "chair01" }, null));
+        Assert.Throws<ArgumentException>(() => AccessIdentity.Row(use, "the wall"));
+        Assert.Throws<ArgumentException>(() => AccessIdentity.Row(use with { Action = "Sit" }, null));
+    }
+
     [Fact]
     public void Two_tasks_on_one_chair_and_actor_have_two_identities()
     {
         const string actor = "000900:AxA.esp";
         var morning = new AccessUse(AccessCheckKind.NpcAccess, "sit", Chair, actor, "000A01:AxA.esp");
         var evening = new AccessUse(AccessCheckKind.NpcAccess, "sit", Chair, actor, "000A02:AxA.esp");
-        Assert.NotEqual(AccessIdentity.Row(morning, AccessIdentity.UnknownCause), AccessIdentity.Row(evening, AccessIdentity.UnknownCause));
+        Assert.NotEqual(AccessIdentity.Row(morning, null), AccessIdentity.Row(evening, null));
         Assert.Equal("NPC-ACCESS|sit|000801:AxMaster.esm|000900:AxA.esp|000A01:AxA.esp", AccessIdentity.Use(morning));
     }
 
     [Fact]
     public void A_slot_cannot_forge_another_slot()
     {
-        var forged = new AccessUse(AccessCheckKind.NpcAccess, "sit|x", Chair, AccessActors.NpcsInRoom);
-        Assert.Equal("NPC-ACCESS|sit%7Cx|000801:AxMaster.esm|npcs-in-room|-|unknown", AccessIdentity.Row(forged, null));
+        Assert.Throws<ArgumentException>(() => AccessIdentity.Row(new AccessUse(AccessCheckKind.NpcAccess, "sit|x", Chair, AccessActors.NpcsInRoom), null));
         Assert.Throws<ArgumentException>(() => AccessIdentity.Row(new AccessUse(AccessCheckKind.NpcAccess, "sit", Chair, AccessActors.NpcsInRoom, "-"), null));
         Assert.Throws<ArgumentException>(() => AccessIdentity.Row(new AccessUse(AccessCheckKind.NpcAccess, "", Chair, AccessActors.NpcsInRoom), null));
+        Assert.Throws<ArgumentException>(() => AccessIdentity.Row(new AccessUse(AccessCheckKind.NpcAccess, "sit", Chair + "|x", AccessActors.NpcsInRoom), null));
     }
 
     [Fact]
-    public void Every_not_assessed_code_has_a_sentence_that_names_its_parts()
+    public void Every_not_assessed_code_has_a_sentence_that_names_its_parts_and_a_place_in_the_fixed_order()
     {
         foreach (var code in Enum.GetValues<NotAssessedCode>())
         {
             Assert.True(NotAssessedReason.Templates.ContainsKey(code), $"{code} has no sentence");
+            Assert.Contains(code, NotAssessedOrder.Fixed);
             var parts = NotAssessedReason.Placeholders(code).Select(p => (p, $"<{p}>")).ToArray();
             string s = NotAssessedReason.Of(code, parts).Sentence;
             Assert.EndsWith(".", s);
             Assert.DoesNotContain("{", s);
             foreach (var (p, v) in parts) Assert.Contains(v, s);
         }
+        Assert.Equal(NotAssessedOrder.Fixed.Count, NotAssessedOrder.Fixed.Distinct().Count());
     }
 
     [Fact]
@@ -80,39 +105,28 @@ public class AccessContractTests
                      NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("target", "Y"), ("object", "X")));
     }
 
-    static readonly RepairUnit Nav = new(RepairUnitKind.NavmeshRecord, "000C01:AxMaster.esm", "AxB.esp", UndoKind.NavmeshBackToBaseline);
-    static readonly RepairUnit Wall = new(RepairUnitKind.PlacedReference, "000B01:AxC.esp", "AxC.esp", UndoKind.ReferenceRemoved);
-    static AccessMeasurement M(string id, AccessPass pass, bool reached, params string[] undone) => new(id, undone, pass, reached, AccessStep.Completion, "ordinary");
+    static NotAssessedReason R(NotAssessedCode c, params (string, string)[] p) => NotAssessedReason.Of(c, p);
 
     [Fact]
-    public void A_repair_is_proved_by_strict_reach_and_every_proper_subset_failing_generously()
+    public void Several_reasons_are_ordered_by_step_then_specific_before_general_then_the_fixed_order()
     {
-        var pair = new AccessRepair([Nav, Wall], RepairStrength.Proved, M("all", AccessPass.Strict, true, Nav.FormKey, Wall.FormKey),
-            [M("none", AccessPass.Generous, false), M("nav", AccessPass.Generous, false, Nav.FormKey), M("wall", AccessPass.Generous, false, Wall.FormKey)]);
-        Assert.Null(pair.ProofProblem());
-        Assert.Equal("000C01:AxMaster.esm + 000B01:AxC.esp", pair.Combination);
-        var notMinimal = pair with { ProperSubsets = [M("none", AccessPass.Generous, false), M("nav", AccessPass.Generous, true, Nav.FormKey), M("wall", AccessPass.Generous, false, Wall.FormKey)] };
-        Assert.Equal("the use was reached with 000C01:AxMaster.esm, so the set is not minimal", notMinimal.ProofProblem());
-        var missing = pair with { ProperSubsets = [M("none", AccessPass.Generous, false), M("nav", AccessPass.Generous, false, Nav.FormKey)] };
-        Assert.Equal("no saved measurement with 000B01:AxC.esp", missing.ProofProblem());
-        var generousOnly = pair with { WithAll = M("all", AccessPass.Generous, true, Nav.FormKey, Wall.FormKey) };
-        Assert.Equal("a proved repair needs the use reached in the strict pass", generousOnly.ProofProblem());
-        var wrongUndo = new AccessRepair([Nav with { Undo = UndoKind.ReferenceRemoved }], RepairStrength.Proved,
-            M("all", AccessPass.Strict, true, Nav.FormKey), [M("none", AccessPass.Generous, false)]);
-        Assert.Equal("000C01:AxMaster.esm: a NavmeshRecord cannot be undone by ReferenceRemoved", wrongUndo.ProofProblem());
-    }
-
-    [Fact]
-    public void Needed_is_its_own_generous_proof_with_the_unit_left_alone()
-    {
-        var ok = new NeededFact(Wall, M("world", AccessPass.Generous, false, Nav.FormKey), ["base record", "placement", "support", "roots", "geometry", "entry flags"]);
-        Assert.Null(ok.ProofProblem());
-        Assert.Equal("the use was reached in the most generous world without the unit, so the unit is not needed",
-            (ok with { MostGenerousWorld = M("world", AccessPass.Generous, true, Nav.FormKey) }).ProofProblem());
-        Assert.Equal("the most generous world must leave the unit alone",
-            (ok with { MostGenerousWorld = M("world", AccessPass.Generous, false, Wall.FormKey) }).ProofProblem());
-        Assert.Equal("needed is proved only in the generous pass",
-            (ok with { MostGenerousWorld = M("world", AccessPass.Strict, false) }).ProofProblem());
+        var gap = R(NotAssessedCode.NpcGapUnmeasured);
+        var wall = R(NotAssessedCode.NpcWallUnmeasured, ("object", "Wall (000B01:AxC.esp)"));
+        var lastStretch = R(NotAssessedCode.LastStretchUnmeasured, ("object", "cupboard"), ("target", "chair07"));
+        var seat = R(NotAssessedCode.NpcSeatUseUnmeasured, ("target", "chair07"));
+        // given in the worst order: a later step first, the general row before the specific one at the same step
+        var o = NotAssessedOrder.Outcome(ActorClass.Npc, [(AccessStep.SweepIntoSeat, lastStretch), (AccessStep.Completion, seat),
+                                                          (AccessStep.WalkingGroundAtUsePoint, gap), (AccessStep.WalkingGroundAtUsePoint, wall), (AccessStep.WalkingGroundAtUsePoint, gap)]);
+        Assert.Equal(AccessStep.WalkingGroundAtUsePoint, o.Step);
+        Assert.Equal(NotAssessedCode.NpcWallUnmeasured, o.Reason!.Code);
+        Assert.Equal([NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured], o.AlsoWithheldBy.Select(r => r.Code));
+        // two general rows at one step: the fixed order decides (what could not be read before a calibration row)
+        var o2 = NotAssessedOrder.Outcome(ActorClass.Player, [(AccessStep.StanceReached, R(NotAssessedCode.JumpLimitsUnmeasured, ("place", "Hall"), ("target", "c"))),
+                                                              (AccessStep.StanceReached, R(NotAssessedCode.SetupNotIdentified))]);
+        Assert.Equal(NotAssessedCode.JumpLimitsUnmeasured, o2.Reason!.Code);
+        var o3 = NotAssessedOrder.Outcome(ActorClass.Player, [(AccessStep.AimLine, R(NotAssessedCode.PickLengthUnmeasured, ("target", "c"), ("distance", "90"))),
+                                                              (AccessStep.AimLine, R(NotAssessedCode.SetupNotIdentified))]);
+        Assert.Equal(NotAssessedCode.SetupNotIdentified, o3.Reason!.Code);
     }
 
     [Fact]
@@ -132,8 +146,39 @@ public class AccessContractTests
         Assert.Null(new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint).Problem());
     }
 
-    static AccessConfigurationIdentity Id(string cal) => new(cal, "ordinary", SetupIdentification.Stated,
-        [new ShapeProvider(@"meshes\a.nif", "Skyrim - Meshes0.bsa")], "87de8aee", AccessConfigurationIdentity.CurrentModelVersion);
+    static readonly AccessCondition RootAssumed = new(AccessConditionKind.AssumedRoot, "000805:AxMaster.esm", AccessConditionState.Assumed, "outside door");
+    static readonly AccessCondition C1NotActive = new(AccessConditionKind.MovementSetup, "C1", AccessConditionState.NotActive);
+
+    [Fact]
+    public void An_outcome_holds_an_assumed_start_and_a_jump_setup_at_once_by_stable_ids()
+    {
+        var o = new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion) { Conditions = [RootAssumed, C1NotActive] };
+        Assert.Null(o.Problem());
+        Assert.Equal(["AssumedRoot:000805:AxMaster.esm", "MovementSetup:C1"], o.Conditions.Select(c => c.SubjectKey));
+        Assert.Equal("the condition MovementSetup:C1 is stated twice", (o with { Conditions = [C1NotActive, C1NotActive with { State = AccessConditionState.Active }] }).Problem());
+    }
+
+    [Fact]
+    public void A_stored_decision_is_reopened_when_only_one_of_two_conditions_changes_and_says_what_changed()
+    {
+        const string row = "PLAYER-ACCESS|sit|000801:AxMaster.esm|player|-|000B01:AxC.esp";
+        var stored = new AccessStoredDecision(row, "accepted", [RootAssumed, C1NotActive]);
+        var same = new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.StanceReached) { Conditions = [C1NotActive, RootAssumed] };
+        Assert.Null(AccessDecisions.ReopenBecause(stored, same));
+        var setupChanged = same with { Conditions = [RootAssumed, C1NotActive with { State = AccessConditionState.Active }] };
+        Assert.Equal("The decision on this row was reopened because the movement setup C1 changed from NotActive to Active; review it again.",
+                     AccessDecisions.ReopenBecause(stored, setupChanged));
+        var rootProved = same with { Conditions = [C1NotActive] };
+        Assert.Equal("The decision on this row was reopened because the assumed start outside door no longer applies; review it again.",
+                     AccessDecisions.ReopenBecause(stored, rootProved));
+    }
+
+    static ActiveSetup Setup(string name = "ordinary", string jump = "1.0") =>
+        new ActiveSetup(new MovementSetup(name, []), SetupIdentification.FromProfile, "profile", [])
+        { Settings = new Dictionary<string, string> { ["fJumpHeightMin"] = jump }, Files = [new SetupFile("SKSE/Plugins/Jump.dll", "aa11")] };
+
+    static AccessConfigurationIdentity Id(string cal = "aaaa", ActiveSetup? setup = null, params ShapeDependency[] shapes) =>
+        new(cal, setup ?? Setup(), shapes.Length > 0 ? shapes : [new ShapeDependency(@"meshes\a.nif", "Skyrim - Meshes0.bsa", "0101")], "87de8aee", AccessConfigurationIdentity.CurrentModelVersion);
 
     [Fact]
     public void A_changed_calibration_changes_the_identity_and_refuses_the_comparison()
@@ -143,10 +188,107 @@ public class AccessContractTests
         Assert.Null(AccessConfigurationIdentity.RefuseComparison(a, Id("AAAA")));
         Assert.Equal("These two access results cannot be compared because the access calibration file changed between them; scan both load orders again with this version of SkyWright.",
                      AccessConfigurationIdentity.RefuseComparison(a, b));
-        var otherProvider = a with { ShapeProviders = [new ShapeProvider(@"meshes\a.nif", "LooseMod")] };
-        Assert.Equal("These two access results cannot be compared because a shape was read from a different mod or archive between them; scan both load orders again with this version of SkyWright.",
-                     AccessConfigurationIdentity.RefuseComparison(a, otherProvider));
-        var otherSetup = a with { ActiveSetup = "better-jumping-ng" };
-        Assert.Contains("the active movement setup", AccessConfigurationIdentity.RefuseComparison(a, otherSetup));
+        Assert.Contains("the active movement setup", AccessConfigurationIdentity.RefuseComparison(a, Id(setup: Setup("better-jumping-ng"))));
+    }
+
+    [Fact]
+    public void The_serialization_is_unambiguous()
+    {
+        // Codex's reproduction: model "a@b" from "c" and model "a" from "b@c" gave one key.
+        var x = Id(shapes: new ShapeDependency("a@b", "c", "01"));
+        var y = Id(shapes: new ShapeDependency("a", "b@c", "01"));
+        Assert.NotEqual(x.Key, y.Key);
+        Assert.NotEqual(x.Canonical(), y.Canonical());
+    }
+
+    [Fact]
+    public void A_loose_mesh_replaced_in_place_is_refused()
+    {
+        // the same path, the same provider (a loose file's mod), other bytes
+        var before = Id(shapes: new ShapeDependency(@"meshes\ax\wall.nif", "Loose Wall Mod", "0101"));
+        var after = Id(shapes: new ShapeDependency(@"Meshes/ax/wall.nif", "Loose Wall Mod", "0202"));
+        Assert.NotEqual(before.Key, after.Key);
+        Assert.Equal("These two access results cannot be compared because the shape ax\\wall.nif has different contents between them; scan both load orders again with this version of SkyWright.",
+                     AccessConfigurationIdentity.RefuseComparison(before, after));
+    }
+
+    [Fact]
+    public void A_jump_setting_changed_under_the_same_plugins_and_setup_name_is_refused()
+    {
+        var a = Id(setup: Setup(jump: "1.0")); var b = Id(setup: Setup(jump: "1.5"));
+        Assert.NotEqual(a.Key, b.Key);
+        Assert.Equal("These two access results cannot be compared because the movement setting fJumpHeightMin changed between them; scan both load orders again with this version of SkyWright.",
+                     AccessConfigurationIdentity.RefuseComparison(a, b));
+        var c = Id(setup: Setup() with { Files = [new SetupFile("SKSE/Plugins/Jump.dll", "bb22")] });
+        Assert.Contains("the movement setup's file skse/plugins/jump.dll changed", AccessConfigurationIdentity.RefuseComparison(a, c));
+    }
+
+    [Fact]
+    public void Two_programs_reading_different_shape_subsets_with_equal_shared_bytes_compare()
+    {
+        var npc = Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "M.bsa", "01"), new ShapeDependency(@"meshes\chair.nif", "M.bsa", "02")]);
+        var player = Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "M.bsa", "01"), new ShapeDependency(@"meshes\ladder.nif", "M.bsa", "03")]);
+        Assert.Null(AccessConfigurationIdentity.RefuseComparison(npc, player));
+        Assert.NotEqual(npc.Key, player.Key);
+        var other = Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "N.bsa", "01")]);
+        Assert.Contains("the shape floor.nif was read from a different mod or archive", AccessConfigurationIdentity.RefuseComparison(npc, other));
+        Assert.Equal("The shape floor.nif was read twice with different contents in one run; scan the load order again.",
+                     Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "M.bsa", "01"), new ShapeDependency(@"floor.nif", "M.bsa", "02")]).Problem());
+    }
+}
+
+/// <summary>The keys of a lost connection and the resolver contract the join uses (Codex's S0 review item 2). The resolver
+/// against a real scene comes with the join in stage S3; here it is shown on synthetic connections.</summary>
+public class AccessConnectionTests
+{
+    const string Nav = "000C01:AxMaster.esm", Wall = "000B01:AxC.esp";
+
+    [Fact]
+    public void Edges_a_fraction_of_a_unit_apart_have_different_keys()
+    {
+        // Codex's reproduction: 128.1 and 128.4 rounded to one edge.
+        var a = AccessConnections.NavmeshEdge(Nav, 3, 4, new Vector3(128.1f, 50, 0), new Vector3(128.1f, 80, 0));
+        var b = AccessConnections.NavmeshEdge(Nav, 3, 4, new Vector3(128.4f, 50, 0), new Vector3(128.4f, 80, 0));
+        Assert.NotEqual(a.Key, b.Key);
+        Assert.False(a.Same(b));
+    }
+
+    [Fact]
+    public void An_undirected_edge_is_the_same_named_from_either_side_and_a_directed_one_is_not()
+    {
+        var p = new Vector3(512, 256, 0); var q = new Vector3(512, 320, 0);
+        Assert.True(AccessConnections.NavmeshEdge(Nav, 142, 145, p, q).Same(AccessConnections.NavmeshEdge(Nav, 145, 142, q, p)));
+        var up = AccessConnections.NavmeshEdge(Nav, 142, 145, p, q, directed: true);
+        Assert.False(up.Same(AccessConnections.NavmeshEdge(Nav, 145, 142, p, q, directed: true)));
+        Assert.True(up.Same(AccessConnections.NavmeshEdge(Nav, 142, 145, q, p, directed: true)));
+        Assert.False(up.Same(AccessConnections.NavmeshEdge(Nav, 142, 145, p, q)));
+    }
+
+    [Fact]
+    public void A_key_resolves_to_exactly_one_lost_connection_or_says_why_not()
+    {
+        var p = new Vector3(512, 256, 0); var q = new Vector3(512, 320, 0); var r = new Vector3(512, 384, 0);
+        var lost = new[] { AccessConnections.NavmeshEdge(Nav, 142, 145, p, q), AccessConnections.NavmeshEdge(Nav, 174, 177, q, r) };
+        var (m, problem) = AccessConnections.Resolve(AccessConnections.NavmeshEdge(Nav, 145, 142, q, p), lost);
+        Assert.Null(problem);
+        Assert.Same(lost[0], m);
+        Assert.Equal("The other check's row names a connection that none of this finding's lost connections is, so it does not host the finding.",
+                     AccessConnections.Resolve(AccessConnections.NavmeshEdge(Nav, 142, 145, p, r), lost).Problem);
+        Assert.Equal("The other check's row names a connection that fits 2 lost connections, so it cannot host the finding.",
+                     AccessConnections.Resolve(lost[1], [lost[1], lost[1] with { }]).Problem);
+        Assert.Equal("A lost navmesh edge needs its two end points.",
+                     AccessConnections.Resolve(new AccessConnection(AccessConnectionKind.NavmeshEdge, Nav, new AccessTransition(Nav, "1", "2", false)), lost).Problem);
+    }
+
+    [Fact]
+    public void One_long_wall_beside_two_unrelated_routes_gives_two_keys_and_the_reference_alone_names_neither()
+    {
+        var north = new AccessTransition(Nav, "40", "41", false);
+        var south = new AccessTransition(Nav, "2", "3", false);
+        var lost = new[] { AccessConnections.Obstacle(Wall, north), AccessConnections.Obstacle(Wall, south) };
+        Assert.NotEqual(lost[0].Key, lost[1].Key);
+        Assert.Same(lost[1], AccessConnections.Resolve(AccessConnections.Obstacle(Wall, new AccessTransition(Nav, "3", "2", false)), lost).Match);
+        Assert.Equal("A lost connection names no record or no transition.",
+                     AccessConnections.Resolve(AccessConnections.Obstacle(Wall, new AccessTransition("", "", "", false)), lost).Problem);
     }
 }

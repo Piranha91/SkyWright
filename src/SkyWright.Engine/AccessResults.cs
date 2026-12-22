@@ -22,9 +22,13 @@ public sealed record AccessMeshFacts(IReadOnlyList<AccessBox> Collision, IReadOn
 public delegate AccessMeshFacts? AccessMeshReader(string modelPath);
 
 /// <summary>The limits a check stops at; each limit reached is its own outcome naming the limit, never a loss.</summary>
-public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCell = 64, int MaxUndoSetSize = 3, int MaxFloorCellsPerCell = 200_000)
+public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCell = 64, int MaxUndoSetSize = AccessRepair.MaxUnits, int MaxFloorCellsPerCell = 200_000)
 {
     public static readonly AccessLimits Default = new();
+
+    /// <summary>The limits' problem, or null: the search may not try sets larger than a repair proof accepts.</summary>
+    public string? Problem() => MaxUndoSetSize < 1 || MaxUndoSetSize > AccessRepair.MaxUnits
+        ? $"The blame search's largest undo set must be 1 to {AccessRepair.MaxUnits}, not {MaxUndoSetSize}." : null;
 }
 
 /// <summary>Everything one access check reads. <paramref name="LoadOrder"/>: the plugin paths of the combined order, in load
@@ -37,10 +41,16 @@ public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCal
 /// <summary>One use's result in one check: the outcome under the active setup (or, when no setup is identified, the outcome
 /// that holds whatever the setup), the conditional outcomes per calibrated setup (a stable member of the row, never part of its
 /// identity), the verified repairs, the proved "needed" facts, the blame search's state, the evidence class ("named by a
-/// package", "furniture in a cell with placed actors", ...), the cell and any notes (a lost option, "listed under 2 changes").</summary>
+/// package", "furniture in a cell with placed actors", ...), the cell and any notes (a lost option, "listed under 2 changes").
+/// Every proof refers to measurements of the check result's <see cref="AccessCheckResult.Measurements"/> by id.</summary>
 public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome Outcome, IReadOnlyList<AccessOutcome> BySetup,
                                      IReadOnlyList<AccessRepair> Repairs, IReadOnlyList<NeededFact> Needed, RepairSearch? Search,
-                                     string EvidenceClass, IReadOnlyList<string> Notes);
+                                     string EvidenceClass, IReadOnlyList<string> Notes)
+{
+    /// <summary>Combinations that restored the use without a proof that they are the smallest change: "worked together",
+    /// never a repair and never a reason to call a unit needed.</summary>
+    public IReadOnlyList<AccessWorkedTogether> WorkedTogether { get; init; } = [];
+}
 
 /// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
 public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDictionary<NotAssessedCode, int> NotAssessed,
@@ -49,7 +59,11 @@ public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDict
 /// <summary>One access check's result. <paramref name="Implemented"/> is false only for the stage-S0 stubs.</summary>
 public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, AccessConfigurationIdentity? Configuration,
                                        IReadOnlyList<AccessUseResult> Uses, IReadOnlyList<AccessCoverage> Coverage,
-                                       IReadOnlyList<AccessRow> BaseAnswers);
+                                       IReadOnlyList<AccessRow> BaseAnswers)
+{
+    /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
+    public IReadOnlyList<AccessMeasurement> Measurements { get; init; } = [];
+}
 
 /// <summary>How a finding is shaped (plan 2.9, 9.4).</summary>
 public enum FindingShape
@@ -94,8 +108,9 @@ public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState Stat
                                    string InputDigest, string Baseline, string Setup, string EvidenceVersion);
 
 /// <summary>Another check's row the join may attach a finding to: its check, identity, the lost connection its saved proof
-/// names (an edge, link or obstacle key; null when it names none), and the navmesh record it is about, if any.</summary>
-public sealed record OtherCheckRow(string CheckId, string Identity, string? LostConnection, string? NavmeshRecord);
+/// names (null when it names none; it hosts only when <see cref="AccessConnections.Resolve"/> finds exactly one), and the
+/// navmesh record it is about, if any.</summary>
+public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnection? LostConnection, string? NavmeshRecord);
 
 /// <summary>Totals of a join: warnings by distinct finding id, lost uses counted once, impacts per class, uses listed under
 /// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.</summary>

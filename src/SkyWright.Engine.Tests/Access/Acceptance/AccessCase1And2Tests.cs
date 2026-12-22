@@ -73,7 +73,9 @@ public class AccessCase1StrandedChairsTests
     {
         var (s, hall, chairs, strip) = StrandedHall.Build();
         using var _s = s;
-        var edge = AccessConnections.NavmeshEdge(hall.Navmesh.ToString(), new Vector3(512, 256, 0), new Vector3(512, 320, 0));
+        Vector3 ea = new(512, 256, 0), eb = new(512, 320, 0);
+        var (from, to) = Scene.TrianglesAcross(s.HallNavWithDoor(), ea, eb);
+        var edge = AccessConnections.NavmeshEdge(hall.Navmesh.ToString(), from, to, ea, eb);
         var host = $"ROUTE|{s.HallDoor!.Key}|{chairs[0].Key}";
         var run = s.Run(Cal.Test, [s.F.Master, strip], others: [new OtherCheckRow("functional.route-connectivity", host, edge, hall.Navmesh.ToString())]);
         s.Check(new Expect().Warnings(1)
