@@ -89,4 +89,17 @@ public class AccessHeadRoomRulingsTests
         Assert.Null(band.Band.Strict);
         Assert.Equal("The strict end 136 u of 'npc.head-room' is open for this use: its trials were at a run, and this use is at a walk.", band.StrictHeldOpen);
     }
+
+    [Fact]
+    public void A_use_no_NPC_is_tied_to_in_the_records_read_says_head_room_was_judged_for_no_one()
+    {
+        // The room's own use with an empty list (only visitors through the door, whom no record names): the beam at 130..150 is
+        // a head-room question for no NPC, and the reason says so, apart from "this body was not measured".
+        var (line, u) = Ridged("Rn1", 130, 150, named: false, hook: c => c.Use.OriginOrPackage is null ? c with { Actors = [] } : c);
+        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcNoneTiedToUse height=130 mod=Rn1Bar.esp object=beam target=chair01", line);
+        Assert.Equal("The lowest part of beam from Rn1Bar.esp over an NPC's width is 130 units above the navmesh on the way to chair01, and no NPC is tied to chair01 in the records read. "
+                     + "Head room was judged for no one, so whether an NPC walks under it depends on which NPCs come to use chair01.",
+                     u);
+    }
+
 }

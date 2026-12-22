@@ -49,13 +49,14 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
     /// NPC's height was read and every one is in the row's scope. Otherwise the band is open, with the first NPC they do not speak
     /// for and the reason's code: its height could not be read, or its body is not the one measured (the band then carries the
     /// calibration's sentence). No list (the reader gave none) is a height not read; an empty list (only visitors no record
-    /// names) leaves the head room open.</summary>
+    /// names) is a use no NPC is tied to, judged for no one.</summary>
     public static AccessHeadRoomScope HeadRoomSpeaksFor(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors)
     {
         const string id = AccessBehaviours.NpcHeadRoom;
         var open = new AccessVerdictBand(new AccessBand(null, false, null, false), null, null);
         if (actors is null) return new(open, null, NotAssessedCode.NpcHeightUnread);
-        if (actors.Count == 0) return new(open, null, NotAssessedCode.NpcHeadRoomUnmeasured);
+        // plan 13.90 (3): no NPC is tied to the use in the records read, so head room is judged for no one
+        if (actors.Count == 0) return new(open, null, NotAssessedCode.NpcNoneTiedToUse);
         // plan 13.90 (2): the claim is for an NPC at a walk; an end whose trials were at another pace (or whose pace was not
         // recorded) is open for it. A row the lab's rule does not govern (a test file's) has no trials to carry a pace
         var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;

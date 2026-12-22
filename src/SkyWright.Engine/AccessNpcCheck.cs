@@ -966,7 +966,8 @@ sealed class NpcAccessRun(AccessCheckInput input)
         // plan 13.55 (1): the reason names the NPC the row does not speak for, and carries the calibration's sentences
         var code = _head.Code ?? NotAssessedCode.NpcHeadRoomUnmeasured;
         string who = _head.Outside?.Name ?? actor;
-        return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", Num(at.Height)), ("actor", who), ("target", target),
+        (string, string)[] whose = code == NotAssessedCode.NpcNoneTiedToUse ? [] : [("actor", who)];
+        return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", Num(at.Height)), ("target", target), .. whose,
                                            .. NotAssessedReason.HeldOpen(_head.Band)]);
     }
 
