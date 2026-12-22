@@ -493,6 +493,29 @@ public class AccessS2DetectionReviewTests
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
+    [Theory]
+    [InlineData(false, "outcome NotAssessed at Start: NpcStartObstructed")]
+    [InlineData(true, "outcome NotAssessed at Start: ShapeUnread")]
+    public void Point17_an_actor_covered_on_intact_walking_ground_is_told_apart_from_one_with_no_ground(bool unread, string outcome)
+    {
+        // Plan 13.28 (2): the guest stands on the hall's intact walking ground, and Cover, a selected plugin, stands an object
+        // over it: a solid box, or a crate whose shape cannot be read but whose record bounds cover the guest. Neither is "no
+        // walking ground": each is open with its own reason. Without Cover the chair is reached.
+        var s = new Scene(unread ? "S2p17u" : "S2p17s");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        Review.PlaceGuest(s, hall, new Vector3(400, 256, 0), chair);
+        var rug = Review.Rug(s, hall);
+        var cover = s.F.Plugin("Cover");
+        s.L(unread ? cover.Place(hall, s.F.UnreadStatic("Cover", (new Vector3(-48, -48, 0), new Vector3(48, 48, 128))), new Vector3(400, 256, 0))
+                   : cover.Solid(hall, new Vector3(400, 256, 0), new Vector3(96, 96, 128)), "cover");
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Review.Named(s, [s.F.Master, rug], Part.Outcome | Part.Codes));
+        Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Review.Named(s, [s.F.Master, cover, rug], Part.Outcome | Part.Codes));
+    }
+
     [Fact]
     public void Ruling3_a_hall_whose_back_door_from_outdoors_arrives_beyond_a_wall_is_open_by_the_outdoor_way_not_lost()
     {

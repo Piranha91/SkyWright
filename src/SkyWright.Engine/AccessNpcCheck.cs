@@ -191,10 +191,12 @@ sealed class NpcAccessRun(AccessCheckInput input)
             else
             {
                 // plan 13.23 (2): an actor that starts where there is no walking ground is not assessed; what the game does
-                // with it (moves it to the nearest walking ground, or leaves it standing) is not known from the files
+                // with it (moves it to the nearest walking ground, or leaves it standing) is not known from the files. Plan
+                // 13.28 (2): no walking ground underfoot, an object whose shape could not be read over the actor, and a solid
+                // over the actor on intact walking ground are three different results
                 if (Ground(arm, actorCell) is { } home && home.Scene.Refs.FirstOrDefault(r => r.Key == actor) is { } placed
                     && home.StartAt(V(placed.Position), AccessPass.Strict).Count == 0)
-                    offGround = NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", view.Name(actor)), ("start", view.Place(actorCell)), ("target", view.Name(target)));
+                    offGround = StartCovered(home, view, actor, V(placed.Position), actorCell, view.Name(target));
                 foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
                 {
                     var (samples, stopped) = Follow(arm, view, actor, actorCell, cell!, view.Name(target), pass);
@@ -349,6 +351,27 @@ sealed class NpcAccessRun(AccessCheckInput input)
             }
             return false;
         }
+    }
+
+    /// <summary>Why a named actor has no strict start at <paramref name="p"/> (plan 13.23 (2), 13.28 (2)): no walking ground
+    /// underfoot; else an object whose shape could not be read over it; else the solid over it.</summary>
+    static NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, FormKey actor, Vector3 p, string actorCell, string targetName)
+    {
+        string who = view.Name(actor), start = view.Place(actorCell);
+        if (!g.GroundUnder(p)) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
+        if (g.UnreadAt(p, g.Body(AccessPass.Strict).Radius).FirstOrDefault(-1) is var u && u >= 0)
+        {
+            var why = g.Scene.Unread.First(x => x.Ref == u);
+            return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(g.Scene.Refs[u].Key)), ("file", why.What), ("why", why.Why), ("target", targetName));
+        }
+        // a solid where the actor stands, else one between it and the nearest walking ground under it
+        var near = g.Samples.Select((x, k) => (x, k)).Where(t => MathF.Abs(t.x.P.Z - p.Z) <= AccessNpcGround.Step * 4)
+                            .OrderBy(t => Vector2.DistanceSquared(new(t.x.P.X, t.x.P.Y), new(p.X, p.Y))).Select(t => t.x.P).Take(1);
+        var over = g.StoppersAt(p, AccessPass.Strict, null, unread: false).Concat(near.SelectMany(n => g.StoppersOn(p, n, AccessPass.Strict, null, unread: false)))
+                    .Where(o => g.Scene.Refs[o].Key != actor).FirstOrDefault(-1);
+        if (over < 0) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
+        return NotAssessedReason.Of(NotAssessedCode.NpcStartObstructed, ("actor", who), ("object", view.Name(g.Scene.Refs[over].Key)), ("mod", g.Scene.Refs[over].Plugin),
+                                    ("start", start), ("target", targetName));
     }
 
     /// <summary>Why the strict pass found no start where the generous one did (named only for what this turn measures).</summary>

@@ -551,6 +551,10 @@ public sealed class AccessNpcGround
     /// <summary>The samples a start at <paramref name="p"/> stands on in one pass (plan 13.17 (2): starts are local): those
     /// of the navmesh triangle under it (nearest in height) with a clear line from <paramref name="p"/>. Off every triangle
     /// the strict pass has no start; the generous pass takes the samples within one raster square, again by a clear line.</summary>
+    /// <summary>Whether a stored navmesh triangle lies under <paramref name="p"/> near its height (walking ground underfoot).</summary>
+    public bool GroundUnder(Vector3 p) =>
+        _samples.Any(s => _stored.TryGetValue(s.Tri, out var n) && Inside(n, p.X, p.Y) && MathF.Abs(s.P.Z - p.Z) <= Step * 4);
+
     public IReadOnlyList<int> StartAt(Vector3 p, AccessPass pass)
     {
         var under = _samples.Select((s, k) => (s, k)).Where(x => _stored.TryGetValue(x.s.Tri, out var n) && Inside(n, p.X, p.Y)
