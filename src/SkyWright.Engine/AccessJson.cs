@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -15,8 +16,94 @@ public static class AccessJson
     public static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter(), new NotAssessedReasonConverter() },
+        Converters = { new JsonStringEnumConverter(), new NotAssessedReasonConverter(), new PointConverter(), new BoxConverter() },
     };
+
+    /// <summary>Why a saved point or box is refused on read (plan 11.1's two parts: what the file lacks, what cannot be shown
+    /// from it). A point is every saved <see cref="Vector3"/>: a lost connection's end points, a collision box's corners, a
+    /// triangle's corners, a furniture entry's offset.</summary>
+    public static AccessSentence MissingCoordinate(string axis) => new(
+        $"The saved access result has a point without its {axis} coordinate, as results saved before coordinates were kept have.",
+        "Which place that point named cannot be shown from the file, so the connection or box it belongs to is not read from it.");
+
+    public static AccessSentence MissingCorner(string corner) => new(
+        $"The saved access result has a collision box without its {corner} corner, as results saved before coordinates were kept have.",
+        "What space that box filled cannot be shown from the file, so it is not read from it.");
+
+    public static AccessSentence NonFiniteCoordinate(string axis) => new(
+        $"The saved access result has a point whose {axis} coordinate is not a finite number.",
+        "Which place that point named cannot be shown from the file, so the connection or box it belongs to is not read from it.");
+
+    public static AccessSentence ReversedBox(string axis, float min, float max) => new(
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The saved access result has a collision box whose lowest {axis} ({min:R}) is above its highest ({max:R})."),
+        "What space that box filled cannot be shown from the file, so it is not read from it.");
+
+    static JsonException Refuse(AccessSentence s) => new(s.Text);
+
+    /// <summary>A point as <c>{ "x", "y", "z" }</c>, each a finite number written to round trip. <see cref="Vector3"/> keeps its
+    /// coordinates in fields, which the serializer leaves out by default, so without this every point read back as (0, 0, 0).</summary>
+    public sealed class PointConverter : JsonConverter<Vector3>
+    {
+        public override Vector3 Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            using var doc = JsonDocument.ParseValue(ref reader);
+            var root = doc.RootElement;
+            float Axis(string axis)
+            {
+                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(axis, out var v)) throw Refuse(MissingCoordinate(axis));
+                if (v.ValueKind == JsonValueKind.Number && v.TryGetSingle(out var f) && float.IsFinite(f)) return f;
+                if (v.ValueKind is JsonValueKind.Number or JsonValueKind.String) throw Refuse(NonFiniteCoordinate(axis));
+                throw Refuse(MissingCoordinate(axis));
+            }
+            return new Vector3(Axis("x"), Axis("y"), Axis("z"));
+        }
+
+        public override void Write(Utf8JsonWriter writer, Vector3 value, JsonSerializerOptions options)
+        {
+            foreach (var (axis, v) in new[] { ("x", value.X), ("y", value.Y), ("z", value.Z) })
+                if (!float.IsFinite(v)) throw new InvalidOperationException(NonFiniteCoordinate(axis).Text);
+            writer.WriteStartObject();
+            writer.WriteNumber("x", value.X);
+            writer.WriteNumber("y", value.Y);
+            writer.WriteNumber("z", value.Z);
+            writer.WriteEndObject();
+        }
+    }
+
+    /// <summary>A collision box as <c>{ "min", "max", "layer" }</c>; refused on read when a corner is missing or a minimum lies
+    /// above its maximum.</summary>
+    public sealed class BoxConverter : JsonConverter<AccessBox>
+    {
+        static readonly PointConverter Points = new();
+
+        public override AccessBox Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            using var doc = JsonDocument.ParseValue(ref reader);
+            var root = doc.RootElement;
+            Vector3 Corner(string name)
+            {
+                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(name, out var c)) throw Refuse(MissingCorner(name == "min" ? "lowest" : "highest"));
+                var r = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(c.GetRawText()));
+                r.Read();
+                return Points.Read(ref r, typeof(Vector3), options);
+            }
+            var min = Corner("min"); var max = Corner("max");
+            if (min.X > max.X) throw Refuse(ReversedBox("x", min.X, max.X));
+            if (min.Y > max.Y) throw Refuse(ReversedBox("y", min.Y, max.Y));
+            if (min.Z > max.Z) throw Refuse(ReversedBox("z", min.Z, max.Z));
+            string layer = root.TryGetProperty("layer", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString()! : throw new JsonException("A saved collision box names no layer.");
+            return new AccessBox(min, max, layer);
+        }
+
+        public override void Write(Utf8JsonWriter writer, AccessBox value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("min"); Points.Write(writer, value.Min, options);
+            writer.WritePropertyName("max"); Points.Write(writer, value.Max, options);
+            writer.WriteString("layer", value.Layer);
+            writer.WriteEndObject();
+        }
+    }
 
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
 

@@ -1145,13 +1145,19 @@ public sealed record AccessConnection(AccessConnectionKind Kind, string Record, 
         }
     }
 
-    static string P(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"{v.X:R},{v.Y:R},{v.Z:R}");
+    // a coordinate of -0 is the same place as 0, and Same compares them equal, so the key writes both as 0
+    static string P(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"{v.X + 0f:R},{v.Y + 0f:R},{v.Z + 0f:R}");
+
+    static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
     /// <summary>The connection's own problem, or null.</summary>
     public string? Problem() =>
-        string.IsNullOrWhiteSpace(Record) || string.IsNullOrWhiteSpace(Transition.Space) || string.IsNullOrWhiteSpace(Transition.From) || string.IsNullOrWhiteSpace(Transition.To)
+        !Enum.IsDefined(Kind) ? $"A lost connection has a kind ({(int)Kind}) that does not exist."
+        : string.IsNullOrWhiteSpace(Record) || string.IsNullOrWhiteSpace(Transition.Space) || string.IsNullOrWhiteSpace(Transition.From) || string.IsNullOrWhiteSpace(Transition.To)
             ? "A lost connection names no record or no transition."
         : Kind == AccessConnectionKind.NavmeshEdge && (A is null || B is null) ? "A lost navmesh edge needs its two end points."
+        : Kind == AccessConnectionKind.NavmeshEdge && (!Finite(A!.Value) || !Finite(B!.Value)) ? "A lost navmesh edge has an end point that is not a finite number."
+        : Kind == AccessConnectionKind.NavmeshEdge && A == B ? "A lost navmesh edge has its two end points at one place, so it is no edge."
         : Kind == AccessConnectionKind.Obstacle && (A is not null || B is not null) ? "An obstacle is named by its reference and transition, not by points."
         : null;
 
