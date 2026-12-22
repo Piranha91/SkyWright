@@ -540,6 +540,33 @@ public class AccessS2DetectionReviewTests
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
+    [Fact]
+    public void Ruling7_2_a_back_door_from_outdoors_into_a_part_walled_off_from_the_chair_leaves_the_loss()
+    {
+        // Turn 7 ruling 2 (plan 13.30 (1)): a hall in three parts. The guest stands in the west part, by the hall's own door
+        // from outdoors; the chair stands in the middle part, which Wall, a selected plugin, closes with a wall on each side
+        // (x 400 and x 800); the hall's back door from outdoors arrives in the east part. The outdoor way reaches the hall, but
+        // not a place from which the chair is used: the loss stays. Before the selection the guest walks to the chair.
+        var s = new Scene("S2t7r2");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var chair = s.Chairs(hall, 1, 600, 600, 440)[0];
+        s.Focus(chair);
+        var back = m.LoadDoorOutside(hall, new Vector3(1016, 256, 0), Review.Facing(-1, 0), new Vector3(900, 256, 0),
+                                     new Vector3(4000, 3000, 0), Review.Facing(0, -1), new Vector3(4000, 2940, 0));
+        Review.HallNav(s, hall, (new Vector2(992, 256), back.Inside));
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(400, 0), new Vector2(400, 512)), "west wall");
+        s.L(wall.Wall(hall, new Vector2(800, 0), new Vector2(800, 512)), "east wall");
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Review.Named(s, [m, rug], Part.Outcome | Part.Codes));
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+                     Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
+    }
+
     // ---- turn 7 ruling 1 (plan 13.30 (5)): a sentence a modder reads says "navmesh", never "walking ground" -------------
 
     [Fact]

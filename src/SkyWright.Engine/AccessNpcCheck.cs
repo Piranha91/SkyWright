@@ -176,6 +176,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
 
         // the starts (plan 2.5 step 2): a named use's own actor followed through the door graph; else the room's arrivals and
         // the actors placed in it
+        var stands = Stands(ground, seat, out var senseOpen);
         List<(AccessStart Start, IReadOnlyList<int> Samples, AccessPass? Only)> starts = new();
         NotAssessedReason? startWhy = null;
         var followStopped = new Dictionary<AccessPass, NotAssessedReason>();
@@ -199,7 +200,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
                     offGround = StartCovered(home, view, actor, V(placed.Position), actorCell, view.Name(target));
                 foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
                 {
-                    var (samples, stopped) = Follow(arm, view, actor, actorCell, cell!, view.Name(target), pass);
+                    var (samples, stopped) = Follow(arm, view, actor, actorCell, cell!, view.Name(target), pass, UsePoint(ground, stands, pass));
                     starts.Add((new AccessStart(AccessStartKind.NamedActor, use.ActorOrClass), samples, pass));
                     if (stopped is not null) followStopped[pass] = stopped;
                 }
@@ -219,7 +220,6 @@ sealed class NpcAccessRun(AccessCheckInput input)
             }
         }
 
-        var stands = Stands(ground, seat, out var senseOpen);
         // every start's reach for a body of one pass, with another pass's links or strip crossing (to name what stopped it)
         HashSet<int> ReachWith(AccessPass body, AccessPass? links, bool? strips, bool gaps)
         {
@@ -255,7 +255,8 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// that first got to it; the target cell's starts are the union of all its arrivals. <c>Stopped</c> is the reason when an
     /// arrival beyond the depth limit would have reached a place no arrival within it reached, whatever else was found (plan
     /// 13.21 (1)).</summary>
-    (IReadOnlyList<int> Samples, NotAssessedReason? Stopped) Follow(string arm, IAccessArmView view, FormKey actor, string actorCell, string targetCell, string targetName, AccessPass pass)
+    (IReadOnlyList<int> Samples, NotAssessedReason? Stopped) Follow(string arm, IAccessArmView view, FormKey actor, string actorCell, string targetCell, string targetName, AccessPass pass,
+                                                                    IReadOnlySet<int>? usePoint)
     {
         var g0 = Ground(arm, actorCell);
         var r0 = g0?.Scene.Refs.FirstOrDefault(r => r.Key == actor);
@@ -307,8 +308,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
         if (stopped is null && unread.Count > 0)
             stopped = NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(unread[0].Door)), ("place", view.Place(unread[0].Cell)), ("target", targetName));
         // outdoors leads somewhere new only through another door from outdoors whose arrival no walk here reached, and from
-        // which ground in the target's room that no walk here reached can be walked to (plan 13.28 (1)): a room elsewhere
-        // with a door from outdoors and no way on to the target opens nothing
+        // which a place the target is used from that no walk here reached can be walked to (plan 13.28 (1), 13.30 (1)): a room
+        // elsewhere with a door from outdoors and no way on to the target, or a part of the target's room walled off from the
+        // use, opens nothing
         if (stopped is null && outdoors.Count > 0)
         {
             var exits = outdoors.Select(o => o.Door).ToHashSet();
@@ -321,8 +323,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
         }
         return (arrived.TryGetValue(targetCell, out var at) ? at.Order().ToList() : [], stopped);
 
-        // whether a walk of this pass from samples of a room, through load doors within the depth limit, gets to ground in the
-        // target's room that the walk from the actor did not reach
+        // whether a walk of this pass from samples of a room, through load doors within the depth limit, gets to a place the
+        // target is used from (<paramref name="usePoint"/>; null: any ground in the target's room) that the walk from the actor
+        // did not reach
         bool LeadsToTarget(string cell, IReadOnlyList<int> from)
         {
             var seen = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
@@ -336,7 +339,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
                 var g = Ground(arm, c)!;
                 var fresh = g.Reach(samples, pass).Where(x => !known.Contains(x)).ToHashSet();
                 known.UnionWith(fresh);
-                if (c == targetCell && fresh.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true)) return true;
+                if (c == targetCell && fresh.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true && (usePoint is null || usePoint.Contains(x)))) return true;
                 if (depth + 1 > input.Limits.DoorFollowDepth) continue;
                 foreach (var d in g.Scene.LoadDoors)
                 {
@@ -352,6 +355,12 @@ sealed class NpcAccessRun(AccessCheckInput input)
             return false;
         }
     }
+
+    /// <summary>The samples of the target's room from which the seat is used in one pass: those within the pass's entry band of
+    /// an allowed entry's edge, as <see cref="Steps"/> reads them; null when no entry can be placed (any ground of the room then
+    /// counts).</summary>
+    IReadOnlySet<int>? UsePoint(AccessNpcGround g, List<SeatApproach> stands, AccessPass pass) =>
+        stands.Count == 0 ? null : stands.SelectMany(a => Near(g, a.Edge, BandOf(pass), g.Body(pass).StepUp)).ToHashSet();
 
     /// <summary>Why a named actor has no strict start at <paramref name="p"/> (plan 13.23 (2), 13.28 (2)): no walking ground
     /// underfoot; else an object whose shape could not be read over it; else the solid over it.</summary>
