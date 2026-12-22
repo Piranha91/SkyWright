@@ -2912,7 +2912,7 @@
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. Taking off 96 to 128 u before the face is the scope of the strict end (its count's takeOff).",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. Taking off 96 to 128 u before the face is the scope of the strict end (its count's takeOff). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone.",
       "counts": [
         {
           "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4)",
@@ -3345,6 +3345,32 @@
               "trials": 2
             }
           ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "standing jump from a placed start 96 u before the face onto a 76 u tile ledge: landed 1 of 5 (c1 0 of 1, c2s 1 of 2, c2 0 of 2), a mixed rung, peaks of the refusals 43.7 to 47.4 u (plan 13.57): an observation of the standing row with its placed start; it narrows no end (the strict end's narrowing waits for the coordinator's ruling)",
+          "low": 76,
+          "high": 76,
+          "numerator": 1,
+          "denominator": 5,
+          "scored": true
+        },
+        {
+          "context": "standing jump from a placed start 96 u before the face onto an 88 u tile ledge: refused 0 of 5 over three games (c1 1, c2s 2, c2 2), peaks 56.6 to 57.1 u in c2s and c2: the player meets the face while still rising; from 128 u, 88 u landed in c1 (plan 13.57): an observation of the standing row with its placed start; it narrows no end (the strict end's narrowing waits for the coordinator's ruling)",
+          "low": 88,
+          "high": 88,
+          "numerator": 0,
+          "denominator": 5,
+          "scored": true
+        },
+        {
+          "context": "standing jump from a placed start 96 u before the face onto a 96 u tile ledge: refused 0 of 5 over three games (c1 1, c2s 2, c2 2), peaks 64.4 to 64.7 u in c2s and c2: the player meets the face while still rising; from 128 u, 96 u landed in c1 (plan 13.57): an observation of the standing row with its placed start; it narrows no end (the strict end's narrowing waits for the coordinator's ruling)",
+          "low": 96,
+          "high": 96,
+          "numerator": 0,
+          "denominator": 5,
+          "scored": true
         }
       ],
       "evidence": [

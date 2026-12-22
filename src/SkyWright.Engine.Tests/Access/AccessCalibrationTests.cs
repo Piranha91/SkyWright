@@ -1220,4 +1220,20 @@ public class AccessCalibrationTests
         Assert.Equal(Because("the behaviour 'player.jump.gap-run-up' keeps its generous end open but states no generous end"),
                      Refused(ShippedWith(AccessBehaviours.PlayerJumpGapRunUp, o => o["generousKeptOpen"] = "No failing run-up was found.")));
     }
+    [Fact]
+    public void Standing_jumps_from_a_placed_96_u_refused_at_88_and_96_u_are_observations_that_move_no_end()
+    {
+        // plan 13.57: from a placed 96 u, 88 and 96 u refused 0 of 5 over c1, c2s and c2; 76 u mixed (1 of 5)
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.PlayerJumpStandingHeight);
+        foreach (var (h, n) in new[] { (76f, 1), (88f, 0), (96f, 0) })
+        {
+            var o = Assert.Single(e.Observations.Where(x => x.Low == h && x.Context.Contains("placed start 96 u before", StringComparison.Ordinal)));
+            Assert.Equal((h, n, 5, true), (o.High, o.Numerator, o.Denominator, o.Scored));
+        }
+        // the counts at 88 and 96 u stay c1's (one landing from 128 u, one miss from 96 u), and the strict end does not move
+        foreach (var h in new[] { 88f, 96f })
+            Assert.Equal((1, 2, "c1"), e.Counts.Where(c => c.At.SequenceEqual([h])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
+        Assert.Equal(64f, cal.StrictEnd(AccessBehaviours.PlayerJumpStandingHeight));
+    }
 }
