@@ -87,7 +87,18 @@ public static class AccessBehaviours
 
 /// <summary>A count behind a value: in <paramref name="Class"/>, <paramref name="Numerator"/> of <paramref name="Denominator"/>
 /// trials did the thing the entry's quantity names; <paramref name="Scored"/> is false for a pilot the source did not score.</summary>
-public sealed record AccessCount(string Class, int Numerator, int Denominator, bool Scored);
+public sealed record AccessCount(string Class, int Numerator, int Denominator, bool Scored)
+{
+    /// <summary>The value or values of the entry's quantity, in its unit, at which the count's trials were run ("at" in the
+    /// file); empty for a count that stands for no value of the quantity (a control or another condition).</summary>
+    public IReadOnlyList<float> At { get; init; } = [];
+    /// <summary>The games the count's trials ran in, with the trials in each ("games" in the file); empty for a count that
+    /// follows an earlier source record rather than this lab's games. The trials add up to the denominator.</summary>
+    public IReadOnlyList<AccessGameTrials> Games { get; init; } = [];
+}
+
+/// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>
+public sealed record AccessGameTrials(string Game, int Trials);
 
 /// <summary>What was seen in one context, kept as seen: the range of the quantity in that context and the trials. An
 /// observation never becomes a band end or an exclusion width.</summary>
@@ -99,6 +110,11 @@ public sealed record AccessBand(float? Generous, bool GenerousInclusive, float? 
     public bool GenerousOpen => Generous is null;
     public bool StrictOpen => Strict is null;
 }
+
+/// <summary>A band as the detectors read it (plan 13.19 (3)): an end the lab measured but has not settled by its own rule is
+/// open here, and its reason says, in one plain sentence, what count it rests on and what the rule still asks for. The
+/// measured value stays in the file and in <see cref="AccessCalibrationEntry.Band"/>.</summary>
+public sealed record AccessVerdictBand(AccessBand Band, string? GenerousHeldOpen, string? StrictHeldOpen);
 
 /// <summary>What kind of thing an entry calibrates: a numeric threshold, a yes-or-no (or named) behaviour, or a ruling.</summary>
 public enum AccessEntryType { Threshold, Category, Rule }
@@ -128,6 +144,11 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     public string? Answer { get; init; }
     public string? Scope { get; init; }
     public IReadOnlyList<AccessObservation> Observations { get; init; } = [];
+    /// <summary>Whether any count of the entry names the lab games it ran in; an entry whose counts name none follows an
+    /// earlier source record and is exempt from the lab's rule.</summary>
+    public bool FromLabGames => Counts.Any(c => c.Games.Count > 0);
+    /// <summary>The band as the detectors read it: a measured end the lab's rule has not settled is open, with its reason.</summary>
+    public AccessVerdictBand Verdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
 }
 
 /// <summary>The file could not be used; the message is one plain sentence: what went wrong and what to try.</summary>
@@ -157,11 +178,16 @@ public sealed class AccessCalibration
     public AccessCalibrationEntry Entry(string id) => Entries.TryGetValue(id, out var e) ? e
         : throw new ArgumentException($"the access calibration has no behaviour '{id}'");
 
+    /// <summary>The band as measured, ends the lab has not yet settled included: for people and for the file's own checks.
+    /// A detector reads <see cref="ForVerdict"/>, <see cref="GenerousEnd"/> and <see cref="StrictEnd"/>.</summary>
     public AccessBand Band(string id) => Entry(id).Band;
-    /// <summary>The end that favours access (null: open).</summary>
-    public float? GenerousEnd(string id) => Band(id).Generous;
-    /// <summary>The end that is certain (null: open).</summary>
-    public float? StrictEnd(string id) => Band(id).Strict;
+    /// <summary>The band a verdict may use (plan 13.19 (3)): an end that rests on this lab's games is open until the lab's
+    /// rule settles it, and the reason says why.</summary>
+    public AccessVerdictBand ForVerdict(string id) => Entry(id).Verdict;
+    /// <summary>The end that favours access, as a verdict may use it (null: open, or measured and not yet settled).</summary>
+    public float? GenerousEnd(string id) => ForVerdict(id).Band.Generous;
+    /// <summary>The end that is certain, as a verdict may use it (null: open, or measured and not yet settled).</summary>
+    public float? StrictEnd(string id) => ForVerdict(id).Band.Strict;
     /// <summary>Whether a behaviour is settled: measured, or a rule. Observation and model rows are not settled.</summary>
     public bool IsSettled(string id) => Entry(id).Status is "measured" or "rule";
 
@@ -337,7 +363,29 @@ public sealed class AccessCalibration
             if (c.ValueKind != JsonValueKind.Object) throw Refuse(source, $"a count of '{id}' is not a JSON object");
             string cls = Str(c, "class", source);
             var (ni, di) = Trials(c, $"the count '{cls}' of '{id}'", source);
-            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)));
+            var at = new List<float>();
+            if (c.TryGetProperty("at", out var ats) && ats.ValueKind != JsonValueKind.Null)
+            {
+                if (ats.ValueKind != JsonValueKind.Array || ats.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.Number || v.GetSingle() < 0))
+                    throw Refuse(source, $"the count '{cls}' of '{id}' gives its values as something other than a list of numbers that are not negative");
+                at.AddRange(ats.EnumerateArray().Select(v => v.GetSingle()));
+            }
+            var games = new List<AccessGameTrials>();
+            if (c.TryGetProperty("games", out var gs) && gs.ValueKind != JsonValueKind.Null)
+            {
+                if (gs.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the games of the count '{cls}' of '{id}' are not a list");
+                foreach (var gm in gs.EnumerateArray())
+                {
+                    if (gm.ValueKind != JsonValueKind.Object || !gm.TryGetProperty("game", out var gn) || gn.ValueKind != JsonValueKind.String
+                        || string.IsNullOrWhiteSpace(gn.GetString()) || !gm.TryGetProperty("trials", out var gt) || gt.ValueKind != JsonValueKind.Number
+                        || !gt.TryGetInt32(out int gti) || gti <= 0)
+                        throw Refuse(source, $"a game of the count '{cls}' of '{id}' does not give its name and a positive whole number of trials");
+                    games.Add(new AccessGameTrials(gn.GetString()!, gti));
+                }
+                if (games.Sum(x => x.Trials) != di)
+                    throw Refuse(source, $"the games of the count '{cls}' of '{id}' hold {games.Sum(x => x.Trials)} trials, not the {di} it counts");
+            }
+            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at, Games = games });
         }
         var observations = new List<AccessObservation>();
         if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)
@@ -358,15 +406,41 @@ public sealed class AccessCalibration
         // a shipped row that claims measured trials must carry them
         if (purpose == "shipped" && status is "measured" or "band" or "model" && counts.Count == 0)
             throw Refuse(source, $"the shipped behaviour '{id}' claims measured trials but gives no counts");
-        // a shipped threshold's ends rest on scored counts: the strict end on one in which every one of at least two trials did
-        // what the quantity names (a single trial never sets it), the generous end on one in which none did
+        // a shipped threshold's ends each rest on a scored count at that end's own value (plan 13.16 (3)): the strict end on one
+        // in which every one of at least two trials did what the quantity names, run at the end or beyond it in the hard
+        // direction only (a single trial, or a count that also holds easier values, never sets it); the generous end on one
+        // that holds the end's value and in which every trial failed. A value a fraction past the end rounds to it toward the
+        // end's own side (27.3 u climbed sets a strict step of 27, a failure at 180.05 a generous end of 181).
         if (purpose == "shipped" && type == AccessEntryType.Threshold && status is "measured" or "band")
         {
-            if (s is not null && !counts.Any(k => k.Scored && k.Denominator >= 2 && k.Numerator == k.Denominator))
-                throw Refuse(source, $"the strict end of '{id}' rests on no scored count in which every one of at least two trials did what its quantity names");
-            if (g is not null && !counts.Any(k => k.Scored && k.Numerator == 0))
-                throw Refuse(source, $"the generous end of '{id}' rests on no scored count in which every trial failed");
+            bool higher = favours == AccessFavours.Higher;
+            if (s is { } sEnd && !counts.Any(k => k.Scored && k.Denominator >= 2 && k.Numerator == k.Denominator && k.At.Count > 0
+                                              && k.At.All(v => higher ? v >= sEnd : v <= sEnd)
+                                              && k.At.Any(v => Same(v, sEnd) || Same(higher ? MathF.Floor(v) : MathF.Ceiling(v), sEnd))))
+                throw Refuse(source, $"the strict end {Num(sEnd)} of '{id}' rests on no scored count at that value in which every one of at least two trials did what its quantity names");
+            if (g is { } gEnd && !counts.Any(k => k.Scored && k.Numerator == 0
+                                              && k.At.Any(v => Same(v, gEnd) || Same(higher ? MathF.Ceiling(v) : MathF.Floor(v), gEnd))))
+                throw Refuse(source, $"the generous end {Num(gEnd)} of '{id}' rests on no scored count at that value in which every trial failed");
         }
+
+        // the lab's rule (plan 13.19, sharpened by 13.20; lab/CAL-PLAN.md: every borderline rung gets at least four attempts
+        // across at least two fresh games): an end that rests on this lab's games is settled only by one count at that end's
+        // own value, and at no other value, holding at least four attempts in at least two distinct games (a game named
+        // twice counts once), every one passed for the strict end and every one failed for the generous end. A count pooled
+        // over several values never settles an end. An entry whose counts name no games follows an earlier source record
+        // and is exempt.
+        string? gHeld = null, sHeld = null;
+        if (type == AccessEntryType.Threshold && counts.Any(k => k.Games.Count > 0))
+        {
+            bool higher = favours == AccessFavours.Higher;
+            if (s is { } sEnd)
+                sHeld = HeldOpen(id, unit, "strict", sEnd, true,
+                    counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)));
+            if (g is { } gEnd)
+                gHeld = HeldOpen(id, unit, "generous", gEnd, false,
+                    counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)));
+        }
+        var verdict = new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld);
 
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
@@ -385,9 +459,38 @@ public sealed class AccessCalibration
                                           Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source))
         {
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
-            Scope = scope.Length > 0 ? scope : null, Observations = observations,
+            Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict,
         };
     }
+
+    /// <summary>Whether every value of a count is the end itself, or rounds to it on the end's side: only then are all its
+    /// trials attempts at that end's own value.</summary>
+    static bool OnlyAt(AccessCount k, float end, Func<float, float> round) =>
+        k.At.Count > 0 && k.At.All(v => Same(v, end) || Same(round(v), end));
+
+    /// <summary>Null when the end is settled by the lab's rule; otherwise the one plain sentence a detector gives for holding it
+    /// open, naming the count it rests on and what the rule still asks for.</summary>
+    static string? HeldOpen(string id, string unit, string side, float end, bool strict, IEnumerable<AccessCount> atEnd)
+    {
+        var best = atEnd.Select(k => (Attempts: k.Games.Sum(x => x.Trials), Games: k.Games.Select(x => x.Game).Distinct(StringComparer.Ordinal).Count()))
+                        .OrderByDescending(t => t.Attempts >= 4 && t.Games >= 2).ThenByDescending(t => t.Attempts).ThenByDescending(t => t.Games)
+                        .Select(t => ((int Attempts, int Games)?)t).FirstOrDefault();
+        if (best is { Attempts: >= 4, Games: >= 2 }) return null;
+        string what = $"The {side} end {Num(end)} {unit} of '{id}' is open for verdicts";
+        if (best is not { } b)
+            return what + $": no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.";
+        string outcome = strict ? "every one passed" : "every one failed";
+        var missing = new List<string>();
+        if (b.Attempts < 4) missing.Add(4 - b.Attempts == 1 ? "one more attempt" : $"{Words(4 - b.Attempts)} more attempts");
+        if (b.Games < 2) missing.Add("a second game");
+        return what + $": it rests on {b.Attempts} {(b.Attempts == 1 ? "attempt" : "attempts")} in {Words(b.Games)} {(b.Games == 1 ? "game" : "games")}, {outcome}, "
+                    + $"and the lab's rule asks for at least four attempts across at least two games, so it needs {string.Join(" and ", missing)}.";
+    }
+
+    static string Words(int n) => n switch { 1 => "one", 2 => "two", 3 => "three", 4 => "four", 5 => "five", 6 => "six", 7 => "seven", 8 => "eight", 9 => "nine", _ => n.ToString(CultureInfo.InvariantCulture) };
+
+    static bool Same(float a, float b) => MathF.Abs(a - b) < 1e-3f;
+    static string Num(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
     static (int N, int D) Trials(JsonElement c, string what, string source)
     {
