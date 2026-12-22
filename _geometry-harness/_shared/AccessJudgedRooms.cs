@@ -18,8 +18,9 @@ public static class AccessJudgedRooms
     public const string Measured = "measured by the scan", BehindDoor = "behind a door", ActorRoom = "a named actor's own room";
 
     /// <summary>One room to judge: its form key, editor id, why it is listed, how many doors from a measured room (-1: an actor's
-    /// room), the room it was reached from, and its uses in the candidate arm by class.</summary>
-    public sealed record Room(string Cell, string? EditorId, string Reason, int Depth, string? Via, int NpcUses, int PlayerUses);
+    /// room), the room it was reached from, its uses in the candidate arm by class, and the interior rooms one load door away
+    /// in any arm (listed or not).</summary>
+    public sealed record Room(string Cell, string? EditorId, string Reason, int Depth, string? Via, int NpcUses, int PlayerUses, IReadOnlyList<string> Neighbours);
 
     /// <summary>The rooms in order (measured, then by depth, then actors' rooms); the names given that are no interior cell of
     /// any arm (exterior cells, unknown names); the depth followed.</summary>
@@ -90,7 +91,8 @@ public static class AccessJudgedRooms
             if (candidate.Cells.Contains(c))
                 foreach (var u in candidate.Population(candidate.ViewOf(c, candidate.Combined, matchLinks: false), named).Uses)
                     if (u.Use.Class == ActorClass.Npc) npc++; else player++;
-            list.Add(new Room(c.ToString(), Edid(c), why, d, via, npc, player));
+            var near = edges.TryGetValue(c, out var e) ? e.Select(x => Edid(FormKey.Factory(x)) ?? x).ToList() : [];
+            list.Add(new Room(c.ToString(), Edid(c), why, d, via, npc, player, near));
         }
         static int Rank(Room r) => r.Reason == Measured ? 0 : r.Reason == BehindDoor ? 1 : 2;
         return new Result(list.OrderBy(Rank).ThenBy(r => r.Depth).ThenBy(r => r.EditorId ?? r.Cell, StringComparer.OrdinalIgnoreCase).ToList(), notInterior, depth);
@@ -102,8 +104,8 @@ public static class AccessJudgedRooms
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"# rooms to judge: {r.Rooms.Count(x => x.Reason == Measured)} measured, {r.Rooms.Count(x => x.Reason == BehindDoor)} behind a door (up to {r.Depth} doors), {r.Rooms.Count(x => x.Reason == ActorRoom)} named actors' rooms");
-        sb.AppendLine("# cell\teditor id\treason\tdepth\tvia\tNPC uses\tplayer uses");
-        foreach (var x in r.Rooms) sb.AppendLine($"{x.Cell}\t{x.EditorId}\t{x.Reason}\t{x.Depth}\t{x.Via}\t{x.NpcUses}\t{x.PlayerUses}");
+        sb.AppendLine("# cell\teditor id\treason\tdepth\tvia\tNPC uses\tplayer uses\trooms one load door away");
+        foreach (var x in r.Rooms) sb.AppendLine($"{x.Cell}\t{x.EditorId}\t{x.Reason}\t{x.Depth}\t{x.Via}\t{x.NpcUses}\t{x.PlayerUses}\t{string.Join(", ", x.Neighbours)}");
         return sb.ToString();
     }
 

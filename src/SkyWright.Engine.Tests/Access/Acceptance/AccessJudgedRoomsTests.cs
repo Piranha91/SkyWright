@@ -53,6 +53,8 @@ public class AccessJudgedRoomsTests
         Assert.False(by.ContainsKey("Jr1F"));                                                       // five doors away
         Assert.Equal((AccessJudgedRooms.ActorRoom, "Jr1A"), (by["Jr1H"].Reason, by["Jr1H"].Via));
         Assert.False(by.ContainsKey("Jr1X"));
+        Assert.Equal(["Jr1A", "Jr1C"], by["Jr1B"].Neighbours.Order().ToList());
+        Assert.Equal(["Jr1D", "Jr1F"], by["Jr1E"].Neighbours.Order().ToList());   // a neighbour past the depth is named, not listed
         Assert.True(by["Jr1A"].NpcUses >= 1);
         Assert.Equal(["Jr1A", "Jr1B", "Jr1G", "Jr1C", "Jr1D", "Jr1E", "Jr1H"], res.Rooms.Select(x => x.EditorId!).ToList());
 
