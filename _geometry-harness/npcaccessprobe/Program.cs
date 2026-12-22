@@ -28,7 +28,8 @@ using SkyWright.RunLog;
 using var __run = RunLog.BeginProcess("npcaccessprobe", args);
 if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 {
-    Console.WriteLine("npcaccessprobe --census [--order FILE] --instance DIR --profile NAME --game DIR --output DIR [--primitive-solidity FILE] [--cells A,B]");
+    Console.WriteLine("npcaccessprobe --census [--order FILE | --arm-orders FILE] --instance DIR --profile NAME --game DIR --output DIR [--primitive-solidity FILE] [--cells A,B]");
+    Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
     return args.Length == 0 ? 2 : 0;
 }
 try
