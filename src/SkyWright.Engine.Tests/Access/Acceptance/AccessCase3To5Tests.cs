@@ -117,7 +117,7 @@ public class AccessCase4BarrierTests
 
     [Theory]
     [InlineData(Cal.Test)]
-    [InlineData(Cal.Shipped)]
+    [InlineData(Cal.BeforePlayerLab)]
     public void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit(Cal cal)
     {
         var (s, chair, plugin, screen, _) = Build();
@@ -197,11 +197,11 @@ public class AccessCase5LedgeJumpTests
     }
 
     [Fact]
-    public void With_the_shipped_file_the_jump_limits_are_not_assessed()
+    public void With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed()
     {
         var (s, chair, plugin, hall) = Build();
         using var _s = s;
-        var run = s.Run(Cal.Shipped, [s.F.Master, plugin], Scene.Ordinary);
+        var run = s.Run(Cal.BeforePlayerLab, [s.F.Master, plugin], Scene.Ordinary);
         s.Check(new Expect().Warnings(0)
                  .Player(1, (1, NA(Step.StanceReached, Code.JumpLimitsUnmeasured, ("place", hall.EditorId), ("target", s.Name(chair)), ("height", "130")))),
                 run, Show.Warnings | Show.PlayerUses);

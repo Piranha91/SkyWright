@@ -92,6 +92,33 @@ public class AccessTestCalibrationFileTests
         Assert.Equal(48, cal.ForSetup(AccessBehaviours.PlayerJumpStandingHeight, MovementSetup.OrdinaryName)!.Band.Strict);
     }
 
+    /// <summary>The frozen file of plan 13.13: the calibration as it was before the player lab games, for the cases whose
+    /// expectation is "this row is not measured, so no verdict".</summary>
+    internal const string BeforePlayerLab = "test-before-player-lab.json";
+
+    [Fact]
+    public void The_file_before_the_player_lab_keeps_the_rows_the_lab_measured_unmeasured()
+    {
+        Assert.Throws<AccessCalibrationException>(() => AccessCalibration.ReadFile(TestPath(BeforePlayerLab)));
+        var cal = AccessCalibration.ReadFile(TestPath(BeforePlayerLab), allowTest: true);
+        Assert.Equal("test", cal.Purpose);
+        Assert.Empty(cal.CalibratedSetups);
+        foreach (var id in new[] { AccessBehaviours.PlayerStepUp, AccessBehaviours.PlayerSlopeMesh, AccessBehaviours.PlayerJumpStandingHeight,
+                                   AccessBehaviours.PlayerJumpRunningHeight, AccessBehaviours.PlayerJumpGap, AccessBehaviours.LayerStaticBlocksPlayerBody,
+                                   AccessBehaviours.LayerStaticSupportsPlayer, AccessBehaviours.LayerStaticStopsAim,
+                                   AccessBehaviours.PlayerBodyRadius, AccessBehaviours.PlayerBodyHeight, AccessBehaviours.PlayerDropNoDamage,
+                                   AccessBehaviours.PlayerSlopeMeshStand, AccessBehaviours.PlayerGapWithoutJump, AccessBehaviours.PlayerJumpCeiling,
+                                   AccessBehaviours.PlayerAimLineSlit, AccessBehaviours.PlayerPromptNeedsCollision, AccessBehaviours.PlayerLockKeyOnly,
+                                   AccessBehaviours.PlayerLockPickable })
+        {
+            Assert.Equal("open", cal.Entry(id).Status);
+            Assert.Equal(new AccessBand(null, false, null, false), cal.Band(id));
+        }
+        Assert.Equal("observed", cal.Entry(AccessBehaviours.PlayerPickLength).Status);
+        Assert.Equal(LayerAnswer.Open, cal.LayerEffect("SKYL_STATIC", AccessActorField.Player, AccessLayerEffect.StopsAim));
+        Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.Supports));
+    }
+
     [Fact]
     public void The_hash_is_the_files_bytes_and_one_band_changes_it()
     {

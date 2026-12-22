@@ -39,7 +39,7 @@ public class AccessCase6AlternativesTests
 {
     [Theory]
     [InlineData(Cal.Test)]
-    [InlineData(Cal.Shipped)]
+    [InlineData(Cal.BeforePlayerLab)]
     public void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere(Cal cal)
     {
         var (s, hall, _) = DividedHall.Build("Ac6");

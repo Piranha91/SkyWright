@@ -40,14 +40,21 @@ public static class AccessBehaviours
     public const string PlayerBodyHeight = "player.body-height";
     public const string PlayerSlopeTerrain = "player.slope-terrain";
     public const string PlayerSlopeMesh = "player.slope-mesh";
+    public const string PlayerSlopeMeshStand = "player.slope-mesh-stand";
     public const string PlayerJumpStandingHeight = "player.jump.standing-height";
     public const string PlayerJumpRunningHeight = "player.jump.running-height";
     public const string PlayerJumpGap = "player.jump.gap";
+    public const string PlayerGapWithoutJump = "player.gap-without-jump";
+    public const string PlayerJumpCeiling = "player.jump.ceiling";
     public const string PlayerJumpSetups = "player.jump.setups";
     public const string PlayerDropNoDamage = "player.drop-no-damage";
     public const string PlayerPickLength = "player.pick-length";
     public const string PlayerPickLineStops = "player.pick-line-stops";
+    public const string PlayerAimLineSlit = "player.aim-line-slit";
+    public const string PlayerPromptNeedsCollision = "player.prompt-needs-collision";
     public const string PlayerLoadDoorLanding = "player.load-door-landing";
+    public const string PlayerLockKeyOnly = "player.lock.key-only";
+    public const string PlayerLockPickable = "player.lock.pickable";
     public const string LayerStaticBlocksNpcBody = "layers.static.blocks-npc-body";
     public const string LayerStaticSupportsNpc = "layers.static.supports-npc";
     public const string LayerStaticBlocksPlayerBody = "layers.static.blocks-player-body";
@@ -56,9 +63,10 @@ public static class AccessBehaviours
     public const string LayersOther = "layers.other";
 
     /// <summary>Behaviours that can also be calibrated per movement setup: an entry "&lt;id&gt;@&lt;setup&gt;" holds that setup's
-    /// value; the plain id holds the ordinary game's.</summary>
+    /// value; the plain id holds the ordinary game's. The jump's headroom and the gap crossed without a jump depend on the
+    /// movement setup like the other jump rows (plan 13.13).</summary>
     public static readonly IReadOnlySet<string> PerSetup = new HashSet<string>(StringComparer.Ordinal)
-        { PlayerJumpStandingHeight, PlayerJumpRunningHeight, PlayerJumpGap, PlayerDropNoDamage };
+        { PlayerJumpStandingHeight, PlayerJumpRunningHeight, PlayerJumpGap, PlayerDropNoDamage, PlayerJumpCeiling, PlayerGapWithoutJump };
 
     /// <summary>The id of a behaviour under a setup ("ordinary" is the plain id).</summary>
     public static string ForSetup(string id, string setup) =>
@@ -69,9 +77,10 @@ public static class AccessBehaviours
     [
         NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
-        PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerJumpStandingHeight,
-        PlayerJumpRunningHeight, PlayerJumpGap, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength, PlayerPickLineStops,
-        PlayerLoadDoorLanding, LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
+        PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
+        PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerJumpCeiling, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
+        PlayerPickLineStops, PlayerAimLineSlit, PlayerPromptNeedsCollision, PlayerLoadDoorLanding, PlayerLockKeyOnly, PlayerLockPickable,
+        LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
         LayerStaticStopsAim, LayersOther,
     ];
 }
@@ -349,6 +358,15 @@ public sealed class AccessCalibration
         // a shipped row that claims measured trials must carry them
         if (purpose == "shipped" && status is "measured" or "band" or "model" && counts.Count == 0)
             throw Refuse(source, $"the shipped behaviour '{id}' claims measured trials but gives no counts");
+        // a shipped threshold's ends rest on scored counts: the strict end on one in which every one of at least two trials did
+        // what the quantity names (a single trial never sets it), the generous end on one in which none did
+        if (purpose == "shipped" && type == AccessEntryType.Threshold && status is "measured" or "band")
+        {
+            if (s is not null && !counts.Any(k => k.Scored && k.Denominator >= 2 && k.Numerator == k.Denominator))
+                throw Refuse(source, $"the strict end of '{id}' rests on no scored count in which every one of at least two trials did what its quantity names");
+            if (g is not null && !counts.Any(k => k.Scored && k.Numerator == 0))
+                throw Refuse(source, $"the generous end of '{id}' rests on no scored count in which every trial failed");
+        }
 
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
