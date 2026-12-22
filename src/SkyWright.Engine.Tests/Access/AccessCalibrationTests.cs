@@ -219,6 +219,32 @@ public class AccessCalibrationTests
                      + Tail.Replace("access-calibration.json", "access-calibration.json"), e.Message);
     }
 
+    [Fact]
+    public void The_jump_headroom_and_the_gap_without_a_jump_are_calibrated_per_setup()
+    {
+        // plan 13.13 (4): both depend on the movement setup, like the other jump rows
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(TestPath()))!.AsObject();
+        var rows = doc["behaviours"]!.AsArray();
+        System.Text.Json.Nodes.JsonObject ForC1(string id, float generous, float strict)
+        {
+            var row = rows.Select(n => n!.AsObject()).Single(o => (string?)o["id"] == id).DeepClone().AsObject();
+            row["id"] = id + "@C1"; row["status"] = "measured";
+            row["generous"] = generous; row["generousInclusive"] = true; row["strict"] = strict; row["strictInclusive"] = true;
+            row["evidence"] = new System.Text.Json.Nodes.JsonArray("test fixture: declared for setup C1, not a game measurement");
+            return row;
+        }
+        rows.Add(ForC1(AccessBehaviours.PlayerJumpCeiling, 240, 240));
+        rows.Add(ForC1(AccessBehaviours.PlayerGapWithoutJump, 176, 176));
+        AccessCalibration? cal = null;
+        var refused = Record.Exception(() => cal = AccessCalibration.Parse(Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-measured.json", allowTest: true));
+        Assert.True(refused is null, refused?.Message);
+        Assert.Equal(240f, cal!.ForSetup(AccessBehaviours.PlayerJumpCeiling, "C1")!.Band.Strict);
+        Assert.Equal(176f, cal.ForSetup(AccessBehaviours.PlayerGapWithoutJump, "C1")!.Band.Strict);
+        Assert.Equal("open", cal.ForSetup(AccessBehaviours.PlayerJumpCeiling, MovementSetup.OrdinaryName)!.Status);
+        // a row that does not depend on the setup still takes no setup entry
+        Assert.Throws<ArgumentException>(() => AccessBehaviours.ForSetup(AccessBehaviours.PlayerStepUp, "C1"));
+    }
+
     // ---- the rules the lab's player rows rely on (B1a-B6b, 2026-12-21) ----
 
     static System.Text.Json.Nodes.JsonObject Count(string cls, int n, int d, bool scored = true) =>

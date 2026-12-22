@@ -63,9 +63,10 @@ public static class AccessBehaviours
     public const string LayersOther = "layers.other";
 
     /// <summary>Behaviours that can also be calibrated per movement setup: an entry "&lt;id&gt;@&lt;setup&gt;" holds that setup's
-    /// value; the plain id holds the ordinary game's.</summary>
+    /// value; the plain id holds the ordinary game's. The jump's headroom and the gap crossed without a jump depend on the
+    /// movement setup like the other jump rows (plan 13.13).</summary>
     public static readonly IReadOnlySet<string> PerSetup = new HashSet<string>(StringComparer.Ordinal)
-        { PlayerJumpStandingHeight, PlayerJumpRunningHeight, PlayerJumpGap, PlayerDropNoDamage };
+        { PlayerJumpStandingHeight, PlayerJumpRunningHeight, PlayerJumpGap, PlayerDropNoDamage, PlayerJumpCeiling, PlayerGapWithoutJump };
 
     /// <summary>The id of a behaviour under a setup ("ordinary" is the plain id).</summary>
     public static string ForSetup(string id, string setup) =>
