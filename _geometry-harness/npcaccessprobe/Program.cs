@@ -31,8 +31,15 @@ using SkyWright.RunLog;
 //   not-assessed by reason, the arms built, the rooms read, time per room and in total, peak memory) in --output.
 //   --cells    judge only the uses of these interior cells (editor ids or form keys); every other cell stays readable, so the
 //              walks through doors still follow into them
+//   --cells-file FILE  the same, from a list file (the first column of each line; # starts a comment), as --rooms-to-judge writes
 //   --calibration, --primitive-solidity  default: the build's shipped Data\access-calibration.json and Data\primitive-solidity.json
 //   An undo set (the cause search) is not built in this version: such a measurement is said to be not built, with that reason.
+//
+// usage: npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]
+//   writes rooms-to-judge.tsv and rooms-to-judge.md in --output: the rooms the evaluation's scan measured (the cells of its
+//   route-cut output for the candidate; default: beside the candidates folder, outputs/geometry.route-cut/<candidate>.route-cut-rows.json.gz),
+//   every room behind their load doors up to the NPC check's door depth in either arm, and each named actor's own room for a
+//   use in a listed room, with the uses in each (AccessJudgedRooms)
 //
 // usage: npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE
 //   writes the arm-orders file of an in-place evaluation already on disk (its entry and its candidates folder)
@@ -43,29 +50,31 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 {
     Console.WriteLine("npcaccessprobe --census [--order FILE | --arm-orders FILE] --instance DIR --profile NAME --game DIR --output DIR [--primitive-solidity FILE] [--cells A,B]");
     Console.WriteLine("    with --arm-orders: [--motion-cache DIR | --no-motion-cache] [--whole-synthetic-arms]");
-    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B] [--calibration FILE] [--primitive-solidity FILE]");
+    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE]");
+    Console.WriteLine("npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
     return args.Length == 0 ? 2 : 0;
 }
 try
 {
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false;
+    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false;
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
         if (flag == "--census") { census = true; continue; }
         if (flag == "--check") { check = true; continue; }
+        if (flag == "--rooms-to-judge") { rooms = true; continue; }
         if (flag == "--write-arm-orders") { writeArms = true; continue; }
         if (flag == "--no-motion-cache") { noCache = true; continue; }
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--order" or "--primitive-solidity" or "--cells"
-                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration")
+                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan")
             || i + 1 >= args.Length || args[i + 1].StartsWith("--") || !values.TryAdd(flag, args[++i]))
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
     string Need(string key) => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v
-        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : "census")} run.");
+        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : rooms ? "rooms-to-judge" : "census")} run.");
     if (writeArms)
     {
         var ao = AccessArmOrders.FromInPlaceRun(Need("--entry"), Need("--candidates"), Mo2Instance.Folders(Path.GetFullPath(Need("--instance"))).ModsDir);
@@ -75,8 +84,8 @@ try
         Console.WriteLine($"npcaccessprobe: wrote {outFile}: {ao.Previous.Arm} -> {ao.Candidate.Arm}, {ao.Selection.Count} selected mods");
         return 0;
     }
-    if (check && census) throw new InvalidDataException("--check and --census are two runs; give one of them.");
-    if (!census && !check) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
+    if ((check ? 1 : 0) + (census ? 1 : 0) + (rooms ? 1 : 0) > 1) throw new InvalidDataException("--check, --census and --rooms-to-judge are separate runs; give one of them.");
+    if (!census && !check && !rooms) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
     string instance = Path.GetFullPath(Need("--instance")), game = Path.GetFullPath(Need("--game")), profile = Need("--profile");
     string output = Path.GetFullPath(Need("--output"));
     var folders = Mo2Instance.Folders(instance);
@@ -84,8 +93,20 @@ try
     if (OutputFolderPolicy.ReadOnlyWorkRefusal(output, layout) is { } refusal) throw new InvalidDataException(refusal);
     IReadOnlyList<PrimitiveMeasurement>? table = null; string tableHash = "none";
     if (values.TryGetValue("--primitive-solidity", out var tablePath)) (table, tableHash) = PrimitiveSolidity.ReadFile(tablePath);
+    if (values.ContainsKey("--cells") && values.ContainsKey("--cells-file")) throw new InvalidDataException("--cells and --cells-file name the rooms twice; give one of them.");
     HashSet<string>? cells = values.TryGetValue("--cells", out var c)
-        ? c.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        ? c.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase)
+        : values.TryGetValue("--cells-file", out var cf) ? AccessJudgedRooms.ReadList(Path.GetFullPath(cf)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+    if (cells is { Count: 0 }) throw new InvalidDataException("The rooms file names no room; check that it is a list --rooms-to-judge wrote.");
+
+    if (rooms)
+    {
+        Directory.CreateDirectory(output);
+        var res = AccessRoomsToJudgeRun.Run(Need("--arm-orders"), instance, profile, game, output, values.GetValueOrDefault("--scan"), Console.WriteLine);
+        Console.WriteLine($"npcaccessprobe: {res.Rooms.Count(r => r.Reason == AccessJudgedRooms.Measured)} rooms measured, {res.Rooms.Count(r => r.Reason == AccessJudgedRooms.BehindDoor)} behind doors, "
+                          + $"{res.Rooms.Count(r => r.Reason == AccessJudgedRooms.ActorRoom)} actors' rooms; {res.Rooms.Sum(r => r.NpcUses):N0} NPC uses; {Path.Combine(output, "rooms-to-judge.md")}");
+        return 0;
+    }
 
     if (check)
     {
