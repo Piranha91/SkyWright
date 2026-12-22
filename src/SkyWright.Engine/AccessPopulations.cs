@@ -1,0 +1,125 @@
+namespace SkyWright.Engine;
+
+// WHO QUALIFIES, AND WHICH CELLS ARE MEASURED (plan 2026-12-21 interaction access, sections 2.2 and 2.3; stage S1 items 3 to 5).
+// The types a population and a cell decision are saved in, and the cell rule itself (pure: two views' units in, the differing
+// units out). Which references a view holds and which plugin's record wins is the order walk's
+// (_geometry-harness/_shared/AccessOrderRead.cs); these records are what it hands on.
+
+/// <summary>Why a use is in the population (plan 2.2, the evidence class kept on each NPC use).</summary>
+public enum AccessEvidenceClass
+{
+    /// <summary>A package or a quest alias names the target.</summary>
+    NamedByPackageOrAlias,
+    /// <summary>Furniture in a cell where actors are placed.</summary>
+    FurnitureInCellWithActors,
+    /// <summary>Furniture NPCs could use (no actor is placed in the cell, nothing names it).</summary>
+    FurnitureNpcsCouldUse,
+    /// <summary>An idle marker or a load door NPCs walk to.</summary>
+    NpcWalkTarget,
+    /// <summary>A player use (doors, activators, containers, flora and trees, loose items, furniture).</summary>
+    PlayerUse,
+}
+
+/// <summary>What a target is, for the use's action.</summary>
+public enum AccessTargetKind { Furniture, IdleMarker, LoadDoor, NamedReference, Door, Activator, Container, Flora, Tree, Item }
+
+/// <summary>The action word of a use's identity (AccessIdentity.Use).</summary>
+public static class AccessActions
+{
+    public const string Sit = "sit", Lean = "lean", Lay = "lay", Open = "open", Idle = "idle", Reach = "reach",
+                        Activate = "activate", Harvest = "harvest", Take = "take";
+
+    /// <summary>The action for a target kind; furniture by the animation of its first allowed entry (Sit when unknown).</summary>
+    public static string For(AccessTargetKind kind, string? animation = null) => kind switch
+    {
+        AccessTargetKind.Furniture => animation?.ToLowerInvariant() switch { "lean" => Lean, "lay" => Lay, _ => Sit },
+        AccessTargetKind.IdleMarker => Idle,
+        AccessTargetKind.LoadDoor or AccessTargetKind.Door or AccessTargetKind.Container => Open,
+        AccessTargetKind.NamedReference => Reach,
+        AccessTargetKind.Activator => Activate,
+        AccessTargetKind.Flora or AccessTargetKind.Tree => Harvest,
+        AccessTargetKind.Item => Take,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+}
+
+/// <summary>One use in the population: its identity (actor or class and, for a package or alias, its origin), what the target
+/// is, why it is in (a plain sentence), its evidence class, and for a package owner the cell its actor is placed in.</summary>
+public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTargetKind TargetKind, string Inclusion, AccessEvidenceClass Evidence,
+                                        string? ActorPlace = null);
+
+/// <summary>Why a candidate is out (plan 2.2 "Out, with reason").</summary>
+public enum AccessExclusionReason
+{
+    /// <summary>The base is an editor marker (the record's Is-Marker flag, DetectorModel.ClassifyHost).</summary>
+    EditorMarker,
+    /// <summary>The target is not there when the area loads in the combined order (initially disabled, or an enable chain).</summary>
+    NotThereAtLoad,
+    /// <summary>The combined order disables or re-parents the target: its own outcome, not a loss.</summary>
+    StateChangedByMod,
+    /// <summary>The target is outdoors (this version measures interior cells).</summary>
+    OutdoorTarget,
+    /// <summary>The baseline does not hold the target at load, or has no start in the cell.</summary>
+    BaselineDoesNotQualify,
+    /// <summary>No plugin of the order defines the target's base.</summary>
+    NoBaseRecord,
+    /// <summary>A package or alias names a reference no plugin of the order places.</summary>
+    NamedTargetNotPlaced,
+}
+
+public sealed record AccessExcludedCandidate(AccessCheckKind Kind, string Target, string Cell, AccessExclusionReason Reason, string Detail);
+
+/// <summary>Where a use's things come from in each order: the plugin whose record wins (and the model file with its provider)
+/// in the baseline and in the combined order (plan 2.3 "Saved per use"). A null plugin: the order does not hold it.</summary>
+public sealed record AccessOrigin(string Thing, string? Baseline, string? Combined);
+
+/// <summary>A use's baseline: the plugins it is (the target's last placer and its masters, or every base-game plugin for a
+/// base-game target), whether it qualifies structurally (the target present at load and a start in the cell), and the
+/// saved origins. The strict-pass part of qualification (plan 2.3) is stage S2's.</summary>
+public sealed record AccessBaseline(string Placer, IReadOnlyList<string> Plugins, bool TargetPresent, bool StartExists,
+                                    IReadOnlyList<AccessOrigin> Origins)
+{
+    public bool QualifiesStructurally => TargetPresent && StartExists;
+}
+
+/// <summary>A unit two orders can differ in (plan 2.2 "Cells").</summary>
+public enum AccessUnitKind { WalkingGround, Solid, Floor, BaseRecord }
+
+/// <summary>One unit the baseline and combined views of a cell disagree on: its kind, its key (a navmesh, a reference, a base)
+/// and what each view holds (a token naming the winning plugin and content; null: the view does not hold it).</summary>
+public sealed record AccessDifferingUnit(AccessUnitKind Kind, string Key, string? Baseline, string? Combined);
+
+/// <summary>The mesh rule of plan 2.3: both orders read the load order's winning file, and a file read in full is "as read" in
+/// both; the one exception is a file whose provider also ships a plugin that is in the combined order and not in the
+/// baseline, which is an unknown shape in the baseline. A provider that ships no plugin (a mesh replacer) never makes the
+/// shape unknown (plan section 8's limit).</summary>
+public static class AccessMeshRule
+{
+    /// <summary>The plugins the provider ships that the combined order loads and the baseline does not (empty: the file is
+    /// as read in the baseline).</summary>
+    public static IReadOnlyList<string> PluginsOutsideBaseline(IEnumerable<string> providerPlugins, Func<string, bool> inCombined, Func<string, bool> inBaseline) =>
+        providerPlugins.Where(p => inCombined(p) && !inBaseline(p)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+    public static bool UnknownInBaseline(IEnumerable<string> providerPlugins, Func<string, bool> inCombined, Func<string, bool> inBaseline) =>
+        PluginsOutsideBaseline(providerPlugins, inCombined, inBaseline).Count > 0;
+}
+
+/// <summary>The cell rule: a cell is measured for a baseline when its baseline view and its combined view differ in walking
+/// ground, in a present solid, in a floor, or in a base record of something present.</summary>
+public static class AccessCellRule
+{
+    /// <summary>Every differing unit, by kind then key (ordinal). Each view maps (kind, key) to its token.</summary>
+    public static IReadOnlyList<AccessDifferingUnit> Differing(IReadOnlyDictionary<(AccessUnitKind Kind, string Key), string> baseline,
+                                                               IReadOnlyDictionary<(AccessUnitKind Kind, string Key), string> combined)
+    {
+        var res = new List<AccessDifferingUnit>();
+        foreach (var k in baseline.Keys.Union(combined.Keys))
+        {
+            baseline.TryGetValue(k, out var b); combined.TryGetValue(k, out var c);
+            if (!string.Equals(b, c, StringComparison.Ordinal)) res.Add(new AccessDifferingUnit(k.Kind, k.Key, b, c));
+        }
+        return res.OrderBy(u => u.Kind).ThenBy(u => u.Key, StringComparer.Ordinal).ToList();
+    }
+
+    public static bool Measured(IReadOnlyList<AccessDifferingUnit> differing) => differing.Count > 0;
+}
