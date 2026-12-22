@@ -17,6 +17,10 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 
 public class AccessRealScenesTests
 {
+    // the answers as saved, without the search counters: how many reaches serve the uses depends on the order the source lists
+    // them in, not on what either source reads
+    static string Answers(AccessCheckResult r) => AccessJson.Write(r with { SearchWork = AccessSearchWork.None });
+
     /// <summary>Opens an arm's plugins from the fixture's folder on disk; each model is read by the fixture's mesh reader for
     /// the arm's plugins.</summary>
     sealed class FixtureOpener(Scene s, bool shapesThrow = false) : IAccessArmOpener
@@ -65,8 +69,8 @@ public class AccessRealScenesTests
         var (s, _, _, strip) = StrandedHall.Build();
         using var _s = s;
         var (fixture, real, _, _) = Inputs(s, [s.F.Master, strip]);
-        var want = AccessJson.Write(NpcAccessCheck.Run(fixture));
-        Assert.Equal(want, AccessJson.Write(NpcAccessCheck.Run(real)));
+        var want = Answers(NpcAccessCheck.Run(fixture));
+        Assert.Equal(want, Answers(NpcAccessCheck.Run(real)));
         Assert.Contains("\"Lost\"", want);
     }
 
@@ -80,8 +84,8 @@ public class AccessRealScenesTests
         var (npc, _) = s.F.Npc("Sitter", chairs[1]);
         s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0));
         var (fixture, real, source, opener) = Inputs(s, [s.F.Master, strip]);
-        var want = AccessJson.Write(NpcAccessCheck.Run(fixture));
-        Assert.Equal(want, AccessJson.Write(NpcAccessCheck.Run(real)));
+        var want = Answers(NpcAccessCheck.Run(fixture));
+        Assert.Equal(want, Answers(NpcAccessCheck.Run(real)));
         Assert.Contains(source.Log, l => l.Arm.StartsWith("i:", StringComparison.Ordinal) && l.How.StartsWith("opened", StringComparison.Ordinal));
         Assert.Equal(opener.Opened.Distinct().Count(), opener.Opened.Count);
     }
