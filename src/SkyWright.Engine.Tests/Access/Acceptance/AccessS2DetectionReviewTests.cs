@@ -191,8 +191,36 @@ public class AccessS2DetectionReviewTests
         Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
         Review.PlaceGuest(s, home, new Vector3(262, 248, 0), chair);
         var rug = Review.Rug(s, hall);
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NotImplemented")),
+        // plan 13.23 (2): an actor that starts where there is no walking ground is not assessed, with its own reason
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NpcStartOffWalkingGround")),
                      Review.Named(s, [s.F.Master, rug], Part.Outcome | Part.Codes));
+    }
+
+    [Fact]
+    public void Point2_a_guest_left_off_the_navmesh_by_a_mod_is_not_assessed_even_where_the_generous_walk_fails()
+    {
+        // Plan 13.23 (2). Home's floor has a 4-unit gap at x 256..260 and the master's navmesh covers all of Home, so before
+        // the selection the guest at (262, 248) starts on walking ground and walks to the chair. Trim, a selected plugin,
+        // cuts Home's navmesh back to x 0..256, which leaves the guest just off it, and closes the chair's corner. What the
+        // game does with an actor off the walking ground is not known from the files, so the use is not assessed (never lost).
+        var s = new Scene("S2r2d");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = s.L(s.F.Room("Home")); m.Floor(home, 0, 0, 256, 512); m.Floor(home, 260, 0, 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var d = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                            hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        m.Navmesh(home, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), d.Here.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
+        Review.PlaceGuest(s, home, new Vector3(262, 248, 0), chair);
+        var trim = s.F.Plugin("Trim");
+        trim.Navmesh(home, NavShape.Grid(0, 0, 256, 512, 0, 64).DoorAt(new Vector2(32, 256), d.Here.Key));
+        s.L(trim.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NpcStartOffWalkingGround")),
+                     Review.Named(s, [m, trim, rug], Part.Outcome | Part.Codes));
     }
 
     // ---- point 13 (plan 13.21 (1)): a search stopped by the depth budget is open in both passes ------------------------

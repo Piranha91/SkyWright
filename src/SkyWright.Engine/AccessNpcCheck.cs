@@ -179,6 +179,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         List<(AccessStart Start, IReadOnlyList<int> Samples, AccessPass? Only)> starts = new();
         NotAssessedReason? startWhy = null;
         var followStopped = new Dictionary<AccessPass, NotAssessedReason>();
+        NotAssessedReason? offGround = null;
         if (!AccessActors.IsToken(use.ActorOrClass))
         {
             if (!FormKey.TryFactory(use.ActorOrClass, out var actor) || view.CellOf(actor) is not { } actorCell)
@@ -188,12 +189,19 @@ sealed class NpcAccessRun(AccessCheckInput input)
                 else return new(NoPreviousUseKind.MissingInputs, null, null);
             }
             else
+            {
+                // plan 13.23 (2): an actor that starts where there is no walking ground is not assessed; what the game does
+                // with it (moves it to the nearest walking ground, or leaves it standing) is not known from the files
+                if (Ground(arm, actorCell) is { } home && home.Scene.Refs.FirstOrDefault(r => r.Key == actor) is { } placed
+                    && home.StartAt(V(placed.Position), AccessPass.Strict).Count == 0)
+                    offGround = NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", view.Name(actor)), ("start", view.Place(actorCell)), ("target", view.Name(target)));
                 foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
                 {
                     var (samples, stopped) = Follow(arm, view, actor, actorCell, cell!, view.Name(target), pass);
                     starts.Add((new AccessStart(AccessStartKind.NamedActor, use.ActorOrClass), samples, pass));
                     if (stopped is not null) followStopped[pass] = stopped;
                 }
+            }
         }
         else
         {
@@ -231,6 +239,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             // plan 13.21 (1): a walk the depth budget stopped leaves a failed use open in both passes, whatever arrivals the
             // search found (a sealed pocket among them): the generous pass may still get there, and the strict pass says why
             if (r.Failed is null) return r;
+            if (offGround is not null) return pass == AccessPass.Generous ? r with { Failed = null } : r with { Why = offGround };
             if (pass == AccessPass.Generous) return followStopped.ContainsKey(AccessPass.Generous) ? r with { Failed = null } : r;
             return (followStopped.GetValueOrDefault(AccessPass.Strict) ?? followStopped.GetValueOrDefault(AccessPass.Generous)) is { } stop ? r with { Why = stop } : r;
         }
