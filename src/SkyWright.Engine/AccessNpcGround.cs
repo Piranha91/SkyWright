@@ -999,18 +999,18 @@ public sealed class AccessNpcGround
         return side <= 0 ? 0 : area2 / side;
     }
 
-    public IReadOnlyList<int> StartAt(Vector3 p, AccessPass pass)
+    public IReadOnlyList<int> StartAt(Vector3 p, AccessPass pass, int? except = null)
     {
         var under = _samples.Select((s, k) => (s, k)).Where(x => _stored.TryGetValue(x.s.Tri, out var n) && Inside(n, p.X, p.Y)
                                                                && MathF.Abs(x.s.P.Z - p.Z) <= Step * 4).ToList();
         if (under.Count > 0)
         {
             var tri = under.OrderBy(x => MathF.Abs(x.s.P.Z - p.Z)).First().s.Tri;
-            return under.Where(x => x.s.Tri == tri && Clear(p, x.s.P, pass)).Select(x => x.k).ToList();
+            return under.Where(x => x.s.Tri == tri && Clear(p, x.s.P, pass, except)).Select(x => x.k).ToList();
         }
         if (pass == AccessPass.Strict) return [];
         return _samples.Select((s, k) => (s, k)).Where(x => Vector2.Distance(new(x.s.P.X, x.s.P.Y), new(p.X, p.Y)) <= Step && MathF.Abs(x.s.P.Z - p.Z) <= Step * 4
-                                                            && Clear(p, x.s.P, pass))
+                                                            && Clear(p, x.s.P, pass, except))
                        .Select(x => x.k).ToList();
     }
 
@@ -1034,5 +1034,5 @@ public sealed class AccessNpcGround
         return Enumerable.Range(0, _samples.Count).Where(k => tris.Contains(_samples[k].Tri)).ToList();
     }
 
-    bool Clear(Vector3 a, Vector3 b, AccessPass pass) => !StoppersOn(a, b, pass).Any();
+    bool Clear(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => !StoppersOn(a, b, pass, except).Any();
 }
