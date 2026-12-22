@@ -155,6 +155,19 @@ public sealed class AccessNpcGround
         return false;
     }
 
+    /// <summary>Whether <paramref name="owner"/> stands between <paramref name="inside"/> (a reach of this pass) and walking
+    /// ground beyond it: some sample beside the ground it stops is outside the reach. A solid the reach goes round (an object in
+    /// a corner) separates nothing.</summary>
+    public bool Separates(int owner, IReadOnlySet<int> inside, AccessPass pass)
+    {
+        var under = Enumerable.Range(0, _samples.Count).Where(k => StoppersAt(_samples[k].P, pass, null, unread: false).Contains(owner)).ToHashSet();
+        return under.SelectMany(Neighbours).Any(n => !under.Contains(n) && !inside.Contains(n));
+    }
+
+    /// <summary>The underside and top of a reference's collision, and the middle of its plan.</summary>
+    public (float Underside, float Top, Vector2 Middle) Extent(int owner) =>
+        (_owners[owner].Min.Z, _owners[owner].Max.Z, new Vector2(_owners[owner].Min.X + _owners[owner].Max.X, _owners[owner].Min.Y + _owners[owner].Max.Y) / 2);
+
     /// <summary>Whether <paramref name="owner"/> stops this pass's body standing at <paramref name="feet"/>.</summary>
     public bool Stops(int owner, AccessPass pass, float feet, int? except = null) =>
         owner != except && LayerStops(owner, pass) && Body(pass).Stops(_owners[owner].Min.Z, _owners[owner].Max.Z, feet);

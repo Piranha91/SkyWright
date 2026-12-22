@@ -433,6 +433,42 @@ public class AccessS2DetectionReviewTests
         Assert.Equal(Held(cal, AccessBehaviours.SeatEntryOffWalkingGround), r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!.Parts.GetValueOrDefault("held"));
     }
 
+    /// <summary>Turn 6 ruling 4: the hall with the guest by its west door and the chair by its east wall, and one object a
+    /// selected plugin stands across the whole hall at x 584..616 between them, <paramref name="underside"/> to
+    /// <paramref name="top"/> units above the floor. Under the test file's settled ends the guest gets past it; with
+    /// <paramref name="row"/> measured as <paramref name="strict"/> to <paramref name="generous"/> but each end resting on one
+    /// game, the chair is open with <paramref name="reason"/>, carrying the calibration's held-open sentences.</summary>
+    static void ShortRowAcrossTheHall(string prefix, string row, float strict, float generous, float underside, float top, string reason)
+    {
+        var s = new Scene(prefix);
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var bar = s.F.Plugin("Bar");
+        s.L(bar.Solid(hall, new Vector3(600, 256, underside), new Vector3(32, 512, top - underside)), "bar");
+        var rug = Review.Rug(s, hall);
+        bool Named(AccessUseResult u) => u.Use.OriginOrPackage is not null;
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Uses(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar, rug])), Part.Outcome | Part.Codes, Named));
+        var cal = LabRule.Short(row, strict, generous);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar, rug]) with { Calibration = cal });
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: " + reason)),
+                     Uses(s, r, Part.Outcome | Part.Codes, Named));
+        var why = r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!;
+        Assert.Equal(Held(cal, row), why.Parts.GetValueOrDefault("held"));
+        Assert.Equal((underside > 0 ? underside : top).ToString(System.Globalization.CultureInfo.InvariantCulture), why.Parts["height"]);
+    }
+
+    [Fact]
+    public void Ruling4_a_step_end_the_lab_has_not_settled_leaves_the_chair_beyond_a_low_bar_open()
+        => ShortRowAcrossTheHall("S2t6s", AccessBehaviours.NpcStepUp, 64, 76, 0, 40, "NpcStepUnmeasured");
+
+    [Fact]
+    public void Ruling4_a_floating_wall_end_the_lab_has_not_settled_leaves_the_chair_beyond_a_low_plank_open()
+        => ShortRowAcrossTheHall("S2t6f", AccessBehaviours.NpcFloatWall, 20, 30, 16, 30, "NpcFloatWallUnmeasured");
+
     [Fact]
     public void Ruling3_a_hall_whose_back_door_from_outdoors_arrives_beyond_a_wall_is_open_by_the_outdoor_way_not_lost()
     {

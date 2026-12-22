@@ -549,6 +549,27 @@ sealed class NpcAccessRun(AccessCheckInput input)
         if (!AtUse(walking, AccessPass.Generous) && AtUse(crossing, AccessPass.Generous)
             && g.GapsCrossed(walking, crossing, AccessPass.Generous).DefaultIfEmpty(-1).Min() is var gap && gap >= 0)
             return NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, [("target", targetName), ("width", Num(gap)), ("place", place), .. Held(AccessBehaviours.NpcWalkingGroundGap)]);
+        // a solid across the route that stops the strict body only because the calibration holds the step or the floating-wall
+        // end open (turn 6 ruling 4): of the solids on the edge of the strict reach that separate it from ground beyond and that
+        // such an end explains, the lowest step,
+        // else the lowest floating object, named with its height above the walking ground beside it
+        var stepV = _cal.ForVerdict(AccessBehaviours.NpcStepUp);
+        var floatV = _cal.ForVerdict(AccessBehaviours.NpcFloatWall);
+        if ((stepV.Band.Strict is null || floatV.Band.Strict is null) && strictNow.Count > 0)
+        {
+            var heights = g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).Where(w => g.Separates(w, strictNow, AccessPass.Strict)).Select(w =>
+            {
+                var (under, top, mid) = g.Extent(w);
+                float feet = g.Samples[strictNow.MinBy(k => Vector2.DistanceSquared(new(g.Samples[k].P.X, g.Samples[k].P.Y), mid))].P.Z;
+                return (W: w, Over: under - feet, High: top - feet);
+            }).ToList();
+            NotAssessedReason Named(NotAssessedCode code, int w, float height, string row) => NotAssessedReason.Of(code,
+                [("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin), ("height", Num(height)), ("target", targetName), .. Held(row)]);
+            if (stepV.Band.Strict is null && heights.Where(h => h.High > 0 && !(h.Over > (floatV.Band.Strict ?? 0))).OrderBy(h => h.High).ThenBy(h => h.W).FirstOrDefault() is { W: var sw, High: var sh } && sh > 0)
+                return Named(NotAssessedCode.NpcStepUnmeasured, sw, sh, AccessBehaviours.NpcStepUp);
+            if (floatV.Band.Strict is null && heights.Where(h => h.Over > 0 && !(h.High > (stepV.Band.Strict ?? 0))).OrderBy(h => h.Over).ThenBy(h => h.W).FirstOrDefault() is { W: var fw, Over: var fo } && fo > 0)
+                return Named(NotAssessedCode.NpcFloatWallUnmeasured, fw, fo, AccessBehaviours.NpcFloatWall);
+        }
         if (!g.WallsStop)
         {
             NotAssessedReason Wall(int w) => NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)),
