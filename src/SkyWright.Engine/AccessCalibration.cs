@@ -48,6 +48,7 @@ public static class AccessBehaviours
     public const string PlayerGapWithoutJump = "player.gap-without-jump";
     public const string PlayerJumpCeiling = "player.jump.ceiling";
     public const string PlayerJumpRunUp = "player.jump.run-up";
+    public const string PlayerJumpGapRunUp = "player.jump.gap-run-up";
     public const string PlayerJumpSetups = "player.jump.setups";
     public const string PlayerDropNoDamage = "player.drop-no-damage";
     public const string PlayerPickLength = "player.pick-length";
@@ -80,7 +81,7 @@ public static class AccessBehaviours
         NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
-        PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerJumpCeiling, PlayerJumpRunUp, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
+        PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerJumpCeiling, PlayerJumpRunUp, PlayerJumpGapRunUp, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
         PlayerPickLineStops, PlayerAimLineSlit, PlayerPromptNeedsCollision, PlayerLoadDoorLanding, PlayerLockKeyOnly, PlayerLockPickable,
         LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
         LayerStaticStopsAim, LayersOther,

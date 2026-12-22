@@ -3888,24 +3888,196 @@
     },
     {
       "id": "player.jump.run-up",
-      "row": "Player running jump: run-up",
-      "quantity": "the shortest straight run-up from which the lab's running jumps at the stated limits were made",
+      "row": "Player running jump onto a ledge: run-up",
+      "quantity": "the start distance before a ledge's face, from rest on a level clear strip along the jump's heading, from which the lab's running jumps landed on a ledge up to the running-height row's strict end",
       "type": "threshold",
       "favours": "lower",
       "unit": "u",
-      "status": "open",
+      "status": "band",
       "generous": null,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Open: neither end is measured. The lab's records of the running-jump games are being read for the run-up lengths their trials used (games B1 to B4, c1 and c2; game c1 is running now and its hand-back lists them). While the row is open the strict pass credits standing-jump limits only, and a use reached only by a running jump is not settled; the generous pass asks for no run-up (plan 13.36 (1)).",
-      "counts": [],
+      "strict": 464,
+      "strictInclusive": true,
+      "known": "A family's strict run-up is its measured start distance (plan 13.43 (1)): every landing of the family counted at the stated limit started from rest 464 u before the face on a level, clear strip along the jump's heading and took off 201.7 to 213.6 u before it (the driver's own take-off rule). A longer clear strip is credited only because a point on it permits the same start from rest at that distance; more space, or a matching speed alone, never passes a different take-off. Only this one start distance was ever used, so nothing shorter is measured: the generous end is open until shorter starts and nearer take-offs are tried (planned for c2s and c2). Each landing's run-up (start to take-off) is kept as an observation; run speed was reached within 6 to 12 u of the start and held at 364 to 406 u/s over the 0.35 s before take-off in the c1 trials checked, which describes the trials and credits nothing by itself.",
+      "counts": [
+        {
+          "class": "running jump onto closed box K096x (surface 99.3 u): every landing started 464 u before the face (b6b 3, c1 2)",
+          "at": [
+            464
+          ],
+          "numerator": 5,
+          "denominator": 5,
+          "scored": true,
+          "technique": "running jump from rest",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            201.7,
+            213.6
+          ],
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 3
+            },
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "PJboxK096x#1 (b6b): run-up 252.4 u, take-off 211.6 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 252.4,
+          "high": 252.4,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PJboxK096x#2 (b6b): run-up 257.2 u, take-off 206.8 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 257.2,
+          "high": 257.2,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PJboxK096x#3 (b6b): run-up 251.1 u, take-off 212.9 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 251.1,
+          "high": 251.1,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PJboxK096x#E11 (c1): run-up 250.4 u, take-off 213.6 u before the face, 364 u/s over the 0.35 s before take-off, landed",
+          "low": 250.4,
+          "high": 250.4,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PJboxK096x#E12 (c1): run-up 262.3 u, take-off 201.7 u before the face, 369 u/s over the 0.35 s before take-off, landed",
+          "low": 262.3,
+          "high": 262.3,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
       "evidence": [
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.36 (1))"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (Run-ups of every running and sprint jump)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md (6. Run-ups)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.42 (4), 13.43 (1))"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
-      "test": "the run-up lengths of the lab's running-jump trials, from the records of games B1 to B4, c1 and c2",
+      "test": "running jumps onto the 96 u box from shorter starts and with take-offs 96 to 128 u before the face, at least 4 attempts over 2 fresh games each (plan 13.42 (8))",
+      "withholds": "a use the player reaches only by a running jump"
+    },
+    {
+      "id": "player.jump.gap-run-up",
+      "row": "Player running jump across a gap: run-up",
+      "quantity": "the start distance before a gap's edge, from rest on a level clear strip along the jump's heading, from which the lab's running jumps crossed a level gap up to the gap row's strict end",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "band",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": 700,
+      "strictInclusive": true,
+      "known": "A family's strict run-up is its measured start distance (plan 13.43 (1)): every landing of the family counted at the stated limit started from rest 700 u before the edge on a level, clear strip along the jump's heading and took off 32.8 to 38.5 u before it (the driver's own take-off rule). A longer clear strip is credited only because a point on it permits the same start from rest at that distance; more space, or a matching speed alone, never passes a different take-off. Only this one start distance was ever used, so nothing shorter is measured: the generous end is open until shorter starts and nearer take-offs are tried (planned for c2s and c2). Each landing's run-up (start to take-off) is kept as an observation; run speed was reached within 6 to 12 u of the start and held at 364 to 406 u/s over the 0.35 s before take-off in the c1 trials checked, which describes the trials and credits nothing by itself.",
+      "counts": [
+        {
+          "class": "running jump across gap G320: every landing started 700 u before the edge (b3 1, b4 2, c1 2)",
+          "at": [
+            700
+          ],
+          "numerator": 5,
+          "denominator": 5,
+          "scored": true,
+          "technique": "running jump from rest",
+          "start": [
+            700,
+            700
+          ],
+          "takeOff": [
+            32.8,
+            38.5
+          ],
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            },
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "P6G320 (b3): run-up 665.8 u, take-off 34.2 u before the edge, 371 u/s over the 0.35 s before take-off, landed",
+          "low": 665.8,
+          "high": 665.8,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6G320#1 (b4): run-up 666.0 u, take-off 34.0 u before the edge, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 666.0,
+          "high": 666.0,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6G320#2 (b4): run-up 661.5 u, take-off 38.5 u before the edge, 371 u/s over the 0.35 s before take-off, landed",
+          "low": 661.5,
+          "high": 661.5,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6G320#E11 (c1): run-up 667.2 u, take-off 32.8 u before the edge, 374 u/s over the 0.35 s before take-off, landed",
+          "low": 667.2,
+          "high": 667.2,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6G320#E12 (c1): run-up 664.2 u, take-off 35.8 u before the edge, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 664.2,
+          "high": 664.2,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (Run-ups of every running and sprint jump)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md (6. Run-ups)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.42 (4), 13.43 (1))"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "running jumps across the 320 u gap from shorter starts, at least 4 attempts over 2 fresh games each (plan 13.42 (8))",
       "withholds": "a use the player reaches only by a running jump"
     },
     {

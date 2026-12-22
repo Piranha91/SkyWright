@@ -678,6 +678,28 @@
       "withholds": "a use the player reaches only by a running jump"
     },
     {
+      "id": "player.jump.gap-run-up",
+      "row": "Player running jump across a gap: run-up",
+      "quantity": "the start distance before a gap's edge, from rest on a level clear strip along the jump's heading, from which the lab's running jumps crossed a level gap up to the gap row's strict end",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the ledge's run-up row is: no test case credits a running jump.",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.36 (1))"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the run-up lengths of the lab's running-jump trials, from the records of games B1 to B4, c1 and c2",
+      "withholds": "a use the player reaches only by a running jump"
+    },
+    {
       "id": "player.jump.setups",
       "row": "The same per jump-mod setup",
       "quantity": "the jump limits with each jump-mod setup",
