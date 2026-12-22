@@ -36,7 +36,8 @@ public class AccessFurtherGeometryTests
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect().Warnings(0)
-                 .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(rebased)), ("target", s.Name(chair))))),
+                 .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(rebased)), ("file", "af1\\unread_newbridge.nif"),
+                                    ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair))))),
                 run, Show.Warnings | Show.PlayerUses);
     }
 
@@ -368,7 +369,7 @@ public class AccessFurtherActorsAndDoorsTests
         var p = s.F.Plugin("Box");
         p.Solid(a, new Vector3(200, 100, 0), new Vector3(32, 32, 32));
         var run = s.Run(Cal.Test, [m, p]);
-        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.Start, Code.NoProvenRoot, ("place", a.EditorId)))), run, Show.Warnings | Show.PlayerUses);
+        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.Start, Code.NoProvenRoot, ("place", a.EditorId), ("start", b.EditorId)))), run, Show.Warnings | Show.PlayerUses);
     }
 
     [Fact]

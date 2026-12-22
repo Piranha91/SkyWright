@@ -655,8 +655,9 @@ public sealed record NeededFact(string UseKey, string Setup, AccessStep ClaimedS
     }
 }
 
-/// <summary>Where the blame search for one use stopped (plan 2.8): complete, or the budget or an undo it could not perform.</summary>
-public sealed record RepairSearch(bool Complete, int Measurements, string? StoppedAt, IReadOnlyList<NotAssessedReason> UntestedUndos);
+/// <summary>Where the blame search for one use stopped (plan 2.8, 11.2): complete, or, after its own continuation with the larger
+/// budget, the reason in two parts (<see cref="NotAssessedCode.BlameSearchLimit"/>), and any undo it could not perform.</summary>
+public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedReason? StoppedAt, IReadOnlyList<NotAssessedReason> UntestedUndos);
 
 /// <summary>The two statuses a row keeps apart after --base or a recheck (plan 2.10).</summary>
 public enum CauseStatus { StillBlocks, Cleared, NotMeasured, Reclassified }

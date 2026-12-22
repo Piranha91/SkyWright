@@ -116,10 +116,10 @@ public class AccessContinuousMotionTests
     [Fact]
     public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named()
     {
-        var (s, hall, _, p, _) = BuildSlot(lowCeiling: true);
+        var (s, hall, chest, p, _) = BuildSlot(lowCeiling: true);
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.StanceReached, Code.PlayerGapWalkUnmeasured, ("width", "12"), ("place", hall.EditorId)))),
+        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.StanceReached, Code.PlayerGapWalkUnmeasured, ("width", "12"), ("place", hall.EditorId), ("target", s.Name(chest))))),
                 run, Show.Warnings | Show.PlayerUses | Show.Moves);
     }
 
@@ -159,10 +159,10 @@ public class AccessContinuousMotionTests
     [InlineData(0f)] [InlineData(4f)] [InlineData(8f)]
     public void A_diagonal_walkable_sliver_missed_by_every_sample_centre_stays_possible_for_NPCs(float offset)
     {
-        var (s, _, _, p) = BuildSliver(offset);
+        var (s, hall, chair, p) = BuildSliver(offset);
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcNarrowWalkingGroundUnmeasured, ("width", "6")))),
+        s.Check(new Expect().Warnings(0).Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcNarrowWalkingGroundUnmeasured, ("width", "6"), ("target", s.Name(chair)), ("place", hall.EditorId)))),
                 run, Show.Warnings | Show.NpcUses);
     }
 }

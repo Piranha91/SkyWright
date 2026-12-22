@@ -168,20 +168,21 @@ public class AccessCase7UnassessedAndRecheckTests
         var r = s.L(rock.Place(hall, s.F.UnreadStatic("Rock", (new Vector3(-16, -64, 0), new Vector3(16, 64, 256))), new Vector3(544, 448, 0)), "rock");
         var run = s.Run(cal, [s.F.Master, rock]);
         s.Check(new Expect().Warnings(0)
-                 .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.ShapeUnread, ("object", s.Name(r)), ("target", s.Name(chair)))))
-                 .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(r)), ("target", s.Name(chair))))),
+                 .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair)))))
+                 .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair))))),
                 run, Show.Warnings | Show.Uses);
     }
 
     [Fact]
     public void A_search_stopped_by_its_limit_says_where_and_keeps_the_cause_unknown()
     {
-        var (s, hall, _) = DividedHall.Build("Ac7b");
+        var (s, hall, chair) = DividedHall.Build("Ac7b");
         using var _s = s;
         var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
         var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
-        var run = s.Run(Cal.Test, [s.F.Master, north, south], limits: AccessLimits.Default with { MeasurementsPerCell = 1 });
-        string stop = NotAssessedReason.Of(Code.SearchLimit, ("limit", "1 measurement")).Sentence;
+        // the first search may measure one undo set and its own continuation two: two of the four sets of the two boxes
+        var run = s.Run(Cal.Test, [s.F.Master, north, south], limits: AccessLimits.Default with { MeasurementsPerCell = 1, ContinuedMeasurementsPerCell = 2 });
+        string stop = NotAssessedReason.Of(Code.BlameSearchLimit, ("place", hall.EditorId), ("tried", "2"), ("changes", "2"), ("target", s.Name(chair))).Sentence;
         s.Check(new Expect()
                  .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + $"; repairs: none; needed: none; search stopped: \"{stop}\""))
                  .Row("NPC-ACCESS|sit|chair01|npcs-in-room|-|unknown")
@@ -192,9 +193,9 @@ public class AccessCase7UnassessedAndRecheckTests
     public void A_reopened_distance_only_result_is_labelled_distance_evidence_and_not_rechecked()
     {
         var label = AccessOlderResults.Label("STRANDED");
-        Assert.Equal("distance evidence only: True; rechecked by access: False; says access was not measured: True",
+        Assert.Equal("distance evidence only: True; rechecked by access: False; says what it measured and what is open: True",
                      $"distance evidence only: {label.DistanceEvidenceOnly}; rechecked by access: {label.RecheckedByAccess}; " +
-                     $"says access was not measured: {label.Words.Contains("access was not measured", StringComparison.Ordinal)}");
+                     $"says what it measured and what is open: {label.Words == AccessSentences.OlderDistanceOnly.Text}");
     }
 
     [Fact]

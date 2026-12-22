@@ -42,7 +42,7 @@ public class AccessCase3OneWallTests
     [InlineData(Cal.Shipped)]
     public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged(Cal cal)
     {
-        var (s, _, plugin, wall) = Build(sideEntry: false);
+        var (s, chair, plugin, wall) = Build(sideEntry: false);
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
@@ -53,7 +53,7 @@ public class AccessCase3OneWallTests
                      .Totals(1, 2, 1, 1), run);
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall))))), run, Show.Warnings | Show.NpcUses);
+                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("width", "317"), ("target", s.Name(chair))))), run, Show.Warnings | Show.NpcUses);
     }
 
     [Theory]
@@ -61,7 +61,7 @@ public class AccessCase3OneWallTests
     [InlineData(Cal.Shipped)]
     public void With_a_surviving_side_entry_the_lost_front_approach_is_a_note(Cal cal)
     {
-        var (s, _, plugin, wall) = Build(sideEntry: true);
+        var (s, chair, plugin, wall) = Build(sideEntry: true);
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
@@ -70,7 +70,7 @@ public class AccessCase3OneWallTests
                      .Totals(0, 0, 0, 0), run, Show.Warnings | Show.NpcUses | Show.Totals);
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall))))), run, Show.Warnings | Show.NpcUses);
+                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("width", "317"), ("target", s.Name(chair))))), run, Show.Warnings | Show.NpcUses);
     }
 }
 
@@ -126,7 +126,7 @@ public class AccessCase4BarrierTests
                      .Totals(1, 1, 0, 1), run);
         else
             s.Check(new Expect().Warnings(0)
-                     .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(screen)), ("target", s.Name(chair))))),
+                     .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(screen)), ("mod", plugin.FileName), ("target", s.Name(chair))))),
                     run, Show.Warnings | Show.PlayerUses);
     }
 }
@@ -181,11 +181,11 @@ public class AccessCase5LedgeJumpTests
     [Fact]
     public void With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning()
     {
-        var (s, _, plugin, _) = Build();
+        var (s, chair, plugin, _) = Build();
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, plugin], Scene.NotIdentified);
         s.Check(new Expect().Warnings(0)
-                 .Player(1, (1, NA(Step.StanceReached, Code.SetupNotIdentified) +
+                 .Player(1, (1, NA(Step.StanceReached, Code.SetupNotIdentified, ("target", s.Name(chair)), ("mods", "none")) +
                                 "; Lost at StanceReached (if MovementSetup ordinary: NotIdentified)" +
                                 "; Accessible at Completion (if MovementSetup C1: NotIdentified)"))
                  .Totals(0, 0, 0, 0), run, Show.Warnings | Show.PlayerUses | Show.BySetup | Show.Totals);
@@ -198,7 +198,7 @@ public class AccessCase5LedgeJumpTests
         using var _s = s;
         var run = s.Run(Cal.Shipped, [s.F.Master, plugin], Scene.Ordinary);
         s.Check(new Expect().Warnings(0)
-                 .Player(1, (1, NA(Step.StanceReached, Code.JumpLimitsUnmeasured, ("place", hall.EditorId), ("target", s.Name(chair))))),
+                 .Player(1, (1, NA(Step.StanceReached, Code.JumpLimitsUnmeasured, ("place", hall.EditorId), ("target", s.Name(chair)), ("height", "130")))),
                 run, Show.Warnings | Show.PlayerUses);
     }
 }

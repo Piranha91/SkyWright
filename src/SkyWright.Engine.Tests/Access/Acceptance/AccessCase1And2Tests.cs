@@ -43,7 +43,7 @@ public class AccessCase1StrandedChairsTests
     [InlineData(Cal.Shipped)]
     public void A_missing_strip_of_walking_ground_strands_20_chairs_and_the_player_still_sits(Cal cal)
     {
-        var (s, _, _, strip) = StrandedHall.Build();
+        var (s, hall, chairs, strip) = StrandedHall.Build();
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, strip]);
         if (cal == Cal.Test)
@@ -54,7 +54,8 @@ public class AccessCase1StrandedChairsTests
                      .Totals(1, 20, 20, 0), run);
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(20, (20, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured))), run, Show.Warnings | Show.NpcUses);
+                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, ("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId)))).ToArray()),
+                    run, Show.Warnings | Show.NpcUses);
     }
 
     [Fact]
@@ -120,11 +121,12 @@ public class AccessCase1bRemovedLinkTests
     [InlineData(Cal.Shipped)]
     public void Only_a_stored_link_removed_with_the_triangles_still_touching_is_not_a_loss(Cal cal)
     {
-        var (s, _, _, strip) = StrandedHall.Build(linksOnly: true);
+        var (s, hall, chairs, strip) = StrandedHall.Build(linksOnly: true);
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, strip]);
         s.Check(new Expect().Warnings(0)
-                 .Npc(20, (20, NA(Step.WalkingGroundAtUsePoint, Code.RemovedLinkOnly))), run, Show.Warnings | Show.NpcUses);
+                 .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.RemovedLinkOnly, ("mod", strip.FileName), ("place", hall.EditorId), ("target", s.Name(c))))).ToArray()),
+                run, Show.Warnings | Show.NpcUses);
     }
 }
 
@@ -146,7 +148,7 @@ public class AccessCase2CupboardTests
     [InlineData(Cal.Shipped)]
     public void A_cupboard_on_one_stranded_chair_is_one_more_warning(Cal cal)
     {
-        var (s, _, chairs, strip, cupboard, box) = Build();
+        var (s, hall, chairs, strip, cupboard, box) = Build();
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, strip, cupboard]);
         if (cal == Cal.Test)
@@ -165,9 +167,9 @@ public class AccessCase2CupboardTests
         }
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(20, (19, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured)),
-                              (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured) +
-                                  Also(Code.LastStretchUnmeasured, ("object", s.Name(box)), ("target", s.Name(chairs[6]))))),
+                     .Npc(20, chairs.Select((c, i) => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, ("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId)) +
+                                  (i != 6 ? "" : Also(Code.LastStretchUnmeasured, ("object", s.Name(box)), ("mod", cupboard.FileName), ("width", "12"), ("side", "front"),
+                                                      ("target", s.Name(c)))))).ToArray()),
                     run, Show.Warnings | Show.NpcUses);
     }
 

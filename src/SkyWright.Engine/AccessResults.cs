@@ -21,14 +21,23 @@ public sealed record AccessMeshFacts(IReadOnlyList<AccessBox> Collision, IReadOn
 /// synthetic facts.</summary>
 public delegate AccessMeshFacts? AccessMeshReader(string modelPath);
 
-/// <summary>The limits a check stops at; each limit reached is its own outcome naming the limit, never a loss.</summary>
-public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCell = 64, int MaxUndoSetSize = AccessRepair.MaxUnits, int MaxFloorCellsPerCell = 200_000)
+/// <summary>The limits a check stops at; each limit reached is its own outcome naming what was followed, never a loss. A
+/// search that reaches its first budget is continued by the probe itself, inside the same run, for that cell alone with the
+/// larger budget (<see cref="ContinuedDoorFollowDepth"/>, <see cref="ContinuedMeasurementsPerCell"/>); only when that also
+/// stops does a reason remain (plan 11.2), and no reason tells the modder to scan anything.</summary>
+public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCell = 64, int MaxUndoSetSize = AccessRepair.MaxUnits, int MaxFloorCellsPerCell = 200_000,
+                                  int ContinuedDoorFollowDepth = 8, int ContinuedMeasurementsPerCell = 512)
 {
     public static readonly AccessLimits Default = new();
 
-    /// <summary>The limits' problem, or null: the search may not try sets larger than a repair proof accepts.</summary>
-    public string? Problem() => MaxUndoSetSize < 1 || MaxUndoSetSize > AccessRepair.MaxUnits
-        ? $"The blame search's largest undo set must be 1 to {AccessRepair.MaxUnits}, not {MaxUndoSetSize}." : null;
+    /// <summary>The limits' problem, or null: the search may not try sets larger than a repair proof accepts, and each
+    /// continuation must allow more than the first search it continues.</summary>
+    public string? Problem() =>
+        MaxUndoSetSize < 1 || MaxUndoSetSize > AccessRepair.MaxUnits ? $"The blame search's largest undo set must be 1 to {AccessRepair.MaxUnits}, not {MaxUndoSetSize}."
+        : DoorFollowDepth < 1 || MeasurementsPerCell < 1 ? "The searches' first budgets must each allow at least one step."
+        : ContinuedDoorFollowDepth <= DoorFollowDepth ? $"The continued search of a cell must follow more doors than the first ({DoorFollowDepth}), not {ContinuedDoorFollowDepth}."
+        : ContinuedMeasurementsPerCell <= MeasurementsPerCell ? $"The continued blame search of a cell must allow more measurements than the first ({MeasurementsPerCell}), not {ContinuedMeasurementsPerCell}."
+        : null;
 }
 
 /// <summary>Everything one access check reads. <paramref name="LoadOrder"/>: the plugin paths of the combined order, in load

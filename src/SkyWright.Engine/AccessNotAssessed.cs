@@ -2,17 +2,22 @@ using System.Text.RegularExpressions;
 
 namespace SkyWright.Engine;
 
-// NOT-ASSESSED REASONS of the access checks (plan 2.7): a fixed list of codes, each with one sentence template in the
-// modder's words that names the thing. The code is for counting only; the sentence is what a modder reads. A sentence is
-// written from its code and named parts and is never parsed back: readers keep the code and the parts as fields.
+// NOT-ASSESSED REASONS of the access checks (plan 2.7, 11.1, 11.2): a fixed list of codes, each with a template of two parts
+// in the modder's words: what this scan established in this load order, with its numbers and names, and the one outcome still
+// open with what it depends on. The code is for counting only; the two parts are what a modder reads. A sentence is written
+// from its code and named values and is never parsed back: readers keep the code and the values as fields.
 
 /// <summary>Every reason a use can be left not assessed. Adding a reason means adding its template to
-/// <see cref="NotAssessedReason.Templates"/>; the contract tests fail on a code without one.</summary>
+/// <see cref="NotAssessedReason.Templates"/> and its measured values to <see cref="NotAssessedReason.MeasuredValues"/>; the
+/// contract tests fail on a code without them.</summary>
 public enum NotAssessedCode
 {
     ShapeUnread,
     ShapeUnboundedInCell,
+    /// <summary>The search for the ways into a place stopped after its own continuation (plan 11.2).</summary>
     SearchLimit,
+    /// <summary>The blame search for one use stopped after its own continuation without a repair (plan 2.8, 11.2).</summary>
+    BlameSearchLimit,
     NpcGapUnmeasured,
     RemovedLinkOnly,
     NpcWallUnmeasured,
@@ -35,6 +40,9 @@ public enum NotAssessedCode
     SmallerOpeningsUnresolved,
     LayerUnmeasured,
     LandingUnmeasured,
+    /// <summary>The player's way passes a door locked without needing a key (plan 10R.8): the strict pass holds it shut until
+    /// the lab measures whether the player gets through.</summary>
+    LockedDoorUnmeasured,
     SetupNotIdentified,
     ClimbingModNotCalibrated,
     NoProvenRoot,
@@ -49,8 +57,8 @@ public enum NotAssessedCode
     NotImplemented,
 }
 
-/// <summary>One not-assessed reason: its code and the named parts its template needs. <see cref="Sentence"/> is the only
-/// place the words are made.</summary>
+/// <summary>One not-assessed reason: its code and the named values its template needs. <see cref="Established"/> and
+/// <see cref="StillOpen"/> are the only place the words are made; <see cref="Sentence"/> is the two together.</summary>
 public sealed record NotAssessedReason
 {
     public NotAssessedCode Code { get; }
@@ -58,14 +66,18 @@ public sealed record NotAssessedReason
 
     NotAssessedReason(NotAssessedCode code, IReadOnlyDictionary<string, string> parts) { Code = code; Parts = parts; }
 
-    /// <summary>Make a reason. Each placeholder of the code's template must be given exactly, and nothing else.</summary>
+    /// <summary>Make a reason. Each placeholder of the code's template must be given exactly, and nothing else; a value that
+    /// is a measured number (<see cref="Numeric"/>) must be a number.</summary>
     public static NotAssessedReason Of(NotAssessedCode code, params (string Name, string Value)[] parts)
     {
+        if (!Templates.ContainsKey(code)) throw new ArgumentException($"the not-assessed reason {(int)code} does not exist");
         var dict = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var (n, v) in parts)
         {
             if (string.IsNullOrWhiteSpace(v)) throw new ArgumentException($"the not-assessed reason {code} was given an empty {n}");
             if (!dict.TryAdd(n, v)) throw new ArgumentException($"the not-assessed reason {code} was given {n} twice");
+            if (Numeric.Contains(n) && !double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
+                throw new ArgumentException($"the not-assessed reason {code} needs a number for {n}, and was given '{v}'");
         }
         var want = Placeholders(code);
         if (!want.SetEquals(dict.Keys))
@@ -73,8 +85,16 @@ public sealed record NotAssessedReason
         return new NotAssessedReason(code, dict);
     }
 
-    /// <summary>The sentence a modder reads.</summary>
-    public string Sentence => Placeholder.Replace(Templates[Code], m => Parts[m.Groups[1].Value]);
+    /// <summary>What this scan established, with its numbers and names.</summary>
+    public string Established => Fill(Templates[Code].Established);
+    /// <summary>The one outcome still open and what it depends on.</summary>
+    public string StillOpen => Fill(Templates[Code].StillOpen);
+    /// <summary>Both parts as one <see cref="AccessSentence"/>.</summary>
+    public AccessSentence Words => new(Established, StillOpen);
+    /// <summary>The sentence a modder reads: the two parts together.</summary>
+    public string Sentence => Words.Text;
+
+    string Fill(string template) => Placeholder.Replace(template, m => Parts[m.Groups[1].Value]);
 
     public bool Equals(NotAssessedReason? other) => other is not null && other.Code == Code && other.Parts.Count == Parts.Count
                                                     && Parts.All(p => other.Parts.TryGetValue(p.Key, out var v) && v == p.Value);
@@ -84,50 +104,186 @@ public sealed record NotAssessedReason
     static readonly Regex Placeholder = new(@"\{([a-z]+)\}", RegexOptions.CultureInvariant);
 
     public static HashSet<string> Placeholders(NotAssessedCode code) =>
-        Placeholder.Matches(Templates[code]).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        Placeholder.Matches(Templates[code].Established + " " + Templates[code].StillOpen).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>The template of every code. Placeholders: {object} a placed object's name, {target} the target's name,
-    /// {place} a room or area, {mod} a mod or plugin, {height}, {width}, {distance} in units, {limit} a search limit in
-    /// words, {layer} a collision layer's name, {actor} an NPC's name, {unit} a record a modder can change, {why} a clause.</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, string> Templates = new Dictionary<NotAssessedCode, string>
+    /// <summary>The placeholders whose value is a measured number (units, a count, degrees).</summary>
+    public static readonly IReadOnlySet<string> Numeric = new HashSet<string>(StringComparer.Ordinal)
+        { "width", "height", "distance", "rooms", "doors", "count", "angle", "tried", "changes", "level" };
+
+    /// <summary>The why of <see cref="NotAssessedCode.ShapeUnread"/> when the record names a model that no file in the load
+    /// order provides.</summary>
+    public const string WhyNoFile = "no file at that path is in this load order";
+
+    /// <summary>For every code, the measured values its first part must state: the numbers and names this scan established
+    /// (plan 11.1). The contract test holds each to its template.</summary>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, string[]> MeasuredValues = new Dictionary<NotAssessedCode, string[]>
     {
-        [NotAssessedCode.ShapeUnread] = "The shape of {object} could not be read, and the only way to {target} passes it.",
-        [NotAssessedCode.ShapeUnboundedInCell] = "The shape of {object} could not be read and its size is unknown, so no loss in {place} is assessed.",
-        [NotAssessedCode.SearchLimit] = "The search stopped after {limit}; scan this cell alone to finish it.",
-        [NotAssessedCode.NpcGapUnmeasured] = "Whether NPCs cross a gap in their walking ground on an intact floor has not been measured.",
-        [NotAssessedCode.RemovedLinkOnly] = "Only a stored link between two pieces of walking ground that still touch was removed, and a removed link alone did not stop a walker in the game.",
-        [NotAssessedCode.NpcWallUnmeasured] = "Whether NPCs find a way round {object} standing on their walking ground has not been measured.",
-        [NotAssessedCode.NpcNarrowingUnmeasured] = "Whether NPCs get past {object} through the {width}-unit gap beside it has not been measured.",
-        [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = "Whether NPCs follow a strip of walking ground only {width} units wide on an intact floor has not been measured.",
-        [NotAssessedCode.NpcSeatUseUnmeasured] = "Whether NPCs sit on {target} at all has not been measured for this kind of seat.",
-        [NotAssessedCode.EntryBandUnmeasured] = "Whether an NPC uses a seat this far from its walking ground has not been measured.",
-        [NotAssessedCode.LastStretchUnmeasured] = "Whether {object} in front of {target} stops someone sitting down has not been measured.",
-        [NotAssessedCode.NavcutUnresolved] = "Whether the navcut box {object} turns NPCs away or only blocks them with its body has not been measured.",
-        [NotAssessedCode.ClosedDoorOnNpcRoute] = "Whether NPCs open the closed door {object} on their way to {target} has not been measured.",
-        [NotAssessedCode.ReservationUnmeasured] = "Whether {target}, claimed by {actor} who can no longer reach it, stays closed to the player has not been measured.",
-        [NotAssessedCode.PlayerStepUnmeasured] = "Whether the player can step up the {height}-unit ledge by {object} has not been measured.",
-        [NotAssessedCode.PlayerBodyUnmeasured] = "Whether the player fits through the {width}-unit gap by {object} has not been measured.",
-        [NotAssessedCode.PlayerGapWalkUnmeasured] = "Whether the player can walk across the {width}-unit gap in the floor of {place} has not been measured, and the space above it leaves no room to jump.",
-        [NotAssessedCode.SlopeUnmeasured] = "Whether the player can walk up the slope of {object} has not been measured.",
-        [NotAssessedCode.JumpLimitsUnmeasured] = "Whether the player can jump from {place} towards {target} has not been measured.",
-        [NotAssessedCode.DropUnmeasured] = "Whether the player can drop {height} units by {object} without harm has not been measured.",
-        [NotAssessedCode.PickLengthUnmeasured] = "Whether the player can use {target} from {distance} units away has not been measured.",
-        [NotAssessedCode.PickLineStopUnmeasured] = "Whether {object} stops the player aiming at {target} has not been measured.",
-        [NotAssessedCode.SmallerOpeningsUnresolved] = "Every straight line from where the player can stand to {target} passes openings narrower than {width} units, which this check does not resolve.",
-        [NotAssessedCode.LayerUnmeasured] = "What {object} on the collision layer {layer} stops has not been measured.",
-        [NotAssessedCode.LandingUnmeasured] = "Where the load door {object} puts the player has not been measured, because more than one floor lies near its arrival point.",
-        [NotAssessedCode.SetupNotIdentified] = "Which jump mod this load order uses could not be identified, so ways in that need a jump are not assessed.",
-        [NotAssessedCode.ClimbingModNotCalibrated] = "Player routes by climbing or vaulting are not assessed with {mod}.",
-        [NotAssessedCode.NoProvenRoot] = "No way into {place} could be proved from outside, so whether the player gets there is not assessed.",
-        [NotAssessedCode.EntranceUnresolved] = "Where the door {object} leads could not be worked out.",
-        [NotAssessedCode.DoorFollowDepth] = "The way into {place} passes more than {limit}, the most this check follows.",
-        [NotAssessedCode.OriginNotFollowed] = "Where {actor} starts could not be followed to {target}.",
-        [NotAssessedCode.NavmeshBorderMismatch] = "The walking ground of {mod} does not meet the walking ground beside it, so the way across that border is not assessed.",
-        [NotAssessedCode.UndoNotPerformed] = "Could not test undoing {unit}: {why}.",
-        [NotAssessedCode.BaselineNotMeasured] = "The setup with {mod} on its own could not be measured: {why}.",
-        [NotAssessedCode.EntrySideSenseUnmeasured] = "Which side of {target} each of its entry flags names has not been measured.",
-        [NotAssessedCode.OutdoorTarget] = "Objects outdoors are not assessed by this check, except the outside approach of load doors.",
-        [NotAssessedCode.NotImplemented] = "This part of the access check is not built in this version of SkyWright.",
+        [NotAssessedCode.ShapeUnread] = ["object", "file", "why", "target"],
+        [NotAssessedCode.ShapeUnboundedInCell] = ["object", "file", "why", "place"],
+        [NotAssessedCode.SearchLimit] = ["place", "rooms", "doors"],
+        [NotAssessedCode.BlameSearchLimit] = ["place", "tried", "changes", "target"],
+        [NotAssessedCode.NpcGapUnmeasured] = ["target", "width", "place"],
+        [NotAssessedCode.RemovedLinkOnly] = ["mod", "place", "target"],
+        [NotAssessedCode.NpcWallUnmeasured] = ["object", "mod", "width", "target"],
+        [NotAssessedCode.NpcNarrowingUnmeasured] = ["object", "mod", "width", "target"],
+        [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = ["target", "width", "place"],
+        [NotAssessedCode.NpcSeatUseUnmeasured] = ["target", "kind"],
+        [NotAssessedCode.EntryBandUnmeasured] = ["side", "target", "distance"],
+        [NotAssessedCode.LastStretchUnmeasured] = ["object", "mod", "width", "side", "target"],
+        [NotAssessedCode.NavcutUnresolved] = ["object", "mod", "width", "target"],
+        [NotAssessedCode.ClosedDoorOnNpcRoute] = ["actor", "target", "object"],
+        [NotAssessedCode.ReservationUnmeasured] = ["target", "actor"],
+        [NotAssessedCode.PlayerStepUnmeasured] = ["target", "height", "object"],
+        [NotAssessedCode.PlayerBodyUnmeasured] = ["target", "width", "object"],
+        [NotAssessedCode.PlayerGapWalkUnmeasured] = ["place", "target", "width"],
+        [NotAssessedCode.SlopeUnmeasured] = ["target", "object", "angle"],
+        [NotAssessedCode.JumpLimitsUnmeasured] = ["place", "target", "height"],
+        [NotAssessedCode.DropUnmeasured] = ["target", "height", "object"],
+        [NotAssessedCode.PickLengthUnmeasured] = ["target", "distance"],
+        [NotAssessedCode.PickLineStopUnmeasured] = ["object", "mod", "target"],
+        [NotAssessedCode.SmallerOpeningsUnresolved] = ["target", "width"],
+        [NotAssessedCode.LayerUnmeasured] = ["object", "layer", "target"],
+        [NotAssessedCode.LandingUnmeasured] = ["object", "count", "height"],
+        [NotAssessedCode.LockedDoorUnmeasured] = ["target", "object", "level"],
+        [NotAssessedCode.SetupNotIdentified] = ["target", "mods"],
+        [NotAssessedCode.ClimbingModNotCalibrated] = ["mod", "target"],
+        [NotAssessedCode.NoProvenRoot] = ["place", "start"],
+        [NotAssessedCode.EntranceUnresolved] = ["object", "destination"],
+        [NotAssessedCode.DoorFollowDepth] = ["place", "doors"],
+        [NotAssessedCode.OriginNotFollowed] = ["actor", "start", "target"],
+        [NotAssessedCode.NavmeshBorderMismatch] = ["mod", "place", "distance"],
+        [NotAssessedCode.UndoNotPerformed] = ["unit", "target", "why"],
+        [NotAssessedCode.BaselineNotMeasured] = ["mod", "why"],
+        [NotAssessedCode.OutdoorTarget] = ["target", "place"],
+        [NotAssessedCode.EntrySideSenseUnmeasured] = ["target", "sides"],
+        [NotAssessedCode.NotImplemented] = ["part"],
+    };
+
+    /// <summary>The template of every code, as (established, still open). Placeholders: {object} a placed object's name,
+    /// {target} the target's name, {place} a room or area, {mod} a mod or plugin, {mods} a list of mods, {file} a model path,
+    /// {why} a clause, {height}, {width}, {distance} in units, {angle} in degrees, {rooms}, {doors}, {count}, {tried},
+    /// {changes} counts, {level} a lock level, {layer} a collision layer's name, {effect} what a layer might stop, {actor} an
+    /// NPC's name, {unit} a record a modder can change, {side} or {sides} sides of a seat, {kind} a seat's kind, {start} a
+    /// starting place, {destination} where a door leads, {part} a step of the check.</summary>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)> Templates = new Dictionary<NotAssessedCode, (string, string)>
+    {
+        [NotAssessedCode.ShapeUnread] = (
+            "The collision shape of {object} ({file}) could not be read ({why}), and the only way to {target} found in this load order passes it.",
+            "Whether that way is open depends on that shape."),
+        [NotAssessedCode.ShapeUnboundedInCell] = (
+            "The collision shape of {object} ({file}) in {place} could not be read ({why}), and nothing else in {place} bounds how far it reaches.",
+            "Whether any use in {place} is lost depends on how far that shape reaches."),
+        [NotAssessedCode.SearchLimit] = (
+            "The ways into {place} were followed through {rooms} rooms and {doors} doors, the second time in a larger search of {place} on its own.",
+            "Whether {target} can still be reached from further away than that depends on the rooms and doors beyond them."),
+        [NotAssessedCode.BlameSearchLimit] = (
+            "In {place}, {tried} combinations of the {changes} changes on the way to {target} were undone and measured, the last of them in a larger search of {place} on its own, and none of them brought {target} back.",
+            "Which change keeps {target} out of reach depends on larger combinations of those changes."),
+        [NotAssessedCode.NpcGapUnmeasured] = (
+            "The walking ground on the way to {target} now has a {width}-unit break at {place}, on a floor that is still there.",
+            "Whether NPCs walk across a break that wide depends on the game's pathfinding."),
+        [NotAssessedCode.RemovedLinkOnly] = (
+            "{mod} removed the stored link between two pieces of walking ground at {place} on the way to {target}; the two pieces still touch and the floor under them is still there.",
+            "Whether NPCs going about their own routines still cross there depends on whether the game's pathfinding needs that link; in the lab a removed link alone did not stop an NPC sent across by command."),
+        [NotAssessedCode.NpcWallUnmeasured] = (
+            "{object} from {mod} now stands across {width} units of the walking ground on the way to {target}, and the walking ground under it is still there.",
+            "Whether NPCs find a way past it depends on how the game steers them round an object their walking ground does not avoid."),
+        [NotAssessedCode.NpcNarrowingUnmeasured] = (
+            "{object} from {mod} leaves a {width}-unit gap beside it on the way to {target}.",
+            "Whether NPCs get through a gap that narrow depends on the game's pathfinding and the size of the NPC."),
+        [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = (
+            "The walking ground on the way to {target} narrows to a strip {width} units wide at {place}, on a floor that is still there.",
+            "Whether NPCs follow a strip that narrow depends on the game's pathfinding."),
+        [NotAssessedCode.NpcSeatUseUnmeasured] = (
+            "NPCs reach the front of {target}, a seat of the kind {kind}, and nothing stands in the way of sitting down.",
+            "Whether NPCs sit on a seat of this kind at all depends on its sitting animation and markers in the game; in the lab NPCs sat on ordinary chairs."),
+        [NotAssessedCode.EntryBandUnmeasured] = (
+            "The nearest walking ground to the {side} entry of {target} is {distance} units from it.",
+            "Whether an NPC walks that far off its walking ground to sit down depends on the game's pathfinding."),
+        [NotAssessedCode.LastStretchUnmeasured] = (
+            "{object} from {mod} leaves only a {width}-unit opening on the {side} of {target}.",
+            "Whether a sitter can use an opening that narrow depends on how the game places the sitter; in the lab a sit succeeded with the front blocked and a side fully open, and failed with every side closed."),
+        [NotAssessedCode.NavcutUnresolved] = (
+            "{object} from {mod} is a navcut box {width} units across on the walking ground to {target}.",
+            "Whether NPCs going about their own routines are turned away by it or only stopped by its body depends on how the game treats a navcut box."),
+        [NotAssessedCode.ClosedDoorOnNpcRoute] = (
+            "The only way found in this load order from where {actor} starts to {target} passes the closed door {object}.",
+            "Whether {actor} opens that door on the way depends on how the game's pathfinding treats closed doors."),
+        [NotAssessedCode.ReservationUnmeasured] = (
+            "{target} is claimed by {actor}, who can no longer reach it in this load order.",
+            "Whether the game keeps {target} closed to the player while it is claimed depends on how the game holds a claimed seat."),
+        [NotAssessedCode.PlayerStepUnmeasured] = (
+            "The way to {target} climbs a {height}-unit step by {object}.",
+            "Whether the player can step up that high depends on the highest step the game lets the player walk up."),
+        [NotAssessedCode.PlayerBodyUnmeasured] = (
+            "The way to {target} passes a {width}-unit opening by {object}.",
+            "Whether the player fits through an opening that narrow depends on the size of the player's body in the game."),
+        [NotAssessedCode.PlayerGapWalkUnmeasured] = (
+            "The floor of {place} on the way to {target} has a {width}-unit gap, and the space above it is too low to jump.",
+            "Whether the player can walk across a gap that wide depends on how the game moves the player over a break in the floor."),
+        [NotAssessedCode.SlopeUnmeasured] = (
+            "The way to {target} climbs the slope of {object}, {angle} degrees steep.",
+            "Whether the player can walk up a slope that steep depends on the steepest slope the game lets the player walk up."),
+        [NotAssessedCode.JumpLimitsUnmeasured] = (
+            "The only way found in this load order from {place} to {target} climbs {height} units, too high to walk up, so it needs a jump.",
+            "Whether the player makes that jump depends on how high and how far the game lets the player jump with this load order's movement setup."),
+        [NotAssessedCode.DropUnmeasured] = (
+            "The way to {target} drops {height} units by {object}.",
+            "Whether the player arrives safely depends on the game's fall damage and the player's health."),
+        [NotAssessedCode.PickLengthUnmeasured] = (
+            "The nearest place the player can stand to {target} is {distance} units from it.",
+            "Whether the player can use {target} from that far depends on how far the game lets the player reach."),
+        [NotAssessedCode.PickLineStopUnmeasured] = (
+            "{object} from {mod} stands between {target} and every place the player can stand near it.",
+            "Whether it stops the player aiming at {target} depends on which objects the game's aim line stops at."),
+        [NotAssessedCode.SmallerOpeningsUnresolved] = (
+            "Every straight line from where the player can stand to {target} passes openings narrower than {width} units, and no line through them was proved clear or blocked.",
+            "Whether the player can aim at {target} through one of them depends on the exact shapes round those openings."),
+        [NotAssessedCode.LayerUnmeasured] = (
+            "{object}, on the collision layer {layer}, stands on the way to {target}.",
+            "Whether it stops {effect} depends on what the game lets that layer stop."),
+        [NotAssessedCode.LandingUnmeasured] = (
+            "The load door {object} puts the player near {count} floors at its arrival point, {height} units apart.",
+            "Where the player lands depends on which floor the game places the player on."),
+        [NotAssessedCode.LockedDoorUnmeasured] = (
+            "The way to {target} passes {object}, locked at level {level} and needing no key.",
+            "Whether the player gets through depends on whether the game lets the player pick a lock of that level."),
+        [NotAssessedCode.SetupNotIdentified] = (
+            "The ways to {target} need a jump, and the movement mods found in this load order ({mods}) match no movement setup SkyWright knows.",
+            "Whether the player makes those jumps depends on how far those mods let the player jump."),
+        [NotAssessedCode.ClimbingModNotCalibrated] = (
+            "This load order holds {mod}, which adds climbing or vaulting, and every way to {target} found without climbing is closed.",
+            "Whether the player climbs or vaults there depends on what {mod} allows."),
+        [NotAssessedCode.NoProvenRoot] = (
+            "The ways into {place} found in this load order were followed back to {start}, and none of them begins where the player is known to be able to start.",
+            "Whether the player gets into {place} depends on whether {start} can be reached in the game."),
+        [NotAssessedCode.EntranceUnresolved] = (
+            "The door {object} leads to {destination}, and no matching door or arrival point was found there in this load order.",
+            "Whether the way through it reaches {target} depends on where the game puts someone who uses it."),
+        [NotAssessedCode.DoorFollowDepth] = (
+            "The way into {place} was followed through {doors} doors, the most this scan follows.",
+            "Whether {target} can be reached from further away depends on the doors beyond those."),
+        [NotAssessedCode.OriginNotFollowed] = (
+            "{actor} starts at {start}, which lies outside the rooms followed to {target}.",
+            "Whether {actor} gets to {target} depends on the way from {start}."),
+        [NotAssessedCode.NavmeshBorderMismatch] = (
+            "The walking ground of {mod} at {place} ends {distance} units from the walking ground beside it.",
+            "Whether NPCs cross that border depends on how the game joins the two."),
+        [NotAssessedCode.UndoNotPerformed] = (
+            "{unit} changes the way to {target}, and undoing it in a copy of this load order failed: {why}.",
+            "Whether undoing {unit} would bring {target} back depends on that change."),
+        [NotAssessedCode.BaselineNotMeasured] = (
+            "The setup with {mod} and its masters alone could not be built: {why}.",
+            "Whether {target} was within reach before the other mods were added depends on that setup."),
+        [NotAssessedCode.OutdoorTarget] = (
+            "{target} stands outdoors in {place}, and outdoors this scan follows only the approach to load doors.",
+            "Whether {target} can be reached depends on the open ground round it."),
+        [NotAssessedCode.EntrySideSenseUnmeasured] = (
+            "{target} lets a sitter in from the sides its entry flags name ({sides}).",
+            "Whether those are the sides the game uses depends on which side of the seat the game reads each flag as."),
+        [NotAssessedCode.NotImplemented] = (
+            "This version of SkyWright does not contain the access step {part}.",
+            "Whether uses are lost there depends on that step."),
     };
 }
 
@@ -142,8 +298,8 @@ public static class NotAssessedOrder
     public static readonly IReadOnlyList<NotAssessedCode> Fixed =
     [
         NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
-        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.DoorFollowDepth,
-        NotAssessedCode.OriginNotFollowed, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.SetupNotIdentified,
+        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
+        NotAssessedCode.OriginNotFollowed, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,
@@ -218,4 +374,24 @@ public static class AccessWording
         }
         return null;
     }
+}
+
+/// <summary>The other sentences a modder reads about access results, each in the two parts of plan 11.1 (what this scan
+/// established, then what is open or what the lab saw), made only here.</summary>
+public static class AccessSentences
+{
+    /// <summary>Plan 11.6, front of a seat obstructed and another side open: the use counts as possible; this is the note.</summary>
+    public static AccessSentence SeatFrontBlockedSideOpen(string obj, string target, string side) => new(
+        $"{obj} stands in front of {target}, and its {side} is still open.",
+        "A sitter can still come in from that side: in the lab an NPC and the player both sat down from an open side with the front blocked.");
+
+    /// <summary>Plan 11.6, every side of a seat closed: a loss, with its evidence.</summary>
+    public static AccessSentence SeatEverySideClosed(string target, string closedBy) => new(
+        $"No side of {target} that a sitter can come in from is still open; each is closed by {closedBy}.",
+        "In the lab, with every side closed, the player got no prompt and the NPC had not sat down after 30 seconds.");
+
+    /// <summary>Plan 2.10: an older saved result of another kind, reopened beside the access checks.</summary>
+    public static readonly AccessSentence OlderDistanceOnly = new(
+        "This result was saved by a check that measured distances between objects only.",
+        "Whether those objects keep a player or an NPC from a use depends on the access checks, which this saved result does not hold.");
 }

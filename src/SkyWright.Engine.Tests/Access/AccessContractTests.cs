@@ -70,31 +70,95 @@ public class AccessContractTests
         Assert.Throws<ArgumentException>(() => AccessIdentity.Row(new AccessUse(AccessCheckKind.NpcAccess, "sit", Chair + "|x", AccessActors.NpcsInRoom), null));
     }
 
+    /// <summary>A sample value for a placeholder: a number for a measured number, else the name in angle brackets.</summary>
+    internal static string Sample(string p) => NotAssessedReason.Numeric.Contains(p) ? "12" : $"<{p}>";
+
     [Fact]
-    public void Every_not_assessed_code_has_a_sentence_that_names_its_parts_and_a_place_in_the_fixed_order()
+    public void Every_not_assessed_code_has_two_parts_its_measured_values_and_a_place_in_the_fixed_order()
     {
+        // plan 11.1: both parts required, the first states the measured values, neither says only that something was not
+        // settled, and none tells the modder to scan or run anything
         foreach (var code in Enum.GetValues<NotAssessedCode>())
         {
             Assert.True(NotAssessedReason.Templates.ContainsKey(code), $"{code} has no sentence");
+            Assert.True(NotAssessedReason.MeasuredValues.TryGetValue(code, out var measured) && measured.Length > 0, $"{code} names no measured value");
             Assert.Contains(code, NotAssessedOrder.Fixed);
-            var parts = NotAssessedReason.Placeholders(code).Select(p => (p, $"<{p}>")).ToArray();
-            string s = NotAssessedReason.Of(code, parts).Sentence;
-            Assert.EndsWith(".", s);
-            Assert.DoesNotContain("{", s);
-            foreach (var (p, v) in parts) Assert.Contains(v, s);
+            var (established, _) = NotAssessedReason.Templates[code];
+            foreach (var v in measured) Assert.True(established.Contains("{" + v + "}", StringComparison.Ordinal), $"{code}: the first part does not state {v}");
+            var parts = NotAssessedReason.Placeholders(code).Select(p => (p, Sample(p))).ToArray();
+            var r = NotAssessedReason.Of(code, parts);
+            Assert.Null(AccessWording.Problem(r.Words));
+            Assert.DoesNotContain("{", r.Sentence);
+            foreach (var v in measured) Assert.Contains(Sample(v), r.Established);
+            Assert.Equal(r.Established + " " + r.StillOpen, r.Sentence);
+            Assert.NotEqual(r.Established, r.StillOpen);
         }
         Assert.Equal(NotAssessedOrder.Fixed.Count, NotAssessedOrder.Fixed.Distinct().Count());
+        Assert.Equal(Enum.GetValues<NotAssessedCode>().Length, NotAssessedReason.MeasuredValues.Count);
     }
+
+    [Theory]
+    [InlineData("Whether NPCs cross a gap in their walking ground on an intact floor has not been measured.", "Whether it matters depends on the floor.")]
+    [InlineData("The search stopped after 64 measurements.", "Scan this cell alone to finish it.")]
+    [InlineData("The search stopped after 64 measurements.", "The rest is open; scan this cell alone to finish it.")]
+    [InlineData("These two results differ.", "Scan both load orders again with this version of SkyWright.")]
+    [InlineData("The shape was read twice.", "The load order was not compared; re-scan the load order.")]
+    [InlineData("Objects outdoors are not assessed by this check.", "Whether they matter depends on the ground.")]
+    [InlineData("The chair is behind a wall.", "Whether NPCs reach it is unknown.")]
+    [InlineData("The chair is behind a wall.", "We cannot tell.")]
+    [InlineData("The ledge was not tested.", "Whether the player climbs it depends on the game.")]
+    [InlineData("The ledge is 70 units high.", "Please run SkyWright again.")]
+    [InlineData("The ledge is 70 units high.", "")]
+    [InlineData("", "Whether the player climbs it depends on the game.")]
+    [InlineData("The ledge is 70 units high", "Whether the player climbs it depends on the game.")]
+    public void The_wording_rule_refuses_the_old_forms(string established, string open) =>
+        Assert.NotNull(AccessWording.Problem(new AccessSentence(established, open)));
 
     [Fact]
     public void The_plan_sentences_read_as_written()
     {
-        Assert.Equal("Whether the player can step up the 70-unit ledge by StoneWall01 has not been measured.",
-            NotAssessedReason.Of(NotAssessedCode.PlayerStepUnmeasured, ("height", "70"), ("object", "StoneWall01")).Sentence);
-        Assert.Equal("The search stopped after 64 measurements; scan this cell alone to finish it.",
-            NotAssessedReason.Of(NotAssessedCode.SearchLimit, ("limit", "64 measurements")).Sentence);
-        Assert.Equal("Whether NPCs cross a gap in their walking ground on an intact floor has not been measured.",
-            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured).Sentence);
+        // plan 11.1's gap example (its lab clause is left out: plan 11.6 does not record that result)
+        Assert.Equal("The walking ground on the way to chair07 now has a 64-unit break at Hall, on a floor that is still there. " +
+                     "Whether NPCs walk across a break that wide depends on the game's pathfinding.",
+            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "chair07"), ("width", "64"), ("place", "Hall")).Sentence);
+        // plan 11.1's shape example
+        Assert.Equal("The collision shape of Rock (000B01:AxRock.esp) (meshes\\rock.nif) could not be read (no file at that path is in this load order), " +
+                     "and the only way to chair01 found in this load order passes it. Whether that way is open depends on that shape.",
+            NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", "Rock (000B01:AxRock.esp)"), ("file", "meshes\\rock.nif"),
+                                 ("why", NotAssessedReason.WhyNoFile), ("target", "chair01")).Sentence);
+        // plan 11.2: what was followed and what is open, never "scan this cell alone"
+        Assert.Equal("The ways into Cellar were followed through 9 rooms and 12 doors, the second time in a larger search of Cellar on its own. " +
+                     "Whether chair01 can still be reached from further away than that depends on the rooms and doors beyond them.",
+            NotAssessedReason.Of(NotAssessedCode.SearchLimit, ("place", "Cellar"), ("rooms", "9"), ("doors", "12"), ("target", "chair01")).Sentence);
+        // plan 11.6, a seat in between: the opening's width and side, and what the lab saw
+        Assert.Equal("Cupboard (000B02:AxC.esp) from AxC.esp leaves only a 30-unit opening on the left of chair07. " +
+                     "Whether a sitter can use an opening that narrow depends on how the game places the sitter; in the lab a sit succeeded with the front blocked " +
+                     "and a side fully open, and failed with every side closed.",
+            NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured, ("object", "Cupboard (000B02:AxC.esp)"), ("mod", "AxC.esp"), ("width", "30"),
+                                 ("side", "left"), ("target", "chair07")).Sentence);
+    }
+
+    [Fact]
+    public void The_seat_and_older_result_sentences_follow_the_rule()
+    {
+        // plan 11.6: front blocked with a side open is possible (a note); every side closed is a loss with its evidence
+        var open = AccessSentences.SeatFrontBlockedSideOpen("Cupboard (000B02:AxC.esp)", "chair07", "left");
+        Assert.Equal("Cupboard (000B02:AxC.esp) stands in front of chair07, and its left is still open. " +
+                     "A sitter can still come in from that side: in the lab an NPC and the player both sat down from an open side with the front blocked.", open.Text);
+        var closed = AccessSentences.SeatEverySideClosed("chair07", "Cupboard (000B02:AxC.esp) and Wall (000B03:AxC.esp)");
+        Assert.Equal("No side of chair07 that a sitter can come in from is still open; each is closed by Cupboard (000B02:AxC.esp) and Wall (000B03:AxC.esp). " +
+                     "In the lab, with every side closed, the player got no prompt and the NPC had not sat down after 30 seconds.", closed.Text);
+        foreach (var s in new[] { open, closed, AccessSentences.OlderDistanceOnly }) Assert.Null(AccessWording.Problem(s));
+    }
+
+    [Fact]
+    public void A_search_that_reaches_its_budget_continues_with_a_larger_one_before_any_reason_remains()
+    {
+        Assert.Null(AccessLimits.Default.Problem());
+        Assert.True(AccessLimits.Default.ContinuedDoorFollowDepth > AccessLimits.Default.DoorFollowDepth);
+        Assert.True(AccessLimits.Default.ContinuedMeasurementsPerCell > AccessLimits.Default.MeasurementsPerCell);
+        Assert.Equal("The continued search of a cell must follow more doors than the first (4), not 4.", (AccessLimits.Default with { ContinuedDoorFollowDepth = 4 }).Problem());
+        Assert.Equal("The continued blame search of a cell must allow more measurements than the first (64), not 10.", (AccessLimits.Default with { ContinuedMeasurementsPerCell = 10 }).Problem());
     }
 
     [Fact]
@@ -102,31 +166,37 @@ public class AccessContractTests
     {
         Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", "X")));
         Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("object", "X")));
-        Assert.Equal(NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", "X"), ("target", "Y")),
-                     NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("target", "Y"), ("object", "X")));
+        // a measured number must be a number
+        Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "c"), ("width", "wide"), ("place", "Hall")));
+        Assert.Throws<ArgumentException>(() => NotAssessedReason.Of((NotAssessedCode)999));
+        Assert.Equal(Gap("Y"), NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("place", "Hall"), ("width", "64"), ("target", "Y")));
     }
 
     static NotAssessedReason R(NotAssessedCode c, params (string, string)[] p) => NotAssessedReason.Of(c, p);
+    static NotAssessedReason Gap(string target) => R(NotAssessedCode.NpcGapUnmeasured, ("target", target), ("width", "64"), ("place", "Hall"));
 
     [Fact]
     public void Several_reasons_are_ordered_by_step_then_specific_before_general_then_the_fixed_order()
     {
-        var gap = R(NotAssessedCode.NpcGapUnmeasured);
-        var wall = R(NotAssessedCode.NpcWallUnmeasured, ("object", "Wall (000B01:AxC.esp)"));
-        var lastStretch = R(NotAssessedCode.LastStretchUnmeasured, ("object", "cupboard"), ("target", "chair07"));
-        var seat = R(NotAssessedCode.NpcSeatUseUnmeasured, ("target", "chair07"));
-        // given in the worst order: a later step first, the general row before the specific one at the same step
+        var gap = Gap("chair07");
+        var wall = R(NotAssessedCode.NpcWallUnmeasured, ("object", "Wall (000B01:AxC.esp)"), ("mod", "AxC.esp"), ("width", "317"), ("target", "chair07"));
+        var setup = R(NotAssessedCode.SetupNotIdentified, ("target", "chair07"), ("mods", "none"));
+        var lastStretch = R(NotAssessedCode.LastStretchUnmeasured, ("object", "cupboard"), ("mod", "AxC.esp"), ("width", "12"), ("side", "front"), ("target", "chair07"));
+        var seat = R(NotAssessedCode.NpcSeatUseUnmeasured, ("target", "chair07"), ("kind", "bench"));
+        // given in the worst order: a later step first, a general row early in the fixed order before the specific ones
         var o = NotAssessedOrder.Outcome(ActorClass.Npc, [(AccessStep.SweepIntoSeat, lastStretch), (AccessStep.Completion, seat),
-                                                          (AccessStep.WalkingGroundAtUsePoint, gap), (AccessStep.WalkingGroundAtUsePoint, wall), (AccessStep.WalkingGroundAtUsePoint, gap)]);
+                                                          (AccessStep.WalkingGroundAtUsePoint, setup), (AccessStep.WalkingGroundAtUsePoint, wall),
+                                                          (AccessStep.WalkingGroundAtUsePoint, gap), (AccessStep.WalkingGroundAtUsePoint, gap)]);
         Assert.Equal(AccessStep.WalkingGroundAtUsePoint, o.Step);
-        Assert.Equal(NotAssessedCode.NpcWallUnmeasured, o.Reason!.Code);
-        Assert.Equal([NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured], o.AlsoWithheldBy.Select(r => r.Code));
+        Assert.Equal(NotAssessedCode.NpcGapUnmeasured, o.Reason!.Code);
+        Assert.Equal([NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.SetupNotIdentified, NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured],
+                     o.AlsoWithheldBy.Select(r => r.Code));
         // two general rows at one step: the fixed order decides (what could not be read before a calibration row)
-        var o2 = NotAssessedOrder.Outcome(ActorClass.Player, [(AccessStep.StanceReached, R(NotAssessedCode.JumpLimitsUnmeasured, ("place", "Hall"), ("target", "c"))),
-                                                              (AccessStep.StanceReached, R(NotAssessedCode.SetupNotIdentified))]);
+        var o2 = NotAssessedOrder.Outcome(ActorClass.Player, [(AccessStep.StanceReached, R(NotAssessedCode.JumpLimitsUnmeasured, ("place", "Hall"), ("target", "c"), ("height", "130"))),
+                                                              (AccessStep.StanceReached, R(NotAssessedCode.SetupNotIdentified, ("target", "c"), ("mods", "none")))]);
         Assert.Equal(NotAssessedCode.JumpLimitsUnmeasured, o2.Reason!.Code);
         var o3 = NotAssessedOrder.Outcome(ActorClass.Player, [(AccessStep.AimLine, R(NotAssessedCode.PickLengthUnmeasured, ("target", "c"), ("distance", "90"))),
-                                                              (AccessStep.AimLine, R(NotAssessedCode.SetupNotIdentified))]);
+                                                              (AccessStep.AimLine, R(NotAssessedCode.SetupNotIdentified, ("target", "c"), ("mods", "none")))]);
         Assert.Equal(NotAssessedCode.SetupNotIdentified, o3.Reason!.Code);
     }
 

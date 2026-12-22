@@ -288,7 +288,7 @@ public sealed class Scene : IDisposable
         {
             s += "; repairs: " + (u.Repairs.Count == 0 ? "none" : string.Join(" or ", u.Repairs.Select(r => $"[{Sub(r.Combination)}] {r.Strength}").Order(StringComparer.Ordinal)));
             s += "; needed: " + (u.Needed.Count == 0 ? "none" : string.Join(" + ", u.Needed.Select(n => Sub(n.Unit.FormKey)).Order(StringComparer.Ordinal)));
-            if (u.Search?.StoppedAt is { } stop) s += $"; search stopped: \"{Sub(stop)}\"";
+            if (u.Search?.StoppedAt is { } stop) s += $"; search stopped: \"{Sub(stop.Sentence)}\"";
         }
         return s;
     }
