@@ -23,6 +23,10 @@ sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReas
     public IReadOnlyList<string> Notes { get; init; } = [];
 }
 
+/// <summary>An onward walk that gets to a place the target is used from: <c>Open</c> is the reason the way stays open on the way
+/// there (a room nothing was read of, a room passed by its records alone, the depth limit), null when nothing is open on it.</summary>
+sealed record NpcLead(NotAssessedReason? Open);
+
 /// <summary>A use measured in one setup: absent (the target or the named actor is not in it), or both passes.</summary>
 sealed record NpcUseMeasure(NoPreviousUseKind? Absent, NpcStepResult? Strict, NpcStepResult? Generous, string? Unbuilt = null);
 
@@ -313,7 +317,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             stopped = NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(unread[0].Door)), ("place", view.Place(unread[0].Cell)), ("target", targetName));
         // it counts where the landing is in the target's room, or in a room whose ground leads on to the use
         if (stopped is null && offNavmesh.FirstOrDefault(o => o.Cell == targetCell
-                || LeadsToTarget(o.Cell, Enumerable.Range(0, Ground(arm, o.Cell)!.Samples.Count).ToList())) is { Cell: not null } land)
+                || WalkOn(o.Cell, Enumerable.Range(0, Ground(arm, o.Cell)!.Samples.Count).ToList()) is not null) is { Cell: not null } land)
             stopped = NotAssessedReason.Of(NotAssessedCode.NpcDoorArrivalOffNavmesh, ("object", view.Name(land.Door)), ("place", view.Place(land.Cell)), ("target", targetName));
         // outdoors leads somewhere new only through another door from outdoors whose arrival no walk here reached, and from
         // which a place the target is used from that no walk here reached can be walked to (plan 13.28 (1), 13.30 (1)): a room
@@ -322,12 +326,17 @@ sealed class NpcAccessRun(AccessCheckInput input)
         if (stopped is null && outdoors.Count > 0)
         {
             var exits = outdoors.Select(o => o.Door).ToHashSet();
-            bool elsewhere = view.Cells.Any(c => Ground(arm, c) is { } ga && view.Arrivals(c).Any(a => a.FromCell is null && !exits.Contains(a.Door)
-                && ga.StartAt(a.Point, pass) is var from && from.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true)
-                && LeadsToTarget(c, from)));
-            if (elsewhere)
-                stopped = NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("place", view.Place(outdoors[0].Cell)), ("object", view.Name(outdoors[0].Door)), ("target", targetName));
-            else stopped = ThroughUnread();
+            // a way on that reaches the use with nothing open wins; else the first that stops open on the way, with that reason,
+            // which comes before the outdoor leg in the fixed order (turn 7 ruling 2: "or stops on the way there at something
+            // itself open")
+            var leads = view.Cells.SelectMany(c => Ground(arm, c) is not { } ga ? Enumerable.Empty<NpcLead?>() : view.Arrivals(c)
+                .Where(a => a.FromCell is null && !exits.Contains(a.Door))
+                .Select(a => ga.StartAt(a.Point, pass))
+                .Where(from => from.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true))
+                .Select(from => WalkOn(c, from))).OfType<NpcLead>().ToList();
+            if (leads.Count == 0) stopped = ThroughUnread();
+            else stopped = leads.All(l => l.Open is not null) ? leads[0].Open
+                : NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("place", view.Place(outdoors[0].Cell)), ("object", view.Name(outdoors[0].Door)), ("target", targetName));
         }
         return (arrived.TryGetValue(targetCell, out var at) ? at.Order().ToList() : [], stopped);
 
@@ -339,7 +348,6 @@ sealed class NpcAccessRun(AccessCheckInput input)
         // at such a place leaves the way open. Unread rooms are never taken as joined to each other. Each names the unread room.
         NotAssessedReason? ThroughUnread()
         {
-            NotAssessedReason Unread(FormKey door, string u) => NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(door)), ("place", view.Place(u)), ("target", targetName));
             foreach (var u in view.Cells.Where(c => Ground(arm, c) is null && view.Arrivals(c).Any(a => a.FromCell is null)))
             {
                 if (u == targetCell) return Unread(view.Arrivals(u).First(a => a.FromCell is null).Door, u);
@@ -377,7 +385,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
                     // where the door brings an NPC out on this side; when the far room's records say nothing, the triangles the
                     // door table puts before the door
                     var start = view.Arrivals(c).FirstOrDefault(x => x.Door == door) is { } inward ? g.StartAt(inward.Point, pass) : g.BeforeDoor(door);
-                    if (start.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true) && LeadsToTarget(c, start)) return door;
+                    if (start.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true) && WalkOn(c, start) is not null) return door;
                 }
             }
             return null;
@@ -385,35 +393,71 @@ sealed class NpcAccessRun(AccessCheckInput input)
 
         // whether a walk of this pass from samples of a room, through load doors within the depth limit, gets to a place the
         // target is used from (<paramref name="usePoint"/>; null: any ground in the target's room) that the walk from the actor
-        // did not reach
-        bool LeadsToTarget(string cell, IReadOnlyList<int> from)
+        // did not reach: null when it does not. Plan 13.32 (2): a room whose geometry could not be read but whose records were
+        // is passed by the doors its records name, like any other, and the way names it; a room of which nothing could be read,
+        // or a door beyond the depth limit, is something itself open that the walk stops at (turn 7 ruling 2). A way that gets
+        // there with nothing open wins.
+        NpcLead? WalkOn(string cell, IReadOnlyList<int> from)
         {
             var seen = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
-            var q = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
-            q.Enqueue((cell, 0, from));
+            var passed = new HashSet<string>(StringComparer.Ordinal);
+            var q = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples, NotAssessedReason? Via)>();
+            q.Enqueue((cell, 0, from, null));
+            NotAssessedReason? open = null;
             while (q.Count > 0)
             {
-                var (c, depth, samples) = q.Dequeue();
-                var known = seen.TryGetValue(c, out var k) ? k : seen[c] = new HashSet<int>();
+                var (c, depth, samples, via) = q.Dequeue();
+                // a walk that passed something open is kept apart from one that did not, so it never hides a clear way
+                var key = via is null ? c : c + "\n";
+                var known = seen.TryGetValue(key, out var k) ? k : seen[key] = new HashSet<int>();
                 if (samples.All(known.Contains)) continue;
                 var g = Ground(arm, c)!;
                 var fresh = g.Reach(samples, pass).Where(x => !known.Contains(x)).ToHashSet();
                 known.UnionWith(fresh);
-                if (c == targetCell && fresh.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true && (usePoint is null || usePoint.Contains(x)))) return true;
-                if (depth + 1 > input.Limits.DoorFollowDepth) continue;
+                if (c == targetCell && fresh.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true && (usePoint is null || usePoint.Contains(x))))
+                {
+                    if (via is null) return new NpcLead(null);
+                    open ??= via;
+                    continue;
+                }
                 foreach (var d in g.Scene.LoadDoors)
                 {
-                    var there = view.CellOf(d.OtherDoor);
-                    if (there is null || Ground(arm, there) is not { } gt) continue;
+                    // a door outdoors: the way outdoors is what this walk is weighing
+                    if (view.CellOf(d.OtherDoor) is not { } there) continue;
+                    var gt = Ground(arm, there);
                     var door = g.Scene.Refs[d.Ref].Key;
-                    var here = gt.Scene.LoadDoors.FirstOrDefault(x => gt.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival) : V(g.Scene.Refs[d.Ref].Position);
+                    var here = gt?.Scene.LoadDoors.FirstOrDefault(x => gt.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival) : V(g.Scene.Refs[d.Ref].Position);
                     if (!g.BeforeDoor(door, here, pass).Any(fresh.Contains)) continue;
-                    var arrival = gt.StartAt(V(d.Arrival), pass);
-                    if (arrival.Count > 0) q.Enqueue((there, depth + 1, arrival));
+                    if (depth + 1 > input.Limits.DoorFollowDepth) { open ??= DepthStop(there); continue; }
+                    if (gt is not null)
+                    {
+                        var arrival = gt.StartAt(V(d.Arrival), pass);
+                        if (arrival.Count > 0) q.Enqueue((there, depth + 1, arrival, via));
+                    }
+                    else if (!view.Cells.Contains(there)) open ??= Unread(door, there);
+                    else Pass(there, depth + 1, via ?? Unread(door, there));
                 }
             }
-            return false;
+            return open is null ? null : new NpcLead(open);
+
+            // the doors a room whose geometry was not read leads on through, by the arrivals its records name
+            void Pass(string u, int depth, NotAssessedReason via)
+            {
+                if (!passed.Add(u)) return;
+                foreach (var c in view.Cells)
+                    foreach (var a in view.Arrivals(c))
+                    {
+                        if (a.FromCell != u) continue;
+                        if (depth + 1 > input.Limits.DoorFollowDepth) { open ??= DepthStop(c); continue; }
+                        if (Ground(arm, c) is not { } gc) Pass(c, depth + 1, via);
+                        else if (gc.StartAt(a.Point, pass) is { Count: > 0 } st) q.Enqueue((c, depth + 1, st, via));
+                    }
+            }
         }
+
+        NotAssessedReason DepthStop(string cell) => NotAssessedReason.Of(NotAssessedCode.DoorFollowDepth, ("place", view.Name(FormKey.Factory(cell))),
+                                                                         ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)), ("target", targetName));
+        NotAssessedReason Unread(FormKey door, string u) => NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(door)), ("place", view.Place(u)), ("target", targetName));
     }
 
     /// <summary>The samples of the target's room from which the seat is used in one pass: those within the pass's entry band of
