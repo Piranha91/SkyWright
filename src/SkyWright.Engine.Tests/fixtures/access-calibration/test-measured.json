@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "test",
-  "about": "TEST FILE, never shipped: declares the behaviours the access acceptance cases need as measured, with chosen values, and calibrates one jump-mod setup C1. layers.other stays open. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file. player.floor-seam, added after it, is open as the shipped file's other lab rows are here.",
+  "about": "TEST FILE, never shipped: declares the behaviours the access acceptance cases need as measured, with chosen values, and calibrates one jump-mod setup C1. layers.other stays open. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file. player.floor-seam, added after it, is open as the shipped file's other lab rows are here. player.jump.step-landing, added after it, is open as well.",
   "behaviours": [
     {
       "id": "npc.step-up",
@@ -674,6 +674,26 @@
       "owner": "Claude lab",
       "test": "ceilings at 200, 208 and 216 u over the approach, 3 running jumps each",
       "withholds": "routes by a jump under a ceiling 192-224 u high"
+    },
+    {
+      "id": "player.jump.step-landing",
+      "row": "Player jump onto a 60 u step: the depth of the top it ends on",
+      "quantity": "the shallowest top of a 60 u step on which a jump onto it ends standing",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the re-read from the samples of where each attempt ended (plan 13.91); the 48 u top standing in a third game; roofs between 208 and 224 u over the step, with the run-up off any floor joint",
+      "withholds": "a route that needs a jump onto a 60 u step whose top is shallower than 64 u, any running jump onto a 60 u step, and any jump onto a 60 u step under a roof"
     },
     {
       "id": "player.jump.run-up",

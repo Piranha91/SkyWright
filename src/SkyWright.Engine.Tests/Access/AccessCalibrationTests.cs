@@ -1594,6 +1594,8 @@ public class AccessCalibrationTests
             ["sprinted across with no jump"] = AccessPace.Sprint,
             ["walked straight across the seam with no jump key (W with Left Shift)"] = AccessPace.Walk,
             ["ran straight across the seam with no jump key (W alone)"] = AccessPace.Run,
+            ["standing jump from rest onto the step, W held until the player stood level on the top"] = AccessPace.Standing,
+            ["running jump onto the step, W held until the player stood level on the top"] = AccessPace.Run,
         };
         foreach (var e in cal.Entries.Values)
             foreach (var c in e.Counts.Where(c => c.Scope is not null))
@@ -1730,5 +1732,47 @@ public class AccessCalibrationTests
         Assert.All(e.Observations, o => Assert.EndsWith("an observation, not an end", o.Context, StringComparison.Ordinal));
         Assert.Contains("radius of 0.35 u as read from the mesh", e.Known, StringComparison.Ordinal);
         Assert.Contains("a recorded fact of this fixture, not a settled engine value", e.Known, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_60_u_step_settles_a_64_u_top_for_a_standing_jump_and_no_not_landed_count_sets_an_end()
+    {
+        // games c3 and c3c (lab/RESULTS-c3c.md, two-game table; plan 13.88), with 13.91: a "not landed" sets no end this turn
+        var cal = ReadOrFail(File.ReadAllText(ShippedPath));
+        const string id = "player.jump.step-landing";
+        var e = cal.Entry(id);
+        Assert.Equal(new AccessSpan(60, 60), e.AppliesTo?.LedgeHeight);
+        var standing = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 60));
+        Assert.Equal(((float?)64f, true, (string?)null), (standing.Band.Strict, standing.Band.StrictInclusive, standing.StrictHeldOpen));
+        Assert.Equal((new AccessSpan(112, 112), AccessPace.Standing), (standing.StrictScope?.Start, standing.StrictScope?.Pace));
+        Assert.Null(standing.Band.Generous);
+        Assert.Contains("where each attempt ended is being re-read from the samples (plan 13.91)", standing.GenerousHeldOpen, StringComparison.Ordinal);
+        var running = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, LedgeHeight: 60));
+        Assert.Equal(new AccessBand(null, false, null, false), running.Band);
+        Assert.Equal("The strict end 64 u of 'player.jump.step-landing' is open for this use: its trials were from standing still, and this use is at a run.", running.StrictHeldOpen);
+        Assert.Null(cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 64)).Band.Strict);
+        Assert.Null(cal.ForVerdict(id).Band.Strict);
+        // every count names c3 re-scored and c3c; each "not landed" names one kind of ending and is marked for the re-read
+        Assert.Equal(16, e.Counts.Count);
+        foreach (var k in e.Counts)
+        {
+            Assert.Equal([("c3", 2), ("c3c", 2)], k.Games.Select(g => (g.Game, g.Trials)));
+            Assert.Contains("c3 re-scored after the game with the corrected control", k.Class, StringComparison.Ordinal);
+            if (k.Numerator < k.Denominator)
+            {
+                Assert.Contains("where each attempt ended is being re-read from the samples (plan 13.91)", k.Class, StringComparison.Ordinal);
+                Assert.True(k.Class.Contains("every one off the far side", StringComparison.Ordinal) ^ k.Class.Contains("every one short of the face", StringComparison.Ordinal), k.Class);
+            }
+        }
+        // the four ends the games disagree at: 1 of 4 each, open
+        Assert.Equal(4, e.Counts.Count(k => k.Numerator == 1 && k.Class.Contains("the two games disagree", StringComparison.Ordinal)));
+        Assert.Single(e.Counts, k => k.Class.Contains("\"not landed, where off the far side, released on top True\"", StringComparison.Ordinal));
+        // the roofed lanes: counts with no depth value, so they lend no end to the row or to another roof height
+        var roofed = e.Counts.Where(k => k.Class.Contains("under a roof", StringComparison.Ordinal)).ToList();
+        Assert.Equal(8, roofed.Count);
+        Assert.All(roofed, k => Assert.Empty(k.At));
+        Assert.Equal([4, 0, 4, 4, 0, 0, 0, 0], roofed.Select(k => k.Numerator));
+        // game c1 released W by time: observations, joining no count
+        Assert.Equal(16, e.Observations.Count(o => o.Context.StartsWith("game c1,", StringComparison.Ordinal)));
     }
 }

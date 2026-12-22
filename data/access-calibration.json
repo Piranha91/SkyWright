@@ -5999,6 +5999,598 @@
       "withholds": "routes by a jump under a ceiling 192-224 u high"
     },
     {
+      "id": "player.jump.step-landing",
+      "row": "Player jump onto a 60 u step: the depth of the top it ends on",
+      "quantity": "the shallowest top of a 60 u step on which a jump onto it ends standing",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "band",
+      "generous": 47.991,
+      "generousInclusive": false,
+      "generousKeptOpen": "The running count at 47.991 u is 'not landed' 4 of 4, every one off the far side, and where each attempt ended is being re-read from the samples (plan 13.91): a 'not landed' can be a jump that reached the top and left it over the far side, so it gives no end of the kind 'the player cannot get onto this top'.",
+      "strict": 64,
+      "strictInclusive": true,
+      "known": "Jumps onto a 60 u step whose top is 48, 64, 80 or 128 u deep (open-sheet tile, no roof; lane T060dNNN: step 60 u high, top NNN u deep, and T060d064cNNN: the 64 u top under a roof NNN u up, read from lab/runs/c3c/manifest.json), standing from a placed start 112 u before the face and running from 464 u, W held until the player stood level on the top, 2 attempts each in games c3 and c3c (lab/RESULTS-c3c.md, the two-game table; c3's attempts are counted re-scored after the game with the corrected control, because c3c passed the corrected controls and agrees at each counted end, plan 13.74). Standing: the 64, 80 and 128 u tops were landed on 4 of 4, so the strict end 64 u is settled for a standing jump from 112 u onto a 60 u step; the 48 u top was landed 1 of 4 (c3 once, c3c never), so the games disagree and the row has no generous end for a standing jump. Running: the 48 u top was not landed 4 of 4, and the 64, 80 and 128 u tops 1 of 4 each, the two games disagreeing at each. The frozen scorer's own readings ('where' and 'released on top' per attempt; plan 13.91) show that a 'not landed' can be a jump that reached the top and left it over the far side, so no 'not landed' count here gives an end of the kind 'the player cannot get onto this top': the generous end 47.991 u is held open while where each attempt ended is being re-read from the samples (plan 13.91). Each count's 'not landed' attempts are of one kind (off the far side, or short of the face), never added together. The roofed lanes (each a 64 u top, roof 224, 208, 192 or 176 u above the floor) are counts with no depth value, so they give this row no end: standing landed 4 of 4 under 224 and 208 u and 0 of 4 under 192 and 176 u (short of the face); running 0 of 4 under 224 u (off the far side), 4 of 4 under 208 u and 0 of 4 under 192 and 176 u (short of the face). The lanes T060d064c224 and T060d064c208 are the same build (lab/runs/c3c/manifest.json: tops, faces and roof plates equal, shifted 384 u along x), apart from the roof 16 u lower and one thing under the run-up: the c208 lane's line runs along the joint of two floor pieces (Floor22x11/x12 and Floor23x11/x12, 0.141 u apart at x 16895.855 to 16895.996), the c224 lane's lies inside one piece; every sample of every run stayed on its lane's line. In the records the running feet rose to 65.3 u in all six c208 runs (c1, c3 and c3c), 142.7 u under the roof, and to 73.5 to 74.0 u in c3 and c3c's c224 runs, as high as in the unroofed lanes (67.9 to 74.1 u); c1's two c224 runs, with W released by time, rose to 68.1 and 70.0 u and landed. Until that difference is understood neither roof lends an end to any other roof height: a jump onto a 60 u step under a roof is not settled at any height (player.jump.ceiling holds only for a 64 u ledge). The ends hold only for a 60 u step (appliesTo.ledgeHeight), the starts and the W release of the counts.",
+      "appliesTo": {
+        "ledgeHeight": [
+          60,
+          60
+        ]
+      },
+      "counts": [
+        {
+          "class": "standing jump onto a 60 u step, top 47.991 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), landed; c3c: not landed (off the far side), not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "at": [
+            47.991
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 47.991 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 0 of 4; not landed 4 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "at": [
+            47.991
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            109.1,
+            126.7
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "at": [
+            63.988
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: landed, not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "at": [
+            63.988
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            108.5,
+            123.5
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 79.985 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "at": [
+            79.985
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 79.985 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "at": [
+            79.985
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            114.6,
+            126.9
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 127.977 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "at": [
+            127.977
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 127.977 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: landed, not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing; c3c P60T060d128R464#4 reads as recorded: \"not landed, where off the far side, released on top True\"",
+          "at": [
+            127.977
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            108.3,
+            126.2
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 224 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 224 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 0 of 4; not landed 4 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            112.4,
+            128.8
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 208 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 208 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            109.6,
+            126.6
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 192 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 192 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            112.6,
+            131.4
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 176 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 176 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            112.3,
+            125.2
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d048, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 47.991,
+          "high": 47.991,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d048, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
+          "low": 47.991,
+          "high": 47.991,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d080, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
+          "low": 79.985,
+          "high": 79.985,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d080, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 79.985,
+          "high": 79.985,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d128, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 127.977,
+          "high": 127.977,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d128, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 127.977,
+          "high": 127.977,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c224, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c224, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c208, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c208, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c192, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c192, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c176, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c176, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table; step readings)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (The 60 u step)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C3C-2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.16 (2), 13.57, 13.73 to 13.75, 13.88, 13.91)"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the re-read from the samples of where each attempt ended (plan 13.91); the 48 u top standing in a third game; roofs between 208 and 224 u over the step, with the run-up off any floor joint",
+      "withholds": "a route that needs a jump onto a 60 u step whose top is shallower than 64 u, any running jump onto a 60 u step, and any jump onto a 60 u step under a roof"
+    },
+    {
       "id": "player.jump.run-up",
       "row": "Player running jump onto a ledge: run-up",
       "quantity": "the run-up of a running jump onto a ledge: the distance from rest, on a level clear strip along the jump's heading, to the take-off, with which the lab's running jumps landed on the ledge or box its count names; the start and the take-off before the face are the scope",
