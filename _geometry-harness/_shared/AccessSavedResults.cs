@@ -1,0 +1,118 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace HarnessShared;
+
+// A ROOM'S SAVED RESULT AND WHEN IT MAY BE REUSED (plan 13.70 (2); HANDBACK-4 section 5). A room's result is saved under a key
+// made of named parts: the room's check inputs in every setup the check built for it, the same for every room the check read
+// while judging it, the bytes of each model file its scenes read, the detector's build, the calibration and marker tables and
+// the options that change a result. A later scan reuses a saved result only when every part matches and the result is
+// complete (every use judged, no stop at a budget, no exception); anything else is judged afresh, and a file that cannot be
+// trusted is refused with one plain sentence. Nothing is trusted by file time or plugin name.
+
+/// <summary>The key of a room's saved result: its parts by name (for example "inputs combined 013A78:Skyrim.esm", "model
+/// meshes\furniture\chair.nif", "build engine", "calibration", "option selection"), each a digest of what it names.</summary>
+public sealed record AccessSavedKey(IReadOnlyDictionary<string, string> Parts)
+{
+    /// <summary>SHA-256 over the parts in name order, lower-case hex.</summary>
+    public string Digest => Hex(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(Parts.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}\n{p.Value}\n")))));
+
+    /// <summary>A part's value: SHA-256 of text, lower-case hex.</summary>
+    public static string Of(string text) => Hex(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    /// <summary>A part's value: SHA-256 of bytes, lower-case hex.</summary>
+    public static string Of(byte[] bytes) => Hex(SHA256.HashData(bytes));
+
+    internal static string Hex(byte[] b) => Convert.ToHexString(b).ToLowerInvariant();
+}
+
+/// <summary>One room's saved result: the room (form key) and its name, the key's parts, whether it is complete, the result as
+/// the check wrote it (JSON), and the rooms the check read for it.</summary>
+public sealed record AccessSavedRoom(string Room, string Place, IReadOnlyDictionary<string, string> Parts, bool Complete, string Result,
+                                     IReadOnlyList<string> Dependencies);
+
+/// <summary>Whether a room's saved result is reused: the result, or why not in one sentence (null when nothing was saved for
+/// the room).</summary>
+public sealed record AccessSavedLookup(AccessSavedRoom? Hit, string? Why);
+
+public static class AccessSavedResults
+{
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
+
+    /// <summary>Where a room's results are kept: one folder per room under <paramref name="dir"/>, one file per key.</summary>
+    public static string FolderOf(string dir, string room) => Path.Combine(dir, string.Concat(room.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_')));
+
+    /// <summary>Save a room's result under its key: written to a temporary name and renamed, carrying the key, its parts and a
+    /// SHA-256 of its own body.</summary>
+    public static string Save(string dir, AccessSavedRoom room)
+    {
+        string key = new AccessSavedKey(room.Parts).Digest;
+        var body = JsonSerializer.Serialize(new JsonObject
+        {
+            ["room"] = room.Room, ["place"] = room.Place, ["key"] = key, ["complete"] = room.Complete,
+            ["parts"] = new JsonObject(room.Parts.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value)))),
+            ["dependencies"] = new JsonArray(room.Dependencies.Select(d => (JsonNode?)JsonValue.Create(d)).ToArray()),
+            ["result"] = room.Result,
+        }, Options);
+        string text = JsonSerializer.Serialize(new JsonObject { ["sha256"] = AccessSavedKey.Of(body), ["body"] = body }, Options);
+        string folder = FolderOf(dir, room.Room);
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, key + ".json"), tmp = path + ".tmp";
+        File.WriteAllText(tmp, text, new UTF8Encoding(false));
+        File.Move(tmp, path, overwrite: true);
+        return path;
+    }
+
+    /// <summary>The saved result of <paramref name="room"/> for <paramref name="key"/>: a hit only when a file of that key
+    /// exists, is whole, is of that key and room, and is complete. Otherwise the reason in one sentence ending in "the room is
+    /// judged afresh.": the file's damage, or which parts changed since the room's most recent saved result.</summary>
+    public static AccessSavedLookup Find(string dir, string room, string place, AccessSavedKey key)
+    {
+        string name = $"{place} ({room})";
+        string folder = FolderOf(dir, room);
+        string path = Path.Combine(folder, key.Digest + ".json");
+        if (!File.Exists(path))
+        {
+            // which parts changed since the room's latest readable saved result
+            var latest = Directory.Exists(folder)
+                ? Directory.GetFiles(folder, "*.json").Select(f => (f, t: File.GetLastWriteTimeUtc(f))).OrderByDescending(x => x.t).Select(x => Read(x.f, out _)).FirstOrDefault(r => r is not null)
+                : null;
+            if (latest is null) return new(null, null);
+            var changed = key.Parts.Where(p => !latest.Parts.TryGetValue(p.Key, out var v) || v != p.Value).Select(p => p.Key)
+                .Concat(latest.Parts.Keys.Where(k => !key.Parts.ContainsKey(k))).Distinct().Order(StringComparer.Ordinal).ToList();
+            return new(null, $"The saved result of {name} was made with another {string.Join(", ", changed)}, so the room is judged afresh.");
+        }
+        var saved = Read(path, out var damage);
+        if (saved is null) return new(null, $"The saved result of {name} could not be used ({damage}); the room is judged afresh.");
+        if (saved.Room != room || new AccessSavedKey(saved.Parts).Digest != key.Digest)
+            return new(null, $"The saved result of {name} could not be used (its file belongs to another room or key); the room is judged afresh.");
+        if (!saved.Complete)
+            return new(null, $"The saved result of {name} could not be used (its check did not finish every use); the room is judged afresh.");
+        return new(saved, null);
+    }
+
+    /// <summary>A saved file as written, or null with what is wrong with it.</summary>
+    static AccessSavedRoom? Read(string path, out string damage)
+    {
+        damage = "";
+        try
+        {
+            var outer = JsonNode.Parse(File.ReadAllText(path))?.AsObject();
+            string? sha = outer?["sha256"]?.GetValue<string>(), body = outer?["body"]?.GetValue<string>();
+            if (sha is null || body is null) { damage = "its file is cut short or not a saved result"; return null; }
+            if (AccessSavedKey.Of(body) != sha) { damage = "its file does not match its own checksum"; return null; }
+            var b = JsonNode.Parse(body)!.AsObject();
+            string fileKey = b["key"]!.GetValue<string>();
+            var parts = b["parts"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>(), StringComparer.Ordinal);
+            if (new AccessSavedKey(parts).Digest != fileKey || Path.GetFileNameWithoutExtension(path) != fileKey) { damage = "its file belongs to another key"; return null; }
+            return new AccessSavedRoom(b["room"]!.GetValue<string>(), b["place"]!.GetValue<string>(), parts, b["complete"]!.GetValue<bool>(),
+                                       b["result"]!.GetValue<string>(), b["dependencies"]!.AsArray().Select(d => d!.GetValue<string>()).ToList());
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException or FormatException or KeyNotFoundException)
+        {
+            damage = "its file is cut short or not a saved result";
+            return null;
+        }
+    }
+}
