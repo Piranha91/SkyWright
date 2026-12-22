@@ -28,15 +28,98 @@ public class AccessCalibrationTests
         var cal = AccessCalibration.ReadFile(ShippedPath);
         Assert.Equal(new AccessBand(76, false, 64, true), cal.Band(AccessBehaviours.NpcStepUp));
         Assert.Equal(new AccessBand(0, false, null, false), cal.Band(AccessBehaviours.NpcNarrowing));
-        Assert.Equal(new AccessBand(22, false, 14, true), cal.Band(AccessBehaviours.NpcFloatWall));
         Assert.Equal(new AccessBand(48.4f, false, 43.7f, true), cal.Band(AccessBehaviours.PlayerSlopeTerrain));
-        Assert.Null(cal.GenerousEnd(AccessBehaviours.PlayerPickLength));
-        Assert.Equal(61.25f, cal.StrictEnd(AccessBehaviours.PlayerPickLength));
         var narrowing = cal.Entry(AccessBehaviours.NpcNarrowing).Counts.Select(c => (c.Numerator, c.Denominator)).ToList();
         Assert.Equal([(10, 10), (0, 5), (3, 11), (7, 11), (5, 11)], narrowing);
         Assert.True(cal.IsSettled(AccessBehaviours.WarpNotAccess));
         foreach (var id in new[] { AccessBehaviours.NpcWalkingGroundGap, AccessBehaviours.PlayerStepUp, AccessBehaviours.PlayerJumpGap, AccessBehaviours.SeatLastStretch })
             Assert.Equal(new AccessBand(null, false, null, false), cal.Band(id));
+    }
+
+    [Fact]
+    public void A_floating_wall_is_its_own_row_with_counts_that_leave_out_a_beam_resting_on_the_floor()
+    {
+        var e = AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.NpcFloatWall);
+        Assert.Equal(new AccessBand(22, false, 14, true), e.Band);
+        Assert.Equal(AccessFavours.Higher, e.Favours);
+        Assert.Equal([(19, 19), (12, 12), (5, 8), (0, 14)], e.Counts.Select(c => (c.Numerator, c.Denominator)));
+    }
+
+    [Fact]
+    public void The_NPC_body_radius_is_observations_and_only_the_path_line_test_has_a_model_radius()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var body = cal.Entry(AccessBehaviours.NpcBodyRadius);
+        Assert.Equal("observed", body.Status);
+        Assert.Equal(new AccessBand(null, false, null, false), body.Band);
+        Assert.Equal([(24.9f, 28.1f, 12, 12)], body.Observations.Select(o => (o.Low, o.High, o.Numerator, o.Denominator)));
+        Assert.False(cal.IsSettled(AccessBehaviours.NpcBodyRadius));
+        Assert.Equal(22f, cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, "strict path-line test"));
+        Assert.Null(cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, "exclusion width"));
+        Assert.Null(cal.ModelValue(AccessBehaviours.NpcBodyRadius, "strict path-line test"));
+        Assert.Equal([(10, 10)], cal.Entry(AccessBehaviours.NpcPathLineModelRadius).Counts.Select(c => (c.Numerator, c.Denominator)));
+    }
+
+    [Fact]
+    public void The_pick_length_keeps_the_chair_walks_as_a_distance_to_a_box_and_its_strict_end_stays_open()
+    {
+        var e = AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.PlayerPickLength);
+        Assert.Equal("observed", e.Status);
+        Assert.Null(e.Band.Strict);
+        Assert.Null(e.Band.Generous);
+        Assert.Equal([(47.4f, 61.25f, 6, 6), (46.6f, 48.0f, 4, 4)], e.Observations.Select(o => (o.Low, o.High, o.Numerator, o.Denominator)));
+    }
+
+    [Fact]
+    public void Terrain_is_standing_only_and_climbing_a_ramp_stays_open()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        Assert.Contains("standing only", cal.Entry(AccessBehaviours.PlayerSlopeTerrain).Quantity, StringComparison.Ordinal);
+        Assert.Equal("open", cal.Entry(AccessBehaviours.PlayerSlopeMesh).Status);
+        Assert.Contains("walks up", cal.Entry(AccessBehaviours.PlayerSlopeMesh).Quantity, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_static_layer_is_split_by_actor_and_effect_and_only_a_record_that_shows_a_row_fills_it()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var rows = cal.Entries.Values.Where(e => e.Layer == "SKYL_STATIC").ToList();
+        Assert.Equal(5, rows.Count);
+        Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.Supports));
+        Assert.Equal([(12, 12)], cal.Entry(AccessBehaviours.LayerStaticSupportsNpc).Counts.Select(c => (c.Numerator, c.Denominator)));
+        foreach (var (actor, effect) in new[] { (AccessActorField.Npc, AccessLayerEffect.BlocksBody), (AccessActorField.Player, AccessLayerEffect.BlocksBody),
+                                                (AccessActorField.Player, AccessLayerEffect.Supports), (AccessActorField.Player, AccessLayerEffect.StopsAim) })
+            Assert.Equal(LayerAnswer.Open, cal.LayerEffect("SKYL_STATIC", actor, effect));
+        Assert.Equal([AccessBehaviours.LayerStaticBlocksNpcBody, AccessBehaviours.LayerStaticBlocksPlayerBody, AccessBehaviours.LayerStaticStopsAim, AccessBehaviours.LayerStaticSupportsPlayer],
+                     rows.Where(r => r.Status == "open").Select(r => r.Id).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Which_side_an_entry_flag_names_is_open_in_the_shipped_file_and_declared_in_the_test_file()
+    {
+        Assert.Null(FurnitureEntrySides.Sense(AccessCalibration.ReadFile(ShippedPath)));
+        Assert.Null(FurnitureEntrySides.ApproachFrom(null, 0, 0, "Left"));
+        var sense = FurnitureEntrySides.Sense(AccessCalibration.ReadFile(TestPath(), allowTest: true));
+        Assert.Equal(FurnitureEntrySides.ClockwiseActorSides, sense);
+        // a seat at yaw 0 faces +y; the engine's yaw is clockwise, so at yaw pi/2 it faces +x
+        Assert.Equal(new System.Numerics.Vector2(0, 1), Round(FurnitureEntrySides.ApproachFrom(sense, 0, 0, "Front")!.Value));
+        Assert.Equal(new System.Numerics.Vector2(1, 0), Round(FurnitureEntrySides.ApproachFrom(sense, MathF.PI / 2, 0, "Front")!.Value));
+        Assert.Equal(new System.Numerics.Vector2(-1, 0), Round(FurnitureEntrySides.ApproachFrom(sense, 0, 0, "Left")!.Value));
+        Assert.Equal(new System.Numerics.Vector2(1, 0), Round(FurnitureEntrySides.ApproachFrom(FurnitureEntrySides.ClockwiseFacingSides, 0, 0, "Left")!.Value));
+        static System.Numerics.Vector2 Round(System.Numerics.Vector2 v) => new(MathF.Round(v.X, 4) + 0f, MathF.Round(v.Y, 4) + 0f);
+    }
+
+    [Fact]
+    public void Changing_only_the_words_of_a_blocked_layer_never_turns_it_into_a_pass()
+    {
+        var test = File.ReadAllText(TestPath());
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(test)!.AsObject();
+        var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.LayerStaticBlocksNpcBody);
+        row["known"] = "Declared: SKYL_STATIC does not stop a walking NPC; it passes through.";
+        row["quantity"] = "whether a walking NPC passes through SKYL_STATIC collision";
+        row["row"] = "Layers: which let the body pass";
+        var cal = AccessCalibration.Parse(Encoding.UTF8.GetBytes(doc.ToJsonString()), "edited.json", allowTest: true);
+        Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.BlocksBody));
     }
 
     [Fact]
@@ -60,24 +143,65 @@ public class AccessCalibrationTests
         return doc.ToJsonString();
     }
 
+    const string Tail = "; restore access-calibration.json from a fresh build of SkyWright.";
+    static string Because(string what) => "The access calibration file access-calibration.json could not be read because " + what + Tail;
+
     [Fact]
     public void Each_unreadable_file_is_refused_in_one_plain_sentence()
     {
-        const string tail = "; restore access-calibration.json from a fresh build of SkyWright.";
         Assert.StartsWith("The access calibration file access-calibration.json could not be read because it is not valid JSON", Refused("{ nope"));
-        Assert.EndsWith(tail, Refused("{ nope"));
-        Assert.Equal("The access calibration file access-calibration.json could not be read because its schema is not skywright-access-calibration" + tail,
-                     Refused("{\"schema\":\"other\"}"));
-        Assert.Equal("The access calibration file access-calibration.json could not be read because it has no entry for player.drop-no-damage" + tail,
-                     Refused(ShippedWith("player.drop-no-damage", o => o["id"] = "player.drop-no-damage@C1")));
-        Assert.Equal("The access calibration file access-calibration.json could not be read because the count 'underside 16 u' of 'npc.float-wall' is not a whole number of trials out of a positive whole number" + tail,
-                     Refused(ShippedWith("npc.float-wall", o => o["counts"]![1]!["numerator"] = 9)));
-        Assert.Equal("The access calibration file access-calibration.json could not be read because the open behaviour 'player.step-up' states a band end" + tail,
+        Assert.EndsWith(Tail, Refused("{ nope"));
+        Assert.Equal(Because("its schema is not skywright-access-calibration"), Refused("{\"schema\":\"other\"}"));
+        Assert.Equal(Because("it has no entry for player.drop-no-damage"), Refused(ShippedWith("player.drop-no-damage", o => o["id"] = "player.drop-no-damage@C1")));
+        Assert.Equal(Because("the count 'underside 16 u' of 'npc.float-wall' is not a whole number of trials out of a positive whole number"),
+                     Refused(ShippedWith("npc.float-wall", o => o["counts"]![2]!["numerator"] = 9)));
+        Assert.Equal(Because("the open behaviour 'player.step-up' states a band end"),
                      Refused(ShippedWith("player.step-up", o => { o["generous"] = 40; o["generousInclusive"] = true; })));
-        Assert.Equal("The access calibration file access-calibration.json could not be read because it names an unknown behaviour 'npc.step-up@C1'" + tail,
-                     Refused(ShippedWith("npc.step-up", o => o["id"] = "npc.step-up@C1")));
+        Assert.Equal(Because("it names an unknown behaviour 'npc.step-up@C1'"), Refused(ShippedWith("npc.step-up", o => o["id"] = "npc.step-up@C1")));
         var missing = Assert.Throws<AccessCalibrationException>(() => AccessCalibration.ReadFile(@"C:\no-such-folder-access\access-calibration.json")).Message;
         Assert.StartsWith("The access calibration file access-calibration.json could not be read because it could not be opened", missing);
-        Assert.EndsWith(tail, missing);
+        Assert.EndsWith(Tail, missing);
+    }
+
+    [Fact]
+    public void Invalid_units_reversed_or_negative_ends_and_a_type_that_does_not_fit_are_refused()
+    {
+        Assert.Equal(Because("the threshold 'npc.step-up' states the unit 'cm', which is not one of degrees, u"), Refused(ShippedWith("npc.step-up", o => o["unit"] = "cm")));
+        Assert.Equal(Because("the category 'npc.seat-use' states a unit, which only a threshold has"), Refused(ShippedWith("npc.seat-use", o => o["unit"] = "u")));
+        Assert.Equal(Because("the ends of 'npc.step-up' are reversed: its generous end must be at least its strict end"),
+                     Refused(ShippedWith("npc.step-up", o => { o["generous"] = 60; })));
+        Assert.Equal(Because("the ends of 'npc.narrowing' are reversed: its generous end must be at most its strict end"),
+                     Refused(ShippedWith("npc.narrowing", o => { o["generous"] = 50; o["strict"] = 44; o["strictInclusive"] = true; })));
+        Assert.Equal(Because("the strict end of 'npc.step-up' is negative, which a length or an angle cannot be"), Refused(ShippedWith("npc.step-up", o => o["strict"] = -1)));
+        Assert.Equal(Because("the category 'npc.seat-use' cannot have the status 'band'"), Refused(ShippedWith("npc.seat-use", o => o["status"] = "band")));
+        Assert.Equal(Because("the rule 'rule.warp-not-access' cannot have the status 'measured'"), Refused(ShippedWith("rule.warp-not-access", o => o["status"] = "measured")));
+        Assert.Equal(Because("the threshold 'npc.step-up' does not say whether a higher or a lower value favours access"), Refused(ShippedWith("npc.step-up", o => o.Remove("favours"))));
+        Assert.Equal(Because("the behaviour 'npc.step-up' states the type 'number', which is not one of threshold, category, rule"), Refused(ShippedWith("npc.step-up", o => o["type"] = "number")));
+        Assert.Equal(Because("the model value 'npc.path-line-model-radius' must state one value and the one rule that may use it"),
+                     Refused(ShippedWith(AccessBehaviours.NpcPathLineModelRadius, o => o.Remove("scope"))));
+        Assert.Equal(Because("the layer behaviour 'layers.static.supports-npc' must be a category naming one actor (npc or player) and one effect"),
+                     Refused(ShippedWith(AccessBehaviours.LayerStaticSupportsNpc, o => o["actor"] = "both")));
+        Assert.Equal(Because("the measured category 'layers.static.supports-npc' does not state its answer (no or yes)"),
+                     Refused(ShippedWith(AccessBehaviours.LayerStaticSupportsNpc, o => o.Remove("answer"))));
+    }
+
+    [Fact]
+    public void A_shipped_row_claiming_measured_trials_without_counts_is_refused()
+    {
+        Assert.Equal(Because("the shipped behaviour 'npc.step-up' claims measured trials but gives no counts"),
+                     Refused(ShippedWith("npc.step-up", o => o["counts"] = new System.Text.Json.Nodes.JsonArray())));
+        Assert.Equal(Because("the shipped behaviour 'layers.static.supports-npc' claims measured trials but gives no counts"),
+                     Refused(ShippedWith(AccessBehaviours.LayerStaticSupportsNpc, o => o["counts"] = new System.Text.Json.Nodes.JsonArray())));
+    }
+
+    [Fact]
+    public void A_setup_entry_may_not_substitute_another_quantity()
+    {
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(TestPath()))!.AsObject();
+        var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == "player.jump.gap@C1");
+        row["unit"] = "degrees";
+        var e = Assert.Throws<AccessCalibrationException>(() => AccessCalibration.Parse(Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-measured.json", allowTest: true));
+        Assert.Equal("The access calibration file test-measured.json could not be read because the setup entry 'player.jump.gap@C1' does not measure the same quantity, in the same unit and sense, as 'player.jump.gap', and a setup may not substitute another quantity"
+                     + Tail.Replace("access-calibration.json", "access-calibration.json"), e.Message);
     }
 }

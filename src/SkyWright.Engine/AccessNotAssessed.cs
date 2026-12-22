@@ -43,6 +43,7 @@ public enum NotAssessedCode
     UndoNotPerformed,
     BaselineNotMeasured,
     OutdoorTarget,
+    EntrySideSenseUnmeasured,
     NotImplemented,
 }
 
@@ -120,7 +121,62 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NavmeshBorderMismatch] = "The walking ground of {mod} does not meet the walking ground beside it, so the way across that border is not assessed.",
         [NotAssessedCode.UndoNotPerformed] = "Could not test undoing {unit}: {why}.",
         [NotAssessedCode.BaselineNotMeasured] = "The setup with {mod} on its own could not be measured: {why}.",
+        [NotAssessedCode.EntrySideSenseUnmeasured] = "Which side of {target} each of its entry flags names has not been measured.",
         [NotAssessedCode.OutdoorTarget] = "Objects outdoors are not assessed by this check, except the outside approach of load doors.",
         [NotAssessedCode.NotImplemented] = "This part of the access check is not built in this version of SkyWright.",
     };
+}
+
+/// <summary>THE ORDER OF NOT-ASSESSED REASONS when several withhold one verdict, stated once (Codex's S0 review item 4, the S0
+/// gate's item 5). The outcome's reason is the one at the earliest step where the verdict stops (in the class's step order);
+/// at the same step, a reason that names a specific object, place, record or actor comes before a general calibration row;
+/// then <see cref="Fixed"/> decides: reasons about what could not be read or followed first, then the calibration rows, in
+/// the order a use's steps meet them. Every other reason goes into <see cref="AccessOutcome.AlsoWithheldBy"/> in the same
+/// order. Equal reasons are kept once.</summary>
+public static class NotAssessedOrder
+{
+    public static readonly IReadOnlyList<NotAssessedCode> Fixed =
+    [
+        NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
+        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.DoorFollowDepth,
+        NotAssessedCode.OriginNotFollowed, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.SetupNotIdentified,
+        NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
+        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcNarrowingUnmeasured,
+        NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,
+        NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured,
+        NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
+        NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.NotImplemented,
+    ];
+
+    /// <summary>Whether a reason names a specific object, place, record or actor (rather than only a general calibration row).</summary>
+    public static bool NamesSpecific(NotAssessedReason r) =>
+        r.Parts.ContainsKey("object") || r.Parts.ContainsKey("place") || r.Parts.ContainsKey("unit") || r.Parts.ContainsKey("actor");
+
+    /// <summary>The reasons in the fixed order: the first is the outcome's reason, its step the outcome's step, the rest its
+    /// <see cref="AccessOutcome.AlsoWithheldBy"/>.</summary>
+    public static IReadOnlyList<(AccessStep Step, NotAssessedReason Reason)> Sort(ActorClass c, IEnumerable<(AccessStep Step, NotAssessedReason Reason)> withheld)
+    {
+        var list = new List<(AccessStep Step, NotAssessedReason Reason)>();
+        foreach (var w in withheld) if (!list.Any(x => x.Reason.Equals(w.Reason))) list.Add(w);
+        var steps = AccessSteps.Of(c).ToList();
+        return list.OrderBy(w => steps.IndexOf(w.Step) is var i && i >= 0 ? i : throw new ArgumentException($"the step {w.Step} is not a step of a {c} use"))
+                   .ThenBy(w => NamesSpecific(w.Reason) ? 0 : 1)
+                   .ThenBy(w => Rank(w.Reason.Code))
+                   .ThenBy(w => w.Reason.Sentence, StringComparer.Ordinal)
+                   .ToList();
+    }
+
+    /// <summary>The not-assessed outcome several reasons make, in the fixed order.</summary>
+    public static AccessOutcome Outcome(ActorClass c, IEnumerable<(AccessStep Step, NotAssessedReason Reason)> withheld)
+    {
+        var sorted = Sort(c, withheld);
+        if (sorted.Count == 0) throw new ArgumentException("a not-assessed outcome needs at least one reason");
+        return new AccessOutcome(AccessOutcomeKind.NotAssessed, sorted[0].Step, sorted[0].Reason) { AlsoWithheldBy = sorted.Skip(1).Select(w => w.Reason).ToList() };
+    }
+
+    static int Rank(NotAssessedCode code)
+    {
+        for (int i = 0; i < Fixed.Count; i++) if (Fixed[i] == code) return i;
+        throw new ArgumentException($"the not-assessed code {code} has no place in the fixed order");
+    }
 }

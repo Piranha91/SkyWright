@@ -1,28 +1,35 @@
 using System.Globalization;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace SkyWright.Engine;
 
-// ACCESS CALIBRATION (plan section 4): one data file, Data\access-calibration.json (shipped from data\ by the build), with one
-// entry per behaviour that decides a verdict. The access checks read every threshold from it and from nowhere else. A band
-// has a generous end (the end that favours access) and a strict end (the end that is certain); a missing end is open, and
-// the two passes do the rest. The reader refuses a file it cannot read, or a test file, with one plain sentence. The file's
-// SHA-256 is part of the run's configuration identity (AccessConfigurationIdentity).
+// ACCESS CALIBRATION (plan section 4, corrected after Codex's S0 review item 4): one data file, Data\access-calibration.json
+// (shipped from data\ by the build), with one entry per behaviour that decides a verdict. The access checks read every
+// threshold from it and from nowhere else, and only from its machine-readable fields (type, favours, unit, status, ends,
+// actor, effect, layer, answer, scope); the words (row, quantity, known) are for people and never decide anything. A
+// threshold has a generous end (the end that favours access) and a strict end (the end that is certain); a missing end is
+// open, and the two passes do the rest. An observation row keeps what was seen in its context and gives no end at all. A
+// model row gives one value that only the rule it names may use. The reader refuses a file it cannot read, or a test file,
+// with one plain sentence. The file's SHA-256 is part of the run's configuration identity (AccessConfigurationIdentity).
 
 /// <summary>The behaviours the calibration file must hold, one id each, with the section-4 row it belongs to. A row that names
-/// several quantities (the player's body, the jump) has one entry per quantity.</summary>
+/// several quantities (the player's body, the jump) has one entry per quantity; the layer row has one entry per layer, actor
+/// and effect.</summary>
 public static class AccessBehaviours
 {
     public const string NpcStepUp = "npc.step-up";
     public const string NpcNarrowing = "npc.narrowing";
     public const string NpcBodyRadius = "npc.body-radius";
+    public const string NpcPathLineModelRadius = "npc.path-line-model-radius";
     public const string NpcFloatWall = "npc.float-wall";
     public const string NpcWalkingGroundGap = "npc.walking-ground-gap";
     public const string NpcWallOnWalkingGround = "npc.wall-on-walking-ground";
     public const string NpcSeatUse = "npc.seat-use";
     public const string SeatLastStretch = "seat.last-stretch";
     public const string SeatEntryOffWalkingGround = "seat.entry-off-walking-ground";
+    public const string SeatEntrySideSense = "seat.entry-side-sense";
     public const string NpcNavcutBox = "npc.navcut-box";
     public const string NpcClosedDoor = "npc.closed-door";
     public const string WarpNotAccess = "rule.warp-not-access";
@@ -40,7 +47,11 @@ public static class AccessBehaviours
     public const string PlayerPickLength = "player.pick-length";
     public const string PlayerPickLineStops = "player.pick-line-stops";
     public const string PlayerLoadDoorLanding = "player.load-door-landing";
-    public const string LayersStaticWallsFloors = "layers.static-walls-floors";
+    public const string LayerStaticBlocksNpcBody = "layers.static.blocks-npc-body";
+    public const string LayerStaticSupportsNpc = "layers.static.supports-npc";
+    public const string LayerStaticBlocksPlayerBody = "layers.static.blocks-player-body";
+    public const string LayerStaticSupportsPlayer = "layers.static.supports-player";
+    public const string LayerStaticStopsAim = "layers.static.stops-aim";
     public const string LayersOther = "layers.other";
 
     /// <summary>Behaviours that can also be calibrated per movement setup: an entry "&lt;id&gt;@&lt;setup&gt;" holds that setup's
@@ -55,17 +66,22 @@ public static class AccessBehaviours
 
     public static readonly IReadOnlyList<string> All =
     [
-        NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcFloatWall, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
-        SeatLastStretch, SeatEntryOffWalkingGround, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
+        NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
+        SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerJumpStandingHeight,
         PlayerJumpRunningHeight, PlayerJumpGap, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength, PlayerPickLineStops,
-        PlayerLoadDoorLanding, LayersStaticWallsFloors, LayersOther,
+        PlayerLoadDoorLanding, LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
+        LayerStaticStopsAim, LayersOther,
     ];
 }
 
 /// <summary>A count behind a value: in <paramref name="Class"/>, <paramref name="Numerator"/> of <paramref name="Denominator"/>
 /// trials did the thing the entry's quantity names; <paramref name="Scored"/> is false for a pilot the source did not score.</summary>
 public sealed record AccessCount(string Class, int Numerator, int Denominator, bool Scored);
+
+/// <summary>What was seen in one context, kept as seen: the range of the quantity in that context and the trials. An
+/// observation never becomes a band end or an exclusion width.</summary>
+public sealed record AccessObservation(string Context, float Low, float High, int Numerator, int Denominator, bool Scored);
 
 /// <summary>A band's two ends. Null is an open end. Each end says whether the value itself is inside.</summary>
 public sealed record AccessBand(float? Generous, bool GenerousInclusive, float? Strict, bool StrictInclusive)
@@ -74,12 +90,35 @@ public sealed record AccessBand(float? Generous, bool GenerousInclusive, float? 
     public bool StrictOpen => Strict is null;
 }
 
-/// <summary>One entry of the file: the behaviour, its section-4 row, the quantity it measures (so the two ends have one
-/// meaning), the unit (null for a rule or a category), its status, its band, what is known in words, the counts, the evidence
-/// paths, the date, the owner, the test that will settle it, and what it withholds while open.</summary>
-public sealed record AccessCalibrationEntry(string Id, string Row, string Quantity, string? Unit, string Status, AccessBand Band,
-                                            string Known, IReadOnlyList<AccessCount> Counts, IReadOnlyList<string> Evidence,
-                                            string Date, string Owner, string Test, string Withholds);
+/// <summary>What kind of thing an entry calibrates: a numeric threshold, a yes-or-no (or named) behaviour, or a ruling.</summary>
+public enum AccessEntryType { Threshold, Category, Rule }
+
+/// <summary>For a threshold: whether a higher value of the quantity favours access (a higher step a walker gets up) or a lower
+/// one does (a smaller body radius).</summary>
+public enum AccessFavours { Higher, Lower }
+
+/// <summary>Which actor a behaviour is about, as a machine-readable field.</summary>
+public enum AccessActorField { Npc, Player, Both }
+
+/// <summary>What a layer does to an actor, as a machine-readable field.</summary>
+public enum AccessLayerEffect { BlocksBody, Supports, StopsAim }
+
+/// <summary>A layer row's answer as the detectors read it: settled yes, settled no, or open.</summary>
+public enum LayerAnswer { Yes, No, Open }
+
+/// <summary>One entry of the file. <paramref name="Answer"/> is a category's settled answer (null while open);
+/// <paramref name="Scope"/> is the only rule a model value may be used by.</summary>
+public sealed record AccessCalibrationEntry(string Id, string Row, string Quantity, AccessEntryType Type, AccessFavours? Favours, string? Unit,
+                                            string Status, AccessBand Band, string Known, IReadOnlyList<AccessCount> Counts,
+                                            IReadOnlyList<string> Evidence, string Date, string Owner, string Test, string Withholds)
+{
+    public AccessActorField? Actor { get; init; }
+    public AccessLayerEffect? Effect { get; init; }
+    public string? Layer { get; init; }
+    public string? Answer { get; init; }
+    public string? Scope { get; init; }
+    public IReadOnlyList<AccessObservation> Observations { get; init; } = [];
+}
 
 /// <summary>The file could not be used; the message is one plain sentence: what went wrong and what to try.</summary>
 public sealed class AccessCalibrationException(string message) : Exception(message);
@@ -88,8 +127,14 @@ public sealed class AccessCalibration
 {
     public const string FileName = "access-calibration.json";
     public const string Schema = "skywright-access-calibration";
-    public const int Version = 1;
-    public static readonly IReadOnlySet<string> Statuses = new HashSet<string>(StringComparer.Ordinal) { "measured", "band", "open", "rule" };
+    public const int Version = 2;
+    public static readonly IReadOnlySet<string> Statuses = new HashSet<string>(StringComparer.Ordinal) { "measured", "band", "open", "rule", "observed", "model" };
+    public static readonly IReadOnlySet<string> Units = new HashSet<string>(StringComparer.Ordinal) { "u", "degrees" };
+
+    /// <summary>The answers a category may settle on: yes or no, except where a behaviour names its own (the entry-side sense).</summary>
+    public static IReadOnlySet<string> AnswersOf(string id) =>
+        id == AccessBehaviours.SeatEntrySideSense ? FurnitureEntrySides.Answers : YesNo;
+    static readonly IReadOnlySet<string> YesNo = new HashSet<string>(StringComparer.Ordinal) { "yes", "no" };
 
     /// <summary>The SHA-256 of the file's bytes (lower case): part of the configuration identity.</summary>
     public string Sha256 { get; }
@@ -107,8 +152,25 @@ public sealed class AccessCalibration
     public float? GenerousEnd(string id) => Band(id).Generous;
     /// <summary>The end that is certain (null: open).</summary>
     public float? StrictEnd(string id) => Band(id).Strict;
-    /// <summary>Whether a behaviour is settled: measured, or a rule.</summary>
+    /// <summary>Whether a behaviour is settled: measured, or a rule. Observation and model rows are not settled.</summary>
     public bool IsSettled(string id) => Entry(id).Status is "measured" or "rule";
+
+    /// <summary>A model row's value for the rule it names, or null when <paramref name="rule"/> is not that rule (a model
+    /// value is never a universal width).</summary>
+    public float? ModelValue(string id, string rule)
+    {
+        var e = Entry(id);
+        return e.Status == "model" && e.Scope == rule ? e.Band.Strict : null;
+    }
+
+    /// <summary>What a collision layer does for an actor, read only from the machine-readable layer, actor, effect and answer
+    /// fields: the one row stating that layer, actor and effect, else the row for every other layer. Open when unsettled.</summary>
+    public LayerAnswer LayerEffect(string layer, AccessActorField actor, AccessLayerEffect effect)
+    {
+        var row = Entries.Values.FirstOrDefault(e => e.Layer == layer && e.Actor == actor && e.Effect == effect);
+        if (row is null) return LayerAnswer.Open;
+        return row.Status != "measured" ? LayerAnswer.Open : row.Answer == "yes" ? LayerAnswer.Yes : row.Answer == "no" ? LayerAnswer.No : LayerAnswer.Open;
+    }
 
     /// <summary>The jump-mod setups the file calibrates (from its "&lt;id&gt;@&lt;setup&gt;" entries).</summary>
     public IReadOnlyList<string> CalibratedSetups => Entries.Keys.Where(k => k.Contains('@')).Select(k => k[(k.IndexOf('@') + 1)..])
@@ -149,7 +211,7 @@ public sealed class AccessCalibration
             var entries = new Dictionary<string, AccessCalibrationEntry>(StringComparer.Ordinal);
             foreach (var el in list.EnumerateArray())
             {
-                var e = Entry(el, source);
+                var e = Entry(el, source, purpose);
                 int at = e.Id.IndexOf('@');
                 bool known = at < 0 ? AccessBehaviours.All.Contains(e.Id)
                     : AccessBehaviours.PerSetup.Contains(e.Id[..at]) && at < e.Id.Length - 1 && e.Id[(at + 1)..] != MovementSetup.OrdinaryName;
@@ -158,6 +220,14 @@ public sealed class AccessCalibration
             }
             var missing = AccessBehaviours.All.Where(id => !entries.ContainsKey(id)).ToList();
             if (missing.Count > 0) throw Refuse(source, $"it has no entry for {string.Join(", ", missing)}");
+            foreach (var e in entries.Values.Where(e => e.Id.Contains('@')))
+            {
+                var plain = entries[e.Id[..e.Id.IndexOf('@')]];
+                if (e.Type != plain.Type || e.Unit != plain.Unit || e.Favours != plain.Favours || e.Quantity != plain.Quantity)
+                    throw Refuse(source, $"the setup entry '{e.Id}' does not measure the same quantity, in the same unit and sense, as '{plain.Id}', and a setup may not substitute another quantity");
+            }
+            var layerKeys = entries.Values.Where(e => e.Layer is not null).GroupBy(e => (e.Layer, e.Actor, e.Effect)).FirstOrDefault(g => g.Count() > 1);
+            if (layerKeys is not null) throw Refuse(source, $"two behaviours state what {layerKeys.Key.Layer} does for one actor and effect");
             return new AccessCalibration(sha, purpose, entries);
         }
     }
@@ -184,35 +254,101 @@ public sealed class AccessCalibration
         return (v.GetSingle(), inc.GetBoolean());
     }
 
-    static AccessCalibrationEntry Entry(JsonElement el, string source)
+    static T? EnumField<T>(JsonElement o, string name, string id, string source, IReadOnlyDictionary<string, T> values) where T : struct
+    {
+        string s = Str(o, name, source, optional: true);
+        if (s.Length == 0) return null;
+        return values.TryGetValue(s, out var t) ? t : throw Refuse(source, $"the behaviour '{id}' states the {name} '{s}', which is not one of {string.Join(", ", values.Keys)}");
+    }
+
+    static readonly Dictionary<string, AccessEntryType> Types = new() { ["threshold"] = AccessEntryType.Threshold, ["category"] = AccessEntryType.Category, ["rule"] = AccessEntryType.Rule };
+    static readonly Dictionary<string, AccessFavours> FavoursOf = new() { ["higher"] = AccessFavours.Higher, ["lower"] = AccessFavours.Lower };
+    static readonly Dictionary<string, AccessActorField> Actors = new() { ["npc"] = AccessActorField.Npc, ["player"] = AccessActorField.Player, ["both"] = AccessActorField.Both };
+    static readonly Dictionary<string, AccessLayerEffect> Effects = new() { ["blocks-body"] = AccessLayerEffect.BlocksBody, ["supports"] = AccessLayerEffect.Supports, ["stops-aim"] = AccessLayerEffect.StopsAim };
+
+    static AccessCalibrationEntry Entry(JsonElement el, string source, string purpose)
     {
         if (el.ValueKind != JsonValueKind.Object) throw Refuse(source, "a behaviour is not a JSON object");
         string id = Str(el, "id", source);
         string status = Str(el, "status", source);
         if (!Statuses.Contains(status)) throw Refuse(source, $"the behaviour '{id}' has the unknown status '{status}'");
+        var type = EnumField(el, "type", id, source, Types) ?? throw Refuse(source, $"the behaviour '{id}' does not state its type (threshold, category or rule)");
+        var favours = EnumField(el, "favours", id, source, FavoursOf);
+        var actor = EnumField(el, "actor", id, source, Actors);
+        var effect = EnumField(el, "effect", id, source, Effects);
         string unit = Str(el, "unit", source, optional: true);
+        string layer = Str(el, "layer", source, optional: true);
+        string answer = Str(el, "answer", source, optional: true);
+        string scope = Str(el, "scope", source, optional: true);
         var (g, gi) = End(el, "generous", id, source);
         var (s, si) = End(el, "strict", id, source);
-        bool numeric = unit.Length > 0;
-        if (!numeric && (g is not null || s is not null)) throw Refuse(source, $"the behaviour '{id}' states a band without a unit");
-        if (status == "open" && (g is not null || s is not null)) throw Refuse(source, $"the open behaviour '{id}' states a band end");
-        if (status == "measured" && numeric && (g is null || s is null)) throw Refuse(source, $"the measured behaviour '{id}' has an open end");
-        if (status == "band" && (!numeric || g is null && s is null)) throw Refuse(source, $"the band '{id}' states neither end");
-        if (status == "rule" && numeric) throw Refuse(source, $"the rule '{id}' states a unit");
+        bool anyEnd = g is not null || s is not null;
+
+        // the unit fits the type
+        if (type == AccessEntryType.Threshold && !Units.Contains(unit))
+            throw Refuse(source, $"the threshold '{id}' states the unit '{unit}', which is not one of {string.Join(", ", Units.Order())}");
+        if (type != AccessEntryType.Threshold && unit.Length > 0)
+            throw Refuse(source, $"the {type.ToString().ToLowerInvariant()} '{id}' states a unit, which only a threshold has");
+        // the status fits the type
+        bool fits = type switch
+        {
+            AccessEntryType.Threshold => status is "measured" or "band" or "open" or "observed" or "model",
+            AccessEntryType.Category => status is "measured" or "open",
+            _ => status is "rule",
+        };
+        if (!fits) throw Refuse(source, $"the {type.ToString().ToLowerInvariant()} '{id}' cannot have the status '{status}'");
+        if (type == AccessEntryType.Threshold && favours is null) throw Refuse(source, $"the threshold '{id}' does not say whether a higher or a lower value favours access");
+        if (type != AccessEntryType.Threshold && (favours is not null || anyEnd)) throw Refuse(source, $"the {type.ToString().ToLowerInvariant()} '{id}' states a band, which only a threshold has");
+        // ends: negative, reversed, and what each status allows
+        foreach (var (name, val) in new[] { ("generous", g), ("strict", s) })
+            if (val is < 0) throw Refuse(source, $"the {name} end of '{id}' is negative, which a length or an angle cannot be");
+        if (g is { } gv && s is { } sv && (favours == AccessFavours.Higher ? gv < sv : gv > sv))
+            throw Refuse(source, $"the ends of '{id}' are reversed: its generous end must be {(favours == AccessFavours.Higher ? "at least" : "at most")} its strict end");
+        if (status is "open" or "observed" && anyEnd) throw Refuse(source, $"the {status} behaviour '{id}' states a band end");
+        if (status == "measured" && type == AccessEntryType.Threshold && (g is null || s is null)) throw Refuse(source, $"the measured behaviour '{id}' has an open end");
+        if (status == "band" && !anyEnd) throw Refuse(source, $"the band '{id}' states neither end");
+        if (status == "model" && (g is null || s is null || g != s || scope.Length == 0))
+            throw Refuse(source, $"the model value '{id}' must state one value and the one rule that may use it");
+        if (status != "model" && scope.Length > 0) throw Refuse(source, $"the behaviour '{id}' names a rule scope, which only a model value has");
+        // a category's answer
+        if (type == AccessEntryType.Category && status == "measured" && !AnswersOf(id).Contains(answer))
+            throw Refuse(source, $"the measured category '{id}' does not state its answer ({string.Join(" or ", AnswersOf(id).Order())})");
+        if ((type != AccessEntryType.Category || status != "measured") && answer.Length > 0)
+            throw Refuse(source, $"the behaviour '{id}' states an answer, which only a measured category has");
+        // a layer row names its layer, actor and effect
+        if (layer.Length > 0 && (type != AccessEntryType.Category || actor is null or AccessActorField.Both || effect is null))
+            throw Refuse(source, $"the layer behaviour '{id}' must be a category naming one actor (npc or player) and one effect");
+        if (layer.Length == 0 && effect is not null) throw Refuse(source, $"the behaviour '{id}' states an effect without a layer");
+
         var counts = new List<AccessCount>();
         if (!el.TryGetProperty("counts", out var cs) || cs.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of counts");
         foreach (var c in cs.EnumerateArray())
         {
             if (c.ValueKind != JsonValueKind.Object) throw Refuse(source, $"a count of '{id}' is not a JSON object");
             string cls = Str(c, "class", source);
-            if (!c.TryGetProperty("numerator", out var n) || n.ValueKind != JsonValueKind.Number || !n.TryGetInt32(out int ni)
-                || !c.TryGetProperty("denominator", out var d) || d.ValueKind != JsonValueKind.Number || !d.TryGetInt32(out int di)
-                || di <= 0 || ni < 0 || ni > di)
-                throw Refuse(source, $"the count '{cls}' of '{id}' is not a whole number of trials out of a positive whole number");
-            if (!c.TryGetProperty("scored", out var sc) || sc.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                throw Refuse(source, $"the count '{cls}' of '{id}' does not say whether it was scored");
-            counts.Add(new AccessCount(cls, ni, di, sc.GetBoolean()));
+            var (ni, di) = Trials(c, $"the count '{cls}' of '{id}'", source);
+            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)));
         }
+        var observations = new List<AccessObservation>();
+        if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)
+        {
+            if (os.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the observations of '{id}' are not a list");
+            foreach (var o in os.EnumerateArray())
+            {
+                if (o.ValueKind != JsonValueKind.Object) throw Refuse(source, $"an observation of '{id}' is not a JSON object");
+                string ctx = Str(o, "context", source);
+                if (!o.TryGetProperty("low", out var lo) || lo.ValueKind != JsonValueKind.Number || !o.TryGetProperty("high", out var hi) || hi.ValueKind != JsonValueKind.Number
+                    || lo.GetSingle() < 0 || hi.GetSingle() < lo.GetSingle())
+                    throw Refuse(source, $"the observation '{ctx}' of '{id}' does not give a low and a high value, low first and neither negative");
+                var (ni, di) = Trials(o, $"the observation '{ctx}' of '{id}'", source);
+                observations.Add(new AccessObservation(ctx, lo.GetSingle(), hi.GetSingle(), ni, di, Scored(o, $"the observation '{ctx}' of '{id}'", source)));
+            }
+        }
+        if (status == "observed" && observations.Count == 0) throw Refuse(source, $"the observed behaviour '{id}' has no observations");
+        // a shipped row that claims measured trials must carry them
+        if (purpose == "shipped" && status is "measured" or "band" or "model" && counts.Count == 0)
+            throw Refuse(source, $"the shipped behaviour '{id}' claims measured trials but gives no counts");
+
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
         foreach (var p in ev.EnumerateArray())
@@ -221,12 +357,76 @@ public sealed class AccessCalibration
             evidence.Add(p.GetString()!);
         }
         if (status != "open" && evidence.Count == 0) throw Refuse(source, $"the behaviour '{id}' states a value without evidence");
-        if (counts.Count > 0 && evidence.Count == 0) throw Refuse(source, $"the behaviour '{id}' states counts without evidence");
+        if ((counts.Count > 0 || observations.Count > 0) && evidence.Count == 0) throw Refuse(source, $"the behaviour '{id}' states counts without evidence");
         string date = Str(el, "date", source);
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             throw Refuse(source, $"the date of '{id}' is not written as yyyy-mm-dd");
-        return new AccessCalibrationEntry(id, Str(el, "row", source), Str(el, "quantity", source), numeric ? unit : null, status,
+        return new AccessCalibrationEntry(id, Str(el, "row", source), Str(el, "quantity", source), type, favours, unit.Length > 0 ? unit : null, status,
                                           new AccessBand(g, gi, s, si), Str(el, "known", source), counts, evidence, date,
-                                          Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source));
+                                          Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source))
+        {
+            Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
+            Scope = scope.Length > 0 ? scope : null, Observations = observations,
+        };
+    }
+
+    static (int N, int D) Trials(JsonElement c, string what, string source)
+    {
+        if (!c.TryGetProperty("numerator", out var n) || n.ValueKind != JsonValueKind.Number || !n.TryGetInt32(out int ni)
+            || !c.TryGetProperty("denominator", out var d) || d.ValueKind != JsonValueKind.Number || !d.TryGetInt32(out int di)
+            || di <= 0 || ni < 0 || ni > di)
+            throw Refuse(source, $"{what} is not a whole number of trials out of a positive whole number");
+        return (ni, di);
+    }
+
+    static bool Scored(JsonElement c, string what, string source) =>
+        c.TryGetProperty("scored", out var sc) && sc.ValueKind is JsonValueKind.True or JsonValueKind.False ? sc.GetBoolean()
+        : throw Refuse(source, $"{what} does not say whether it was scored");
+}
+
+/// <summary>THE SENSE OF A FURNITURE ENTRY (the one owner; S1 lane's fault list item 8). Which way an entry's heading turns
+/// and which world side the flags Left and Right name is a question about the game, not settled here by assumption: it is
+/// the calibration behaviour <see cref="AccessBehaviours.SeatEntrySideSense"/>, OPEN in the shipped file, so a use whose
+/// verdict turns on a side entry is not assessed (<see cref="NotAssessedCode.EntrySideSenseUnmeasured"/>). A test file
+/// declares one sense. An entry's facing at heading 0 is the model's +y (the engine's forward axis); the seat's own yaw is
+/// applied by the engine's REFR rotation (<see cref="SpatialOverlap.RefrRotation"/>).</summary>
+public static class FurnitureEntrySides
+{
+    /// <summary>The senses a calibration file may declare: the heading turns with or against the record's (clockwise) yaw,
+    /// and Left names the seated actor's left or the left of someone facing the seat.</summary>
+    public const string ClockwiseActorSides = "clockwise-heading,actor-sides";
+    public const string ClockwiseFacingSides = "clockwise-heading,facing-sides";
+    public const string CounterClockwiseActorSides = "counter-clockwise-heading,actor-sides";
+    public const string CounterClockwiseFacingSides = "counter-clockwise-heading,facing-sides";
+    public static readonly IReadOnlySet<string> Answers = new HashSet<string>(StringComparer.Ordinal)
+        { ClockwiseActorSides, ClockwiseFacingSides, CounterClockwiseActorSides, CounterClockwiseFacingSides };
+
+    /// <summary>The declared sense, or null while the row is open.</summary>
+    public static string? Sense(AccessCalibration cal)
+    {
+        var e = cal.Entry(AccessBehaviours.SeatEntrySideSense);
+        return e.Status == "measured" ? e.Answer : null;
+    }
+
+    /// <summary>The world direction (unit, on the floor plane) from the seat towards where an actor stands to use the entry
+    /// <paramref name="flag"/> ("Front", "Behind", "Left", "Right"), for a seat placed with <paramref name="seatYaw"/> and an
+    /// entry of <paramref name="heading"/>, under <paramref name="sense"/>. Null when the sense is open.</summary>
+    public static Vector2? ApproachFrom(string? sense, float seatYaw, float heading, string flag)
+    {
+        if (sense is null) return null;
+        if (!Answers.Contains(sense)) throw new ArgumentException($"'{sense}' is not a furniture entry sense");
+        float turn = sense.StartsWith("clockwise", StringComparison.Ordinal) ? seatYaw + heading : seatYaw - heading;
+        var f3 = Vector3.Transform(Vector3.UnitY, SpatialOverlap.RefrRotation(new Vec3(0, 0, turn)));
+        var facing = Vector2.Normalize(new Vector2(f3.X, f3.Y));
+        var actorLeft = new Vector2(-facing.Y, facing.X);
+        bool actorSides = sense.EndsWith("actor-sides", StringComparison.Ordinal);
+        return flag switch
+        {
+            "Front" => facing,
+            "Behind" => -facing,
+            "Left" => actorSides ? actorLeft : -actorLeft,
+            "Right" => actorSides ? -actorLeft : actorLeft,
+            _ => throw new ArgumentException($"'{flag}' is not an entry side a seat's approach is read from"),
+        };
     }
 }
