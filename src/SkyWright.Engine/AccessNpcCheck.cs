@@ -253,7 +253,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             // open: never a measured loss against an interior that worked before
             if (startWhy is not null) return pass == AccessPass.Generous ? new(null, AccessStep.Start, null, []) : new(AccessStep.Start, AccessStep.Start, startWhy, []);
             var r = mine.All(s => s.Samples.Count == 0)
-                ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : StrictStartWhy(arm, view, c, ground), [])
+                ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : StrictStartWhy(view, ground, cell!, target, use), [])
                 : Steps(ground, view, target, seat, stands, senseOpen, reach, pass, ReachWith, actorWord);
             // plan 13.21 (1): a walk the depth budget stopped leaves a failed use open in both passes, whatever arrivals the
             // search found (a sealed pocket among them): the generous pass may still get there, and the strict pass says why
@@ -480,9 +480,14 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// <summary>Why a named actor has no strict start at <paramref name="p"/> (plan 13.23 (2), 13.28 (2), 13.30 (3)): no navmesh
     /// underfoot; else an object whose shape could not be read over it; else the solid over it; else navmesh too narrow for the
     /// raster.</summary>
-    NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, FormKey actor, Vector3 p, string actorCell, string targetName)
+    NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, FormKey actor, Vector3 p, string actorCell, string targetName) =>
+        StartCovered(g, view, view.Name(actor), actor, p, view.Place(actorCell), targetName);
+
+    /// <summary>Why a start at <paramref name="p"/> (<paramref name="who"/> starting at <paramref name="start"/>; its own
+    /// reference <paramref name="self"/>, if any, left out) has no strict place, by what stands there (plan 13.28 (2), 13.38
+    /// (3)).</summary>
+    NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, string who, FormKey? self, Vector3 p, string start, string targetName)
     {
-        string who = view.Name(actor), start = view.Place(actorCell);
         if (!g.GroundUnder(p)) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
         if (g.UnreadAt(p, g.Body(AccessPass.Strict).Radius).FirstOrDefault(-1) is var u && u >= 0)
         {
@@ -496,7 +501,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         // plan 13.39 (2): stopped there only by a solid the generous body walks under: the head room is what is open
         if (own.Count > 0 && g.HeadRoomAtStart(p, own) is { } room) return HeadRoomWhy(g, view, room, who, targetName);
         var over = g.StoppersAt(p, AccessPass.Strict, null, unread: false).Concat(own.SelectMany(n => g.StoppersOn(p, n, AccessPass.Strict, null, unread: false)))
-                    .Where(o => g.Scene.Refs[o].Key != actor).FirstOrDefault(-1);
+                    .Where(o => g.Scene.Refs[o].Key != self).FirstOrDefault(-1);
         // turn 7 ruling 4: navmesh underfoot, nothing unread and nothing standing there: the triangle is too narrow for the raster
         if (over < 0 && own.Count == 0)
             return NotAssessedReason.Of(NotAssessedCode.NpcStartOnNarrowNavmesh, ("actor", who), ("start", start), ("width", Num(g.NarrowestAcross(tri))), ("target", targetName));
@@ -506,9 +511,31 @@ sealed class NpcAccessRun(AccessCheckInput input)
                                     ("start", start), ("target", targetName));
     }
 
-    /// <summary>Why the strict pass found no start where the generous one did (named only for what this turn measures).</summary>
-    static NotAssessedReason StrictStartWhy(string arm, IAccessArmView view, AccessCandidateUse c, AccessNpcGround ground) =>
-        NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what stops the strict pass at a use's start"));
+    /// <summary>Why the strict pass found no start in the target's room (plan 13.28 (2), 13.38 (3)): for a named actor, what
+    /// stands where it starts, else the open way its walk stopped at; for the room's NPCs, what stands at the first start in
+    /// order (the doors' arrivals, then the actors placed in the room): no navmesh there (a door's arrival: the door brings an
+    /// NPC out off the navmesh), a shape that could not be read, a solid over it on intact navmesh, the head room, or navmesh
+    /// too narrow for a sample.</summary>
+    NotAssessedReason StrictStartWhy(IAccessArmView view, AccessNpcGround g, string cell, FormKey target, AccessUse use)
+    {
+        string targetName = view.Name(target), place = view.Place(cell);
+        // a named actor's own start is judged where it stands (StartCovered, in Measure); here its walk did not come into the
+        // target's room, which is not a start
+        if (!AccessActors.IsToken(use.ActorOrClass))
+            return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what stops a named actor's strict walk before the target's room"));
+        foreach (var a in view.Arrivals(cell))
+        {
+            if (!g.GroundUnder(a.Point))
+                return NotAssessedReason.Of(NotAssessedCode.NpcDoorArrivalOffNavmesh, ("object", view.Name(a.Door)), ("place", place), ("target", targetName));
+            return StartCovered(g, view, "an NPC coming through " + view.Name(a.Door), null, a.Point, place, targetName);
+        }
+        foreach (var a in g.Scene.Actors)
+        {
+            var r = g.Scene.Refs[a.Ref];
+            return StartCovered(g, view, view.Name(r.Key), r.Key, V(r.Position), place, targetName);
+        }
+        throw new InvalidOperationException($"The NPC check found no start in {place} for {targetName} and no reason why; this is a fault in SkyWright, please report it with this load order.");
+    }
 
     static Vector3 V(Vec3 v) => new(v.X, v.Y, v.Z);
 
