@@ -1,5 +1,6 @@
 using System.Numerics;
 using HarnessShared;
+using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
 using SkyWright.Engine.Tests.Access.Contracts;
@@ -110,6 +111,119 @@ public class AccessRealScenesTests
         Assert.Contains(cell, view.Cells);
         Assert.Null(view.Scene(cell));
         Assert.Contains("the archive holding the model is damaged", view.SceneFailures[cell]);
+    }
+
+    /// <summary>A plugin's override of an exterior reference of the fixture's one exterior cell (the fixture's own helpers
+    /// override references in rooms only): the same base, place and teleport as the master's, with the flags given.</summary>
+    static PlacedObject OverrideOutside(Scene s, FixturePlugin plugin, FixtureRef r, Vector3 arrival, FormKey into = default, bool disabled = false, FixtureRef? parent = null)
+    {
+        var o = new PlacedObject(r.Key, AccessFixture.Rel) { Placement = new Placement { Position = new(r.Position.X, r.Position.Y, r.Position.Z), Rotation = new(0, 0, r.Yaw) } };
+        o.Base.SetTo(r.Base);
+        if (r.Base == s.F.DoorBase)
+        {
+            var td = new TeleportDestination { Position = new(arrival.X, arrival.Y, arrival.Z), Rotation = new(0, 0, 0) };
+            td.Door.SetTo(into);
+            o.TeleportDestination = td;
+        }
+        if (disabled) o.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+        if (parent is not null) { o.EnableParent = new EnableParent(); o.EnableParent.Reference.SetTo(parent.Key); }
+        var ws = plugin.Mod.Worldspaces.Records.FirstOrDefault(w => w.FormKey == s.F.WorldKey);
+        if (ws is null)
+        {
+            ws = new Worldspace(s.F.WorldKey, AccessFixture.Rel) { EditorID = "AxWorld" };
+            var cell = new Mutagen.Bethesda.Skyrim.Cell(s.F.ExteriorCellKey, AccessFixture.Rel) { EditorID = "AxOutside", Grid = new CellGrid { Point = new(0, 0) } };
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            var blk = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            sub.Items.Add(cell); blk.Items.Add(sub); ws.SubCells.Add(blk); plugin.Mod.Worldspaces.Add(ws);
+        }
+        ws.SubCells[0].Items[0].Items[0].Persistent.Add(o);
+        return o;
+    }
+
+    /// <summary>A hall with one load door to the outside: the master's outside door brings an actor into the hall at
+    /// (256, 256, 0); a marker outside serves as an enable parent.</summary>
+    static (Scene S, FixtureRoom Hall, FixtureRef Outside, FixtureRef Parent, Vector3 Arrival, FormKey Inside) HallWithOutsideDoor()
+    {
+        var s = new Scene("Ar1");
+        var hall = s.F.Room("Hall");
+        var arrival = new Vector3(256, 256, 0);
+        var (inside, outside) = s.F.Master.LoadDoorOutside(hall, new Vector3(256, 0, 0), 0, arrival, new Vector3(4096, 4096, 0), 0, new Vector3(4096, 3968, 0));
+        var parent = s.F.Master.SolidOutside(new Vector3(3500, 3500, 0), new Vector3(16, 16, 16));
+        return (s, hall, outside, parent, arrival, inside.Key);
+    }
+
+    static IReadOnlyList<AccessArrival> ArrivalsInto(AccessRealScenes source, string arm, FixtureRoom hall, FixtureRef outside, FormKey inside)
+    {
+        var view = (AccessReadArmView)source.Build(arm, []).View!;
+        // the outside door's winning record still teleports into the hall in every arm, so an empty list is its presence alone
+        Assert.Equal(inside, view.Read.RefOf(outside.Key)?.R.Teleport?.Door);
+        return view.Arrivals(hall.Cell.ToString()).Where(a => a.FromCell is null).ToList();
+    }
+
+    [Fact]
+    public void An_outdoor_door_disabled_through_its_enable_parent_reads_the_same_as_one_disabled_directly()
+    {
+        // review of a14cd001: an exterior arrival's presence is its enable chain in the arm's own winning order, not the
+        // record's own flag; each arm (the previous one and the candidate) decides it for itself
+        var (s, hall, outside, parent, arrival, inside) = HallWithOutsideDoor();
+        using var _s = s;
+        var direct = s.F.Plugin("Direct");
+        OverrideOutside(s, direct, outside, arrival, inside, disabled: true);
+        var viaParent = s.F.Plugin("ViaParent");
+        OverrideOutside(s, viaParent, parent, default, disabled: true);
+        OverrideOutside(s, viaParent, outside, arrival, inside, parent: parent);
+        var parentOn = s.F.Plugin("ParentOn");
+        OverrideOutside(s, parentOn, outside, arrival, inside, parent: parent);
+
+        var (_, _, srcDirect, _) = Inputs(s, [s.F.Master, direct]);
+        var (_, _, srcParent, _) = Inputs(s, [s.F.Master, viaParent]);
+        var (_, _, srcOn, _) = Inputs(s, [s.F.Master, parentOn]);
+
+        // the previous arm (the master alone) has the door in every case
+        foreach (var src in new[] { srcDirect, srcParent, srcOn })
+            Assert.Equal(arrival, Assert.Single(ArrivalsInto(src, AccessArms.WithoutSelection, hall, outside, inside)).Point);
+        Assert.Empty(ArrivalsInto(srcDirect, AccessArms.Combined, hall, outside, inside));
+        Assert.Empty(ArrivalsInto(srcParent, AccessArms.Combined, hall, outside, inside));
+        // an enable parent that is itself there keeps the door: the chain decides, not the presence of a parent
+        Assert.Equal(arrival, Assert.Single(ArrivalsInto(srcOn, AccessArms.Combined, hall, outside, inside)).Point);
+    }
+
+    [Fact]
+    public void The_winning_plugin_of_the_arm_decides_an_outdoor_arrival()
+    {
+        // a later plugin puts the door back without a parent and moves where it brings an actor in: the arm's winner decides both
+        var (s, hall, outside, parent, arrival, inside) = HallWithOutsideDoor();
+        using var _s = s;
+        var viaParent = s.F.Plugin("ViaParent");
+        OverrideOutside(s, viaParent, parent, default, disabled: true);
+        OverrideOutside(s, viaParent, outside, arrival, inside, parent: parent);
+        var back = s.F.Plugin("Back");
+        var moved = new Vector3(320, 192, 0);
+        OverrideOutside(s, back, outside, moved, inside);
+
+        var (_, _, src, _) = Inputs(s, [s.F.Master, viaParent, back]);
+        Assert.Equal(moved, Assert.Single(ArrivalsInto(src, AccessArms.Combined, hall, outside, inside)).Point);
+        Assert.Equal(arrival, Assert.Single(ArrivalsInto(src, AccessArms.WithoutSelection, hall, outside, inside)).Point);
+        // (i) of ViaParent alone: the master and ViaParent, so the door is out
+        var (_, _, src2, _) = Inputs(s, [s.F.Master, viaParent]);
+        Assert.Empty(ArrivalsInto(src2, AccessArms.Combined, hall, outside, inside));
+    }
+
+    [Fact]
+    public void An_arm_view_reads_its_walk_whole_and_refuses_a_narrower_set()
+    {
+        // exterior references are kept by their last sighting in the walk, so a view over part of a walk would take the
+        // whole walk's outdoor doors; each arm is opened as its own order instead
+        var (s, hall, outside, parent, arrival, inside) = HallWithOutsideDoor();
+        using var _s = s;
+        var direct = s.F.Plugin("Direct");
+        OverrideOutside(s, direct, outside, arrival, inside, disabled: true);
+        var (_, _, src, _) = Inputs(s, [s.F.Master, direct]);
+        var read = ((AccessReadArmView)src.Build(AccessArms.Combined, []).View!).Read;
+        var narrower = new AccessOrderRead.PluginSet("master alone", new HashSet<int> { 0 });
+        var ex = Assert.Throws<ArgumentException>(() => new AccessReadArmView(read, narrower, _ => new AccessShapeRead("", null, null, null, "none"),
+                                                                              CollisionLayerTable.Of([]), null, null));
+        Assert.Contains("open the arm as its own load order", ex.Message);
     }
 
     [Fact]

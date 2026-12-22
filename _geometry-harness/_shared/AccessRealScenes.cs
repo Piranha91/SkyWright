@@ -188,10 +188,16 @@ public sealed class AccessReadArmView : IAccessArmView
     }
     public readonly Stopwatch Clock = Stopwatch.StartNew();
     public Action<string>? Progress { get; init; }
+    /// <summary>The arm's own order walk this view reads.</summary>
+    public AccessOrderRead Read => _read;
 
     public AccessReadArmView(AccessOrderRead read, AccessOrderRead.PluginSet set, AccessShapeSource shape, CollisionLayerTable layers,
                              IReadOnlyList<PrimitiveMeasurement>? markers, IReadOnlySet<string>? judge)
     {
+        // exterior references and enable facts are kept by their last sighting in the whole walk, so a view over part of a
+        // walk would read the whole walk's doors outside: each arm is opened as its own order instead
+        if (!set.Plugins.SetEquals(read.Combined.Plugins))
+            throw new ArgumentException($"An arm view reads its order walk whole, not the set '{set.Name}'; open the arm as its own load order.", nameof(set));
         _read = read; _set = set; _shape = shape; _judge = judge;
         _opts = new AccessSceneBuilder.Options(CollisionLayers.IsActorSolid, layers, markers);
         Cells = read.Cells.Select(c => c.ToString()).OrderBy(c => c, StringComparer.Ordinal).ToList();
@@ -257,8 +263,10 @@ public sealed class AccessReadArmView : IAccessArmView
             foreach (var c in Cells)
                 foreach (var r in RefView(FormKey.Factory(c)).Refs)
                     if (r.Presence.Enabled && r.Ref.Teleport is { } tp) Add(tp.Door, tp.Arrival, c);
-            foreach (var (_, (_, _, r)) in _read.ExteriorRefs)
-                if (r is { Teleport: { } tp } && !r.InitiallyDisabled) Add(tp.Door, tp.Arrival, null);
+            // an outdoor door is there when its enable chain in this arm's own order says so (a parent decides as its own
+            // flag does); the walk keeps each exterior reference's winning record, so the arm's winner decides its place
+            foreach (var (k, (_, _, r)) in _read.ExteriorRefs)
+                if (r is { Teleport: { } tp } && _read.PresenceOf(k).Enabled) Add(tp.Door, tp.Arrival, null);
             _arrivals = idx;
         }
         return _arrivals.TryGetValue(cell, out var res) ? res : [];
