@@ -181,4 +181,14 @@ public class AccessS2CostSoundnessTests
         Assert.Equal("marker only: compared; filter only: compared; another archive only: no access change",
                      $"marker only: {Verdict(marker)}; filter only: {Verdict(filter)}; another archive only: {Verdict(provider)}");
     }
+
+    [Fact]
+    public void Case29_the_real_filter_reader_compares_a_written_mesh_whose_filter_alone_changed()
+    {
+        // Plan 13.11 (3): beside the hand-built content above, the real filter reader runs on a mesh written to bytes (a box
+        // whose collision filter word alone differs, same layer and volume) and its comparison says "compared". The reader is
+        // written in a later turn of stage S2; until then this instance is red and names what it waits for.
+        const string pending = "not run: the filter reader that reads a written mesh's collision filter word is not written yet";
+        Assert.Equal("the real filter reader on a written mesh, filter only: compared", pending);
+    }
 }
