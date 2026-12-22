@@ -34,6 +34,10 @@ public static class AccessCensus
         public string MarkerTable { get; set; } = "";
         public int CellsWalked { get; set; }
         public int CellsDiffering { get; set; }
+        /// <summary>Cells that still differ when plan 2.3's one exception (a shape unknown in a baseline because its provider
+        /// ships a plugin outside it) is left out: the records, navmeshes and files alone.</summary>
+        public int CellsDifferingWithoutMeshException { get; set; }
+        public int BaselinesDifferingWithoutMeshException { get; set; }
         public Dictionary<string, int> DifferingCellsByUnitKind { get; set; } = new();
         public Dictionary<string, int> UsesByKindAndClass { get; set; } = new();
         public Dictionary<string, int> UsesInDifferingCellsByKindAndClass { get; set; } = new();
@@ -130,7 +134,7 @@ public static class AccessCensus
             foreach (var x in outs) { Add(exclusions, x.Reason.ToString()); Add(rep.Exclusions, x.Reason.ToString()); }
             var baselines = new List<BaselineRow>();
             var unreadByReason = new Dictionary<string, int>(); var byLayer = new Dictionary<string, int>(); int shapesRead = 0;
-            AccessScene? combinedScene = null; AccessOrderRead.View? combinedLinked = null;
+            AccessScene? combinedScene = null; AccessOrderRead.View? combinedLinked = null; bool cellPlain = false;
             foreach (var group in uses.GroupBy(u => read.BaselineOf(read.PlacerOf(combined, FormKey.Factory(u.Use.Target))).Key))
             {
                 var set = read.BaselineOf(read.PlacerOf(combined, FormKey.Factory(group.First().Use.Target)));
@@ -141,6 +145,9 @@ public static class AccessCensus
                 var bview = read.ViewOf(cell, set, matchLinks: false);
                 var diff = set.Plugins.Count == names.Count ? []
                     : AccessCellRule.Differing(AccessOrderRead.Units(bview, m => Unknown(m) ? "unknown" : Token(m)), AccessOrderRead.Units(combined, Token));
+                bool plainDiff = set.Plugins.Count != names.Count
+                    && AccessCellRule.Measured(AccessCellRule.Differing(AccessOrderRead.Units(bview, Token), AccessOrderRead.Units(combined, Token)));
+                if (plainDiff) { rep.BaselinesDifferingWithoutMeshException++; cellPlain = true; }
                 var units = new Dictionary<string, int>();
                 int qualifying = 0, notQualifying = 0, unknownShapes = 0; IReadOnlyList<string> mismatch = [];
                 if (diff.Count > 0)
@@ -187,6 +194,7 @@ public static class AccessCensus
             proc.Refresh();
             var row = new CellRow(cell.ToString(), edid, read.PluginsOf(cell).Count, baselines, usesByKind, exclusions, unreadByReason, byLayer, shapesRead,
                                   csw.Elapsed.TotalSeconds, proc.WorkingSet64 >> 20);
+            if (cellPlain) rep.CellsDifferingWithoutMeshException++;
             if (row.Differs)
             {
                 rep.CellsDiffering++;
@@ -218,8 +226,10 @@ public static class AccessCensus
         md.AppendLine("| measure | value |").AppendLine("|---|---|");
         md.AppendLine($"| interior cells walked | {r.CellsWalked:N0} |");
         md.AppendLine($"| cells that differ (some baseline of their uses) | {r.CellsDiffering:N0} |");
+        md.AppendLine($"| cells that differ without plan 2.3's mesh exception (records, navmeshes and files alone) | {r.CellsDifferingWithoutMeshException:N0} |");
         md.AppendLine($"| baselines (cell x placer closure) | {r.Baselines:N0} |");
         md.AppendLine($"| baselines that differ | {r.BaselinesDiffering:N0} |");
+        md.AppendLine($"| baselines that differ without the mesh exception | {r.BaselinesDifferingWithoutMeshException:N0} |");
         md.AppendLine($"| uses in differing baselines | {r.UsesInDifferingBaselines:N0} |");
         md.AppendLine($"| of those, baseline qualifies structurally (target present, a start exists) | {r.UsesQualifyingStructurally:N0} |");
         md.AppendLine($"| of those, baseline does not qualify structurally | {r.UsesNotQualifying:N0} |");

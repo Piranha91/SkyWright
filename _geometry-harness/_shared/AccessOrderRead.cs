@@ -32,6 +32,8 @@ public sealed class AccessOrderRead
     readonly Dictionary<FormKey, string?> _cellEdid = new();
     readonly NavViews _nav = new();
     readonly Dictionary<FormKey, List<(int P, AccessBaseRecord B)>> _bases = new();
+    /// <summary>Records a reference can name as its base that the scene does not read (sound markers, leveled lists, hazards…).</summary>
+    readonly HashSet<FormKey> _otherBases = new();
     readonly Dictionary<(int P, FormKey Ref), AccessLockRecord> _locks = new();
     readonly EnableFactsIndex _enable = new();
     /// <summary>ref -> the plugin and cell of its last sighting in the combined order (interior or not).</summary>
@@ -65,6 +67,7 @@ public sealed class AccessOrderRead
         foreach (var rec in mod.EnumerateMajorRecords())
         {
             if (Base(rec, Names[p]) is { } b) (_bases.TryGetValue(b.Key, out var l) ? l : _bases[b.Key] = new()).Add((p, b));
+            else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) _otherBases.Add(rec.FormKey);
             switch (rec)
             {
                 case INpcGetter npc: _npcPackages[npc.FormKey] = (p, npc.Packages.Select(k => k.FormKey).ToList()); break;
@@ -278,7 +281,8 @@ public sealed class AccessOrderRead
             void Out(AccessCheckKind k, AccessExclusionReason why, string detail) => outs.Add(new AccessExcludedCandidate(k, target, cell, why, detail));
             if (v.Base is not { } b)
             {
-                if (r.Base is not null) Out(AccessCheckKind.NpcAccess, AccessExclusionReason.NoBaseRecord, $"no plugin of the order defines its base {r.Base}");
+                // a base of a type no use is made of (a sound marker, a leveled list) is not a candidate at all
+                if (r.Base is { } rb && !_otherBases.Contains(rb)) Out(AccessCheckKind.NpcAccess, AccessExclusionReason.NoBaseRecord, $"no plugin of the order defines its base {rb}");
                 continue;
             }
             bool marker = DetectorModel.ClassifyHost(b.RecordType, b.EditorId, b.MarkerFlag) == HostClass.Marker && b.RecordType != "IdleMarker";
