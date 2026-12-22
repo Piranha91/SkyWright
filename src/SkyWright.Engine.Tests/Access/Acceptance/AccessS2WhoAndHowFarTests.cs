@@ -117,7 +117,7 @@ public class AccessS2WhoAndHowFarTests
         var clutter = s.F.Plugin("Clutter"); s.L(clutter.Solid(hall, new Vector3(960, 440, 40), new Vector3(48, 48, 88)), "box on the seat");
         IReadOnlyList<FixturePlugin> order = [m, block, clutter];
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, order));
-        bool Shown(AccessUseResult u) => u.Use.OriginOrPackage is null ? u.Use.Target != c2.Key.ToString() : u.Use.Target == c2.Key.ToString();
+        bool Shown(AccessUseResult u) => s.InFocus(u.Use.Target) && (u.Use.OriginOrPackage is null ? u.Use.Target != c2.Key.ToString() : u.Use.Target == c2.Key.ToString());
         string Line(AccessUseResult u) => $"{s.Sub(AccessIdentity.Use(u.Use))}: accessible {u.Outcome.Kind == AccessOutcomeKind.Accessible}, last step {u.Outcome.Step}\n";
         var run = s.Run(Cal.Test, order);
         var rec = AccessRecheck.Of(run.Join, NpcAccessCheck.Run(s.Input(Cal.Test, order)), PlayerAccessCheck.Run(s.Input(Cal.Test, order)));
