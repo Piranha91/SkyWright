@@ -28,7 +28,13 @@ public static class AccessRoomsReading
         foreach (var s in read.SceneInputs(v)) lines.Add("input " + J(s));
         foreach (var n in v.Navmeshes) lines.Add($"navmesh {n.Geometry.FormKey} {n.Plugin} {AccessOrderRead.NavToken(n.Geometry)}");
         foreach (var why in v.BorderMismatch) lines.Add("border " + why);
-        foreach (var u in view.Uses(cell)) lines.Add("use " + J(u));
+        foreach (var u in view.Uses(cell))
+        {
+            lines.Add("use " + J(u));
+            // a use named for one placed actor: that actor's heights as this arm reads them (it may stand in another room)
+            if (FormKey.TryFactory(u.Use.ActorOrClass, out var actor))
+                lines.Add($"actor-height {actor} " + (read.RefOf(actor) is { } a ? J(read.ActorHeightOf(a.R, read.Combined)) : "not placed in this load order"));
+        }
         foreach (var a in view.Arrivals(cell))
             lines.Add(string.Create(CultureInfo.InvariantCulture, $"arrival {a.Door} from {a.FromCell ?? "outdoors"} at ({a.Point.X:R}, {a.Point.Y:R}, {a.Point.Z:R})"));
         lines.Sort(1, lines.Count - 1, StringComparer.Ordinal);
