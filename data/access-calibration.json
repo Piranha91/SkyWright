@@ -584,7 +584,13 @@
           ],
           "numerator": 6,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 6
+            }
+          ]
         },
         {
           "class": "closed box, nominal 20 u, stood 23.3 u up (b4; standing start and 464 u run-up)",
@@ -593,7 +599,13 @@
           ],
           "numerator": 6,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 6
+            }
+          ]
         },
         {
           "class": "closed box, nominal 24 u, stood 27.3 u up (b4; standing start and 464 u run-up)",
@@ -602,16 +614,28 @@
           ],
           "numerator": 6,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 6
+            }
+          ]
         },
         {
-          "class": "closed box, nominal 28 u, stood 31.2 u up (b3, b4)",
+          "class": "closed box, nominal 28 u, stood 31.2 u up (b4; standing start and 464 u run-up)",
           "at": [
             31.2
           ],
           "numerator": 5,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 6
+            }
+          ]
         },
         {
           "class": "closed box, nominal 32 u, surface 35.2 u (b3, b4; all four approaches)",
@@ -620,19 +644,57 @@
           ],
           "numerator": 2,
           "denominator": 12,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 4
+            },
+            {
+              "game": "b4",
+              "trials": 8
+            }
+          ]
         },
         {
-          "class": "closed box, nominal 36 and 40 u, surface 3.2-3.5 u above nominal (b3, b4)",
+          "class": "closed box, nominal 36 u, surface 3.2-3.5 u above nominal",
           "numerator": 0,
-          "denominator": 18,
-          "scored": true
+          "denominator": 6,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 6
+            }
+          ]
+        },
+        {
+          "class": "closed box, nominal 40 u, surface 3.2-3.5 u above nominal",
+          "numerator": 0,
+          "denominator": 12,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 4
+            },
+            {
+              "game": "b4",
+              "trials": 8
+            }
+          ]
         },
         {
           "class": "closed box, nominal 40 u, standing start, traced per frame (b6)",
           "numerator": 0,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge (two horizontal sheets, open vertical face sheet), 20 u, row K (b3, b4)",
@@ -641,7 +703,17 @@
           ],
           "numerator": 22,
           "denominator": 22,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 8
+            },
+            {
+              "game": "b4",
+              "trials": 14
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, 24 u, row K",
@@ -650,7 +722,17 @@
           ],
           "numerator": 24,
           "denominator": 24,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 8
+            },
+            {
+              "game": "b4",
+              "trials": 16
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, 28 u, row K (standing 6/6, 200 u run-up 5/6, 464 u run-up 1/6, 20 degrees oblique 2/6)",
@@ -659,7 +741,17 @@
           ],
           "numerator": 14,
           "denominator": 24,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 8
+            },
+            {
+              "game": "b4",
+              "trials": 16
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, 32 u, row K plus 3 traced (b3, b4, b6)",
@@ -668,7 +760,21 @@
           ],
           "numerator": 0,
           "denominator": 26,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 8
+            },
+            {
+              "game": "b4",
+              "trials": 15
+            },
+            {
+              "game": "b6",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, 36 u, row K plus 3 traced (b3, b4, b6)",
@@ -677,7 +783,21 @@
           ],
           "numerator": 10,
           "denominator": 23,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 6
+            },
+            {
+              "game": "b4",
+              "trials": 14
+            },
+            {
+              "game": "b6",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, 40 u, row K plus 3 traced (b3, b4, b6)",
@@ -686,7 +806,21 @@
           ],
           "numerator": 22,
           "denominator": 22,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 6
+            },
+            {
+              "game": "b4",
+              "trials": 13
+            },
+            {
+              "game": "b6",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, 44 u, row K",
@@ -695,7 +829,17 @@
           ],
           "numerator": 2,
           "denominator": 21,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 5
+            },
+            {
+              "game": "b4",
+              "trials": 16
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, 48 u, row K",
@@ -704,7 +848,17 @@
           ],
           "numerator": 0,
           "denominator": 23,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 7
+            },
+            {
+              "game": "b4",
+              "trials": 16
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, L lanes, standing start: 24 u (b2; one b1a attempt unscored)",
@@ -713,17 +867,51 @@
           ],
           "numerator": 6,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 6
+            }
+          ]
         },
         {
-          "class": "open-sheet tile ledge, L lanes, standing start: 32 u and 48 u (b1a, b2)",
+          "class": "open-sheet tile ledge, L lanes, standing start: 32 u",
           "at": [
-            32,
+            32
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, standing start: 48 u",
+          "at": [
             48
           ],
           "numerator": 0,
-          "denominator": 8,
-          "scored": true
+          "denominator": 4,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "open-sheet tile ledge, L lanes, standing start: 40 u (b1a, b2)",
@@ -732,19 +920,389 @@
           ],
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 3
+            }
+          ]
         },
         {
-          "class": "open-sheet tile ledge, L lanes, 52-192 u, standing and running, one or two each",
+          "class": "open-sheet tile ledge, L lanes, 52 u, standing and running start",
+          "at": [
+            52
+          ],
           "numerator": 0,
-          "denominator": 38,
-          "scored": true
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
         },
         {
-          "class": "player scale 0.95 and 1.08, one each: box 28 climbed, box 32 refused, tile 32 refused, tile 36 and 40 climbed, tile 44 refused (b6b)",
-          "numerator": 6,
-          "denominator": 12,
-          "scored": true
+          "class": "open-sheet tile ledge, L lanes, 56 u, standing and running start",
+          "at": [
+            56
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 60 u, standing and running start",
+          "at": [
+            60
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 64 u, standing and running start",
+          "at": [
+            64
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 68 u, standing and running start",
+          "at": [
+            68
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 72 u, standing and running start",
+          "at": [
+            72
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 76 u, standing and running start",
+          "at": [
+            76
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 80 u, standing and running start",
+          "at": [
+            80
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 88 u, standing and running start",
+          "at": [
+            88
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 96 u, standing and running start",
+          "at": [
+            96
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 104 u, standing and running start",
+          "at": [
+            104
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 112 u, standing and running start",
+          "at": [
+            112
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 120 u, standing and running start",
+          "at": [
+            120
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 128 u, standing and running start",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 136 u, standing and running start",
+          "at": [
+            136
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 144 u, standing and running start",
+          "at": [
+            144
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 152 u, standing and running start",
+          "at": [
+            152
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 160 u, standing and running start",
+          "at": [
+            160
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 176 u, standing and running start",
+          "at": [
+            176
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 192 u, standing and running start",
+          "at": [
+            192
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "player scale 0.95 and 1.08, one each: closed box, nominal 28 u",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "player scale 0.95 and 1.08, one each: closed box, nominal 32 u",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 32 u",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 36 u",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 40 u",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 44 u",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
         }
       ],
       "evidence": [
@@ -785,7 +1343,17 @@
           ],
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "corridor 48 u, tile walls (b1a 1, b2 3)",
@@ -794,7 +1362,17 @@
           ],
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "corridor 24 u control (b1a 2, b2 2)",
@@ -803,31 +1381,137 @@
           ],
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            },
+            {
+              "game": "b2",
+              "trials": 2
+            }
+          ]
         },
         {
-          "class": "corridor 24, 36, 40 u ladder, one each",
+          "class": "corridor 24 u ladder",
           "at": [
-            12,
-            18,
+            12
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "corridor 36 u ladder",
+          "at": [
+            18
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "corridor 40 u ladder",
+          "at": [
             20
           ],
           "numerator": 0,
-          "denominator": 3,
-          "scored": true
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
         },
         {
-          "class": "corridor 52-64 u and 96 u, one each",
+          "class": "corridor 52 u",
           "at": [
-            26,
-            28,
-            30,
-            32,
+            26
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "corridor 56 u",
+          "at": [
+            28
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "corridor 60 u",
+          "at": [
+            30
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "corridor 64 u",
+          "at": [
+            32
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "corridor 96 u",
+          "at": [
             48
           ],
-          "numerator": 5,
-          "denominator": 5,
-          "scored": true
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "corridor 72 u (b2; one b1a attempt unscored)",
@@ -836,19 +1520,37 @@
           ],
           "numerator": 3,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "player scale 0.95 and 1.08: corridor 48 u (b6b)",
           "numerator": 2,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "player scale 0.95 and 1.08: corridor 44 u (b6b)",
           "numerator": 0,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
         }
       ],
       "evidence": [
@@ -896,7 +1598,17 @@
           ],
           "numerator": 0,
           "denominator": 5,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "ceiling 144 u, standing (b1a 1, b2 2)",
@@ -905,7 +1617,17 @@
           ],
           "numerator": 3,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "ceiling 140 u, sneaking (b2 2, b4 3)",
@@ -914,7 +1636,17 @@
           ],
           "numerator": 0,
           "denominator": 5,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "ceiling 144 u, sneaking (b1a 1, b2 2)",
@@ -923,7 +1655,17 @@
           ],
           "numerator": 3,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "ceiling 136 u, standing and sneaking (b1a, b2)",
@@ -932,7 +1674,17 @@
           ],
           "numerator": 0,
           "denominator": 8,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            },
+            {
+              "game": "b2",
+              "trials": 6
+            }
+          ]
         },
         {
           "class": "ceiling 64 u control, standing (b1a 2, b2 2)",
@@ -941,29 +1693,71 @@
           ],
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            },
+            {
+              "game": "b2",
+              "trials": 2
+            }
+          ]
         },
         {
-          "class": "ceiling 160 and 192 u, standing and sneaking, one each",
+          "class": "ceiling 160 u, standing and sneaking, one each",
           "at": [
-            160,
+            160
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "ceiling 192 u, standing and sneaking, one each",
+          "at": [
             192
           ],
-          "numerator": 4,
-          "denominator": 4,
-          "scored": true
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "player scale 0.95 and 1.08: ceiling 144 u (b6b)",
           "numerator": 2,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "player scale 0.95 and 1.08: ceiling 140 u (b6b)",
           "numerator": 0,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1041,7 +1835,17 @@
           ],
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "tile ramp 47 degrees (b2 3, b4 3)",
@@ -1050,7 +1854,17 @@
           ],
           "numerator": 0,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 3
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "tile ramp 48 degrees (b1a 1, b2 2, b4 3)",
@@ -1059,39 +1873,231 @@
           ],
           "numerator": 0,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
-          "class": "tile ramps 20, 30, 36, 40, 42, 44 degrees, one each",
+          "class": "tile ramp 20 degrees",
           "at": [
-            20,
-            30,
-            36,
-            40,
-            42,
+            20
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 30 degrees",
+          "at": [
+            30
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 36 degrees",
+          "at": [
+            36
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 40 degrees",
+          "at": [
+            40
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 42 degrees",
+          "at": [
+            42
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 44 degrees",
+          "at": [
             44
           ],
-          "numerator": 6,
-          "denominator": 6,
-          "scored": true
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
         },
         {
-          "class": "tile ramps 50, 53, 60, 70 degrees, one each",
+          "class": "tile ramp 50 degrees",
           "at": [
-            50,
-            53,
-            60,
+            50
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 53 degrees",
+          "at": [
+            53
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 60 degrees",
+          "at": [
+            60
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 70 degrees",
+          "at": [
             70
           ],
           "numerator": 0,
-          "denominator": 4,
-          "scored": true
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
         },
         {
-          "class": "tile ramps 47-60 degrees, space tapped every 0.6 s for 10 s, reached the landing (b1b)",
+          "class": "tile ramp 47 degrees, space tapped every 0.6 s for 10 s, reached the landing",
           "numerator": 0,
-          "denominator": 5,
-          "scored": true
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1b",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 48 degrees, space tapped every 0.6 s for 10 s, reached the landing",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1b",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 50 degrees, space tapped every 0.6 s for 10 s, reached the landing",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1b",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 53 degrees, space tapped every 0.6 s for 10 s, reached the landing",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1b",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 60 degrees, space tapped every 0.6 s for 10 s, reached the landing",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1b",
+              "trials": 1
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1129,7 +2135,17 @@
           ],
           "numerator": 3,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "tile ramp 47 degrees, placed (b2 2, b4 1)",
@@ -1138,26 +2154,196 @@
           ],
           "numerator": 0,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
         },
         {
-          "class": "tile ramps 48, 50, 53, 60, 70 degrees, placed (b2 2 each, b4 1 each)",
+          "class": "tile ramp 48 degrees, placed",
           "at": [
-            48,
-            50,
-            53,
-            60,
+            48
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 50 degrees, placed",
+          "at": [
+            50
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 53 degrees, placed",
+          "at": [
+            53
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 60 degrees, placed",
+          "at": [
+            60
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 70 degrees, placed",
+          "at": [
             70
           ],
           "numerator": 0,
-          "denominator": 15,
-          "scored": true
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
         },
         {
-          "class": "tile ramps 20, 30, 36, 40, 42, 44, 46 degrees, released mid-rise, stood 2 s",
-          "numerator": 7,
-          "denominator": 7,
-          "scored": true
+          "class": "tile ramp 20 degrees, released mid-rise, stood 2 s",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 30 degrees, released mid-rise, stood 2 s",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 36 degrees, released mid-rise, stood 2 s",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 40 degrees, released mid-rise, stood 2 s",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 42 degrees, released mid-rise, stood 2 s",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 44 degrees, released mid-rise, stood 2 s",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ramp 46 degrees, released mid-rise, stood 2 s",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1193,31 +2379,129 @@
           ],
           "numerator": 6,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 6
+            }
+          ]
         },
         {
           "class": "onto a 64 u tile ledge from 32 u back (b6b)",
           "numerator": 0,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
         },
         {
-          "class": "from 64 u in front of the face: 64, 68, 76, 80 u tile ledges (b3 1 each, b4 2 each)",
+          "class": "from 64 u in front of the face: 64 u tile ledge",
           "numerator": 0,
-          "denominator": 12,
-          "scored": true
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "from 64 u in front of the face: 68 u tile ledge",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "from 64 u in front of the face: 76 u tile ledge",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "from 64 u in front of the face: 80 u tile ledge",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "from 64 u in front of the face: 72 u tile ledge (b3 1, b4 2)",
           "numerator": 1,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
-          "class": "from 64 u in front of the face: 88 and 96 u, one each",
+          "class": "from 64 u in front of the face: 88 u tile ledge",
           "numerator": 0,
-          "denominator": 2,
-          "scored": true
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from 64 u in front of the face: 96 u tile ledge",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1247,15 +2531,61 @@
       "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored).",
       "counts": [
         {
-          "class": "closed box, surface 67.5, 75.5, 83.5 u (b6 1 each, b6b 3 each)",
+          "class": "closed box, surface 67.5 u",
           "at": [
-            67.5,
-            75.5,
+            67.5
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6",
+              "trials": 1
+            },
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "closed box, surface 75.5 u",
+          "at": [
+            75.5
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6",
+              "trials": 1
+            },
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "closed box, surface 83.5 u",
+          "at": [
             83.5
           ],
-          "numerator": 12,
-          "denominator": 12,
-          "scored": true
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6",
+              "trials": 1
+            },
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "closed box, surface 91.5 u (b6b)",
@@ -1264,7 +2594,13 @@
           ],
           "numerator": 3,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "closed box, surface 99.3 u (b6b)",
@@ -1273,31 +2609,133 @@
           ],
           "numerator": 3,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
         },
         {
-          "class": "closed box, surface 107.5 and 115.5 u (b6b)",
+          "class": "closed box, surface 107.5 u",
           "at": [
-            107.5,
+            107.5
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "closed box, surface 115.5 u",
+          "at": [
             115.5
           ],
           "numerator": 0,
-          "denominator": 6,
-          "scored": true
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
         },
         {
-          "class": "tile ledge 68-96 u, one each (b3)",
+          "class": "tile ledge 68 u",
           "at": [
-            68,
-            72,
-            76,
-            80,
-            88,
+            68
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 72 u",
+          "at": [
+            72
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 76 u",
+          "at": [
+            76
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 80 u",
+          "at": [
+            80
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 88 u",
+          "at": [
+            88
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 96 u",
+          "at": [
             96
           ],
-          "numerator": 6,
-          "denominator": 6,
-          "scored": true
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "tile ledge 104 u (b3 1, b4 2)",
@@ -1306,7 +2744,17 @@
           ],
           "numerator": 0,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "tile ledge 112 u (b3 1, b4 2)",
@@ -1315,25 +2763,89 @@
           ],
           "numerator": 1,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
-          "class": "tile ledge 120-144 u, two each (b4)",
+          "class": "tile ledge 120 u",
           "at": [
-            120,
-            128,
-            136,
+            120
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 128 u",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 136 u",
+          "at": [
+            136
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 144 u",
+          "at": [
             144
           ],
           "numerator": 0,
-          "denominator": 8,
-          "scored": true
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
-          "class": "after landing, walked to the chair and sat (b3, b4; one more unscored on movement)",
+          "class": "after landing, walked to the chair and sat (b3; one more unscored on movement)",
           "numerator": 6,
           "denominator": 6,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 6
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1371,13 +2883,134 @@
           ],
           "numerator": 3,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
-          "class": "gaps 96-288 u, one each, one of them rising 32 u",
-          "numerator": 8,
-          "denominator": 8,
-          "scored": true
+          "class": "gap 96 u",
+          "at": [
+            96
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "gap 128 u",
+          "at": [
+            128
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "gap 160 u",
+          "at": [
+            160
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "gap 192 u",
+          "at": [
+            192
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "gap 224 u",
+          "at": [
+            224
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "gap 256 u",
+          "at": [
+            256
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "gap 288 u",
+          "at": [
+            288
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "gap 192 u rising 32 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "gap 384 u (b4 2; one b3 attempt unscored)",
@@ -1386,7 +3019,13 @@
           ],
           "numerator": 0,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "gap 512 u (b4 2; one b3 attempt unscored)",
@@ -1395,25 +3034,153 @@
           ],
           "numerator": 0,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
-          "class": "from the edge, W held, no run-up, 64-320 u, one each",
-          "numerator": 9,
-          "denominator": 9,
-          "scored": true
+          "class": "from the edge, W held, no run-up, gap 64 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from the edge, W held, no run-up, gap 96 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from the edge, W held, no run-up, gap 128 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from the edge, W held, no run-up, gap 160 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from the edge, W held, no run-up, gap 192 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from the edge, W held, no run-up, gap 224 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from the edge, W held, no run-up, gap 256 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from the edge, W held, no run-up, gap 288 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "from the edge, W held, no run-up, gap 320 u",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "jump with IsSprinting true: rose (b6 3, b6b 6)",
           "numerator": 0,
           "denominator": 9,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6",
+              "trials": 3
+            },
+            {
+              "game": "b6b",
+              "trials": 6
+            }
+          ]
         },
         {
           "class": "jump with IsSprinting false: rose 74 u (b6 3, b6b 6)",
           "numerator": 9,
           "denominator": 9,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6",
+              "trials": 3
+            },
+            {
+              "game": "b6b",
+              "trials": 6
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1445,31 +3212,169 @@
       "known": "Sprinting (516 u/s, the fastest gait) off a 96 u top with no jump, the player crossed and stood on the far top at 64, 96 and 128 u and fell short at every gap from 160 to 512 u, one attempt each. With single attempts no width is certain to be crossed, so the strict end stays open; the widths 128-160 u are settled by 3 sprints at each of 128, 144 and 160 u. Running and walking were not tried; they are slower than a sprint.",
       "counts": [
         {
-          "class": "sprint, no jump, gaps 64, 96, 128 u, one each",
+          "class": "sprint, no jump, gap 64 u",
           "at": [
-            64,
-            96,
-            128
+            64
           ],
-          "numerator": 3,
-          "denominator": 3,
-          "scored": true
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
         },
         {
-          "class": "sprint, no jump, gaps 160-512 u, one each",
+          "class": "sprint, no jump, gap 96 u",
           "at": [
-            160,
-            192,
-            224,
-            256,
-            288,
-            320,
-            384,
+            96
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 128 u",
+          "at": [
+            128
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 160 u",
+          "at": [
+            160
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 192 u",
+          "at": [
+            192
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 224 u",
+          "at": [
+            224
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 256 u",
+          "at": [
+            256
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 288 u",
+          "at": [
+            288
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 320 u",
+          "at": [
+            320
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 384 u",
+          "at": [
+            384
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 512 u",
+          "at": [
             512
           ],
           "numerator": 0,
-          "denominator": 8,
-          "scored": true
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1505,7 +3410,17 @@
           ],
           "numerator": 3,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "ceiling 192 u, running (b3 1, b4 2)",
@@ -1514,7 +3429,17 @@
           ],
           "numerator": 0,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "ceiling 160 u, running (b3 1, b4 2)",
@@ -1523,7 +3448,17 @@
           ],
           "numerator": 0,
           "denominator": 3,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1579,7 +3514,17 @@
           ],
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "drop 600 u (b2 1 lost 0.03 at 600.1 u, b4 3)",
@@ -1588,7 +3533,17 @@
           ],
           "numerator": 3,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "drop 640 u (b2 1, b4 3)",
@@ -1597,38 +3552,223 @@
           ],
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
-          "class": "drops 128, 256, 384, 448, 512 u, one each (b2)",
+          "class": "drop 128 u",
           "at": [
-            128,
-            256,
-            384,
-            448,
+            128
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "drop 256 u",
+          "at": [
+            256
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "drop 384 u",
+          "at": [
+            384
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "drop 448 u",
+          "at": [
+            448
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "drop 512 u",
+          "at": [
             512
           ],
-          "numerator": 5,
-          "denominator": 5,
-          "scored": true
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            }
+          ]
         },
         {
-          "class": "drops 704-1024 u (b2 3, b4 11)",
+          "class": "drop 704 u",
+          "at": [
+            704
+          ],
           "numerator": 0,
-          "denominator": 14,
-          "scored": true
+          "denominator": 1,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            }
+          ]
         },
         {
-          "class": "drops 800 and 1024 u at base health 1000 (b4)",
+          "class": "drop 720 u",
+          "at": [
+            720
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "drop 800 u",
+          "at": [
+            800
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 900 u",
+          "at": [
+            900
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "drop 1024 u",
+          "at": [
+            1024
+          ],
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
-          "class": "drops 800 and 1024 u at Novice (b6b; one attempt unscored)",
+          "class": "drop 800 u at base health 1000",
           "numerator": 0,
-          "denominator": 7,
-          "scored": true
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 1024 u at base health 1000",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 800 u at Novice",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "drop 1024 u at Novice",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 4
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1665,7 +3805,13 @@
           ],
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "flat panel, first person standing: no prompt at 180.0 u, fine passes (b5)",
@@ -1675,7 +3821,13 @@
           ],
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "chair, first person standing: prompt at 176.9 u eye to collision, fine passes (b5)",
@@ -1684,7 +3836,13 @@
           ],
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "chair, first person standing: no prompt at 182.5 u, fine passes (b5)",
@@ -1693,7 +3851,13 @@
           ],
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5)",
@@ -1702,7 +3866,13 @@
           ],
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "chair, first person sneaking: no prompt at 180.1 u, fine passes (b5)",
@@ -1712,61 +3882,121 @@
           ],
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "flat panel and chair, first person: every look at or under 180 u eye to collision (b5)",
           "numerator": 41,
           "denominator": 41,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 41
+            }
+          ]
         },
         {
           "class": "flat panel and chair, first person: every look over 180 u eye to collision (b5)",
           "numerator": 0,
           "denominator": 65,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 65
+            }
+          ]
         },
         {
           "class": "chest, first person standing: prompt at 178 u feet to origin, gone at 184 u (fine passes, b5)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "door, first person standing: prompt at 184 u feet to origin, gone at 190 u (b5)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "chair, first person standing: prompt at 138 u feet to origin, gone at 144 u (b5)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "lever, first person standing: prompt at 90 u feet to origin, gone at 96 u (b5)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "controls well inside and well outside each band, two per view, 17 views: shown inside and hidden outside (b5)",
           "numerator": 34,
           "denominator": 34,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 34
+            }
+          ]
         },
         {
           "class": "fActivatePickLength halved to 90: chest edge moved to 60-80 u (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "iActivatePickLength set to 300: chest edge stayed at 180-200 u (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1825,37 +4055,73 @@
           "class": "low wall 128 u between eye and chest, standing and sneaking: line stopped (b5)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "low wall 112 u: stopped for the sneaking eye 86.43 u (b5)",
           "numerator": 2,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "low wall 112 u: stopped for the standing eye 120.5 u (b5)",
           "numerator": 0,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "low wall 96 u, standing and sneaking: stopped (b5)",
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "no wall, before and after: stopped (b5)",
           "numerator": 0,
           "denominator": 8,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 8
+            }
+          ]
         },
         {
           "class": "two closed tile panels (0 u slit), vertical and horizontal: stopped (b5)",
           "numerator": 8,
           "denominator": 8,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 8
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1891,17 +4157,43 @@
           ],
           "numerator": 8,
           "denominator": 8,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 8
+            }
+          ]
         },
         {
-          "class": "slit 5 u and 8 u, vertical and horizontal (b5)",
+          "class": "slit 5 u, vertical and horizontal (b5)",
           "at": [
-            5,
+            5
+          ],
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 8
+            }
+          ]
+        },
+        {
+          "class": "slit 8 u, vertical and horizontal (b5)",
+          "at": [
             8
           ],
-          "numerator": 16,
-          "denominator": 16,
-          "scored": true
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 8
+            }
+          ]
         },
         {
           "class": "closed panels, 0 u, vertical and horizontal (b5)",
@@ -1910,13 +4202,25 @@
           ],
           "numerator": 0,
           "denominator": 8,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 8
+            }
+          ]
         },
         {
           "class": "no panels control (b5)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1947,19 +4251,37 @@
           "class": "activator without collision, 16 distances 340-40 u (b5): no prompt",
           "numerator": 16,
           "denominator": 16,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 16
+            }
+          ]
         },
         {
           "class": "the same, pilot2, 260-154.9 u (unscored): no prompt",
           "numerator": 8,
           "denominator": 8,
-          "scored": false
+          "scored": false,
+          "games": [
+            {
+              "game": "pilot2",
+              "trials": 8
+            }
+          ]
         },
         {
           "class": "the same map built with collision, first person standing, fine passes (b5): no prompt inside its band",
           "numerator": 0,
           "denominator": 5,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 5
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1997,25 +4319,49 @@
           "class": "arrival 12 u above a platform's edge: on the top at the arrival point (b6b)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "arrival inside the platform's face plane: on the floor 25 u in front of the face (b6b)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "arrival inside a closed box: on the floor behind the box (b6b)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 4
+            }
+          ]
         },
         {
           "class": "arrival inside an open-sheet shell: 5.6-13.1 u below the floor (b6b)",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 4
+            }
+          ]
         }
       ],
       "evidence": [
@@ -2048,19 +4394,37 @@
           "class": "requires key, lockpicks held, no key (b5): door stayed locked",
           "numerator": 2,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "requires key, no lockpicks, no key (b5): door stayed locked",
           "numerator": 2,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "requires key, key held (b5): door stayed locked",
           "numerator": 0,
           "denominator": 2,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 2
+            }
+          ]
         }
       ],
       "evidence": [
@@ -2091,19 +4455,37 @@
           "class": "Novice to Master, lockpicks held (b5): Lockpicking menu opened",
           "numerator": 10,
           "denominator": 10,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 10
+            }
+          ]
         },
         {
           "class": "Novice to Master, no lockpicks (b5): Lockpicking menu opened",
           "numerator": 0,
           "denominator": 10,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 10
+            }
+          ]
         },
         {
           "class": "unlocked door, with and without lockpicks (b5): Lockpicking menu opened",
           "numerator": 0,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ]
         }
       ],
       "evidence": [
@@ -2191,25 +4573,61 @@
           "class": "tile walls, corridor 24 u control (b1a 2, b2 2): body stopped",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            },
+            {
+              "game": "b2",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "tile walls, corridor 44 u (b1a 1, b2 3): body stopped",
           "numerator": 4,
           "denominator": 4,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 1
+            },
+            {
+              "game": "b2",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "tile underside, ceiling 140 u standing (b2 2, b4 3): body stopped",
           "numerator": 5,
           "denominator": 5,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 3
+            }
+          ]
         },
         {
           "class": "8 u L_STATIC primitive screen, walked at for 1.2 s (b5): body stopped",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         }
       ],
       "evidence": [
@@ -2247,25 +4665,81 @@
           "class": "tile ledge tops 20-24 u, row K, held 2 s (b3, b4)",
           "numerator": 46,
           "denominator": 46,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b3",
+              "trials": 16
+            },
+            {
+              "game": "b4",
+              "trials": 30
+            }
+          ]
         },
         {
-          "class": "closed L_STATIC box tops 19.4-27.3 u, held 2 s (b3, b4)",
+          "class": "closed L_STATIC box tops 19.4-27.3 u, held 2 s (b4)",
           "numerator": 18,
           "denominator": 18,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b4",
+              "trials": 18
+            }
+          ]
         },
         {
           "class": "flat run on the tile floor, CTL (b1a-b6b)",
           "numerator": 13,
           "denominator": 13,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b1a",
+              "trials": 2
+            },
+            {
+              "game": "b1b",
+              "trials": 2
+            },
+            {
+              "game": "b2",
+              "trials": 2
+            },
+            {
+              "game": "b3",
+              "trials": 2
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            },
+            {
+              "game": "b6",
+              "trials": 1
+            },
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ]
         },
         {
           "class": "running jumps onto L_STATIC box tops 67.5-99.3 u, held 2 s (b6, b6b)",
           "numerator": 18,
           "denominator": 18,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b6",
+              "trials": 3
+            },
+            {
+              "game": "b6b",
+              "trials": 15
+            }
+          ]
         }
       ],
       "evidence": [
@@ -2304,13 +4778,25 @@
           "class": "two closed tile panels between eye and chest (b5): line stopped",
           "numerator": 8,
           "denominator": 8,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 8
+            }
+          ]
         },
         {
           "class": "8 u L_STATIC primitive screen (b5): prompt hidden",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "Dengeir's Hall real wall, layer not read: prompt hidden at 112 u",
@@ -2346,277 +4832,553 @@
           "class": "SKYL_ANIMSTATIC: 8 u L_ANIMSTATIC primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_ANIMSTATIC: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_CLUTTER: 8 u L_CLUTTER primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_CLUTTER: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_WEAPON: 8 u L_WEAPON primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_WEAPON: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_PROPS: 8 u L_PROPS primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_PROPS: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_NONCOLLIDABLE: 8 u L_NONCOLLIDABLE primitive screen, body stopped (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_NONCOLLIDABLE: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_UNIDENTIFIED: 8 u L_UNIDENTIFIED primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_UNIDENTIFIED: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRANSPARENT: 8 u L_TRANSPARENT primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRANSPARENT: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRAP: 8 u L_TRAP primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRAP: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_DEBRIS_LARGE: 8 u L_DEBRIS_LARGE primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_DEBRIS_LARGE: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_PROJECTILE: 8 u L_PROJECTILE primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_PROJECTILE: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TREES: 8 u L_TREES primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TREES: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TERRAIN: 8 u L_TERRAIN primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TERRAIN: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRANSPARENT_SMALL_ANIM: 8 u L_TRANSPARENT_SMALL_ANIM primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRANSPARENT_SMALL_ANIM: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRIGGER: 8 u L_TRIGGER primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRIGGER: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_DEBRIS_SMALL: 8 u L_DEBRIS_SMALL primitive screen, body stopped (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_DEBRIS_SMALL: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_WATER: 8 u L_WATER primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_WATER: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRANSPARENT_SMALL: 8 u L_TRANSPARENT_SMALL primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_TRANSPARENT_SMALL: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_GASTRAP: 8 u L_GASTRAP primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_GASTRAP: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_ACTORZONE: 8 u L_ACTORZONE primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_ACTORZONE: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_WARD: 8 u L_WARD primitive screen, body stopped (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_WARD: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_STAIRHELPER: 8 u L_STAIRHELPER primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_STAIRHELPER: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_INVISIBLE_WALL: 8 u L_INVISIBLE_WALL primitive screen, body stopped (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_INVISIBLE_WALL: the same screen, prompt hidden (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_BIPED: 8 u L_BIPED primitive screen, body stopped (b5)",
           "numerator": 0,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         },
         {
           "class": "SKYL_BIPED: the same screen, prompt hidden (b5)",
           "numerator": 1,
           "denominator": 1,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "b5",
+              "trials": 1
+            }
+          ]
         }
       ],
       "evidence": [

@@ -92,7 +92,13 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// <summary>The value or values of the entry's quantity, in its unit, at which the count's trials were run ("at" in the
     /// file); empty for a count that stands for no value of the quantity (a control or another condition).</summary>
     public IReadOnlyList<float> At { get; init; } = [];
+    /// <summary>The games the count's trials ran in, with the trials in each ("games" in the file); empty for a count that
+    /// follows an earlier source record rather than this lab's games. The trials add up to the denominator.</summary>
+    public IReadOnlyList<AccessGameTrials> Games { get; init; } = [];
 }
+
+/// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>
+public sealed record AccessGameTrials(string Game, int Trials);
 
 /// <summary>What was seen in one context, kept as seen: the range of the quantity in that context and the trials. An
 /// observation never becomes a band end or an exclusion width.</summary>
@@ -349,7 +355,22 @@ public sealed class AccessCalibration
                     throw Refuse(source, $"the count '{cls}' of '{id}' gives its values as something other than a list of numbers that are not negative");
                 at.AddRange(ats.EnumerateArray().Select(v => v.GetSingle()));
             }
-            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at });
+            var games = new List<AccessGameTrials>();
+            if (c.TryGetProperty("games", out var gs) && gs.ValueKind != JsonValueKind.Null)
+            {
+                if (gs.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the games of the count '{cls}' of '{id}' are not a list");
+                foreach (var gm in gs.EnumerateArray())
+                {
+                    if (gm.ValueKind != JsonValueKind.Object || !gm.TryGetProperty("game", out var gn) || gn.ValueKind != JsonValueKind.String
+                        || string.IsNullOrWhiteSpace(gn.GetString()) || !gm.TryGetProperty("trials", out var gt) || gt.ValueKind != JsonValueKind.Number
+                        || !gt.TryGetInt32(out int gti) || gti <= 0)
+                        throw Refuse(source, $"a game of the count '{cls}' of '{id}' does not give its name and a positive whole number of trials");
+                    games.Add(new AccessGameTrials(gn.GetString()!, gti));
+                }
+                if (games.Sum(x => x.Trials) != di)
+                    throw Refuse(source, $"the games of the count '{cls}' of '{id}' hold {games.Sum(x => x.Trials)} trials, not the {di} it counts");
+            }
+            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at, Games = games });
         }
         var observations = new List<AccessObservation>();
         if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)

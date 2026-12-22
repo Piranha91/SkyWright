@@ -407,4 +407,35 @@ public class AccessCalibrationTests
         Assert.Equal([(4, 4), (3, 4), (0, 4)], cal.Entry(AccessBehaviours.PlayerDropNoDamage).Counts.Take(3).Select(c => (c.Numerator, c.Denominator)));
         Assert.Empty(cal.CalibratedSetups);
     }
+
+    // ---- the games behind the lab's counts (plan 13.19 (1)) ----
+
+    static System.Text.Json.Nodes.JsonObject InGames(System.Text.Json.Nodes.JsonObject c, params (string Game, int Trials)[] games)
+    {
+        c["games"] = new System.Text.Json.Nodes.JsonArray([.. games.Select(g => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject { ["game"] = g.Game, ["trials"] = g.Trials })]);
+        return c;
+    }
+
+    [Fact]
+    public void Each_count_from_the_lab_names_its_games_and_their_trials()
+    {
+        // taken from C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md lane by lane (impl/Scal/t4/games.py):
+        // the walking ceiling of 144 u passed in b1a once and in b2 twice; the generous 140 u was refused in b2 twice and b4 three times
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var height = cal.Entry(AccessBehaviours.PlayerBodyHeight).Counts;
+        Assert.Equal([("b1a", 1), ("b2", 2)], height.Single(c => c.Class == "ceiling 144 u, standing (b1a 1, b2 2)").Games.Select(g => (g.Game, g.Trials)));
+        Assert.Equal([("b2", 2), ("b4", 3)], height.Single(c => c.Class == "ceiling 140 u, standing (b2 2, b4 3)").Games.Select(g => (g.Game, g.Trials)));
+        // every count of a player band row rests on the lab's games, and its games hold all its trials
+        foreach (var e in cal.Entries.Values.Where(e => e.Id.StartsWith("player.", StringComparison.Ordinal) && e.Type == AccessEntryType.Threshold
+                                                        && e.Status == "band" && e.Id != AccessBehaviours.PlayerSlopeTerrain))
+            foreach (var c in e.Counts)
+                Assert.True(c.Games.Count > 0 && c.Games.Sum(g => g.Trials) == c.Denominator, $"the count '{c.Class}' of '{e.Id}' does not name the games of its {c.Denominator} trials");
+        // a count whose games do not hold its trials is refused
+        string wrong = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
+            InGames(CountAt("corridor 44 u", 0, 4, 22), ("b1a", 1), ("b2", 2)), InGames(CountAt("corridor 48 u", 4, 4, 24), ("b1a", 1), ("b2", 3))));
+        Assert.Equal(Because("the games of the count 'corridor 44 u' of 'player.body-radius' hold 3 trials, not the 4 it counts"), Refused(wrong));
+        string nameless = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
+            InGames(CountAt("corridor 44 u", 0, 4, 22), ("", 4)), InGames(CountAt("corridor 48 u", 4, 4, 24), ("b1a", 1), ("b2", 3))));
+        Assert.Equal(Because("a game of the count 'corridor 44 u' of 'player.body-radius' does not give its name and a positive whole number of trials"), Refused(nameless));
+    }
 }
