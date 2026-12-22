@@ -35,4 +35,40 @@ public class AccessOneWayLinkTests
         Assert.Contains(west, g.Reach([east], AccessPass.Generous));
         Assert.Contains(east, g.Reach([west], AccessPass.Generous));
     }
+
+    [Fact]
+    public void A_use_that_needs_the_reverse_way_is_not_reached_in_the_strict_pass_and_saved_moves_agree()
+    {
+        // A chair west of the line used by a guest standing east of it: the guest's strict walk would need the link backwards, so
+        // the use is not reached in the strict pass; a guest standing west of the line reaches a chair east of it. The saved moves
+        // give the same lines as testing each move (moves are saved per direction).
+        var (s, hall) = Build("Ow2");
+        using var _s = s;
+        var westChair = s.L(s.F.Master.Place(hall, s.F.Chair(), new Vector3(300, 440, 0), 0), "west chair");
+        var eastChair = s.L(s.F.Master.Place(hall, s.F.Chair(), new Vector3(800, 440, 0), 0), "east chair");
+        s.Focus(westChair); s.Focus(eastChair);
+        AccessSavedMovesTests.Guest(s, hall, "GuestEast", new Vector3(900, 200, 0), westChair);
+        AccessSavedMovesTests.Guest(s, hall, "GuestWest", new Vector3(150, 200, 0), eastChair);
+        var lines = AccessSavedMovesTests.Same(s, s.Input(Cal.Test, [s.F.Master])).Split('\n');
+        // the east chair's walking ground is reached (what stays open there is the seat's body room, a later step); the west
+        // chair's is not reached in the strict pass
+        var east = Assert.Single(lines, l => l.StartsWith("east chair by guestwest: ", StringComparison.Ordinal));
+        Assert.DoesNotContain("WalkingGroundAtUsePoint", east);
+        var west = Assert.Single(lines, l => l.StartsWith("west chair by guesteast: ", StringComparison.Ordinal));
+        Assert.Contains(" at WalkingGroundAtUsePoint", west);
+        Assert.DoesNotContain("Accessible", west);
+    }
+
+    [Fact]
+    public void A_reach_with_no_start_tests_no_sample()
+    {
+        // Real rooms with no strict start still spent up to 18.6 s on the strict pass (reader lane, plan 13.62): the footing of
+        // every sample was tested before the reach found it had nothing to walk from.
+        var (s, hall) = Build("Ow3");
+        using var _s = s;
+        var g = RealShapes.Ground(s, hall);
+        Assert.Empty(g.Reach([], AccessPass.Strict));
+        Assert.Equal(0, g.PassableBuilt);
+        Assert.Equal(1, g.Work[AccessPass.Strict].Reaches);
+    }
 }

@@ -61,6 +61,17 @@ public sealed record AccessReachWork(string Setup, string Cell, AccessPass Pass,
     public double SecondsPerReach => Reaches == 0 ? 0 : Seconds / Reaches;
 }
 
+/// <summary>The NPC check's progress as it goes (coordinator, turn 10): <paramref name="UsesDone"/> of <paramref name="UsesTotal"/>
+/// uses finished (judged, or left open at the run's budget), the room in progress and the use; <paramref name="Judged"/> false
+/// before the use is measured and when it was left open at the budget.</summary>
+public sealed record AccessCheckProgress(int UsesDone, int UsesTotal, string Cell, string Use, bool Judged);
+
+/// <summary>The NPC check's heartbeat (coordinator, turn 10): sent at a fixed interval while the check runs, whatever step it is
+/// in, so a long step is never silent: the step (<c>building a setup</c>, <c>reading a room</c>, <c>measuring a use</c>,
+/// <c>reach</c>, <c>way outdoors</c>, <c>naming why</c>), its setup, room and use, and the
+/// counts so far: samples taken from reach queues, moves tested, rooms read, seconds since the check began.</summary>
+public sealed record AccessCheckHeartbeat(string Step, string Setup, string Cell, string Use, long SamplesExpanded, long MovesTested, int RoomsRead, double Seconds);
+
 /// <summary>A room whose scene a setup's check read although the run did not ask for it (not among
 /// <see cref="AccessCheckInput.Cells"/>).</summary>
 public sealed record AccessRoomRead(string Setup, string Cell);

@@ -39,7 +39,8 @@ public class AccessSearchWorkTests
         // rooms). The seconds per reach are the walking seconds over the reaches walked.
         var (s, hall) = SharedFloor("Sw1");
         using var _s = s;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]));
+        // the reference path, which tests every move again in each reach (item (2) made saved moves the default)
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]), savedMoves: false);
         Assert.Equal("Accessible at Completion", AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target))));
         var rows = Rows(r, hall.Cell.ToString());
         Assert.Equal("Strict requests=3 reaches=3 sets=3 moves=10450 repeated=6122 uses=1\n"
@@ -50,5 +51,84 @@ public class AccessSearchWorkTests
             Assert.True(w.Seconds >= 0 && w.MovesRepeated <= w.MovesTested && w.StartSets <= w.Reaches && w.Reaches <= w.Requests);
             Assert.Equal(w.Reaches == 0 ? 0 : w.Seconds / w.Reaches, w.SecondsPerReach);
         }
+    }
+
+    [Fact]
+    public void Saved_moves_test_each_move_of_the_shared_floor_once()
+    {
+        // The same room and use (brief S2 turn 10 item (2)): each sample's outgoing moves are worked out once per body and rules
+        // and the three reaches of each pass walk the saved moves, so no move is tested again from another start. The answer is
+        // the one the reaches gave before.
+        var (s, hall) = SharedFloor("Sw2");
+        using var _s = s;
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]));
+        Assert.Equal("Accessible at Completion", AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target))));
+        var rows = r.SearchWork.Reaches.Where(w => w.Cell == hall.Cell.ToString()).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, w => Assert.Equal((3, 0), (w.Reaches, w.MovesRepeated)));
+    }
+
+    /// <summary>The shared floor with a second chair by the hall's south-east corner: four uses (each chair by the room's NPCs
+    /// and by whatever the population names), judged in a fixed order.</summary>
+    static (Scene S, FixtureRoom Hall) TwoChairs(string prefix)
+    {
+        var (s, hall) = SharedFloor(prefix);
+        var c2 = s.L(s.F.Master.Place(hall, s.F.Chair(), new Vector3(960, 72, 0), MathF.PI), "chair02");
+        s.Focus(c2);
+        return (s, hall);
+    }
+
+    [Fact]
+    public void A_run_stopped_at_its_budget_keeps_the_uses_it_judged_and_leaves_the_rest_open()
+    {
+        // The caller stops the run once the first use is judged. That use keeps its answer; every later use is open with the
+        // budget's reason naming the room, never out of reach. Progress is told twice per use: as the check comes to it and when
+        // it is finished.
+        var (s, hall) = TwoChairs("Sw3");
+        using var _s = s;
+        var seen = new List<AccessCheckProgress>();
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]), new NpcAccessOptions
+        {
+            Progress = seen.Add,
+            Stop = () => seen.Count(p => p.Judged) >= 1,
+        });
+        var whole = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]));
+        Assert.True(r.Uses.Count >= 2);
+        Assert.Equal((whole.Uses[0].Use, AccessHeadRoomTests.Line(s, whole.Uses[0])), (r.Uses[0].Use, AccessHeadRoomTests.Line(s, r.Uses[0])));
+        Assert.All(r.Uses.Skip(1), u => Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.RunBudgetReached, "Sw3Hall"),
+                                                     (u.Outcome.Kind, u.Outcome.Reason!.Code, u.Outcome.Reason.Parts["place"])));
+        Assert.Equal(2 * r.Uses.Count, seen.Count);
+        Assert.Equal((r.Uses.Count, r.Uses.Count), (seen[^1].UsesDone, seen[^1].UsesTotal));
+        Assert.Equal(hall.Cell.ToString(), seen[0].Cell);
+    }
+
+    [Fact]
+    public void A_run_stopped_inside_a_reach_leaves_that_use_open_never_out_of_reach()
+    {
+        // The budget is reached a few samples into the first reach: the use being measured is open with the budget's reason, and
+        // so is every use after it; none is lost or out of reach.
+        var (s, _) = TwoChairs("Sw4");
+        using var _s = s;
+        int asked = 0;
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]), new NpcAccessOptions { Stop = () => ++asked > 5 });
+        // a use whose measurement walks no reach (the door's, not built yet) may finish before the budget; every chair is open
+        Assert.All(r.Uses.Where(u => s.InFocus(u.Use.Target)), u => Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.RunBudgetReached), (u.Outcome.Kind, u.Outcome.Reason!.Code)));
+        Assert.DoesNotContain(r.Uses, u => u.Outcome.Kind == AccessOutcomeKind.Lost);
+        Assert.True(asked > 5);
+    }
+
+    [Fact]
+    public void A_long_step_sends_heartbeats_naming_it_and_changes_no_answer()
+    {
+        // The heartbeat at a 1 ms interval over the two-chair floor: beats name the reach in the hall with the samples taken so
+        // far, and every use's answer is the one the run without a heartbeat gives.
+        var (s, hall) = TwoChairs("Sw5");
+        using var _s = s;
+        var beats = new System.Collections.Concurrent.ConcurrentQueue<AccessCheckHeartbeat>();
+        var input = s.Input(Cal.Test, [s.F.Master]);
+        var r = NpcAccessCheck.Run(input, new NpcAccessOptions { Heartbeat = beats.Enqueue, HeartbeatInterval = TimeSpan.FromMilliseconds(1), SavedMoves = false });
+        var plain = NpcAccessCheck.Run(input);
+        Assert.Equal(AccessSavedMovesTests.Lines(s, plain), AccessSavedMovesTests.Lines(s, r));
+        Assert.Contains(beats, b => b.Step == "reach" && b.Cell == hall.Cell.ToString() && b.SamplesExpanded > 0 && b.RoomsRead >= 1);
     }
 }

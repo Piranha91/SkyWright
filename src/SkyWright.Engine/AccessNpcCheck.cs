@@ -13,6 +13,34 @@ namespace SkyWright.Engine;
 public static class NpcAccessCheck
 {
     public static AccessCheckResult Run(AccessCheckInput input) => new NpcAccessRun(input).Run();
+
+    /// <summary>The check with <paramref name="savedMoves"/> false tests every move again in each reach: the reference the saved
+    /// moves are proved equal to (brief S2 turn 10 item (2)); the answers are the same, only the work differs.</summary>
+    public static AccessCheckResult Run(AccessCheckInput input, bool savedMoves) => Run(input, new NpcAccessOptions { SavedMoves = savedMoves });
+
+    /// <summary>The check with the caller's options: progress per use, and a budget at which it stops, keeping every use judged
+    /// so far and leaving each remaining one open with the budget's reason.</summary>
+    public static AccessCheckResult Run(AccessCheckInput input, NpcAccessOptions options) =>
+        new NpcAccessRun(input) { SavedMoves = options.SavedMoves, Options = options }.Run();
+}
+
+/// <summary>How the caller runs the NPC check: saved moves or the reference path; <see cref="Progress"/> is told of each use as
+/// the check comes to it and when it is finished; at <see cref="Budget"/> (or when <see cref="Stop"/> says so) the check stops,
+/// the use in progress included, and every use not yet judged is open with <see cref="NotAssessedCode.RunBudgetReached"/>.</summary>
+public sealed record NpcAccessOptions
+{
+    public bool SavedMoves { get; init; } = true;
+    public Action<AccessCheckProgress>? Progress { get; init; }
+    public TimeSpan? Budget { get; init; }
+    public Func<bool>? Stop { get; init; }
+    public Action<AccessCheckHeartbeat>? Heartbeat { get; init; }
+    public TimeSpan HeartbeatInterval { get; init; } = TimeSpan.FromSeconds(10);
+}
+
+/// <summary>Thrown inside a reach when the run's budget is reached; the run catches it and leaves the use open.</summary>
+sealed class NpcBudgetStop : Exception
+{
+    public NpcBudgetStop() : base("The NPC check stopped at its budget.") { }
 }
 
 /// <summary>How far one use got in one setup and one pass: the first step that failed (null: none), why the strict pass
@@ -35,12 +63,47 @@ sealed class NpcAccessRun(AccessCheckInput input)
     readonly AccessCalibration _cal = input.Calibration;
     readonly Dictionary<string, AccessArmBuild> _arms = new(StringComparer.Ordinal);
     readonly Dictionary<(string, string, float?), AccessNpcGround?> _grounds = new();
+    readonly Dictionary<(string, string), AccessNpcMoveStore> _moves = new();
+
+    /// <summary>Whether the grounds walk saved moves (see <see cref="NpcAccessCheck.Run(AccessCheckInput, bool)"/>).</summary>
+    public bool SavedMoves { get; init; } = true;
+
+    public NpcAccessOptions Options { get; init; } = new();
+    readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    bool _stopped;
+
+    /// <summary>Whether the run's budget is reached (once reached, it stays reached).</summary>
+    // ---- the heartbeat: the step in progress, read by a timer at a fixed interval -----------------------------------------
+    volatile string _step = "starting", _stepArm = "", _stepCell = "";
+
+    void Step(string step, string arm, string cell) { _step = step; _stepArm = arm; _stepCell = cell; }
+
+    void Beat()
+    {
+        long samples = 0, moves = 0; int rooms = 0;
+        // the check thread may add a ground while the counts are read: the counts then come from the next beat's reading
+        for (int tries = 0; tries < 3; tries++)
+            try
+            {
+                samples = 0; moves = 0; rooms = 0;
+                foreach (var g in _grounds.Values.ToArray())
+                    if (g is not null) { rooms++; foreach (var w in g.Work.Values) { samples += w.SamplesExpanded; moves += w.MovesTested; } }
+                break;
+            }
+            catch (InvalidOperationException) when (tries < 2) { }
+            catch (Exception) { return; }
+        Options.Heartbeat?.Invoke(new AccessCheckHeartbeat(_step, _stepArm, _stepCell, _serving, samples, moves, rooms, _clock.Elapsed.TotalSeconds));
+    }
+
+    bool Over() => _stopped = _stopped || Options.Budget is { } b && _clock.Elapsed > b || Options.Stop?.Invoke() == true;
     int _built;
 
     AccessArmBuild Arm(string key)
     {
         if (_arms.TryGetValue(key, out var b)) return b;
-        b = input.Scenes!.Build(key, []);
+        var was = (_step, _stepArm, _stepCell);
+        Step("building a setup", key, "");
+        try { b = input.Scenes!.Build(key, []); } finally { Step(was._step, was._stepArm, was._stepCell); }
         if (AccessPreviousState.Parse(key)?.Kind is AccessPreviousKind.ModsOwnArm or AccessPreviousKind.MastersAlone) _built++;
         return _arms[key] = b;
     }
@@ -50,12 +113,29 @@ sealed class NpcAccessRun(AccessCheckInput input)
     AccessNpcGround? Ground(string arm, string cell, float? height = null)
     {
         if (_grounds.TryGetValue((arm, cell, height), out var g)) return g;
-        var scene = Arm(arm).View?.Scene(cell);
+        // brief S2 turn 10 item (3): a room the run did not ask for is never read; a way through it stays open, naming it
+        if (!Asked(cell)) return null;
+        var view = Arm(arm).View;
+        var was = (_step, _stepArm, _stepCell);
+        Step("reading a room", arm, cell);
+        AccessScene? scene;
+        try { scene = view?.Scene(cell); } finally { Step(was._step, was._stepArm, was._stepCell); }
         if (input.Cells is { } asked && !asked.Contains(cell)) _readBeyond.Add(new AccessRoomRead(arm, cell));
-        g = scene is null ? null : new AccessNpcGround(scene, _cal, height);
+        // the grounds of one room share its saved moves, each under its own actor's body
+        g = scene is null ? null : new AccessNpcGround(scene, _cal, height, _moves.TryGetValue((arm, cell), out var mv) ? mv : _moves[(arm, cell)] = new(scene, _cal)) { SavedMoves = SavedMoves };
+        if (g is not null) g.Interrupt = () => { if (_step != "reach" || _stepCell != cell) Step("reach", arm, cell); return Over(); };
         if (g is not null) g.Requested = pass => (_served.TryGetValue((arm, cell, pass), out var s) ? s : _served[(arm, cell, pass)] = new(StringComparer.Ordinal)).Add(_serving);
         return _grounds[(arm, cell, height)] = g;
     }
+
+    /// <summary>Whether the run asked for <paramref name="cell"/> (<see cref="AccessCheckInput.Cells"/>; none named: every room).</summary>
+    bool Asked(string cell) => input.Cells is null || input.Cells.Contains(cell);
+
+    /// <summary>Why a way into <paramref name="cell"/> through <paramref name="door"/> stays open when the room has no ground:
+    /// the run did not ask for it, or its scene could not be read.</summary>
+    NotAssessedReason RoomUnread(IAccessArmView view, FormKey door, string cell, string targetName) => !Asked(cell)
+        ? NotAssessedReason.Of(NotAssessedCode.RoomNotScanned, ("place", view.Place(cell)), ("target", targetName))
+        : NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(door)), ("place", view.Place(cell)), ("target", targetName));
 
     // ---- the search counters (plan 13.51, 13.54 (1)) ------------------------------------------------------------------------
     readonly Dictionary<(string Arm, string Cell, AccessPass Pass), HashSet<string>> _served = new();
@@ -66,6 +146,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// <summary>The time spent naming why a pass stopped, added to the evidence counter.</summary>
     T Evidence<T>(Func<T> name)
     {
+        Step("naming why", _stepArm, _stepCell);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try { return name(); } finally { _evidence += clock.Elapsed.TotalSeconds; }
     }
@@ -93,15 +174,34 @@ sealed class NpcAccessRun(AccessCheckInput input)
         if (!comb.Built || comb.View is null)
             return Empty($"The combined setup could not be read ({comb.Failure ?? "its scene source gave no scenes"}); check that every plugin of the load order opens.");
         var uses = new List<AccessUseResult>();
-        foreach (var cell in comb.View.Cells)
-            foreach (var c in comb.View.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess))
-            {
-                _serving = c.Use.ToString();
-                uses.Add(Assess(c));
-            }
+        using var timer = Options.Heartbeat is null ? null : new System.Threading.Timer(_ => Beat(), null, Options.HeartbeatInterval, Options.HeartbeatInterval);
+        var all = comb.View.Cells.Where(Asked).SelectMany(cell => comb.View.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess)).ToList();
+        foreach (var c in all)
+        {
+            _serving = c.Use.ToString();
+            Step("measuring a use", AccessArms.Combined, c.Cell);
+            Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, false));
+            AccessUseResult done;
+            if (Over()) done = Stopped(comb.View, c);
+            else
+                try { done = Assess(c); }
+                catch (NpcBudgetStop) { done = Stopped(comb.View, c); }
+            uses.Add(done);
+            Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, !_stopped));
+        }
         var na = uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", uses.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
         return new AccessCheckResult(AccessCheckKind.NpcAccess, true, null, uses, [coverage], []) { Work = new AccessWork(_built, 0), SearchWork = SearchWork() };
+    }
+
+    /// <summary>A use the run did not finish because it stopped at its budget: open, never out of reach.</summary>
+    AccessUseResult Stopped(IAccessArmView view, AccessCandidateUse c)
+    {
+        string target = FormKey.TryFactory(c.Use.Target, out var t) ? view.Name(t) : c.Use.Target;
+        double seconds = Options.Budget?.TotalSeconds ?? _clock.Elapsed.TotalSeconds;
+        var why = NotAssessedReason.Of(NotAssessedCode.RunBudgetReached, ("seconds", Num((float)seconds)), ("place", view.Place(c.Cell)), ("target", target));
+        var o = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why);
+        return new AccessUseResult(c.Use, c.Cell, o, [o], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed };
     }
 
     static AccessCheckResult Empty(string why) =>
@@ -311,6 +411,8 @@ sealed class NpcAccessRun(AccessCheckInput input)
     {
         var g0 = Ground(arm, actorCell, h);
         var r0 = g0?.Scene.Refs.FirstOrDefault(r => r.Key == actor);
+        if (g0 is null && !Asked(actorCell))
+            return ([], NotAssessedReason.Of(NotAssessedCode.RoomNotScanned, ("place", view.Place(actorCell)), ("target", targetName)));
         if (g0 is null || r0 is null) return ([], null);
         var arrived = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         var reached = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
@@ -359,7 +461,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             : NotAssessedReason.Of(NotAssessedCode.DoorFollowDepth, ("place", view.Name(FormKey.Factory(stop.Cell))),
                                    ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)), ("target", targetName));
         if (stopped is null && unread.Count > 0)
-            stopped = NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(unread[0].Door)), ("place", view.Place(unread[0].Cell)), ("target", targetName));
+            stopped = RoomUnread(view, unread[0].Door, unread[0].Cell, targetName);
         // it counts where the landing is in the target's room, or in a room whose ground leads on to the use
         if (stopped is null && offNavmesh.FirstOrDefault(o => o.Cell == targetCell
                 || WalkOn(o.Cell, Enumerable.Range(0, Ground(arm, o.Cell, h)!.Samples.Count).ToList()) is not null) is { Cell: not null } land)
@@ -370,6 +472,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         // use, opens nothing
         if (stopped is null && outdoors.Count > 0)
         {
+            Step("way outdoors", arm, targetCell);
             var exits = outdoors.Select(o => o.Door).ToHashSet();
             // a way on that reaches the use with nothing open wins; else the first that stops open on the way, with that reason,
             // which comes before the outdoor leg in the fixed order (turn 7 ruling 2: "or stops on the way there at something
@@ -502,7 +605,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
 
         NotAssessedReason DepthStop(string cell) => NotAssessedReason.Of(NotAssessedCode.DoorFollowDepth, ("place", view.Name(FormKey.Factory(cell))),
                                                                          ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)), ("target", targetName));
-        NotAssessedReason Unread(FormKey door, string u) => NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(door)), ("place", view.Place(u)), ("target", targetName));
+        NotAssessedReason Unread(FormKey door, string u) => RoomUnread(view, door, u, targetName);
     }
 
     /// <summary>The samples of the target's room from which the seat is used in one pass: those within the pass's entry band of
