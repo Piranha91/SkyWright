@@ -667,6 +667,28 @@ public class AccessCalibrationTests
     }
 
     [Fact]
+    public void The_running_jumps_run_up_is_an_open_row_that_withholds_a_use_reached_only_by_a_running_jump()
+    {
+        foreach (var (name, cal) in EveryFile())
+        {
+            Assert.Contains(AccessBehaviours.PlayerJumpRunUp, cal.Entries.Keys);
+            var e = cal.Entry(AccessBehaviours.PlayerJumpRunUp);
+            // a shorter run-up favours access
+            Assert.Equal(("open", AccessEntryType.Threshold, (AccessFavours?)AccessFavours.Lower, "u"), (e.Status, e.Type, e.Favours, e.Unit));
+            Assert.Equal(new AccessBand(null, false, null, false), e.Band);
+            Assert.True(OpenForVerdicts == cal.ForVerdict(AccessBehaviours.PlayerJumpRunUp), $"{name}: the run-up reads as {cal.ForVerdict(AccessBehaviours.PlayerJumpRunUp)} for verdicts");
+            Assert.Null(cal.StrictEnd(AccessBehaviours.PlayerJumpRunUp));
+            Assert.Null(cal.GenerousEnd(AccessBehaviours.PlayerJumpRunUp));
+            Assert.False(cal.IsSettled(AccessBehaviours.PlayerJumpRunUp));
+            Assert.Empty(e.Counts);
+            Assert.Empty(e.Observations);
+            Assert.Equal("a use the player reaches only by a running jump", e.Withholds);
+            Assert.Equal("the player lab lane", e.Owner);
+        }
+        Assert.DoesNotContain(AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PerSetup);
+    }
+
+    [Fact]
     public void A_threshold_may_be_measured_in_standing_heights()
     {
         // the head room is a fraction of the NPC's own standing height; any other unit is still refused

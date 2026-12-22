@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "test",
-  "about": "TEST FILE, never shipped: test-measured.json with one band changed (npc.step-up 64 to 60), for the stale-result case. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is as in the shipped file: open, with the one earlier trial as observations.",
+  "about": "TEST FILE, never shipped: test-measured.json with one band changed (npc.step-up 64 to 60), for the stale-result case. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is as in the shipped file: open, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file.",
   "behaviours": [
     {
       "id": "npc.step-up",
@@ -654,6 +654,28 @@
       "owner": "Claude lab",
       "test": "ceilings at 200, 208 and 216 u over the approach, 3 running jumps each",
       "withholds": "routes by a jump under a ceiling 192-224 u high"
+    },
+    {
+      "id": "player.jump.run-up",
+      "row": "Player running jump: run-up",
+      "quantity": "the shortest straight run-up from which the lab's running jumps at the stated limits were made",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open: neither end is measured. The lab's records of the running-jump games are being read for the run-up lengths their trials used (games B1 to B4, c1 and c2; game c1 is running now and its hand-back lists them). While the row is open the strict pass credits standing-jump limits only, and a use reached only by a running jump is not settled; the generous pass asks for no run-up (plan 13.36 (1)).",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.36 (1))"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the run-up lengths of the lab's running-jump trials, from the records of games B1 to B4, c1 and c2",
+      "withholds": "a use the player reaches only by a running jump"
     },
     {
       "id": "player.jump.setups",
