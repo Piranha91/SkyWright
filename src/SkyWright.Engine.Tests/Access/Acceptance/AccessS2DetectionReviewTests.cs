@@ -81,6 +81,8 @@ static class LabRule
             o["strict"] = strict; o["strictInclusive"] = true;
             o["generous"] = generous; o["generousInclusive"] = false;
             o["counts"] = new System.Text.Json.Nodes.JsonArray(Count($"{row} at {strict}", 3, 3, strict, "t1"), Count($"{row} at {generous}", 0, 3, generous, "t1"));
+            // a row the test file leaves open has no evidence, and values or counts need some
+            if (o["evidence"] is System.Text.Json.Nodes.JsonArray ev && ev.Count == 0) ev.Add("test: a short row");
         });
         var raw = cal.Band(row);
         Assert.Equal((strict, generous), (raw.Strict!.Value, raw.Generous!.Value));
@@ -114,6 +116,53 @@ static class LabRule
 
 public class AccessS2DetectionReviewTests
 {
+    // ---- turn 8 (a): a short row the test file leaves open -----------------------------------------------------------------
+
+    [Fact]
+    public void Addition8_a_lab_rule_short_reads_a_row_the_test_file_leaves_open()
+    {
+        // The test file leaves player.gap-without-jump open with no evidence. Made short under the lab's rule, the row states
+        // values and counts, so it carries one test entry as its evidence; the premises of Short (raw band 128 / 160, no end
+        // a verdict may use, under the lab's rule) hold.
+        const string row = AccessBehaviours.PlayerGapWithoutJump;
+        var before = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.TestPath(), allowTest: true).Entry(row);
+        Assert.Equal(("open", 0), (before.Status, before.Evidence.Count));
+        AccessCalibration? cal = null;
+        var error = Record.Exception(() => cal = LabRule.Short(row, 128, 160));
+        Assert.Null(error?.Message);
+        Assert.Equal(["test: a short row"], cal!.Entry(row).Evidence);
+    }
+
+    [Fact]
+    public void Addition8_b_the_support_and_no_opening_sentence_forms_read_in_two_parts_and_the_old_forms_stay()
+    {
+        // Plan 13.34 (4), for the player lane: LayerUnmeasured for support (object, layer, target) and PlayerBodyUnmeasured
+        // where there is no opening to name (target). The existing forms keep their placeholders and words.
+        NotAssessedReason? support = null, body = null;
+        var error = Record.Exception(() =>
+        {
+            support = NotAssessedReason.Of(NotAssessedCode.LayerUnmeasured, ("object", "Plank"), ("layer", "L_CLUTTER"), ("target", "chest01"));
+            body = NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"));
+        });
+        Assert.Null(error?.Message);
+        Assert.Equal("Plank, on the collision layer L_CLUTTER, is the only surface to stand on along the way to chest01.", support!.Established);
+        Assert.Equal("Whether the player can stand on it depends on what the game lets a player stand on for that kind of collision.", support.StillOpen);
+        Assert.Equal("Every way to chest01 found in this load order needs room for the player's body.", body!.Established);
+        Assert.Equal("Whether the player fits along it depends on the size of the player's body in the game.", body.StillOpen);
+        Assert.Null(AccessWording.Problem(support.Words));
+        Assert.Null(AccessWording.Problem(body.Words));
+        // a saved reason in a new form reads back the same
+        Assert.Equal(support, NotAssessedReason.FromSaved("LayerUnmeasured", support.Parts));
+        Assert.Equal(body, NotAssessedReason.FromSaved("PlayerBodyUnmeasured", body.Parts));
+        // the existing forms, unchanged
+        Assert.Equal("Plank, on the collision layer L_CLUTTER, stands on the way to chest01. Whether it stops the player depends on what the game lets that layer stop.",
+            NotAssessedReason.Of(NotAssessedCode.LayerUnmeasured, ("object", "Plank"), ("layer", "L_CLUTTER"), ("target", "chest01"), ("effect", "the player")).Sentence);
+        Assert.Equal("The way to chest01 passes a 40-unit opening by Crate. Whether the player fits through an opening that narrow depends on the size of the player's body in the game.",
+            NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"), ("width", "40"), ("object", "Crate")).Sentence);
+        // a part set that fits no form is still refused
+        Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"), ("object", "Crate")));
+    }
+
     // ---- point 1: every arrival counts ---------------------------------------------------------------------------------
 
     [Theory]
@@ -627,6 +676,92 @@ public class AccessS2DetectionReviewTests
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
         if (outcome.EndsWith("DoorSceneUnread", StringComparison.Ordinal))
             Assert.Contains("Store", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["place"]);
+    }
+
+    [Theory]
+    [InlineData(true, "read", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")]
+    [InlineData(true, "geometry", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
+    [InlineData(false, "geometry", 4, "outcome Lost at WalkingGroundAtUsePoint")]
+    [InlineData(true, "nothing", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
+    [InlineData(true, "read", 1, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorFollowDepth")]
+    public void Turn8_b_the_onward_walk_of_a_way_outdoors_goes_through_an_unread_rooms_known_doors_and_a_depth_stop_in_it_is_open(
+        bool intoHall, string hide, int depth, string outcome)
+    {
+        // Turn 7 open item 2 (rulings 2 and 3, plan 13.30 (1), 13.32 (2)). The wall case of ruling 3: the guest by the hall's
+        // door from outdoors at x 200, Wall across the hall at x 300, the chair in the east part. Store, a read room, has a
+        // door from outdoors; its other door leads into Passage, and Passage's other door comes out in the hall's east part at
+        // (900, 256), by the chair (or, without intoHall, in Inn, a room with no other door). The onward walk from Store's
+        // arrival from outdoors is Store (no door used), Passage (one door), the hall (two doors).
+        // - Passage read, budget 4: the walk reaches the chair's ground the guest's walk did not reach: the outdoor way.
+        // - Passage's geometry unread, its records read: its known doors are followed like any other, so the walk still
+        //   reaches the chair, through a room nothing stands in was read of: open, naming Passage.
+        // - The same into Inn: the walk leads nowhere near the chair: the loss stays.
+        // - No record of Passage read: where it connects is undecided, and the walk stops at Store's door into it: open,
+        //   naming Passage (plan 13.32 (2)).
+        // - Passage read, budget 1: the walk stops at the door from Passage into the hall (its second door); stopped on the
+        //   way, the outdoor way is open with the stop's reason, not "not reached".
+        var s = new Scene("S2t8b" + (intoHall ? "h" : "i") + hide + depth);
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var store = Room(s, "Store", 256, 256);
+        var passage = Room(s, "Passage", 256, 256);
+        var o = m.LoadDoorOutside(store, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0),
+                                  new Vector3(6000, 3000, 0), Review.Facing(0, -1), new Vector3(6000, 2940, 0));
+        var a = m.LoadDoors(store, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                            passage, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        m.Navmesh(store, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), o.Inside.Key).DoorAt(new Vector2(224, 128), a.Here.Key));
+        var passageNav = NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), a.There.Key);
+        if (intoHall)
+        {
+            var b = m.LoadDoors(passage, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                                hall, new Vector3(1016, 256, 0), Review.Facing(-1, 0), new Vector3(900, 256, 0));
+            Review.HallNav(s, hall, (new Vector2(992, 256), b.There));
+            passageNav.DoorAt(new Vector2(224, 128), b.Here.Key);
+        }
+        else
+        {
+            var inn = Room(s, "Inn", 512, 512);
+            var b = m.LoadDoors(passage, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                                inn, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0));
+            m.Navmesh(inn, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), b.There.Key));
+            passageNav.DoorAt(new Vector2(224, 128), b.Here.Key);
+        }
+        m.Navmesh(passage, passageNav);
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
+        var rug = Review.Rug(s, hall);
+        var input = s.Input(Cal.Test, [m, wall, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth });
+        var r = NpcAccessCheck.Run(hide == "read" ? input : input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString(), nothing: hide == "nothing") });
+        Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
+        if (outcome.EndsWith("DoorSceneUnread", StringComparison.Ordinal))
+            Assert.Contains("Passage", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["place"]);
+    }
+
+    [Fact]
+    public void Turn8_b_a_door_into_a_closet_that_lands_off_its_navmesh_leaves_the_loss()
+    {
+        // Turn 7 open item 3 (point 18 (b)'s relevance): the direct door from Home to the hall is blocked by Gone, so the guest
+        // has no way to the chair. Home's east door leads into Closet (256 x 256, no other door) and lands at (64, 128), where
+        // Closet's navmesh leaves out x < 128. That landing is not in the hall, and no walk from Closet's ground reaches the
+        // chair, so it opens nothing: the loss stays, at the guest's start, as with no closet.
+        var (s, hall, home, _, homeNav, hallDoors, gone) = DirectDoorGone("S2t8c");
+        using var _s = s;
+        var m = s.F.Master;
+        var closet = Room(s, "Closet", 256, 256);
+        var c = m.LoadDoors(home, new Vector3(504, 256, 0), Review.Facing(-1, 0), new Vector3(448, 256, 0),
+                            closet, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        m.Navmesh(home, homeNav.DoorAt(new Vector2(480, 256), c.Here.Key));
+        m.Navmesh(closet, NavShape.Grid(0, 0, 256, 256, 0, 64, (x, _) => x < 128));
+        Review.HallNav(s, hall, [.. hallDoors]);
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Review.Named(s, [m, rug], Part.Outcome | Part.Codes));
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at Start")),
+                     Review.Named(s, [m, gone, rug], Part.Outcome | Part.Codes));
     }
 
     [Fact]

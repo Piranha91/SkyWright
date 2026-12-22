@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "shipped",
-  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end.",
+  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. A unit of 'times standing height' is a fraction of the NPC's own standing height: 128 u times its race's height, its own height setting and its placed scale. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end.",
   "earlierSourceRows": [
     "npc.step-up",
     "npc.narrowing",
@@ -325,6 +325,63 @@
       "owner": "Claude lab (reuse)",
       "test": "reuse Q25",
       "withholds": "NPC routes past an object floating 16-20 u above the floor"
+    },
+    {
+      "id": "npc.head-room",
+      "row": "NPC head room",
+      "quantity": "the height of a solid's underside above a walking humanoid NPC's feet, as a fraction of the NPC's standing height (128 u times its race's height, its own height setting and its placed scale), at or above which it walks under",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "times standing height",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open: neither end is measured. The strict end is the lowest fraction walked under every time; the generous end is the highest fraction refused every time. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03 (132 u nominal; 128 x 1.03 = 131.84 u), one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The record gives the heights from the navmesh, which floated 10.0 u over the collision floor at that station (its addendum Q24), so each underside stood about 10 u higher above the feet: each observation's low is the navmesh height and its high the height above the feet, both over 131.84 u. One walker and one attempt per rung in one game settle neither end under the lab's rule (plan 13.20). The expectation that an NPC walks under a solid whose underside is higher than its own standing height is provisional: it is what the two highest rungs of the lab's overhead ladder test, it settles nothing and no rule may use it.",
+      "counts": [],
+      "observations": [
+        {
+          "context": "overhead ladder, Ratway hall: beam underside 100 u above the navmesh (110 u above the feet), stopped 17 u short (0 of 1 walked under)",
+          "low": 0.7585,
+          "high": 0.8343,
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "overhead ladder, Ratway hall: beam underside 120 u above the navmesh (130 u above the feet), steered aside and passed under (1 of 1)",
+          "low": 0.9102,
+          "high": 0.986,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "overhead ladder, Ratway hall: beam underside 140 u above the navmesh (150 u above the feet), passed under without reacting (1 of 1)",
+          "low": 1.0619,
+          "high": 1.1377,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "overhead ladder, Ratway hall: beam underside 160 u above the navmesh (170 u above the feet), passed under without reacting (1 of 1)",
+          "low": 1.2136,
+          "high": 1.2894,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02",
+        "research record ROUTE-CUT-RULE-2026-09-02"
+      ],
+      "date": "2026-12-22",
+      "owner": "the NPC lab lane",
+      "test": "an overhead ladder in the NPC route game, undersides from 96 to 160 u above the feet, two rungs of it above standing height (plan 13.38 (2))",
+      "withholds": "NPC ways under a solid lower than the NPC's standing height"
     },
     {
       "id": "npc.walking-ground-gap",
@@ -3489,6 +3546,28 @@
       "owner": "Claude lab",
       "test": "ceilings at 200, 208 and 216 u over the approach, 3 running jumps each",
       "withholds": "routes by a jump under a ceiling 192-224 u high"
+    },
+    {
+      "id": "player.jump.run-up",
+      "row": "Player running jump: run-up",
+      "quantity": "the shortest straight run-up from which the lab's running jumps at the stated limits were made",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open: neither end is measured. The lab's records of the running-jump games are being read for the run-up lengths their trials used (games B1 to B4, c1 and c2; game c1 is running now and its hand-back lists them). While the row is open the strict pass credits standing-jump limits only, and a use reached only by a running jump is not settled; the generous pass asks for no run-up (plan 13.36 (1)).",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.36 (1))"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the run-up lengths of the lab's running-jump trials, from the records of games B1 to B4, c1 and c2",
+      "withholds": "a use the player reaches only by a running jump"
     },
     {
       "id": "player.jump.setups",

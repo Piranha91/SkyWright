@@ -213,6 +213,17 @@ public sealed class Scene : IDisposable
     /// <summary>Plugins of the order that are enabled but not selected (they stay in <c>without-selection</c>).</summary>
     public readonly HashSet<FixturePlugin> NotSelected = new();
 
+    /// <summary>The default actor's height factor before its placed scale: its race's height times its own height setting, a
+    /// Nord at height setting 1 (race height 1.03), so it stands 128 x 1.03 = 131.84 u at scale 1.</summary>
+    public const float DefaultHeightFactor = 1.03f;
+
+    /// <summary>The height factor the scene source gives an NPC base other than the default; null: could not be read.</summary>
+    public readonly Dictionary<Mutagen.Bethesda.Plugins.FormKey, float?> HeightFactors = new();
+
+    /// <summary>The height factor of a placed actor's NPC base (<see cref="DefaultHeightFactor"/> unless the test says otherwise).</summary>
+    public float? HeightFactor(Mutagen.Bethesda.Plugins.FormKey? npc) =>
+        npc is { } k && HeightFactors.TryGetValue(k, out var f) ? f : DefaultHeightFactor;
+
     /// <summary>Model files that only some arms carry (plan 10R.6): a loose file of a mod with no plugin, selected as a mod of
     /// its own, or a file only an archive plugin provides. An arm reads one when it holds <c>Provider</c> (a mod name or a
     /// plugin file name); a provider listed later wins.</summary>

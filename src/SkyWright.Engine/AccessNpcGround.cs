@@ -12,30 +12,60 @@ namespace SkyWright.Engine;
 /// stands higher than <see cref="StepUp"/> above the feet or floats higher than <see cref="FloatWall"/>, and its underside is
 /// below <see cref="Top"/>. An open end gives the strict pass the end that blocks most and the generous pass the one that
 /// blocks least.</summary>
-public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, float FloatWall, float Top)
+public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, float FloatWall, float Top, bool WalksUnderAtTop = true)
 {
-    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass)
+    /// <summary>An NPC's standing height is this many units times its race's height, its own height setting and its placed
+    /// scale (plan 13.38 (2)).</summary>
+    public const float StandingUnit = 128;
+
+    /// <summary>The body of one pass for an NPC <paramref name="standingHeight"/> units tall (null: its height could not be
+    /// read).</summary>
+    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass, float? standingHeight = null)
     {
         bool strict = pass == AccessPass.Strict;
         var step = cal.ForVerdict(AccessBehaviours.NpcStepUp).Band;
         var flt = cal.ForVerdict(AccessBehaviours.NpcFloatWall).Band;
         float stepUp = (strict ? step.Strict : step.Generous) ?? (strict ? 0 : float.PositiveInfinity);
         float floatWall = (strict ? flt.Strict : flt.Generous) ?? (strict ? 0 : float.PositiveInfinity);
-        // no row states the NPC's height: the strict pass takes every object above the step band as a wall; the generous pass
-        // ignores anything whose underside floats above the step it gets up (a body reaches at least that high)
-        float top = strict ? float.PositiveInfinity : stepUp;
+        // plan 13.39 (2), corrected by the first overhead-ladder game (coordinator, December 22): the body's top comes only
+        // from the measured row npc.head-room, whose ends are heights above the feet in units, not fractions of the NPC's
+        // height (an NPC at scale 1.3 walked under what stopped the standard one). Where the pass's end is open, or the ends do
+        // not speak for this NPC, the strict body has no top (every solid over the way stops it) and the generous body ignores
+        // anything whose underside floats above the step it gets up
+        var head = cal.ForVerdict(AccessBehaviours.NpcHeadRoom).Band;
+        float? end = strict ? head.Strict : head.Generous;
+        bool known = end is not null && HeadRoomSpeaksFor(standingHeight);
+        float top = known ? end!.Value : strict ? float.PositiveInfinity : stepUp;
+        bool under = !known || (strict ? head.StrictInclusive : head.GenerousInclusive);
         float radius = strict ? cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, StrictPathLineRule) ?? 0 : 0;
-        return new AccessNpcBody(pass, radius, stepUp, floatWall, top);
+        return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under);
     }
+
+    /// <summary>Whether the head-room row's ends speak for an NPC <paramref name="standingHeight"/> units tall. THE ONE PLACE
+    /// THE ROW'S SCOPE IS TESTED: the row will carry a scope (which actors its ends speak for), and an actor outside it is not
+    /// settled; until that field exists the ends apply to every actor whose height was read. An actor whose height could not
+    /// be read is outside every scope.</summary>
+    public static bool HeadRoomSpeaksFor(float? standingHeight) => standingHeight is not null;
 
     /// <summary>The one rule the path-line model radius may be used by (its row's scope).</summary>
     public const string StrictPathLineRule = "strict path-line test";
 
+    /// <summary>Whether the body walks under an underside <paramref name="over"/> units above its feet: at or above its top
+    /// when the row's end was walked under, above it when the end was refused.</summary>
+    public bool WalksUnder(float over) => WalksUnderAtTop ? over >= Top : over > Top;
+
     /// <summary>Whether an object spanning <paramref name="underside"/>..<paramref name="top"/> stops this body standing at
     /// <paramref name="feet"/>.</summary>
     public bool Stops(float underside, float top, float feet) =>
-        top > feet && underside - feet < Top && (top - feet > StepUp || underside - feet > FloatWall);
+        top > feet && !WalksUnder(underside - feet) && (top - feet > StepUp || underside - feet > FloatWall);
 }
+
+/// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
+public readonly record struct AccessRunPart(int Owner, float Underside, float Top);
+
+/// <summary>One run of joined collision in the space a body takes (plan 13.38 (1), 13.39 (1)): its underside and top, whether it
+/// stops the body by the body's rule, the objects it names when it does, and each object's part.</summary>
+public sealed record AccessBodyRun(float Underside, float Top, bool Stops, IReadOnlyList<int> Named, IReadOnlyList<AccessRunPart> Parts);
 
 /// <summary>One sample of walking ground: its raster square, its point on the navmesh and the triangle it lies in.</summary>
 public readonly record struct AccessGroundSample(int I, int J, Vector3 P, NavGraph.TriRef Tri);
@@ -59,9 +89,12 @@ public sealed class AccessNpcGround
     readonly Dictionary<(AccessPass, bool), bool[]> _passable = new();
     readonly HashSet<int> _portals;
 
-    public AccessNpcGround(AccessScene scene, AccessCalibration cal)
+    /// <summary>The standing height of the NPC this ground's bodies are for, in units (null: it could not be read).</summary>
+    public float? StandingHeight { get; }
+
+    public AccessNpcGround(AccessScene scene, AccessCalibration cal, float? standingHeight = null)
     {
-        Scene = scene; _cal = cal;
+        Scene = scene; _cal = cal; StandingHeight = standingHeight;
         var navs = scene.Navmeshes.Where(n => !n.Geometry.Deleted).ToDictionary(n => n.Geometry.FormKey, n => n.Geometry);
         _stored = NavGraph.Build(navs, NavGraph.LinkPolicy.Default).Nodes;
         _all = NavGraph.Build(navs, NavGraph.LinkPolicy.AllLinks).Nodes;
@@ -139,7 +172,7 @@ public sealed class AccessNpcGround
         return covered;
     }
 
-    public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass);
+    public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass, StandingHeight);
 
     /// <summary>Whether a reference's collision stops an NPC in this pass by its layers: a layer the calibration says blocks
     /// the body does in both passes; an open one only in the strict pass.</summary>
@@ -164,24 +197,210 @@ public sealed class AccessNpcGround
         return under.SelectMany(Neighbours).Any(n => !under.Contains(n) && !inside.Contains(n));
     }
 
-    /// <summary>The underside and top of a reference's collision, and the middle of its plan.</summary>
+    /// <summary>The underside and top of a reference's collision, and the middle of its plan (what a reason may state of the
+    /// object; whether it stops a body is decided by the runs in the body's space, never by these bounds).</summary>
     public (float Underside, float Top, Vector2 Middle) Extent(int owner) =>
         (_owners[owner].Min.Z, _owners[owner].Max.Z, new Vector2(_owners[owner].Min.X + _owners[owner].Max.X, _owners[owner].Min.Y + _owners[owner].Max.Y) / 2);
 
-    /// <summary>Whether <paramref name="owner"/> stops this pass's body standing at <paramref name="feet"/>.</summary>
-    public bool Stops(int owner, AccessPass pass, float feet, int? except = null) =>
-        owner != except && LayerStops(owner, pass) && Body(pass).Stops(_owners[owner].Min.Z, _owners[owner].Max.Z, feet);
+    // ---- what stands in the body's space (plan 13.38 (1) as sharpened by 13.39 (1)) ----------------------------------------
 
-    /// <summary>The references that stop a body of this pass at <paramref name="p"/> (feet at p.Z): the strict body's column
-    /// of the model radius, or the generous body's point.</summary>
-    public IEnumerable<int> StoppersAt(Vector3 p, AccessPass pass, int? except = null, bool unread = true)
+    /// <summary>The only tolerance two triangles are joined by: numerical, so a real gap is never bridged.</summary>
+    public const float JoinTolerance = 0.01f;
+
+    readonly Dictionary<(Vector3, AccessPass, int, float), IReadOnlyList<AccessBodyRun>> _runsAt = new();
+
+    /// <summary>The runs of joined collision in the body's column at <paramref name="p"/> (feet at p.Z): the triangles that meet
+    /// the column of this pass's radius (<paramref name="radius"/> when given) between the feet and the body's top, each clipped
+    /// to the column's square, joined where they share a vertex or where their clipped footprints touch in plan while their
+    /// height ranges overlap or touch. <paramref name="except"/> is left out before the runs are built.</summary>
+    public IReadOnlyList<AccessBodyRun> RunsAt(Vector3 p, AccessPass pass, int? except = null, float? radius = null)
     {
-        var b = Body(pass);
-        float high = float.IsPositiveInfinity(b.Top) ? p.Z + 1e5f : p.Z + b.Top;
-        var hits = Scene.Collision.Column(p.X, p.Y, MathF.Max(b.Radius, 1e-3f), p.Z, high).Select(h => h.Owner).Distinct();
-        foreach (var o in hits) if (Stops(o, pass, p.Z, except)) yield return o;
+        float r = MathF.Max(radius ?? Body(pass).Radius, 1e-3f);
+        var key = (p, pass, except ?? -1, r);
+        if (_runsAt.TryGetValue(key, out var hit)) return hit;
+        var hits = Scene.Collision.Column(p.X, p.Y, r, p.Z, High(p.Z, Body(pass)));
+        Vector2[] square = [new(p.X - r, p.Y - r), new(p.X + r, p.Y - r), new(p.X + r, p.Y + r), new(p.X - r, p.Y + r)];
+        return _runsAt[key] = Runs(hits, square, p.Z, pass, except);
+    }
+
+    /// <summary>The runs of joined collision a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>:
+    /// the triangles in the vertical sheet over the line between them (a full-width cut), from the lower end's feet to the
+    /// body's top, each clipped to the line's thin strip and joined as <see cref="RunsAt"/> joins them.</summary>
+    public IReadOnlyList<AccessBodyRun> RunsAlong(Vector3 a, Vector3 b, AccessPass pass, int? except = null)
+    {
+        const float w = 1e-3f;
+        float feet = MathF.Min(a.Z, b.Z);
+        Vector2 a2 = new(a.X, a.Y), b2 = new(b.X, b.Y);
+        var hits = Scene.Collision.Sheet(a2, b2, w, feet, High(feet, Body(pass)));
+        var d = b2 - a2;
+        Vector2[] strip;
+        if (d.LengthSquared() < 1e-8f) strip = [new(a.X - w, a.Y - w), new(a.X + w, a.Y - w), new(a.X + w, a.Y + w), new(a.X - w, a.Y + w)];
+        else
+        {
+            var u = Vector2.Normalize(d) * w; var n = new Vector2(-u.Y, u.X);
+            strip = [a2 - u - n, b2 + u - n, b2 + u + n, a2 - u + n];
+        }
+        return Runs(hits, strip, feet, pass, except);
+    }
+
+    static float High(float feet, AccessNpcBody b) => float.IsPositiveInfinity(b.Top) ? feet + 1e5f : feet + b.Top;
+
+    readonly record struct Part(int Tri, int Owner, Vector3[] Poly, float Lo, float Hi, Vector2 Min, Vector2 Max);
+
+    IReadOnlyList<AccessBodyRun> Runs(List<AccessHit> hits, Vector2[] region, float feet, AccessPass pass, int? except)
+    {
+        var body = Body(pass);
+        var parts = new List<Part>();
+        foreach (var h in hits)
+        {
+            var t = Scene.Collision.Triangles[h.Triangle];
+            if (t.Owner == except || !LayerStops(t.Owner, pass)) continue;
+            var poly = ClipToPlan([t.A, t.B, t.C], region);
+            if (poly.Length == 0) continue;
+            var lo = new Vector2(poly.Min(v => v.X), poly.Min(v => v.Y)); var hi = new Vector2(poly.Max(v => v.X), poly.Max(v => v.Y));
+            parts.Add(new Part(h.Triangle, t.Owner, poly, poly.Min(v => v.Z), poly.Max(v => v.Z), lo, hi));
+        }
+        var up = Enumerable.Range(0, parts.Count).ToArray();
+        int Find(int x) { while (up[x] != x) x = up[x] = up[up[x]]; return x; }
+        for (int i = 0; i < parts.Count; i++)
+            for (int j = i + 1; j < parts.Count; j++)
+                if (Find(i) != Find(j) && Joins(parts[i], parts[j])) up[Find(i)] = Find(j);
+        var runs = new List<AccessBodyRun>();
+        foreach (var g in Enumerable.Range(0, parts.Count).GroupBy(Find).OrderBy(g => g.Min()))
+        {
+            var ps = g.Select(k => parts[k]).ToList();
+            float under = ps.Min(x => x.Lo), top = ps.Max(x => x.Hi);
+            bool stops = body.Stops(under, top, feet);
+            bool floating = under - feet > body.FloatWall;
+            // the objects named: for a floating run every object of it; else those with a part whose own top is above the step
+            var named = !stops ? [] : ps.Where(x => floating || x.Hi - feet > body.StepUp).Select(x => x.Owner).Distinct().Order().ToList();
+            runs.Add(new AccessBodyRun(under, top, stops, named,
+                ps.GroupBy(x => x.Owner).Select(o => new AccessRunPart(o.Key, o.Min(x => x.Lo), o.Max(x => x.Hi))).OrderBy(x => x.Owner).ToList()));
+        }
+        return runs;
+    }
+
+    /// <summary>Two clipped triangles are one run when the triangles share a vertex, or their clipped footprints touch in plan
+    /// while their height ranges overlap or touch (plan 13.39 (1)), each within <see cref="JoinTolerance"/>.</summary>
+    bool Joins(in Part p, in Part q)
+    {
+        var a = Scene.Collision.Triangles[p.Tri]; var b = Scene.Collision.Triangles[q.Tri];
+        foreach (var u in new[] { a.A, a.B, a.C })
+            if (Vector3.Distance(u, b.A) <= JoinTolerance || Vector3.Distance(u, b.B) <= JoinTolerance || Vector3.Distance(u, b.C) <= JoinTolerance) return true;
+        if (MathF.Max(p.Lo, q.Lo) > MathF.Min(p.Hi, q.Hi) + JoinTolerance) return false;
+        if (p.Min.X > q.Max.X + JoinTolerance || q.Min.X > p.Max.X + JoinTolerance || p.Min.Y > q.Max.Y + JoinTolerance || q.Min.Y > p.Max.Y + JoinTolerance) return false;
+        return PlanGap(p.Poly, q.Poly) <= JoinTolerance;
+    }
+
+    /// <summary>The least plan distance between two convex polygons (zero where they overlap).</summary>
+    static float PlanGap(Vector3[] p, Vector3[] q)
+    {
+        if (InsideConvex(p, q[0]) || InsideConvex(q, p[0])) return 0;
+        float best = float.MaxValue;
+        for (int i = 0; i < p.Length; i++)
+            for (int j = 0; j < q.Length; j++)
+                best = MathF.Min(best, AccessCollisionIndex.SegmentSegmentDistanceSq(p[i] with { Z = 0 }, p[(i + 1) % p.Length] with { Z = 0 },
+                                                                                      q[j] with { Z = 0 }, q[(j + 1) % q.Length] with { Z = 0 }));
+        return MathF.Sqrt(best);
+    }
+
+    static bool InsideConvex(Vector3[] poly, Vector3 v)
+    {
+        if (poly.Length < 3) return false;
+        float area = 0;
+        for (int i = 0; i < poly.Length; i++) { var a = poly[i]; var b = poly[(i + 1) % poly.Length]; area += a.X * b.Y - b.X * a.Y; }
+        if (MathF.Abs(area) <= 1e-6f) return false;
+        bool pos = false, neg = false;
+        for (int i = 0; i < poly.Length; i++)
+        {
+            var a = poly[i]; var b = poly[(i + 1) % poly.Length];
+            float s = (b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X);
+            if (s > 1e-6f) pos = true; else if (s < -1e-6f) neg = true;
+        }
+        return !(pos && neg);
+    }
+
+    /// <summary>A polygon clipped in plan to a convex region given counter-clockwise (heights carried along).</summary>
+    static Vector3[] ClipToPlan(Vector3[] poly, Vector2[] region)
+    {
+        var cur = poly.ToList();
+        for (int e = 0; e < region.Length && cur.Count > 0; e++)
+        {
+            var r0 = region[e]; var r1 = region[(e + 1) % region.Length];
+            float Side(Vector3 v) => (r1.X - r0.X) * (v.Y - r0.Y) - (r1.Y - r0.Y) * (v.X - r0.X);
+            var next = new List<Vector3>();
+            for (int i = 0; i < cur.Count; i++)
+            {
+                var a = cur[i]; var b = cur[(i + 1) % cur.Count];
+                float sa = Side(a), sb = Side(b);
+                if (sa >= 0) next.Add(a);
+                if ((sa >= 0) != (sb >= 0)) next.Add(a + (b - a) * (sa / (sa - sb)));
+            }
+            cur = next;
+        }
+        return cur.ToArray();
+    }
+
+    /// <summary>The references that stop a body of this pass at <paramref name="p"/> (feet at p.Z): those named by a run in the
+    /// body's column that stops it (<see cref="RunsAt"/>), and in the strict pass the unread shapes whose bounds it meets.</summary>
+    public IEnumerable<int> StoppersAt(Vector3 p, AccessPass pass, int? except = null, bool unread = true, float? radius = null)
+    {
+        foreach (var o in RunsAt(p, pass, except, radius).Where(r => r.Stops).SelectMany(r => r.Named).Distinct()) yield return o;
         if (pass == AccessPass.Strict && unread)
-            foreach (var u in UnreadAt(p, b.Radius)) yield return u;
+            foreach (var u in UnreadAt(p, Body(pass).Radius)) yield return u;
+    }
+
+    // ---- head room (plan 13.39 (2)) -------------------------------------------------------------------------------------------
+
+    /// <summary>Whether a run that stops the strict body stops it only for want of head room: the generous body walks under it.
+    /// A run that stops the generous body too is a wall, a step or a floating object, never head room.</summary>
+    public bool HeadRoomOnly(AccessBodyRun run, float feet) => run.Stops && Body(AccessPass.Generous).WalksUnder(run.Underside - feet);
+
+    /// <summary>Of <paramref name="runs"/> (each with the feet it was measured from), the lowest that stops the strict body only
+    /// for want of head room, with the object of it whose part is lowest and its underside's height above the feet; null when
+    /// none stops the body or one stops it otherwise.</summary>
+    (int Owner, float Height)? HeadRoom(IEnumerable<(AccessBodyRun Run, float Feet)> runs)
+    {
+        (int Owner, float Height)? best = null;
+        foreach (var (r, feet) in runs)
+        {
+            if (!r.Stops) continue;
+            if (!HeadRoomOnly(r, feet)) return null;
+            float h = r.Underside - feet;
+            int o = r.Parts.Where(p => r.Named.Contains(p.Owner)).OrderBy(p => p.Underside).ThenBy(p => p.Owner).First().Owner;
+            if (best is null || h < best.Value.Height) best = (o, h);
+        }
+        return best;
+    }
+
+    /// <summary>The runs a strict body meets moving from <paramref name="a"/> to <paramref name="b"/> (as <see cref="StoppersOn"/>
+    /// reads them), each with the feet it was measured from.</summary>
+    IEnumerable<(AccessBodyRun, float)> StrictRunsOn(Vector3 a, Vector3 b, int? except) =>
+        RunsAlong(a, b, AccessPass.Strict, except).Select(r => (r, MathF.Min(a.Z, b.Z)))
+            .Concat(RunsAt(a, AccessPass.Strict, except).Select(r => (r, a.Z))).Concat(RunsAt(b, AccessPass.Strict, except).Select(r => (r, b.Z)));
+
+    /// <summary>At a start <paramref name="p"/> whose lines to <paramref name="to"/> a strict start needs: the lowest solid that
+    /// stops the strict body there only for want of head room (null: something else stops it, or nothing).</summary>
+    public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except = null) =>
+        HeadRoom(RunsAt(p, AccessPass.Strict, except).Select(r => (r, p.Z)).Concat(to.SelectMany(n => StrictRunsOn(p, n, except))));
+
+    /// <summary>Where a strict reach (<paramref name="inside"/>) ends: of the steps out of it the links and the step allow, those
+    /// stopped only for want of head room, the lowest solid with its height above the navmesh (null: none).</summary>
+    public (int Owner, float Height)? HeadRoomAtEdge(IReadOnlySet<int> inside, int? except)
+    {
+        (int Owner, float Height)? best = null;
+        var body = Body(AccessPass.Strict);
+        foreach (var k in inside)
+            foreach (var n in Neighbours(k))
+            {
+                if (inside.Contains(n)) continue;
+                var s = _samples[k]; var t = _samples[n];
+                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp || (!Joined(s.Tri, t.Tri, AccessPass.Strict) && !Joined(t.Tri, s.Tri, AccessPass.Strict))) continue;
+                if (UnreadAt(t.P, body.Radius).Any()) continue;
+                if (HeadRoom(StrictRunsOn(s.P, t.P, except)) is { } h
+                    && (best is null || h.Height < best.Value.Height || h.Height == best.Value.Height && h.Owner < best.Value.Owner)) best = h;
+            }
+        return best;
     }
 
     /// <summary>Unread shapes whose known bounds the strict body at <paramref name="p"/> meets (plan 2.4: the strict pass blocks
@@ -198,20 +417,14 @@ public sealed class AccessNpcGround
         }
     }
 
-    /// <summary>The references a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>: the line
-    /// between them at heights through the body's band (a full-width cut), plus, in the strict pass, the body's column at
-    /// both ends.</summary>
+    /// <summary>The references a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>: those named
+    /// by a stopping run of the cut along the move (<see cref="RunsAlong"/>), plus, in the strict pass, the body's column at both
+    /// ends.</summary>
     public IEnumerable<int> StoppersOn(Vector3 a, Vector3 b, AccessPass pass, int? except = null, bool unread = true)
     {
-        var body = Body(pass);
-        float band = float.IsPositiveInfinity(body.StepUp) ? Step : body.StepUp;
         var seen = new HashSet<int>();
-        for (int k = 1; k <= 7; k++)
-        {
-            var up = new Vector3(0, 0, band * k / 8f);
-            foreach (var h in Scene.Collision.Segment(a + up, b + up))
-                if (seen.Add(h.Owner) && Stops(h.Owner, pass, MathF.Min(a.Z, b.Z), except)) yield return h.Owner;
-        }
+        foreach (var o in RunsAlong(a, b, pass, except).Where(r => r.Stops).SelectMany(r => r.Named))
+            if (seen.Add(o)) yield return o;
         if (pass == AccessPass.Strict)
             foreach (var o in StoppersAt(a, pass, except, unread).Concat(StoppersAt(b, pass, except, unread))) if (seen.Add(o)) yield return o;
     }
