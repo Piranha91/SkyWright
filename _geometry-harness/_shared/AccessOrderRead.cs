@@ -329,24 +329,25 @@ public sealed class AccessOrderRead
 
     /// <summary>Who names each reference: (actor or null for a class use, origin, actor's cell), from the winning versions of
     /// <paramref name="set"/>'s plugins (null: the whole order).</summary>
-    public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> NamedTargets(PluginSet? set = null)
+    public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> NamedTargets(PluginSet? set = null)
     {
         var actors = new Dictionary<FormKey, (FormKey Cell, bool Interior, FormKey? Npc)>();
         foreach (var (k, l) in _actors)
             if (Last(l, x => x.P, set, out var v) && !v.Removed) actors[k] = (v.Cell, v.Interior, v.Npc);
         IReadOnlyList<FormKey>? PackagesOf(FormKey npc) => Last(_npcPackages.GetValueOrDefault(npc), x => x.P, set, out var v) ? v.Packages : null;
         (string? EditorId, IReadOnlyList<FormKey> Targets)? Package(FormKey k) => Last(_packages.GetValueOrDefault(k), x => x.P, set, out var v) ? (v.EditorId, v.Targets) : null;
-        var named = new Dictionary<FormKey, List<(FormKey?, string, FormKey?, bool)>>();
-        void Add(FormKey t, FormKey? actor, string origin)
+        var named = new Dictionary<FormKey, List<(FormKey?, string, FormKey?, bool, FormKey?)>>();
+        // the package's form key goes with its name: two packages may share an editor id (plan 13.7 keys are form keys)
+        void Add(FormKey t, FormKey? actor, string origin, FormKey? package = null)
         {
             (FormKey? cell, bool interior) = actor is { } a && actors.TryGetValue(a, out var ac) ? (ac.Cell, ac.Interior) : ((FormKey?)null, false);
-            (named.TryGetValue(t, out var l) ? l : named[t] = new()).Add((actor, origin, cell, interior));
+            (named.TryGetValue(t, out var l) ? l : named[t] = new()).Add((actor, origin, cell, interior, package));
         }
         string PackageName(FormKey k) => Package(k) is { EditorId: { Length: > 0 } e } ? e : k.ToString();
         foreach (var (actor, (cell, _, npc)) in actors)
             if (npc is { } n && PackagesOf(n) is { } np)
                 foreach (var pk in np)
-                    if (Package(pk) is { } pkg) foreach (var t in pkg.Targets) Add(t, actor, PackageName(pk));
+                    if (Package(pk) is { } pkg) foreach (var t in pkg.Targets) Add(t, actor, PackageName(pk), pk);
         var uniquePlacement = actors.Where(a => a.Value.Npc is not null).GroupBy(a => a.Value.Npc!.Value).Where(g => g.Count() == 1)
                                     .ToDictionary(g => g.Key, g => g.Single().Key);
         foreach (var (_, versions) in _aliases)
@@ -356,7 +357,7 @@ public sealed class AccessOrderRead
             FormKey? actor = al.Forced is { } f && actors.ContainsKey(f) ? f
                            : al.Unique is { } u && uniquePlacement.TryGetValue(u, out var up) ? up : null;
             if (al.Forced is { } forced && !actors.ContainsKey(forced)) Add(forced, null, origin);
-            if (actor is { } act) foreach (var pk in al.Packages) if (Package(pk) is { } pkg) foreach (var t in pkg.Targets) Add(t, act, $"{origin} {PackageName(pk)}");
+            if (actor is { } act) foreach (var pk in al.Packages) if (Package(pk) is { } pkg) foreach (var t in pkg.Targets) Add(t, act, $"{origin} {PackageName(pk)}", pk);
         }
         return named;
     }
@@ -367,7 +368,7 @@ public sealed class AccessOrderRead
 
     /// <summary>The population of one cell in the combined view: every use with why it is in, every candidate left out.</summary>
     public (List<AccessCandidateUse> Uses, List<AccessExcludedCandidate> Out) Population(View combined,
-        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> named,
+        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named,
         Func<ViewRef, string?>? stateChangedBy = null)
     {
         var uses = new List<AccessCandidateUse>(); var outs = new List<AccessExcludedCandidate>();
@@ -448,7 +449,8 @@ public sealed class AccessOrderRead
                         if (n.Actor is { } a)
                             uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Origin), cell, kind,
                                                             $"{n.Origin} names it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
-                                                            n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed"));
+                                                            n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed")
+                                     { Package = n.Package });
                 }
             }
         }
@@ -480,7 +482,7 @@ public sealed class AccessOrderRead
     public int PlacerOf(View combined, FormKey target) => combined.Of(target)?.P ?? -1;
 
     /// <summary>The named targets placed outdoors, listed apart (plan 2.2 "Scope").</summary>
-    public IEnumerable<AccessExcludedCandidate> OutdoorNamed(IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> named)
+    public IEnumerable<AccessExcludedCandidate> OutdoorNamed(IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named)
     {
         foreach (var (t, _) in named)
             if (_last.TryGetValue(t, out var l) && !l.Interior)

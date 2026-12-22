@@ -17,15 +17,13 @@ public sealed class FixtureArmView : IAccessArmView
     readonly IReadOnlyList<PrimitiveMeasurement>? _markers;
     readonly Dictionary<FormKey, AccessOrderRead.View> _views = new();
     readonly Dictionary<string, AccessScene?> _scenes = new(StringComparer.Ordinal);
-    IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>>? _named;
-    readonly Dictionary<string, FormKey> _packages = new(StringComparer.Ordinal);
+    IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>>? _named;
 
     public FixtureArmView(Scene scene, IReadOnlyList<FixturePlugin> plugins, AccessMeshReader meshes, IReadOnlyList<PrimitiveMeasurement>? markers)
     {
         var mods = plugins.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(scene.Order.Paths[p.Key], AccessFixture.Rel)).ToList();
         foreach (var m in mods) if (m is IDisposable d) scene.Opened.Add(d);
         _read = AccessOrderRead.Walk(mods, plugins.Select(p => p.FileName).ToList());
-        foreach (var m in mods) foreach (var pk in m.Packages) if (pk.EditorID is { Length: > 0 } e) _packages[e] = pk.FormKey;
         _layers = CollisionLayerTable.Of(mods);
         _meshes = meshes; _markers = markers;
         Cells = _read.Cells.Select(c => c.ToString()).OrderBy(c => c, StringComparer.Ordinal).ToList();
@@ -47,12 +45,12 @@ public sealed class FixtureArmView : IAccessArmView
                                                        new AccessSceneBuilder.Options(CollisionLayers.IsActorSolid, _layers, _markers));
     }
 
-    /// <summary>The cell's uses, each named use's package given by its form key as the row identity needs it (the order reader
-    /// names a package by its editor id).</summary>
+    /// <summary>The cell's uses, each named use's origin given by its package's form key, the row identity's key (plan 13.7;
+    /// the order reader also hands over the package's name, which two packages may share).</summary>
     public IReadOnlyList<AccessCandidateUse> Uses(string cell) =>
         Cells.Contains(cell)
             ? _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_read.Combined)).Uses
-                   .Select(u => u.Use.OriginOrPackage is { } o && _packages.TryGetValue(o, out var k) ? u with { Use = u.Use with { OriginOrPackage = k.ToString() } } : u).ToList()
+                   .Select(u => u.Package is { } k ? u with { Use = u.Use with { OriginOrPackage = k.ToString() } } : u).ToList()
             : [];
 
     public IReadOnlyList<AccessArrival> Arrivals(string cell)

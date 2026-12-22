@@ -44,8 +44,8 @@ public static class AccessArmCensus
             var res = Assets.ResolveForPlacement(full);
             return _src[model] = res.Sources.Count == 0 ? null : res.Sources[0];
         }
-        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>>? _named;
-        public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> Named => _named ??= Read.NamedTargets(Set);
+        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>>? _named;
+        public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> Named => _named ??= Read.NamedTargets(Set);
         Func<AccessOrderRead.ViewRef, string?>? _inputs;
         public Func<AccessOrderRead.ViewRef, string?> UseInputs => _inputs ??= AccessArmCompare.UseInputs(Read, Named, Set);
         public void Dispose() { if (OwnsRead) foreach (var m in Mods) (m as IDisposable)?.Dispose(); Assets.Dispose(); }

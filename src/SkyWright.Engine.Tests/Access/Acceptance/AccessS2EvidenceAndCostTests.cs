@@ -79,6 +79,38 @@ public class AccessS2EvidenceAndCoverageTests
                      LossBeforeMod.PlayerUses(s, [m, block], Part.Outcome | Part.Assessment));
     }
 
+    /// <summary>Plan 13.7: a use's keys (actor, origin or package, action, target) are form keys. The master's cook has a
+    /// package naming chair01; a later plugin, Guests, adds a guest whose package carries the same editor id as the cook's and
+    /// names chair02. The two named uses keep their own packages' form keys, and the check keeps them apart.</summary>
+    [Fact]
+    public void Two_packages_with_the_same_editor_id_in_different_plugins_stay_two_uses()
+    {
+        var s = new Scene("S2k");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chairs = s.Chairs(hall, 2, 640, 960, 440);
+        s.Focus(chairs[0], chairs[1]);
+        var (cook, cookPacks) = s.F.Npc("Cook", chairs[0]);
+        s.F.Master.Actor(hall, cook, new Vector3(256, 256, 0));
+        var guests = s.F.Plugin("Guests");
+        var cookPackage = s.F.Master.Mod.Packages.Single(p => p.FormKey == cookPacks[0]);
+        var guestPackage = new Mutagen.Bethesda.Skyrim.Package(guests.NewKey(), AccessFixture.Rel) { EditorID = cookPackage.EditorID, ScheduleHour = -1 };
+        var target = new Mutagen.Bethesda.Skyrim.PackageTargetSpecificReference(); target.Reference.SetTo(chairs[1].Key);
+        guestPackage.Data[0] = new Mutagen.Bethesda.Skyrim.PackageDataTarget { Name = "Target", Target = target };
+        guests.Mod.Packages.Add(guestPackage);
+        var guest = new Mutagen.Bethesda.Skyrim.Npc(guests.NewKey(), AccessFixture.Rel) { EditorID = "S2kGuest" };
+        guest.Packages.Add(new Mutagen.Bethesda.Plugins.FormLink<Mutagen.Bethesda.Skyrim.IPackageGetter>(guestPackage.FormKey));
+        guests.Mod.Npcs.Add(guest);
+        guests.Actor(hall, guest.FormKey, new Vector3(256, 320, 0));
+        var input = s.Input(Cal.Test, [s.F.Master, guests]);
+        var view = input.Scenes!.Build(AccessArms.Combined, []).View!;
+        var named = view.Cells.SelectMany(view.Uses).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess && u.Use.OriginOrPackage is not null)
+                        .Select(u => $"{u.Use.Target} by {u.Use.OriginOrPackage}").Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(new[] { $"{chairs[0].Key} by {cookPackage.FormKey}", $"{chairs[1].Key} by {guestPackage.FormKey}" }.Order(StringComparer.Ordinal), named);
+        var run = NpcAccessCheck.Run(input);
+        Assert.Equal(2, run.Uses.Where(u => u.Use.OriginOrPackage is not null).Select(u => AccessIdentity.Use(u.Use)).Distinct().Count());
+    }
+
     [Fact]
     public void Case27_unassessed_unchanged_and_changed_are_three_outcomes()
     {

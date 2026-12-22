@@ -1,3 +1,5 @@
+using Mutagen.Bethesda.Plugins;
+
 namespace SkyWright.Engine;
 
 // WHO QUALIFIES, AND WHICH CELLS ARE MEASURED (plan 2026-12-21 interaction access, sections 2.2 and 2.3; stage S1 items 3 to 5).
@@ -46,7 +48,12 @@ public static class AccessActions
 /// <summary>One use in the population: its identity (actor or class and, for a package or alias, its origin), what the target
 /// is, why it is in (a plain sentence), its evidence class, and for a package owner the cell its actor is placed in.</summary>
 public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTargetKind TargetKind, string Inclusion, AccessEvidenceClass Evidence,
-                                        string? ActorPlace = null);
+                                        string? ActorPlace = null)
+{
+    /// <summary>For a use named by a package, the package's form key: the row identity's key (plan 13.7), where the use's
+    /// origin is the package's name a modder reads. Two packages may share an editor id; never their form keys.</summary>
+    public FormKey? Package { get; init; }
+}
 
 /// <summary>Why a candidate is out (plan 2.2 "Out, with reason").</summary>
 public enum AccessExclusionReason

@@ -292,7 +292,7 @@ public static class AccessArmCompare
     /// elsewhere). Null when there is none. A package is compared by its editor id and its targets; its schedule and
     /// conditions are not read.</summary>
     public static Func<AccessOrderRead.ViewRef, string?> UseInputs(AccessOrderRead read,
-        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> named,
+        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named,
         AccessOrderRead.PluginSet? set = null) => r =>
     {
         var parts = new List<string>();
