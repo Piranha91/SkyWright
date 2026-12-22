@@ -5313,6 +5313,564 @@
       "withholds": "player routes across a floor gap 128-160 u wide without a jump"
     },
     {
+      "id": "player.floor-seam",
+      "row": "Player gap between floor pieces crossed at a walk or a run without a jump",
+      "quantity": "the widest level gap between two floor pieces the player crosses at a walk or a run, without jumping",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "band",
+      "generous": 383.998,
+      "generousInclusive": false,
+      "strict": 31.998,
+      "strictInclusive": true,
+      "known": "Walked and ran straight across level seams between two pieces of the Solitude floor kit (SMDEFloSol04, the floor of Addvar's House), tops 192 u above a catch floor, with no jump key, 2 attempts per gap and pace in each of two fresh games, c3 and c3c (lab/RESULTS-c3c.md, 'Seam ladder'). Every gap from 0.098 to 31.998 u, and the no-gap control, was crossed 4 of 4 at a walk and 4 of 4 at a run; the 383.998 u gap was fallen into 4 of 4 at each pace. So the strict end 31.998 u and the generous end 383.998 u are each settled at a walk and at a run, each pace on its own counts (plan 13.88). Between 32 and 384 u nothing was measured, and no other pace (sneaking, sprinting) was tried: a use at another pace reads both ends open, and a gap inside the interval is not settled. The gaps are read back from the fixture: the distance between the two pieces' collision boxes as parsed from the mesh. The seam trials use no jump, so the state control of the jump families never applied to them, and c3's seam attempts count as scored (plan 13.73 (2)). A walk dips into the wider gaps and still crosses (the observations); a run dips at most 1.55 u. The kit sheet's collision triangles carry a radius of 0.35 u as read from the mesh (lab/HANDBACK-PREP-C3.md, 'Seam rungs 0.1 and 0.5 u'; plan 13.65 (2)): a recorded fact of this fixture, not a settled engine value. By it the 0.1 and 0.5 u seams are closed between the radius-grown sheets and the 1 u seam is open by 0.30 u; all three were crossed with no dip, so these trials do not tell whether the gap a walk must read is the one between the pieces or between the grown sheets. Only one kit and level seams were tried: a seam with a height step, or between different pieces, is not measured.",
+      "counts": [
+        {
+          "class": "walk, no jump, no-gap control (gap -0.002 u) (c3 2, c3c 2): crossed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 0.098 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.098
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 0.498 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.498
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 0.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 1.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            1.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 3.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            3.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 7.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            7.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 15.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            15.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 23.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            23.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 31.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            31.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 383.998 u (c3 2, c3c 2): dropped 4 of 4",
+          "at": [
+            383.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, no-gap control (gap -0.002 u) (c3 2, c3c 2): crossed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 0.098 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.098
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 0.498 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.498
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 0.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 1.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            1.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 3.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            3.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 7.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            7.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 15.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            15.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 23.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            23.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 31.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            31.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 383.998 u (c3 2, c3c 2): dropped 4 of 4",
+          "at": [
+            383.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "walk, seam 7.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 0.85 u below the tops before crossing (least z 191.496 against 192.346 standing on the tops): an observation, not an end",
+          "low": 7.998,
+          "high": 7.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "walk, seam 15.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 6.95 u below the tops before crossing (least z 185.393 against 192.346 standing on the tops): an observation, not an end",
+          "low": 15.998,
+          "high": 15.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "walk, seam 23.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 14.74 u below the tops before crossing (least z 177.606 against 192.346 standing on the tops): an observation, not an end",
+          "low": 23.998,
+          "high": 23.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "walk, seam 31.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 23.23 u below the tops before crossing (least z 169.12 against 192.346 standing on the tops): an observation, not an end",
+          "low": 31.998,
+          "high": 31.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "run, seam 23.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 1.27 u below the tops before crossing (least z 191.076 against 192.346 standing on the tops): an observation, not an end",
+          "low": 23.998,
+          "high": 23.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "run, seam 31.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 1.55 u below the tops before crossing (least z 190.792 against 192.346 standing on the tops): an observation, not an end",
+          "low": 31.998,
+          "high": 31.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (Seam ladder)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3.md (Seam ladder)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C3.md (2. Seam ladder)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C3C-2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-PREP-C3.md (Seam rungs 0.1 and 0.5 u)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.50 (1), 13.65 (2), 13.73, 13.88)"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "gaps between 32 and 384 u at a walk and at a run; sneaking and sprinting across the same seams; a seam with a height step or between different kit pieces",
+      "withholds": "a walk or run across a gap between floor pieces wider than 32 u, and a gap crossed at another pace"
+    },
+    {
       "id": "player.jump.ceiling",
       "row": "Player jump, ordinary game (B-12)",
       "quantity": "the head room above the approach, from the floor, that a running jump onto a 64 u ledge needs",

@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "test",
-  "about": "TEST FILE, never shipped: declares the behaviours the access acceptance cases need as measured, with chosen values, and calibrates one jump-mod setup C1. layers.other stays open. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file.",
+  "about": "TEST FILE, never shipped: declares the behaviours the access acceptance cases need as measured, with chosen values, and calibrates one jump-mod setup C1. layers.other stays open. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file. player.floor-seam, added after it, is open as the shipped file's other lab rows are here.",
   "behaviours": [
     {
       "id": "npc.step-up",
@@ -634,6 +634,26 @@
       "owner": "Claude lab",
       "test": "sprints without a jump at 128, 144 and 160 u, 3 each",
       "withholds": "player routes across a floor gap 128-160 u wide without a jump"
+    },
+    {
+      "id": "player.floor-seam",
+      "row": "Player gap between floor pieces crossed at a walk or a run without a jump",
+      "quantity": "the widest level gap between two floor pieces the player crosses at a walk or a run, without jumping",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "gaps between 32 and 384 u at a walk and at a run; sneaking and sprinting across the same seams; a seam with a height step or between different kit pieces",
+      "withholds": "a walk or run across a gap between floor pieces wider than 32 u, and a gap crossed at another pace"
     },
     {
       "id": "player.jump.ceiling",

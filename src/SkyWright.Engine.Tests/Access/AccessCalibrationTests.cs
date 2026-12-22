@@ -1592,6 +1592,8 @@ public class AccessCalibrationTests
             ["running jump"] = AccessPace.Run, ["running jump with the take-off near the face"] = AccessPace.Run,
             ["running jump onto a 64 u ledge under the ceiling"] = AccessPace.Run, ["running jump from rest"] = AccessPace.Run,
             ["sprinted across with no jump"] = AccessPace.Sprint,
+            ["walked straight across the seam with no jump key (W with Left Shift)"] = AccessPace.Walk,
+            ["ran straight across the seam with no jump key (W alone)"] = AccessPace.Run,
         };
         foreach (var e in cal.Entries.Values)
             foreach (var c in e.Counts.Where(c => c.Scope is not null))
@@ -1691,5 +1693,42 @@ public class AccessCalibrationTests
             ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2)),
         })));
         Assert.Null(short1.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk)).Band.Strict);
+    }
+
+    [Fact]
+    public void The_floor_seams_settle_32_u_crossed_and_384_u_dropped_at_a_walk_and_at_a_run_and_nothing_at_another_pace()
+    {
+        // games c3 and c3c (lab/RESULTS-c3c.md, "Seam ladder"; plan 13.88): every rung at each pace 4 of 4 over the two games
+        var cal = ReadOrFail(File.ReadAllText(ShippedPath));
+        const string id = "player.floor-seam";
+        var e = cal.Entry(id);
+        Assert.Equal(("band", (AccessFavours?)AccessFavours.Higher, "u"), (e.Status, e.Favours, e.Unit));
+        foreach (var pace in new[] { AccessPace.Walk, AccessPace.Run })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(Pace: pace));
+            Assert.Equal(new AccessBand(383.998f, false, 31.998f, true), v.Band);
+            Assert.Equal((pace, pace), (v.StrictScope?.Pace, v.GenerousScope?.Pace));
+            Assert.Equal(((string?)null, (string?)null), (v.StrictHeldOpen, v.GenerousHeldOpen));
+            foreach (var at in new[] { 0.098f, 0.498f, 0.998f, 1.998f, 3.998f, 7.998f, 15.998f, 23.998f, 31.998f, 383.998f })
+            {
+                var k = e.Counts.Single(c => c.At.Count == 1 && MathF.Abs(c.At[0] - at) < 1e-3f && c.Scope?.Pace == pace);
+                Assert.Equal((at < 100 ? 4 : 0, 4), (k.Numerator, k.Denominator));
+                Assert.Equal([("c3", 2), ("c3c", 2)], k.Games.Select(g => (g.Game, g.Trials)));
+            }
+            Assert.Single(e.Counts, c => c.At.Count == 0 && c.Scope?.Pace == pace && c.Numerator == 4);
+        }
+        // another pace: both ends open, naming the two paces its trials used
+        foreach (var (pace, words) in new[] { (AccessPace.Sprint, "at a sprint"), (AccessPace.Standing, "from standing still") })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(Pace: pace));
+            Assert.Equal(new AccessBand(null, false, null, false), v.Band);
+            Assert.Equal($"The strict end 31.998 u of 'player.floor-seam' is open for this use: its trials were at a walk and at a run, and this use is {words}.", v.StrictHeldOpen);
+            Assert.Equal($"The generous end 383.998 u of 'player.floor-seam' is open for this use: its trials were at a walk and at a run, and this use is {words}.", v.GenerousHeldOpen);
+        }
+        // the walking dips are observations, never ends; the 0.35 u sheet radius is a recorded fixture fact, not an engine value
+        Assert.Equal([7.998f, 15.998f, 23.998f, 31.998f], e.Observations.Where(o => o.Context.StartsWith("walk,", StringComparison.Ordinal)).Select(o => o.Low));
+        Assert.All(e.Observations, o => Assert.EndsWith("an observation, not an end", o.Context, StringComparison.Ordinal));
+        Assert.Contains("radius of 0.35 u as read from the mesh", e.Known, StringComparison.Ordinal);
+        Assert.Contains("a recorded fact of this fixture, not a settled engine value", e.Known, StringComparison.Ordinal);
     }
 }
