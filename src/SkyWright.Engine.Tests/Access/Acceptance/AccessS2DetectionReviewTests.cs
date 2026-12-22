@@ -742,6 +742,29 @@ public class AccessS2DetectionReviewTests
     }
 
     [Fact]
+    public void Turn8_b_a_door_into_a_closet_that_lands_off_its_navmesh_leaves_the_loss()
+    {
+        // Turn 7 open item 3 (point 18 (b)'s relevance): the direct door from Home to the hall is blocked by Gone, so the guest
+        // has no way to the chair. Home's east door leads into Closet (256 x 256, no other door) and lands at (64, 128), where
+        // Closet's navmesh leaves out x < 128. That landing is not in the hall, and no walk from Closet's ground reaches the
+        // chair, so it opens nothing: the loss stays, at the guest's start, as with no closet.
+        var (s, hall, home, _, homeNav, hallDoors, gone) = DirectDoorGone("S2t8c");
+        using var _s = s;
+        var m = s.F.Master;
+        var closet = Room(s, "Closet", 256, 256);
+        var c = m.LoadDoors(home, new Vector3(504, 256, 0), Review.Facing(-1, 0), new Vector3(448, 256, 0),
+                            closet, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        m.Navmesh(home, homeNav.DoorAt(new Vector2(480, 256), c.Here.Key));
+        m.Navmesh(closet, NavShape.Grid(0, 0, 256, 256, 0, 64, (x, _) => x < 128));
+        Review.HallNav(s, hall, [.. hallDoors]);
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Review.Named(s, [m, rug], Part.Outcome | Part.Codes));
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at Start")),
+                     Review.Named(s, [m, gone, rug], Part.Outcome | Part.Codes));
+    }
+
+    [Fact]
     public void Ruling7_4_a_guest_on_a_navmesh_strip_too_narrow_to_stand_on_is_not_said_to_have_no_navmesh()
     {
         // Turn 7 ruling 4 (plan 13.30 (3)): Home's navmesh leaves out x 128..256 except a strip 12 u wide (y 250..262), and the
