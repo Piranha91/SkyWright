@@ -56,4 +56,37 @@ public class AccessHeadRoomRulingsTests
                      Ridged("Ru1", 130, 150).Line);
         Assert.Equal("Accessible at Completion", Ridged("Ru2", 140, 160).Line);
     }
+
+    [Fact]
+    public void The_head_room_reasons_say_the_claim_is_at_the_lowest_point_for_an_NPC_at_a_walk()
+    {
+        var (_, u) = Ridged("Rw1", 130, 150);
+        Assert.Equal("The lowest part of beam from Rw1Bar.esp over an NPC's width is 130 units above the navmesh on guest's way to chair01. "
+                     + "Whether an NPC walking there gets under it depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there.",
+                     u);
+        var (_, v) = Ridged("Rw2", 130, 150, heightUnread: true);
+        Assert.Equal("The lowest part of beam from Rw2Bar.esp over an NPC's width is 130 units above the navmesh on guest's way to chair01, and the height of guest could not be read from the load order. "
+                     + "Whether guest, walking there, gets under it depends on how tall guest is; nothing is said here for an NPC that runs there.",
+                     v);
+    }
+
+    [Fact]
+    public void The_head_room_claim_is_for_an_NPC_at_a_walk_and_an_end_whose_trials_ran_at_another_pace_is_open_for_it()
+    {
+        // The shipped row's counts are all at a walk, so the standard body gets its settled strict end 136. The same file with
+        // every head-room count at a run gives that body no end: the claim is at a walk.
+        var standard = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Factory("000801:Skyrim.esm"), "guest", 1.03f, 1f, 1f, AccessActorTie.Named);
+        var shipped = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath);
+        Assert.Equal((float?)136, AccessNpcBody.HeadRoomSpeaksFor(shipped, [standard]).Band.Band.Strict);
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.ShippedPath))!.AsObject();
+        var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.NpcHeadRoom);
+        int changed = 0;
+        foreach (var c in row["counts"]!.AsArray().Select(n => n!.AsObject()))
+            if ((string?)c["pace"] == "walk") { c["pace"] = "run"; changed++; }
+        Assert.Equal(row["counts"]!.AsArray().Count, changed);
+        var run = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "run-paced-head-room.json");
+        var band = AccessNpcBody.HeadRoomSpeaksFor(run, [standard]).Band;
+        Assert.Null(band.Band.Strict);
+        Assert.Equal("The strict end 136 u of 'npc.head-room' is open for this use: its trials were at a run, and this use is at a walk.", band.StrictHeldOpen);
+    }
 }

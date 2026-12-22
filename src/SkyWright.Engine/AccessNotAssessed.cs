@@ -202,7 +202,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcGapUnmeasured] = "In the lab NPCs walked across a navmesh break of {passed} units and stopped at one of {refused}; {width} lies between them.",
         [NotAssessedCode.NpcStepUnmeasured] = "In the lab NPCs walked up a step of {passed} units and were stopped by one of {refused}; {height} lies between them.",
         [NotAssessedCode.NpcFloatWallUnmeasured] = "In the lab NPCs got past an object floating {passed} units over their navmesh and not one floating {refused} units over it; {height} lies between them.",
-        [NotAssessedCode.NpcHeadRoomUnmeasured] = "In the lab NPCs walked under an object {passed} units above their feet and not under one {refused} units above them; {height} lies between them.",
+        [NotAssessedCode.NpcHeadRoomUnmeasured] = "In the lab NPCs at a walk got under an object {passed} units above their feet and not under one {refused} units above them; {height} lies between them, and nothing is said here for an NPC that runs there.",
         [NotAssessedCode.NpcNarrowingUnmeasured] = "In the lab NPCs got through a gap of {passed} units and not through one of {refused}; {width} lies between them.",
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = "In the lab NPCs followed a navmesh strip {passed} units wide and not one {refused} units wide; {width} lies between them.",
         [NotAssessedCode.EntryBandUnmeasured] = "In the lab NPCs walked {passed} units off their navmesh to sit down and not {refused}; {distance} lies between them.",
@@ -427,11 +427,11 @@ public sealed record NotAssessedReason
             "{object} from {mod} floats {height} units over the navmesh on the way to {target}.",
             "Whether NPCs get past it depends on how the game treats an object floating that low over the navmesh."),
         [NotAssessedCode.NpcHeadRoomUnmeasured] = (
-            "{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
-            "Whether an NPC walks under it depends on how much head room the game's NPCs need."),
+            "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on {actor}'s way to {target}.",
+            "Whether an NPC walking there gets under it depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there."),
         [NotAssessedCode.NpcHeightUnread] = (
-            "{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}, and the height of {actor} could not be read from the load order.",
-            "Whether {actor} walks under it depends on how tall {actor} is."),
+            "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on {actor}'s way to {target}, and the height of {actor} could not be read from the load order.",
+            "Whether {actor}, walking there, gets under it depends on how tall {actor} is; nothing is said here for an NPC that runs there."),
         [NotAssessedCode.NpcNarrowingUnmeasured] = (
             "{object} from {mod} leaves a {width}-unit gap beside it on the way to {target}.",
             "Whether NPCs get through a gap that narrow depends on the game's pathfinding and the size of the NPC."),

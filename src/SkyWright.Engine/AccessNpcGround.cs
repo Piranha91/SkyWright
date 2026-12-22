@@ -56,13 +56,16 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         var open = new AccessVerdictBand(new AccessBand(null, false, null, false), null, null);
         if (actors is null) return new(open, null, NotAssessedCode.NpcHeightUnread);
         if (actors.Count == 0) return new(open, null, NotAssessedCode.NpcHeadRoomUnmeasured);
+        // plan 13.90 (2): the claim is for an NPC at a walk; an end whose trials were at another pace (or whose pace was not
+        // recorded) is open for it. A row the lab's rule does not govern (a test file's) has no trials to carry a pace
+        var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;
         AccessVerdictBand? band = null;
         foreach (var a in actors)
         {
             if (a.RaceHeight is not { } race || a.OwnHeight is not { } own) return new(open, a, NotAssessedCode.NpcHeightUnread);
             var body = new AccessActorScope(a.Body, race, own, a.PlacedScale, AccessUnderside.Flat, AccessGait.Walk);
             // each NPC's body reads only its own counts (the row lists several exact bodies, plan 13.85)
-            var mine = cal.ForScope(id, new AccessScopeClaim(body));
+            var mine = cal.ForScope(id, new AccessScopeClaim(body, Pace: pace));
             if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) return new(mine, a, NotAssessedCode.NpcHeadRoomUnmeasured);
             band = band is null ? mine : Both(band, mine);
         }
