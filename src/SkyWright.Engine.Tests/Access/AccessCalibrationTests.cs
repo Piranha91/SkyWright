@@ -695,16 +695,15 @@ public class AccessCalibrationTests
         // the NPC whose placed reference carries scale 1.3 in the plugin: observations, never ends (plan 13.49 (1))
         foreach (var h in new[] { 145.6f, 166.4f, 187.2f })
         {
-            var o = e.Observations.Single(x => MathF.Abs(x.Low - h) < 1e-3f);
+            var o = e.Observations.Single(x => MathF.Abs(x.Low - h) < 1e-3f && x.Context.Contains("placed reference", StringComparison.Ordinal));
             Assert.Equal((h, 4, 4, true), (o.High, o.Numerator, o.Denominator, o.Scored));
             Assert.Contains("placed reference carries scale 1.3", o.Context, StringComparison.Ordinal);
         }
         Assert.Contains("Its top lies below 145.6 u and is not placed", e.Known, StringComparison.Ordinal);
-        Assert.Contains("Run-time SetScale on an NPC has not been measured", e.Known, StringComparison.Ordinal);
         // the one earlier trial (Ratway hall), now in u: low the record's height above the navmesh, high above the feet
         foreach (var (lo, hi, n) in new[] { (100f, 110f, 0), (120f, 130f, 1), (140f, 150f, 1), (160f, 170f, 1) })
             Assert.Contains(e.Observations, o => o.Low == lo && o.High == hi && o.Numerator == n && o.Denominator == 1);
-        Assert.Equal(7, e.Observations.Count);
+        Assert.Equal(14, e.Observations.Count);
         Assert.Contains(LabPhaseD + "OVERHEAD-TOTALS-H1H2.md", e.Evidence);
         Assert.Contains(LabPhaseD + "runs/H1overhead/restoration.json", e.Evidence);
         Assert.Contains(LabPhaseD + "runs/H2overhead/restoration.json", e.Evidence);
@@ -1345,5 +1344,23 @@ public class AccessCalibrationTests
         // the field is read as a low and a high distance
         Assert.Equal(Because("the scope of trials of 'player.pick-side-reach' gives its eyeDistance distance as something other than a low and a high number of u, low first and neither negative"),
                      Refused(ShippedWith(id, o => o["appliesTo"]!["eyeDistance"] = new System.Text.Json.Nodes.JsonArray(157.1, 76.3))));
+    }
+    [Fact]
+    public void Game_H3overheadN_adds_head_room_observations_and_widens_no_scope()
+    {
+        // plan 13.53: own height 1.3 walked under 145.6, 166.4 and 187.2 u; SetScale 1.3 stopped at 120 and 128 u and walked
+        // under 136 and 144 u; 2 of 2 each, one game
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcHeadRoom;
+        var e = cal.Entry(id);
+        foreach (var h in new[] { 145.6f, 166.4f, 187.2f })
+            Assert.Single(e.Observations.Where(o => MathF.Abs(o.Low - h) < 1e-3f && o.Context.Contains("own height setting is 1.3", StringComparison.Ordinal) && o.Numerator == 2 && o.Denominator == 2));
+        foreach (var (h, n) in new[] { (120f, 0), (128f, 0), (136f, 2), (144f, 2) })
+            Assert.Single(e.Observations.Where(o => o.Low == h && o.Context.Contains("SetScale 1.3", StringComparison.Ordinal) && o.Numerator == n && o.Denominator == 2));
+        Assert.DoesNotContain("Run-time SetScale on an NPC has not been measured", e.Known, StringComparison.Ordinal);
+        // the scope does not widen: the measured body only
+        Assert.Equal(136f, cal.ForScope(id, new AccessScopeClaim(Actor: LadderNpc)).Band.Strict);
+        Assert.Null(cal.ForScope(id, new AccessScopeClaim(Actor: LadderNpc with { OwnHeight = 1.3f })).Band.Strict);
+        Assert.Contains(e.Evidence, x => x.EndsWith("phaseD/HANDBACK-H3overheadN.md", StringComparison.Ordinal));
     }
 }
