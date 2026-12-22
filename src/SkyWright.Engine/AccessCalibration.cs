@@ -111,6 +111,11 @@ public sealed record AccessBand(float? Generous, bool GenerousInclusive, float? 
     public bool StrictOpen => Strict is null;
 }
 
+/// <summary>A band as the detectors read it (plan 13.19 (3)): an end the lab measured but has not settled by its own rule is
+/// open here, and its reason says, in one plain sentence, what count it rests on and what the rule still asks for. The
+/// measured value stays in the file and in <see cref="AccessCalibrationEntry.Band"/>.</summary>
+public sealed record AccessVerdictBand(AccessBand Band, string? GenerousHeldOpen, string? StrictHeldOpen);
+
 /// <summary>What kind of thing an entry calibrates: a numeric threshold, a yes-or-no (or named) behaviour, or a ruling.</summary>
 public enum AccessEntryType { Threshold, Category, Rule }
 
@@ -139,6 +144,11 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     public string? Answer { get; init; }
     public string? Scope { get; init; }
     public IReadOnlyList<AccessObservation> Observations { get; init; } = [];
+    /// <summary>Whether any count of the entry names the lab games it ran in; an entry whose counts name none follows an
+    /// earlier source record and is exempt from the lab's rule.</summary>
+    public bool FromLabGames => Counts.Any(c => c.Games.Count > 0);
+    /// <summary>The band as the detectors read it: a measured end the lab's rule has not settled is open, with its reason.</summary>
+    public AccessVerdictBand Verdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
 }
 
 /// <summary>The file could not be used; the message is one plain sentence: what went wrong and what to try.</summary>
@@ -168,11 +178,16 @@ public sealed class AccessCalibration
     public AccessCalibrationEntry Entry(string id) => Entries.TryGetValue(id, out var e) ? e
         : throw new ArgumentException($"the access calibration has no behaviour '{id}'");
 
+    /// <summary>The band as measured, ends the lab has not yet settled included: for people and for the file's own checks.
+    /// A detector reads <see cref="ForVerdict"/>, <see cref="GenerousEnd"/> and <see cref="StrictEnd"/>.</summary>
     public AccessBand Band(string id) => Entry(id).Band;
-    /// <summary>The end that favours access (null: open).</summary>
-    public float? GenerousEnd(string id) => Band(id).Generous;
-    /// <summary>The end that is certain (null: open).</summary>
-    public float? StrictEnd(string id) => Band(id).Strict;
+    /// <summary>The band a verdict may use (plan 13.19 (3)): an end that rests on this lab's games is open until the lab's
+    /// rule settles it, and the reason says why.</summary>
+    public AccessVerdictBand ForVerdict(string id) => Entry(id).Verdict;
+    /// <summary>The end that favours access, as a verdict may use it (null: open, or measured and not yet settled).</summary>
+    public float? GenerousEnd(string id) => ForVerdict(id).Band.Generous;
+    /// <summary>The end that is certain, as a verdict may use it (null: open, or measured and not yet settled).</summary>
+    public float? StrictEnd(string id) => ForVerdict(id).Band.Strict;
     /// <summary>Whether a behaviour is settled: measured, or a rule. Observation and model rows are not settled.</summary>
     public bool IsSettled(string id) => Entry(id).Status is "measured" or "rule";
 
@@ -408,6 +423,25 @@ public sealed class AccessCalibration
                 throw Refuse(source, $"the generous end {Num(gEnd)} of '{id}' rests on no scored count at that value in which every trial failed");
         }
 
+        // the lab's rule (plan 13.19, sharpened by 13.20; lab/CAL-PLAN.md: every borderline rung gets at least four attempts
+        // across at least two fresh games): an end that rests on this lab's games is settled only by one count at that end's
+        // own value, and at no other value, holding at least four attempts in at least two distinct games (a game named
+        // twice counts once), every one passed for the strict end and every one failed for the generous end. A count pooled
+        // over several values never settles an end. An entry whose counts name no games follows an earlier source record
+        // and is exempt.
+        string? gHeld = null, sHeld = null;
+        if (type == AccessEntryType.Threshold && counts.Any(k => k.Games.Count > 0))
+        {
+            bool higher = favours == AccessFavours.Higher;
+            if (s is { } sEnd)
+                sHeld = HeldOpen(id, unit, "strict", sEnd, true,
+                    counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)));
+            if (g is { } gEnd)
+                gHeld = HeldOpen(id, unit, "generous", gEnd, false,
+                    counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)));
+        }
+        var verdict = new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld);
+
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
         foreach (var p in ev.EnumerateArray())
@@ -425,9 +459,35 @@ public sealed class AccessCalibration
                                           Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source))
         {
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
-            Scope = scope.Length > 0 ? scope : null, Observations = observations,
+            Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict,
         };
     }
+
+    /// <summary>Whether every value of a count is the end itself, or rounds to it on the end's side: only then are all its
+    /// trials attempts at that end's own value.</summary>
+    static bool OnlyAt(AccessCount k, float end, Func<float, float> round) =>
+        k.At.Count > 0 && k.At.All(v => Same(v, end) || Same(round(v), end));
+
+    /// <summary>Null when the end is settled by the lab's rule; otherwise the one plain sentence a detector gives for holding it
+    /// open, naming the count it rests on and what the rule still asks for.</summary>
+    static string? HeldOpen(string id, string unit, string side, float end, bool strict, IEnumerable<AccessCount> atEnd)
+    {
+        var best = atEnd.Select(k => (Attempts: k.Games.Sum(x => x.Trials), Games: k.Games.Select(x => x.Game).Distinct(StringComparer.Ordinal).Count()))
+                        .OrderByDescending(t => t.Attempts >= 4 && t.Games >= 2).ThenByDescending(t => t.Attempts).ThenByDescending(t => t.Games)
+                        .Select(t => ((int Attempts, int Games)?)t).FirstOrDefault();
+        if (best is { Attempts: >= 4, Games: >= 2 }) return null;
+        string what = $"The {side} end {Num(end)} {unit} of '{id}' is open for verdicts";
+        if (best is not { } b)
+            return what + $": no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.";
+        string outcome = strict ? "every one passed" : "every one failed";
+        var missing = new List<string>();
+        if (b.Attempts < 4) missing.Add(4 - b.Attempts == 1 ? "one more attempt" : $"{Words(4 - b.Attempts)} more attempts");
+        if (b.Games < 2) missing.Add("a second game");
+        return what + $": it rests on {b.Attempts} {(b.Attempts == 1 ? "attempt" : "attempts")} in {Words(b.Games)} {(b.Games == 1 ? "game" : "games")}, {outcome}, "
+                    + $"and the lab's rule asks for at least four attempts across at least two games, so it needs {string.Join(" and ", missing)}.";
+    }
+
+    static string Words(int n) => n switch { 1 => "one", 2 => "two", 3 => "three", 4 => "four", 5 => "five", 6 => "six", 7 => "seven", 8 => "eight", 9 => "nine", _ => n.ToString(CultureInfo.InvariantCulture) };
 
     static bool Same(float a, float b) => MathF.Abs(a - b) < 1e-3f;
     static string Num(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
