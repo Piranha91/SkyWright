@@ -194,4 +194,110 @@ public class AccessS2DetectionReviewTests
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NotImplemented")),
                      Review.Named(s, [s.F.Master, rug], Part.Outcome | Part.Codes));
     }
+
+    // ---- point 13 (plan 13.21 (1)): a search stopped by the depth budget is open in both passes ------------------------
+
+    /// <summary>A small room of the master: a floor and a 64 u navmesh grid with a door triangle at each given point.</summary>
+    static FixtureRoom Room(Scene s, string name, float w, float d)
+    {
+        var r = s.L(s.F.Room(name));
+        s.F.Master.Floor(r, 0, 0, w, d);
+        return r;
+    }
+
+    [Theory]
+    [InlineData(false, 4, "outcome Accessible at Completion")]
+    [InlineData(false, 2, "outcome NotAssessed at Start: DoorFollowDepth")]
+    [InlineData(true, 4, "outcome Accessible at Completion")]
+    [InlineData(true, 2, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorFollowDepth")]
+    public void Point13_the_direct_door_gone_and_the_only_detour_one_door_over_the_budget_is_open_never_lost(bool pocket, int depth, string outcome)
+    {
+        // Home holds the guest. Before the selection its west door leads straight into the hall by the chair (one door).
+        // Gone, a selected plugin, stands a block over that door, so the only way left is the detour Home, C1, C2, hall
+        // (three doors). With a budget of four doors the detour is followed and the chair is reached; with a budget of two the
+        // search stops one door short and the use is open, never lost. With the pocket, a third door of Home leads into the
+        // hall's closed north-west pocket: an arrival there does not cancel the stop (the step it stops at is the walk to the
+        // chair, since the guest does start in the hall).
+        var s = new Scene((pocket ? "S2r13p" : "S2r13") + depth);
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        if (pocket) Review.Pocket(s, hall);
+        var home = Room(s, "Home", 512, 512);
+        var c1 = Room(s, "CorridorOne", 256, 256);
+        var c2 = Room(s, "CorridorTwo", 256, 256);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var direct = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                                 hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        var a = m.LoadDoors(home, new Vector3(504, 256, 0), Review.Facing(-1, 0), new Vector3(448, 256, 0),
+                            c1, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        var b = m.LoadDoors(c1, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                            c2, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        var c = m.LoadDoors(c2, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                            hall, new Vector3(1016, 256, 0), Review.Facing(-1, 0), new Vector3(960, 256, 0));
+        var homeNav = NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), direct.Here.Key).DoorAt(new Vector2(480, 256), a.Here.Key);
+        var hallDoors = new List<(Vector2, FixtureRef)> { (new Vector2(992, 128), direct.There), (new Vector2(992, 256), c.There) };
+        if (pocket)
+        {
+            var p = m.LoadDoors(home, new Vector3(256, 504, 0), Review.Facing(0, -1), new Vector3(256, 448, 0),
+                                hall, new Vector3(8, 448, 0), Review.Facing(1, 0), new Vector3(64, 448, 0));
+            homeNav.DoorAt(new Vector2(256, 480), p.Here.Key);
+            hallDoors.Add((new Vector2(32, 448), p.There));
+        }
+        m.Navmesh(home, homeNav);
+        m.Navmesh(c1, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), a.There.Key).DoorAt(new Vector2(224, 128), b.Here.Key));
+        m.Navmesh(c2, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), b.There.Key).DoorAt(new Vector2(224, 128), c.Here.Key));
+        Review.HallNav(s, hall, [.. hallDoors]);
+        Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
+        var gone = s.F.Plugin("Gone");
+        s.L(gone.Solid(home, new Vector3(40, 256, 0), new Vector3(80, 160, 256)), "block");
+        var rug = Review.Rug(s, hall);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, gone, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
+        Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
+    }
+
+    // ---- point 14 (plan 13.21 (2)): depth belongs to the path, not to the cell ----------------------------------------
+
+    [Theory]
+    [InlineData(false, 2, "outcome NotAssessed at Start: DoorFollowDepth")]
+    [InlineData(true, 2, "outcome NotAssessed at Start: DoorFollowDepth")]
+    [InlineData(false, 3, "outcome Accessible at Completion")]
+    [InlineData(true, 3, "outcome Accessible at Completion")]
+    public void Point14_a_short_way_into_one_island_does_not_make_a_longer_way_into_another_island_short(bool reversed, int depth, string outcome)
+    {
+        // Annex is split by a wall at x 256. Home's west door leads into its west island (one door); Home's east door leads into
+        // Passage, whose door leads into Annex's east island (two doors). Only the east island has the door into the hall by the
+        // chair, so the hall is three doors away. With a budget of two the search stops; with three the chair is reached; the
+        // order in which Home lists its two doors changes nothing.
+        var s = new Scene((reversed ? "S2r14b" : "S2r14a") + depth);
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = Room(s, "Home", 512, 512);
+        var passage = Room(s, "Passage", 256, 256);
+        var annex = Room(s, "Annex", 512, 256);
+        m.Wall(annex, new Vector2(256, 0), new Vector2(256, 256));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        (FixtureRef Here, FixtureRef There) West() => m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                                                                annex, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        (FixtureRef Here, FixtureRef There) East() => m.LoadDoors(home, new Vector3(504, 256, 0), Review.Facing(-1, 0), new Vector3(448, 256, 0),
+                                                                passage, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        (FixtureRef Here, FixtureRef There) w, e;
+        if (reversed) { w = West(); e = East(); } else { e = East(); w = West(); }
+        var pa = m.LoadDoors(passage, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                             annex, new Vector3(504, 128, 0), Review.Facing(-1, 0), new Vector3(448, 128, 0));
+        var ah = m.LoadDoors(annex, new Vector3(384, 248, 0), Review.Facing(0, -1), new Vector3(384, 192, 0),
+                             hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        m.Navmesh(home, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), w.Here.Key).DoorAt(new Vector2(480, 256), e.Here.Key));
+        m.Navmesh(passage, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), e.There.Key).DoorAt(new Vector2(224, 128), pa.Here.Key));
+        m.Navmesh(annex, NavShape.Grid(0, 0, 512, 256, 0, 64).DoorAt(new Vector2(32, 128), w.There.Key)
+                                                            .DoorAt(new Vector2(480, 128), pa.There.Key).DoorAt(new Vector2(384, 224), ah.Here.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 128), ah.There));
+        Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
+        var rug = Review.Rug(s, hall);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
+        Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
+    }
 }
