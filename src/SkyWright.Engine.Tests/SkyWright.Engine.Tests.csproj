@@ -48,6 +48,7 @@
     <ProjectReference Include="..\SkyWright.Patch\SkyWright.Patch.csproj" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderRead.cs" Link="Harness\AccessOrderRead.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArms.cs" Link="Harness\AccessArms.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessRealScenes.cs" Link="Harness\AccessRealScenes.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\NavViews.cs" Link="Harness\NavViews.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\BaseGamePlugins.cs" Link="Harness\BaseGamePlugins.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\HarnessTarget.cs" Link="Harness\HarnessTarget.cs" />

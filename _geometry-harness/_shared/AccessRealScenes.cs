@@ -1,0 +1,245 @@
+using System.Diagnostics;
+using System.Numerics;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
+
+namespace HarnessShared;
+
+// THE ACCESS CHECKS' REAL SCENE SOURCE (plan 10R.7; stage S3 part a). The engine asks for an arm by id (combined, the previous
+// arm, (i) of some selected mods, (ii) of one) and reads it through IAccessArmView. This source answers from an evaluation's
+// arm-orders file: the previous and the candidate arm are their own candidate files, (i) and (ii) are the lists
+// AccessArmSynthesis makes from them; each arm is opened whole by an IAccessArmOpener (npcaccessprobe opens it from the MO2
+// instance with the census's own code, AccessArmOpen; a test opens fixture plugins) and walked by AccessOrderRead, so a
+// synthesised arm's references, exterior doors and moved references are its own and never borrowed from the candidate's walk.
+// An arm it cannot build, and every undo set (not yet performed here), is answered through AccessArmBuild.Failure, the
+// interface's not-assessed route, with the reason; it never returns an empty arm as if it were read.
+
+/// <summary>One arm opened whole: its walk, its plugins in load order (their paths), how it reads a model file (its own folders
+/// and archives), which folder provides each of its plugins, and what to close when the source is done.</summary>
+public sealed record AccessOpenedArm(AccessOrderRead Read, IReadOnlyList<ISkyrimModGetter> Mods, IReadOnlyList<string> Paths,
+                                     AccessShapeSource Shape, Func<string, string?> ProviderOf, IDisposable? Owner);
+
+/// <summary>Opens an arm by its plugin and folder lists (in the candidate arm's order and priority). <c>candidatePath</c> is the
+/// evaluation's own candidate file for the previous and the candidate arm, null for a synthesised arm.</summary>
+public interface IAccessArmOpener
+{
+    AccessOpenedArm Open(string label, IReadOnlyList<string> plugins, IReadOnlyList<string> mods, string? candidatePath);
+}
+
+public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
+{
+    readonly AccessArmOrders _o;
+    readonly (IReadOnlyList<string> Plugins, IReadOnlyList<string> Mods) _prev, _cand;
+    readonly IAccessArmOpener _opener;
+    readonly IReadOnlyList<PrimitiveMeasurement>? _markers;
+    readonly IReadOnlySet<string>? _judge;
+    readonly Dictionary<string, AccessArmBuild> _built = new(StringComparer.Ordinal);
+    readonly Dictionary<string, AccessArmBuild> _byIdentity = new(StringComparer.Ordinal);
+    readonly List<IDisposable> _owners = new();
+    AccessOpenedArm? _combined;
+    AccessArmBuild? _previous;
+
+    /// <summary>Every arm asked for, in order: the key, how it was answered (opened with so many plugins, the same as another
+    /// arm, or why it was not built) and the seconds it took.</summary>
+    public readonly List<(string Arm, string How, double Seconds)> Log = new();
+
+    /// <param name="judge">The interior cells whose uses are judged (form keys or editor ids); null: every cell. Every cell
+    /// stays readable, so a walk through doors still reaches rooms outside it.</param>
+    public AccessRealScenes(AccessArmOrders orders, IReadOnlyList<string> prevPlugins, IReadOnlyList<string> prevMods,
+                            IReadOnlyList<string> candPlugins, IReadOnlyList<string> candMods, IAccessArmOpener opener,
+                            IReadOnlyList<PrimitiveMeasurement>? markers, IReadOnlySet<string>? judge)
+    {
+        _o = orders; _prev = (prevPlugins, prevMods); _cand = (candPlugins, candMods);
+        _opener = opener; _markers = markers; _judge = judge;
+    }
+
+    /// <summary>The source of an evaluation on disk: the two arms' lists are their candidate files'.</summary>
+    public static AccessRealScenes ForEvaluation(AccessArmOrders orders, IAccessArmOpener opener, IReadOnlyList<PrimitiveMeasurement>? markers,
+                                                 IReadOnlySet<string>? judge)
+    {
+        var p = CandidateFile.Read(orders.Previous.Candidate);
+        var c = CandidateFile.Read(orders.Candidate.Candidate);
+        return new AccessRealScenes(orders, p.Plugins, p.Mods ?? [], c.Plugins, c.Mods ?? [], opener, markers, judge);
+    }
+
+    /// <summary>The selection record the engine reads (plan 10R.2), from the arm-orders file.</summary>
+    public AccessArmSelection Selection
+    {
+        get
+        {
+            var sel = _o.Selection.Select(m => new AccessSelectedMod(m.Mod, m.Plugins, m.Folders)).ToList();
+            return _o.EntryKind == AccessArmOrders.Lab
+                ? new AccessArmSelection(AccessEntryKind.Lab, AccessArms.Dependencies, AccessArms.Combined, sel)
+                : AccessArmSelection.InPlace([.. sel]);
+        }
+    }
+
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
+    {
+        if (undo.Count > 0)
+            return new(arm, undo, [], null, $"npcaccessprobe cannot yet rebuild a setup with {string.Join(" and ", undo.Select(u => u.Label ?? u.Cause))} undone");
+        if (_built.TryGetValue(arm, out var b)) return b;
+        var sw = Stopwatch.StartNew();
+        string how;
+        try { (b, how) = BuildArm(arm); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            how = $"not built: {ex.Message.TrimEnd('.')}";
+            b = new(arm, [], [], null, $"its plugins could not be read ({ex.Message.TrimEnd('.')})");
+        }
+        Log.Add((arm, how, sw.Elapsed.TotalSeconds));
+        return _built[arm] = b;
+    }
+
+    (AccessArmBuild, string) BuildArm(string arm)
+    {
+        if (arm == AccessArms.Combined) return Opened(arm, Combined(), $"opened, {Combined().Paths.Count} plugins");
+        var prevState = AccessPreviousState.Parse(arm);
+        if (arm == _o.Previous.Arm || prevState is { Kind: AccessPreviousKind.Arm } pa && pa.Arm == _o.Previous.Arm)
+        {
+            if (_previous is { } known) return (known with { Arm = arm }, $"the same as {known.Arm}");
+            var opened = Keep(_opener.Open(_o.Previous.Arm, _prev.Plugins, _prev.Mods, _o.Previous.Candidate));
+            var r = Opened(arm, opened, $"opened, {opened.Paths.Count} plugins");
+            _previous = r.Item1;
+            return r;
+        }
+        if (prevState is null || prevState.Problem() is not null || prevState.Kind == AccessPreviousKind.Arm)
+            return (Failed(arm, $"the evaluation builds no setup named '{arm}'"), "not built: no such setup");
+        var names = new List<string>();
+        foreach (var m in prevState.Mods)
+        {
+            if (_o.Selection.FirstOrDefault(s => string.Equals(s.Mod, m, StringComparison.OrdinalIgnoreCase)) is not { } sm)
+                return (Failed(arm, $"the evaluation selected no mod named '{m}'"), "not built: an unselected mod");
+            names.Add(sm.Mod);
+        }
+        var comb = Combined();
+        var masters = comb.Read.Names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => (IReadOnlyList<string>)comb.Mods[x.i].ModHeader.MasterReferences
+                                                       .Select(r => r.Master.FileName.String).ToList(), StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<string>? MastersOf(string p) => masters.TryGetValue(p, out var l) ? l : null;
+        string label = prevState.Kind == AccessPreviousKind.ModsOwnArm ? $"(i) {string.Join(" + ", names)}" : $"(ii) {names[0]}";
+        var syn = prevState.Kind == AccessPreviousKind.ModsOwnArm
+            ? AccessArmSynthesis.ArmI(_o, _prev.Plugins, _prev.Mods, _cand.Plugins, _cand.Mods, names, MastersOf, label)
+            : AccessArmSynthesis.ArmII(_o.Selection.First(s => s.Mod == names[0]), _cand.Plugins, _cand.Mods, MastersOf, BaseGamePlugins.IsBaseGame, comb.ProviderOf, label);
+        if (syn.Refusal is { } why) return (Failed(arm, why.TrimEnd('.')), "not built: " + why);
+        if (_byIdentity.TryGetValue(syn.Identity, out var same)) return (same with { Arm = arm }, $"the same plugins and folders as {same.Arm}");
+        var arms = Keep(_opener.Open(label, syn.Plugins, syn.Mods, null));
+        var (built, how) = Opened(arm, arms, $"opened as {label}, {arms.Paths.Count} plugins");
+        _byIdentity[syn.Identity] = built;
+        return (built, how);
+    }
+
+    AccessOpenedArm Combined() => _combined ??= Keep(_opener.Open(_o.Candidate.Arm, _cand.Plugins, _cand.Mods, _o.Candidate.Candidate));
+
+    AccessOpenedArm Keep(AccessOpenedArm a) { if (a.Owner is { } d) _owners.Add(d); return a; }
+
+    (AccessArmBuild, string) Opened(string arm, AccessOpenedArm a, string how)
+    {
+        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, _judge);
+        AccessMeshReader meshes = path => a.Shape(path).Facts;
+        return (new AccessArmBuild(arm, [], a.Paths, meshes) { View = view }, how);
+    }
+
+    static AccessArmBuild Failed(string arm, string why) => new(arm, [], [], null, why);
+
+    public void Dispose()
+    {
+        foreach (var d in _owners) d.Dispose();
+        _owners.Clear();
+    }
+}
+
+/// <summary>One arm as the access checks read it (IAccessArmView), over its own order walk: each cell's scene built by the
+/// engine's scene builder over the arm's model reader, the uses from the walk's population, and the load-door arrivals into a
+/// cell indexed once over every interior cell and every exterior reference of the arm. Uses are listed only for the judged
+/// cells (every cell when none is named); scenes, arrivals and names answer for every cell.</summary>
+public sealed class AccessReadArmView : IAccessArmView
+{
+    readonly AccessOrderRead _read;
+    readonly AccessOrderRead.PluginSet _set;
+    readonly AccessShapeSource _shape;
+    readonly AccessSceneBuilder.Options _opts;
+    readonly IReadOnlySet<string>? _judge;
+    readonly Dictionary<FormKey, AccessOrderRead.View> _views = new(), _refViews = new();
+    readonly Dictionary<string, AccessScene?> _scenes = new(StringComparer.Ordinal);
+    IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>>? _named;
+    Dictionary<string, List<AccessArrival>>? _arrivals;
+
+    /// <summary>Seconds spent building each cell's scene, and when each judged cell's uses were asked for (the check asks for a
+    /// cell's uses once, then assesses them, so the time to the next ask is the time spent on that cell).</summary>
+    public readonly Dictionary<string, double> SceneSeconds = new(StringComparer.Ordinal);
+    public readonly List<(string Cell, int Uses, TimeSpan At)> UsesAsked = new();
+    public readonly Stopwatch Clock = Stopwatch.StartNew();
+
+    public AccessReadArmView(AccessOrderRead read, AccessOrderRead.PluginSet set, AccessShapeSource shape, CollisionLayerTable layers,
+                             IReadOnlyList<PrimitiveMeasurement>? markers, IReadOnlySet<string>? judge)
+    {
+        _read = read; _set = set; _shape = shape; _judge = judge;
+        _opts = new AccessSceneBuilder.Options(CollisionLayers.IsActorSolid, layers, markers);
+        Cells = read.Cells.Select(c => c.ToString()).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        _cellSet = Cells.ToHashSet(StringComparer.Ordinal);
+    }
+
+    readonly HashSet<string> _cellSet;
+    public IReadOnlyList<string> Cells { get; }
+
+    /// <summary>Whether the cell's uses are judged: no cell named, or the cell named by its form key or its editor id.</summary>
+    public bool Judged(string cell) =>
+        _judge is null || _judge.Contains(cell) || _read.CellEditorId(FormKey.Factory(cell)) is { } e && _judge.Contains(e);
+
+    AccessOrderRead.View View(FormKey cell) => _views.TryGetValue(cell, out var v) ? v : _views[cell] = _read.ViewOf(cell, _set);
+
+    /// <summary>The cell's references only (no navmesh link matching): for names and arrivals.</summary>
+    AccessOrderRead.View RefView(FormKey cell) =>
+        _views.TryGetValue(cell, out var v) ? v : _refViews.TryGetValue(cell, out v) ? v : _refViews[cell] = _read.ViewOf(cell, _set, matchLinks: false);
+
+    public AccessScene? Scene(string cell)
+    {
+        if (_scenes.TryGetValue(cell, out var s)) return s;
+        if (!_cellSet.Contains(cell)) return _scenes[cell] = null;
+        var sw = Stopwatch.StartNew();
+        var v = View(FormKey.Factory(cell));
+        s = _scenes[cell] = AccessSceneBuilder.Build(v.Cell, v.Set.Name, _read.SceneInputs(v), v.Navmeshes, v.BorderMismatch, _shape, _opts);
+        SceneSeconds[cell] = sw.Elapsed.TotalSeconds;
+        return s;
+    }
+
+    public IReadOnlyList<AccessCandidateUse> Uses(string cell)
+    {
+        if (!_cellSet.Contains(cell) || !Judged(cell)) return [];
+        var uses = _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set)).Uses;
+        UsesAsked.Add((cell, uses.Count, Clock.Elapsed));
+        return uses;
+    }
+
+    public IReadOnlyList<AccessArrival> Arrivals(string cell)
+    {
+        if (_arrivals is null)
+        {
+            var idx = new Dictionary<string, List<AccessArrival>>(StringComparer.Ordinal);
+            void Add(FormKey door, Vec3 at, string? from)
+            {
+                if (CellOf(door) is not { } into) return;
+                (idx.TryGetValue(into, out var l) ? l : idx[into] = new()).Add(new AccessArrival(door, new Vector3(at.X, at.Y, at.Z), from));
+            }
+            foreach (var c in Cells)
+                foreach (var r in RefView(FormKey.Factory(c)).Refs)
+                    if (r.Presence.Enabled && r.Ref.Teleport is { } tp) Add(tp.Door, tp.Arrival, c);
+            foreach (var (_, (_, _, r)) in _read.ExteriorRefs)
+                if (r is { Teleport: { } tp } && !r.InitiallyDisabled) Add(tp.Door, tp.Arrival, null);
+            _arrivals = idx;
+        }
+        return _arrivals.TryGetValue(cell, out var res) ? res : [];
+    }
+
+    public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
+
+    public string Place(string cell) => _read.CellEditorId(FormKey.Factory(cell)) ?? cell;
+
+    public string Name(FormKey reference)
+    {
+        string? edid = null;
+        if (_read.LastOf(reference) is { Interior: true } l && RefView(l.Cell).Of(reference) is { } v) edid = v.Base?.EditorId ?? v.Ref.EditorId;
+        return $"{edid ?? reference.ToString()} ({reference})";
+    }
+}
