@@ -375,6 +375,23 @@ public sealed class AccessNpcGround
         return 0;
     }
 
+    /// <summary>The solids standing on the edge of <paramref name="inside"/> (a reach of this pass): those on a neighbouring sample
+    /// the links and the step allow, or across the step to it, the one met most often first.</summary>
+    public IEnumerable<int> FrontierSolids(IReadOnlySet<int> inside, AccessPass pass, int? except)
+    {
+        var count = new Dictionary<int, int>();
+        foreach (var k in inside)
+            foreach (var n in Neighbours(k))
+            {
+                if (inside.Contains(n)) continue;
+                var s = _samples[k]; var t = _samples[n];
+                if (MathF.Abs(t.P.Z - s.P.Z) > Body(pass).StepUp || (!Joined(s.Tri, t.Tri, pass) && !Joined(t.Tri, s.Tri, pass))) continue;
+                foreach (var o in StoppersAt(t.P, pass, except, unread: false).Concat(StoppersOn(s.P, t.P, pass, except, unread: false)).Distinct())
+                    count[o] = count.GetValueOrDefault(o) + 1;
+            }
+        return count.OrderByDescending(c => c.Value).ThenBy(c => c.Key).Select(c => c.Key);
+    }
+
     /// <summary>The plugin whose navmesh holds a triangle.</summary>
     public string PluginOf(NavGraph.TriRef tri) => Scene.Navmeshes.First(n => n.Geometry.FormKey == tri.Mesh).Plugin;
 

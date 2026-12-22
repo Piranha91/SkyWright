@@ -482,11 +482,18 @@ sealed class NpcAccessRun(AccessCheckInput input)
             && g.StripsCrossed(before, after, AccessPass.Generous).Select(c => g.StripWidth(c.Strip, c.From, c.To)).DefaultIfEmpty(-1).Min() is var narrow && narrow >= 0)
             return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, ("target", targetName), ("width", Num(narrow)), ("place", place));
         if (!g.WallsStop)
+        {
+            NotAssessedReason Wall(int w) => NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)),
+                ("mod", g.Scene.Refs[w].Plugin), ("width", Num(g.WalkingGroundSpan(w))), ("target", targetName));
+            // a solid where the body stands to enter the seat
             foreach (var a in stands)
                 if (g.StoppersAt(a.Stand, AccessPass.Strict, seatRef, unread: false).Concat(g.StoppersAt(a.Edge, AccessPass.Strict, seatRef, unread: false))
                      .FirstOrDefault(-1) is var w && w >= 0)
-                    return NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
-                                                ("width", Num(g.WalkingGroundSpan(w))), ("target", targetName));
+                    return Wall(w);
+            // a solid across the route: the one standing most often on the edge of the strict reach
+            if (g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).FirstOrDefault(-1) is var across && across >= 0)
+                return Wall(across);
+        }
         if (_cal.Band(AccessBehaviours.SeatEntryOffWalkingGround).Strict is null)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, ("side", stands[0].Side), ("target", targetName),
                                         ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))));

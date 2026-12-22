@@ -37,6 +37,29 @@ public class AccessCase3OneWallTests
         return (s, chair, plugin, wall);
     }
 
+    /// <summary>A wall across the route, away from the seat, while npc.wall-on-walking-ground is open (test file
+    /// test-measured-wall-open.json, otherwise test-measured.json, so the entry band is settled): a later plugin stands a wall
+    /// 256 high across the whole hall at x 512, from the south wall to the north wall, on the master's intact navmesh. The door
+    /// is in the west, the chair in the north-east corner facing south with its front open. The strict pass stops at the wall
+    /// and names it; the generous pass lets a solid on intact walking ground stand aside, so no loss is proved. The width is
+    /// the wall's length over walking ground: the hall's depth.</summary>
+    [Fact]
+    public void A_wall_across_the_route_away_from_the_seat_is_named_while_walls_on_walking_ground_are_unmeasured()
+    {
+        var s = new Scene("Ac3r");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var plugin = s.F.Plugin("Wall");
+        var wall = s.L(plugin.Wall(hall, new Vector2(512, 0), new Vector2(512, Scene.HallY)), "route wall");
+        var run = s.Run(Cal.Test, [s.F.Master, plugin], testFile: "test-measured-wall-open.json");
+        s.Check(new Expect().Warnings(0)
+                 .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName),
+                                ("width", "512"), ("target", s.Name(chair))))),
+                run, Show.Warnings | Show.NpcUses);
+    }
+
     [Theory]
     [InlineData(Cal.Test)]
     [InlineData(Cal.Shipped)]
