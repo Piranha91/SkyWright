@@ -16,6 +16,9 @@ public enum NotAssessedCode
     ShapeUnboundedInCell,
     /// <summary>The search for the ways into a place stopped after its own continuation (plan 11.2).</summary>
     SearchLimit,
+    /// <summary>The check stopped at the run's budget before it finished measuring this use (coordinator, turn 10): the use is
+    /// open, never out of reach.</summary>
+    RunBudgetReached,
     /// <summary>The blame search for one use stopped after its own continuation without a repair (plan 2.8, 11.2).</summary>
     BlameSearchLimit,
     NpcGapUnmeasured,
@@ -41,6 +44,9 @@ public enum NotAssessedCode
     ReservationUnmeasured,
     PlayerStepUnmeasured,
     PlayerBodyUnmeasured,
+    /// <summary>A running jump on the player's way is credited only with positive evidence of its run-up (plan 13.36, 13.52);
+    /// here the run-up before it was not measured, so the way is open.</summary>
+    RunUpUnmeasured,
     PlayerGapWalkUnmeasured,
     SlopeUnmeasured,
     JumpLimitsUnmeasured,
@@ -74,6 +80,15 @@ public enum NotAssessedCode
     OutdoorLegUnmeasured,
     /// <summary>A named actor's way continues through a door into a room whose scene could not be read (plan 13.23 (1)).</summary>
     DoorSceneUnread,
+    /// <summary>A door on the way is there only if its enable chain says so, and the chain could not be read to its end (a
+    /// parent the load order does not place, or a loop): whether the door exists when the room loads is not known.</summary>
+    DoorPresenceUnresolved,
+    /// <summary>A room larger than the area the scan measures one room in (plan 13.50 (3)): it is refused whole and nothing in
+    /// it is judged.</summary>
+    SceneTooLarge,
+    /// <summary>A way the check follows passes through a room the run was not asked to measure (not among
+    /// <see cref="AccessCheckInput.Cells"/>), so it was not read (brief S2 turn 10 item (3)): the way is open, never a loss.</summary>
+    RoomNotScanned,
     NavmeshBorderMismatch,
     UndoNotPerformed,
     BaselineNotMeasured,
@@ -170,7 +185,7 @@ public sealed record NotAssessedReason
 
     /// <summary>The placeholders whose value is a measured number (units, a count, degrees).</summary>
     public static readonly IReadOnlySet<string> Numeric = new HashSet<string>(StringComparer.Ordinal)
-        { "width", "height", "distance", "rooms", "doors", "count", "angle", "tried", "changes", "level", "passed", "refused" };
+        { "width", "height", "distance", "rooms", "doors", "count", "angle", "tried", "changes", "level", "passed", "refused", "seconds" };
 
     /// <summary>For the reasons about a measured quantity, the second part used when the calibration row holds a measured
     /// bracket (plan 11.1): what the lab saw at each end, {passed} and {refused}, and that the value lies between them. A
@@ -226,6 +241,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.ShapeUnread] = ("an unread collision shape of {object} on the only way to {target}", "file path", "which file could not be read or why"),
         [NotAssessedCode.ShapeUnboundedInCell] = ("an unread collision shape of {object} in {place}", "file path", "which file could not be read or how far the shape reaches"),
         [NotAssessedCode.SearchLimit] = ("that its search for the ways into {place} stopped at a limit", "count of the rooms and doors followed", "how far the search reached"),
+        [NotAssessedCode.RunBudgetReached] = ("that it stopped at its budget in {place} before measuring the way to {target}", "budget", "how long the scan ran"),
         [NotAssessedCode.BlameSearchLimit] = ("that its search for what keeps {target} out of reach stopped at a limit", "count of the combinations tried", "how far the search reached"),
         [NotAssessedCode.NpcGapUnmeasured] = ("a break in the navmesh on the way to {target}", "width", "whether NPCs can cross it"),
         [NotAssessedCode.RemovedLinkOnly] = ("a removed navmesh link on the way to {target}", "place or mod", "where the link was or which mod removed it"),
@@ -244,6 +260,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.ReservationUnmeasured] = ("{target} claimed by {actor}", "route for that NPC", "whether that NPC can still reach it"),
         [NotAssessedCode.PlayerStepUnmeasured] = ("a step by {object} on the way to {target}", "height", "whether the player can step up it"),
         [NotAssessedCode.PlayerBodyUnmeasured] = ("an opening by {object} on the way to {target}", "width", "whether the player fits through it"),
+        [NotAssessedCode.RunUpUnmeasured] = ("a running jump at {place} on the way to {target}", "run-up", "whether the player has room to run up to it"),
+        [NotAssessedCode.DoorPresenceUnresolved] = ("that the door {object} on the way to {target} rests on an enable chain", "end of the chain", "whether the door is there"),
+        [NotAssessedCode.SceneTooLarge] = ("that {place} was too large to measure", "size of the room", "how large the room is"),
         [NotAssessedCode.PlayerGapWalkUnmeasured] = ("a gap in the floor on the way to {target}", "width", "whether the player can walk across it"),
         [NotAssessedCode.SlopeUnmeasured] = ("the slope of {object} on the way to {target}", "angle", "whether the player can walk up it"),
         [NotAssessedCode.JumpLimitsUnmeasured] = ("a jump on the way from {place} to {target}", "height", "whether the player can make it"),
@@ -266,6 +285,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcStartOnNarrowNavmesh] = ("that {actor} starts on a narrow piece of navmesh", "width", "how narrow the navmesh is where {actor} starts"),
         [NotAssessedCode.OutdoorLegUnmeasured] = ("that the way from {place} continues outdoors through {object}", "name of the door", "which door leads outdoors"),
         [NotAssessedCode.DoorSceneUnread] = ("that the door {object} leads into {place}, which could not be read", "name of the place", "where the door leads"),
+        [NotAssessedCode.RoomNotScanned] = ("that the way to {target} passes through {place}, which it did not read", "name of the place", "which room the way passes through"),
         [NotAssessedCode.NavmeshBorderMismatch] = ("a gap at the border of the navmesh of {mod}", "distance", "how far apart the two navmeshes end"),
         [NotAssessedCode.UndoNotPerformed] = ("that undoing {unit} failed", "name of the use", "which use it would have brought back"),
         [NotAssessedCode.BaselineNotMeasured] = ("that the setup with {mod} and its masters alone could not be built", "name of the use", "whether that use was within reach before"),
@@ -312,6 +332,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.ShapeUnboundedInCell] = ["object", "file", "why", "place"],
         [NotAssessedCode.SearchLimit] = ["place", "rooms", "doors"],
         [NotAssessedCode.BlameSearchLimit] = ["place", "tried", "changes", "target"],
+        [NotAssessedCode.RunBudgetReached] = ["seconds", "place"],
         [NotAssessedCode.NpcGapUnmeasured] = ["target", "width", "place"],
         [NotAssessedCode.RemovedLinkOnly] = ["mod", "place", "target"],
         [NotAssessedCode.NpcWallUnmeasured] = ["object", "mod", "width", "target"],
@@ -329,6 +350,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.ReservationUnmeasured] = ["target", "actor"],
         [NotAssessedCode.PlayerStepUnmeasured] = ["target", "height", "object"],
         [NotAssessedCode.PlayerBodyUnmeasured] = ["target", "width", "object"],
+        [NotAssessedCode.RunUpUnmeasured] = ["place", "target"],
+        [NotAssessedCode.DoorPresenceUnresolved] = ["object", "target"],
+        [NotAssessedCode.SceneTooLarge] = ["place", "width"],
         [NotAssessedCode.PlayerGapWalkUnmeasured] = ["place", "target", "width"],
         [NotAssessedCode.SlopeUnmeasured] = ["target", "object", "angle"],
         [NotAssessedCode.JumpLimitsUnmeasured] = ["place", "target", "height"],
@@ -351,6 +375,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ["object", "place"],
         [NotAssessedCode.OutdoorLegUnmeasured] = ["place", "object"],
         [NotAssessedCode.DoorSceneUnread] = ["object", "place"],
+        [NotAssessedCode.RoomNotScanned] = ["place"],
         [NotAssessedCode.NavmeshBorderMismatch] = ["mod", "place", "distance"],
         [NotAssessedCode.UndoNotPerformed] = ["unit", "target", "why"],
         [NotAssessedCode.BaselineNotMeasured] = ["mod", "why"],
@@ -378,6 +403,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.SearchLimit] = (
             "The ways into {place} were followed through {rooms} rooms and {doors} doors, the second time in a larger search of {place} on its own.",
             "Whether {target} can still be reached from further away than that depends on the rooms and doors beyond them."),
+        [NotAssessedCode.RunBudgetReached] = (
+            "The scan stopped at its budget of {seconds} seconds in {place} before it finished measuring the way to {target}.",
+            "Whether {target} can be reached depends on the measurement the scan did not finish."),
         [NotAssessedCode.BlameSearchLimit] = (
             "In {place}, {tried} combinations of the {changes} changes on the way to {target} were undone and measured, the last of them in a larger search of {place} on its own, and none of them brought {target} back.",
             "Which change keeps {target} out of reach depends on larger combinations of those changes."),
@@ -429,6 +457,15 @@ public sealed record NotAssessedReason
         [NotAssessedCode.PlayerStepUnmeasured] = (
             "The way to {target} climbs a {height}-unit step by {object}.",
             "Whether the player can step up that high depends on the highest step the game lets the player walk up."),
+        [NotAssessedCode.RunUpUnmeasured] = (
+            "The way to {target} needs a running jump at {place}, and the run-up before that jump was not measured.",
+            "Whether the player makes the jump depends on the room there is to run up to it."),
+        [NotAssessedCode.DoorPresenceUnresolved] = (
+            "The door {object} on the way to {target} is there only if its enable chain says so, and that chain could not be read to its end.",
+            "Whether {target} can be reached through that door depends on whether the game places it."),
+        [NotAssessedCode.SceneTooLarge] = (
+            "{place} is more than {width} units across, larger than the area this scan measures one room in, so nothing in it was judged.",
+            "Whether the uses in {place} can be reached depends on the measurement of that room the scan did not make."),
         [NotAssessedCode.PlayerBodyUnmeasured] = (
             "The way to {target} passes a {width}-unit opening by {object}.",
             "Whether the player fits through an opening that narrow depends on the size of the player's body in the game."),
@@ -495,6 +532,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.OutdoorLegUnmeasured] = (
             "The way from {place} to {target} continues outdoors through {object}.",
             "Whether {target} can be reached that way depends on the walk outdoors to another door."),
+        [NotAssessedCode.RoomNotScanned] = (
+            "The way to {target} passes through {place}, which this scan did not read because it is not among the rooms the scan was asked to measure.",
+            "Whether {target} can be reached that way depends on what stands in {place}."),
         [NotAssessedCode.DoorSceneUnread] = (
             "The door {object} on the way to {target} leads into {place}, whose navmesh and objects could not be read.",
             "Whether {target} can be reached through {place} depends on what stands there."),
@@ -536,12 +576,12 @@ public static class NotAssessedOrder
     public static readonly IReadOnlyList<NotAssessedCode> Fixed =
     [
         NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
-        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
-        NotAssessedCode.DoorSceneUnread, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
+        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
+        NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,
-        NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured,
+        NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
         NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.EarlierScanWithoutValues, NotAssessedCode.NotImplemented,
     ];

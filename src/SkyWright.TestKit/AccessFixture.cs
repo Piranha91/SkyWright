@@ -375,17 +375,21 @@ public sealed partial class FixturePlugin
     }
 
     /// <summary>Override a placed object as initially disabled, or give it an enable parent (an override in this plugin).</summary>
-    public void Disable(FixtureRef r, FixtureRef? enableParent = null, bool opposite = false)
+    /// <param name="door">for a load door, its far door, the arrival there and the far door's yaw, which the override keeps.</param>
+    public void Disable(FixtureRef r, FixtureRef? enableParent = null, bool opposite = false, (FixtureRef Far, Vector3 Arrival, float Yaw)? door = null)
     {
-        if (r.IsActor || r.Room is null) throw new InvalidOperationException("the fixture disables placed objects in rooms only");
+        if (r.IsActor) throw new InvalidOperationException("the fixture disables placed objects only");
         var o = Ref(r.Key, r.Base, r.Position, r.Yaw, 1);
+        if (door is { } d) o.TeleportDestination = Teleport(d.Far.Key, d.Arrival, d.Yaw);
         if (enableParent is null) o.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
         else
         {
             o.EnableParent = new EnableParent { Flags = opposite ? EnableParent.Flag.SetEnableStateToOppositeOfParent : 0 };
             o.EnableParent.Reference.SetTo(enableParent.Key);
         }
-        Cell(r.Room).Temporary.Add(o);
+        // an object outdoors (a door from outdoors) is overridden in the exterior cell it stands in
+        if (r.Room is null) Exterior().Persistent.Add(o);
+        else Cell(r.Room).Temporary.Add(o);
     }
 
     internal void File()

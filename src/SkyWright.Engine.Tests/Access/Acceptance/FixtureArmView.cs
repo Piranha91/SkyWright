@@ -61,10 +61,12 @@ public sealed class FixtureArmView : IAccessArmView
         foreach (var c in Cells)
             foreach (var r in View(FormKey.Factory(c)).Refs)
                 if (r.Presence.Enabled && r.Ref.Teleport is { } tp && CellOf(tp.Door) == cell)
-                    res.Add(new AccessArrival(tp.Door, new(tp.Arrival.X, tp.Arrival.Y, tp.Arrival.Z), c));
-        foreach (var (_, (_, _, r)) in _read.ExteriorRefs)
-            if (r is { Teleport: { } tp } && !r.InitiallyDisabled && CellOf(tp.Door) == cell)
-                res.Add(new AccessArrival(tp.Door, new(tp.Arrival.X, tp.Arrival.Y, tp.Arrival.Z), null));
+                    res.Add(new AccessArrival(tp.Door, new(tp.Arrival.X, tp.Arrival.Y, tp.Arrival.Z), c) { PresenceUnresolved = !r.Presence.Resolved });
+        // an outdoor door is there when its enable chain in this arm's own order says so (a parent decides as its own flag
+        // does), as the real reader decides since b151545c
+        foreach (var (k, (_, _, r)) in _read.ExteriorRefs)
+            if (r is { Teleport: { } tp } && _read.PresenceOf(k) is { Enabled: true } presence && CellOf(tp.Door) == cell)
+                res.Add(new AccessArrival(tp.Door, new(tp.Arrival.X, tp.Arrival.Y, tp.Arrival.Z), null) { PresenceUnresolved = !presence.Resolved });
         return res;
     }
 

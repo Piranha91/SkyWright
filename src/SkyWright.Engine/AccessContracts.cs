@@ -624,7 +624,13 @@ public interface IAccessArmView
 
 /// <summary>One load-door arrival into a cell: the door of that cell, where the arrival puts an actor, and the far door's cell
 /// (null: outside).</summary>
-public sealed record AccessArrival(FormKey Door, Vector3 Point, string? FromCell);
+public sealed record AccessArrival(FormKey Door, Vector3 Point, string? FromCell)
+{
+    /// <summary>The door's presence rests on an enable chain that could not be read to its end (a parent the order does not
+    /// place, or a loop): the arrival is kept, and a check that relies on it says the way is not settled
+    /// (<see cref="NotAssessedCode.DoorPresenceUnresolved"/>).</summary>
+    public bool PresenceUnresolved { get; init; }
+}
 
 /// <summary>The engine's scene source (plan 10R.7): the probe implements it over the harness (link re-matching for a navmesh
 /// undo), the fixtures over the test plugins. The engine asks for an arm by id with an undo set and never builds scenes
