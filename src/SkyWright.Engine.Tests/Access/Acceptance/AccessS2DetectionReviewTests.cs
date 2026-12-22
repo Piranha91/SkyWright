@@ -64,6 +64,54 @@ static class Review
     }
 }
 
+/// <summary>Test calibrations with one row under the lab's rule. The rule binds only a shipped file, and only the rows its
+/// "earlierSourceRows" does not name (plan 13.25 (1)), so the test file is read as a shipped one that names every other row
+/// there; each other row that claims measured trials gets one count per stated end at that end's own value, which changes
+/// none of its ends.</summary>
+static class LabRule
+{
+    /// <summary>The test calibration with <paramref name="row"/> measured, strict end <paramref name="strict"/> passed 3 of 3
+    /// and generous end <paramref name="generous"/> failed 0 of 3, each in one game: short of the lab's rule at both ends. The
+    /// band as measured has both ends; the band a verdict may use has neither (asserted here as each case's premise).</summary>
+    public static AccessCalibration Short(string row, float strict, float generous)
+    {
+        var cal = Build(row, o =>
+        {
+            o["status"] = "measured";
+            o["strict"] = strict; o["strictInclusive"] = true;
+            o["generous"] = generous; o["generousInclusive"] = false;
+            o["counts"] = new System.Text.Json.Nodes.JsonArray(Count($"{row} at {strict}", 3, 3, strict, "t1"), Count($"{row} at {generous}", 0, 3, generous, "t1"));
+        });
+        var raw = cal.Band(row);
+        Assert.Equal((strict, generous), (raw.Strict!.Value, raw.Generous!.Value));
+        Assert.Equal(((float?)null, (float?)null), (cal.StrictEnd(row), cal.GenerousEnd(row)));
+        Assert.True(cal.Entry(row).UnderLabRule);
+        return cal;
+    }
+
+    static System.Text.Json.Nodes.JsonObject Count(string cls, int n, int d, float at, string? game) => new()
+    {
+        ["class"] = cls, ["numerator"] = n, ["denominator"] = d, ["scored"] = true, ["at"] = new System.Text.Json.Nodes.JsonArray(at),
+        ["games"] = game is null ? null : new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["game"] = game, ["trials"] = d }),
+    };
+
+    static AccessCalibration Build(string row, Action<System.Text.Json.Nodes.JsonObject> edit)
+    {
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.TestPath()))!.AsObject();
+        doc["purpose"] = "shipped";
+        doc["earlierSourceRows"] = new System.Text.Json.Nodes.JsonArray([.. AccessBehaviours.All.Where(b => b != row).Select(b => (System.Text.Json.Nodes.JsonNode?)b)]);
+        foreach (var o in doc["behaviours"]!.AsArray().Select(n => n!.AsObject()))
+        {
+            if ((string?)o["id"] == row) { edit(o); continue; }
+            if (o["counts"] is not System.Text.Json.Nodes.JsonArray c || c.Count > 0 || (string?)o["status"] is not ("measured" or "band" or "model")) continue;
+            if (o["strict"] is System.Text.Json.Nodes.JsonValue sv) c.Add(Count("strict end", 2, 2, sv.GetValue<float>(), null));
+            if (o["generous"] is System.Text.Json.Nodes.JsonValue gv) c.Add(Count("generous end", 0, 1, gv.GetValue<float>(), null));
+            if (c.Count == 0) c.Add(new System.Text.Json.Nodes.JsonObject { ["class"] = "trials", ["numerator"] = 1, ["denominator"] = 1, ["scored"] = true });
+        }
+        return AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-under-lab-rule.json", allowTest: true);
+    }
+}
+
 public class AccessS2DetectionReviewTests
 {
     // ---- point 1: every arrival counts ---------------------------------------------------------------------------------
@@ -334,25 +382,7 @@ public class AccessS2DetectionReviewTests
     /// <summary>The test calibration with the NPC gap row measured in the lab but short of the lab's rule: 64 u crossed 3 of 3
     /// and 96 u refused 0 of 3, each in one game. The band as measured crosses a 64 u gap in both passes; the band a verdict may
     /// use holds both ends open.</summary>
-    static AccessCalibration ShortGapEnds()
-    {
-        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.TestPath()))!.AsObject();
-        var gap = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.NpcWalkingGroundGap);
-        gap["status"] = "measured";
-        gap["strict"] = 64; gap["strictInclusive"] = true;
-        gap["generous"] = 96; gap["generousInclusive"] = false;
-        System.Text.Json.Nodes.JsonObject Count(string cls, int n, float at) => new()
-        {
-            ["class"] = cls, ["numerator"] = n, ["denominator"] = 3, ["scored"] = true, ["at"] = new System.Text.Json.Nodes.JsonArray(at),
-            ["games"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["game"] = "t1", ["trials"] = 3 }),
-        };
-        gap["counts"] = new System.Text.Json.Nodes.JsonArray(Count("gap 64 u", 3, 64), Count("gap 96 u", 0, 96));
-        var cal = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-measured.json", allowTest: true);
-        // the premise: the band as measured has both ends, the band for verdicts has neither
-        Assert.Equal((64f, 96f), (cal.Band(AccessBehaviours.NpcWalkingGroundGap).Strict!.Value, cal.Band(AccessBehaviours.NpcWalkingGroundGap).Generous!.Value));
-        Assert.Equal(((float?)null, (float?)null), (cal.StrictEnd(AccessBehaviours.NpcWalkingGroundGap), cal.GenerousEnd(AccessBehaviours.NpcWalkingGroundGap)));
-        return cal;
-    }
+    static AccessCalibration ShortGapEnds() => LabRule.Short(AccessBehaviours.NpcWalkingGroundGap, 64, 96);
 
     [Fact]
     public void Point15_a_gap_end_the_lab_has_not_settled_leaves_the_stranded_chairs_open_not_crossed()
