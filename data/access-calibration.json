@@ -1413,7 +1413,7 @@
       "generousInclusive": false,
       "strict": 27,
       "strictInclusive": true,
-      "known": "Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each). Game c1 (plan 13.42 (7)): closed mesh boxes of 36 and 40 u were climbed some of the time from a straight approach (36 u: 2 of 8 scored; 40 u: 4 of 6 scored; four more ended behind the box, unscored), the convex boxes were refused 9 of 9 each, and the 28 u tile from the 464 u run is mixed (c1s 1 of 1, c1 1 of 3). Mixed rungs settle nothing and stay inside the band.",
+      "known": "Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each). Game c1 (plan 13.42 (7)): closed mesh boxes of 36 and 40 u were climbed some of the time from a straight approach (36 u: 2 of 8 scored; 40 u: 4 of 6 scored; four more ended behind the box, unscored), the convex boxes were refused 9 of 9 each, and the 28 u tile from the 464 u run is mixed (c1s 1 of 1, c1 1 of 3). Mixed rungs settle nothing and stay inside the band. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
           "class": "closed box, nominal 16 u, stood 19.4 u up (b4; standing start and 464 u run-up)",
@@ -1446,12 +1446,12 @@
           ]
         },
         {
-          "class": "closed box K024x, nominal 24 u, stood 27.3 u up (b4 6, c1 4; standing start 64 u from the face and 464 u run-up)",
+          "class": "closed box K024x, nominal 24 u, stood 27.3 u up (b4 6, c1 4, c2 4; standing start 64 u from the face and 464 u run-up)",
           "at": [
             27.3
           ],
-          "numerator": 10,
-          "denominator": 10,
+          "numerator": 14,
+          "denominator": 14,
           "scored": true,
           "technique": "walked up from a standing start and from a run-up",
           "start": [
@@ -1465,6 +1465,10 @@
             },
             {
               "game": "c1",
+              "trials": 4
+            },
+            {
+              "game": "c2",
               "trials": 4
             }
           ]
@@ -2324,7 +2328,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -2600,7 +2605,7 @@
       "generousInclusive": false,
       "strict": 144,
       "strictInclusive": true,
-      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists. Game c1, walking through standing: 144 u passed 6 of 6 (9 of 9 over b1a, b2 and c1, settled), 140 u refused 6 of 6 (0 of 11 over b2, b4 and c1), 142 u passed once and was refused once (mixed, one game), 148 u passed 4 of 4 (one game). Game c2's head-room walks ran after its race block and are set apart as changed player state (plan 13.57): they stay observations and count neither for nor against any value, so 148 u stays at c1's 4 of 4 in one game and 142 u at c1's 1 of 2.",
+      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists. Game c1, walking through standing: 144 u passed 6 of 6 (9 of 9 over b1a, b2 and c1, settled), 140 u refused 6 of 6 (0 of 11 over b2, b4 and c1), 142 u passed once and was refused once (mixed, one game), 148 u passed 4 of 4 (one game). Game c2's head-room walks ran after its race block and are set apart as changed player state (plan 13.57): they stay observations and count neither for nor against any value, so 148 u stays at c1's 4 of 4 in one game and 142 u at c1's 1 of 2. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
           "class": "ceiling 140 u, standing (b2 2, b4 3, c1 6)",
@@ -2627,12 +2632,12 @@
           ]
         },
         {
-          "class": "ceiling 144 u, standing (b1a 1, b2 2, c1 6)",
+          "class": "ceiling 144 u, standing (b1a 1, b2 2, c1 6, c2 2)",
           "at": [
             144
           ],
-          "numerator": 9,
-          "denominator": 9,
+          "numerator": 11,
+          "denominator": 11,
           "scored": true,
           "technique": "walked through standing",
           "games": [
@@ -2647,6 +2652,10 @@
             {
               "game": "c1",
               "trials": 6
+            },
+            {
+              "game": "c2",
+              "trials": 2
             }
           ]
         },
@@ -2843,7 +2852,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md (Head room)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md (6. What the instrument got wrong)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -3205,15 +3215,15 @@
       "generousInclusive": false,
       "strict": 46,
       "strictInclusive": true,
-      "known": "Placed on the mid-rise of a one-tile ramp (open mesh sheets on SKYL_STATIC) with no input, the player stayed on 46 degrees (3.6 s, 3.6 s and 10 s, then walked up onto the landing) and was moved to the ramp's foot within 35 ms of placement on 47 degrees and every steeper ramp tried; it is not a slide. Released from a walk on the mid-rise, it stood on 20-46 degrees (one each). A ramp of a closed solid was not run; whether the limit moves with the construction is settled by a closed box ramp at 46 and 47 degrees.",
+      "known": "Placed on the mid-rise of a one-tile ramp (open mesh sheets on SKYL_STATIC) with no input, the player stayed on 46 degrees (3.6 s, 3.6 s and 10 s, then walked up onto the landing) and was moved to the ramp's foot within 35 ms of placement on 47 degrees and every steeper ramp tried; it is not a slide. Released from a walk on the mid-rise, it stood on 20-46 degrees (one each). A ramp of a closed solid was not run; whether the limit moves with the construction is settled by a closed box ramp at 46 and 47 degrees. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
-          "class": "tile ramp 46 degrees, placed (b2 2, b4 1, c1 2)",
+          "class": "tile ramp 46 degrees, placed (b2 2, b4 1, c1 2, c2 2)",
           "at": [
             46
           ],
-          "numerator": 5,
-          "denominator": 5,
+          "numerator": 7,
+          "denominator": 7,
           "scored": true,
           "technique": "placed on the mid-rise of the ramp and released",
           "games": [
@@ -3227,17 +3237,21 @@
             },
             {
               "game": "c1",
+              "trials": 2
+            },
+            {
+              "game": "c2",
               "trials": 2
             }
           ]
         },
         {
-          "class": "tile ramp 47 degrees, placed (b2 2, b4 1, c1 2)",
+          "class": "tile ramp 47 degrees, placed (b2 2, b4 1, c1 2, c2 2)",
           "at": [
             47
           ],
           "numerator": 0,
-          "denominator": 5,
+          "denominator": 7,
           "scored": true,
           "technique": "placed on the mid-rise of the ramp and released",
           "games": [
@@ -3251,6 +3265,10 @@
             },
             {
               "game": "c1",
+              "trials": 2
+            },
+            {
+              "game": "c2",
               "trials": 2
             }
           ]
@@ -3441,7 +3459,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -3460,15 +3479,15 @@
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here.",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
-          "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4)",
+          "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4, c2 2)",
           "at": [
             64
           ],
-          "numerator": 10,
-          "denominator": 10,
+          "numerator": 12,
+          "denominator": 12,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
           "start": [
@@ -3483,6 +3502,10 @@
             {
               "game": "c1",
               "trials": 4
+            },
+            {
+              "game": "c2",
+              "trials": 2
             }
           ]
         },
@@ -3997,7 +4020,7 @@
           "strictInclusive": true
         }
       ],
-      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored). Game c1 added 2 of 2 onto the 99.3 u box (5 of 5 over b6b and c1, settled) and 0 of 2 onto the 120 u tile ledge (0 of 4 over b4 and c1). Until games c2s and c2 every running jump of the lab started 464 u before the face and took off about 200 to 214 u before it (the driver's take-off rule). In c2s and c2 the same start with the take-off near the face landed on the 104 u and the 112 u tile ledges 4 of 4 each (take-offs 90.5 to 125.5 and 92.7 to 126.8 u before the face). So the row has two strict entries, each settled with the scope of its own trials (plan 13.57): 99 u with the take-off 201.7 to 213.6 u before the face (the closed box), and 112 u with the take-off 92.7 to 126.8 u before the face (moreStrict; the tile ledge). A caller's scope decides which applies; neither replaces the other, and neither speaks for a take-off between the two bands or beyond them. The generous end, 120 u, is settled (plan 13.57): no technique tried reached it, each at 120 u itself with at least 4 attempts over 2 fresh games: the running jump taking off about 210 u before the face 0 of 6 (b4, c1, c2), the running jump taking off near the face 0 of 4 (c2s, c2), and the standing jump from a placed start 96 or 128 u before the face 0 of 4 (c2s, c2; player.jump.standing-height). The highest ledge reached is 112 u. Sprint jumps give no rise (b3 to b6b). The settled view names the count with the most attempts (the far take-off) as the end's scope; the end holds for every technique tried and for none other.",
+      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored). Game c1 added 2 of 2 onto the 99.3 u box (5 of 5 over b6b and c1, settled) and 0 of 2 onto the 120 u tile ledge (0 of 4 over b4 and c1). Until games c2s and c2 every running jump of the lab started 464 u before the face and took off about 200 to 214 u before it (the driver's take-off rule). In c2s and c2 the same start with the take-off near the face landed on the 104 u and the 112 u tile ledges 4 of 4 each (take-offs 90.5 to 125.5 and 92.7 to 126.8 u before the face). So the row has two strict entries, each settled with the scope of its own trials (plan 13.57): 99 u with the take-off 201.7 to 213.6 u before the face (the closed box), and 112 u with the take-off 92.7 to 126.8 u before the face (moreStrict; the tile ledge). A caller's scope decides which applies; neither replaces the other, and neither speaks for a take-off between the two bands or beyond them. The generous end, 120 u, is settled (plan 13.57): no technique tried reached it, each at 120 u itself with at least 4 attempts over 2 fresh games: the running jump taking off about 210 u before the face 0 of 6 (b4, c1, c2), the running jump taking off near the face 0 of 4 (c2s, c2), and the standing jump from a placed start 96 or 128 u before the face 0 of 4 (c2s, c2; player.jump.standing-height). The highest ledge reached is 112 u. Sprint jumps give no rise (b3 to b6b). The settled view names the count with the most attempts (the far take-off) as the end's scope; the end holds for every technique tried and for none other. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. The shorter-start landings on K096x (starts 374 and 294 u, c2s 2 and c2 2 each, take-off 207.0 to 213.7 u before the face; the same attempts player.jump.run-up counts) are counts of the 99 u entry with their own start; the entry's scope stays that of the count that settles it.",
       "counts": [
         {
           "class": "closed box, surface 67.5 u",
@@ -4072,12 +4095,12 @@
           ]
         },
         {
-          "class": "closed box K096x, surface 99.3 u (b6b 3, c1 2)",
+          "class": "closed box K096x, surface 99.3 u (b6b 3, c1 2, c2 2)",
           "at": [
             99.3
           ],
-          "numerator": 5,
-          "denominator": 5,
+          "numerator": 7,
+          "denominator": 7,
           "scored": true,
           "technique": "running jump",
           "start": [
@@ -4095,6 +4118,10 @@
             },
             {
               "game": "c1",
+              "trials": 2
+            },
+            {
+              "game": "c2",
               "trials": 2
             }
           ]
@@ -4519,6 +4546,62 @@
               "trials": 6
             }
           ]
+        },
+        {
+          "class": "closed box K096x, surface 99.3 u, from a start 374 u before the face (c2s 2, c2 2): landed",
+          "at": [
+            99.3
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump",
+          "start": [
+            374,
+            374
+          ],
+          "takeOff": [
+            209.1,
+            213.5
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "closed box K096x, surface 99.3 u, from a start 294 u before the face (c2s 2, c2 2): landed",
+          "at": [
+            99.3
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump",
+          "start": [
+            294,
+            294
+          ],
+          "takeOff": [
+            207.0,
+            213.7
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
         }
       ],
       "evidence": [
@@ -4555,15 +4638,15 @@
       "generousInclusive": false,
       "strict": 320,
       "strictInclusive": true,
-      "known": "A running jump between two 96 u high tops crossed and landed on every gap from 96 to 320 u (320 u: 3 of 3 over 2 games; the others once each) and never on 384 or 512 u. With W held, a jump from the edge with no run-up reaches run speed and landed at 64-320 u (once each). No jump starts while the player is sprinting: with IsSprinting true the rise was 0 in 9 of 9, with it false the rise was 74 u in 9 of 9; letting go of Alt does not end a sprint, tapping it again does. So every crossing that needs a jump is made at run speed, and B1b-B4's 17 sprint jumps (no rise) are explained. A crossing without a jump is player.gap-without-jump.",
+      "known": "A running jump between two 96 u high tops crossed and landed on every gap from 96 to 320 u (320 u: 3 of 3 over 2 games; the others once each) and never on 384 or 512 u. With W held, a jump from the edge with no run-up reaches run speed and landed at 64-320 u (once each). No jump starts while the player is sprinting: with IsSprinting true the rise was 0 in 9 of 9, with it false the rise was 74 u in 9 of 9; letting go of Alt does not end a sprint, tapping it again does. So every crossing that needs a jump is made at run speed, and B1b-B4's 17 sprint jumps (no rise) are explained. A crossing without a jump is player.gap-without-jump. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
-          "class": "gap 320 u (b3 1, b4 2, c1 2)",
+          "class": "gap 320 u (b3 1, b4 2, c1 2, c2 2)",
           "at": [
             320
           ],
-          "numerator": 5,
-          "denominator": 5,
+          "numerator": 7,
+          "denominator": 7,
           "scored": true,
           "technique": "running jump",
           "start": [
@@ -4585,6 +4668,10 @@
             },
             {
               "game": "c1",
+              "trials": 2
+            },
+            {
+              "game": "c2",
               "trials": 2
             }
           ]
@@ -4707,12 +4794,12 @@
           ]
         },
         {
-          "class": "gap 384 u (b4 2, c1 2; one b3 attempt unscored)",
+          "class": "gap 384 u (b4 2, c1 2, c2 2; one b3 attempt unscored)",
           "at": [
             384
           ],
           "numerator": 0,
-          "denominator": 4,
+          "denominator": 6,
           "scored": true,
           "technique": "running jump",
           "start": [
@@ -4721,7 +4808,7 @@
           ],
           "takeOff": [
             31.3,
-            36.6
+            37.9
           ],
           "games": [
             {
@@ -4730,6 +4817,10 @@
             },
             {
               "game": "c1",
+              "trials": 2
+            },
+            {
+              "game": "c2",
               "trials": 2
             }
           ]
@@ -4899,7 +4990,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -4918,7 +5010,7 @@
       "generousInclusive": false,
       "strict": 128,
       "strictInclusive": true,
-      "known": "Sprinting (516 u/s, the fastest gait) off a 96 u top with no jump, the player crossed and stood on the far top at 64, 96 and 128 u and fell short at every gap from 160 to 512 u, one attempt each (b3). Game c1 repeated the widths from 128 to 160 u: crossed and stood 3 of 3 at 128, 136, 144 and 152 u, and fell into the 160 u gap 5 of 5. Every sprint started 700 u before the edge. The strict end is 128 u, crossed 4 of 4 over b3 and c1 (plan 13.52 (1)); 136 and 144 u (3 of 3, c1 alone) stay counts and 152 u (3 of 3, c1 alone) is an observation until a second game repeats it. The generous end is 160 u, 0 of 6 over b3 and c1. Both ends speak for a sprint from 700 u before the edge; running and walking were not tried. This row does not clear a seam for a walking player: the seam ladder is still owed (plan 13.50 (1)).",
+      "known": "Sprinting (516 u/s, the fastest gait) off a 96 u top with no jump, the player crossed and stood on the far top at 64, 96 and 128 u and fell short at every gap from 160 to 512 u, one attempt each (b3). Game c1 repeated the widths from 128 to 160 u: crossed and stood 3 of 3 at 128, 136, 144 and 152 u, and fell into the 160 u gap 5 of 5. Every sprint started 700 u before the edge. The strict end is 128 u, crossed 4 of 4 over b3 and c1 (plan 13.52 (1)); 136 and 144 u (3 of 3, c1 alone) stay counts and 152 u (3 of 3, c1 alone) is an observation until a second game repeats it. The generous end is 160 u, 0 of 6 over b3 and c1. Both ends speak for a sprint from 700 u before the edge; running and walking were not tried. This row does not clear a seam for a walking player: the seam ladder is still owed (plan 13.50 (1)). Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
           "class": "sprint, no jump, gap 64 u",
@@ -4975,12 +5067,12 @@
           ]
         },
         {
-          "class": "sprint, no jump, gap 160 u (b3 1, c1 5)",
+          "class": "sprint, no jump, gap 160 u (b3 1, c1 5, c2 2)",
           "at": [
             160
           ],
           "numerator": 0,
-          "denominator": 6,
+          "denominator": 8,
           "scored": true,
           "technique": "sprinted across with no jump",
           "start": [
@@ -4995,6 +5087,10 @@
             {
               "game": "c1",
               "trials": 5
+            },
+            {
+              "game": "c2",
+              "trials": 2
             }
           ]
         },
@@ -5161,7 +5257,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -5180,15 +5277,15 @@
       "generousInclusive": false,
       "strict": 224,
       "strictInclusive": true,
-      "known": "A running jump onto a 64 u tile ledge, under a tile ceiling over the 512 u of approach before its face: landed with the ceiling 224 u up every time and never with it 192 or 160 u up. The standing jumps under the same ceilings did not land, as standing jumps from 64 u in front of a 64 u ledge never do (player.jump.standing-height), so they decide nothing here. The 192-224 u interval was not divided; it is settled by ceilings at 200, 208 and 216 u, 3 each.",
+      "known": "A running jump onto a 64 u tile ledge, under a tile ceiling over the 512 u of approach before its face: landed with the ceiling 224 u up every time and never with it 192 or 160 u up. The standing jumps under the same ceilings did not land, as standing jumps from 64 u in front of a 64 u ledge never do (player.jump.standing-height), so they decide nothing here. The 192-224 u interval was not divided; it is settled by ceilings at 200, 208 and 216 u, 3 each. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
-          "class": "ceiling 224 u, running (b3 1, b4 2, c1 2)",
+          "class": "ceiling 224 u, running (b3 1, b4 2, c1 2, c2 2)",
           "at": [
             224
           ],
-          "numerator": 5,
-          "denominator": 5,
+          "numerator": 7,
+          "denominator": 7,
           "scored": true,
           "technique": "running jump onto a 64 u ledge under the ceiling",
           "start": [
@@ -5197,7 +5294,7 @@
           ],
           "takeOff": [
             142.0,
-            148.3
+            149.4
           ],
           "games": [
             {
@@ -5211,16 +5308,20 @@
             {
               "game": "c1",
               "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
             }
           ]
         },
         {
-          "class": "ceiling 192 u, running (b3 1, b4 2, c1 2)",
+          "class": "ceiling 192 u, running (b3 1, b4 2, c1 2, c2 2)",
           "at": [
             192
           ],
           "numerator": 0,
-          "denominator": 5,
+          "denominator": 7,
           "scored": true,
           "technique": "running jump onto a 64 u ledge under the ceiling",
           "start": [
@@ -5229,7 +5330,7 @@
           ],
           "takeOff": [
             139.5,
-            145.7
+            148.8
           ],
           "games": [
             {
@@ -5242,6 +5343,10 @@
             },
             {
               "game": "c1",
+              "trials": 2
+            },
+            {
+              "game": "c2",
               "trials": 2
             }
           ]
@@ -5272,7 +5377,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -6187,7 +6293,7 @@
       "generousInclusive": false,
       "strict": 173,
       "strictInclusive": true,
-      "known": "Measured from the first-person eye (120.5 u above the feet standing, 86.43 sneaking) to the first collision triangle the aim ray meets, the ray met against the target's own collision triangles as the lab fixture placed them (RESULTS-b5-pick.md). On a flat panel (the map with collision, a 0.17 u shell) and a chair (thin-shelled mesh collision, 0.35 u) the prompt shows within fActivatePickLength, read as 180.0 in the lab: every first-person look at or under 180 u showed it (41 of 41; the file's summary line says 54 of 54, but its own first-person rows add to 41) and none over 180 u did (0 of 65). At the edge, in four fine passes each: the panel showed at 174.0 u and not at 180.0 u; the chair standing showed at 176.9 u and not at 182.5 u, sneaking at 173.7 u and not at 180.1 u (single coarse looks also showed the panel at 176.0 u and the chair at 178.8 u). The ends are those rungs: strict 173 (the chair sneaking, 4 of 4 at 173.7 u) and generous 183 (the chair standing, 0 of 4 at 182.5 u). For a chest (a convex shape with a 7 u shell), a lever and a door the surface the game picks is not where the offline reader places their collision: the chest showed 17-21 u past 180 by its triangles, the lever's shown and refused looks overlap in distance, and every ray missed the door's triangles. No reach is stated for those three shapes until the crosshair scan of lab game c1 places the picked surface. Third person is not settled. The earlier figure 180.3 / 184.0 for the chest was measured to its bounding box and is withdrawn. iActivatePickLength (150 live) does not bound the reach: setting it to 300 left the edge where it was, while halving fActivatePickLength moved it. All of this is one game (b5). The Dengeir's Hall chair walks kept as observations are distances from the eye to the chair's bounding box, as they were measured, not to its collision.",
+      "known": "Measured from the first-person eye (120.5 u above the feet standing, 86.43 sneaking) to the first collision triangle the aim ray meets, the ray met against the target's own collision triangles as the lab fixture placed them (RESULTS-b5-pick.md). On a flat panel (the map with collision, a 0.17 u shell) and a chair (thin-shelled mesh collision, 0.35 u) the prompt shows within fActivatePickLength, read as 180.0 in the lab: every first-person look at or under 180 u showed it (41 of 41; the file's summary line says 54 of 54, but its own first-person rows add to 41) and none over 180 u did (0 of 65). At the edge, in four fine passes each: the panel showed at 174.0 u and not at 180.0 u; the chair standing showed at 176.9 u and not at 182.5 u, sneaking at 173.7 u and not at 180.1 u (single coarse looks also showed the panel at 176.0 u and the chair at 178.8 u). The ends are those rungs: strict 173 (the chair sneaking, 4 of 4 at 173.7 u) and generous 183 (the chair standing, 0 of 4 at 182.5 u). For a chest (a convex shape with a 7 u shell), a lever and a door the surface the game picks is not where the offline reader places their collision: the chest showed 17-21 u past 180 by its triangles, the lever's shown and refused looks overlap in distance, and every ray missed the door's triangles. No reach is stated for those three shapes until the crosshair scan of lab game c1 places the picked surface. Third person is not settled. The earlier figure 180.3 / 184.0 for the chest was measured to its bounding box and is withdrawn. iActivatePickLength (150 live) does not bound the reach: setting it to 300 left the edge where it was, while halving fActivatePickLength moved it. All of this is one game (b5). The Dengeir's Hall chair walks kept as observations are distances from the eye to the chair's bounding box, as they were measured, not to its collision. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
           "class": "flat panel (map with collision), first person standing: prompt at 174.0 u eye to collision, fine passes (b5)",
@@ -6236,12 +6342,12 @@
           ]
         },
         {
-          "class": "chair, first person standing: no prompt at 182.5 u, fine passes (b5 4), the same ray repeated (c1 2)",
+          "class": "chair, first person standing: no prompt at 182.5 u, fine passes (b5 4), the same ray repeated (c1 2, c2 2)",
           "at": [
             182.544
           ],
           "numerator": 0,
-          "denominator": 6,
+          "denominator": 8,
           "scored": true,
           "technique": "first person, standing, aimed at the box centre",
           "target": "the chair",
@@ -6253,16 +6359,20 @@
             {
               "game": "c1",
               "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
             }
           ]
         },
         {
-          "class": "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5 4), the same ray repeated (c1 2)",
+          "class": "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5 4), the same ray repeated (c1 2, c2 2)",
           "at": [
             173.662
           ],
-          "numerator": 6,
-          "denominator": 6,
+          "numerator": 8,
+          "denominator": 8,
           "scored": true,
           "technique": "first person, sneaking, aimed at the box centre",
           "target": "the chair",
@@ -6273,6 +6383,10 @@
             },
             {
               "game": "c1",
+              "trials": 2
+            },
+            {
+              "game": "c2",
               "trials": 2
             }
           ]
@@ -6412,7 +6526,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Reach)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-22",
       "owner": "Claude lab",
@@ -6553,7 +6668,7 @@
       "generousInclusive": false,
       "strict": 1,
       "strictInclusive": true,
-      "known": "Two wood-tile panels in front of a chest, level aim through the slit at the face centre, first person standing: a slit of 3, 5 or 8 u, vertical or horizontal, showed the prompt every time; closed panels (0 u) never did; the station with no panels always did. Slits under 3 u were not built, so whether any opening narrower than 3 u lets the line through is open and settled by slits of 1 and 2 u. Games c1s and c1 (plan 13.42 (3)): through a 1 u slit the prompt showed at 16 of 16 looks over the two fresh games, vertical and horizontal (c1s 8, c1 8); 2 u 8 of 8 in c1; 3 u 24 of 24 over b5 and c1; the closed panels stopped 24 of 24 over b5 and c1. The strict end is 1 u, scoped to the view and target of its trials (first person standing, the chest behind panels SV01 and SH01) until the offline replay of the crosshair scan against the real shapes reports (plan 13.43 (3)). No slit narrower than 1 u was built, so whether a line passes an opening under 1 u is not measured.",
+      "known": "Two wood-tile panels in front of a chest, level aim through the slit at the face centre, first person standing: a slit of 3, 5 or 8 u, vertical or horizontal, showed the prompt every time; closed panels (0 u) never did; the station with no panels always did. Slits under 3 u were not built, so whether any opening narrower than 3 u lets the line through is open and settled by slits of 1 and 2 u. Games c1s and c1 (plan 13.42 (3)): through a 1 u slit the prompt showed at 16 of 16 looks over the two fresh games, vertical and horizontal (c1s 8, c1 8); 2 u 8 of 8 in c1; 3 u 24 of 24 over b5 and c1; the closed panels stopped 24 of 24 over b5 and c1. The strict end is 1 u, scoped to the view and target of its trials (first person standing, the chest behind panels SV01 and SH01) until the offline replay of the crosshair scan against the real shapes reports (plan 13.43 (3)). No slit narrower than 1 u was built, so whether a line passes an opening under 1 u is not measured. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
       "counts": [
         {
           "class": "slit 1 u, vertical and horizontal (c1s 8, c1 8)",
@@ -6594,12 +6709,12 @@
           ]
         },
         {
-          "class": "slit 3 u, vertical and horizontal (b5 8, c1 16)",
+          "class": "slit 3 u, vertical and horizontal (b5 8, c1 16, c2 16)",
           "at": [
             3
           ],
-          "numerator": 24,
-          "denominator": 24,
+          "numerator": 40,
+          "denominator": 40,
           "scored": true,
           "technique": "first person standing, four looks per read",
           "target": "the chest behind panels SV03 and SH03",
@@ -6610,6 +6725,10 @@
             },
             {
               "game": "c1",
+              "trials": 16
+            },
+            {
+              "game": "c2",
               "trials": 16
             }
           ]
@@ -6645,12 +6764,12 @@
           ]
         },
         {
-          "class": "closed panels, 0 u, vertical and horizontal (b5 8, c1 16)",
+          "class": "closed panels, 0 u, vertical and horizontal (b5 8, c1 16, c2 16)",
           "at": [
             0
           ],
           "numerator": 0,
-          "denominator": 24,
+          "denominator": 40,
           "scored": true,
           "technique": "first person standing, four looks per read",
           "target": "the chest behind the closed panels SV00 and SH00",
@@ -6661,6 +6780,10 @@
             },
             {
               "game": "c1",
+              "trials": 16
+            },
+            {
+              "game": "c2",
               "trials": 16
             }
           ]
@@ -6684,7 +6807,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1s"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1s",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
