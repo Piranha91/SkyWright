@@ -469,4 +469,35 @@ public class AccessArmsReviewTests
         var alone = w.Walk(f, o, m);
         Assert.Equal(alone.NamedTargets().Count, read.NamedTargets(masterOnly).Count);
     }
+
+    // ---- the second review of 9910b5ee: contributors over every walk, and an honest depth-limit sentence ------------------
+
+    [Fact]
+    public void Contributors_take_every_walk_in_the_set_not_only_the_shortest()
+    {
+        var none = new HashSet<(FormKey, int, int)>();
+        AccessDoorEdge[] g = [E("A", "T"), E("B", "Mid"), E("Mid", "T")];
+        foreach (var starts in new[] { new[] { "A", "B" }, new[] { "B", "A" } })
+        {
+            var set = AccessMeasuredSet.Close(starts, none, g, [], 3, 1);
+            Assert.Equal(["A"], AccessMeasuredSet.Ancestors(set, "T").Order(StringComparer.Ordinal));          // the estimate
+            Assert.Equal(["A", "B", "Mid"], AccessMeasuredSet.Contributors(set, g, "T").Order(StringComparer.Ordinal));
+        }
+        AccessDoorEdge[] shared = [E("Landing", "Room")];
+        var both = AccessMeasuredSet.Close(["Room", "Landing"], none, shared, [], 2, 1);
+        Assert.Empty(AccessMeasuredSet.Ancestors(both, "Room"));
+        Assert.Equal(["Landing"], AccessMeasuredSet.Contributors(both, shared, "Room"));
+    }
+
+    [Fact]
+    public void A_named_target_no_walk_reaches_is_not_called_farther_away()
+    {
+        var dead = AccessMeasuredSet.CloseFull([], new HashSet<(FormKey, int, int)>(), [E("A", "B"), E("B", "C"), E("C", "D")], [new("A", "Unrelated")], 2, 1);
+        var u = Assert.Single(dead.Unvisited);
+        Assert.DoesNotContain("longer than", u.What);
+        Assert.Contains("stopped at 1 place(s) 2 doors away (C)", u.What);
+        Assert.Contains("is not known", u.What);
+        // no frontier at all: nothing was left unchecked, so nothing is listed
+        Assert.Empty(AccessMeasuredSet.CloseFull([], new HashSet<(FormKey, int, int)>(), [E("A", "B")], [new("A", "Unrelated")], 2, 1).Unvisited);
+    }
 }

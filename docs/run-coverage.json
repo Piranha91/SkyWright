@@ -89,7 +89,10 @@
         "--arm-orders": "With --census: an arm-orders file naming the evaluation's previous and candidate arms and the selection; compares those two arms instead of --order.",
         "--write-arm-orders": "Write an arm-orders file from an evaluation run on disk (with --entry, --candidates, --instance and --output).",
         "--entry": "With --write-arm-orders: the evaluation entry's entry.json, read only.",
-        "--candidates": "With --write-arm-orders: the run's candidates folder holding candidate-00-baseline.json and candidate-01.json, read only."
+        "--candidates": "With --write-arm-orders: the run's candidates folder holding candidate-00-baseline.json and candidate-01.json, read only.",
+        "--motion-cache": "With --arm-orders: the folder where each model file's access content (collision, layers, furniture markers) is kept by its hash and the engine build; default SKYWRIGHT_MOTION_CACHE_DIR or the local application data folder.",
+        "--no-motion-cache": "With --arm-orders: keep no model access content on disk.",
+        "--whole-synthetic-arms": "With --arm-orders: resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk (for timing the two)."
       }
     },
     {

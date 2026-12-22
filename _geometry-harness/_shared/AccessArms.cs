@@ -640,8 +640,14 @@ public static class AccessMeasuredSet
             if (cells.ContainsKey(n.TargetCell)) continue;
             var fwd = Bounded(fwdAdj, n.ActorPlace, depth);
             if (fwd.ContainsKey(n.TargetCell)) continue;
-            bool beyond = fwd.Where(p => p.Value == depth).Any(p => (fwdAdj.GetValueOrDefault(p.Key) ?? []).Any(t => !fwd.ContainsKey(t)));
-            if (beyond) unvisited.Add(new AccessDepthLimit(n.ActorPlace, n.TargetCell, "", "", "a named actor's way to its target is longer than the depth limit, not followed"));
+            // the frontier the search stopped at: places `depth` doors away with doors not followed. Whether a longer walk
+            // reaches the target is not known; none within the limit does.
+            var frontier = fwd.Where(p => p.Value == depth && (fwdAdj.GetValueOrDefault(p.Key) ?? []).Any(t => !fwd.ContainsKey(t)))
+                              .Select(p => p.Key).Order(StringComparer.Ordinal).ToList();
+            if (frontier.Count > 0)
+                unvisited.Add(new AccessDepthLimit(n.ActorPlace, n.TargetCell, "", "",
+                    $"no door walk of at most {depth} doors from the named actor's place reaches its target; the search stopped at {frontier.Count} place(s) {depth} doors away "
+                    + $"({string.Join(", ", frontier.Take(5))}{(frontier.Count > 5 ? ", ..." : "")}) whose further doors were not followed, so whether a longer walk reaches it is not known"));
         }
         foreach (var n in capped)
             unvisited.Add(new AccessDepthLimit(n.ActorPlace, n.TargetCell, "", "", "a named actor's walks to its target are too many to follow; the ones past the first 200,000 steps were not followed"));
@@ -744,6 +750,27 @@ public static class AccessMeasuredSet
     }
 
     /// <summary>The measured cells a cell's links lead back to, transitively (every predecessor route, not one).</summary>
+    /// <summary>Every measured cell from which <paramref name="cell"/> can be reached inside the measured set, over every door
+    /// of either arm between measured cells and every named-path link, by any walk (not only the shortest): the cells whose
+    /// changes can reach a use in <paramref name="cell"/>. This is the set the census counts candidates over.</summary>
+    public static HashSet<string> Contributors(IReadOnlyDictionary<string, AccessMeasuredCell> set, IReadOnlyList<AccessDoorEdge> edges, string cell)
+    {
+        var into = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        void Link(string from, string to) { if (from != to && set.ContainsKey(from) && set.ContainsKey(to)) (into.TryGetValue(to, out var l) ? l : into[to] = new()).Add(from); }
+        foreach (var e in edges) Link(e.From, e.To);
+        foreach (var (c, m) in set) foreach (var l in m.Via) Link(l.From, c);
+        var seen = new HashSet<string>(StringComparer.Ordinal) { cell };
+        var stack = new Stack<string>(); stack.Push(cell);
+        while (stack.Count > 0)
+            foreach (var f in into.GetValueOrDefault(stack.Pop()) ?? [])
+                if (seen.Add(f)) stack.Push(f);
+        seen.Remove(cell);
+        return seen;
+    }
+
+    /// <summary>The cells on the least-depth links into <paramref name="cell"/>, followed back: an estimate that leaves out
+    /// every contributor reached only by a longer walk (see <see cref="Contributors"/>). A minimum-depth result is never used
+    /// to invalidate or reuse a cache entry, to decide a repair, or to prune a longer route.</summary>
     public static HashSet<string> Ancestors(IReadOnlyDictionary<string, AccessMeasuredCell> set, string cell)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal) { cell };
