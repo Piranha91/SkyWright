@@ -128,7 +128,7 @@ public class AccessFixtureTests
         // stand at least an NPC's width (2 x 22, the test calibration's radius) apart.
         var s = new Acceptance.Scene("Fc");
         using var _s = s;
-        var hall = s.BuildHall();
+        var hall = s.BuildChairHall();
         var chairs = s.Chairs(hall);
         using var m = SkyrimMod.CreateFromBinaryOverlay(s.Order.Paths[s.F.Master.Key], Rel);
         var boxes = chairs.Select(c =>

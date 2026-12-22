@@ -25,6 +25,8 @@ public enum Show
     Repairs = 128,
     /// <summary>Not-assessed lines show the code without the sentence (where the plan names no sentence).</summary>
     CodesOnly = 256,
+    /// <summary>A player outcome's move (walk or jump) where it states one.</summary>
+    Moves = 512,
     Uses = NpcUses | PlayerUses,
     Default = Warnings | Uses | Totals,
 }
@@ -71,30 +73,45 @@ public sealed class Scene : IDisposable
     public void Focus(IEnumerable<FixtureRef> targets) => Focus(targets.ToArray());
 
     // ---- the standard hall --------------------------------------------------------------------------------------------
-    // Hall: x 0..1024, y 0..512, floor top at z 0, walls 256 high on four sides. Its only way in is a load door in the west
-    // wall from the fixture's exterior cell, whose ground (a slab 1024 x 1024 round the door) joins the edge of its window. The
-    // arrival inside is at (64, 256). The master's navmesh covers the hall in 64-unit squares; the door triangle is by the door.
+    // Hall: x 0..1024, y 0..512 (the chair hall of cases 1 and 2: x 0..1792, y 0..1024), floor top at z 0, walls 256 high on
+    // four sides. Its only way in is a load door in the west wall at y 256 from the fixture's exterior cell, whose ground (a
+    // slab 1024 x 1024 round the door) joins the edge of its window. The arrival inside is at (64, 256). The master's navmesh
+    // covers the hall in 64-unit squares; the door triangle is by the door.
 
     public const float HallX = 1024, HallY = 512;
+    /// <summary>The chair hall of cases 1 and 2: wide enough for 20 chairs with clear rows and room round each.</summary>
+    public const float ChairHallX = 1792, ChairHallY = 1024;
+
+    /// <summary>The size of the hall this scene built (<see cref="HallX"/> by <see cref="HallY"/> unless it is the chair hall).</summary>
+    public float Width { get; private set; } = HallX;
+    public float Depth { get; private set; } = HallY;
+
+    /// <summary>The chair hall (<see cref="ChairHallX"/> by <see cref="ChairHallY"/>) for the 20 default chairs.</summary>
+    public FixtureRoom BuildChairHall(string name = "Hall", Func<float, float, bool>? omitNav = null) =>
+        BuildHall(name, omitNav, width: ChairHallX, depth: ChairHallY);
 
     /// <summary>The standard hall; with <paramref name="pitX"/> its floor leaves out that band of x (a pit with nothing below).</summary>
-    public FixtureRoom BuildHall(string name = "Hall", Func<float, float, bool>? omitNav = null, (float From, float To)? pitX = null, bool outsideDoor = true)
+    public FixtureRoom BuildHall(string name = "Hall", Func<float, float, bool>? omitNav = null, (float From, float To)? pitX = null, bool outsideDoor = true,
+                                 float width = HallX, float depth = HallY, Action<NavShape>? addNav = null)
     {
+        Width = width; Depth = depth;
         var hall = L(F.Room(name));
         var m = F.Master;
-        if (pitX is { } pit) { m.Floor(hall, 0, 0, pit.From, HallY); m.Floor(hall, pit.To, 0, HallX, HallY); }
-        else m.Floor(hall, 0, 0, HallX, HallY);
-        m.Wall(hall, new Vector2(0, 0), new Vector2(HallX, 0));
-        m.Wall(hall, new Vector2(HallX, 0), new Vector2(HallX, HallY));
-        m.Wall(hall, new Vector2(HallX, HallY), new Vector2(0, HallY));
-        m.Wall(hall, new Vector2(0, HallY), new Vector2(0, 0));
-        if (!outsideDoor) { m.Navmesh(hall, HallNav(omitNav)); return hall; }
+        if (pitX is { } pit) { m.Floor(hall, 0, 0, pit.From, depth); m.Floor(hall, pit.To, 0, width, depth); }
+        else m.Floor(hall, 0, 0, width, depth);
+        m.Wall(hall, new Vector2(0, 0), new Vector2(width, 0));
+        m.Wall(hall, new Vector2(width, 0), new Vector2(width, depth));
+        m.Wall(hall, new Vector2(width, depth), new Vector2(0, depth));
+        m.Wall(hall, new Vector2(0, depth), new Vector2(0, 0));
+        var nav = HallNav(omitNav, width, depth);
+        addNav?.Invoke(nav);
+        if (!outsideDoor) { m.Navmesh(hall, nav); return hall; }
         var (inside, outside) = m.LoadDoorOutside(hall, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0),
                                                   new Vector3(-512, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(-600, 256, 0));
         L(inside, "hall door"); L(outside, "outside door");
         m.SolidOutside(new Vector3(-512, 256, -16), new Vector3(1024, 1024, 16));
         HallDoor = inside;
-        m.Navmesh(hall, HallNav(omitNav).DoorAt(new Vector2(32, 256), inside.Key));
+        m.Navmesh(hall, nav.DoorAt(new Vector2(32, 256), inside.Key));
         return hall;
     }
 
@@ -111,7 +128,18 @@ public sealed class Scene : IDisposable
     /// the corner off cleanly, 28 u clear of a chair at (960, 440).</summary>
     public static readonly (Vector2 From, Vector2 To) CornerWall = (new Vector2(800, 512), new Vector2(1024, 288));
 
-    public static NavShape HallNav(Func<float, float, bool>? omit = null) => NavShape.Grid(0, 0, HallX, HallY, 0, 64, omit);
+    /// <summary>Add one square of walking ground from x0..x1, y0..y1, its west edge at <paramref name="zWest"/> and its east
+    /// edge at <paramref name="zEast"/> (a ramp when they differ), split as <see cref="NavShape.Grid"/> splits its squares, so
+    /// it links to the grid's squares where their edges meet.</summary>
+    public static void Square(NavShape nav, float x0, float y0, float x1, float y1, float zWest, float zEast)
+    {
+        Vector3 a = new(x0, y0, zWest), b = new(x1, y0, zEast), c = new(x1, y1, zEast), d = new(x0, y1, zWest);
+        nav.Triangles.Add((a, b, c, false));
+        nav.Triangles.Add((a, c, d, false));
+    }
+
+    public static NavShape HallNav(Func<float, float, bool>? omit = null, float width = HallX, float depth = HallY) =>
+        NavShape.Grid(0, 0, width, depth, 0, 64, omit);
 
     /// <summary>The two triangles of <paramref name="shape"/> that share the edge from <paramref name="a"/> to <paramref name="b"/>
     /// (by their index in the shape as written), for naming a lost edge.</summary>
@@ -124,21 +152,25 @@ public sealed class Scene : IDisposable
     }
 
     /// <summary>The navmesh as a later plugin states it, with the hall door's triangle kept.</summary>
-    public NavShape HallNavWithDoor(Func<float, float, bool>? omit = null) => HallNav(omit).DoorAt(new Vector2(32, 256), HallDoor!.Key);
+    public NavShape HallNavWithDoor(Func<float, float, bool>? omit = null) => HallNav(omit, Width, Depth).DoorAt(new Vector2(32, 256), HallDoor!.Key);
 
-    /// <summary>Column and row spacing of the chairs: a chair is 48 x 48, so 92 leaves 44 u between neighbours (an NPC of the
-    /// test calibration's radius 22) and 120 leaves 72 u in front of each row.</summary>
-    public const float ChairColumnSpacing = 92, ChairRowSpacing = 120;
+    /// <summary>Column and row spacing of the chairs: a chair is 48 x 48, so 144 leaves 96 u between neighbours (more than twice
+    /// the 44 u an NPC of the test calibration's radius 22 needs) and 176 leaves 128 u in front of each row, so a body standing
+    /// at one chair's front (26 to 70 u from its edge) is clear of the row behind and a 40 u cupboard in front of one chair
+    /// leaves a 76 u lane past it.</summary>
+    public const float ChairColumnSpacing = 144, ChairRowSpacing = 176;
 
     /// <summary><paramref name="count"/> chairs of the master in rows of five from (<paramref name="fromX"/>, <paramref name="y"/>)
-    /// eastwards, each further row <see cref="ChairRowSpacing"/> to the south, each chair facing south. The default 20 fill the
-    /// hall east of x 584 (x 608..976, y 468..108); <paramref name="toX"/> is kept for the one-chair calls and must not be
-    /// passed below the last column.</summary>
-    public List<FixtureRef> Chairs(FixtureRoom hall, int count = 20, float fromX = 608, float toX = 976, float y = 468, FormKey? chairBase = null)
+    /// eastwards, each further row <see cref="ChairRowSpacing"/> to the south, each chair facing south. The default 20 stand in
+    /// the chair hall (<see cref="BuildChairHall"/>) east of x 1064 (x 1088..1664, y 880..352); <paramref name="toX"/> is kept
+    /// for the one-chair calls and must not be passed below the last column.</summary>
+    public List<FixtureRef> Chairs(FixtureRoom hall, int count = 20, float fromX = 1088, float toX = 1664, float y = 880, FormKey? chairBase = null)
     {
         var b = chairBase ?? F.Chair();
         var list = new List<FixtureRef>();
         int perRow = Math.Min(count, 5);
+        if (count > 1 && fromX + (perRow - 1) * ChairColumnSpacing + 24 > Width - 64)
+            throw new ArgumentException($"{count} chairs from x {fromX} need the chair hall (BuildChairHall), not a hall {Width} wide");
         if (count > 1 && fromX + (perRow - 1) * ChairColumnSpacing > toX + 0.01f)
             throw new ArgumentException($"{count} chairs in rows of {perRow} from x {fromX} do not fit before x {toX}");
         for (int i = 0; i < count; i++)
@@ -270,6 +302,7 @@ public sealed class Scene : IDisposable
         foreach (var a in o.AlsoWithheldBy) s += codes ? $"; also withheld: {a.Code}" : $"; also withheld: {a.Code} \"{Sub(a.Sentence)}\"";
         foreach (var c in o.Conditions) s += $" (if {c.Kind} {c.Subject}: {c.State})";
         if (o.Note is not null) s += $" [{Sub(o.Note)}]";
+        if (show.HasFlag(Show.Moves) && o.Move is { } move) s += $"; move {move}";
         return s;
     }
 

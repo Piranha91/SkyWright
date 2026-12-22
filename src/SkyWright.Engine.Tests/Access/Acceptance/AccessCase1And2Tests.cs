@@ -8,16 +8,18 @@ using Code = SkyWright.Engine.NotAssessedCode;
 
 namespace SkyWright.Engine.Tests.Access.Acceptance;
 
-// Plan section 5, cases 1, 1b and 2. The hall's master navmesh covers the room; a later plugin's navmesh leaves out the strip
-// x 512..576 (or keeps it and removes only the stored links across x = 512), so the hall door's arrival (west) no longer joins
-// the 20 chairs (east). The floor under the strip is intact, so the player still walks to every chair and sits.
+// Plan section 5, cases 1, 1b and 2, in the chair hall (1792 x 1024, Scene.BuildChairHall): 20 chairs in four rows of five,
+// 96 u apart and with 128 u in front of each row. The hall's master navmesh covers the room; a later plugin's navmesh leaves
+// out the strip x 512..576 (or keeps it and removes only the stored links across x = 512), so the hall door's arrival (west) no
+// longer joins the 20 chairs (east). The floor under the strip is intact, so the player still walks to every chair and sits.
+// The oracle tests (AccessChairRowOracleTests) show every seat usable in the baseline and exactly one lost to the cupboard.
 
 static class StrandedHall
 {
     public static (Scene S, FixtureRoom Hall, List<FixtureRef> Chairs, FixturePlugin Strip) Build(bool linksOnly = false)
     {
         var s = new Scene("Ac1");
-        var hall = s.BuildHall();
+        var hall = s.BuildChairHall();
         var chairs = s.Chairs(hall);
         var strip = s.F.Plugin("Strip");
         strip.Navmesh(hall, linksOnly ? s.HallNavWithDoor().UnlinkAt(512, vertical: true) : s.HallNavWithDoor((x, y) => x > 512 && x < 576));
@@ -101,7 +103,7 @@ public class AccessCase1StrandedChairsTests
         var (s, _, _, strip) = StrandedHall.Build();
         using var _s = s;
         // the hall floor's model, replaced by a loose-file mod: same box, another provider, held as installed in both orders
-        var floor = s.F.Meshes.Single(m => m.Key.Contains("_1024x512x16_", StringComparison.Ordinal));
+        var floor = s.F.Meshes.Single(m => m.Key.Contains($"_{Scene.ChairHallX}x{Scene.ChairHallY}x16_", StringComparison.Ordinal));
         s.F.ReplaceMesh(floor.Key, floor.Value with { Provider = "Loose Floor Replacer" });
         var run = s.Run(Cal.Test, [s.F.Master, strip]);
         s.Check(new Expect().Warnings(1)
@@ -128,7 +130,9 @@ public class AccessCase1bRemovedLinkTests
 
 public class AccessCase2CupboardTests
 {
-    static (Scene S, FixtureRoom Hall, List<FixtureRef> Chairs, FixturePlugin Strip, FixturePlugin Cupboard, FixtureRef Box) Build()
+    /// <summary>Case 2: a cupboard 96 x 40 x 180 stands 12 u in front of chair07 (the second chair of the second row), closing
+    /// its only (front) entry; the 76 u lane behind it stays open to the other chairs.</summary>
+    internal static (Scene S, FixtureRoom Hall, List<FixtureRef> Chairs, FixturePlugin Strip, FixturePlugin Cupboard, FixtureRef Box) Build()
     {
         var (s, hall, chairs, strip) = StrandedHall.Build();
         var cupboardPlugin = s.F.Plugin("Cupboard");

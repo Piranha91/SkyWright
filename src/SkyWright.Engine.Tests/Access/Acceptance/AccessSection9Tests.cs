@@ -13,17 +13,14 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 
 public class AccessAimSlitTests
 {
-    // 9.1. A chest stands 40 u behind a partition (x 544, the full hall) that a later plugin adds as one static: a panel with
-    // a vertical slit <width> wide at y 256 + offset (0: no slit). The player stands west of it, 40 u from it; nothing else
-    // separates them. A 2 u ball stopped by a 3 u slit is an observation only; a straight ray passes 3 u.
-    [Theory]
-    [InlineData(0f, 0f)] [InlineData(0f, 7f)] [InlineData(0f, 13f)]
-    [InlineData(3f, 0f)] [InlineData(3f, 7f)] [InlineData(3f, 13f)]
-    [InlineData(5f, 0f)] [InlineData(5f, 7f)] [InlineData(5f, 13f)]
-    public void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid(float width, float offset)
+    // 9.1. A chest stands 16 u behind a partition (x 542..546, the full hall) that a later plugin adds as one static: a panel
+    // with a vertical slit <width> wide at y 256 + offset (0: no slit); the chest is moved with the slit. The player stands west
+    // of it; nothing else separates them. A straight ray through the slit's middle passes 3 u as it passes 5 u, so a proved
+    // centred ray earns the same success at either width and never a loss (a 2 u ball stopped by the 3 u slit is an
+    // observation only); with no slit the line is lost.
+    internal static (Scene S, FixtureRoom Hall, FixtureRef Chest, FixturePlugin Panel) BuildSlit(float width, float offset)
     {
         var s = new Scene("As1");
-        using var _s = s;
         var hall = s.BuildHall();
         var chest = s.L(s.F.Master.Place(hall, s.F.ChestBase, new Vector3(584, 256 + offset, 0), -MathF.PI / 2), "chest");
         s.Focus(chest);
@@ -34,68 +31,150 @@ public class AccessAimSlitTests
         var panel = s.F.StaticOf($"Panel{width:0}", new FixtureMesh(boxes, []));
         var p = s.F.Plugin("Panel");
         s.L(p.Place(hall, panel, new Vector3(544, 256, 0)), "panel");
+        return (s, hall, chest, p);
+    }
+
+    [Theory]
+    [InlineData(0f, 0f)] [InlineData(0f, 7f)] [InlineData(0f, 13f)]
+    [InlineData(3f, 0f)] [InlineData(3f, 7f)] [InlineData(3f, 13f)]
+    [InlineData(5f, 0f)] [InlineData(5f, 7f)] [InlineData(5f, 13f)]
+    public void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid(float width, float offset)
+    {
+        var (s, _, _, p) = BuildSlit(width, offset);
+        using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
-        var e = width switch
-        {
-            0 => new Expect().Warnings(1).Finding($"finding OneUnit [panel by {p.FileName}] npc 0 player 1").Player(1, (1, Lost(Step.AimLine))),
-            3 => new Expect().Warnings(0).Player(1, (1, NA(Step.AimLine, Code.SmallerOpeningsUnresolved, ("target", s.Name(chest)), ("width", "4")))),
-            _ => new Expect().Warnings(0).Player(1, (1, Ok(Step.AimLine))),
-        };
+        var e = width == 0
+            ? new Expect().Warnings(1).Finding($"finding OneUnit [panel by {p.FileName}] npc 0 player 1").Player(1, (1, Lost(Step.AimLine)))
+            : new Expect().Warnings(0).Player(1, (1, Ok(Step.AimLine)));
         s.Check(e, run, Show.Warnings | Show.PlayerUses);
+    }
+
+    // The bounded unresolved example: two plates 4 u apart (x 538..542 and 546..550), each with a 3 u slit, the slits 9 u apart
+    // across the hall (y 250..253 and 259..262 about the hall's middle, plus offset). No straight line passes both slits (it
+    // would have to climb 6 u across the 4 u gap and could climb at most 3 u through either plate), yet a point can go
+    // through one slit, along the gap and out of the other, so no barrier separates even a point: the check finds no line
+    // and proves none absent. The verdict stops at "smaller openings unresolved", bounded by the plates.
+    internal static (Scene S, FixtureRoom Hall, FixtureRef Chest, FixturePlugin Plates) BuildDogLeg(float offset)
+    {
+        var s = new Scene("As1u");
+        var hall = s.BuildHall();
+        var chest = s.L(s.F.Master.Place(hall, s.F.ChestBase, new Vector3(584, 256 + offset, 0), -MathF.PI / 2), "chest");
+        s.Focus(chest);
+        float c = offset;
+        var plates = s.F.StaticOf("Plates", new FixtureMesh(
+            [new(new(-6, -256, 0), new(-2, c - 6, 256), AccessFixture.Static), new(new(-6, c - 3, 0), new(-2, 256, 256), AccessFixture.Static),
+             new(new(2, -256, 0), new(6, c + 3, 256), AccessFixture.Static), new(new(2, c + 6, 0), new(6, 256, 256), AccessFixture.Static)], []));
+        var p = s.F.Plugin("Plates");
+        s.L(p.Place(hall, plates, new Vector3(544, 256, 0)), "plates");
+        return (s, hall, chest, p);
+    }
+
+    [Theory]
+    [InlineData(0f)] [InlineData(7f)]
+    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved(float offset)
+    {
+        var (s, _, chest, p) = BuildDogLeg(offset);
+        using var _s = s;
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.AimLine, Code.SmallerOpeningsUnresolved, ("target", s.Name(chest)), ("width", "4")))),
+                run, Show.Warnings | Show.PlayerUses);
     }
 }
 
 public class AccessContinuousMotionTests
 {
-    [Fact]
-    public void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump()
+    // 9.2. A later plugin takes the hall's floor away in a slot 12 u wide (x 536..548, the hall's full depth), narrower than the
+    // 16 u support raster; below is nothing. The master bridges it with a cover; the plugin removes the cover. Strict support
+    // needs continuous support or a measured traversal: walking across is not measured, so the way to the chest beyond is a
+    // jump within the test calibration's ordinary jump (gap 160), and the move is stated. In the low-ceiling variant the
+    // plugin also hangs a ceiling over x 344..740 whose underside is 130 u above the floor: the player's body (128) walks
+    // under it, but no jump (rising 48) fits, and any jump launched outside it would have to cover 396 u: the walk across the
+    // slot is all that is left, and it is not measured.
+    internal static (Scene S, FixtureRoom Hall, FixtureRef Chest, FixturePlugin Slot, FixtureRef? Ceiling) BuildSlot(bool lowCeiling)
     {
-        // 9.2. A later plugin takes the hall's floor away in a slot 12 u wide (x 536..548), narrower than the 16 u support
-        // raster; below is nothing. Strict support needs continuous support or a measured traversal: here the test
-        // calibration's ordinary jump gap (160) covers it, so the chest beyond is reached by a jump on the ordinary game.
-        var s = new Scene("As2");
-        using var _s = s;
+        var s = new Scene(lowCeiling ? "As2c" : "As2");
         var hall = s.BuildHall(pitX: (536, 548));
         var chest = s.L(s.F.Master.Place(hall, s.F.ChestBase, new Vector3(960, 440, 0), MathF.PI), "chest");
         s.Focus(chest);
-        // the master bridges the slot; the plugin removes the bridge
         var bridge = s.L(s.F.Master.Floor(hall, 532, 0, 552, Scene.HallY, 0, 8), "slot cover");
         var p = s.F.Plugin("Slot");
         p.Remove(bridge);
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Player(1, (1, "Accessible at AimLine (if MovementSetup ordinary: Active)")), run, Show.Warnings | Show.PlayerUses);
+        FixtureRef? ceiling = lowCeiling ? s.L(p.Solid(hall, new Vector3(542, 256, 130), new Vector3(396, 512, 16)), "ceiling") : null;
+        return (s, hall, chest, p, ceiling);
     }
 
     [Fact]
-    public void A_diagonal_walkable_sliver_missed_by_every_sample_centre_stays_possible_for_NPCs()
+    public void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump()
     {
-        // 9.2. The hall's walking ground: the master's navmesh is the west half and the east half joined by a diagonal strip 6 u
-        // wide; a later plugin's navmesh removes every other join. The generous NPC raster must keep the sliver possible, so
-        // the loss is not proved: the strict pass cannot claim it either (6 u is narrower than an NPC).
-        var s = new Scene("As3");
+        var (s, _, _, p, _) = BuildSlot(lowCeiling: false);
         using var _s = s;
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, "Accessible at AimLine (if MovementSetup ordinary: Active); move Jump")),
+                run, Show.Warnings | Show.PlayerUses | Show.Moves);
+    }
+
+    [Fact]
+    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named()
+    {
+        var (s, hall, _, p, _) = BuildSlot(lowCeiling: true);
+        using var _s = s;
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.StanceReached, Code.PlayerGapWalkUnmeasured, ("width", "12"), ("place", hall.EditorId)))),
+                run, Show.Warnings | Show.PlayerUses | Show.Moves);
+    }
+
+    // 9.2. The hall's walking ground in a later plugin's navmesh: the west part (x 0..448) and the east part (x 640..1024) joined
+    // only by a strip 6 u wide at 45 degrees from (464, 176 + offset) to (624, 336 + offset), fanned out at each end onto one
+    // whole edge of the grid (x 448, y 128..192 and x 640, y 320..384), so its links join both parts. The floor under it is the
+    // master's, intact. At offset 8 no centre of a 16 u raster lies inside the strip; at 0 and 4 the raster's phase differs.
+    // The generous NPC raster must keep the sliver possible, so no loss is proved; whether NPCs follow a strip this narrow on an
+    // intact floor is its own unmeasured question, not a physical throat (the floor and the room are open on both sides).
+    internal const float SliverWidth = 6;
+
+    internal static (Vector2 From, Vector2 To) SliverEnds(float offset) => (new Vector2(464, 176 + offset), new Vector2(624, 336 + offset));
+
+    internal static (Scene S, FixtureRoom Hall, FixtureRef Chair, FixturePlugin Sliver) BuildSliver(float offset)
+    {
+        var s = new Scene("As3");
         var hall = s.BuildHall();
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
         s.Focus(chair);
-        var nav = NavShape.Grid(0, 0, 448, Scene.HallY, 0, 64).AddGrid(640, 0, Scene.HallX, Scene.HallY, 0, 64)
-                          .AddStrip(new Vector2(448, 200), new Vector2(640, 300), 6, 0).DoorAt(new Vector2(32, 256), s.HallDoor!.Key);
+        var nav = NavShape.Grid(0, 0, 448, Scene.HallY, 0, 64).AddGrid(640, 0, Scene.HallX, Scene.HallY, 0, 64);
+        var (from, to) = SliverEnds(offset);
+        var along = Vector2.Normalize(to - from);
+        var side = new Vector2(-along.Y, along.X) * (SliverWidth / 2);
+        Vector3 V(Vector2 q) => new(q.X, q.Y, 0);
+        Vector3 s1 = V(from - side), s2 = V(from + side), e1 = V(to - side), e2 = V(to + side);
+        Vector3 a = new(448, 128, 0), b = new(448, 192, 0), c = new(640, 320, 0), d = new(640, 384, 0);
+        nav.Triangles.Add((a, s1, s2, false)); nav.Triangles.Add((a, s2, b, false));      // west fan onto the grid edge a-b
+        nav.Triangles.Add((s1, e1, e2, false)); nav.Triangles.Add((s1, e2, s2, false));   // the strip
+        nav.Triangles.Add((e1, c, d, false)); nav.Triangles.Add((e1, d, e2, false));      // east fan onto the grid edge c-d
+        nav.DoorAt(new Vector2(32, 256), s.HallDoor!.Key);
         var p = s.F.Plugin("Sliver");
         p.Navmesh(hall, nav);
+        return (s, hall, chair, p);
+    }
+
+    [Theory]
+    [InlineData(0f)] [InlineData(4f)] [InlineData(8f)]
+    public void A_diagonal_walkable_sliver_missed_by_every_sample_centre_stays_possible_for_NPCs(float offset)
+    {
+        var (s, _, _, p) = BuildSliver(offset);
+        using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Npc(1, (1, NACode(Step.WalkingGroundAtUsePoint, Code.NpcNarrowingUnmeasured))), run, Show.Warnings | Show.NpcUses | Show.CodesOnly);
+        s.Check(new Expect().Warnings(0).Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcNarrowWalkingGroundUnmeasured, ("width", "6")))),
+                run, Show.Warnings | Show.NpcUses);
     }
 }
 
 public class AccessRootTests
 {
-    [Fact]
-    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result()
+    /// <summary>9.3: the hall's outdoor door opens into a compound walled on all four sides outdoors (walls 512 high round the
+    /// door's ground, no gate), so its outside approach does not join the edge of its window. A later plugin closes the chair
+    /// off inside the hall with the corner wall, as in case 3.</summary>
+    internal static (Scene S, FixtureRoom Hall, FixtureRef Chair, FixturePlugin Wall) BuildCompound()
     {
-        // 9.3. The hall's outdoor door opens into a compound walled on all four sides outdoors (walls 512 high round the door's
-        // ground, no gate). A later plugin closes the chair off inside the hall. The window edge anchors the result only for a
-        // player who gets to the outside door; that is never asserted.
         var s = new Scene("As4");
-        using var _s = s;
         var hall = s.BuildHall();
         foreach (var (c, size) in new[] { (new Vector3(-512, -256, 0), new Vector3(1024, 16, 512)), (new Vector3(-512, 768, 0), new Vector3(1024, 16, 512)),
                                           (new Vector3(-1024, 256, 0), new Vector3(16, 1024, 512)), (new Vector3(0, 256, 0), new Vector3(16, 1024, 512)) })
@@ -104,6 +183,15 @@ public class AccessRootTests
         s.Focus(chair);
         var p = s.F.Plugin("Wall");
         s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
+        return (s, hall, chair, p);
+    }
+
+    [Fact]
+    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result()
+    {
+        // The window edge anchors the result only for a player who gets to the outside door; that is never asserted.
+        var (s, _, _, p) = BuildCompound();
+        using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect().Warnings(0).Player(1, (1, "Lost at AimLine (if AssumedRoot outside door: Assumed)")), run, Show.Warnings | Show.PlayerUses);
     }
@@ -112,15 +200,19 @@ public class AccessRootTests
 public class AccessAttributionTests
 {
     /// <summary>The scene of 9.4: the hall with load doors to a Cellar and an Attic on its east wall, a guest whose packages
-    /// name a chair in each, and a later plugin whose hall navmesh cuts each door's triangle off from the hall.</summary>
-    internal static (Scene S, FixtureRoom Hall, List<FixtureRef> Chairs, List<FixtureRef> Doors, FixturePlugin Edit) BuildTwoDoorEdits()
+    /// name a chair in each, and a later plugin whose hall navmesh cuts each door's triangle off from the hall: it deletes
+    /// every triangle with its centre east of x 896 and within 96 u of the door's y, except the door's own triangle.
+    /// <paramref name="bypassCellar"/> deletes only east of x 960
+    /// round the cellar door, which leaves the door triangle linked to the hall (the control).</summary>
+    internal static (Scene S, FixtureRoom Hall, List<FixtureRef> Chairs, List<FixtureRef> Doors, FixturePlugin Edit) BuildTwoDoorEdits(
+        bool bypassCellar = false)
     {
-        var s = new Scene("As5");
+        var s = new Scene(bypassCellar ? "As5b" : "As5");
         var hall = s.BuildHall();
         var m = s.F.Master;
         var chairs = new List<FixtureRef>();
         var doors = new List<FixtureRef>();
-        foreach (var (name, y) in new[] { ("Cellar", 128f), ("Attic", 384f) })
+        foreach (var (name, y) in new[] { ("Cellar", DoorY[0]), ("Attic", DoorY[1]) })
         {
             var room = s.L(s.F.Room(name));
             m.Floor(room, 0, 0, 512, 512);
@@ -133,17 +225,34 @@ public class AccessAttributionTests
         s.L(m.Actor(hall, npc, new Vector3(256, 256, 0)), "guest");
         s.L(packs[0], "cellar task"); s.L(packs[1], "attic task");
         // the master's hall navmesh joins both east doors to the hall (BuildHall wrote it with the outside door only)
-        NavShape WithDoors() => s.HallNavWithDoor().DoorAt(new Vector2(992, 128), doors[0].Key).DoorAt(new Vector2(992, 384), doors[1].Key);
         var masterNavs = m.Cell(hall).NavigationMeshes;
         masterNavs.RemoveAt(masterNavs.Select((n, i) => (n, i)).Single(x => x.n.FormKey == hall.Navmesh).i);
-        m.Navmesh(hall, WithDoors());
-        var nav = WithDoors()
-                   .Delete((x, y) => x > 896 && (MathF.Abs(y - 128) < 96 || MathF.Abs(y - 384) < 96));
+        m.Navmesh(hall, HallNavWithDoors(s, doors));
+        var p = s.F.Plugin("Edit");
+        p.Navmesh(hall, CutNav(s, doors, cellar: bypassCellar ? Cut.Bypass : Cut.Closed, attic: Cut.Closed));
+        return (s, hall, chairs, doors, p);
+    }
+
+    /// <summary>The y of the cellar door and the attic door on the hall's east wall.</summary>
+    internal static readonly float[] DoorY = [128, 384];
+
+    internal enum Cut { None, Closed, Bypass }
+
+    internal static NavShape HallNavWithDoors(Scene s, List<FixtureRef> doors) =>
+        s.HallNavWithDoor().DoorAt(new Vector2(992, DoorY[0]), doors[0].Key).DoorAt(new Vector2(992, DoorY[1]), doors[1].Key);
+
+    /// <summary>The hall navmesh with the ring round each door deleted (Closed) or a patch beside the door that leaves it joined (Bypass) and
+    /// the door triangles kept.</summary>
+    internal static NavShape CutNav(Scene s, List<FixtureRef> doors, Cut cellar, Cut attic)
+    {
+        var nav = HallNavWithDoors(s, doors);
+        // Closed: every triangle east of x 896 within 96 of the door. Bypass: a small patch north of the door (centroids 40 to
+        // 80 above it), which leaves the door's own triangles joined to the hall.
+        bool Gone(Cut c, float x, float dy) => c == Cut.Closed ? x > 896 && MathF.Abs(dy) < 96 : c == Cut.Bypass && x > 896 && dy > 40 && dy < 80;
+        nav.Delete((x, y) => Gone(cellar, x, y - DoorY[0]) || Gone(attic, x, y - DoorY[1]));
         // the door triangles themselves stay: each door keeps its triangle, cut off from the hall by the deleted ring round it
         foreach (var t in nav.DoorTriangles.Keys) nav.Triangles[t] = nav.Triangles[t] with { Deleted = false };
-        var p = s.F.Plugin("Edit");
-        p.Navmesh(hall, nav);
-        return (s, hall, chairs, doors, p);
+        return nav;
     }
 
     [Fact]
@@ -162,6 +271,24 @@ public class AccessAttributionTests
                           $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall" +
                           $"\n  impact NPC-ACCESS|sit|cellar chair|guest|cellar task: {Lost(Step.Start)}; repaired by navmesh Hall")
                  .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+    }
+}
+
+public class AccessAttributionControlTests
+{
+    [Fact]
+    public void An_edit_that_leaves_a_bypass_at_one_door_loses_only_the_other_doors_use()
+    {
+        // The control of 9.4: the same record cuts the attic door off but round the cellar door deletes only east of x 960,
+        // so the cellar door's triangle stays linked to the hall. One use is lost, under the record alone.
+        var (s, _, chairs, _, p) = AccessAttributionTests.BuildTwoDoorEdits(bypassCellar: true);
+        using var _s = s;
+        s.Focus(chairs);
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(1)
+                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 1 player 0" +
+                          $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall")
+                 .Totals(1, 1, 1, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 }
 
@@ -204,45 +331,82 @@ public class AccessIdentityTests
 
 public class AccessJoinStateTests
 {
-    // Case 3's scene (one wall, both actors). The player program's receipt is not a clean run: the NPC impacts are listed
-    // in a view labelled as one check only, and no combined count is shown.
-    [Theory]
-    [InlineData(AccessProgramState.Skipped)]
-    [InlineData(AccessProgramState.Stopped)]
-    [InlineData(AccessProgramState.Stale)]
-    [InlineData(AccessProgramState.Absent)]
-    [InlineData(AccessProgramState.Failed)]
-    public void A_program_that_did_not_run_cleanly_leaves_the_other_checks_impacts_in_a_one_check_view(AccessProgramState state)
+    // Case 3's scene (one wall, both actors). The join asserts both receipts have the same arm, input digests, baseline,
+    // movement setup and evidence version, one of each kind in its own place; a program that did not run cleanly leaves the
+    // other check's impacts in a view labelled as one check only, and no combined count is shown. Every negative case is
+    // stated for either program (both orders).
+    static (AccessReceipt Npc, AccessReceipt Player) Receipts(Scene s)
     {
-        var s = new Scene("Aj1");
-        using var _s = s;
         var hall = s.BuildHall();
         s.Chairs(hall, 1, 960, 960, 440);
         var p = s.F.Plugin("Wall");
         s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
         var input = s.Input(Cal.Test, [s.F.Master, p]);
-        var npc = NpcAccessCheck.Run(input);
-        var player = PlayerAccessCheck.Run(input);
-        var join = AccessJoin.Join(Scene.Receipt(npc), Scene.Receipt(player, state), []);
-        Assert.Equal("verified False; one check only True; warnings 1; npc impacts 1; player impacts 0",
-                     $"verified {join.Verified}; one check only {join.View.Contains("one check only", StringComparison.Ordinal)}; " +
-                     $"warnings {join.Warnings.Count}; npc impacts {join.Warnings.Sum(f => f.Impacts.Count(i => i.Use.Kind == AccessCheckKind.NpcAccess))}; " +
-                     $"player impacts {join.Warnings.Sum(f => f.Impacts.Count(i => i.Use.Kind == AccessCheckKind.PlayerAccess))}");
+        return (Scene.Receipt(NpcAccessCheck.Run(input)), Scene.Receipt(PlayerAccessCheck.Run(input)));
     }
 
-    [Fact]
-    public void Two_receipts_that_disagree_on_the_setup_are_not_joined()
+    static string Summary(AccessJoinResult join) =>
+        $"verified {join.Verified}; one check only {join.View.Contains("one check only", StringComparison.Ordinal)}; " +
+        $"warnings {join.Warnings.Count}; npc impacts {join.Warnings.Sum(f => f.Impacts.Count(i => i.Use.Kind == AccessCheckKind.NpcAccess))}; " +
+        $"player impacts {join.Warnings.Sum(f => f.Impacts.Count(i => i.Use.Kind == AccessCheckKind.PlayerAccess))}; refusals {join.Refusals.Count}";
+
+    [Theory]
+    [InlineData(AccessProgramState.Skipped, false)] [InlineData(AccessProgramState.Skipped, true)]
+    [InlineData(AccessProgramState.Stopped, false)] [InlineData(AccessProgramState.Stopped, true)]
+    [InlineData(AccessProgramState.Stale, false)] [InlineData(AccessProgramState.Stale, true)]
+    [InlineData(AccessProgramState.Absent, false)] [InlineData(AccessProgramState.Absent, true)]
+    [InlineData(AccessProgramState.Failed, false)] [InlineData(AccessProgramState.Failed, true)]
+    public void A_program_that_did_not_run_cleanly_leaves_the_other_checks_impacts_in_a_one_check_view(AccessProgramState state, bool npcNotClean)
+    {
+        var s = new Scene("Aj1");
+        using var _s = s;
+        var (npc, player) = Receipts(s);
+        var join = npcNotClean
+            ? AccessJoin.Join(Scene.Receipt(npc.Result!, state), player, [])
+            : AccessJoin.Join(npc, Scene.Receipt(player.Result!, state), []);
+        Assert.Equal(npcNotClean
+                         ? "verified False; one check only True; warnings 1; npc impacts 0; player impacts 1; refusals 0"
+                         : "verified False; one check only True; warnings 1; npc impacts 1; player impacts 0; refusals 0",
+                     Summary(join));
+    }
+
+    [Theory]
+    [InlineData("arm", false)] [InlineData("arm", true)]
+    [InlineData("inputs", false)] [InlineData("inputs", true)]
+    [InlineData("baseline", false)] [InlineData("baseline", true)]
+    [InlineData("setup", false)] [InlineData("setup", true)]
+    [InlineData("version", false)] [InlineData("version", true)]
+    public void Two_receipts_that_disagree_on_what_they_measured_are_not_joined(string field, bool onNpc)
     {
         var s = new Scene("Aj2");
         using var _s = s;
-        var hall = s.BuildHall();
-        s.Chairs(hall, 1, 960, 960, 440);
-        var p = s.F.Plugin("Wall");
-        p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To);
-        var input = s.Input(Cal.Test, [s.F.Master, p]);
-        var npc = NpcAccessCheck.Run(input);
-        var player = PlayerAccessCheck.Run(input);
-        var join = AccessJoin.Join(Scene.Receipt(npc), Scene.Receipt(player, setup: "C1"), []);
-        Assert.Equal("verified False; refusals 1", $"verified {join.Verified}; refusals {join.Refusals.Count}");
+        var (npc, player) = Receipts(s);
+        AccessReceipt Change(AccessReceipt r) => field switch
+        {
+            "arm" => r with { Arm = "arm-b" },
+            "inputs" => r with { InputDigest = "inputs-2" },
+            "baseline" => r with { Baseline = "baseline-2" },
+            "setup" => r with { Setup = "C1" },
+            "version" => r with { EvidenceVersion = r.EvidenceVersion + "-other" },
+            _ => throw new ArgumentException(field),
+        };
+        var join = onNpc ? AccessJoin.Join(Change(npc), player, []) : AccessJoin.Join(npc, Change(player), []);
+        Assert.Equal("verified False; one check only False; warnings 0; npc impacts 0; player impacts 0; refusals 1", Summary(join));
+    }
+
+    [Theory]
+    [InlineData("swapped")] [InlineData("two npc")] [InlineData("two player")]
+    public void Receipts_of_the_wrong_kind_in_either_place_are_not_joined(string how)
+    {
+        var s = new Scene("Aj3");
+        using var _s = s;
+        var (npc, player) = Receipts(s);
+        var join = how switch
+        {
+            "swapped" => AccessJoin.Join(player, npc, []),
+            "two npc" => AccessJoin.Join(npc, npc, []),
+            _ => AccessJoin.Join(player, player, []),
+        };
+        Assert.Equal("verified False; one check only False; warnings 0; npc impacts 0; player impacts 0; refusals 1", Summary(join));
     }
 }

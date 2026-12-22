@@ -42,15 +42,17 @@ public class GeometryOracleSelfTests
 
 /// <summary>Per acceptance case, the scene the fixture writes is the scene the case describes, in the baseline and in the
 /// combined order (Codex's S0 review item 3 and the S1 lane's fixture faults). These are green; the acceptance rows stay red
-/// by assertion until the detectors exist.</summary>
+/// by assertion until the detectors exist. Seat fronts come from each seat's own marker data through the engine's one owner of
+/// an entry's sense (FurnitureEntrySides), read back from the written plugin.</summary>
 public class AccessSceneOracleTests
 {
-    static readonly Vector2 Arrival = new(64, 256);
-    const float NpcRadius = 22, PlayerRadius = 20, Pick = 150;
+    static readonly Vector2 Arrival = OracleCase.Arrival;
+    static float NpcRadius => OracleCase.NpcRadius;
+    static float PlayerRadius => OracleCase.PlayerRadius;
+    static float Pick => OracleCase.Pick;
 
-    /// <summary>The floor point a body of <paramref name="radius"/> stands on to use a chair at <paramref name="centre"/> from
-    /// the side <paramref name="dir"/> (the chair is 48 u across), with 4 u to spare.</summary>
-    static Vector2 Approach(Vector2 centre, Vector2 dir, float radius) => centre + dir * (24 + radius + 4);
+    static Vector2 FrontStand(OracleScene o, FixtureRef seat, float radius) =>
+        OracleCase.Stands(o, seat, radius).Single(x => x.Flag == "Front").Stand;
 
     [Fact]
     public void The_hall_door_lies_along_its_wall_and_the_player_arrives_on_open_floor_facing_into_the_hall()
@@ -74,29 +76,39 @@ public class AccessSceneOracleTests
         Assert.True(reach.Reached(new Vector2(960, 256)));
         var nav = o.Navmesh(hall);
         Assert.True(nav.Connected(nav.At(Arrival), nav.DoorTriangles[s.HallDoor!.Key]));
+        // the root (plan 2.6 step 5): the outside door's approach is joined to the edge of its window, so a player standing
+        // on the window's edge walks to it (decision 3: only a proved join makes the start unconditional)
+        var outside = o.InCell(s.F.ExteriorCellKey).ToList();
+        var ground = outside.Single(b => b.WorldMaxZ == 0);
+        var arrivalOutside = OracleCase.XY(o.Doors.Single(d => d.Ref == s.HallDoor!.Key).Arrival);
+        var outReach = OracleScene.Reach(outside, arrivalOutside, PlayerRadius, bounds: (-1100, -350, 100, 850), support: true);
+        Assert.True(OracleCase.GapToEdge(outReach, ground) < PlayerRadius);
     }
 
     [Fact]
-    public void Case_3_the_corner_wall_closes_the_chair_off_cleanly_and_leaves_a_stance_within_reach_whose_aim_it_stops()
+    public void Case_3_the_corner_wall_closes_the_chair_off_cleanly_and_leaves_a_stance_within_reach_whose_every_line_it_stops()
     {
         var (s, chair, plugin, wall) = AccessCase3OneWallTests.Build(sideEntry: false);
         using var _s = s;
         var hall = chair.Room!;
-        var c = new Vector2(chair.Position.X, chair.Position.Y);
-        var front = FurnitureEntrySides.Front(chair.Yaw);
-        Assert.True(Vector2.Dot(front, new Vector2(0, -1)) > 0.999f, $"the chair faces {front}, not south");
         var baseline = OracleScene.Read(s.F, s.Order, s.F.Master);
         var combined = OracleScene.Read(s.F, s.Order, s.F.Master, plugin);
-        Assert.True(baseline.Reach(hall, Arrival, NpcRadius).ReachedNear(Approach(c, front, NpcRadius), 4));
+        // the seat's one entry (Front, heading 0) faces south, read from its marker data and placement
+        var seat = combined.Seat(chair);
+        var (_, flag, front) = Assert.Single(seat.Approaches(OracleCase.Sense));
+        Assert.Equal("Front", flag);
+        Assert.True(Vector2.Dot(front, new Vector2(0, -1)) > 0.999f, $"the chair faces {front}, not south");
         Assert.False(OracleScene.Overlap(combined.Of(wall).Single(), combined.Of(chair).Single()));
         foreach (var r in new[] { NpcRadius, PlayerRadius })
-            Assert.False(combined.Reach(hall, Arrival, r).ReachedNear(Approach(c, front, r), 16), $"a body of radius {r} still reaches the chair's front");
-        // a reachable stance lies within the test pick length of the chair, and the wall stops every line from it to the chair
+        {
+            Assert.True(OracleCase.SeatUsable(baseline, hall, baseline.Reach(hall, Arrival, r), chair, r));
+            Assert.False(combined.Reach(hall, Arrival, r).ReachedNear(FrontStand(combined, chair, r), 16), $"a body of radius {r} still reaches the chair's front");
+        }
+        // the player: a stance within the pick length is reached, and no line from any reached stance meets the chair
+        Assert.NotNull(baseline.ClearLine(hall, baseline.Reach(hall, Arrival, PlayerRadius), chair, Pick));
         var reach = combined.Reach(hall, Arrival, PlayerRadius);
-        var stance = new Vector2(860, 380);
-        Assert.True(reach.Reached(stance));
-        Assert.True(Vector2.Distance(stance, new Vector2(936, 416)) < Pick);
-        Assert.Contains(combined.Of(wall).Single(), combined.Crossed(hall, new Vector3(stance, 120), new Vector3(c, 20)));
+        Assert.True(OracleCase.StanceWithinReach(combined, reach, chair));
+        Assert.Null(combined.ClearLine(hall, reach, chair, Pick));
     }
 
     [Fact]
@@ -105,17 +117,18 @@ public class AccessSceneOracleTests
         var (s, chair, plugin, _) = AccessCase3OneWallTests.Build(sideEntry: true);
         using var _s = s;
         var hall = chair.Room!;
-        var sense = FurnitureEntrySides.Sense(AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.TestPath(), allowTest: true));
+        var baselineScene = OracleScene.Read(s.F, s.Order, s.F.Master);
+        var combinedScene = OracleScene.Read(s.F, s.Order, s.F.Master, plugin);
+        var stands = OracleCase.Stands(combinedScene, chair, NpcRadius);
         var c = new Vector2(chair.Position.X, chair.Position.Y);
-        var front = FurnitureEntrySides.ApproachFrom(sense, chair.Yaw, 0, "Front")!.Value;
-        var left = FurnitureEntrySides.ApproachFrom(sense, chair.Yaw, 0, "Left")!.Value;
+        var left = Vector2.Normalize(stands.Single(x => x.Flag == "Left").Stand - c);
         Assert.True(Vector2.Dot(left, new Vector2(1, 0)) > 0.999f, $"the declared Left of a chair facing south is {left}, not east");
-        var baseline = OracleScene.Read(s.F, s.Order, s.F.Master).Reach(hall, Arrival, NpcRadius);
-        var combined = OracleScene.Read(s.F, s.Order, s.F.Master, plugin).Reach(hall, Arrival, NpcRadius);
-        Assert.True(baseline.ReachedNear(Approach(c, front, NpcRadius), 4));
-        Assert.True(baseline.ReachedNear(Approach(c, left, NpcRadius), 4));
-        Assert.False(combined.ReachedNear(Approach(c, front, NpcRadius), 12));
-        Assert.True(combined.ReachedNear(Approach(c, left, NpcRadius), 4));
+        var baseline = baselineScene.Reach(hall, Arrival, NpcRadius);
+        var combined = combinedScene.Reach(hall, Arrival, NpcRadius);
+        foreach (var x in stands) Assert.True(baseline.ReachedNear(x.Stand, 4) && OracleCase.SweepClear(baselineScene, hall, x.Stand, x.Marker, NpcRadius, chair.Key));
+        Assert.False(combined.ReachedNear(stands.Single(x => x.Flag == "Front").Stand, 12));
+        var l = stands.Single(x => x.Flag == "Left");
+        Assert.True(combined.ReachedNear(l.Stand, 4) && OracleCase.SweepClear(combinedScene, hall, l.Stand, l.Marker, NpcRadius, chair.Key));
     }
 
     static readonly Vector2 West = new(256, 256);
@@ -152,19 +165,28 @@ public class AccessSceneOracleTests
     }
 
     [Fact]
-    public void Af5_the_wall_stands_on_the_turned_chairs_front_and_its_back_is_open()
+    public void Af5_the_wall_stands_on_the_turned_chairs_front_after_a_valid_approach_and_its_back_is_open()
     {
         var (s, hall, chair, p) = AccessFurtherGeometryTests.BuildRotatedChair();
         using var _s = s;
         var c = new Vector2(chair.Position.X, chair.Position.Y);
-        var front = FurnitureEntrySides.Front(chair.Yaw);
-        Assert.True(Vector2.Dot(front, new Vector2(1, 0)) > 0.999f, $"a chair at yaw pi/2 faces {front}; the engine turns clockwise, so +y goes to +x");
+        var baseline = OracleScene.Read(s.F, s.Order, s.F.Master);
         var combined = OracleScene.Read(s.F, s.Order, s.F.Master, p);
+        var (_, _, front) = Assert.Single(combined.Seat(chair).Approaches(OracleCase.Sense));
+        Assert.True(Vector2.Dot(front, new Vector2(1, 0)) > 0.999f, $"a chair at yaw pi/2 faces {front}; the engine turns clockwise, so +y goes to +x");
         var wall = combined.Boxes.Single(b => b.Ref != chair.Key && b.Layer == AccessFixture.Static && combined.Crossed(hall, new Vector3(c + front * 30, 20), new Vector3(c + front * 60, 20)).Contains(b));
         Assert.False(OracleScene.Overlap(wall, combined.Of(chair).Single()));
         Assert.Empty(combined.Crossed(hall, new Vector3(c - front * 30, 20), new Vector3(c - front * 80, 20)));
-        Assert.False(combined.Reach(hall, Arrival, NpcRadius).ReachedNear(Approach(c, front, NpcRadius), 4));
-        Assert.True(OracleScene.Read(s.F, s.Order, s.F.Master).Reach(hall, Arrival, NpcRadius).ReachedNear(Approach(c, front, NpcRadius), 4));
+        Assert.True(OracleCase.SeatUsable(baseline, hall, baseline.Reach(hall, Arrival, NpcRadius), chair, NpcRadius));
+        // decision 2: the approach is valid (the walking ground under the entry joins the arrival, and a body comes right up
+        // to the chair's side) and only the body room at the entry is lost
+        var reach = combined.Reach(hall, Arrival, NpcRadius);
+        var nav = combined.Navmesh(hall);
+        var marker = OracleCase.XY(combined.Seat(chair).Marker(combined.Seat(chair).Entries.Single()));
+        Assert.True(nav.Connected(nav.At(Arrival), nav.At(marker)));
+        var side = new Vector2(-front.Y, front.X);
+        Assert.True(reach.ReachedNear(c + side * (24 + NpcRadius + 4), 4) || reach.ReachedNear(c - side * (24 + NpcRadius + 4), 4));
+        Assert.False(OracleCase.SeatUsable(combined, hall, reach, chair, NpcRadius));
     }
 
     [Fact]

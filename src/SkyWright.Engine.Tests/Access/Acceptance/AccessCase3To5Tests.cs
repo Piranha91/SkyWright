@@ -76,38 +76,57 @@ public class AccessCase3OneWallTests
 
 public class AccessCase4BarrierTests
 {
-    // The master is Skyrim.esm so the collision marker keeps its game FormKey and the marker table settles it (solid to the
-    // player, not to NPCs). A later plugin puts a marker box 4 u thick and 256 high across the chair's front, from x 900 to
-    // 1020 at y 400: the player can stand in front of it, but every line from the eye to the chair meets it. NPCs walk the
-    // unchanged navmesh through it and sit.
-    static (Scene S, FixtureRef Chair, FixturePlugin Plugin, FixtureRef Barrier) Build()
+    // Case 4 as a pure aim case (Codex's S0 review item 3; the S1 lane's fault 7). The chair (960, 440, facing south) stands
+    // in a pocket in the hall's north-east corner, x 872..1016, y 360..504. The master walls the pocket's west side (x 856..872,
+    // y 344..384) and gives NPCs a way in of their own: a corridor along the north wall (y 384..504) from x 640, whose mouth is
+    // a step 60 u high (x 640..704). NPC walking ground ramps over it (the test calibration's npc.step-up is 64); the player can
+    // neither step (40) nor jump (48 standing, 56 running) onto it. A later plugin adds a screen, a SKYL_STATIC wall 16 thick
+    // and 256 high, across the pocket's south side (y 344..360, x 864 to the east wall): the player still stands within reach
+    // (92 u from the chair) but every line from the eye to the chair meets the screen; NPCs come round by the corridor and sit
+    // by the front entry. Nothing passes through anything: the screen stops bodies and the line, each by its own declared row
+    // (layers.static.blocks-npc-body, layers.static.blocks-player-body, layers.static.stops-aim). The oracle tests prove the
+    // NPC's other way, the player's stance and that no line reaches the chair.
+    internal static (Scene S, FixtureRef Chair, FixturePlugin Plugin, FixtureRef Screen, FixtureRef Step) Build()
     {
-        var s = new Scene("Ac4", masterName: "Skyrim");
-        var hall = s.BuildHall();
+        var s = new Scene("Ac4");
+        // the corridor's squares over the step (x 576..768, y 384..512) are a ramp up, the step's top and a ramp down
+        var hall = s.BuildHall(omitNav: (x, y) => y > 384 && x > 576 && x < 768, addNav: nav =>
+        {
+            foreach (var (y0, y1) in new[] { (384f, 448f), (448f, 512f) })
+            {
+                Scene.Square(nav, 576, y0, 640, y1, 0, 60);
+                Scene.Square(nav, 640, y0, 704, y1, 60, 60);
+                Scene.Square(nav, 704, y0, 768, y1, 60, 0);
+            }
+        });
+        var m = s.F.Master;
+        s.L(m.Solid(hall, new Vector3(864, 364, 0), new Vector3(16, 40, 256)), "pocket wall");
+        s.L(m.Solid(hall, new Vector3(752, 376, 0), new Vector3(224, 16, 256)), "corridor wall");
+        var step = s.L(m.Solid(hall, new Vector3(672, 448, 0), new Vector3(64, 128, 60)), "step");
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
-        var plugin = s.F.Plugin("Barrier");
-        var barrier = s.L(plugin.Marker(hall, s.F.CollisionMarker, new Vector3(960, 400, 128), new Vector3(120, 4, 256)), "barrier");
+        var plugin = s.F.Plugin("Screen");
+        var screen = s.L(plugin.Solid(hall, new Vector3(944, 352, 0), new Vector3(160, 16, 256)), "screen");
         s.Focus(chair);
-        return (s, chair, plugin, barrier);
+        return (s, chair, plugin, screen, step);
     }
 
     [Theory]
     [InlineData(Cal.Test)]
     [InlineData(Cal.Shipped)]
-    public void A_barrier_stops_the_players_line_while_NPCs_sit(Cal cal)
+    public void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit(Cal cal)
     {
-        var (s, chair, plugin, barrier) = Build();
+        var (s, chair, plugin, screen, _) = Build();
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
             s.Check(new Expect().Warnings(1)
-                     .Finding($"finding OneUnit [barrier by {plugin.FileName}] npc 0 player 1")
+                     .Finding($"finding OneUnit [screen by {plugin.FileName}] npc 0 player 1")
                      .Npc(1, (1, Ok(Step.Completion)))
                      .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 1, 0, 1), run);
         else
             s.Check(new Expect().Warnings(0)
-                     .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(barrier)), ("target", s.Name(chair))))),
+                     .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(screen)), ("target", s.Name(chair))))),
                     run, Show.Warnings | Show.PlayerUses);
     }
 }

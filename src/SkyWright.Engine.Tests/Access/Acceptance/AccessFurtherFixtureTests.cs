@@ -12,23 +12,43 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 
 public class AccessFurtherGeometryTests
 {
-    [Fact]
-    public void An_unread_bridge_over_a_pit_is_named_for_the_player()
+    /// <summary>The unread bridge: the hall's floor leaves out a pit with nothing below, which the master bridges with a
+    /// readable slab; a later plugin changes the bridge's base to a static whose model cannot be read (its record bounds are
+    /// the slab's). <paramref name="pitWidth"/> 224 is wider than the test calibration's ordinary jump (gap 160), so the bridge
+    /// is the only way across; 64 is the jumpable control.</summary>
+    internal static (Scene S, FixtureRoom Hall, FixtureRef Chair, FixturePlugin NewBridge, FixtureRef Bridge) BuildUnreadBridge(float pitWidth)
     {
-        // The hall's floor leaves out x 512..576 (a pit with nothing below). The master bridges it with a readable slab; a later
-        // plugin changes the bridge's base to a static whose model cannot be read.
-        var s = new Scene("Af1");
-        using var _s = s;
-        var hall = s.BuildHall(pitX: (512, 576));
-        var bridge = s.L(s.F.Master.Floor(hall, 512, 0, 576, Scene.HallY, 0, 8), "bridge");
+        var s = new Scene(pitWidth > 160 ? "Af1" : "Af1j");
+        float x0 = 544 - pitWidth / 2, x1 = 544 + pitWidth / 2;
+        var hall = s.BuildHall(pitX: (x0, x1));
+        var bridge = s.L(s.F.Master.Floor(hall, x0, 0, x1, Scene.HallY, 0, 8), "bridge");
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
         s.Focus(chair);
         var p = s.F.Plugin("NewBridge");
-        var rebased = p.Rebase(bridge, s.F.UnreadStatic("NewBridge", (new Vector3(-32, -256, -8), new Vector3(32, 256, 0))));
+        var rebased = p.Rebase(bridge, s.F.UnreadStatic("NewBridge", (new Vector3(-pitWidth / 2, -256, -8), new Vector3(pitWidth / 2, 256, 0))));
+        return (s, hall, chair, p, rebased);
+    }
+
+    [Fact]
+    public void An_unread_bridge_over_a_pit_wider_than_a_jump_is_named_for_the_player()
+    {
+        var (s, _, chair, p, rebased) = BuildUnreadBridge(224);
+        using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect().Warnings(0)
                  .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(rebased)), ("target", s.Name(chair))))),
                 run, Show.Warnings | Show.PlayerUses);
+    }
+
+    [Fact]
+    public void Over_a_pit_the_player_can_jump_the_unread_bridge_does_not_withhold_the_use()
+    {
+        // The control: the pit is 64 u, within the ordinary jump, so the use is reached by a jump whatever the bridge is.
+        var (s, _, _, p, _) = BuildUnreadBridge(64);
+        using var _s = s;
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, "Accessible at Completion (if MovementSetup ordinary: Active); move Jump")),
+                run, Show.Warnings | Show.PlayerUses | Show.Moves);
     }
 
     // A full-height partition at x 544 with one doorway centred at y 256 + offset. The master's doorway is 128 wide; a later
@@ -249,20 +269,28 @@ public class AccessFurtherAttributionTests
         Join = r.Join with { Warnings = r.Join.Warnings.Select(f => f with { Impacts = f.Impacts.Where(i => i.Use.Kind == AccessCheckKind.NpcAccess).ToList() }).ToList() },
     };
 
-    [Fact]
-    public void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_listed_inside_one_mod_without_a_warning()
+    /// <summary>Ag5: Skyrim.esm's chair in the hall's corner, walled off by one plugin whose only master is Skyrim.esm, so its
+    /// own order (the plugin and its actual masters) is the combined order and the baseline is Skyrim.esm alone.</summary>
+    internal static (Scene S, FixtureRoom Hall, FixtureRef Chair, FixturePlugin Walls, FixtureRef Wall) BuildOneModWall()
     {
         var s = new Scene("Ag5", masterName: "Skyrim");
-        using var _s = s;
         var hall = s.BuildHall();
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
         s.Focus(chair);
         var p = s.F.Plugin("Walls");
-        s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
+        var wall = s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
+        return (s, hall, chair, p, wall);
+    }
+
+    [Fact]
+    public void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_listed_inside_one_mod_without_a_warning()
+    {
+        var (s, _, _, p, _) = BuildOneModWall();
+        using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect().Warnings(0)
                  .Npc(1, (1, $"BlockedInsideOneMod at WalkingGroundAtUsePoint by {p.FileName}"))
-                 .Player(1, (1, $"BlockedInsideOneMod at StanceReached by {p.FileName}"))
+                 .Player(1, (1, $"BlockedInsideOneMod at AimLine by {p.FileName}"))
                  .Totals(0, 0, 0, 0, inside: 2), run);
     }
 
@@ -285,13 +313,12 @@ public class AccessFurtherAttributionTests
 
 public class AccessFurtherActorsAndDoorsTests
 {
-    [Fact]
-    public void A_named_actor_outside_the_room_is_not_credited_by_another_actor_beside_the_chair()
+    /// <summary>Ah1: the guest stands in the Cellar, whose one load door leads into the hall; the guest's package names the
+    /// hall's chair. A second actor (no package) stands beside the chair. A later plugin lays a block across the cellar's whole
+    /// width between the guest and the door, so the guest's one start is cut off from every way to the chair.</summary>
+    internal static (Scene S, FixtureRoom Hall, FixtureRoom Cellar, FixtureRef Chair, FixtureRef Guest, FixtureRef CellarDoor, FixturePlugin Block) BuildNamedActorOutside()
     {
-        // The guest stands in the Cellar, whose load door leads into the hall; the guest's package names the hall's chair. A
-        // second actor (no package) stands beside the chair. A later plugin blocks the cellar side of the door.
         var s = new Scene("Ah1");
-        using var _s = s;
         var hall = s.BuildHall();
         var cellar = s.L(s.F.Room("Cellar"));
         var m = s.F.Master;
@@ -309,6 +336,15 @@ public class AccessFurtherActorsAndDoorsTests
         s.Focus(chair);
         var p = s.F.Plugin("Block");
         s.L(p.Solid(cellar, new Vector3(256, 96, 0), new Vector3(512, 16, 256)), "block");
+        return (s, hall, cellar, chair, guest, cellarSide, p);
+    }
+
+    [Fact]
+    public void A_named_actor_outside_the_room_is_not_credited_by_another_actor_beside_the_chair()
+    {
+        var (s, _, _, _, _, _, p) = BuildNamedActorOutside();
+        using var _s = s;
+        var m = s.F.Master;
         var run = s.Run(Cal.Test, [m, p]);
         s.Check(new Expect().Warnings(1)
                  .Finding($"finding OneUnit [block by {p.FileName}] npc 1 player 0" +
@@ -362,10 +398,25 @@ public class AccessFurtherActorsAndDoorsTests
     [InlineData(true)]
     public void A_door_lost_takes_the_room_behind_it_unless_the_room_has_a_second_entrance(bool secondEntrance)
     {
-        // Hall -> Cellar through a load door pair at the hall's east wall; a chest in the cellar. A later plugin blocks the hall
-        // side of the door. With a second entrance the cellar also has its own door from outdoors.
-        var s = new Scene("Ah4");
+        var (s, _, _, _, _, p) = BuildDoorAndCellar(secondEntrance);
         using var _s = s;
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var e = new Expect().Warnings(1);
+        if (secondEntrance)
+            e.Finding($"finding OneUnit [block by {p.FileName}] npc 0 player 1")
+             .Player(2, (1, Ok(Step.AimLine)), (1, Lost(Step.StanceReached)));
+        else
+            e.Finding($"finding OneUnit [block by {p.FileName}] npc 0 player 2")
+             .Player(2, (1, Lost(Step.Start)), (1, Lost(Step.StanceReached)));
+        s.Check(e, run, Show.Warnings | Show.PlayerUses);
+    }
+
+    internal static (Scene S, FixtureRoom Hall, FixtureRoom Cellar, FixtureRef HallSide, FixtureRef Chest, FixturePlugin Block) BuildDoorAndCellar(bool secondEntrance)
+    {
+        // Hall -> Cellar through a load door pair at the hall's east wall; a chest in the cellar. A later plugin walls off the
+        // hall's east end (x 812..828, the full depth), so no stance within the 150 u pick length of the door is reached. With a
+        // second entrance the cellar also has its own door from outdoors, whose ground joins the edge of the window.
+        var s = new Scene("Ah4");
         var hall = s.BuildHall();
         var cellar = s.L(s.F.Room("Cellar"));
         var m = s.F.Master;
@@ -378,29 +429,22 @@ public class AccessFurtherActorsAndDoorsTests
             var (inside, outside) = m.LoadDoorOutside(cellar, new Vector3(504, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(448, 256, 0),
                                                       new Vector3(512, -512, 0), Scene.FacingYaw(new Vector2(0, -1)), new Vector3(512, -600, 0));
             s.L(inside, "cellar outdoor door"); s.L(outside, "cellar outdoor door outside");
+            m.SolidOutside(new Vector3(512, -512, -16), new Vector3(1024, 1024, 16));
         }
         m.Navmesh(cellar, NavShape.Grid(0, 0, 512, 512, 0, 64));
         var chest = s.L(m.Place(cellar, s.F.ChestBase, new Vector3(256, 470, 0), MathF.PI), "chest");
         s.Focus(hallSide, chest);
         var p = s.F.Plugin("Block");
-        s.L(p.Solid(hall, new Vector3(944, 256, 0), new Vector3(16, 256, 256)), "block");
-        var run = s.Run(Cal.Test, [m, p]);
-        var e = new Expect().Warnings(1);
-        if (secondEntrance)
-            e.Finding($"finding OneUnit [block by {p.FileName}] npc 0 player 1")
-             .Player(2, (1, Ok(Step.AimLine)), (1, Lost(Step.StanceReached)));
-        else
-            e.Finding($"finding OneUnit [block by {p.FileName}] npc 0 player 2")
-             .Player(2, (1, Lost(Step.Start)), (1, Lost(Step.StanceReached)));
-        s.Check(e, run, Show.Warnings | Show.PlayerUses);
+        s.L(p.Wall(hall, new Vector2(820, 0), new Vector2(820, Scene.HallY)), "block");
+        return (s, hall, cellar, hallSide, chest, p);
     }
 
-    [Fact]
-    public void A_subset_run_answers_only_the_cells_it_names()
+    /// <summary>Ah5: two halls each with a chair closed off by a wall of one plugin. The second room (512 x 512, no walls, its
+    /// floor's edge the only bound) has its chair at (448, 470) facing south, closed into its north-east corner by a wall from
+    /// (300, 512) to (512, 300).</summary>
+    internal static (Scene S, FixtureRoom Hall, FixtureRoom Second, FixtureRef Chair1, FixtureRef Chair2, FixturePlugin Walls) BuildTwoHalls()
     {
-        // Two halls each with a chair closed off by its own plugin's wall; the run names only the second hall.
         var s = new Scene("Ah5");
-        using var _s = s;
         var hall = s.BuildHall();
         var second = s.L(s.F.Room("Second"));
         var m = s.F.Master;
@@ -413,6 +457,16 @@ public class AccessFurtherActorsAndDoorsTests
         var p = s.F.Plugin("Walls");
         p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To);
         s.L(p.Wall(second, new Vector2(300, 512), new Vector2(512, 300)), "second wall");
+        return (s, hall, second, c1, c2, p);
+    }
+
+    [Fact]
+    public void A_subset_run_answers_only_the_cells_it_names()
+    {
+        // The run names only the second hall.
+        var (s, _, second, _, _, p) = BuildTwoHalls();
+        using var _s = s;
+        var m = s.F.Master;
         var input = s.Input(Cal.Test, [m, p]) with { Cells = new HashSet<string> { second.Cell.ToString() } };
         var npc = NpcAccessCheck.Run(input);
         var player = PlayerAccessCheck.Run(input);
