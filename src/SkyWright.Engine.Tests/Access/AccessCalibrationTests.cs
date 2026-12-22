@@ -583,14 +583,14 @@ public class AccessCalibrationTests
         };
         foreach (var (id, band) in expected)
         {
-            var v = cal.ForVerdict(id);
+            var v = AtTrialScope(cal, id);
             Assert.True(band == v.Band, $"'{id}' reads as {v.Band} for verdicts, not {band}");
             // an end held open always says why, and a settled or unmeasured end never does
             Assert.Equal(cal.Band(id).Generous is not null && band.Generous is null, v.GenerousHeldOpen is not null);
             Assert.Equal(cal.Band(id).Strict is not null && band.Strict is null, v.StrictHeldOpen is not null);
         }
-        Assert.Empty(expected.Keys.Where(id => cal.ForVerdict(id).StrictHeldOpen is not null));
-        Assert.Empty(expected.Keys.Where(id => cal.ForVerdict(id).GenerousHeldOpen is not null));
+        Assert.Empty(expected.Keys.Where(id => AtTrialScope(cal, id).StrictHeldOpen is not null));
+        Assert.Empty(expected.Keys.Where(id => AtTrialScope(cal, id).GenerousHeldOpen is not null));
     }
 
     [Fact]
@@ -979,7 +979,7 @@ public class AccessCalibrationTests
             Assert.True(k.Scored);
             Assert.All(k.At, v => Assert.True(MathF.Abs(v - end) < 1f, $"'{id}': the count '{cls}' holds {v}, not only {end}"));
             // so the settled view gives the end, with no reason, and the scope of the trials that settled it
-            var v = cal.ForVerdict(id);
+            var v = AtTrialScope(cal, id);
             Assert.Equal(end, strict ? v.Band.Strict : v.Band.Generous);
             Assert.Null(strict ? v.StrictHeldOpen : v.GenerousHeldOpen);
             var scope = strict ? v.StrictScope : v.GenerousScope;
@@ -991,7 +991,7 @@ public class AccessCalibrationTests
         var gap = cal.ForVerdict(AccessBehaviours.PlayerJumpGap);
         Assert.Equal((new AccessSpan(700, 700), new AccessSpan(32.8f, 38.5f)), (gap.StrictScope!.Start, gap.StrictScope.TakeOff));
         Assert.Equal(new AccessSpan(31.3f, 37.9f), gap.GenerousScope!.TakeOff);
-        var ceiling = cal.ForVerdict(AccessBehaviours.PlayerJumpCeiling);
+        var ceiling = cal.ForScope(AccessBehaviours.PlayerJumpCeiling, OnLedge64);
         Assert.Equal((new AccessSpan(142.0f, 149.4f), new AccessSpan(139.5f, 148.8f)), (ceiling.StrictScope!.TakeOff, ceiling.GenerousScope!.TakeOff));
         Assert.Equal(new AccessSpan(64, 464), cal.ForVerdict(AccessBehaviours.PlayerStepUp).StrictScope!.Start);
         Assert.Null(cal.ForVerdict(AccessBehaviours.PlayerStepUp).StrictScope!.TakeOff);
@@ -1643,5 +1643,21 @@ public class AccessCalibrationTests
         // a ledge height given as something other than a low and a high is refused
         Assert.Equal(Because("the scope of trials of 'player.jump.ceiling' gives its ledgeHeight distance as something other than a low and a high number of u, low first and neither negative"),
                      Refused(ShippedWith(id, o => o["appliesTo"] = new System.Text.Json.Nodes.JsonObject { ["ledgeHeight"] = new System.Text.Json.Nodes.JsonArray(64, 48) })));
+    }
+
+    [Fact]
+    public void The_ceiling_rows_ends_hold_for_a_jump_onto_the_64_u_ledge_its_trials_used_and_not_for_a_112_u_ledge()
+    {
+        // every ceiling trial jumped onto a 64 u ledge (lab/RESULTS-tables.md, "Jump onto a 64 ledge under a ceiling"; RESULTS-c1.md)
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.PlayerJumpCeiling;
+        Assert.Equal(new AccessSpan(64, 64), cal.Entry(id).AppliesTo?.LedgeHeight);
+        var on64 = cal.ForScope(id, OnLedge64);
+        Assert.Equal(new AccessBand(192, false, 224, true), on64.Band);
+        Assert.Null(on64.StrictHeldOpen);
+        var on112 = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 112));
+        Assert.True(on112.Band.Strict is null, $"the ceiling end is given for a 112 u ledge: {on112.Band}");
+        Assert.Null(on112.Band.Generous);
+        Assert.Contains("jumps onto a ledge this high were not measured under a roof", on112.StrictHeldOpen, StringComparison.Ordinal);
     }
 }

@@ -5324,7 +5324,13 @@
       "generousInclusive": false,
       "strict": 224,
       "strictInclusive": true,
-      "known": "A running jump onto a 64 u tile ledge, under a tile ceiling over the 512 u of approach before its face: landed with the ceiling 224 u up every time and never with it 192 or 160 u up. The standing jumps under the same ceilings did not land, as standing jumps from 64 u in front of a 64 u ledge never do (player.jump.standing-height), so they decide nothing here. The 192-224 u interval was not divided; it is settled by ceilings at 200, 208 and 216 u, 3 each. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
+      "known": "A running jump onto a 64 u tile ledge, under a tile ceiling over the 512 u of approach before its face: landed with the ceiling 224 u up every time and never with it 192 or 160 u up. The standing jumps under the same ceilings did not land, as standing jumps from 64 u in front of a 64 u ledge never do (player.jump.standing-height), so they decide nothing here. The 192-224 u interval was not divided; it is settled by ceilings at 200, 208 and 216 u, 3 each. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Every trial jumped onto a 64 u ledge, so the ends hold only for a jump onto a 64 u ledge; for a higher ledge under a roof the row is open, because jumps onto a ledge that high were not measured under a roof, and for a lower one it is open too (plan 13.72 B).",
+      "appliesTo": {
+        "ledgeHeight": [
+          64,
+          64
+        ]
+      },
       "counts": [
         {
           "class": "ceiling 224 u, running (b3 1, b4 2, c1 2, c2 2)",
