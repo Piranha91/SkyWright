@@ -54,6 +54,9 @@ public enum NotAssessedCode
     BaselineNotMeasured,
     OutdoorTarget,
     EntrySideSenseUnmeasured,
+    /// <summary>A reason read from an earlier saved file that does not hold the values this version states (plan 11.1): what
+    /// the earlier scan recorded, and what it saved no value for. It never stands for a result the earlier scan did not save.</summary>
+    EarlierScanWithoutValues,
     /// <summary>Internal: the stage-S0 stubs' own state, never shown to a modder (<see cref="NotAssessedReason.IsVisible"/>).</summary>
     NotImplemented,
 }
@@ -143,6 +146,77 @@ public sealed record NotAssessedReason
     /// internal state, never a reason on a row the app or a report shows (<see cref="AccessOutcome.Problem"/> refuses it).</summary>
     public static bool IsVisible(NotAssessedCode code) => code != NotAssessedCode.NotImplemented;
 
+    /// <summary>How a reason from an earlier saved file reads when it lacks values this version states (plan 11.1): what was
+    /// recorded, the value it saved none of, and what that value would show. Each is filled from the parts the earlier file did
+    /// save; a part it lacks reads as a plain noun. A missing value never reads as a result.</summary>
+    static readonly IReadOnlyDictionary<NotAssessedCode, (string Recorded, string Missing, string Question)> EarlierReadings = new Dictionary<NotAssessedCode, (string, string, string)>
+    {
+        [NotAssessedCode.ShapeUnread] = ("an unread collision shape of {object} on the only way to {target}", "file path", "which file could not be read or why"),
+        [NotAssessedCode.ShapeUnboundedInCell] = ("an unread collision shape of {object} in {place}", "file path", "which file could not be read or how far the shape reaches"),
+        [NotAssessedCode.SearchLimit] = ("that its search for the ways into {place} stopped at a limit", "count of the rooms and doors followed", "how far the search reached"),
+        [NotAssessedCode.BlameSearchLimit] = ("that its search for what keeps {target} out of reach stopped at a limit", "count of the combinations tried", "how far the search reached"),
+        [NotAssessedCode.NpcGapUnmeasured] = ("a break in the navmesh on the way to {target}", "width", "whether NPCs can cross it"),
+        [NotAssessedCode.RemovedLinkOnly] = ("a removed navmesh link on the way to {target}", "place or mod", "where the link was or which mod removed it"),
+        [NotAssessedCode.NpcWallUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "width", "how much of the navmesh it covers"),
+        [NotAssessedCode.NpcNarrowingUnmeasured] = ("{object} narrowing the way to {target}", "width of the gap beside it", "whether NPCs get through"),
+        [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = ("a narrow strip of navmesh on the way to {target}", "width", "whether NPCs can follow it"),
+        [NotAssessedCode.NpcSeatUseUnmeasured] = ("a seat, {target}, that NPCs reach", "seat kind", "which kind of seat it is"),
+        [NotAssessedCode.EntryBandUnmeasured] = ("navmesh some way from the entry of {target}", "distance", "how far an NPC would have to walk off its navmesh"),
+        [NotAssessedCode.LastStretchUnmeasured] = ("{object} in front of {target}", "clearance", "whether a sitter has room to sit down"),
+        [NotAssessedCode.NavcutUnresolved] = ("a navcut box, {object}, on the way to {target}", "size", "how much of the way it covers"),
+        [NotAssessedCode.ClosedDoorOnNpcRoute] = ("the closed door {object} on the way to {target}", "name of the NPC", "whose way it closes"),
+        [NotAssessedCode.ReservationUnmeasured] = ("{target} claimed by {actor}", "route for that NPC", "whether that NPC can still reach it"),
+        [NotAssessedCode.PlayerStepUnmeasured] = ("a step by {object} on the way to {target}", "height", "whether the player can step up it"),
+        [NotAssessedCode.PlayerBodyUnmeasured] = ("an opening by {object} on the way to {target}", "width", "whether the player fits through it"),
+        [NotAssessedCode.PlayerGapWalkUnmeasured] = ("a gap in the floor on the way to {target}", "width", "whether the player can walk across it"),
+        [NotAssessedCode.SlopeUnmeasured] = ("the slope of {object} on the way to {target}", "angle", "whether the player can walk up it"),
+        [NotAssessedCode.JumpLimitsUnmeasured] = ("a jump on the way from {place} to {target}", "height", "whether the player can make it"),
+        [NotAssessedCode.DropUnmeasured] = ("a drop by {object} on the way to {target}", "height", "whether the player arrives safely"),
+        [NotAssessedCode.PickLengthUnmeasured] = ("the nearest place to stand by {target}", "distance", "whether the player can reach it from there"),
+        [NotAssessedCode.PickLineStopUnmeasured] = ("{object} between {target} and where the player can stand", "mod", "which mod placed it"),
+        [NotAssessedCode.SmallerOpeningsUnresolved] = ("narrow openings between the player and {target}", "width", "whether the player can aim through them"),
+        [NotAssessedCode.LayerUnmeasured] = ("{object} on the collision layer {layer} on the way to {target}", "effect of that layer", "what that layer stops"),
+        [NotAssessedCode.LandingUnmeasured] = ("several floors where the load door {object} arrives", "count or heights", "where the player lands"),
+        [NotAssessedCode.LockedDoorUnmeasured] = ("a locked door, {object}, on the way to {target}", "lock level", "whether the player can pick it"),
+        [NotAssessedCode.SetupNotIdentified] = ("that the ways to {target} need a jump", "list of movement mods", "how far the player can jump in that load order"),
+        [NotAssessedCode.ClimbingModNotCalibrated] = ("that the load order holds {mod}, which adds climbing or vaulting", "name of the use", "which use depended on climbing"),
+        [NotAssessedCode.NoProvenRoot] = ("that no way into {place} begins where the player can start", "starting place", "where the ways it followed began"),
+        [NotAssessedCode.EntranceUnresolved] = ("that the door {object} leads somewhere no matching door was found", "destination", "where the door leads"),
+        [NotAssessedCode.DoorFollowDepth] = ("that its search into {place} stopped at the most doors it follows", "count of doors", "how far the search reached"),
+        [NotAssessedCode.OriginNotFollowed] = ("that {actor} starts outside the rooms followed to {target}", "starting place", "where {actor} starts"),
+        [NotAssessedCode.NavmeshBorderMismatch] = ("a gap at the border of the navmesh of {mod}", "distance", "how far apart the two navmeshes end"),
+        [NotAssessedCode.UndoNotPerformed] = ("that undoing {unit} failed", "name of the use", "which use it would have brought back"),
+        [NotAssessedCode.BaselineNotMeasured] = ("that the setup with {mod} and its masters alone could not be built", "name of the use", "whether that use was within reach before"),
+        [NotAssessedCode.OutdoorTarget] = ("a use outdoors", "name or place", "which use it was"),
+        [NotAssessedCode.EntrySideSenseUnmeasured] = ("the entry sides of {target}", "list of sides", "which sides a sitter can come in from"),
+    };
+
+    static readonly IReadOnlyDictionary<string, string> EarlierDefaults = new Dictionary<string, string>
+    {
+        ["object"] = "an object", ["target"] = "the target", ["place"] = "a place", ["mod"] = "a mod", ["actor"] = "an NPC", ["unit"] = "a change", ["layer"] = "its layer",
+    };
+
+    /// <summary>The reason an earlier saved file holds, read honestly: the current reason when its code and parts fit this
+    /// version, otherwise <see cref="NotAssessedCode.EarlierScanWithoutValues"/> built from what it did save.</summary>
+    public static NotAssessedReason FromSaved(string code, IReadOnlyDictionary<string, string> parts)
+    {
+        if (Enum.TryParse<NotAssessedCode>(code, out var c) && Enum.IsDefined(c) && c != NotAssessedCode.EarlierScanWithoutValues)
+        {
+            try { return Of(c, parts.Select(p => (p.Key, p.Value)).ToArray()); }
+            catch (ArgumentException) { }
+            if (EarlierReadings.TryGetValue(c, out var e))
+            {
+                string Fill(string t) => Placeholder.Replace(t, m => parts.TryGetValue(m.Groups[1].Value, out var v) && !string.IsNullOrWhiteSpace(v) ? v
+                                                                   : EarlierDefaults.GetValueOrDefault(m.Groups[1].Value, "it"));
+                return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", Fill(e.Recorded)), ("missing", Fill(e.Missing)), ("question", Fill(e.Question)));
+            }
+        }
+        if (c == NotAssessedCode.EarlierScanWithoutValues)
+            try { return Of(c, parts.Select(p => (p.Key, p.Value)).ToArray()); } catch (ArgumentException) { }
+        return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "a reason of a kind this version of SkyWright does not read"),
+                  ("missing", "detail this version can read"), ("question", "what that scan found"));
+    }
+
     /// <summary>The why of <see cref="NotAssessedCode.ShapeUnread"/> when the record names a model that no file in the load
     /// order provides.</summary>
     public const string WhyNoFile = "no file at that path is in this load order";
@@ -189,6 +263,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.BaselineNotMeasured] = ["mod", "why"],
         [NotAssessedCode.OutdoorTarget] = ["target", "place"],
         [NotAssessedCode.EntrySideSenseUnmeasured] = ["target", "sides"],
+        [NotAssessedCode.EarlierScanWithoutValues] = ["recorded"],
         [NotAssessedCode.NotImplemented] = ["part"],
     };
 
@@ -235,7 +310,7 @@ public sealed record NotAssessedReason
             "Whether an NPC walks that far off its navmesh to sit down depends on the game's pathfinding."),
         [NotAssessedCode.LastStretchUnmeasured] = (
             "{object} from {mod} leaves only a {width}-unit opening on the {side} of {target}.",
-            "Whether a sitter can use an opening that narrow depends on how the game places the sitter; in the lab a sit succeeded with the front blocked and a side fully open, and failed with every side closed."),
+            "Whether a sitter can use an opening that narrow depends on how the game places the sitter; at the one chair tested in the lab, the player sat down from the left past a 100 by 34 unit box in front of it, and nobody sat down inside a 370 by 370 unit box enclosing it."),
         [NotAssessedCode.NavcutUnresolved] = (
             "{object} from {mod} is a navcut box {width} units across on the navmesh to {target}.",
             "Whether NPCs going about their own routines are turned away by it or only stopped by its body depends on how the game treats a navcut box."),
@@ -314,6 +389,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.EntrySideSenseUnmeasured] = (
             "{target} lets a sitter in from the sides its entry flags name ({sides}).",
             "Whether those are the sides the game uses depends on which side of the seat the game reads each flag as."),
+        [NotAssessedCode.EarlierScanWithoutValues] = (
+            "The earlier scan recorded {recorded}.",
+            "It saved no {missing}, so it cannot show {question}."),
         [NotAssessedCode.NotImplemented] = (
             "This version of SkyWright does not contain the access step {part}.",
             "Whether uses are lost there depends on that step."),
@@ -338,33 +416,42 @@ public static class NotAssessedOrder
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
-        NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.NotImplemented,
+        NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.EarlierScanWithoutValues, NotAssessedCode.NotImplemented,
     ];
 
     /// <summary>Whether a reason names a specific object, place, record or actor (rather than only a general calibration row).</summary>
     public static bool NamesSpecific(NotAssessedReason r) =>
         r.Parts.ContainsKey("object") || r.Parts.ContainsKey("place") || r.Parts.ContainsKey("unit") || r.Parts.ContainsKey("actor");
 
-    /// <summary>The reasons in the fixed order: the first is the outcome's reason, its step the outcome's step, the rest its
-    /// <see cref="AccessOutcome.AlsoWithheldBy"/>.</summary>
-    public static IReadOnlyList<(AccessStep Step, NotAssessedReason Reason)> Sort(ActorClass c, IEnumerable<(AccessStep Step, NotAssessedReason Reason)> withheld)
+    /// <summary>The reasons in order. Every step is validated for the actor first; then the reports are ordered by the actor's
+    /// own step order, specific before general, then the fixed order. A reason at two steps is kept at both, with its step,
+    /// so the first failing step does not depend on the order the reports came in; only the same reason at the same step is
+    /// one report. The first is the outcome's reason, the rest its <see cref="AccessOutcome.AlsoWithheldBy"/>.</summary>
+    public static IReadOnlyList<AccessWithheld> Sort(ActorClass c, IEnumerable<(AccessStep Step, NotAssessedReason Reason)> withheld)
     {
-        var list = new List<(AccessStep Step, NotAssessedReason Reason)>();
-        foreach (var w in withheld) if (!list.Any(x => x.Reason.Equals(w.Reason))) list.Add(w);
+        var all = withheld.ToList();
         var steps = AccessSteps.Of(c).ToList();
-        return list.OrderBy(w => steps.IndexOf(w.Step) is var i && i >= 0 ? i : throw new ArgumentException($"the step {w.Step} is not a step of a {c} use"))
-                   .ThenBy(w => NamesSpecific(w.Reason) ? 0 : 1)
-                   .ThenBy(w => Rank(w.Reason.Code))
-                   .ThenBy(w => w.Reason.Sentence, StringComparer.Ordinal)
-                   .ToList();
+        foreach (var w in all)
+        {
+            if (!steps.Contains(w.Step)) throw new ArgumentException($"the step {w.Step} is not a step of a {c} use");
+            if (w.Reason is null) throw new ArgumentException($"a report at the step {w.Step} names no reason");
+        }
+        return all.OrderBy(w => steps.IndexOf(w.Step))
+                  .ThenBy(w => NamesSpecific(w.Reason) ? 0 : 1)
+                  .ThenBy(w => Rank(w.Reason.Code))
+                  .ThenBy(w => w.Reason.Sentence, StringComparer.Ordinal)
+                  .Select(w => new AccessWithheld(w.Step, w.Reason))
+                  .Distinct()
+                  .ToList();
     }
 
-    /// <summary>The not-assessed outcome several reasons make, in the fixed order.</summary>
+    /// <summary>The not-assessed outcome several reasons make: the first report's step and reason, the others with their own
+    /// steps.</summary>
     public static AccessOutcome Outcome(ActorClass c, IEnumerable<(AccessStep Step, NotAssessedReason Reason)> withheld)
     {
         var sorted = Sort(c, withheld);
         if (sorted.Count == 0) throw new ArgumentException("a not-assessed outcome needs at least one reason");
-        return new AccessOutcome(AccessOutcomeKind.NotAssessed, sorted[0].Step, sorted[0].Reason) { AlsoWithheldBy = sorted.Skip(1).Select(w => w.Reason).ToList() };
+        return new AccessOutcome(AccessOutcomeKind.NotAssessed, sorted[0].Step, sorted[0].Reason) { AlsoWithheldBy = sorted.Skip(1).ToList() };
     }
 
     static int Rank(NotAssessedCode code)
@@ -372,6 +459,12 @@ public static class NotAssessedOrder
         for (int i = 0; i < Fixed.Count; i++) if (Fixed[i] == code) return i;
         throw new ArgumentException($"the not-assessed code {code} has no place in the fixed order");
     }
+}
+
+/// <summary>One reason a verdict is withheld, at the step where it stops it.</summary>
+public sealed record AccessWithheld(AccessStep Step, NotAssessedReason Reason)
+{
+    public override string ToString() => $"{Step}: {Reason}";
 }
 
 /// <summary>A sentence a modder reads about a result that is not settled (plan 11.1): what this scan established, with its
@@ -411,17 +504,40 @@ public static class AccessWording
 
 /// <summary>The other sentences a modder reads about access results, each in the two parts of plan 11.1 (what this scan
 /// established, then what is open or what the lab saw), made only here.</summary>
+/// <summary>How open one side of a seat is, measured round the seat's own shape.</summary>
+public enum SeatSideOpening { Open, Narrowed, Closed }
+
+/// <summary>The seat decision of plan 11.6 as the lab measured it: the entry flags do not decide it, the physical sides do.
+/// A side physically open makes the use possible even when the side the flags allow is blocked; every side physically closed
+/// is a loss; anything else (a narrowed side and none open) is <see cref="NotAssessedCode.LastStretchUnmeasured"/>.</summary>
+public static class AccessSeatSides
+{
+    public enum Verdict { Possible, Lost, InBetween }
+
+    public static Verdict Of(IReadOnlyDictionary<string, SeatSideOpening> sides)
+    {
+        if (sides.Count == 0) throw new ArgumentException("a seat decision needs the seat's sides");
+        if (sides.Values.Any(v => !Enum.IsDefined(v))) throw new ArgumentException("a seat side has an opening that does not exist");
+        return sides.Values.Any(v => v == SeatSideOpening.Open) ? Verdict.Possible
+             : sides.Values.All(v => v == SeatSideOpening.Closed) ? Verdict.Lost : Verdict.InBetween;
+    }
+}
+
 public static class AccessSentences
 {
-    /// <summary>Plan 11.6, front of a seat obstructed and another side open: the use counts as possible; this is the note.</summary>
+    /// <summary>Plan 11.6 as measured: a side a sitter would use is blocked (the side its entry flags allow, the front of a
+    /// front-only chair among them) and another side is physically open. The use counts as possible; this is the note. The lab
+    /// citation names the one layout measured, with its sizes, and claims no threshold and nothing about other chair models.</summary>
     public static AccessSentence SeatFrontBlockedSideOpen(string obj, string target, string side) => new(
         $"{obj} stands in front of {target}, and its {side} is still open.",
-        "A sitter can still come in from that side: in the lab an NPC and the player both sat down from an open side with the front blocked.");
+        "A sitter can still come in from that side: at the one chair tested in the lab, which allows entry from the front only, " +
+        "the player sat down from the left past a 100 by 34 unit box in front of it, and the NPC's sitting animation moved through the box.");
 
-    /// <summary>Plan 11.6, every side of a seat closed: a loss, with its evidence.</summary>
+    /// <summary>Plan 11.6 as measured: every side of the seat physically enclosed, whatever its entry flags say. A loss, with
+    /// the one layout the lab measured.</summary>
     public static AccessSentence SeatEverySideClosed(string target, string closedBy) => new(
-        $"No side of {target} that a sitter can come in from is still open; each is closed by {closedBy}.",
-        "In the lab, with every side closed, the player got no prompt and the NPC had not sat down after 30 seconds.");
+        $"{target} is enclosed on every side by {closedBy}.",
+        "At the one chair tested in the lab, enclosed by a 370 by 370 unit box, four approaches gave the player no prompt and the NPC had not sat down after 30 seconds.");
 
     /// <summary>Plan 2.10: an older saved result of another kind, reopened beside the access checks.</summary>
     public static readonly AccessSentence OlderDistanceOnly = new(

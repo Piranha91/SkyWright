@@ -311,7 +311,7 @@ public sealed class Scene : IDisposable
         if (o.Mod is not null) s += $" by {o.Mod}";
         bool codes = show.HasFlag(Show.CodesOnly);
         if (o.Reason is not null) s += codes ? $": {o.Reason.Code}" : $": {o.Reason.Code} \"{Sub(o.Reason.Sentence)}\"";
-        foreach (var a in o.AlsoWithheldBy) s += codes ? $"; also withheld: {a.Code}" : $"; also withheld: {a.Code} \"{Sub(a.Sentence)}\"";
+        foreach (var a in o.AlsoWithheldBy) s += codes ? $"; also withheld: {a.Reason.Code}" : $"; also withheld: {a.Reason.Code} \"{Sub(a.Reason.Sentence)}\"";
         foreach (var c in o.Conditions) s += $" (if {c.Kind} {c.Subject}: {c.State})";
         if (o.Note is not null) s += $" [{Sub(o.Note)}]";
         if (show.HasFlag(Show.Moves) && o.Move is { } move) s += $"; move {move}";

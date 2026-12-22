@@ -133,8 +133,8 @@ public class AccessContractTests
             NotAssessedReason.Of(NotAssessedCode.SearchLimit, ("place", "Cellar"), ("rooms", "9"), ("doors", "12"), ("target", "chair01")).Sentence);
         // plan 11.6, a seat in between: the opening's width and side, and what the lab saw
         Assert.Equal("Cupboard (000B02:AxC.esp) from AxC.esp leaves only a 30-unit opening on the left of chair07. " +
-                     "Whether a sitter can use an opening that narrow depends on how the game places the sitter; in the lab a sit succeeded with the front blocked " +
-                     "and a side fully open, and failed with every side closed.",
+                     "Whether a sitter can use an opening that narrow depends on how the game places the sitter; at the one chair tested in the lab, " +
+                     "the player sat down from the left past a 100 by 34 unit box in front of it, and nobody sat down inside a 370 by 370 unit box enclosing it.",
             NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured, ("object", "Cupboard (000B02:AxC.esp)"), ("mod", "AxC.esp"), ("width", "30"),
                                  ("side", "left"), ("target", "chair07")).Sentence);
     }
@@ -145,10 +145,11 @@ public class AccessContractTests
         // plan 11.6: front blocked with a side open is possible (a note); every side closed is a loss with its evidence
         var open = AccessSentences.SeatFrontBlockedSideOpen("Cupboard (000B02:AxC.esp)", "chair07", "left");
         Assert.Equal("Cupboard (000B02:AxC.esp) stands in front of chair07, and its left is still open. " +
-                     "A sitter can still come in from that side: in the lab an NPC and the player both sat down from an open side with the front blocked.", open.Text);
+                     "A sitter can still come in from that side: at the one chair tested in the lab, which allows entry from the front only, " +
+                     "the player sat down from the left past a 100 by 34 unit box in front of it, and the NPC's sitting animation moved through the box.", open.Text);
         var closed = AccessSentences.SeatEverySideClosed("chair07", "Cupboard (000B02:AxC.esp) and Wall (000B03:AxC.esp)");
-        Assert.Equal("No side of chair07 that a sitter can come in from is still open; each is closed by Cupboard (000B02:AxC.esp) and Wall (000B03:AxC.esp). " +
-                     "In the lab, with every side closed, the player got no prompt and the NPC had not sat down after 30 seconds.", closed.Text);
+        Assert.Equal("chair07 is enclosed on every side by Cupboard (000B02:AxC.esp) and Wall (000B03:AxC.esp). " +
+                     "At the one chair tested in the lab, enclosed by a 370 by 370 unit box, four approaches gave the player no prompt and the NPC had not sat down after 30 seconds.", closed.Text);
         foreach (var s in new[] { open, closed, AccessSentences.OlderDistanceOnly }) Assert.Null(AccessWording.Problem(s));
     }
 
@@ -191,7 +192,7 @@ public class AccessContractTests
         Assert.Equal(AccessStep.WalkingGroundAtUsePoint, o.Step);
         Assert.Equal(NotAssessedCode.NpcGapUnmeasured, o.Reason!.Code);
         Assert.Equal([NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.SetupNotIdentified, NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured],
-                     o.AlsoWithheldBy.Select(r => r.Code));
+                     o.AlsoWithheldBy.Select(r => r.Reason.Code));
         // two general rows at one step: the fixed order decides (what could not be read before a calibration row)
         var o2 = NotAssessedOrder.Outcome(ActorClass.Player, [(AccessStep.StanceReached, R(NotAssessedCode.JumpLimitsUnmeasured, ("place", "Hall"), ("target", "c"), ("height", "130"))),
                                                               (AccessStep.StanceReached, R(NotAssessedCode.SetupNotIdentified, ("target", "c"), ("mods", "none")))]);

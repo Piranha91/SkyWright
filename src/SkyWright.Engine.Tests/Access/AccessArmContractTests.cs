@@ -85,7 +85,7 @@ public class AccessArmContractTests
     public void Each_row_stores_its_previous_state_and_each_measurement_names_one()
     {
         Assert.Equal("arm:without-selection", AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key);
-        Assert.Equal("i:rugs.esp,walls.esp", AccessPreviousState.ModsOwnArm("Walls.esp", "Rugs.esp").Key);
+        Assert.Equal("i:mod:8:rugs.esp;mod:9:walls.esp;", AccessPreviousState.ModsOwnArm("Walls.esp", "Rugs.esp").Key);
         Assert.Equal("ii:walls.esp", AccessPreviousState.MastersAlone("Walls.esp").Key);
         foreach (var s in new[] { AccessPreviousState.OfArm(AccessArms.Dependencies), AccessPreviousState.ModsOwnArm("Walls.esp", "Rugs.esp"), AccessPreviousState.MastersAlone("Walls.esp") })
             Assert.Equal(s.Key, AccessPreviousState.Parse(s.Key)!.Key);
@@ -97,7 +97,7 @@ public class AccessArmContractTests
         var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", "000801:AxMaster.esm", AccessActors.NpcsInRoom);
         var row = new AccessRow(AccessIdentity.Row(use, null), use, AccessIdentity.UnknownCause, null, new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.Completion), null)
                   { PreviousState = AccessPreviousState.ModsOwnArm("Walls.esp") };
-        Assert.Equal("i:walls.esp", row.PreviousState!.Key);
+        Assert.Equal("i:mod:9:walls.esp;", row.PreviousState!.Key);
         var result = new AccessUseResult(use, "cell", row.Outcome, [], [], [], null, "test", []) { PreviousState = AccessPreviousState.MastersAlone("Walls.esp") };
         Assert.Equal("ii:walls.esp", result.PreviousState!.Key);
 
@@ -112,17 +112,17 @@ public class AccessArmContractTests
     public void A_mesh_file_a_mod_replaces_is_a_unit_undone_from_the_previous_arm()
     {
         var u = RepairUnit.MeshFile("Better Rocks", "Meshes/Landscape/Rock01.nif");
-        Assert.Equal("Better Rocks's replacement of meshes\\landscape\\rock01.nif", u.Label);
+        Assert.Equal("Better Rocks's replacement of landscape\\rock01.nif", u.Label);
         Assert.Equal(UndoKind.MeshFileFromPreviousArm, u.Undo);
         Assert.Null(u.Problem());
-        Assert.Equal("MeshFile|meshes\\landscape\\rock01.nif|better rocks|MeshFileFromPreviousArm", u.Identity);
+        Assert.Equal("MeshFile|landscape\\rock01.nif|better rocks|MeshFileFromPreviousArm", u.Identity);
         Assert.Equal(u.Identity, RepairUnit.MeshFile("better rocks", "\\MESHES\\landscape\\rock01.nif").Identity);
         Assert.False(RepairUnit.UndoFits(RepairUnitKind.MeshFile, UndoKind.ReferenceRemoved));
         Assert.False(RepairUnit.UndoFits(RepairUnitKind.PlacedReference, UndoKind.MeshFileFromPreviousArm));
         Assert.NotNull((u with { FormKey = "a|b.nif" }).Problem());
         // the cause slot of its row
         var use = new AccessUse(AccessCheckKind.PlayerAccess, "sit", "000801:AxMaster.esm", AccessActors.Player);
-        Assert.EndsWith("|player|-|mesh:meshes\\landscape\\rock01.nif", AccessIdentity.Row(use, u.Cause));
+        Assert.EndsWith("|player|-|mesh:landscape\\rock01.nif", AccessIdentity.Row(use, u.Cause));
         Assert.Equal(AccessIdentity.Row(use, u.Cause), AccessIdentity.Row(use, "mesh:Meshes/Landscape/Rock01.nif"));
         Assert.Throws<ArgumentException>(() => AccessIdentity.Row(use, "mesh:"));
     }
@@ -173,7 +173,7 @@ public class AccessArmContractTests
         Assert.False(src.Build("arm-a", []).Built);
         var undo = src.Build(AccessArms.Combined, [RepairUnit.MeshFile("Walls", "meshes\\wall.nif")]);
         Assert.False(undo.Built);
-        Assert.Equal("the test scene cannot write its plugins with Walls's replacement of meshes\\wall.nif undone", undo.Failure);
+        Assert.Equal("the test scene cannot write its plugins with Walls's replacement of wall.nif undone", undo.Failure);
     }
 
     static AccessCalibrationEntry Row(float? strict, float? generous) =>
@@ -222,7 +222,7 @@ public class AccessArmContractTests
         Assert.Equal("an outcome the app or a report shows cannot carry the stubs' internal not-implemented state", outcome.Problem());
         var gap = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "c"), ("width", "64"), ("place", "Hall"));
         Assert.Null(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, gap).Problem());
-        Assert.NotNull((new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, gap) { AlsoWithheldBy = [stub] }).Problem());
+        Assert.NotNull((new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, gap) { AlsoWithheldBy = [new AccessWithheld(AccessStep.Completion, stub)] }).Problem());
         // the outcome check is the one every row of a use result, an impact and a saved row carries
         var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", "000801:AxMaster.esm", AccessActors.NpcsInRoom);
         var row = new AccessRow(AccessIdentity.Row(use, null), use, AccessIdentity.UnknownCause, null, outcome, null);

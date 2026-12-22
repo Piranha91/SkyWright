@@ -30,6 +30,52 @@ public static class AccessKinds
     public static AccessCheckKind? Parse(string s) => s switch { Npc => AccessCheckKind.NpcAccess, Player => AccessCheckKind.PlayerAccess, _ => null };
 }
 
+/// <summary>The one escaping of the access contracts' canonical texts: each field written as <c>tag:length:value;</c>, so no
+/// value, whatever characters it holds, can be read as two fields or run into the next (the configuration identity, the
+/// selection record and the previous-state keys all use it).</summary>
+public static class AccessCanonical
+{
+    public static void Append(StringBuilder sb, string tag, string value) =>
+        sb.Append(tag).Append(':').Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value).Append(';');
+
+    public static string Of(string tag, IEnumerable<string> values)
+    {
+        var sb = new StringBuilder();
+        foreach (var v in values) Append(sb, tag, v);
+        return sb.ToString();
+    }
+
+    /// <summary>The values of a text <see cref="Append"/> wrote with one tag, or null when it is not exactly such a text.</summary>
+    public static IReadOnlyList<string>? Read(string text, string tag)
+    {
+        var list = new List<string>();
+        int i = 0;
+        while (i < text.Length)
+        {
+            if (!text.AsSpan(i).StartsWith(tag + ":", StringComparison.Ordinal)) return null;
+            i += tag.Length + 1;
+            int colon = text.IndexOf(':', i);
+            if (colon < 0 || !int.TryParse(text.AsSpan(i, colon - i), NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return null;
+            if (colon + 1 + n >= text.Length || text[colon + 1 + n] != ';') return null;
+            list.Add(text.Substring(colon + 1, n));
+            i = colon + 2 + n;
+        }
+        return Of(tag, list) == text ? list : null;
+    }
+}
+
+/// <summary>The one form of a model path in the access contracts: back slashes, lower case, no leading separator and no
+/// leading "meshes" folder, so "Meshes/Chair.nif", "\meshes\chair.nif" and "chair.nif" are one path (shape dependencies and
+/// mesh-file units both use it).</summary>
+public static class AccessModelPath
+{
+    public static string Of(string path)
+    {
+        var p = path.Trim().Replace('/', '\\').TrimStart('\\').ToLowerInvariant();
+        return p.StartsWith("meshes\\", StringComparison.Ordinal) ? p["meshes\\".Length..].TrimStart('\\') : p;
+    }
+}
+
 /// <summary>The fixed tokens for "actor or class" when no single actor is named. A named actor is its placed reference's
 /// FormKey.</summary>
 public static class AccessActors
@@ -66,10 +112,17 @@ public static class AccessIdentity
     public const string MeshCausePrefix = "mesh:";
 
     /// <summary>The use's own key: every slot of the row identity except the cause.</summary>
-    public static string Use(AccessUse use) => string.Join("|",
+    public static string Use(AccessUse use) => KindFits(use) is { } bad ? throw new ArgumentException(bad) : string.Join("|",
         AccessKinds.Of(use.Kind), Action(use.Action), Key(use.Target, "target"),
         AccessActors.IsToken(use.ActorOrClass) ? use.ActorOrClass : Key(use.ActorOrClass, "actor or class"),
         use.OriginOrPackage is null ? NoOrigin : Key(use.OriginOrPackage, "origin or package"));
+
+    /// <summary>Why a use's actor slot does not fit its kind, or null: a player use names the player and nothing else; an NPC use
+    /// never names the player.</summary>
+    static string? KindFits(AccessUse use) =>
+        use.Kind == AccessCheckKind.PlayerAccess && use.ActorOrClass != AccessActors.Player ? $"a player use names '{use.ActorOrClass}' and not the player"
+        : use.Kind == AccessCheckKind.NpcAccess && use.ActorOrClass == AccessActors.Player ? "an NPC use names the player"
+        : null;
 
     /// <summary>The row identity of (use, cause). <paramref name="cause"/> is the repair unit's FormKey, or null when no cause
     /// is isolated (written <see cref="UnknownCause"/>). The word "unknown" itself is refused as a cause.</summary>
@@ -233,7 +286,7 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
 
     /// <summary>Reasons that would also withhold the verdict, in <see cref="NotAssessedOrder"/>'s order (plan 5 case 2: the
     /// cupboard chair is not assessed for the gap and, beyond it, for the last stretch into the seat).</summary>
-    public IReadOnlyList<NotAssessedReason> AlsoWithheldBy { get; init; } = [];
+    public IReadOnlyList<AccessWithheld> AlsoWithheldBy { get; init; } = [];
 
     /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
     public AccessMove? Move { get; init; }
@@ -267,7 +320,10 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
             ? $"a {Kind} outcome names no second mod"
         : Conditions.GroupBy(c => c.SubjectKey).FirstOrDefault(g => g.Count() > 1) is { } twice ? $"the condition {twice.Key} is stated twice"
         : Conditions.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.Subject)) is not null ? "a condition names no subject"
-        : Reason is { } r && !NotAssessedReason.IsVisible(r.Code) || AlsoWithheldBy.Any(x => !NotAssessedReason.IsVisible(x.Code))
+        : Kind != AccessOutcomeKind.NotAssessed && AlsoWithheldBy.Count > 0
+            ? $"an outcome of the kind {Kind} carries {AlsoWithheldBy.Count} outstanding reason(s); only a not-assessed outcome is withheld by reasons"
+        : AlsoWithheldBy.Any(x => x is null || x.Reason is null || !Enum.IsDefined(x.Step)) ? "an outstanding reason names no step or no reason"
+        : Reason is { } r && !NotAssessedReason.IsVisible(r.Code) || AlsoWithheldBy.Any(x => !NotAssessedReason.IsVisible(x.Reason.Code))
             ? "an outcome the app or a report shows cannot carry the stubs' internal not-implemented state"
         : null;
 }
@@ -344,7 +400,7 @@ public sealed record RepairUnit(RepairUnitKind Kind, string FormKey, string Plug
         new(RepairUnitKind.MeshFile, MeshPath(file), mod, UndoKind.MeshFileFromPreviousArm, $"{mod}'s replacement of {MeshPath(file)}");
 
     /// <summary>A mesh path in its one form: backslashes, lower case, no leading separator.</summary>
-    public static string MeshPath(string file) => file.Trim().Replace('/', '\\').TrimStart('\\').ToLowerInvariant();
+    public static string MeshPath(string file) => AccessModelPath.Of(file);
 
     /// <summary>The cause slot of the unit's row identity (<see cref="AccessIdentity.Row"/>): the record's FormKey, or
     /// <see cref="AccessIdentity.MeshCausePrefix"/> and the path for a mesh file.</summary>
@@ -448,7 +504,7 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
     public string Canonical()
     {
         var sb = new StringBuilder();
-        void F(string tag, string v) => sb.Append(tag).Append(':').Append(v.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(v).Append(';');
+        void F(string tag, string v) => AccessCanonical.Append(sb, tag, v);
         F("entry", Entry.ToString()); F("previous", PreviousArm); F("candidate", CandidateArm); F("own", OwnArm ?? "");
         foreach (var m in Selection.OrderBy(m => m.Mod.Trim().ToLowerInvariant(), StringComparer.Ordinal))
         {
@@ -497,16 +553,16 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
     {
         if (string.IsNullOrEmpty(key)) return null;
         AccessPreviousState? s = key.StartsWith("arm:", StringComparison.Ordinal) ? OfArm(key[4..])
-            : key.StartsWith("i:", StringComparison.Ordinal) ? ModsOwnArm(key[2..].Split(','))
+            : key.StartsWith("i:", StringComparison.Ordinal) ? AccessCanonical.Read(key[2..], "mod") is { Count: > 0 } mods ? ModsOwnArm([.. mods]) : null
             : key.StartsWith("ii:", StringComparison.Ordinal) ? MastersAlone(key[3..]) : null;
         return s is not null && s.Problem() is null && s.Key == key ? s : null;
     }
 
-    /// <summary><c>arm:&lt;id&gt;</c>, <c>i:&lt;mods, lower case, sorted&gt;</c> or <c>ii:&lt;mod&gt;</c>.</summary>
+    /// <summary><c>arm:&lt;id&gt;</c>, <c>i:</c> and the mods, lower case and sorted, each written by <see cref="AccessCanonical"/> or <c>ii:&lt;mod&gt;</c>.</summary>
     public string Key => Kind switch
     {
         AccessPreviousKind.Arm => "arm:" + Arm,
-        AccessPreviousKind.ModsOwnArm => "i:" + string.Join(",", Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal)),
+        AccessPreviousKind.ModsOwnArm => "i:" + AccessCanonical.Of("mod", Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal)),
         AccessPreviousKind.MastersAlone => "ii:" + Mods[0].Trim().ToLowerInvariant(),
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
     };
@@ -803,6 +859,7 @@ public sealed record AccessWorkedTogether(string UseKey, string Setup, AccessSte
             return $"The measurement {all.Id} does not undo exactly the units that worked together, each with the same plugin and the same undo.";
         if (all.Pass != AccessPass.Strict) return $"The measurement {all.Id} reached the use only in the generous pass, so the units did not restore it.";
         if (!all.Reached(ClaimedStep)) return $"The measurement {all.Id} did not reach the claimed step {ClaimedStep}.";
+        if (table.Conflict(UseKey, Setup, all.Baseline, ClaimedStep) is { } conflict) return conflict;
         return null;
     }
 }
@@ -912,15 +969,8 @@ public sealed record ActiveSetup(MovementSetup? Setup, SetupIdentification How, 
 /// file's mod) and the SHA-256 of the bytes read.</summary>
 public sealed record ShapeDependency(string Model, string Provider, string ContentSha256)
 {
-    /// <summary>The model path in one form (lower case, back slashes, no leading "meshes\").</summary>
-    public string Path
-    {
-        get
-        {
-            var p = Model.Replace('/', '\\').ToLowerInvariant();
-            return p.StartsWith("meshes\\", StringComparison.Ordinal) ? p["meshes\\".Length..] : p;
-        }
-    }
+    /// <summary>The model path in one form (<see cref="AccessModelPath"/>).</summary>
+    public string Path => AccessModelPath.Of(Model);
 }
 
 /// <summary>The configuration identity of an access run (plan 2.10): the evidence it ran on, not names. The calibration file's
@@ -959,7 +1009,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     public string Canonical()
     {
         var sb = new StringBuilder();
-        void F(string tag, string v) => sb.Append(tag).Append(':').Append(v.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(v).Append(';');
+        void F(string tag, string v) => AccessCanonical.Append(sb, tag, v);
         F("calibration", CalibrationSha256.ToLowerInvariant());
         F("setup", Setup.Setup?.Name ?? "");
         F("setup-by", Setup.How.ToString());
