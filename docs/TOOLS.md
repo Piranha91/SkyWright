@@ -430,6 +430,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which indoor objects are farther from NPC walking ground after another mod changes the navmesh?](#tool-strandprobe) — `strandprobe`
 - [Which installed houseCARL command, arguments and environment does the client name?](#tool-runcontrol.housecarl-launch) — `runcontrol.housecarl-launch`
 - [Which installed plugins should one new mod be evaluated against, and why is each other plugin left out?](#tool-selectprobe) — `selectprobe`
+- [Which interior cells would the player and NPC access checks measure on this load order, with which uses, baselines and shapes?](#tool-npcaccessprobe) — `npcaccessprobe`
 - [Which items did one mod add to a form list, or quest, dialogue, location and package fields did it change, that a later mod's plugin, not made with it, undoes?](#tool-recordprobe) — `recordprobe`
 - [Which kinds of edit does a patch make to a record, in the fixed vocabulary (ADD, DISABLE, MOVE, ENABLE-PARENT, FIELD:<name> and the rest)?](#tool-editkinds) — `editkinds`
 - [Which leads does a pass hold for this mod, this cell or these two plugins?](#tool-orderleads.read) — `orderleads.read`
@@ -5176,6 +5177,35 @@ Outputs: Reflected transform and collision API members.
 
 Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprobe/Program.cs) — `// Reflection probe over Nifly — the build every SkyWright program reads meshes with`
 
+
+<a id="tool-npcaccessprobe"></a>
+
+### npcaccessprobe
+
+**Which interior cells would the player and NPC access checks measure on this load order, with which uses, baselines and shapes?**
+
+Before a reach run: count the cells whose combined order differs from a use's baseline, the uses and exclusions, and the shapes that could not be read. It measures no reach and gives no verdict.
+
+Inputs: Explicit mod instance, profile, game and output folder; optionally a candidate load order and the measured marker table.
+
+Outputs: census.json and census.md in the output folder: differing cells by unit kind, uses by kind and evidence class, exclusions by reason, baselines that qualify structurally, unread shapes by reason, shapes by collision layer, providers outside a baseline, and time and memory per cell.
+
+Limit: A census only: no route, reach or access verdict is measured. Which way a furniture marker's heading points in game is assumed, not measured.
+
+Source: [src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs](../src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs) — `public class AccessOrderReadTests`
+
+
+Modifiers (do not select a separate mode):
+
+- `--cells` — Only these interior cells (editor ids or FormKeys, comma-separated).
+- `--census` — Walk the order and write the census (the only mode in this version).
+- `--game` — Skyrim game folder, read only.
+- `--help` — Show supported options.
+- `--instance` — Mod Organizer instance folder, read only.
+- `--order` — Optional candidate load order (the combined order), resolved by the shared load-order reader.
+- `--output` — Work folder for census.json and census.md; must be outside the instance and game.
+- `--primitive-solidity` — The measured marker table; without it every box marker is counted as unsettled.
+- `--profile` — Profile name in that instance, read only.
 
 <a id="tool-occlprobe"></a>
 

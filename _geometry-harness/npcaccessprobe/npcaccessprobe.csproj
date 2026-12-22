@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- npcaccessprobe: the access checks' stage S1 reader (plan 2026-12-21 interaction access). With census it walks a load
+       order, builds each interior cell's scene in the combined order and in each use's baseline, and writes what would be
+       measured: which cells differ and why, the uses and exclusions, the baselines, and the shapes read. No reach, no verdict.
+       The walk is _shared/AccessOrderRead.cs; it calls NavEdit.UseVersionSet's border matcher, so navedit's link set is here. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>npcaccessprobe</AssemblyName>
+    <NoWarn>CA1416</NoWarn>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Patch\SkyWright.Patch.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
+    <Compile Include="..\_shared\AccessOrderRead.cs" Link="AccessOrderRead.cs" />
+    <Compile Include="..\_shared\PluginOpen.cs" Link="PluginOpen.cs" />
+    <Compile Include="..\_shared\LastSighting.cs" Link="LastSighting.cs" />
+    <Compile Include="..\_shared\NavViews.cs" Link="NavViews.cs" />
+    <Compile Include="..\_shared\BaseGamePlugins.cs" Link="BaseGamePlugins.cs" />
+    <Compile Include="..\_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />
+    <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
+    <Compile Include="..\_shared\NavGrid.cs" Link="NavGrid.cs" />
+    <Compile Include="..\_shared\NavEdit.cs" Link="NavEdit.cs" />
+    <Compile Include="..\_shared\NavMarker.cs" Link="NavMarker.cs" />
+    <Compile Include="..\_shared\NavBorderMatch.cs" Link="NavBorderMatch.cs" />
+    <Compile Include="..\_shared\NavRepair.cs" Link="NavRepair.cs" />
+    <Compile Include="..\_shared\NavRepairReadBack.cs" Link="NavRepairReadBack.cs" />
+    <Compile Include="..\_shared\NavRepairNavi.cs" Link="NavRepairNavi.cs" />
+    <Compile Include="..\_shared\NavIsland.cs" Link="NavIsland.cs" />
+    <Compile Include="..\_shared\NavCutFootprint.cs" Link="NavCutFootprint.cs" />
+    <Compile Include="..\navownprobe\NavRuleDefaults.cs" Link="NavRuleDefaults.cs" />
+    <Compile Include="..\_shared\DetectorModel.cs" Link="DetectorModel.cs" />
+    <Compile Include="..\_shared\ActorBand.cs" Link="ActorBand.cs" />
+    <Compile Include="..\_shared\CollisionLayers.cs" Link="CollisionLayers.cs" />
+    <Compile Include="..\_shared\HarnessOrderCli.cs" Link="HarnessOrderCli.cs" />
+    <Compile Include="..\_shared\Configuration.cs" Link="Configuration.cs" />
+    <Compile Include="..\_shared\OrderMasters.cs" Link="OrderMasters.cs" />
+    <Compile Include="..\_shared\SyntheticOrder.cs" Link="SyntheticOrder.cs" />
+    <Compile Include="..\_shared\OverlapIndex.cs" Link="OverlapIndex.cs" />
+    <Compile Include="..\_shared\EnableArms.cs" Link="EnableArms.cs" />
+    <Compile Include="..\_shared\EnablePopulation.cs" Link="EnablePopulation.cs" />
+    <Compile Include="..\_shared\PlacementHistory.cs" Link="PlacementHistory.cs" />
+    <Compile Include="..\_shared\DeletionHistory.cs" Link="DeletionHistory.cs" />
+    <Compile Include="..\_shared\StateArm.cs" Link="StateArm.cs" />
+  </ItemGroup>
+</Project>

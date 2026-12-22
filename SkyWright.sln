@@ -111,6 +111,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkyWright.TestKit", "src\Sk
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "dragonlandingprobe", "_geometry-harness\dragonlandingprobe\dragonlandingprobe.csproj", "{494E7D39-A4C6-476E-A66C-62F157E20CC6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "npcaccessprobe", "_geometry-harness\npcaccessprobe\npcaccessprobe.csproj", "{95A4E751-21D0-49EE-8721-20D756B218E5}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -733,6 +735,18 @@ Global
 		{494E7D39-A4C6-476E-A66C-62F157E20CC6}.Release|x64.Build.0 = Release|Any CPU
 		{494E7D39-A4C6-476E-A66C-62F157E20CC6}.Release|x86.ActiveCfg = Release|Any CPU
 		{494E7D39-A4C6-476E-A66C-62F157E20CC6}.Release|x86.Build.0 = Release|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Debug|x64.Build.0 = Debug|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Debug|x86.Build.0 = Debug|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Release|x64.ActiveCfg = Release|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Release|x64.Build.0 = Release|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Release|x86.ActiveCfg = Release|Any CPU
+		{95A4E751-21D0-49EE-8721-20D756B218E5}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -789,5 +803,6 @@ Global
 		{40AD1A52-E204-4F4E-8BBB-48A2CB730C63} = {034F5ECB-81AE-90EE-0798-CB9E1DCA2CA2}
 		{7F2BE84A-32AA-438F-9563-DF087F752E25} = {034F5ECB-81AE-90EE-0798-CB9E1DCA2CA2}
 		{494E7D39-A4C6-476E-A66C-62F157E20CC6} = {8AFE4D18-5D5E-4488-5F08-05028A10D277}
+		{95A4E751-21D0-49EE-8721-20D756B218E5} = {8AFE4D18-5D5E-4488-5F08-05028A10D277}
 	EndGlobalSection
 EndGlobal

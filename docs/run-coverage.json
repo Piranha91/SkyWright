@@ -64,6 +64,31 @@
       }
     },
     {
+      "id": "npcaccessprobe",
+      "kind": "csharp-exe",
+      "path": "_geometry-harness/npcaccessprobe/npcaccessprobe.csproj",
+      "adapter": "csharp",
+      "stageSource": "single-stage",
+      "answers": ["Which interior cells would the player and NPC access checks measure on this load order, with which uses, baselines and shapes?"],
+      "useWhen": "Before a reach run: count the cells whose combined order differs from a use's baseline, the uses and exclusions, and the shapes that could not be read. It measures no reach and gives no verdict.",
+      "limits": ["A census only: no route, reach or access verdict is measured. Which way a furniture marker's heading points in game is assumed, not measured."],
+      "evidence": [{"path": "src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs", "anchor": "public class AccessOrderReadTests"}],
+      "inputs": ["Explicit mod instance, profile, game and output folder; optionally a candidate load order and the measured marker table."],
+      "outputs": ["census.json and census.md in the output folder: differing cells by unit kind, uses by kind and evidence class, exclusions by reason, baselines that qualify structurally, unread shapes by reason, shapes by collision layer, providers outside a baseline, and time and memory per cell."],
+      "flagCoverage": {"parser": "csharp-args", "path": "_geometry-harness/npcaccessprobe/Program.cs"},
+      "modifiers": {
+        "--help": "Show supported options.",
+        "--census": "Walk the order and write the census (the only mode in this version).",
+        "--instance": "Mod Organizer instance folder, read only.",
+        "--profile": "Profile name in that instance, read only.",
+        "--game": "Skyrim game folder, read only.",
+        "--output": "Work folder for census.json and census.md; must be outside the instance and game.",
+        "--order": "Optional candidate load order (the combined order), resolved by the shared load-order reader.",
+        "--primitive-solidity": "The measured marker table; without it every box marker is counted as unsettled.",
+        "--cells": "Only these interior cells (editor ids or FormKeys, comma-separated)."
+      }
+    },
+    {
       "id": "blockprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/blockprobe/blockprobe.csproj",
