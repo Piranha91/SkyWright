@@ -1647,17 +1647,85 @@
     {
       "id": "player.pick-length",
       "row": "Pick length and what it is measured between (B-2)",
-      "quantity": "the distance from the eye to the target's box at which the player is offered the target",
+      "quantity": "the distance from the first-person eye to the first collision triangle the aim line meets, within which the player is offered the target, for flat panels and thin-shelled mesh collision such as a chair",
       "type": "threshold",
       "favours": "higher",
       "unit": "u",
-      "status": "observed",
-      "generous": null,
+      "status": "band",
+      "generous": 183,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "The game setting iActivatePickLength read 150 live. The Sit prompt was offered on every walk with the eye 46.6-61.25 u from the chair's bounding box: a distance to a box, not the ray's length and not a pick of another target. No strict pick length is stated until the lab measures it. B5 (lab, INI fActivatePickLength:Interface read 180.0): the prompt appears when the aim ray from the first-person eye (120.5 u above the feet standing, 86.43 sneaking) reaches the target's collision within fActivatePickLength. Halving it to 90 moved the chest's edge from 180-200 to 60-80 u feet to origin; setting iActivatePickLength to 300 did not move it. Fine passes in 6 u steps put the edge, feet to origin, at chest 178/184, door 184/190, chair 138/144 and lever 90/96 standing in first person (4 of 4 passes each), and at 2-6 u further in third person: the edge follows the eye, not the camera. The distance from the eye to where the ray enters the collision is what the setting bounds; the results summary gives 180.3/184.0 for the chest, but no table holds that figure, so no strict length is stated here until the edge is recomputed from runs/b5/log.jsonl against the chest's collision.",
+      "strict": 173,
+      "strictInclusive": true,
+      "known": "Measured from the first-person eye (120.5 u above the feet standing, 86.43 sneaking) to the first collision triangle the aim ray meets, the ray met against the target's own collision triangles as the lab fixture placed them (RESULTS-b5-pick.md). On a flat panel (the map with collision, a 0.17 u shell) and a chair (thin-shelled mesh collision, 0.35 u) the prompt shows within fActivatePickLength, read as 180.0 in the lab: every first-person look at or under 180 u showed it (41 of 41; the file's summary line says 54 of 54, but its own first-person rows add to 41) and none over 180 u did (0 of 65). At the edge, in four fine passes each: the panel showed at 174.0 u and not at 180.0 u; the chair standing showed at 176.9 u and not at 182.5 u, sneaking at 173.7 u and not at 180.1 u (single coarse looks also showed the panel at 176.0 u and the chair at 178.8 u). The ends are those rungs: strict 173 (the chair sneaking, 4 of 4 at 173.7 u) and generous 183 (the chair standing, 0 of 4 at 182.5 u). For a chest (a convex shape with a 7 u shell), a lever and a door the surface the game picks is not where the offline reader places their collision: the chest showed 17-21 u past 180 by its triangles, the lever's shown and refused looks overlap in distance, and every ray missed the door's triangles. No reach is stated for those three shapes until the crosshair scan of lab game c1 places the picked surface. Third person is not settled. The earlier figure 180.3 / 184.0 for the chest was measured to its bounding box and is withdrawn. iActivatePickLength (150 live) does not bound the reach: setting it to 300 left the edge where it was, while halving fActivatePickLength moved it. All of this is one game (b5). The Dengeir's Hall chair walks kept as observations are distances from the eye to the chair's bounding box, as they were measured, not to its collision.",
       "counts": [
+        {
+          "class": "flat panel (map with collision), first person standing: prompt at 174.0 u eye to collision, fine passes (b5)",
+          "at": [
+            174.048
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "flat panel, first person standing: no prompt at 180.0 u, fine passes (b5)",
+          "at": [
+            180.045,
+            180.046
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "chair, first person standing: prompt at 176.9 u eye to collision, fine passes (b5)",
+          "at": [
+            176.949
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "chair, first person standing: no prompt at 182.5 u, fine passes (b5)",
+          "at": [
+            182.544
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5)",
+          "at": [
+            173.662
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "chair, first person sneaking: no prompt at 180.1 u, fine passes (b5)",
+          "at": [
+            180.112,
+            180.113
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "flat panel and chair, first person: every look at or under 180 u eye to collision (b5)",
+          "numerator": 41,
+          "denominator": 41,
+          "scored": true
+        },
+        {
+          "class": "flat panel and chair, first person: every look over 180 u eye to collision (b5)",
+          "numerator": 0,
+          "denominator": 65,
+          "scored": true
+        },
         {
           "class": "chest, first person standing: prompt at 178 u feet to origin, gone at 184 u (fine passes, b5)",
           "numerator": 4,
@@ -1665,19 +1733,19 @@
           "scored": true
         },
         {
-          "class": "door, first person standing: prompt at 184 u, gone at 190 u (b5)",
+          "class": "door, first person standing: prompt at 184 u feet to origin, gone at 190 u (b5)",
           "numerator": 4,
           "denominator": 4,
           "scored": true
         },
         {
-          "class": "chair, first person standing: prompt at 138 u, gone at 144 u (b5)",
+          "class": "chair, first person standing: prompt at 138 u feet to origin, gone at 144 u (b5)",
           "numerator": 4,
           "denominator": 4,
           "scored": true
         },
         {
-          "class": "lever, first person standing: prompt at 90 u, gone at 96 u (b5)",
+          "class": "lever, first person standing: prompt at 90 u feet to origin, gone at 96 u (b5)",
           "numerator": 4,
           "denominator": 4,
           "scored": true
@@ -1702,16 +1770,19 @@
         }
       ],
       "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5-pick.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/pick/hits.jsonl (with lab/pick/table.py)",
+        "C:/hc-runs/2026-12-21-interaction-access/impl/Scal/pick-edges.py and pick-edges.txt (the per-value counts at the edge, by the lab's own join)",
         "C:/hc-runs/2026-12-19-audit-finish/groundFinal/walks.json",
         "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A1.3",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Reach; Reach attribution)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Reach)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
       ],
-      "date": "2026-12-20",
+      "date": "2026-12-22",
       "owner": "Claude lab",
-      "test": "recompute the eye-to-collision edge for chest, door, chair and lever from runs/b5/log.jsonl with each target's collision",
-      "withholds": "stances beyond the near range",
+      "test": "the crosshair silhouette scan of lab game c1 for the chest, the lever and the door (RESULTS-b5-pick.md), against the map with collision as control",
+      "withholds": "a player use that depends on the last 25 u of reach to a chest, a lever, a door or another shape whose picked surface is not placed (plan 13.15), and any use judged from third person",
       "observations": [
         {
           "context": "Dengeir's Hall chair, Snazzy alone, walked from the entrance, eye to box 47.4-61.25 u",

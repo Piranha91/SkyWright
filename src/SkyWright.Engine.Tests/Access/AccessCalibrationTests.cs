@@ -68,12 +68,19 @@ public class AccessCalibrationTests
     }
 
     [Fact]
-    public void The_pick_length_keeps_the_chair_walks_as_a_distance_to_a_box_and_its_strict_end_stays_open()
+    public void The_pick_length_is_measured_to_the_first_collision_triangle_for_panels_and_chairs_and_keeps_the_chair_walks_to_a_box()
     {
+        // plan 13.15: C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5-pick.md (flat panel and chair, first person:
+        // 41 of 41 looks at or under 180 u shown, 0 of 65 over), with the edge rungs counted by impl/Scal/pick-edges.py:
+        // strict 173 (chair sneaking, 4 of 4 at 173.7 u), generous 183 (chair standing, 0 of 4 at 182.5 u)
         var e = AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.PlayerPickLength);
-        Assert.Equal("observed", e.Status);
-        Assert.Null(e.Band.Strict);
-        Assert.Null(e.Band.Generous);
+        Assert.Equal("band", e.Status);
+        Assert.Equal(new AccessBand(183, false, 173, true), e.Band);
+        Assert.Contains("first collision triangle", e.Quantity, StringComparison.Ordinal);
+        // the three shapes whose picked surface is not placed stay without a verdict, and the bounding-box figure is withdrawn
+        foreach (var shape in new[] { "chest", "lever", "door", "third person" })
+            Assert.Contains(shape, e.Withholds, StringComparison.Ordinal);
+        Assert.Contains("180.3 / 184.0 for the chest was measured to its bounding box and is withdrawn", e.Known, StringComparison.Ordinal);
         Assert.Equal([(47.4f, 61.25f, 6, 6), (46.6f, 48.0f, 4, 4)], e.Observations.Select(o => (o.Low, o.High, o.Numerator, o.Denominator)));
     }
 
