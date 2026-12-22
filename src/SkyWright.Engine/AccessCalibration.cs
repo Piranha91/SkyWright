@@ -184,7 +184,8 @@ public sealed class AccessCalibration
     /// A detector reads <see cref="ForVerdict"/>, <see cref="GenerousEnd"/> and <see cref="StrictEnd"/>.</summary>
     public AccessBand Band(string id) => Entry(id).Band;
     /// <summary>The band a verdict may use (plan 13.19 (3)): an end that rests on this lab's games is open until the lab's
-    /// rule settles it, and the reason says why.</summary>
+    /// rule settles it, and the reason says why. A model row reads as open at both ends (plan 13.41 (3)); its value is read
+    /// only through <see cref="ModelValue"/>, by the rule it names.</summary>
     public AccessVerdictBand ForVerdict(string id) => Entry(id).Verdict;
     /// <summary>The end that favours access, as a verdict may use it (null: open, or measured and not yet settled).</summary>
     public float? GenerousEnd(string id) => ForVerdict(id).Band.Generous;
@@ -458,7 +459,12 @@ public sealed class AccessCalibration
                 gHeld = HeldOpen(id, unit, "generous", gEnd, false,
                     counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)));
         }
-        var verdict = new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld);
+        // a model row is never two settled physical ends (plan 13.41 (3)): the settled view holds both ends open, and the one
+        // rule it names reads its value through the scoped accessor (ModelValue) alone
+        string? modelHeld = status == "model"
+            ? $"'{id}' is a model value that only the rule '{scope}' may use, through its scoped accessor, so it gives no settled end." : null;
+        var verdict = modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
+            : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld);
 
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");

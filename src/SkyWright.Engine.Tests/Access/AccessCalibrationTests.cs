@@ -688,6 +688,37 @@ public class AccessCalibrationTests
         Assert.DoesNotContain(AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PerSetup);
     }
 
+    // ---- game c1 (plan 13.41, 13.42) ----
+
+    [Fact]
+    public void A_model_row_reads_as_open_for_verdicts_and_its_value_only_through_the_scoped_accessor()
+    {
+        // plan 13.41 (3): the path-line model radius (22 u) is never two settled physical ends; the strict path-line test
+        // alone reads it, through ModelValue
+        string id = AccessBehaviours.NpcPathLineModelRadius;
+        foreach (var (name, cal) in EveryFile())
+        {
+            var e = cal.Entry(id);
+            Assert.Equal(("model", "strict path-line test"), (e.Status, e.Scope));
+            var v = cal.ForVerdict(id);
+            Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{name}: the model row reads as {v.Band} for verdicts");
+            Assert.Null(cal.StrictEnd(id));
+            Assert.Null(cal.GenerousEnd(id));
+            string why = "'npc.path-line-model-radius' is a model value that only the rule 'strict path-line test' may use, through its scoped accessor, so it gives no settled end.";
+            Assert.Equal((why, why), (v.GenerousHeldOpen, v.StrictHeldOpen));
+            // the scoped accessor is unchanged: the row's own one value, for its own rule only
+            Assert.Equal(e.Band.Strict, e.Band.Generous);
+            Assert.Equal(e.Band.Strict, cal.ModelValue(id, "strict path-line test"));
+            Assert.NotNull(cal.ModelValue(id, "strict path-line test"));
+            Assert.Null(cal.ModelValue(id, "exclusion width"));
+            Assert.False(cal.IsSettled(id));
+        }
+        // a model row read in any test file the same way: none of them gives a model value as an end
+        foreach (var (name, cal) in EveryFile())
+            foreach (var m in cal.Entries.Values.Where(x => x.Status == "model"))
+                Assert.True(cal.ForVerdict(m.Id).Band == new AccessBand(null, false, null, false), $"{name}: the model row '{m.Id}' gives an end for verdicts");
+    }
+
     [Fact]
     public void A_threshold_may_be_measured_in_standing_heights()
     {
