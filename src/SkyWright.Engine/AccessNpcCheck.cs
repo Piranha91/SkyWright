@@ -203,10 +203,10 @@ sealed class NpcAccessRun(AccessCheckInput input)
 
         var stands = Stands(ground, seat, out var senseOpen);
         // every start's reach for a body of one pass, with another pass's links or strip crossing (to name what stopped it)
-        HashSet<int> ReachWith(AccessPass body, AccessPass? links, bool? strips)
+        HashSet<int> ReachWith(AccessPass body, AccessPass? links, bool? strips, bool gaps)
         {
             var set = new HashSet<int>();
-            foreach (var s in starts.Where(s => s.Only is null || s.Only == body)) set.UnionWith(ground.Reach(s.Samples, body, true, links, strips));
+            foreach (var s in starts.Where(s => s.Only is null || s.Only == body)) set.UnionWith(ground.Reach(s.Samples, body, true, links, strips, gaps));
             return set;
         }
         List<(AccessStart Start, IReadOnlySet<int> Reach)> Reached(AccessPass pass) =>
@@ -344,7 +344,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// failure; a side open or narrowed earns nothing and leaves the use open.</summary>
     NpcStepResult Steps(AccessNpcGround g, IAccessArmView view, FormKey target, AccessSeatFacts seat, List<SeatApproach> stands, bool senseOpen,
                         Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>> reach, AccessPass pass,
-                        Func<AccessPass, AccessPass?, bool?, HashSet<int>> reachWith)
+                        Func<AccessPass, AccessPass?, bool?, bool, HashSet<int>> reachWith)
     {
         bool strict = pass == AccessPass.Strict;
         int seatRef = seat.Ref;
@@ -459,7 +459,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// a wall on walking ground while the calibration leaves walls open, or the entry band left open; anything else is named by
     /// a later turn.</summary>
     NotAssessedReason WalkWhy(AccessNpcGround g, IAccessArmView view, List<SeatApproach> stands, int seatRef, string targetName,
-                              Func<AccessPass, AccessPass?, bool?, HashSet<int>> reachWith)
+                              Func<AccessPass, AccessPass?, bool?, bool, HashSet<int>> reachWith)
     {
         // whether a reach comes within one raster square of an allowed entry's edge (the use point reached at all)
         bool AtUse(HashSet<int> r, AccessPass pass) => stands.Any(a => Near(g, a.Edge, AccessNpcGround.Step, g.Body(pass).StepUp).Any(r.Contains));
@@ -471,16 +471,22 @@ sealed class NpcAccessRun(AccessCheckInput input)
             return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(r.Key)), ("file", u.What), ("why", u.Why), ("target", targetName));
         }
         // a stored link removed where the triangles still share the edge: the strict body gets there with the generous links
-        var strictNow = reachWith(AccessPass.Strict, null, false);
-        if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, AccessPass.Generous, false), AccessPass.Strict)
+        var strictNow = reachWith(AccessPass.Strict, null, false, true);
+        if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, AccessPass.Generous, false, true), AccessPass.Strict)
             && g.UnlinkedStep(strictNow, AccessPass.Strict) is { } cut)
             return NotAssessedReason.Of(NotAssessedCode.RemovedLinkOnly, ("mod", g.PluginOf(g.Samples[cut.From].Tri)), ("place", place), ("target", targetName));
         // a strip of walking ground too narrow for the raster: only the generous pass's strip crossing gets there
-        var before = reachWith(AccessPass.Generous, null, false);
-        var after = reachWith(AccessPass.Generous, null, true);
+        var before = reachWith(AccessPass.Generous, null, false, false);
+        var after = reachWith(AccessPass.Generous, null, true, false);
         if (!AtUse(before, AccessPass.Generous) && AtUse(after, AccessPass.Generous)
             && g.StripsCrossed(before, after, AccessPass.Generous).Select(c => g.StripWidth(c.Strip, c.From, c.To)).DefaultIfEmpty(-1).Min() is var narrow && narrow >= 0)
             return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, ("target", targetName), ("width", Num(narrow)), ("place", place));
+        // a gap in the walking ground over an intact floor: only the generous pass's gap crossing gets there
+        var crossing = reachWith(AccessPass.Generous, null, null, true);
+        var walking = reachWith(AccessPass.Generous, null, null, false);
+        if (!AtUse(walking, AccessPass.Generous) && AtUse(crossing, AccessPass.Generous)
+            && g.GapsCrossed(walking, crossing, AccessPass.Generous).DefaultIfEmpty(-1).Min() is var gap && gap >= 0)
+            return NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", targetName), ("width", Num(gap)), ("place", place));
         if (!g.WallsStop)
         {
             NotAssessedReason Wall(int w) => NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)),

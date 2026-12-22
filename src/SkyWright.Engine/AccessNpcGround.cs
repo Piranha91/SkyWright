@@ -51,7 +51,7 @@ public sealed class AccessNpcGround
     public IReadOnlyList<AccessGroundSample> Samples => _samples;
     readonly List<AccessGroundSample> _samples = new();
     readonly Dictionary<(int, int), List<int>> _at = new();
-    readonly float _minX, _minY;
+    readonly float _minX, _minY, _maxX, _maxY;
     readonly Dictionary<NavGraph.TriRef, NavGraph.Node> _stored, _all;
     readonly Dictionary<int, (Vector3 Min, Vector3 Max, string[] Layers)> _owners = new();
     readonly AccessCalibration _cal;
@@ -67,6 +67,8 @@ public sealed class AccessNpcGround
         _all = NavGraph.Build(navs, NavGraph.LinkPolicy.AllLinks).Nodes;
         _minX = _stored.Count == 0 ? 0 : _stored.Values.Min(n => MathF.Min(n.A.X, MathF.Min(n.B.X, n.C.X)));
         _minY = _stored.Count == 0 ? 0 : _stored.Values.Min(n => MathF.Min(n.A.Y, MathF.Min(n.B.Y, n.C.Y)));
+        _maxX = _stored.Count == 0 ? 0 : _stored.Values.Max(n => MathF.Max(n.A.X, MathF.Max(n.B.X, n.C.X)));
+        _maxY = _stored.Count == 0 ? 0 : _stored.Values.Max(n => MathF.Max(n.A.Y, MathF.Max(n.B.Y, n.C.Y)));
         foreach (var (tri, n) in _stored.OrderBy(x => x.Key.Mesh.ToString(), StringComparer.Ordinal).ThenBy(x => x.Key.Index))
         {
             float lx = MathF.Min(n.A.X, MathF.Min(n.B.X, n.C.X)), hx = MathF.Max(n.A.X, MathF.Max(n.B.X, n.C.X));
@@ -434,21 +436,78 @@ public sealed class AccessNpcGround
     /// <summary>Every sample a body of this pass reaches from <paramref name="from"/>, moving between neighbouring samples on
     /// joined triangles without being stopped, and for the generous pass across strips of thin walking ground. With
     /// <paramref name="unread"/> false the strict pass ignores unread shapes; <paramref name="links"/> joins triangles as
-    /// another pass does and <paramref name="strips"/> turns strip crossing on or off (both used only to name what stopped a
-    /// pass).</summary>
-    public IReadOnlySet<int> Reach(IEnumerable<int> from, AccessPass pass, bool unread = true, AccessPass? links = null, bool? strips = null)
+    /// another pass does, <paramref name="strips"/> turns strip crossing on or off and <paramref name="gaps"/> gap crossing
+    /// (all three used only to name what stopped a pass).</summary>
+    public IReadOnlySet<int> Reach(IEnumerable<int> from, AccessPass pass, bool unread = true, AccessPass? links = null, bool? strips = null, bool gaps = true)
     {
         bool cross = strips ?? pass == AccessPass.Generous;
         var starts = from.Distinct().Order().ToList();
         // the uses of a room share their starts: each reach is walked once per ground
-        string key = $"{pass}|{unread}|{links}|{cross}|{string.Join(",", starts)}";
+        string key = $"{pass}|{unread}|{links}|{cross}|{gaps}|{string.Join(",", starts)}";
         if (_reach.TryGetValue(key, out var hit)) return hit;
-        return _reach[key] = Walk(starts, pass, unread, links, cross);
+        return _reach[key] = Walk(starts, pass, unread, links, cross, gaps);
+    }
+
+    /// <summary>Whether a gap in the walking ground of <paramref name="width"/> units over an intact floor is crossed in this
+    /// pass (npc.walking-ground-gap): while the row is open the strict pass crosses none and the generous pass any.</summary>
+    bool GapCrossed(float width, AccessPass pass)
+    {
+        var b = _cal.Band(AccessBehaviours.NpcWalkingGroundGap);
+        var (end, inclusive) = pass == AccessPass.Strict ? (b.Strict, b.StrictInclusive) : (b.Generous, b.GenerousInclusive);
+        if (end is not { } e) return pass == AccessPass.Generous;
+        return inclusive ? width <= e : width < e;
+    }
+
+    /// <summary>The gaps a body of this pass steps across from sample <paramref name="k"/>: from a sample at the edge of the
+    /// walking ground, straight on along the raster in the direction the walking ground ends, over an intact floor (a floor
+    /// within the step of the walking ground at every unit not on navmesh) to the first sample beyond, with no solid on the
+    /// way. Each comes with the gap's width: the units of that line not over navmesh.</summary>
+    public IEnumerable<(int To, float Width)> Gaps(int k, AccessPass pass, bool unread)
+    {
+        var s = _samples[k];
+        var ok = Passable(pass, unread);
+        float step = Body(pass).StepUp;
+        foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+        {
+            if (_at.TryGetValue((s.I + di, s.J + dj), out var next) && next.Any(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step)) continue;
+            for (int m = 2; ; m++)
+            {
+                var cell = (s.I + di * m, s.J + dj * m);
+                float cx = _minX + (cell.Item1 + 0.5f) * Step, cy = _minY + (cell.Item2 + 0.5f) * Step;
+                if (_at.TryGetValue(cell, out var land) && land.FirstOrDefault(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step, -1) is var n && n >= 0)
+                {
+                    var t = _samples[n];
+                    float width = 0; bool floor = true;
+                    float len = Vector2.Distance(new(s.P.X, s.P.Y), new(t.P.X, t.P.Y));
+                    for (float u = 0.5f; u < len; u += 1)
+                    {
+                        var p = Vector3.Lerp(s.P, t.P, u / len);
+                        if (OnNavmesh(new(p.X, p.Y))) continue;
+                        width += 1;
+                        if (!(Scene.Floors.Read(p.X, p.Y, p.Z) is { Found: true } r && MathF.Abs(r.FloorZ - p.Z) <= step)) { floor = false; break; }
+                    }
+                    if (floor && width > 0 && ok[n] && GapCrossed(width, pass) && !StoppersOn(s.P, t.P, pass, null, unread).Any()) yield return (n, width);
+                    break;
+                }
+                // nothing beyond the raster's last square, or no floor under the gap: no crossing this way
+                if (cx < _minX - Step || cy < _minY - Step || cx > _maxX + Step || cy > _maxY + Step) break;
+                if (!(Scene.Floors.Read(cx, cy, s.P.Z) is { Found: true } under && MathF.Abs(under.FloorZ - s.P.Z) <= step)) break;
+            }
+        }
+    }
+
+    /// <summary>The gaps a reach of this pass crossed: from <paramref name="before"/> (reach without gap crossing) to samples
+    /// only reached with it, with their widths.</summary>
+    public IEnumerable<float> GapsCrossed(IReadOnlySet<int> before, IReadOnlySet<int> after, AccessPass pass)
+    {
+        foreach (var k in before.Order())
+            foreach (var (n, w) in Gaps(k, pass, true))
+                if (!before.Contains(n) && after.Contains(n)) yield return w;
     }
 
     readonly Dictionary<string, HashSet<int>> _reach = new(StringComparer.Ordinal);
 
-    HashSet<int> Walk(IReadOnlyList<int> from, AccessPass pass, bool unread, AccessPass? links, bool cross)
+    HashSet<int> Walk(IReadOnlyList<int> from, AccessPass pass, bool unread, AccessPass? links, bool cross, bool gaps)
     {
         var ok = Passable(pass, unread);
         var body = Body(pass);
@@ -468,6 +527,9 @@ public sealed class AccessNpcGround
             }
             if (cross)
                 foreach (var (n, _) in Bridged(k, pass, unread, ok))
+                    if (seen.Add(n)) q.Enqueue(n);
+            if (gaps)
+                foreach (var (n, _) in Gaps(k, pass, unread))
                     if (seen.Add(n)) q.Enqueue(n);
         }
         return seen;
