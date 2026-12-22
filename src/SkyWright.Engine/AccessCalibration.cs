@@ -97,7 +97,19 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// <summary>The games the count's trials ran in, with the trials in each ("games" in the file); empty for a count that
     /// follows an earlier source record rather than this lab's games. The trials add up to the denominator.</summary>
     public IReadOnlyList<AccessGameTrials> Games { get; init; } = [];
+    /// <summary>What the count's trials did ("technique", "target", "start" and "takeOff" in the file); null when the count
+    /// does not say. Every count that settles an end of a row under the lab's rule says it (plan 13.42 (1)).</summary>
+    public AccessTrialScope? Scope { get; init; }
 }
+
+/// <summary>A distance the trials of a count were run over, in u, low first.</summary>
+public sealed record AccessSpan(float Low, float High);
+
+/// <summary>The scope of a count's trials, as measured (plan 13.42 (1), 13.43): the technique (how the player moved or
+/// looked), the target looked at where the trials were looks (null otherwise), the start distance (where the player stood
+/// still before moving) and the take-off distance (where the jump left the ground), each before the face or edge. A distance
+/// the trials had no use for, or did not measure, is null. A verdict may credit an end only inside the scope that settled it.</summary>
+public sealed record AccessTrialScope(string Technique, string? Target, AccessSpan? Start, AccessSpan? TakeOff);
 
 /// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>
 public sealed record AccessGameTrials(string Game, int Trials);
@@ -116,7 +128,15 @@ public sealed record AccessBand(float? Generous, bool GenerousInclusive, float? 
 /// <summary>A band as the detectors read it (plan 13.19 (3)): an end the lab measured but has not settled by its own rule is
 /// open here, and its reason says, in one plain sentence, what count it rests on and what the rule still asks for. The
 /// measured value stays in the file and in <see cref="AccessCalibrationEntry.Band"/>.</summary>
-public sealed record AccessVerdictBand(AccessBand Band, string? GenerousHeldOpen, string? StrictHeldOpen);
+public sealed record AccessVerdictBand(AccessBand Band, string? GenerousHeldOpen, string? StrictHeldOpen)
+{
+    /// <summary>The scope of the trials that settled the generous end under the lab's rule; null when the end is open or the
+    /// row is exempt from the rule.</summary>
+    public AccessTrialScope? GenerousScope { get; init; }
+    /// <summary>The scope of the trials that settled the strict end under the lab's rule; null when the end is open or the row
+    /// is exempt from the rule.</summary>
+    public AccessTrialScope? StrictScope { get; init; }
+}
 
 /// <summary>What kind of thing an entry calibrates: a numeric threshold, a yes-or-no (or named) behaviour, or a ruling.</summary>
 public enum AccessEntryType { Threshold, Category, Rule }
@@ -398,7 +418,14 @@ public sealed class AccessCalibration
                 if (games.Sum(x => x.Trials) != di)
                     throw Refuse(source, $"the games of the count '{cls}' of '{id}' hold {games.Sum(x => x.Trials)} trials, not the {di} it counts");
             }
-            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at, Games = games });
+            string technique = Str(c, "technique", source, optional: true);
+            string target = Str(c, "target", source, optional: true);
+            var start = Span(c, "start", $"the count '{cls}' of '{id}'", source);
+            var takeOff = Span(c, "takeOff", $"the count '{cls}' of '{id}'", source);
+            if (technique.Length == 0 && (target.Length > 0 || start is not null || takeOff is not null))
+                throw Refuse(source, $"the count '{cls}' of '{id}' gives distances without the technique its trials used");
+            var trialScope = technique.Length > 0 ? new AccessTrialScope(technique, target.Length > 0 ? target : null, start, takeOff) : null;
+            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at, Games = games, Scope = trialScope });
         }
         var observations = new List<AccessObservation>();
         if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)
@@ -449,22 +476,28 @@ public sealed class AccessCalibration
         if (underLabRule && counts.FirstOrDefault(k => k.Games.Count == 0) is { } bare)
             throw Refuse(source, $"the count '{bare.Class}' of '{id}' names no games, and every count of a row that rests on this lab's games must name them");
         string? gHeld = null, sHeld = null;
+        AccessCount? gBy = null, sBy = null;
         if (underLabRule)
         {
             bool higher = favours == AccessFavours.Higher;
             if (s is { } sEnd)
-                sHeld = HeldOpen(id, unit, "strict", sEnd, true,
+                (sHeld, sBy) = HeldOpen(id, unit, "strict", sEnd, true,
                     counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)));
             if (g is { } gEnd)
-                gHeld = HeldOpen(id, unit, "generous", gEnd, false,
+                (gHeld, gBy) = HeldOpen(id, unit, "generous", gEnd, false,
                     counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)));
+            // a settled end carries the scope its trials had (plan 13.42 (1)), so a verdict can credit it only inside that scope
+            foreach (var (side, by) in new[] { ("generous", gBy), ("strict", sBy) })
+                if (by is { Scope: null })
+                    throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its {side} end and does not state the technique its trials used");
         }
         // a model row is never two settled physical ends (plan 13.41 (3)): the settled view holds both ends open, and the one
         // rule it names reads its value through the scoped accessor (ModelValue) alone
         string? modelHeld = status == "model"
             ? $"'{id}' is a model value that only the rule '{scope}' may use, through its scoped accessor, so it gives no settled end." : null;
         var verdict = modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
-            : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld);
+            : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld)
+              { GenerousScope = gHeld is null ? gBy?.Scope : null, StrictScope = sHeld is null ? sBy?.Scope : null };
 
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
@@ -492,26 +525,36 @@ public sealed class AccessCalibration
     static bool OnlyAt(AccessCount k, float end, Func<float, float> round) =>
         k.At.Count > 0 && k.At.All(v => Same(v, end) || Same(round(v), end));
 
-    /// <summary>Null when the end is settled by the lab's rule; otherwise the one plain sentence a detector gives for holding it
-    /// open, naming the count it rests on and what the rule still asks for.</summary>
-    static string? HeldOpen(string id, string unit, string side, float end, bool strict, IEnumerable<AccessCount> atEnd)
+    /// <summary>A null sentence and the count that settles the end when the lab's rule settles it; otherwise the one plain
+    /// sentence a detector gives for holding it open, naming the count it rests on and what the rule still asks for.</summary>
+    static (string? Held, AccessCount? By) HeldOpen(string id, string unit, string side, float end, bool strict, IEnumerable<AccessCount> atEnd)
     {
-        var best = atEnd.Select(k => (Attempts: k.Games.Sum(x => x.Trials), Games: k.Games.Select(x => x.Game).Distinct(StringComparer.Ordinal).Count()))
-                        .OrderByDescending(t => t.Attempts >= 4 && t.Games >= 2).ThenByDescending(t => t.Attempts).ThenByDescending(t => t.Games)
-                        .Select(t => ((int Attempts, int Games)?)t).FirstOrDefault();
-        if (best is { Attempts: >= 4, Games: >= 2 }) return null;
+        var ranked = atEnd.Select(k => (Count: k, Attempts: k.Games.Sum(x => x.Trials), Games: k.Games.Select(x => x.Game).Distinct(StringComparer.Ordinal).Count()))
+                          .OrderByDescending(t => t.Attempts >= 4 && t.Games >= 2).ThenByDescending(t => t.Attempts).ThenByDescending(t => t.Games).ToList();
+        var best = ranked.Select(t => ((int Attempts, int Games)?)(t.Attempts, t.Games)).FirstOrDefault();
+        if (best is { Attempts: >= 4, Games: >= 2 }) return (null, ranked[0].Count);
         string what = $"The {side} end {Num(end)} {unit} of '{id}' is open for verdicts";
         if (best is not { } b)
-            return what + $": no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.";
+            return (what + $": no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.", null);
         string outcome = strict ? "every one passed" : "every one failed";
         var missing = new List<string>();
         if (b.Attempts < 4) missing.Add(4 - b.Attempts == 1 ? "one more attempt" : $"{Words(4 - b.Attempts)} more attempts");
         if (b.Games < 2) missing.Add("a second game");
-        return what + $": it rests on {b.Attempts} {(b.Attempts == 1 ? "attempt" : "attempts")} in {Words(b.Games)} {(b.Games == 1 ? "game" : "games")}, {outcome}, "
-                    + $"and the lab's rule asks for at least four attempts across at least two games, so it needs {string.Join(" and ", missing)}.";
+        return (what + $": it rests on {b.Attempts} {(b.Attempts == 1 ? "attempt" : "attempts")} in {Words(b.Games)} {(b.Games == 1 ? "game" : "games")}, {outcome}, "
+                    + $"and the lab's rule asks for at least four attempts across at least two games, so it needs {string.Join(" and ", missing)}.", null);
     }
 
     static string Words(int n) => n switch { 1 => "one", 2 => "two", 3 => "three", 4 => "four", 5 => "five", 6 => "six", 7 => "seven", 8 => "eight", 9 => "nine", _ => n.ToString(CultureInfo.InvariantCulture) };
+
+    static AccessSpan? Span(JsonElement c, string name, string what, string source)
+    {
+        if (!c.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Array || v.GetArrayLength() != 2
+            || v.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.Number || !float.IsFinite(x.GetSingle()) || x.GetSingle() < 0)
+            || v[0].GetSingle() > v[1].GetSingle())
+            throw Refuse(source, $"{what} gives its {name} distance as something other than a low and a high number of u, low first and neither negative");
+        return new AccessSpan(v[0].GetSingle(), v[1].GetSingle());
+    }
 
     static bool Same(float a, float b) => MathF.Abs(a - b) < 1e-3f;
     static string Num(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);

@@ -237,11 +237,10 @@ public class AccessCalibrationTests
         Assert.Equal(new AccessBand(null, false, 64, true), cal.Band(AccessBehaviours.PlayerJumpStandingHeight));
         Assert.Equal(120f, cal.Band(AccessBehaviours.PlayerJumpRunningHeight).Generous);
         Assert.Null(cal.ForSetup(AccessBehaviours.PlayerJumpStandingHeight, MovementSetup.OrdinaryName)!.Band.Generous);
-        // as the detectors read them: the standing jump's 64 u rests on b6b alone and the running jump's 120 u on b4 alone, so
-        // both are open for verdicts until the lab repeats them (impl/Scal/SHORT-ENDS.md); the standing jump still has no
-        // generous end of its own and never takes the running jump's
+        // as the detectors read them: the standing jump's 64 u is settled by b6b and c1 (10 of 10); it still has no generous
+        // end of its own and never takes the running jump's, whose 120 u is open
         Assert.Null(cal.GenerousEnd(AccessBehaviours.PlayerJumpStandingHeight));
-        Assert.Null(cal.StrictEnd(AccessBehaviours.PlayerJumpStandingHeight));
+        Assert.Equal(64f, cal.StrictEnd(AccessBehaviours.PlayerJumpStandingHeight));
         Assert.Null(cal.GenerousEnd(AccessBehaviours.PlayerJumpRunningHeight));
         Assert.Null(cal.ForSetup(AccessBehaviours.PlayerJumpStandingHeight, MovementSetup.OrdinaryName)!.Verdict.Band.Generous);
         Assert.Contains("never takes the running jump's", cal.Entry(AccessBehaviours.PlayerJumpStandingHeight).Known, StringComparison.Ordinal);
@@ -319,6 +318,7 @@ public class AccessCalibrationTests
     static System.Text.Json.Nodes.JsonObject CountAt(string cls, int n, int d, params float[] at)
     {
         var c = Count(cls, n, d);
+        c["technique"] = "test trials";
         c["at"] = new System.Text.Json.Nodes.JsonArray([.. at.Select(v => (System.Text.Json.Nodes.JsonNode?)v)]);
         return c;
     }
@@ -430,7 +430,7 @@ public class AccessCalibrationTests
         // the walking ceiling of 144 u passed in b1a once and in b2 twice; the generous 140 u was refused in b2 twice and b4 three times
         var cal = AccessCalibration.ReadFile(ShippedPath);
         var height = cal.Entry(AccessBehaviours.PlayerBodyHeight).Counts;
-        Assert.Equal([("b1a", 1), ("b2", 2)], height.Single(c => c.Class == "ceiling 144 u, standing (b1a 1, b2 2)").Games.Select(g => (g.Game, g.Trials)));
+        Assert.Equal([("b1a", 1), ("b2", 2), ("c1", 6)], height.Single(c => c.Class == "ceiling 144 u, standing (b1a 1, b2 2, c1 6)").Games.Select(g => (g.Game, g.Trials)));
         Assert.Equal([("b2", 2), ("b4", 3)], height.Single(c => c.Class == "ceiling 140 u, standing (b2 2, b4 3)").Games.Select(g => (g.Game, g.Trials)));
         // every count of a player band row rests on the lab's games, and its games hold all its trials
         foreach (var e in cal.Entries.Values.Where(e => e.Id.StartsWith("player.", StringComparison.Ordinal) && e.Type == AccessEntryType.Threshold
@@ -485,7 +485,10 @@ public class AccessCalibrationTests
     public void Four_attempts_over_two_games_settle_an_end()
     {
         var cal = RadiusWith(InGames(CountAt("corridor 48 u", 4, 4, 24), ("b1a", 1), ("b2", 3)));
-        Assert.Equal(new AccessVerdictBand(new AccessBand(22, false, 24, true), null, null), cal.ForVerdict(AccessBehaviours.PlayerBodyRadius));
+        var v = cal.ForVerdict(AccessBehaviours.PlayerBodyRadius);
+        Assert.Equal((new AccessBand(22, false, 24, true), (string?)null, (string?)null), (v.Band, v.GenerousHeldOpen, v.StrictHeldOpen));
+        Assert.True(v.GenerousScope is not null && v.StrictScope is not null, $"the settled ends carry no scope: {v}");
+        Assert.Equal(("test trials", "test trials"), (v.GenerousScope.Technique, v.StrictScope.Technique));
         Assert.Equal((22f, 24f), (cal.GenerousEnd(AccessBehaviours.PlayerBodyRadius)!.Value, cal.StrictEnd(AccessBehaviours.PlayerBodyRadius)!.Value));
     }
 
@@ -569,25 +572,25 @@ public class AccessCalibrationTests
     public void The_player_rows_as_the_detectors_read_them()
     {
         // plan 13.19 (6): the measured values stay pinned in The_player_rows_hold_the_lab_figures; here each end reads as a
-        // verdict may use it. Settled: the body radius (both ends), the walking ceiling's 140 u, the mesh ramp walked up (both),
-        // the drop (both) and the step's 48 u. Every other lab end is short (impl/Scal/SHORT-ENDS.md) and reads as open.
+        // verdict may use it. After game c1 (plan 13.42 (1)) every short end of impl/Scal/SHORT-ENDS.md is settled but the
+        // running jump's generous 120 u, which holds 0 of 2 at 120 u in b4 alone.
         var cal = AccessCalibration.ReadFile(ShippedPath);
         var expected = new Dictionary<string, AccessBand>
         {
-            [AccessBehaviours.PlayerStepUp] = new(48, false, null, false),
+            [AccessBehaviours.PlayerStepUp] = new(48, false, 27, true),
             [AccessBehaviours.PlayerBodyRadius] = new(22, false, 24, true),
-            [AccessBehaviours.PlayerBodyHeight] = new(140, false, null, false),
+            [AccessBehaviours.PlayerBodyHeight] = new(140, false, 144, true),
             [AccessBehaviours.PlayerSlopeTerrain] = new(48.4f, false, 43.7f, true),
             [AccessBehaviours.PlayerSlopeMesh] = new(47, false, 46, true),
-            [AccessBehaviours.PlayerSlopeMeshStand] = new(null, false, null, false),
-            [AccessBehaviours.PlayerJumpStandingHeight] = new(null, false, null, false),
-            [AccessBehaviours.PlayerJumpRunningHeight] = new(null, false, null, false),
-            [AccessBehaviours.PlayerJumpGap] = new(null, false, null, false),
-            [AccessBehaviours.PlayerGapWithoutJump] = new(null, false, null, false),
-            [AccessBehaviours.PlayerJumpCeiling] = new(null, false, null, false),
+            [AccessBehaviours.PlayerSlopeMeshStand] = new(47, false, 46, true),
+            [AccessBehaviours.PlayerJumpStandingHeight] = new(null, false, 64, true),
+            [AccessBehaviours.PlayerJumpRunningHeight] = new(null, false, 99, true),
+            [AccessBehaviours.PlayerJumpGap] = new(384, false, 320, true),
+            [AccessBehaviours.PlayerGapWithoutJump] = new(160, false, null, false),
+            [AccessBehaviours.PlayerJumpCeiling] = new(192, false, 224, true),
             [AccessBehaviours.PlayerDropNoDamage] = new(640, false, 560, true),
-            [AccessBehaviours.PlayerPickLength] = new(null, false, null, false),
-            [AccessBehaviours.PlayerAimLineSlit] = new(null, false, null, false),
+            [AccessBehaviours.PlayerPickLength] = new(183, false, 173, true),
+            [AccessBehaviours.PlayerAimLineSlit] = new(0, false, 3, true),
         };
         foreach (var (id, band) in expected)
         {
@@ -597,15 +600,21 @@ public class AccessCalibrationTests
             Assert.Equal(cal.Band(id).Generous is not null && band.Generous is null, v.GenerousHeldOpen is not null);
             Assert.Equal(cal.Band(id).Strict is not null && band.Strict is null, v.StrictHeldOpen is not null);
         }
-        Assert.Equal(9, expected.Keys.Count(id => cal.ForVerdict(id).StrictHeldOpen is not null));
-        Assert.Equal(7, expected.Keys.Count(id => cal.ForVerdict(id).GenerousHeldOpen is not null));
+        Assert.Equal(0, expected.Keys.Count(id => cal.ForVerdict(id).StrictHeldOpen is not null));
+        Assert.Equal([AccessBehaviours.PlayerJumpRunningHeight], expected.Keys.Where(id => cal.ForVerdict(id).GenerousHeldOpen is not null));
     }
 
     [Fact]
     public void A_detector_reads_a_short_end_of_the_shipped_file_as_open_with_its_reason()
     {
-        // the walking ceiling of 144 u passed 3 of 3 standing (b1a 1, b2 2): measured, kept, and open for verdicts
-        var cal = AccessCalibration.ReadFile(ShippedPath);
+        // the walking ceiling of 144 u as it stood before game c1, 3 of 3 standing (b1a 1, b2 2) and the same sneaking:
+        // measured, kept, and open for verdicts
+        var cal = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(AccessBehaviours.PlayerBodyHeight, o =>
+        {
+            var c = o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "ceiling 144 u, standing (b1a 1, b2 2, c1 6)");
+            c["numerator"] = 3; c["denominator"] = 3;
+            c["games"]!.AsArray().RemoveAt(2);
+        })), "before-c1.json");
         Assert.Equal(144f, cal.Band(AccessBehaviours.PlayerBodyHeight).Strict);
         Assert.Null(cal.StrictEnd(AccessBehaviours.PlayerBodyHeight));
         Assert.Equal("The strict end 144 u of 'player.body-height' is open for verdicts: it rests on 3 attempts in two games, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs one more attempt.",
@@ -717,6 +726,98 @@ public class AccessCalibrationTests
         foreach (var (name, cal) in EveryFile())
             foreach (var m in cal.Entries.Values.Where(x => x.Status == "model"))
                 Assert.True(cal.ForVerdict(m.Id).Band == new AccessBand(null, false, null, false), $"{name}: the model row '{m.Id}' gives an end for verdicts");
+    }
+
+    /// <summary>The short ends of impl/Scal/SHORT-ENDS.md that game c1 completes (plan 13.42 (1)), each with the class of the
+    /// count it rests on in the shipped file. The running jump's generous 120 u is the sixteenth and is kept open (13.42 (2)).</summary>
+    static readonly (string Id, string Side, string Class)[] ShortEndsOfC1 =
+    [
+        (AccessBehaviours.PlayerStepUp, "strict", "closed box K024x, nominal 24 u, stood 27.3 u up (b4 6, c1 4; standing start 64 u from the face and 464 u run-up)"),
+        (AccessBehaviours.PlayerBodyHeight, "strict", "ceiling 144 u, standing (b1a 1, b2 2, c1 6)"),
+        (AccessBehaviours.PlayerSlopeMeshStand, "strict", "tile ramp 46 degrees, placed (b2 2, b4 1, c1 2)"),
+        (AccessBehaviours.PlayerJumpStandingHeight, "strict", "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4)"),
+        (AccessBehaviours.PlayerJumpRunningHeight, "strict", "closed box K096x, surface 99.3 u (b6b 3, c1 2)"),
+        (AccessBehaviours.PlayerJumpGap, "strict", "gap 320 u (b3 1, b4 2, c1 2)"),
+        (AccessBehaviours.PlayerJumpCeiling, "strict", "ceiling 224 u, running (b3 1, b4 2, c1 2)"),
+        (AccessBehaviours.PlayerPickLength, "strict", "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5 4), the same ray repeated (c1 2)"),
+        (AccessBehaviours.PlayerAimLineSlit, "strict", "slit 3 u, vertical and horizontal (b5 8, c1 16)"),
+        (AccessBehaviours.PlayerSlopeMeshStand, "generous", "tile ramp 47 degrees, placed (b2 2, b4 1, c1 2)"),
+        (AccessBehaviours.PlayerJumpGap, "generous", "gap 384 u (b4 2, c1 2; one b3 attempt unscored)"),
+        (AccessBehaviours.PlayerGapWithoutJump, "generous", "sprint, no jump, gap 160 u (b3 1, c1 5)"),
+        (AccessBehaviours.PlayerJumpCeiling, "generous", "ceiling 192 u, running (b3 1, b4 2, c1 2)"),
+        (AccessBehaviours.PlayerPickLength, "generous", "chair, first person standing: no prompt at 182.5 u, fine passes (b5 4), the same ray repeated (c1 2)"),
+        (AccessBehaviours.PlayerAimLineSlit, "generous", "closed panels, 0 u, vertical and horizontal (b5 8, c1 16)"),
+    ];
+
+    [Fact]
+    public void Game_c1_settles_fifteen_short_ends_by_the_lab_rule_each_with_the_scope_of_its_trials()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        foreach (var (id, side, cls) in ShortEndsOfC1)
+        {
+            var e = cal.Entry(id);
+            var k = e.Counts.Single(c => c.Class == cls);
+            bool strict = side == "strict";
+            float end = (strict ? e.Band.Strict : e.Band.Generous)!.Value;
+            // worked out from the count itself: c1 is among its games, it holds at least four attempts over at least two
+            // distinct games, every one passed (strict) or failed (generous), and every value is the end's own
+            int attempts = k.Games.Sum(g => g.Trials);
+            int games = k.Games.Select(g => g.Game).Distinct().Count();
+            Assert.Contains(k.Games, g => g.Game == "c1");
+            Assert.True(attempts >= 4 && games >= 2, $"'{id}' {side} {end}: {attempts} attempts in {games} games");
+            Assert.Equal(attempts, k.Denominator);
+            Assert.Equal(strict ? k.Denominator : 0, k.Numerator);
+            Assert.True(k.Scored);
+            Assert.All(k.At, v => Assert.True(MathF.Abs(v - end) < 1f, $"'{id}': the count '{cls}' holds {v}, not only {end}"));
+            // so the settled view gives the end, with no reason, and the scope of the trials that settled it
+            var v = cal.ForVerdict(id);
+            Assert.Equal(end, strict ? v.Band.Strict : v.Band.Generous);
+            Assert.Null(strict ? v.StrictHeldOpen : v.GenerousHeldOpen);
+            var scope = strict ? v.StrictScope : v.GenerousScope;
+            Assert.True(scope is not null && scope == k.Scope && scope.Technique.Length > 0, $"'{id}' {side}: the settled end carries no scope");
+        }
+        // each jump's scope, as measured (lab/RESULTS-c1.md, "Run-ups": start to edge and take-off to edge of every trial)
+        var running = cal.ForVerdict(AccessBehaviours.PlayerJumpRunningHeight).StrictScope!;
+        Assert.Equal(("running jump", new AccessSpan(464, 464), new AccessSpan(201.7f, 213.6f)), (running.Technique, running.Start, running.TakeOff));
+        var gap = cal.ForVerdict(AccessBehaviours.PlayerJumpGap);
+        Assert.Equal((new AccessSpan(700, 700), new AccessSpan(32.8f, 38.5f)), (gap.StrictScope!.Start, gap.StrictScope.TakeOff));
+        Assert.Equal(new AccessSpan(31.3f, 36.6f), gap.GenerousScope!.TakeOff);
+        var ceiling = cal.ForVerdict(AccessBehaviours.PlayerJumpCeiling);
+        Assert.Equal((new AccessSpan(142.0f, 148.3f), new AccessSpan(139.5f, 145.7f)), (ceiling.StrictScope!.TakeOff, ceiling.GenerousScope!.TakeOff));
+        Assert.Equal(new AccessSpan(64, 464), cal.ForVerdict(AccessBehaviours.PlayerStepUp).StrictScope!.Start);
+        Assert.Null(cal.ForVerdict(AccessBehaviours.PlayerStepUp).StrictScope!.TakeOff);
+    }
+
+    [Fact]
+    public void The_standing_jumps_strict_end_carries_its_approach_for_the_detectors()
+    {
+        // plan 13.40 (1): a standing jump onto a ledge is credited only where it takes off as far before the face as the
+        // row's trials did, 96 to 128 u; nearer, the player meets the face while rising (0 of 12 from 64 u)
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var v = cal.ForVerdict(AccessBehaviours.PlayerJumpStandingHeight);
+        Assert.Equal(64f, v.Band.Strict);
+        Assert.True(v.StrictScope is not null, "the standing jump's settled strict end carries no approach");
+        Assert.Equal(new AccessSpan(96, 128), v.StrictScope.TakeOff);
+        Assert.Equal(new AccessSpan(96, 128), v.StrictScope.Start);
+        Assert.StartsWith("standing jump", v.StrictScope.Technique, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_settled_end_whose_count_does_not_state_its_technique_is_refused()
+    {
+        string bare = ShippedWith(AccessBehaviours.PlayerBodyRadius, o =>
+        {
+            foreach (var c in o["counts"]!.AsArray().Select(n => n!.AsObject()).Where(c => (string?)c["class"] == "corridor 48 u, tile walls (b1a 1, b2 3)"))
+                c.Remove("technique");
+        });
+        Assert.Equal(Because("the count 'corridor 48 u, tile walls (b1a 1, b2 3)' of 'player.body-radius' settles its strict end and does not state the technique its trials used"), Refused(bare));
+        // distances without a technique, or not a low and a high, are refused too
+        string noTech = ShippedWith(AccessBehaviours.PlayerJumpGap, o =>
+            o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "gap 96 u")["takeOff"] = new System.Text.Json.Nodes.JsonArray(30, 40));
+        Assert.Equal(Because("the count 'gap 96 u' of 'player.jump.gap' gives distances without the technique its trials used"), Refused(noTech));
+        string reversed = ShippedWith(AccessBehaviours.PlayerJumpGap, o =>
+            o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "gap 320 u (b3 1, b4 2, c1 2)")["takeOff"] = new System.Text.Json.Nodes.JsonArray(40, 30));
+        Assert.Equal(Because("the count 'gap 320 u (b3 1, b4 2, c1 2)' of 'player.jump.gap' gives its takeOff distance as something other than a low and a high number of u, low first and neither negative"), Refused(reversed));
     }
 
     [Fact]
