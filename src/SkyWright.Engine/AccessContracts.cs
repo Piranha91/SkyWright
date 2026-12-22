@@ -589,7 +589,39 @@ public enum AccessPreviousKind { Arm, ModsOwnArm, MastersAlone }
 public sealed record AccessArmBuild(string Arm, IReadOnlyList<RepairUnit> Undone, IReadOnlyList<string> LoadOrder, AccessMeshReader? Meshes, string? Failure = null)
 {
     public bool Built => Failure is null;
+
+    /// <summary>The built arm as the checks read it (stage S2): its cells, each cell's scene and uses, and the door arrivals
+    /// into each cell. Null from a source that only names the order; the checks then say the arm could not be read.</summary>
+    public IAccessArmView? View { get; init; }
 }
+
+/// <summary>One built arm as the access checks read it (plan 10R.7): the scene source reads the order and builds the scenes,
+/// so the engine never reads a load order itself. Cells are named by their form key's text.</summary>
+public interface IAccessArmView
+{
+    /// <summary>The interior cells the arm places anything in.</summary>
+    IReadOnlyList<string> Cells { get; }
+
+    /// <summary>The cell as the arm leaves it (null: the arm has no such cell).</summary>
+    AccessScene? Scene(string cell);
+
+    /// <summary>The uses of the cell in this arm (plan 2.2), named and unnamed.</summary>
+    IReadOnlyList<AccessCandidateUse> Uses(string cell);
+
+    /// <summary>Every load-door arrival into the cell in this arm: the door of this cell the arrival belongs to, the arrival
+    /// point, and the cell the far door stands in (null: outside).</summary>
+    IReadOnlyList<AccessArrival> Arrivals(string cell);
+
+    /// <summary>The interior cell a reference stands in in this arm (null: outside or not placed).</summary>
+    string? CellOf(FormKey reference);
+
+    /// <summary>A reference as a modder names it in a sentence: its base's editor id and its form key.</summary>
+    string Name(FormKey reference);
+}
+
+/// <summary>One load-door arrival into a cell: the door of that cell, where the arrival puts an actor, and the far door's cell
+/// (null: outside).</summary>
+public sealed record AccessArrival(FormKey Door, Vector3 Point, string? FromCell);
 
 /// <summary>The engine's scene source (plan 10R.7): the probe implements it over the harness (link re-matching for a navmesh
 /// undo), the fixtures over the test plugins. The engine asks for an arm by id with an undo set and never builds scenes

@@ -200,7 +200,7 @@ public sealed class Scene : IDisposable
         var selected = Selected(order);
         return new AccessCheckInput(Order.Of([.. order]), Calibration(cal, testFile), Reader, table, sha, setup ?? Ordinary,
                                     limits ?? AccessLimits.Default, null, baseResult)
-        { Arms = Selection(order), Scenes = new FixtureSceneSource(this, order, selected) };
+        { Arms = Selection(order), Scenes = new FixtureSceneSource(this, order, selected, table) };
     }
 
     /// <summary>The mods a fixture run evaluates: every plugin of the order but the fixture's master, an in-place selection.</summary>
@@ -366,7 +366,15 @@ public sealed class Scene : IDisposable
     public void Check(Expect expected, AccessRun run, Show show = Show.Default) =>
         Xunit.Assert.Equal(Sub(expected.Render(show)), Render(run, show));
 
-    public void Dispose() => _order?.Dispose();
+    /// <summary>Plugins the arm views opened, closed before the fixture's folder is removed.</summary>
+    public readonly List<IDisposable> Opened = new();
+
+    public void Dispose()
+    {
+        foreach (var d in Opened) d.Dispose();
+        Opened.Clear();
+        _order?.Dispose();
+    }
 }
 
 /// <summary>Builds the expected rendering line by line, in the rendering's order and form.</summary>
@@ -428,7 +436,8 @@ public static class Say
 /// <summary>The fixtures' scene source (plan 10R.7): each arm of an in-place entry, and (i) and (ii), as the fixture's own
 /// plugins in load order, with the fixture's mesh reader. The fixture plugins cannot yet be written with a unit undone, so an
 /// undo set is answered with the reason it was not built; the blame search (stage S2) extends this with the harness's undo.</summary>
-public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin> order, IReadOnlyList<FixturePlugin> selected) : IAccessSceneSource
+public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin> order, IReadOnlyList<FixturePlugin> selected,
+                                       IReadOnlyList<PrimitiveMeasurement>? markers = null) : IAccessSceneSource
 {
     /// <summary>Every build asked of this source, in order: the arm and the size of its undo set (plan 13.2's counts).</summary>
     public readonly List<(string Arm, int Undone)> Builds = new();
@@ -439,7 +448,8 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
         var plugins = Plugins(arm);
         if (plugins is null) return new(arm, undo, [], null, $"the test scene has no setup named '{arm}'");
         if (undo.Count > 0) return new(arm, undo, [], null, $"the test scene cannot write its plugins with {string.Join(" and ", undo.Select(u => u.Label ?? u.Cause))} undone");
-        return new(arm, [], scene.Order.Of([.. plugins]), scene.ReaderFor(Providers(arm, plugins)));
+        var reader = scene.ReaderFor(Providers(arm, plugins));
+        return new(arm, [], scene.Order.Of([.. plugins]), reader) { View = new FixtureArmView(scene, plugins, reader, markers) };
     }
 
     /// <summary>The providers an arm holds: its plugins' file names and the loose mods it carries.</summary>

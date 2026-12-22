@@ -6,12 +6,6 @@ namespace SkyWright.Engine;
 //
 // STATUS: stubs (stage S0).
 
-/// <summary>The NPC access check (plan 2.5): every NPC use the two orders put in question, each with its outcome.</summary>
-public static class NpcAccessCheck
-{
-    public static AccessCheckResult Run(AccessCheckInput input) => AccessStub.Result(AccessCheckKind.NpcAccess);
-}
-
 /// <summary>The player access check (plan 2.6): every player use, per movement setup, each with its outcome.</summary>
 public static class PlayerAccessCheck
 {
