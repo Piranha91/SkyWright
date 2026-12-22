@@ -1007,42 +1007,6 @@ public class AccessCalibrationTests
     }
 
     [Fact]
-    public void A_running_jumps_strict_run_up_is_its_familys_measured_start_with_the_take_off_band_and_each_landings_run_up()
-    {
-        // plan 13.43 (1): ledge family from lab/RESULTS-c1.md "Run-ups": the five landings on box K096x (b6b 3, c1 2) all
-        // started 464 u before the face; gap family: the five landings across G320 (b3 1, b4 2, c1 2) all started 700 u before
-        // the edge. The run-ups (start to take-off) and take-offs are those tables' figures.
-        var cal = AccessCalibration.ReadFile(ShippedPath);
-        foreach (var (id, start, runUps, takeOffs) in new[]
-        {
-            (AccessBehaviours.PlayerJumpRunUp, 464f, new[] { 252.4f, 257.2f, 251.1f, 250.4f, 262.3f }, new[] { 211.6f, 206.8f, 212.9f, 213.6f, 201.7f }),
-            (AccessBehaviours.PlayerJumpGapRunUp, 700f, new[] { 665.8f, 666.0f, 661.5f, 667.2f, 664.2f }, new[] { 34.2f, 34.0f, 38.5f, 32.8f, 35.8f }),
-        })
-        {
-            var e = cal.Entry(id);
-            Assert.Equal((AccessFavours?)AccessFavours.Lower, e.Favours);
-            // each landing's run-up and take-off add up to its start distance (the tables' rounding: 0.1 u)
-            for (int i = 0; i < runUps.Length; i++) Assert.True(MathF.Abs(runUps[i] + takeOffs[i] - start) < 0.15f, $"{id}: landing {i}");
-            Assert.Equal(runUps, e.Observations.Select(o => o.Low));
-            Assert.All(e.Observations, o => Assert.Equal((o.Low, 1, 1), (o.High, o.Numerator, o.Denominator)));
-            // the strict end is the measured start, settled by five landings in more than one game, and the generous end is open
-            Assert.Equal(new AccessBand(null, false, start, true), e.Band);
-            var v = cal.ForVerdict(id);
-            Assert.Equal(new AccessBand(null, false, start, true), v.Band);
-            Assert.True(v.StrictScope is not null, $"{id}: the settled run-up carries no scope");
-            Assert.Equal(new AccessSpan(start, start), v.StrictScope.Start);
-            Assert.Equal(new AccessSpan(takeOffs.Min(), takeOffs.Max()), v.StrictScope.TakeOff);
-            Assert.Equal("a use the player reaches only by a running jump", e.Withholds);
-            // no argument from speed: the row credits nothing by speed
-            Assert.Contains("a matching speed alone, never passes a different take-off", e.Known, StringComparison.Ordinal);
-        }
-        // the test files hold both run-up rows open
-        foreach (var (name, cal2) in EveryFile().Skip(1))
-            foreach (var id in new[] { AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PlayerJumpGapRunUp })
-                Assert.True(OpenForVerdicts == cal2.ForVerdict(id), $"{name}: '{id}' reads as {cal2.ForVerdict(id)}");
-    }
-
-    [Fact]
     public void Game_c1s_other_readings_are_entered_where_a_row_exists_and_the_rule_decides()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
@@ -1244,5 +1208,44 @@ public class AccessCalibrationTests
         Assert.Contains("displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded", e.Known, StringComparison.Ordinal);
         Assert.DoesNotContain("on the ground", e.Known, StringComparison.Ordinal);
         Assert.DoesNotContain("Taking off 96 to 128 u", e.Known, StringComparison.Ordinal);
+    }
+    [Fact]
+    public void Each_running_jump_familys_run_up_is_the_longest_at_its_shortest_settled_start_and_the_112_u_ledge_keeps_its_own()
+    {
+        // the brief of turn 9 (plan 13.57): run-up = start less take-off; the value is the longest run-up among the landings at
+        // the shortest start settled (4 of 4 over c2s and c2); figures from RESULTS-c2s-add.md and RESULTS-c2add.md
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        const string box = "closed box K096x, surface 99.3 u", gap = "gap G320, 320 u", ledge = "tile ledge 112 u";
+        foreach (var (id, target, starts, end, shortStart, runUps, takeOff) in new[]
+        {
+            (AccessBehaviours.PlayerJumpRunUp, box, new[] { 464f, 374, 294 }, 87.0f, 294f, new[] { 85.7f, 87.0f, 80.3f, 81.6f }, new AccessSpan(207.0f, 213.7f)),
+            (AccessBehaviours.PlayerJumpGapRunUp, gap, new[] { 700f, 370, 200 }, 172.3f, 200f, new[] { 171.8f, 164.9f, 172.3f, 165.9f }, new AccessSpan(27.7f, 35.1f)),
+        })
+        {
+            var v = cal.ForVerdict(id);
+            Assert.Equal(new AccessBand(null, false, end, true), v.Band);
+            Assert.Equal(((string?)"running jump from rest", (string?)target, (AccessSpan?)new AccessSpan(shortStart, shortStart), (AccessSpan?)takeOff),
+                         (v.StrictScope?.Technique, v.StrictScope?.Target, v.StrictScope?.Start, v.StrictScope?.TakeOff));
+            var e = cal.Entry(id);
+            var mine = e.Counts.Where(c => c.Scope?.Target == target).ToList();
+            Assert.Equal(starts, mine.Select(c => c.Scope!.Start!.Low));
+            // each count stands at the longest run-up of its landings, all from its one start
+            var shortest = Assert.Single(mine.Where(c => c.Scope!.Start!.Low == shortStart));
+            Assert.Equal([end], shortest.At);
+            Assert.Equal((4, 4, "c2s,c2"), (shortest.Numerator, shortest.Denominator, string.Join(",", shortest.Games.Select(g => g.Game).Distinct())));
+            var landings = e.Observations.Where(o => o.Context.Contains($"start {shortStart} u before", StringComparison.Ordinal)).ToList();
+            Assert.Equal(runUps, landings.Select(o => o.Low));
+            Assert.Equal(end, runUps.Max());
+            Assert.Contains($"the longest {end:0.0} u", string.Join(" ", e.Evidence), StringComparison.Ordinal);
+            Assert.Contains("a matching speed alone, never passes a different take-off", e.Known, StringComparison.Ordinal);
+        }
+        // the 112 u ledge's own run-up, with the take-off near the face: 337.2 to 371.3 u from 464 u
+        var more = Assert.Single(cal.ForVerdict(AccessBehaviours.PlayerJumpRunUp).MoreStrict);
+        Assert.Equal(((float?)371.3f, (string?)ledge, (AccessSpan?) new AccessSpan(464, 464), new AccessSpan(92.7f, 126.8f)), (more.Value, more.Scope?.Target, more.Scope?.Start, more.Scope?.TakeOff));
+        Assert.Empty(cal.ForVerdict(AccessBehaviours.PlayerJumpGapRunUp).MoreStrict);
+        // the test files keep both rows open
+        foreach (var (name, cal2) in EveryFile().Skip(1))
+            foreach (var id in new[] { AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PlayerJumpGapRunUp })
+                Assert.True(OpenForVerdicts == cal2.ForVerdict(id), $"{name}: '{id}' reads as {cal2.ForVerdict(id)}");
     }
 }

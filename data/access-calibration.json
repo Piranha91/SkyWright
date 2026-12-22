@@ -4661,26 +4661,33 @@
     {
       "id": "player.jump.run-up",
       "row": "Player running jump onto a ledge: run-up",
-      "quantity": "the start distance before a ledge's face, from rest on a level clear strip along the jump's heading, from which the lab's running jumps landed on a ledge up to the running-height row's strict end",
+      "quantity": "the run-up of a running jump onto a ledge: the distance from rest, on a level clear strip along the jump's heading, to the take-off, with which the lab's running jumps landed on the ledge or box its count names; the start and the take-off before the face are the scope",
       "type": "threshold",
       "favours": "lower",
       "unit": "u",
       "status": "band",
       "generous": null,
       "generousInclusive": false,
-      "strict": 464,
+      "strict": 87.0,
       "strictInclusive": true,
-      "known": "A family's strict run-up is its measured start distance (plan 13.43 (1)): every landing of the family counted at the stated limit started from rest 464 u before the face on a level, clear strip along the jump's heading and took off 201.7 to 213.6 u before it (the driver's own take-off rule). A longer clear strip is credited only because a point on it permits the same start from rest at that distance; more space, or a matching speed alone, never passes a different take-off. Only this one start distance was ever used, so nothing shorter is measured: the generous end is open until shorter starts and nearer take-offs are tried (planned for c2s and c2). Each landing's run-up (start to take-off) is kept as an observation; run speed was reached within 6 to 12 u of the start and held at 364 to 406 u/s over the 0.35 s before take-off in the c1 trials checked, which describes the trials and credits nothing by itself.",
+      "moreStrict": [
+        {
+          "strict": 371.3,
+          "strictInclusive": true
+        }
+      ],
+      "known": "A family's strict run-up is the longest run-up among the landings at the shortest start that is settled (the brief of turn 9; plan 13.57): for the closed box K096x (99.3 u) the shortest start is 294 u before the face, where the run-ups were 80.3 to 87.0 u (4 of 4 over c2s and c2) and the take-off 207.0 to 213.7 u before the face, so the row's strict end is 87.0 u, with that start and take-off as its scope. The 112 u tile ledge keeps its own measured run-up, a second strict entry (moreStrict) of 371.3 u: its landings with the take-off near the face started 464 u before the face and ran 337.2 to 371.3 u to a take-off 92.7 to 126.8 u before it (4 of 4 over c2s and c2). A run-up is credited only with the take-off band and start of its own count, on a level, clear strip along the jump's heading; a longer clear strip is credited only because a point on it permits the same start from rest, and more space, or a matching speed alone, never passes a different take-off (plan 13.43 (1)). The longer starts stay counts: 374 u (run-ups 160.5 to 164.9 u, 4 of 4) and 464 u (250.4 to 262.3 u, 5 of 5). Each count's value is the longest run-up of its landings, all from one start, so no count pools starts. Whether a still shorter start lands is not tried, so the generous end is open. Run speed was reached within 6 to 12 u of the start and held at 364 to 406 u/s over the 0.35 s before take-off in the trials checked, which describes the trials and credits nothing by itself.",
       "counts": [
         {
-          "class": "running jump onto closed box K096x (surface 99.3 u): every landing started 464 u before the face (b6b 3, c1 2)",
+          "class": "running jump onto closed box K096x, surface 99.3 u from a start 464 u before the face: every landing's run-up was at most 262.3 u (250.4 to 262.3; b6b 3, c1 2)",
           "at": [
-            464
+            262.3
           ],
           "numerator": 5,
           "denominator": 5,
           "scored": true,
           "technique": "running jump from rest",
+          "target": "closed box K096x, surface 99.3 u",
           "start": [
             464,
             464
@@ -4699,11 +4706,98 @@
               "trials": 2
             }
           ]
+        },
+        {
+          "class": "running jump onto closed box K096x, surface 99.3 u from a start 374 u before the face: every landing's run-up was at most 164.9 u (160.5 to 164.9; c2s 2, c2 2)",
+          "at": [
+            164.9
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump from rest",
+          "target": "closed box K096x, surface 99.3 u",
+          "start": [
+            374,
+            374
+          ],
+          "takeOff": [
+            209.1,
+            213.5
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto closed box K096x, surface 99.3 u from a start 294 u before the face: every landing's run-up was at most 87.0 u (80.3 to 87.0; c2s 2, c2 2)",
+          "at": [
+            87.0
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump from rest",
+          "target": "closed box K096x, surface 99.3 u",
+          "start": [
+            294,
+            294
+          ],
+          "takeOff": [
+            207.0,
+            213.7
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto tile ledge 112 u, take-off near the face from a start 464 u before the face: every landing's run-up was at most 371.3 u (337.2 to 371.3; c2s 2, c2 2)",
+          "at": [
+            371.3
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump from rest",
+          "target": "tile ledge 112 u",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            92.7,
+            126.8
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
         }
       ],
       "observations": [
         {
-          "context": "PJboxK096x#1 (b6b): run-up 252.4 u, take-off 211.6 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "context": "PJboxK096x#1 (b6b): closed box K096x, surface 99.3 u, start 464 u before the face, run-up 252.4 u, take-off 211.6 u before the face, landed",
           "low": 252.4,
           "high": 252.4,
           "numerator": 1,
@@ -4711,7 +4805,7 @@
           "scored": true
         },
         {
-          "context": "PJboxK096x#2 (b6b): run-up 257.2 u, take-off 206.8 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "context": "PJboxK096x#2 (b6b): closed box K096x, surface 99.3 u, start 464 u before the face, run-up 257.2 u, take-off 206.8 u before the face, landed",
           "low": 257.2,
           "high": 257.2,
           "numerator": 1,
@@ -4719,7 +4813,7 @@
           "scored": true
         },
         {
-          "context": "PJboxK096x#3 (b6b): run-up 251.1 u, take-off 212.9 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "context": "PJboxK096x#3 (b6b): closed box K096x, surface 99.3 u, start 464 u before the face, run-up 251.1 u, take-off 212.9 u before the face, landed",
           "low": 251.1,
           "high": 251.1,
           "numerator": 1,
@@ -4727,7 +4821,7 @@
           "scored": true
         },
         {
-          "context": "PJboxK096x#E11 (c1): run-up 250.4 u, take-off 213.6 u before the face, 364 u/s over the 0.35 s before take-off, landed",
+          "context": "PJboxK096x#E11 (c1): closed box K096x, surface 99.3 u, start 464 u before the face, run-up 250.4 u, take-off 213.6 u before the face, landed",
           "low": 250.4,
           "high": 250.4,
           "numerator": 1,
@@ -4735,9 +4829,105 @@
           "scored": true
         },
         {
-          "context": "PJboxK096x#E12 (c1): run-up 262.3 u, take-off 201.7 u before the face, 369 u/s over the 0.35 s before take-off, landed",
+          "context": "PJboxK096x#E12 (c1): closed box K096x, surface 99.3 u, start 464 u before the face, run-up 262.3 u, take-off 201.7 u before the face, landed",
           "low": 262.3,
           "high": 262.3,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUboxK096xU160#S1 (c2s): closed box K096x, surface 99.3 u, start 374 u before the face, run-up 164.9 u, take-off 209.1 u before the face, landed",
+          "low": 164.9,
+          "high": 164.9,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUboxK096xU160#S2 (c2s): closed box K096x, surface 99.3 u, start 374 u before the face, run-up 160.5 u, take-off 213.5 u before the face, landed",
+          "low": 160.5,
+          "high": 160.5,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUboxK096xU160#21 (c2): closed box K096x, surface 99.3 u, start 374 u before the face, run-up 160.7 u, take-off 213.3 u before the face, landed",
+          "low": 160.7,
+          "high": 160.7,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUboxK096xU160#22 (c2): closed box K096x, surface 99.3 u, start 374 u before the face, run-up 160.9 u, take-off 213.1 u before the face, landed",
+          "low": 160.9,
+          "high": 160.9,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUboxK096xU80#S1 (c2s): closed box K096x, surface 99.3 u, start 294 u before the face, run-up 85.7 u, take-off 208.3 u before the face, landed",
+          "low": 85.7,
+          "high": 85.7,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUboxK096xU80#S2 (c2s): closed box K096x, surface 99.3 u, start 294 u before the face, run-up 87.0 u, take-off 207.0 u before the face, landed",
+          "low": 87.0,
+          "high": 87.0,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUboxK096xU80#21 (c2): closed box K096x, surface 99.3 u, start 294 u before the face, run-up 80.3 u, take-off 213.7 u before the face, landed",
+          "low": 80.3,
+          "high": 80.3,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUboxK096xU80#22 (c2): closed box K096x, surface 99.3 u, start 294 u before the face, run-up 81.6 u, take-off 212.4 u before the face, landed",
+          "low": 81.6,
+          "high": 81.6,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6nL112t128#S (c2s): tile ledge 112 u (take-off near the face), start 464 u before the face, run-up 337.2 u, take-off 126.8 u before the face, landed",
+          "low": 337.2,
+          "high": 337.2,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6nL112t96#S (c2s): tile ledge 112 u (take-off near the face), start 464 u before the face, run-up 371.3 u, take-off 92.7 u before the face, landed",
+          "low": 371.3,
+          "high": 371.3,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6nL112t128#2 (c2): tile ledge 112 u (take-off near the face), start 464 u before the face, run-up 346.0 u, take-off 118.0 u before the face, landed",
+          "low": 346.0,
+          "high": 346.0,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6nL112t96#2 (c2): tile ledge 112 u (take-off near the face), start 464 u before the face, run-up 371.3 u, take-off 92.7 u before the face, landed",
+          "low": 371.3,
+          "high": 371.3,
           "numerator": 1,
           "denominator": 1,
           "scored": true
@@ -4746,36 +4936,46 @@
       "evidence": [
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (Run-ups of every running and sprint jump)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md (6. Run-ups)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.42 (4), 13.43 (1))"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2S.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2s-add.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.42 (4), 13.43 (1), 13.57)",
+        "run-up arithmetic: closed box K096x, surface 99.3 u, start 464 u: run-ups 252.4, 257.2, 251.1, 250.4, 262.3 (each start minus take-off: 464 - 211.6 = 252.4, 464 - 206.8 = 257.2, 464 - 212.9 = 251.1, 464 - 213.6 = 250.4, 464 - 201.7 = 262.3); the longest 262.3 u",
+        "run-up arithmetic: closed box K096x, surface 99.3 u, start 374 u: run-ups 164.9, 160.5, 160.7, 160.9 (each start minus take-off: 374 - 209.1 = 164.9, 374 - 213.5 = 160.5, 374 - 213.3 = 160.7, 374 - 213.1 = 160.9); the longest 164.9 u",
+        "run-up arithmetic: closed box K096x, surface 99.3 u, start 294 u: run-ups 85.7, 87.0, 80.3, 81.6 (each start minus take-off: 294 - 208.3 = 85.7, 294 - 207.0 = 87.0, 294 - 213.7 = 80.3, 294 - 212.4 = 81.6); the longest 87.0 u",
+        "run-up arithmetic: tile ledge 112 u, take-off near the face, start 464 u: run-ups 337.2, 371.3, 346.0, 371.3 (each start minus take-off: 464 - 126.8 = 337.2, 464 - 92.7 = 371.3, 464 - 118.0 = 346.0, 464 - 92.7 = 371.3); the longest 371.3 u"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
-      "test": "running jumps onto the 96 u box from shorter starts and with take-offs 96 to 128 u before the face, at least 4 attempts over 2 fresh games each (plan 13.42 (8))",
+      "test": "running jumps onto the box from starts shorter than 294 u, and onto the 112 u ledge from starts shorter than 464 u with the take-off near the face, at least 4 attempts over 2 fresh games each",
       "withholds": "a use the player reaches only by a running jump"
     },
     {
       "id": "player.jump.gap-run-up",
       "row": "Player running jump across a gap: run-up",
-      "quantity": "the start distance before a gap's edge, from rest on a level clear strip along the jump's heading, from which the lab's running jumps crossed a level gap up to the gap row's strict end",
+      "quantity": "the run-up of a running jump across a gap: the distance from rest, on a level clear strip along the jump's heading, to the take-off, with which the lab's running jumps crossed the gap its count names; the start and the take-off before the edge are the scope",
       "type": "threshold",
       "favours": "lower",
       "unit": "u",
       "status": "band",
       "generous": null,
       "generousInclusive": false,
-      "strict": 700,
+      "strict": 172.3,
       "strictInclusive": true,
-      "known": "A family's strict run-up is its measured start distance (plan 13.43 (1)): every landing of the family counted at the stated limit started from rest 700 u before the edge on a level, clear strip along the jump's heading and took off 32.8 to 38.5 u before it (the driver's own take-off rule). A longer clear strip is credited only because a point on it permits the same start from rest at that distance; more space, or a matching speed alone, never passes a different take-off. Only this one start distance was ever used, so nothing shorter is measured: the generous end is open until shorter starts and nearer take-offs are tried (planned for c2s and c2). Each landing's run-up (start to take-off) is kept as an observation; run speed was reached within 6 to 12 u of the start and held at 364 to 406 u/s over the 0.35 s before take-off in the c1 trials checked, which describes the trials and credits nothing by itself.",
+      "known": "A family's strict run-up is the longest run-up among the landings at the shortest start that is settled (the brief of turn 9; plan 13.57): for the 320 u gap G320 the shortest start is 200 u before the edge, where the run-ups were 164.9 to 172.3 u (4 of 4 over c2s and c2) and the take-off 27.7 to 35.1 u before the edge, so the row's strict end is 172.3 u, with that start and take-off as its scope. A run-up is credited only with the take-off band and start of its own count, on a level, clear strip along the jump's heading; a longer clear strip is credited only because a point on it permits the same start from rest, and more space, or a matching speed alone, never passes a different take-off (plan 13.43 (1)). The longer starts stay counts: 370 u (run-ups 331.4 to 339.9 u, 4 of 4) and 700 u (661.5 to 667.2 u, 5 of 5). Each count's value is the longest run-up of its landings, all from one start, so no count pools starts. Whether a still shorter start lands is not tried, so the generous end is open. Run speed was reached within 6 to 12 u of the start and held at 364 to 406 u/s over the 0.35 s before take-off in the trials checked, which describes the trials and credits nothing by itself.",
       "counts": [
         {
-          "class": "running jump across gap G320: every landing started 700 u before the edge (b3 1, b4 2, c1 2)",
+          "class": "running jump across gap G320, 320 u from a start 700 u before the edge: every landing's run-up was at most 667.2 u (661.5 to 667.2; b3 1, b4 2, c1 2)",
           "at": [
-            700
+            667.2
           ],
           "numerator": 5,
           "denominator": 5,
           "scored": true,
           "technique": "running jump from rest",
+          "target": "gap G320, 320 u",
           "start": [
             700,
             700
@@ -4798,11 +4998,69 @@
               "trials": 2
             }
           ]
+        },
+        {
+          "class": "running jump across gap G320, 320 u from a start 370 u before the edge: every landing's run-up was at most 339.9 u (331.4 to 339.9; c2s 2, c2 2)",
+          "at": [
+            339.9
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump from rest",
+          "target": "gap G320, 320 u",
+          "start": [
+            370,
+            370
+          ],
+          "takeOff": [
+            30.1,
+            38.6
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump across gap G320, 320 u from a start 200 u before the edge: every landing's run-up was at most 172.3 u (164.9 to 172.3; c2s 2, c2 2)",
+          "at": [
+            172.3
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump from rest",
+          "target": "gap G320, 320 u",
+          "start": [
+            200,
+            200
+          ],
+          "takeOff": [
+            27.7,
+            35.1
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
         }
       ],
       "observations": [
         {
-          "context": "P6G320 (b3): run-up 665.8 u, take-off 34.2 u before the edge, 371 u/s over the 0.35 s before take-off, landed",
+          "context": "P6G320 (b3): gap G320, 320 u, start 700 u before the edge, run-up 665.8 u, take-off 34.2 u before the edge, landed",
           "low": 665.8,
           "high": 665.8,
           "numerator": 1,
@@ -4810,7 +5068,7 @@
           "scored": true
         },
         {
-          "context": "P6G320#1 (b4): run-up 666.0 u, take-off 34.0 u before the edge, 370 u/s over the 0.35 s before take-off, landed",
+          "context": "P6G320#1 (b4): gap G320, 320 u, start 700 u before the edge, run-up 666.0 u, take-off 34.0 u before the edge, landed",
           "low": 666.0,
           "high": 666.0,
           "numerator": 1,
@@ -4818,7 +5076,7 @@
           "scored": true
         },
         {
-          "context": "P6G320#2 (b4): run-up 661.5 u, take-off 38.5 u before the edge, 371 u/s over the 0.35 s before take-off, landed",
+          "context": "P6G320#2 (b4): gap G320, 320 u, start 700 u before the edge, run-up 661.5 u, take-off 38.5 u before the edge, landed",
           "low": 661.5,
           "high": 661.5,
           "numerator": 1,
@@ -4826,7 +5084,7 @@
           "scored": true
         },
         {
-          "context": "P6G320#E11 (c1): run-up 667.2 u, take-off 32.8 u before the edge, 374 u/s over the 0.35 s before take-off, landed",
+          "context": "P6G320#E11 (c1): gap G320, 320 u, start 700 u before the edge, run-up 667.2 u, take-off 32.8 u before the edge, landed",
           "low": 667.2,
           "high": 667.2,
           "numerator": 1,
@@ -4834,9 +5092,73 @@
           "scored": true
         },
         {
-          "context": "P6G320#E12 (c1): run-up 664.2 u, take-off 35.8 u before the edge, 370 u/s over the 0.35 s before take-off, landed",
+          "context": "P6G320#E12 (c1): gap G320, 320 u, start 700 u before the edge, run-up 664.2 u, take-off 35.8 u before the edge, landed",
           "low": 664.2,
           "high": 664.2,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUgapG320U330#S1 (c2s): gap G320, 320 u, start 370 u before the edge, run-up 333.3 u, take-off 36.7 u before the edge, landed",
+          "low": 333.3,
+          "high": 333.3,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUgapG320U330#S2 (c2s): gap G320, 320 u, start 370 u before the edge, run-up 339.9 u, take-off 30.1 u before the edge, landed",
+          "low": 339.9,
+          "high": 339.9,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUgapG320U330#21 (c2): gap G320, 320 u, start 370 u before the edge, run-up 331.4 u, take-off 38.6 u before the edge, landed",
+          "low": 331.4,
+          "high": 331.4,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUgapG320U330#22 (c2): gap G320, 320 u, start 370 u before the edge, run-up 336.0 u, take-off 34.0 u before the edge, landed",
+          "low": 336.0,
+          "high": 336.0,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUgapG320U160#S1 (c2s): gap G320, 320 u, start 200 u before the edge, run-up 171.8 u, take-off 28.2 u before the edge, landed",
+          "low": 171.8,
+          "high": 171.8,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUgapG320U160#S2 (c2s): gap G320, 320 u, start 200 u before the edge, run-up 164.9 u, take-off 35.1 u before the edge, landed",
+          "low": 164.9,
+          "high": 164.9,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUgapG320U160#21 (c2): gap G320, 320 u, start 200 u before the edge, run-up 172.3 u, take-off 27.7 u before the edge, landed",
+          "low": 172.3,
+          "high": 172.3,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PUgapG320U160#22 (c2): gap G320, 320 u, start 200 u before the edge, run-up 165.9 u, take-off 34.1 u before the edge, landed",
+          "low": 165.9,
+          "high": 165.9,
           "numerator": 1,
           "denominator": 1,
           "scored": true
@@ -4845,11 +5167,19 @@
       "evidence": [
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (Run-ups of every running and sprint jump)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md (6. Run-ups)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.42 (4), 13.43 (1))"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2S.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2s-add.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.42 (4), 13.43 (1), 13.57)",
+        "run-up arithmetic: gap G320, 320 u, start 700 u: run-ups 665.8, 666.0, 661.5, 667.2, 664.2 (each start minus take-off: 700 - 34.2 = 665.8, 700 - 34.0 = 666.0, 700 - 38.5 = 661.5, 700 - 32.8 = 667.2, 700 - 35.8 = 664.2); the longest 667.2 u",
+        "run-up arithmetic: gap G320, 320 u, start 370 u: run-ups 333.3, 339.9, 331.4, 336.0 (each start minus take-off: 370 - 36.7 = 333.3, 370 - 30.1 = 339.9, 370 - 38.6 = 331.4, 370 - 34.0 = 336.0); the longest 339.9 u",
+        "run-up arithmetic: gap G320, 320 u, start 200 u: run-ups 171.8, 164.9, 172.3, 165.9 (each start minus take-off: 200 - 28.2 = 171.8, 200 - 35.1 = 164.9, 200 - 27.7 = 172.3, 200 - 34.1 = 165.9); the longest 172.3 u"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
-      "test": "running jumps across the 320 u gap from shorter starts, at least 4 attempts over 2 fresh games each (plan 13.42 (8))",
+      "test": "running jumps across the 320 u gap from starts shorter than 200 u, at least 4 attempts over 2 fresh games each",
       "withholds": "a use the player reaches only by a running jump"
     },
     {
