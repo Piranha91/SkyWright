@@ -88,6 +88,10 @@ public enum AccessUnitKind
     WalkingGround, Solid, Floor, BaseRecord,
     /// <summary>A model file, by the content of the bytes each arm reads for its path (plan 10R.6: "&lt;mod&gt;'s replacement of &lt;file&gt;").</summary>
     Mesh,
+    /// <summary>A placed actor, by its placement (the start of every use named for it).</summary>
+    Actor,
+    /// <summary>An input of a use outside its target's record: who names the target, where its door leads (plan 10R.3).</summary>
+    UseInput,
 }
 
 /// <summary>One unit the baseline and combined views of a cell disagree on: its kind, its key (a navmesh, a reference, a base)

@@ -38,10 +38,22 @@ public sealed class AccessOrderRead
     readonly EnableFactsIndex _enable = new();
     /// <summary>ref -> the plugin and cell of its last sighting in the combined order (interior or not).</summary>
     readonly Dictionary<FormKey, (int P, FormKey Cell, bool Interior)> _last = new();
-    readonly Dictionary<FormKey, (FormKey Cell, bool Interior, FormKey? Npc)> _actors = new();
-    readonly Dictionary<FormKey, (int P, IReadOnlyList<FormKey> Packages)> _npcPackages = new();
-    readonly Dictionary<FormKey, (int P, string? EditorId, IReadOnlyList<FormKey> Targets)> _packages = new();
-    readonly Dictionary<(FormKey Quest, uint Alias), (int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages)> _aliases = new();
+    // the inputs of named uses keep every plugin's version (in order), so a subset of the plugins (a synthesised arm read
+    // from this walk) sees its own winners: placed actors (Removed: that plugin deletes it or places it as something else),
+    // NPC package lists, package targets, quest aliases, and the last sighting of each load door
+    readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior, FormKey? Npc, bool Removed)>> _actors = new();
+    readonly Dictionary<FormKey, List<(int P, IReadOnlyList<FormKey> Packages)>> _npcPackages = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId, IReadOnlyList<FormKey> Targets)>> _packages = new();
+    readonly Dictionary<(FormKey Quest, uint Alias), List<(int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages)>> _aliases = new();
+    readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior)>> _doorLast = new();
+    static void Note<K, V>(Dictionary<K, List<V>> d, K k, V v) where K : notnull { if (!d.TryGetValue(k, out var l)) d[k] = l = new(1); l.Add(v); }
+    static bool Last<V>(List<V>? versions, Func<V, int> plugin, PluginSet? set, out V v)
+    {
+        v = default!;
+        if (versions is null) return false;
+        for (int i = versions.Count - 1; i >= 0; i--) if (set is null || set.Has(plugin(versions[i]))) { v = versions[i]; return true; }
+        return false;
+    }
     /// <summary>Exterior references by their last sighting (null: deleted there), with the worldspace; stage S1b reads them
     /// for the outdoor window of load doors and the door graph.</summary>
     readonly Dictionary<FormKey, (int P, FormKey World, PlacedRef? R)> _ext = new();
@@ -77,15 +89,15 @@ public sealed class AccessOrderRead
             else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) _otherBases.Add(rec.FormKey);
             switch (rec)
             {
-                case INpcGetter npc: _npcPackages[npc.FormKey] = (p, npc.Packages.Select(k => k.FormKey).ToList()); break;
+                case INpcGetter npc: Note(_npcPackages, npc.FormKey, (p, (IReadOnlyList<FormKey>)npc.Packages.Select(k => k.FormKey).ToList())); break;
                 case IPackageGetter pk:
-                    _packages[pk.FormKey] = (p, pk.EditorID, pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
-                        .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList());
+                    Note(_packages, pk.FormKey, (p, pk.EditorID, (IReadOnlyList<FormKey>)pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
+                        .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList()));
                     break;
                 case IQuestGetter q:
                     foreach (var a in q.Aliases)
-                        _aliases[(q.FormKey, a.ID)] = (p, q.EditorID, a.Name ?? a.ID.ToString(), a.ForcedReference.FormKeyNullable, a.UniqueActor.FormKeyNullable,
-                                                       a.PackageData.Select(k => k.FormKey).ToList());
+                        Note(_aliases, (q.FormKey, a.ID), (p, q.EditorID, a.Name ?? a.ID.ToString(), a.ForcedReference.FormKeyNullable, a.UniqueActor.FormKeyNullable,
+                                                       (IReadOnlyList<FormKey>)a.PackageData.Select(k => k.FormKey).ToList()));
                     break;
             }
         }
@@ -94,10 +106,11 @@ public sealed class AccessOrderRead
             foreach (var r in cp.Refs)
             {
                 _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
-                if (r.RecordType == "PlacedNpc") _actors[r.FormKey] = (cp.Cell, cp.Interior, r.Base);
-                else _actors.Remove(r.FormKey);
+                if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r.Base, r.Deleted));
+                else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true));
+                if (r.Teleport is not null || _doorLast.ContainsKey(r.FormKey)) Note(_doorLast, r.FormKey, (p, cp.Cell, cp.Interior));
             }
-            if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); _actors.Remove(d.FormKey); }
+            if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true)); }
             if (!cp.Interior)
             {
                 foreach (var r in cp.Refs) _ext[r.FormKey] = (p, cp.Worldspace, r.Deleted ? null : r);
@@ -137,6 +150,15 @@ public sealed class AccessOrderRead
 
     /// <summary>Where a reference's last sighting in this order stands (null: no plugin places it).</summary>
     public (int P, FormKey Cell, bool Interior)? LastOf(FormKey reference) => _last.TryGetValue(reference, out var l) ? l : null;
+
+    /// <summary>A reference's winning record in the combined order, interior or exterior, with its plugin (null: no plugin
+    /// places it, or it is deleted).</summary>
+    public (int P, PlacedRef R)? RefOf(FormKey reference)
+    {
+        if (_ext.TryGetValue(reference, out var e)) return e.R is null ? null : (e.P, e.R);
+        if (LastOf(reference) is not { Interior: true } l) return null;
+        return ViewOf(l.Cell, Combined, matchLinks: false).Of(reference) is { } v ? (v.P, v.Ref) : null;
+    }
 
     /// <summary>Exterior references by their last sighting (R null: deleted).</summary>
     public IReadOnlyDictionary<FormKey, (int P, FormKey World, PlacedRef? R)> ExteriorRefs => _ext;
@@ -305,32 +327,43 @@ public sealed class AccessOrderRead
         var t => Items.Contains(t),
     };
 
-    /// <summary>Who names each reference: (actor or null for a class use, origin, actor's cell).</summary>
-    public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> NamedTargets()
+    /// <summary>Who names each reference: (actor or null for a class use, origin, actor's cell), from the winning versions of
+    /// <paramref name="set"/>'s plugins (null: the whole order).</summary>
+    public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> NamedTargets(PluginSet? set = null)
     {
+        var actors = new Dictionary<FormKey, (FormKey Cell, bool Interior, FormKey? Npc)>();
+        foreach (var (k, l) in _actors)
+            if (Last(l, x => x.P, set, out var v) && !v.Removed) actors[k] = (v.Cell, v.Interior, v.Npc);
+        IReadOnlyList<FormKey>? PackagesOf(FormKey npc) => Last(_npcPackages.GetValueOrDefault(npc), x => x.P, set, out var v) ? v.Packages : null;
+        (string? EditorId, IReadOnlyList<FormKey> Targets)? Package(FormKey k) => Last(_packages.GetValueOrDefault(k), x => x.P, set, out var v) ? (v.EditorId, v.Targets) : null;
         var named = new Dictionary<FormKey, List<(FormKey?, string, FormKey?, bool)>>();
         void Add(FormKey t, FormKey? actor, string origin)
         {
-            (FormKey? cell, bool interior) = actor is { } a && _actors.TryGetValue(a, out var ac) ? (ac.Cell, ac.Interior) : ((FormKey?)null, false);
+            (FormKey? cell, bool interior) = actor is { } a && actors.TryGetValue(a, out var ac) ? (ac.Cell, ac.Interior) : ((FormKey?)null, false);
             (named.TryGetValue(t, out var l) ? l : named[t] = new()).Add((actor, origin, cell, interior));
         }
-        string PackageName(FormKey k) => _packages.TryGetValue(k, out var pk) && pk.EditorId is { Length: > 0 } e ? e : k.ToString();
-        foreach (var (actor, (cell, _, npc)) in _actors)
-            if (npc is { } n && _npcPackages.TryGetValue(n, out var np))
-                foreach (var pk in np.Packages)
-                    if (_packages.TryGetValue(pk, out var pkg)) foreach (var t in pkg.Targets) Add(t, actor, PackageName(pk));
-        var uniquePlacement = _actors.Where(a => a.Value.Npc is not null).GroupBy(a => a.Value.Npc!.Value).Where(g => g.Count() == 1)
-                                     .ToDictionary(g => g.Key, g => g.Single().Key);
-        foreach (var ((_, _), al) in _aliases)
+        string PackageName(FormKey k) => Package(k) is { EditorId: { Length: > 0 } e } ? e : k.ToString();
+        foreach (var (actor, (cell, _, npc)) in actors)
+            if (npc is { } n && PackagesOf(n) is { } np)
+                foreach (var pk in np)
+                    if (Package(pk) is { } pkg) foreach (var t in pkg.Targets) Add(t, actor, PackageName(pk));
+        var uniquePlacement = actors.Where(a => a.Value.Npc is not null).GroupBy(a => a.Value.Npc!.Value).Where(g => g.Count() == 1)
+                                    .ToDictionary(g => g.Key, g => g.Single().Key);
+        foreach (var (_, versions) in _aliases)
         {
+            if (!Last(versions, x => x.P, set, out var al)) continue;
             string origin = $"{al.Quest ?? "quest"} alias {al.Name}";
-            FormKey? actor = al.Forced is { } f && _actors.ContainsKey(f) ? f
+            FormKey? actor = al.Forced is { } f && actors.ContainsKey(f) ? f
                            : al.Unique is { } u && uniquePlacement.TryGetValue(u, out var up) ? up : null;
-            if (al.Forced is { } forced && !_actors.ContainsKey(forced)) Add(forced, null, origin);
-            if (actor is { } act) foreach (var pk in al.Packages) if (_packages.TryGetValue(pk, out var pkg)) foreach (var t in pkg.Targets) Add(t, act, $"{origin} {PackageName(pk)}");
+            if (al.Forced is { } forced && !actors.ContainsKey(forced)) Add(forced, null, origin);
+            if (actor is { } act) foreach (var pk in al.Packages) if (Package(pk) is { } pkg) foreach (var t in pkg.Targets) Add(t, act, $"{origin} {PackageName(pk)}");
         }
         return named;
     }
+
+    /// <summary>Where a load door's last sighting among <paramref name="set"/>'s plugins stands (null: none of them places it).</summary>
+    public (int P, FormKey Cell, bool Interior)? DoorLastOf(FormKey door, PluginSet? set) =>
+        set is null ? LastOf(door) : Last(_doorLast.GetValueOrDefault(door), x => x.P, set, out var v) ? v : null;
 
     /// <summary>The population of one cell in the combined view: every use with why it is in, every candidate left out.</summary>
     public (List<AccessCandidateUse> Uses, List<AccessExcludedCandidate> Out) Population(View combined,

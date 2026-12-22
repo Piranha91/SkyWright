@@ -262,7 +262,7 @@ public class AccessArmsTests
         var edges = new List<AccessDoorEdge> { Outdoor("M", (0, 0)), Door("M", "X"), Door("X", "Y"), Door("Y", "Z"), Outdoor("Y", (9, 9)) };
         var one = AccessMeasuredSet.Close(["M"], NoSquares, edges, [], 1, 1);
         Assert.Equal(AccessMeasuredReason.BehindDoor, one["X"].Reason);
-        Assert.Equal("M", one["X"].Via);
+        Assert.Equal("M", Assert.Single(one["X"].Via).From);
         Assert.False(one.ContainsKey("Y"));
         var two = AccessMeasuredSet.Close(["M"], NoSquares, edges, [], 2, 1);
         Assert.Equal(2, two["Y"].Depth);
@@ -282,7 +282,7 @@ public class AccessArmsTests
         var s = AccessMeasuredSet.Close(["S"], NoSquares, edges, named, 2, 1);
         Assert.Equal(AccessMeasuredReason.BehindDoor, s["B"].Reason);
         Assert.Equal(AccessMeasuredReason.NamedActorPath, s["T"].Reason);
-        Assert.Equal("B", s["T"].Via);
+        Assert.Equal("B", Assert.Single(s["T"].Via).From);
         Assert.False(s.ContainsKey("T2"));
         // without the actor the chair's room stays out
         Assert.False(AccessMeasuredSet.Close(["S"], NoSquares, edges, [new("Home", "T2")], 2, 1).ContainsKey("T"));

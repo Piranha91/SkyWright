@@ -20,6 +20,9 @@ using SkyWright.RunLog;
 //              arm's and the candidate arm's candidate files and the selection record (AccessArmOrders); each arm is walked on its
 //              own, cells are compared by content, the measured set is closed over door windows, doors and named actors' paths,
 //              and arm-census.json and arm-census.md are written; --order is not used with it
+//   --motion-cache DIR / --no-motion-cache  where each model file's access content (collision, layers, markers) is kept by its
+//              hash and the engine build (MotionDiskCache; default: SKYWRIGHT_MOTION_CACHE_DIR or %LOCALAPPDATA%\SkyWright), or none
+//   --whole-synthetic-arms  resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk
 //
 // usage: npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE
 //   writes the arm-orders file of an in-place evaluation already on disk (its entry and its candidates folder)
@@ -29,20 +32,23 @@ using var __run = RunLog.BeginProcess("npcaccessprobe", args);
 if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 {
     Console.WriteLine("npcaccessprobe --census [--order FILE | --arm-orders FILE] --instance DIR --profile NAME --game DIR --output DIR [--primitive-solidity FILE] [--cells A,B]");
+    Console.WriteLine("    with --arm-orders: [--motion-cache DIR | --no-motion-cache] [--whole-synthetic-arms]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
     return args.Length == 0 ? 2 : 0;
 }
 try
 {
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool census = false, writeArms = false;
+    bool census = false, writeArms = false, noCache = false, wholeArms = false;
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
         if (flag == "--census") { census = true; continue; }
         if (flag == "--write-arm-orders") { writeArms = true; continue; }
+        if (flag == "--no-motion-cache") { noCache = true; continue; }
+        if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--order" or "--primitive-solidity" or "--cells"
-                         or "--arm-orders" or "--entry" or "--candidates")
+                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache")
             || i + 1 >= args.Length || args[i + 1].StartsWith("--") || !values.TryAdd(flag, args[++i]))
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
@@ -73,7 +79,9 @@ try
         if (values.ContainsKey("--order")) throw new InvalidDataException("--order and --arm-orders name the orders twice; give only --arm-orders.");
         var orders = AccessArmOrders.Read(Path.GetFullPath(armFile));
         Directory.CreateDirectory(output);
-        var rep = AccessArmCensus.Run(new AccessArmCensus.Input(orders, instance, profile, game, cells, output), Console.WriteLine);
+        var disk = MotionDiskCache.ForProbe(values.GetValueOrDefault("--motion-cache"), noCache);
+        var rep = AccessArmCensus.Run(new AccessArmCensus.Input(orders, instance, profile, game, cells, output, OrdersPath: Path.GetFullPath(armFile),
+                                                                Disk: disk, WholeSyntheticArms: wholeArms), Console.WriteLine);
         AccessArmCensus.Write(output, rep);
         Console.WriteLine($"npcaccessprobe: {rep.CellsDiffering:N0} of {rep.InteriorCells:N0} interior cells differ between the arms; measured set {rep.MeasuredCells:N0}; "
                           + $"{rep.Seconds["total"]:0.0} s; peak {rep.PeakWorkingSetMb:N0} MB; {Path.Combine(output, "arm-census.md")}");
