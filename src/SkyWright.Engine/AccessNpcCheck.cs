@@ -178,6 +178,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         // the actors placed in it
         List<(AccessStart Start, IReadOnlyList<int> Samples, AccessPass? Only)> starts = new();
         NotAssessedReason? startWhy = null;
+        var followStopped = new Dictionary<AccessPass, NotAssessedReason>();
         if (!AccessActors.IsToken(use.ActorOrClass))
         {
             if (!FormKey.TryFactory(use.ActorOrClass, out var actor) || view.CellOf(actor) is not { } actorCell)
@@ -188,7 +189,11 @@ sealed class NpcAccessRun(AccessCheckInput input)
             }
             else
                 foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
-                    starts.Add((new AccessStart(AccessStartKind.NamedActor, use.ActorOrClass), Follow(arm, view, actor, actorCell, cell!, pass), pass));
+                {
+                    var (samples, stopped) = Follow(arm, view, actor, actorCell, cell!, pass);
+                    starts.Add((new AccessStart(AccessStartKind.NamedActor, use.ActorOrClass), samples, pass));
+                    if (stopped is not null) followStopped[pass] = stopped;
+                }
         }
         else
         {
@@ -218,40 +223,60 @@ sealed class NpcAccessRun(AccessCheckInput input)
             var mine = starts.Where(s => s.Only is null || s.Only == pass).ToList();
             if (startWhy is not null) return new(AccessStep.Start, AccessStep.Start, startWhy, []);
             if (mine.All(s => s.Samples.Count == 0))
-                return new(AccessStep.Start, AccessStep.Start, pass == AccessPass.Strict ? StrictStartWhy(arm, view, c, ground) : null, []);
+                return new(AccessStep.Start, AccessStep.Start,
+                           pass != AccessPass.Strict ? null : followStopped.GetValueOrDefault(AccessPass.Strict) ?? StrictStartWhy(arm, view, c, ground), []);
             return Steps(ground, view, target, seat, stands, senseOpen, reach, pass, ReachWith);
         }
         return new(null, One(AccessPass.Strict), One(AccessPass.Generous));
     }
 
     /// <summary>The samples a named actor stands on in <paramref name="targetCell"/>: from its own place, through each load
-    /// door this pass reaches, up to the door-follow depth (plan 2.5 step 2: each leg in the pass's own reach).</summary>
-    IReadOnlyList<int> Follow(string arm, IAccessArmView view, FormKey actor, string actorCell, string targetCell, AccessPass pass)
+    /// door this pass reaches, up to the door-follow depth (plan 2.5 step 2: each leg in the pass's own reach). Every arrival
+    /// counts (plan 13.17 (1)): a cell is entered again whenever a door arrives on samples its earlier arrivals did not reach,
+    /// and the target cell's starts are the union of all its arrivals. <c>Stopped</c> is the reason when the search left
+    /// arrivals unfollowed at the depth limit, so no start found there is a measured failure.</summary>
+    (IReadOnlyList<int> Samples, NotAssessedReason? Stopped) Follow(string arm, IAccessArmView view, FormKey actor, string actorCell, string targetCell, AccessPass pass)
     {
         var g0 = Ground(arm, actorCell);
         var r0 = g0?.Scene.Refs.FirstOrDefault(r => r.Key == actor);
-        if (g0 is null || r0 is null) return [];
-        var frontier = new List<(string Cell, IReadOnlyList<int> Samples)> { (actorCell, g0.StartAt(V(r0.Position))) };
-        var visited = new HashSet<string>(StringComparer.Ordinal) { actorCell };
-        for (int depth = 0; depth <= input.Limits.DoorFollowDepth && frontier.Count > 0; depth++)
+        if (g0 is null || r0 is null) return ([], null);
+        var started = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        var reached = new Dictionary<string, IReadOnlySet<int>>(StringComparer.Ordinal);
+        var queue = new Queue<(string Cell, int Depth)>();
+        bool Arrive(string cell, IReadOnlyList<int> samples)
         {
-            var next = new List<(string, IReadOnlyList<int>)>();
-            foreach (var (cell, samples) in frontier)
-            {
-                if (cell == targetCell) return samples;
-                var g = Ground(arm, cell)!;
-                var reach = g.Reach(samples, pass);
-                foreach (var d in g.Scene.LoadDoors)
-                {
-                    var door = g.Scene.Refs[d.Ref].Key;
-                    if (!g.BeforeDoor(door).Any(reach.Contains)) continue;
-                    if (view.CellOf(d.OtherDoor) is not { } there || !visited.Add(there) || Ground(arm, there) is not { } gt) continue;
-                    next.Add((there, gt.StartAt(V(d.Arrival))));
-                }
-            }
-            frontier = next;
+            var s = started.TryGetValue(cell, out var have) ? have : started[cell] = new HashSet<int>();
+            var known = reached.GetValueOrDefault(cell);
+            bool grew = false;
+            foreach (var x in samples) if (s.Add(x) && known?.Contains(x) != true) grew = true;
+            return grew;
         }
-        return [];
+        Arrive(actorCell, g0.StartAt(V(r0.Position)));
+        queue.Enqueue((actorCell, 0));
+        NotAssessedReason? stopped = null;
+        while (queue.Count > 0)
+        {
+            var (cell, depth) = queue.Dequeue();
+            var g = Ground(arm, cell)!;
+            var reach = g.Reach(started[cell].ToList(), pass);
+            reached[cell] = reach;
+            foreach (var d in g.Scene.LoadDoors)
+            {
+                var door = g.Scene.Refs[d.Ref].Key;
+                if (!g.BeforeDoor(door).Any(reach.Contains)) continue;
+                if (view.CellOf(d.OtherDoor) is not { } there || Ground(arm, there) is not { } gt) continue;
+                var arrival = gt.StartAt(V(d.Arrival));
+                if (depth + 1 > input.Limits.DoorFollowDepth)
+                {
+                    if (!started.TryGetValue(there, out var have) || arrival.Any(x => !have.Contains(x)))
+                        stopped ??= NotAssessedReason.Of(NotAssessedCode.DoorFollowDepth, ("place", view.Name(FormKey.Factory(there))), ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)));
+                    continue;
+                }
+                if (Arrive(there, arrival)) queue.Enqueue((there, depth + 1));
+            }
+        }
+        var found = started.TryGetValue(targetCell, out var at) ? at.Order().ToList() : [];
+        return (found, found.Count == 0 ? stopped : null);
     }
 
     /// <summary>Why the strict pass found no start where the generous one did (named only for what this turn measures).</summary>
