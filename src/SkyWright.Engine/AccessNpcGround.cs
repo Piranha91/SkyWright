@@ -418,7 +418,7 @@ public sealed class AccessNpcGround
             {
                 if (inside.Contains(n)) continue;
                 var s = _samples[k]; var t = _samples[n];
-                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp || (!Joined(s.Tri, t.Tri, AccessPass.Strict) && !Joined(t.Tri, s.Tri, AccessPass.Strict))) continue;
+                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp || !MayMove(s.Tri, t.Tri, AccessPass.Strict)) continue;
                 if (UnreadAt(t.P, body.Radius).Any()) continue;
                 if (HeadRoom(StrictRunsOn(s.P, t.P, except)) is { } h
                     && (best is null || h.Height < best.Value.Height || h.Height == best.Value.Height && h.Owner < best.Value.Owner)) best = h;
@@ -459,6 +459,14 @@ public sealed class AccessNpcGround
         for (int k = 0; k < p.Length; k++) p[k] = !StoppersAt(_samples[k].P, pass, null, unread).Any();
         return _passable[(pass, unread)] = p;
     }
+
+    /// <summary>The one direction rule: whether a body may move from triangle <paramref name="from"/> to <paramref name="to"/>
+    /// under <paramref name="pass"/>'s links. Strict: only along a link <paramref name="from"/> stores to <paramref name="to"/>; a
+    /// one-way link (a ledge down) is never taken backwards, so a reverse move earns no strict credit. Generous: joined either
+    /// way, since the generous pass asks only whether the move is physically possible (a shared edge with no stored link already
+    /// counts there); the lab's flat walk across a missing link refutes an automatic loss and gives no strict credit.</summary>
+    public bool MayMove(NavGraph.TriRef from, NavGraph.TriRef to, AccessPass pass) =>
+        Joined(from, to, pass) || pass == AccessPass.Generous && Joined(to, from, pass);
 
     /// <summary>Whether two triangles are joined for this pass (plan 2.4): the same triangle, or a link the record stores (the
     /// strict pass); any link, ledge links included, or a shared edge with no stored link (the generous pass).</summary>
@@ -636,7 +644,7 @@ public sealed class AccessNpcGround
             {
                 if (inside.Contains(n)) continue;
                 var s = _samples[k]; var t = _samples[n];
-                if (MathF.Abs(t.P.Z - s.P.Z) > Body(pass).StepUp || (!Joined(s.Tri, t.Tri, pass) && !Joined(t.Tri, s.Tri, pass))) continue;
+                if (MathF.Abs(t.P.Z - s.P.Z) > Body(pass).StepUp || !MayMove(s.Tri, t.Tri, pass)) continue;
                 foreach (var o in StoppersAt(t.P, pass, except, unread: false).Concat(StoppersOn(s.P, t.P, pass, except, unread: false)).Distinct())
                     count[o] = count.GetValueOrDefault(o) + 1;
             }
@@ -653,8 +661,8 @@ public sealed class AccessNpcGround
         var ok = Passable(pass, true);
         foreach (var k in inside.Order())
             foreach (var n in Neighbours(k))
-                if (!inside.Contains(n) && ok[n] && !Joined(_samples[k].Tri, _samples[n].Tri, AccessPass.Strict) && !Joined(_samples[n].Tri, _samples[k].Tri, AccessPass.Strict)
-                    && (Joined(_samples[k].Tri, _samples[n].Tri, AccessPass.Generous) || Joined(_samples[n].Tri, _samples[k].Tri, AccessPass.Generous)))
+                if (!inside.Contains(n) && ok[n] && !MayMove(_samples[k].Tri, _samples[n].Tri, AccessPass.Strict)
+                    && MayMove(_samples[k].Tri, _samples[n].Tri, AccessPass.Generous))
                     return (k, n);
         return null;
     }
@@ -789,7 +797,7 @@ public sealed class AccessNpcGround
                 work.Tested(rules, k, n);
                 var t = _samples[n];
                 if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp) continue;
-                if (!Joined(s.Tri, t.Tri, links ?? pass) && !Joined(t.Tri, s.Tri, links ?? pass)) continue;
+                if (!MayMove(s.Tri, t.Tri, links ?? pass)) continue;
                 if (StoppersOn(s.P, t.P, pass, null, unread).Any()) continue;
                 seen.Add(n); q.Enqueue(n);
             }

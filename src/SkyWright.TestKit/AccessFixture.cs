@@ -49,6 +49,9 @@ public sealed class NavShape
     public readonly List<(Vector3 A, Vector3 B, Vector3 C, bool Deleted)> Triangles = new();
     /// <summary>Pairs of triangle indexes whose shared edge has no stored link (both directions removed).</summary>
     public readonly HashSet<(int, int)> Unlinked = new();
+    /// <summary>Ordered pairs (from, to) of triangles sharing an edge where only <c>from</c> stores the link to <c>to</c>: a
+    /// one-way link (as a ledge down is stored), the reverse link left out.</summary>
+    public readonly HashSet<(int From, int To)> OneWay = new();
     /// <summary>Triangle index -> the door reference whose door triangle it is.</summary>
     public readonly Dictionary<int, FormKey> DoorTriangles = new();
 
@@ -110,6 +113,20 @@ public sealed class NavShape
         return this;
     }
 
+    /// <summary>Make the links across the line x = <paramref name="at"/> one-way: only a triangle west of it stores its link to the
+    /// triangle east of it (<paramref name="eastward"/>), or only the east one to the west one.</summary>
+    public NavShape OneWayAtX(float at, bool eastward)
+    {
+        foreach (var ((i, j), (p, q)) in SharedEdges())
+            if (MathF.Abs(p.X - at) < 0.01f && MathF.Abs(q.X - at) < 0.01f)
+            {
+                bool iWest = (Triangles[i].A.X + Triangles[i].B.X + Triangles[i].C.X) / 3 < at;
+                var (west, east) = iWest ? (i, j) : (j, i);
+                OneWay.Add(eastward ? (west, east) : (east, west));
+            }
+        return this;
+    }
+
     /// <summary>Make the triangle nearest <paramref name="at"/> (by centroid, on the plane) the door triangle of
     /// <paramref name="door"/>.</summary>
     public NavShape DoorAt(Vector2 at, FormKey door)
@@ -164,8 +181,8 @@ public sealed class NavShape
         foreach (var ((i, j), (p, q)) in SharedEdges())
         {
             if (Unlinked.Contains((Math.Min(i, j), Math.Max(i, j)))) continue;
-            link[(i, Slot(tris[i], p, q))] = (short)j;
-            link[(j, Slot(tris[j], p, q))] = (short)i;
+            if (!OneWay.Contains((j, i))) link[(i, Slot(tris[i], p, q))] = (short)j;
+            if (!OneWay.Contains((i, j))) link[(j, Slot(tris[j], p, q))] = (short)i;
         }
         for (int i = 0; i < tris.Count; i++)
         {
