@@ -1,0 +1,184 @@
+using System.Numerics;
+using System.Text;
+using SkyWright.Engine;
+using SkyWright.TestKit;
+using Xunit;
+using static SkyWright.Engine.Tests.Access.Acceptance.S2;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+// Stage S2's red cases 24 to 29: evidence and coverage (plan 13.6, 13.7), and the soundness of the cost screens (12.7, 12.9 (7)).
+
+public class AccessS2EvidenceAndCoverageTests
+{
+    [Fact]
+    public void Case24_after_the_repair_19_chairs_work_again_and_1_is_not_measured_with_its_last_failing_step_kept()
+    {
+        // Case 1's stranded hall. Fix puts the master's navmesh back and also sets a crate whose model cannot be read in front
+        // of chair20 (1664, 352, facing south).
+        var (s, hall, _, strip) = StrandedHall.Build();
+        using var _s = s;
+        var fix = StrandedHall.Restore(s, hall, strip);
+        s.L(fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-48, -8, 0), new Vector3(48, 8, 128))), new Vector3(1664, 296, 0)), "crate");
+        var before = s.Run(Cal.Test, [s.F.Master, strip]);
+        var after = s.Input(Cal.Test, [s.F.Master, strip, fix]);
+        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after));
+        var sb = new StringBuilder($"rows: {rec.Rows.Count}\n");
+        foreach (var g in rec.Rows.Values.GroupBy(v => $"cause {v.Cause}, use {v.Use}" + (v.Use == UseStatus.NotMeasured ? $", last failing {v.LastFailingStep?.ToString() ?? "not kept"}" : ""))
+                                      .OrderBy(g => g.Key, StringComparer.Ordinal))
+            sb.Append($"  {g.Count()} x {g.Key}\n");
+        foreach (var w in rec.Warnings) sb.Append($"warning: {(w.Cleared ? "cleared" : "not cleared")}, {w.UsesWorkAgain} work again, {w.UsesStillOut} still out, {w.UsesNotMeasured} not measured\n");
+        Assert.Equal("rows: 20\n" +
+                     "  1 x cause Cleared, use NotMeasured, last failing WalkingGroundAtUsePoint\n" +
+                     "  19 x cause Cleared, use WorksAgain\n" +
+                     "warning: cleared, 19 work again, 0 still out, 1 not measured\n",
+                     sb.ToString());
+    }
+
+    [Fact]
+    public void Case25_two_tasks_swapped_at_equal_totals_are_caught_by_identity_and_duplicates_are_flagged()
+    {
+        // keys of one guest (000901) with a morning task (005000) and an evening task (005001) on two chairs (000801, 000802)
+        static string K(string task, string target) => AccessIdentity.Use(new AccessUse(AccessCheckKind.NpcAccess, "sit", target, "000901:S2e25Master.esm", task));
+        const string chair01 = "000801:S2e25Master.esm", chair02 = "000802:S2e25Master.esm", morning = "005000:S2e25Master.esm", evening = "005001:S2e25Master.esm";
+        string[] inventory = [K(morning, chair01), K(evening, chair02)];
+        string[] swapped = [K(morning, chair02), K(evening, chair01)];
+        string[] doubled = [inventory[0], inventory[0]];
+        static string Show(string name, AccessIdentityCoverageResult r) =>
+            $"{name}: missing [{string.Join(", ", r.Missing.Order(StringComparer.Ordinal))}]; unexpected [{string.Join(", ", r.Unexpected.Order(StringComparer.Ordinal))}]; " +
+            $"duplicates [{string.Join(", ", r.Duplicates.Order(StringComparer.Ordinal))}]\n";
+        static string L(params string[] keys) => string.Join(", ", keys.Order(StringComparer.Ordinal));
+        Assert.Equal($"swapped: missing [{L(inventory)}]; unexpected [{L(swapped)}]; duplicates []\n" +
+                     $"doubled: missing [{inventory[1]}]; unexpected []; duplicates [{inventory[0]}]\n",
+                     Show("swapped", AccessIdentityCoverage.Compare(AccessArms.Combined, inventory, swapped)) +
+                     Show("doubled", AccessIdentityCoverage.Compare(AccessArms.Combined, inventory, doubled)));
+    }
+
+    [Fact]
+    public void Case26_the_only_door_to_one_of_two_seats_is_lost_and_the_other_seat_still_works()
+    {
+        // Ah4's hall and cellar: Block walls off the hall's east end (x 820), where the load door to the cellar stands. The hall's
+        // chair stands west of the wall; the cellar's chair is behind the door.
+        var s = new Scene("S2e26");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var cellar = s.L(s.F.Room("Cellar"));
+        var m = s.F.Master;
+        m.Floor(cellar, 0, 0, 512, 512);
+        var (hallSide, cellarSide) = m.LoadDoors(hall, new Vector3(1016, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(960, 256, 0),
+                                                 cellar, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
+        s.L(hallSide, "cellar door"); s.L(cellarSide, "cellar door back");
+        m.Navmesh(cellar, NavShape.Grid(0, 0, 512, 512, 0, 64));
+        var hallChair = s.L(m.Place(hall, s.F.Chair(), new Vector3(300, 440, 0), MathF.PI), "hall chair");
+        var cellarChair = s.L(m.Place(cellar, s.F.Chair(), new Vector3(448, 470, 0), MathF.PI), "cellar chair");
+        s.Focus(hallChair, cellarChair);
+        var block = s.F.Plugin("Block"); s.L(block.Wall(hall, new Vector2(820, 0), new Vector2(820, Scene.HallY)), "block");
+        Assert.Equal(Expected("player",
+                         Block("PLAYER-ACCESS|sit|cellar chair|player|-", "outcome Lost at Start", "assessed Changed"),
+                         Block("PLAYER-ACCESS|sit|hall chair|player|-", "outcome Accessible at Completion", "assessed Unchanged")),
+                     LossBeforeMod.PlayerUses(s, [m, block], Part.Outcome | Part.Assessment));
+    }
+
+    [Fact]
+    public void Case27_unassessed_unchanged_and_changed_are_three_outcomes()
+    {
+        // Ac7d's three alcoves on the north wall: Box closes alcove B; Crate stands a crate whose model cannot be read in the
+        // mouth of alcove C; alcove A is left alone.
+        var s = new Scene("S2e27");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        foreach (var x in new[] { 576f, 704, 832, 960 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
+        var chairs = new[] { 640f, 768, 896 }.Select((x, i) => s.L(m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
+        s.Focus(chairs);
+        var box = s.F.Plugin("Box"); s.L(box.Solid(hall, new Vector3(768, 392, 0), new Vector3(128, 16, 256)), "boxB");
+        var crate = s.F.Plugin("Crate");
+        s.L(crate.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256))), new Vector3(896, 392, 0)), "crate");
+        Assert.Equal(Expected("npc",
+                         Block("NPC-ACCESS|sit|chairA|npcs-in-room|-", "outcome Accessible at Completion", "assessed Unchanged"),
+                         Block("NPC-ACCESS|sit|chairB|npcs-in-room|-", "outcome Lost at WalkingGroundAtUsePoint", "assessed Changed"),
+                         Block("NPC-ACCESS|sit|chairC|npcs-in-room|-", "outcome NotAssessed at WalkingGroundAtUsePoint: ShapeUnread", "assessed Unassessed")),
+                     LossBeforeMod.NpcUses(s, [m, box, crate], Part.Outcome | Part.Codes | Part.Assessment));
+    }
+}
+
+public class AccessS2CostSoundnessTests
+{
+    /// <summary>Case 28's scenes. A full partition at x 544 holds a doorway (y 192..320) framed by the master's jambs, a static
+    /// of its own model whose two boxes leave 112 u; MeshMod, a mod with no plugin, replaces the jambs' file. "narrowed": the
+    /// same outer bounds and a 32 u opening. "lintel": the same jambs and a lintel from z 224 to 256, above the reach of either
+    /// actor. "support": a pit (x 432..656) bridged by the master's plank static; the replacement keeps only a 32 u strip.</summary>
+    static (Scene S, FixtureRef Chair, string Path) Build(string kind)
+    {
+        var s = new Scene("S2f28" + kind[..3]);
+        var m = s.F.Master;
+        FixtureMesh Box(params (Vector3 Min, Vector3 Max)[] boxes) => new([.. boxes.Select(b => new FixtureBox(b.Min, b.Max, AccessFixture.Static))], []);
+        FixtureRoom hall;
+        string path;
+        if (kind == "support")
+        {
+            hall = s.BuildHall(pitX: (432, 656));
+            var plank = s.F.StaticOf("Plank", Box((new(-112, -256, -8), new(112, 256, 0))));
+            s.L(m.Place(hall, plank, new Vector3(544, 256, 0)), "plank");
+            path = s.F.Meshes.Keys.Single(k => k.EndsWith("\\plank.nif", StringComparison.Ordinal));
+            s.ArmMeshes.Add((path, Box((new(-112, -256, -8), new(112, -224, 0))) with { Provider = "MeshMod" }, "MeshMod"));
+        }
+        else
+        {
+            hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && MathF.Abs(y - 256) > 64);
+            m.Wall(hall, new Vector2(544, 0), new Vector2(544, 192));
+            m.Wall(hall, new Vector2(544, 320), new Vector2(544, Scene.HallY));
+            (Vector3, Vector3) JambS(float w) => (new(-8, -64, 0), new(8, -64 + w, 256));
+            (Vector3, Vector3) JambN(float w) => (new(-8, 64 - w, 0), new(8, 64, 256));
+            var jambs = s.F.StaticOf("Jambs", Box(JambS(8), JambN(8)));
+            s.L(m.Place(hall, jambs, new Vector3(544, 256, 0)), "jambs");
+            path = s.F.Meshes.Keys.Single(k => k.EndsWith("\\jambs.nif", StringComparison.Ordinal));
+            var replacement = kind == "narrowed" ? Box(JambS(48), JambN(48)) : Box(JambS(8), JambN(8), (new(-8, -64, 224), new(8, 64, 256)));
+            s.ArmMeshes.Add((path, replacement with { Provider = "MeshMod" }, "MeshMod"));
+        }
+        s.LooseMods.Add("MeshMod");
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        return (s, chair, path);
+    }
+
+    [Theory]
+    [InlineData("narrowed")]
+    [InlineData("lintel")]
+    [InlineData("support")]
+    public void Case28_the_screen_passes_on_a_doorway_narrowed_inside_equal_bounds_and_a_lost_support_and_screens_out_a_change_that_blocks_nothing(string kind)
+    {
+        var (s, _, path) = Build(kind);
+        using var _s = s;
+        var input = s.Input(Cal.Test, [s.F.Master]);
+        var r = kind == "support" ? PlayerAccessCheck.Run(input) : NpcAccessCheck.Run(input);
+        string meshes = string.Concat(r.MeshComparisons.Select(c => $"mesh {c.File} by {c.Mod}: {c.Verdict}\n").Order(StringComparer.Ordinal));
+        var (verdict, use) = kind switch
+        {
+            "narrowed" => (AccessMeshVerdict.PassedOn, Expected("npc", Block(LossBeforeMod.Npc, "outcome Lost at WalkingGroundAtUsePoint"))),
+            "lintel" => (AccessMeshVerdict.AwayFromAnyWayOrUse, Expected("npc", Block(LossBeforeMod.Npc, "outcome Accessible at Completion"))),
+            _ => (AccessMeshVerdict.PassedOn, Expected("player", Block("PLAYER-ACCESS|sit|chair01|player|-", "outcome Lost at StanceReached"))),
+        };
+        Assert.Equal($"mesh {path} by MeshMod: {verdict}\n" + use, meshes + Uses(s, r, Part.Outcome));
+    }
+
+    [Fact]
+    public void Case29_a_marker_only_change_and_a_filter_only_change_of_a_mesh_are_each_compared()
+    {
+        // One chair model; a copy that moves only its furniture marker; a copy that changes only one shape's collision filter
+        // (same layer, same volume); and a copy served by another archive with identical content (the control). Compared with
+        // the arm census's own comparison (HarnessShared.AccessArmCompare), which S2 extends to the filter (plan 12.9 (7)).
+        var box = new AccessBox(new Vector3(-24, -24, 0), new Vector3(24, 24, 40), AccessFixture.Static) { Filter = 0x0000_0000 };
+        var mesh = new AccessMeshFacts([box], [], [new FurnitureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front")], true, "AxMeshes.bsa");
+        var marker = mesh with { Entries = [new FurnitureEntry(new Vector3(0, -10, 34), 0, "Sit", "Front")] };
+        var filter = mesh with { Collision = [box with { Filter = 0x0000_4000 }] };
+        var provider = mesh with { Provider = "Other.bsa" };
+        static HarnessShared.AccessMeshContent Content(AccessMeshFacts f, string sha) =>
+            HarnessShared.AccessArmCompare.ContentOf(new AccessShapeRead("s2f29\\chair.nif", f.Provider, sha, f, null));
+        string Verdict(AccessMeshFacts other) =>
+            HarnessShared.AccessArmCompare.Outcome(Content(mesh, "aaa"), Content(other, "bbb")) is HarnessShared.AccessMeshOutcome.Identical or HarnessShared.AccessMeshOutcome.NoAccessContent
+                ? "no access change" : "compared";
+        Assert.Equal("marker only: compared; filter only: compared; another archive only: no access change",
+                     $"marker only: {Verdict(marker)}; filter only: {Verdict(filter)}; another archive only: {Verdict(provider)}");
+    }
+}
