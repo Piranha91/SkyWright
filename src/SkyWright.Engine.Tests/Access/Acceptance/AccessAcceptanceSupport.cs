@@ -12,9 +12,10 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 // rendering of what came back with the rendering the plan's table states. One Assert.Equal per test, so a failure shows the
 // expected and the actual summary whole. In stage S0 every entry point is a stub, so every test here is red on that assertion.
 
-/// <summary>Which calibration file a run reads: the test file that declares the needed behaviours measured, or the shipped
-/// file as it stands today.</summary>
-public enum Cal { Test, Shipped }
+/// <summary>Which calibration file a run reads: the test file that declares the needed behaviours measured, the shipped
+/// file as it stands today, or the test file frozen before the player lab games (plan 13.13), in which the player rows the lab
+/// measured are still not measured.</summary>
+public enum Cal { Test, Shipped, BeforePlayerLab }
 
 /// <summary>Which parts of a run the rendering shows.</summary>
 [Flags]
@@ -183,9 +184,12 @@ public sealed class Scene : IDisposable
 
     // ---- running -------------------------------------------------------------------------------------------------------
 
-    public static AccessCalibration Calibration(Cal cal, string testFile = "test-measured.json") => cal == Cal.Test
-        ? AccessCalibration.ReadFile(AccessCalibrationTests.TestPath(testFile), allowTest: true)
-        : AccessCalibration.ReadFile(AccessCalibrationTests.ShippedPath);
+    public static AccessCalibration Calibration(Cal cal, string testFile = "test-measured.json") => cal switch
+    {
+        Cal.Test => AccessCalibration.ReadFile(AccessCalibrationTests.TestPath(testFile), allowTest: true),
+        Cal.BeforePlayerLab => AccessCalibration.ReadFile(AccessCalibrationTests.TestPath(AccessTestCalibrationFileTests.BeforePlayerLab), allowTest: true),
+        _ => AccessCalibration.ReadFile(AccessCalibrationTests.ShippedPath),
+    };
 
     public static readonly ActiveSetup Ordinary = ActiveSetup.OrdinaryStated("named by the test");
     public static ActiveSetup C1 => new(new MovementSetup("C1", ["C1Jumping.esp"]), SetupIdentification.Stated, "named by the test", []);
