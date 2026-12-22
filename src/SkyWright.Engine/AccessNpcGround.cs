@@ -43,10 +43,13 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
     /// <summary>What the head-room row says for a use whose verdict speaks for <paramref name="actors"/> (plan 13.55 (1), 13.71
     /// (4)). THE ONE PLACE THE ROW'S SCOPE IS TESTED: each NPC's body is claimed through the calibration's
     /// <see cref="AccessCalibration.ForScope"/>, with its race's height, its own height setting and its placed scale apart (never
-    /// one product), a walking NPC under a flat underside; the ends apply only when every listed NPC's height was read and every
-    /// one is in the row's scope. Otherwise the band is open, with the first NPC they do not speak for and the reason's code: its
-    /// height could not be read, or its body is not the one measured (the band then carries the calibration's sentence). No list
-    /// (the reader gave none) is a height not read; an empty list (only visitors no record names) leaves the head room open.</summary>
+    /// one product), an NPC at a walk under a flat underside. The flat underside is the claim's own form: a solid is always judged
+    /// at its lowest point over the body's width along the crossing (the runs in the body's column), and a body that clears a
+    /// flat slab at a height clears any shape everywhere at or above it (plan 13.90 (1)). The ends apply only when every listed
+    /// NPC's height was read and every one is in the row's scope. Otherwise the band is open, with the first NPC they do not speak
+    /// for and the reason's code: its height could not be read, or its body is not the one measured (the band then carries the
+    /// calibration's sentence). No list (the reader gave none) is a height not read; an empty list (only visitors no record
+    /// names) leaves the head room open.</summary>
     public static AccessHeadRoomScope HeadRoomSpeaksFor(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors)
     {
         const string id = AccessBehaviours.NpcHeadRoom;
