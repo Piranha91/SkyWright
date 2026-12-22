@@ -6177,13 +6177,17 @@
         "conditions": [
           "target in view at the distance of its trials",
           "stretch between the aim line and the body unobstructed"
+        ],
+        "eyeDistance": [
+          76.3,
+          157.1
         ]
       },
       "generous": 17.3,
       "generousInclusive": false,
       "strict": 16.0,
       "strictInclusive": true,
-      "known": "On a body of the animated-static collision layer (SKYL_ANIMSTATIC) the crosshair also takes a target whose collision lies within a side reach R of the aim line plus the body's own Havok radius: sideways only, flat-ended, cut at the pick length and at the first other reference on the line. On a static body (SKYL_STATIC) the crosshair is a thin ray with no side reach (the map panel: 193 of 193 c1 looks with the thin ray alone; a side reach there gave 42 extra looks). Other layers were not sampled, so the row says nothing for them. Strict end 16.0 u: the game's own pick radius setting (fActivatePickRadius reads 16.0); every fitted R lies above it, and at R 16.0 the rule credits no look the game did not name (chest 135 of 135, door 192 of 192). Generous end 17.3 u = 16.58 (the largest fitted R, the door's) + 0.32 (the eye-position error: the camera, used as the eye, lies up to 0.32 u from the commanded eye) + 0.4 (the bracket error, the larger of the report's 0.3 to 0.4 u at 70 to 100 u) = 17.30 u, not rounded down (plan 13.47 (3)); no named look of either target lies beyond it. The chest and the door are fitted apart: chest R 16.33 to 16.39 on 187 of 187 looks, door R 16.42 to 16.58 on 226 of 226; the brackets are disjoint, so no common exact fit is claimed (plan 13.47 (2)). The lever (198 of 201 at R 16.45 with the handle turned 45 degrees; its rest pose is not established) is an observation, not an end. Game b5's reach looks (69 of 69 on each, at R 16.5) were not fitted and agree. The fit rests on one fresh game: the crosshair scans were made in game c1 alone (lab/RESULTS-c1.md, 'Crosshair scan'; lab/scan-shapes/REPORT.md, from runs/c1/log.jsonl); b5's looks test the rule at R 16.5 only and are not looks at either end. So the settled view holds both ends open until the vertical scans of games c2s and c2 are in (plan 13.20). Scope: the animated-static layer; the target in the view and at the distance of its trials (eye 76 to 157 u); the stretch between the aim line and the body unobstructed. Whether a static wall in that stretch cuts the reach is not measured (a lab test is being built, plan 13.47 (5)); a detector gets the ends only by stating that layer and both conditions (ForScope).",
+      "known": "On a body of the animated-static collision layer (SKYL_ANIMSTATIC) the crosshair also takes a target whose collision lies within a side reach R of the aim line plus the body's own Havok radius: sideways only, flat-ended, cut at the pick length and at the first other reference on the line. On a static body (SKYL_STATIC) the crosshair is a thin ray with no side reach (the map panel: 193 of 193 c1 looks with the thin ray alone; a side reach there gave 42 extra looks). Other layers were not sampled, so the row says nothing for them. Strict end 16.0 u: the game's own pick radius setting (fActivatePickRadius reads 16.0); every fitted R lies above it, and at R 16.0 the rule credits no look the game did not name (chest 135 of 135, door 192 of 192). Generous end 17.3 u = 16.58 (the largest fitted R, the door's) + 0.32 (the eye-position error: the camera, used as the eye, lies up to 0.32 u from the commanded eye) + 0.4 (the bracket error, the larger of the report's 0.3 to 0.4 u at 70 to 100 u) = 17.30 u, not rounded down (plan 13.47 (3)); no named look of either target lies beyond it. That derivation answers where the named looks end, not whether a look aimed outside the end is taken: the c1 looks aimed outside 17.3 u are, per target and distance, the chest 0 of 3 at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 7 at 20 to 25, 0 of 9 at 25 to 35 and 0 of 4 at 35 to 60 u, and the door none at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 2 at 20 to 25 and 0 of 6 at 25 to 35 u (the observations); no count pools them, and the generous end rests on the chest's three nearest (0 of 3, 17.35 to 17.84 u). The chest and the door are fitted apart: chest R 16.33 to 16.39 on 187 of 187 looks, door R 16.42 to 16.58 on 226 of 226; the brackets are disjoint, so no common exact fit is claimed (plan 13.47 (2)). The lever (198 of 201 at R 16.45 with the handle turned 45 degrees; its rest pose is not established) is an observation, not an end. Game b5's reach looks (69 of 69 on each, at R 16.5) were not fitted and agree. The fit rests on one fresh game: the crosshair scans were made in game c1 alone (lab/RESULTS-c1.md, 'Crosshair scan'; lab/scan-shapes/REPORT.md, from runs/c1/log.jsonl); b5's looks test the rule at R 16.5 only and are not looks at either end. So the settled view holds both ends open (plan 13.20). The vertical scans of games c2s and c2 are in and do not settle them: their frozen scoring (lab/driver/score_c2add.py) places each target's top and bottom edge on its centre line, and the two games agree to 0.01 u (door bottom 13.5 u and top 13.6 u in front of the collision box's front face, the top 16.0 u below the box top; chest bottom 20.0 u in front of the box front at the floor; chest top 11.3 u behind the back face, 16.1 u above the top; the map panel control 0.81 and 0.82 u outside its box). Edge points are not looks scored by the side-reach rule: neither game's looks have been replayed through the scan-shapes rule at R 16.0 and R 17.3 by target, so no count at either end names c2s or c2. What is missing for each end is a second game's count at that value: the c2s or c2 looks the rule credits at R 16.0, every one named by the game, and for the generous end, looks aimed 17.3 to 18.0 u to the side of each target (past its Havok radius), none taken, at least four per target over at least two games: c1 gives the chest three such looks and the door none. Whether the c2s and c2 looks add any outside 17.3 u is not known until those games' looks (lab/runs/c2s and lab/runs/c2, log.jsonl) are replayed through the frozen scan-shapes model (lab/scan-shapes). Scope: the animated-static layer; the target in the view and at the distance of its trials (eyeDistance 76.3 to 157.1 u, a machine field: the chest's own trials looked from 100.7 to 157.1 u, the door's from 76.3 to 101.6 u); the stretch between the aim line and the body unobstructed. Whether a static wall in that stretch cuts the reach is not measured (a lab test is being built, plan 13.47 (5)); a detector gets the ends only by stating that layer, both conditions and an eye distance inside that range (ForScope); a use that states no eye distance, or one outside it, gets the row open with the reason.",
       "counts": [
         {
           "class": "RChest: c1 looks the rule credits at R 16.0, every one named by the game (143 named, 8 missed within one bracket of an edge, none credited that the game did not name)",
@@ -6220,36 +6224,20 @@
           ]
         },
         {
-          "class": "RChest: named c1 looks taken from beyond R 17.3 plus the body's radius off the thin ray: none of 143 (every named look lies within R 16.33)",
+          "class": "RChest: c1 looks whose aim line passed 17.35 to 17.84 u to the side of the chest (past its Havok radius), the nearest outside 17.3 u: none named (0 of 3; SilRChestS0H0e1b1 and e34b1 at 17.84, S1Ve6b1 at 17.35)",
           "at": [
-            17.3
+            17.3,
+            17.84
           ],
           "numerator": 0,
-          "denominator": 143,
+          "denominator": 3,
           "scored": true,
           "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
           "target": "RChest (Chest01.nif, closed): lid box and base box on the animated-static layer, Havok radius 3.0 and 7.0 u; eye 100.7 to 157.1 u from the scanned edges",
           "games": [
             {
               "game": "c1",
-              "trials": 143
-            }
-          ]
-        },
-        {
-          "class": "RDoor: named c1 looks taken from beyond R 17.3 plus the body's radius off the thin ray: none of 204 (every named look lies within R 16.42)",
-          "at": [
-            17.3
-          ],
-          "numerator": 0,
-          "denominator": 204,
-          "scored": true,
-          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
-          "target": "RDoor (NorDoorSm01.nif, closed): two panel boxes on the animated-static layer, Havok radius 5.41 and 4.63 u; eye 76.3 to 101.6 u from the scanned edges",
-          "games": [
-            {
-              "game": "c1",
-              "trials": 204
+              "trials": 3
             }
           ]
         }
@@ -6294,6 +6282,70 @@
           "numerator": 69,
           "denominator": 69,
           "scored": true
+        },
+        {
+          "context": "RChest, game c1: looks whose aim line passed 17.3 to 18.0 u to the side of the chest (past its Havok radius), outside the candidate generous end 17.3 u; the game named 0 of 3 (scan lines S0H0 2, S1V 1; frozen scoring, lab/scan-shapes/model.py --thin-bare --cyl)",
+          "low": 17.3,
+          "high": 18.0,
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "context": "RChest, game c1: looks whose aim line passed 18.0 to 20.0 u to the side of the chest (past its Havok radius), outside the candidate generous end 17.3 u; the game named 0 of 6 (scan lines S0H0 2, S0V 1, S1H1 2, S1V 1; frozen scoring, lab/scan-shapes/model.py --thin-bare --cyl)",
+          "low": 18.0,
+          "high": 20.0,
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "context": "RChest, game c1: looks whose aim line passed 20.0 to 25.0 u to the side of the chest (past its Havok radius), outside the candidate generous end 17.3 u; the game named 0 of 7 (scan lines S0H0 2, S0H1 2, S0V 1, S1H0 2; frozen scoring, lab/scan-shapes/model.py --thin-bare --cyl)",
+          "low": 20.0,
+          "high": 25.0,
+          "numerator": 0,
+          "denominator": 7,
+          "scored": true
+        },
+        {
+          "context": "RChest, game c1: looks whose aim line passed 25.0 to 35.0 u to the side of the chest (past its Havok radius), outside the candidate generous end 17.3 u; the game named 0 of 9 (scan lines S0H0 2, S0H1 2, S0V 2, S1H1 2, S1V 1; frozen scoring, lab/scan-shapes/model.py --thin-bare --cyl)",
+          "low": 25.0,
+          "high": 35.0,
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true
+        },
+        {
+          "context": "RChest, game c1: looks whose aim line passed 35.0 to 60.0 u to the side of the chest (past its Havok radius), outside the candidate generous end 17.3 u; the game named 0 of 4 (scan lines S0H1 2, S0V 1, S1V 1; frozen scoring, lab/scan-shapes/model.py --thin-bare --cyl)",
+          "low": 35.0,
+          "high": 60.0,
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "RDoor, game c1: looks whose aim line passed 18.0 to 20.0 u to the side of the door (past its Havok radius), outside the candidate generous end 17.3 u; the game named 0 of 6 (scan lines S0H0 1, S0H1 1, S1H0 2, S1H1 2; frozen scoring, lab/scan-shapes/model.py --thin-bare --cyl)",
+          "low": 18.0,
+          "high": 20.0,
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "context": "RDoor, game c1: looks whose aim line passed 20.0 to 25.0 u to the side of the door (past its Havok radius), outside the candidate generous end 17.3 u; the game named 0 of 2 (scan lines S1H0 1, S1H1 1; frozen scoring, lab/scan-shapes/model.py --thin-bare --cyl)",
+          "low": 20.0,
+          "high": 25.0,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "RDoor, game c1: looks whose aim line passed 25.0 to 35.0 u to the side of the door (past its Havok radius), outside the candidate generous end 17.3 u; the game named 0 of 6 (scan lines S1H0 3, S1H1 3; frozen scoring, lab/scan-shapes/model.py --thin-bare --cyl)",
+          "low": 25.0,
+          "high": 35.0,
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true
         }
       ],
       "evidence": [
@@ -6304,11 +6356,16 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1/log.jsonl",
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.45, 13.47)",
         "generous end: 16.58 + 0.32 + 0.4 = 17.30 u (largest fitted R, the door's; eye-position error; bracket error, the larger figure)",
-        "settling: the scans rest on game c1 alone; both ends stay open for verdicts until the vertical scans of games c2s and c2 are in"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2S.md (5. Vertical crosshair scan)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md (5. Vertical crosshair scan)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2s-add.md (Vertical scan)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md (Vertical scan)",
+        "settling: the scans rest on game c1 alone; the vertical scans of c2s and c2 give edge points, not looks scored at R 16.0 or R 17.3, so both ends stay open until those games' looks are replayed through the scan-shapes rule",
+        "exposures outside the candidate generous end: impl/Scal/t9/exposures9.py over lab/scan-shapes/looks.json (game c1) with the frozen scoring (model.py --thin-bare --cyl), per target and distance band in impl/Scal/t9/exposures9.json; the lever is left out (its rest pose is not established) and the map panel is static (no side reach)"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
-      "test": "the vertical scans of games c2s and c2; the layer comparison and the blocked-side comparison (plan 13.47 (1), (5))",
+      "test": "the looks of games c2s and c2 replayed through the scan-shapes rule at R 16.0 and R 17.3 per target; the layer comparison and the blocked-side comparison (plan 13.47 (1), (5))",
       "withholds": "a use whose pick turns on the crosshair taking a target off the thin aim ray"
     },
     {

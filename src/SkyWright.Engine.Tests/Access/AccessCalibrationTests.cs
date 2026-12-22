@@ -745,7 +745,7 @@ public class AccessCalibrationTests
 
     /// <summary>The scope a pick test states for a body of the animated-static layer with both conditions of the scan's trials.</summary>
     static readonly AccessScopeClaim AnimStaticPick = new(Layer: "SKYL_ANIMSTATIC",
-        Holds: new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.TargetInViewAtTrialDistance, AccessScopeConditions.AimLineToBodyUnobstructed });
+        Holds: new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.TargetInViewAtTrialDistance, AccessScopeConditions.AimLineToBodyUnobstructed }, EyeDistance: 100);
 
     [Fact]
     public void The_crosshairs_side_reach_is_a_row_with_each_targets_fit_apart_and_its_one_game_held_open()
@@ -764,8 +764,8 @@ public class AccessCalibrationTests
         // each target's counts apart; all from game c1
         var strict = e.Counts.Where(c => c.At.SequenceEqual([16.0f])).Select(c => (c.Class[..c.Class.IndexOf(':')], c.Numerator, c.Denominator)).ToList();
         Assert.Equal([("RChest", 135, 135), ("RDoor", 192, 192)], strict);
-        var generous = e.Counts.Where(c => c.At.SequenceEqual([17.3f])).Select(c => (c.Class[..c.Class.IndexOf(':')], c.Numerator, c.Denominator)).ToList();
-        Assert.Equal([("RChest", 0, 143), ("RDoor", 0, 204)], generous);
+        var generous = e.Counts.Where(c => c.At.Contains(17.3f)).Select(c => (c.Class[..c.Class.IndexOf(':')], c.Numerator, c.Denominator)).ToList();
+        Assert.Equal([("RChest", 0, 3)], generous);
         Assert.All(e.Counts, c => Assert.Equal([("c1", c.Denominator)], c.Games.Select(x => (x.Game, x.Trials))));
         Assert.All(e.Counts, c => Assert.StartsWith("first person standing", c.Scope?.Technique ?? ""));
         // the residuals apart: the chest's and the door's brackets are disjoint, so no common fit is entered
@@ -791,7 +791,7 @@ public class AccessCalibrationTests
         var v = cal.ForScope(id, AnimStaticPick);
         Assert.True(new AccessBand(null, false, null, false) == v.Band, $"the side reach reads as {v.Band}");
         Assert.Equal("The strict end 16 u of 'player.pick-side-reach' is open for verdicts: it rests on 192 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs a second game.", v.StrictHeldOpen);
-        Assert.EndsWith("so it needs a second game.", v.GenerousHeldOpen);
+        Assert.EndsWith("no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.", v.GenerousHeldOpen);
         // a caller that states no scope, a static body, an unsampled layer or one missing condition reads it open with its reason
         string layerWhy(string stated) => $"The ends of 'player.pick-side-reach' hold only on bodies of the collision layer SKYL_ANIMSTATIC, the one its trials measured; {stated}, so neither end is settled for it.";
         Assert.Equal(layerWhy("no layer was stated"), cal.ForVerdict(id).StrictHeldOpen);
@@ -814,6 +814,7 @@ public class AccessCalibrationTests
                 c["games"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["game"] = "c2", ["trials"] = 4 });
                 c["denominator"] = (int)c["denominator"]! + 4;
                 if ((int)c["numerator"]! > 0) c["numerator"] = (int)c["numerator"]! + 4;
+                if (c["at"]!.AsArray().Any(v => Math.Abs((double)v! - 17.3) < 1e-3)) c["at"] = new System.Text.Json.Nodes.JsonArray(17.3);
             }
         })), "two-games.json");
         var both = two.ForScope(id, AnimStaticPick);
@@ -1280,5 +1281,69 @@ public class AccessCalibrationTests
         Assert.Empty(height.Counts.Where(c => c.Games.Any(g => g.Game == "c2")).Select(c => c.Class));
         Assert.Equal(new AccessBand(140, false, 144, true), cal.ForVerdict(AccessBehaviours.PlayerBodyHeight).Band);
         Assert.Contains("no row of this file counts the 60 u step", stand.Known, StringComparison.Ordinal);
+    }
+    [Fact]
+    public void The_side_reachs_ends_stay_open_and_name_what_a_second_game_must_give()
+    {
+        // the vertical scans of c2s and c2 give edge points, not looks scored at R 16.0 or 17.3 (plan 13.20, 13.45)
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.PlayerPickSideReach;
+        var e = cal.Entry(id);
+        Assert.Empty(e.Counts.Where(c => c.Games.Any(g => g.Game is "c2s" or "c2")).Select(c => c.Class));
+        var v = cal.ForScope(id, new AccessScopeClaim(Layer: "SKYL_ANIMSTATIC", Holds: AccessScopeConditions.All, EyeDistance: 100));
+        Assert.Equal(((float?)null, (float?)null), (v.Band.Generous, v.Band.Strict));
+        Assert.Contains("so it needs a second game", v.StrictHeldOpen, StringComparison.Ordinal);
+        Assert.Contains("The vertical scans of games c2s and c2 are in and do not settle them", e.Known, StringComparison.Ordinal);
+        Assert.Contains("What is missing for each end is a second game's count at that value", e.Known, StringComparison.Ordinal);
+        Assert.DoesNotContain("until the vertical scans of games c2s and c2 are in", e.Known, StringComparison.Ordinal);
+        Assert.Contains(e.Evidence, x => x.EndsWith("HANDBACK-C2.md (5. Vertical crosshair scan)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_side_reachs_generous_end_rests_on_looks_per_target_and_distance_and_no_pooled_count()
+    {
+        // the reviewer's finding on 1a050896: "none of 143 named looks beyond 17.3 u" answers where the named looks end, not
+        // how many looks aimed outside the end were taken; the c1 looks outside 17.3 u per target and distance band instead
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.PlayerPickSideReach);
+        Assert.Empty(e.Counts.Where(c => c.At.SequenceEqual([17.3f])).Select(c => c.Class));
+        var gen = Assert.Single(e.Counts.Where(c => c.At.Contains(17.3f)));
+        Assert.Equal([17.3f, 17.84f], gen.At);
+        Assert.Equal((0, 3, "c1"), (gen.Numerator, gen.Denominator, string.Join(",", gen.Games.Select(g => g.Game))));
+        Assert.StartsWith("RChest:", gen.Class, StringComparison.Ordinal);
+        foreach (var (target, bands) in new[]
+        {
+            ("RChest", new[] { (17.3f, 3), (18f, 6), (20f, 7), (25f, 9), (35f, 4) }),
+            ("RDoor", new[] { (18f, 6), (20f, 2), (25f, 6) }),
+        })
+            Assert.Equal(bands.Select(b => (b.Item1, 0, b.Item2)),
+                         e.Observations.Where(o => o.Context.StartsWith(target + ", game c1: looks whose aim line passed", StringComparison.Ordinal)).Select(o => (o.Low, o.Numerator, o.Denominator)));
+        // the generous end stays open: three looks in one game near it
+        var v = cal.ForScope(AccessBehaviours.PlayerPickSideReach, new AccessScopeClaim(Layer: "SKYL_ANIMSTATIC", Holds: AccessScopeConditions.All, EyeDistance: 100));
+        Assert.Equal("The generous end 17.3 u of 'player.pick-side-reach' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.", v.GenerousHeldOpen);
+        Assert.Contains("looks aimed 17.3 to 18.0 u to the side of each target", e.Known, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_caller_with_no_eye_distance_or_one_outside_the_trials_gets_the_side_reach_open_with_the_reason()
+    {
+        // the reviewer's finding: the scope guard is tested when the caller's camera distance is missing and outside the range
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.PlayerPickSideReach;
+        Assert.Equal(new AccessSpan(76.3f, 157.1f), cal.Entry(id).AppliesTo?.EyeDistance);
+        var all = AccessScopeConditions.All;
+        foreach (var (eye, says) in new (float?, string)[] { (null, "no eye distance was stated for this use"), (60f, "this use looks from 60 u"), (157.2f, "this use looks from 157.2 u"), (float.NaN, "no eye distance was stated for this use") })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(Layer: "SKYL_ANIMSTATIC", Holds: all, EyeDistance: eye));
+            Assert.Equal(new AccessBand(null, false, null, false), v.Band);
+            Assert.Equal($"The ends of '{id}' hold only for an eye 76.3 to 157.1 u from the target, the distances its trials looked from; {says}, so neither end is settled for it.", v.StrictHeldOpen);
+            Assert.Equal(v.StrictHeldOpen, v.GenerousHeldOpen);
+        }
+        // inside the range the row reads as its own settled view (both ends open on the lab's rule, not on the scope)
+        foreach (var eye in new[] { 76.3f, 100f, 157.1f })
+            Assert.DoesNotContain("eye", cal.ForScope(id, new AccessScopeClaim(Layer: "SKYL_ANIMSTATIC", Holds: all, EyeDistance: eye)).StrictHeldOpen ?? "", StringComparison.Ordinal);
+        // the field is read as a low and a high distance
+        Assert.Equal(Because("the scope of trials of 'player.pick-side-reach' gives its eyeDistance distance as something other than a low and a high number of u, low first and neither negative"),
+                     Refused(ShippedWith(id, o => o["appliesTo"]!["eyeDistance"] = new System.Text.Json.Nodes.JsonArray(157.1, 76.3))));
     }
 }
