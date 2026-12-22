@@ -8,7 +8,8 @@ namespace SkyWright.Engine.Tests.Access.Contracts;
 /// order, the conditions an outcome holds under, and the configuration identity. Green from S0 on.</summary>
 public class AccessContractTests
 {
-    const string O = " Whether a use that differs between them differs because of the load orders or because of that difference depends on ";
+    const string O = " A use that differs between the two results may differ because of that and not because of the load orders, so their rows are not shown side by side.";
+    const string K = " Which one the game uses was not determined, so this run's access results are kept apart from other runs'.";
     const string Chair = "000801:AxMaster.esm", Chest = "000802:AxMaster.esm", DoorA = "000803:AxMaster.esm";
 
     [Fact]
@@ -118,7 +119,7 @@ public class AccessContractTests
     public void The_plan_sentences_read_as_written()
     {
         // plan 11.1's gap example (its lab clause is left out: plan 11.6 does not record that result)
-        Assert.Equal("The walking ground on the way to chair07 now has a 64-unit break at Hall, on a floor that is still there. " +
+        Assert.Equal("The navmesh on the way to chair07 now has a 64-unit break at Hall, on a floor that is still there. " +
                      "Whether NPCs walk across a break that wide depends on the game's pathfinding.",
             NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "chair07"), ("width", "64"), ("place", "Hall")).Sentence);
         // plan 11.1's shape example
@@ -237,12 +238,12 @@ public class AccessContractTests
         var same = new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.StanceReached) { Conditions = [C1NotActive, RootAssumed] };
         Assert.Null(AccessDecisions.ReopenBecause(stored, same));
         var setupChanged = same with { Conditions = [RootAssumed, C1NotActive with { State = AccessConditionState.Active }] };
-        Assert.Equal("This row's result now holds under other conditions than when the decision on it was stored: the movement setup C1 was not in use and is now in use. " +
-                     "Whether the stored decision still fits depends on that change, so it is shown as open again.",
+        Assert.Equal("The conditions of this row changed since its decision was stored: the movement setup C1 was not in use and is now in use. " +
+                     "The stored decision may not fit that change, so it is shown as open again.",
                      AccessDecisions.ReopenBecause(stored, setupChanged)?.Text);
         var rootProved = same with { Conditions = [C1NotActive] };
-        Assert.Equal("This row's result now holds under other conditions than when the decision on it was stored: the assumed start outside door no longer applies. " +
-                     "Whether the stored decision still fits depends on that change, so it is shown as open again.",
+        Assert.Equal("The conditions of this row changed since its decision was stored: the assumed start outside door no longer applies. " +
+                     "The stored decision may not fit that change, so it is shown as open again.",
                      AccessDecisions.ReopenBecause(stored, rootProved)?.Text);
         Assert.Null(AccessWording.Problem(AccessDecisions.ReopenBecause(stored, rootProved)!));
     }
@@ -260,10 +261,9 @@ public class AccessContractTests
         var a = Id("aaaa"); var b = Id("bbbb");
         Assert.NotEqual(a.Key, b.Key);
         Assert.Null(AccessConfigurationIdentity.RefuseComparison(a, Id("AAAA")));
-        Assert.Equal("These two access results were measured on different evidence: the access calibration file differs." + O +
-                     "which calibration rows changed and what each decides, so their rows are not set side by side.",
+        Assert.Equal("The access calibration file differs between the two results." + O,
                      AccessConfigurationIdentity.RefuseComparison(a, b)?.Text);
-        Assert.Contains("the movement setup differs (ordinary against better-jumping-ng)", AccessConfigurationIdentity.RefuseComparison(a, Id(setup: Setup("better-jumping-ng")))?.Text);
+        Assert.Contains("The movement setup differs: ordinary in the first result, better-jumping-ng in the second.", AccessConfigurationIdentity.RefuseComparison(a, Id(setup: Setup("better-jumping-ng")))?.Text);
     }
 
     [Fact]
@@ -283,8 +283,7 @@ public class AccessContractTests
         var before = Id(shapes: new ShapeDependency(@"meshes\ax\wall.nif", "Loose Wall Mod", "0101"));
         var after = Id(shapes: new ShapeDependency(@"Meshes/ax/wall.nif", "Loose Wall Mod", "0202"));
         Assert.NotEqual(before.Key, after.Key);
-        Assert.Equal("These two access results were measured on different evidence: the shape ax\\wall.nif has different contents." + O +
-                     "what that shape blocks or supports where it stands, so their rows are not set side by side.",
+        Assert.Equal("The shape ax\\wall.nif has different contents in the two results." + O,
                      AccessConfigurationIdentity.RefuseComparison(before, after)?.Text);
     }
 
@@ -293,11 +292,10 @@ public class AccessContractTests
     {
         var a = Id(setup: Setup(jump: "1.0")); var b = Id(setup: Setup(jump: "1.5"));
         Assert.NotEqual(a.Key, b.Key);
-        Assert.Equal("These two access results were measured on different evidence: the movement setting fJumpHeightMin is 1.0 in the first and 1.5 in the second." + O +
-                     "what that setting does to the player's movement, so their rows are not set side by side.",
+        Assert.Equal("The movement setting fJumpHeightMin is 1.0 in the first result and 1.5 in the second." + O,
                      AccessConfigurationIdentity.RefuseComparison(a, b)?.Text);
         var c = Id(setup: Setup() with { Files = [new SetupFile("SKSE/Plugins/Jump.dll", "bb22")] });
-        Assert.Contains("the movement setup's file skse\\plugins\\jump.dll has different contents", AccessConfigurationIdentity.RefuseComparison(a, c)?.Text);
+        Assert.Contains("The movement setup's file skse\\plugins\\jump.dll has different contents in the two results.", AccessConfigurationIdentity.RefuseComparison(a, c)?.Text);
     }
 
     [Fact]
@@ -308,9 +306,8 @@ public class AccessContractTests
         Assert.Null(AccessConfigurationIdentity.RefuseComparison(npc, player));
         Assert.NotEqual(npc.Key, player.Key);
         var other = Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "N.bsa", "01")]);
-        Assert.Contains("the shape floor.nif was read from M.bsa in the first and from N.bsa in the second", AccessConfigurationIdentity.RefuseComparison(npc, other)?.Text);
-        Assert.Equal("In this run the shape floor.nif was read twice with different contents (M.bsa). " +
-                     "Which of the two the game uses depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.",
+        Assert.Contains("The shape floor.nif was read from M.bsa in the first result and from N.bsa in the second.", AccessConfigurationIdentity.RefuseComparison(npc, other)?.Text);
+        Assert.Equal("This run read the shape floor.nif twice with different contents, from M.bsa." + K,
                      Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "M.bsa", "01"), new ShapeDependency(@"floor.nif", "M.bsa", "02")]).Problem()?.Text);
     }
 
@@ -324,10 +321,8 @@ public class AccessContractTests
         var mods = Id(setup: Setup() with { Setup = new MovementSetup("ordinary", ["Other.esp"]) });
         Assert.NotEqual(a.Key, climb.Key);
         Assert.NotEqual(a.Key, mods.Key);
-        Assert.Equal("These two access results were measured on different evidence: the climbing or vaulting mods differ (skyclimb.esp only in the second)." + O +
-                     "where those mods let the player climb, so their rows are not set side by side.", AccessConfigurationIdentity.RefuseComparison(a, climb)?.Text);
-        Assert.Equal("These two access results were measured on different evidence: the movement setup's mods differ (other.esp only in the second)." + O +
-                     "what those mods change in the player's movement, so their rows are not set side by side.", AccessConfigurationIdentity.RefuseComparison(a, mods)?.Text);
+        Assert.Equal("The climbing or vaulting mods differ: skyclimb.esp only in the second result." + O, AccessConfigurationIdentity.RefuseComparison(a, climb)?.Text);
+        Assert.Equal("The movement setup's mods differ: other.esp only in the second result." + O, AccessConfigurationIdentity.RefuseComparison(a, mods)?.Text);
         // the order and case of the mods do not matter
         Assert.Equal(Id(setup: Setup() with { UncalibratedClimbingMods = ["B.esp", "a.esp"] }).Key, Id(setup: Setup() with { UncalibratedClimbingMods = ["A.esp", "b.esp"] }).Key);
     }
@@ -336,16 +331,14 @@ public class AccessContractTests
     public void Recheck_setup_files_at_one_path_are_a_problem_of_the_identity_not_an_exception()
     {
         var twice = Id(setup: Setup() with { Files = [new SetupFile("one.ini", "aa"), new SetupFile("ONE.ini", "ab")] });
-        string expected = "In this run the movement setup's file one.ini was listed twice with different contents. " +
-                          "Which of the two the game reads depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.";
+        string expected = "This run listed the movement setup's file one.ini twice with different contents." + K;
         Assert.Equal(expected, twice.Problem()?.Text);
         Assert.Equal(expected, AccessConfigurationIdentity.RefuseComparison(Id(), twice)?.Text);
         Assert.Equal(expected, AccessConfigurationIdentity.RefuseComparison(twice, Id())?.Text);
         var same = Id(setup: Setup() with { Files = [new SetupFile("one.ini", "aa"), new SetupFile("ONE.ini", "AA")] });
         Assert.Null(same.Problem());
         Assert.Equal(Id(setup: Setup() with { Files = [new SetupFile("one.ini", "aa")] }).Key, same.Key);
-        Assert.Equal("In this run the movement setting fJumpHeightMin was read twice, as 1.0 and 2.0. " +
-                     "Which value the game uses depends on which setting file wins when the game loads it, so this run's access results are kept apart from every other run's.",
+        Assert.Equal("This run read the movement setting fJumpHeightMin twice, as 1.0 and 2.0." + K,
                      Id(setup: Setup() with { Settings = new Dictionary<string, string> { ["fJumpHeightMin"] = "1.0", ["fjumpheightmin"] = "2.0" } }).Problem()?.Text);
     }
 

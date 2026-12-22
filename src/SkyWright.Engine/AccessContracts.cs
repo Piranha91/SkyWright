@@ -267,6 +267,8 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
             ? $"a {Kind} outcome names no second mod"
         : Conditions.GroupBy(c => c.SubjectKey).FirstOrDefault(g => g.Count() > 1) is { } twice ? $"the condition {twice.Key} is stated twice"
         : Conditions.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.Subject)) is not null ? "a condition names no subject"
+        : Reason is { } r && !NotAssessedReason.IsVisible(r.Code) || AlsoWithheldBy.Any(x => !NotAssessedReason.IsVisible(x.Code))
+            ? "an outcome the app or a report shows cannot carry the stubs' internal not-implemented state"
         : null;
 }
 
@@ -291,8 +293,8 @@ public static class AccessDecisions
         foreach (var (k, b) in before.OrderBy(p => p.Key, StringComparer.Ordinal))
             if (!now.ContainsKey(k)) changes.Add($"{Name(b)} no longer applies");
         return changes.Count == 0 ? null
-            : new($"This row's result now holds under other conditions than when the decision on it was stored: {string.Join(", and ", changes)}.",
-                  $"Whether the stored decision still fits depends on {(changes.Count == 1 ? "that change" : "those changes")}, so it is shown as open again.");
+            : new($"The conditions of this row changed since its decision was stored: {string.Join(", and ", changes)}.",
+                  $"The stored decision may not fit {(changes.Count == 1 ? "that change" : "those changes")}, so it is shown as open again.");
         static string Name(AccessCondition c) => (c.Kind == AccessConditionKind.MovementSetup ? "the movement setup " : "the assumed start ") + (c.Label ?? c.Subject);
     }
 
@@ -413,19 +415,20 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
     public AccessSentence? Problem()
     {
         string expected = Entry == AccessEntryKind.InPlace ? AccessArms.WithoutSelection : AccessArms.Dependencies;
+        string rule = Entry == AccessEntryKind.Lab ? "In a lab entry the access checks compare the selected mods' masters alone with the whole load order."
+                                                   : "The access checks compare the load order with and without the selected mods.";
         if (!Enum.IsDefined(Entry) || PreviousArm != expected || CandidateArm != AccessArms.Combined)
-            return new($"This scan set {Words(PreviousArm)} against {Words(CandidateArm)}.",
-                       $"Which uses the selected mods take away depends on setting {Words(Enum.IsDefined(Entry) ? expected : AccessArms.WithoutSelection)} against {Words(AccessArms.Combined)}, so no access result is made from this pairing.");
+            return new(rule, $"This run compared {Words(PreviousArm)} with {Words(CandidateArm)}, so no access result was made.");
         if (Entry == AccessEntryKind.InPlace ? OwnArm is not null : OwnArm is not null && (OwnArm == AccessArms.Combined || OwnArm == AccessArms.Dependencies || OwnArm == AccessArms.WithoutSelection || !AccessArms.IsArm(OwnArm)))
-            return new($"This scan names {Words(OwnArm!)} as the selected mod's own setup.",
-                       "Which uses the selected mod takes away on its own depends on the selected mod with its masters, so no access result is made from this pairing.");
+            return new(Entry == AccessEntryKind.InPlace ? rule : "In a lab entry the access checks measure the selected mod on its own with its masters.",
+                       $"This run also named {Words(OwnArm!)} as the selected mod's own setup, so no access result was made.");
         if (Selection.Count == 0)
-            return new("This scan selected no mod.", "Which uses a mod takes away depends on which mod is selected, so no access result is made.");
+            return new("The access checks measure the mods a run selects.", "This run selected no mod, so no access result was made.");
         if (Selection.GroupBy(m => m.Mod.Trim().ToLowerInvariant()).FirstOrDefault(g => g.Count() > 1) is { } twice)
-            return new($"This scan's selection names {twice.First().Mod} twice.", "Which of its two entries holds the mod's files depends on the selection, so no access result is made.");
+            return new("The access checks read each selected mod's files once.", $"This run's selection names {twice.First().Mod} twice, so no access result was made.");
         if (Selection.FirstOrDefault(m => string.IsNullOrWhiteSpace(m.Mod) || m.Plugins.Count == 0 && m.Folders.Count == 0) is { } empty)
-            return new($"This scan's selection names {(string.IsNullOrWhiteSpace(empty.Mod) ? "a mod without a name" : empty.Mod)} with no plugin and no folder.",
-                       "Which uses that mod takes away depends on its files, so no access result is made.");
+            return new("The access checks read each selected mod's plugins and folders.",
+                       $"This run's selection names {(string.IsNullOrWhiteSpace(empty.Mod) ? "a mod without a name" : empty.Mod)} with no plugin and no folder, so no access result was made.");
         return null;
     }
 
@@ -456,24 +459,27 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
         return sb.ToString();
     }
 
-    /// <summary>The first difference between two selections in words, or null when they agree.</summary>
-    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b)
+    /// <summary>The first difference between two selections as a sentence without its full stop, naming them
+    /// <paramref name="first"/> and <paramref name="second"/>, or null when they agree.</summary>
+    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second)
     {
         if (a is null && b is null) return null;
-        if (a is null || b is null) return "only one of them records which mods were selected";
+        if (a is null || b is null) return $"Only {(a is null ? second : first)} records which mods were selected";
         if (a.Entry != b.Entry || a.PreviousArm != b.PreviousArm || a.CandidateArm != b.CandidateArm || a.OwnArm != b.OwnArm)
-            return $"the first set {Words(a.PreviousArm)} against {Words(a.CandidateArm)}{(a.OwnArm is null ? "" : $" and measured {Words(a.OwnArm)}")}, " +
-                   $"the second set {Words(b.PreviousArm)} against {Words(b.CandidateArm)}{(b.OwnArm is null ? "" : $" and measured {Words(b.OwnArm)}")}";
+            return Cap(first) + $" compared {Words(a.PreviousArm)} with {Words(a.CandidateArm)}{(a.OwnArm is null ? "" : $" and measured {Words(a.OwnArm)}")}, " +
+                   $"{second} {Words(b.PreviousArm)} with {Words(b.CandidateArm)}{(b.OwnArm is null ? "" : $" and measured {Words(b.OwnArm)}")}";
         if (a.Canonical() == b.Canonical()) return null;
         var an = a.Selection.Select(m => m.Mod.Trim()).ToList(); var bn = b.Selection.Select(m => m.Mod.Trim()).ToList();
         var onlyA = an.Where(x => !bn.Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
         var onlyB = bn.Where(x => !an.Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
         if (onlyA.Count + onlyB.Count > 0)
-            return "the selected mods differ (" + string.Join("; ", new[] { onlyB.Count > 0 ? string.Join(", ", onlyB) + " only in the second" : null,
-                                                                             onlyA.Count > 0 ? string.Join(", ", onlyA) + " only in the first" : null }.OfType<string>()) + ")";
+            return "The selected mods differ: " + string.Join("; ", new[] { onlyB.Count > 0 ? string.Join(", ", onlyB) + " only in " + second : null,
+                                                                          onlyA.Count > 0 ? string.Join(", ", onlyA) + " only in " + first : null }.OfType<string>());
         var changed = a.Selection.First(m => b.Selection.First(n => string.Equals(n.Mod.Trim(), m.Mod.Trim(), StringComparison.OrdinalIgnoreCase)) is { } n
                                              && new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [m]).Canonical() != new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [n]).Canonical());
-        return $"the selected mod {changed.Mod.Trim()} has other plugins or folders";
+        return $"The selected mod {changed.Mod.Trim()} has other plugins or folders in {first} than in {second}";
+
+        static string Cap(string x) => char.ToUpperInvariant(x[0]) + x[1..];
     }
 }
 
@@ -940,14 +946,11 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     {
         if (Arms?.Problem() is { } arms) return arms;
         if (Shapes.GroupBy(s => s.Path).FirstOrDefault(g => g.Select(s => (s.Provider, s.ContentSha256.ToLowerInvariant())).Distinct().Count() > 1) is { } g)
-            return new($"In this run the shape {g.Key} was read twice with different contents ({string.Join(" and ", g.Select(s => s.Provider).Distinct())}).",
-                       "Which of the two the game uses depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.");
+            return new($"This run read the shape {g.Key} twice with different contents, from {string.Join(" and ", g.Select(s => s.Provider).Distinct())}.", KeptApartOpen);
         if (Setup.Files.GroupBy(f => f.Path.Replace('/', '\\').ToLowerInvariant()).FirstOrDefault(x => x.Select(f => f.ContentSha256.ToLowerInvariant()).Distinct().Count() > 1) is { } f)
-            return new($"In this run the movement setup's file {f.Key} was listed twice with different contents.",
-                       "Which of the two the game reads depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.");
+            return new($"This run listed the movement setup's file {f.Key} twice with different contents.", KeptApartOpen);
         if (Setup.Settings.GroupBy(p => p.Key.ToLowerInvariant()).FirstOrDefault(x => x.Select(p => p.Value).Distinct().Count() > 1) is { } k)
-            return new($"In this run the movement setting {k.First().Key} was read twice, as {string.Join(" and ", k.Select(p => p.Value).Distinct())}.",
-                       "Which value the game uses depends on which setting file wins when the game loads it, so this run's access results are kept apart from every other run's.");
+            return new($"This run read the movement setting {k.First().Key} twice, as {string.Join(" and ", k.Select(p => p.Value).Distinct())}.", KeptApartOpen);
         return null;
     }
 
@@ -979,42 +982,46 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
 
     public string Key => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Canonical())));
 
-    /// <summary>The refusal of a comparison of two runs in two parts, naming the first difference and what it leaves open, or
-    /// null when every dependency they share agrees.</summary>
+    /// <summary>What a refusal or a mismatch between two results leaves open, the same for every difference.</summary>
+    public const string SideBySideOpen = "A use that differs between the two results may differ because of that and not because of the load orders, so their rows are not shown side by side.";
+
+    /// <summary>What a run's own fault leaves open.</summary>
+    public const string KeptApartOpen = "Which one the game uses was not determined, so this run's access results are kept apart from other runs'.";
+
+    /// <summary>The refusal of a comparison of two runs in two parts: the first difference with its values, then
+    /// <see cref="SideBySideOpen"/>; or the run's own fault; or null when every dependency they share agrees.</summary>
     public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b)
     {
         if ((a.Problem() ?? b.Problem()) is { } own) return own;
-        (string What, string DependsOn)? d =
+        string? d =
             !string.Equals(a.CalibrationSha256, b.CalibrationSha256, StringComparison.OrdinalIgnoreCase)
-                ? ("the access calibration file differs", "which calibration rows changed and what each decides") : null;
+                ? "The access calibration file differs between the two results" : null;
         d ??= !string.Equals(a.Setup.Setup?.Name, b.Setup.Setup?.Name, StringComparison.Ordinal) || a.Setup.How != b.Setup.How
-                ? ($"the movement setup differs ({SetupName(a.Setup)} against {SetupName(b.Setup)})", "how far each setup lets the player step and jump") : null;
-        d ??= ModsChange("movement setup's mods", a.Setup.Setup?.Mods, b.Setup.Setup?.Mods, "what those mods change in the player's movement");
-        d ??= ModsChange("climbing or vaulting mods", a.Setup.UncalibratedClimbingMods, b.Setup.UncalibratedClimbingMods, "where those mods let the player climb");
+                ? $"The movement setup differs: {SetupName(a.Setup)} in the first result, {SetupName(b.Setup)} in the second" : null;
+        d ??= ModsChange("movement setup's mods", a.Setup.Setup?.Mods, b.Setup.Setup?.Mods);
+        d ??= ModsChange("climbing or vaulting mods", a.Setup.UncalibratedClimbingMods, b.Setup.UncalibratedClimbingMods);
         d ??= SettingChange(a.Setup, b.Setup);
         d ??= SetupFileChange(a.Setup, b.Setup);
         d ??= !string.Equals(a.MarkerTableSha256, b.MarkerTableSha256, StringComparison.OrdinalIgnoreCase)
-                ? ("the table of collision shapes SkyWright measured differs", "which shapes the changed rows describe") : null;
+                ? "The table of collision shapes SkyWright measured differs between the two results" : null;
         d ??= a.ModelVersion != b.ModelVersion
-                ? ($"they were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})", "the rules that changed between those versions") : null;
-        d ??= AccessArmSelection.Difference(a.Arms, b.Arms) is { } arms ? ($"they compared other mods: {arms}", "which of those mods' changes each set against the rest of the load order") : null;
+                ? $"The two results were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})" : null;
+        d ??= AccessArmSelection.Difference(a.Arms, b.Arms, "the first result", "the second");
         d ??= ShapeChange(a, b);
-        return d is not { } x ? null
-            : new($"These two access results were measured on different evidence: {x.What}.",
-                  $"Whether a use that differs between them differs because of the load orders or because of that difference depends on {x.DependsOn}, so their rows are not set side by side.");
+        return d is null ? null : new(d + ".", SideBySideOpen);
 
         static string SetupName(ActiveSetup s) => s.Setup?.Name ?? "a setup that was not identified";
-        static (string, string)? ModsChange(string what, IEnumerable<string>? x, IEnumerable<string>? y, string dependsOn)
+        static string? ModsChange(string what, IEnumerable<string>? x, IEnumerable<string>? y)
         {
             var xs = Mods(x).ToList(); var ys = Mods(y).ToList();
             if (xs.SequenceEqual(ys)) return null;
             var added = ys.Except(xs).ToList(); var gone = xs.Except(ys).ToList();
             var parts = new List<string>();
-            if (added.Count > 0) parts.Add(string.Join(", ", added) + " only in the second");
+            if (added.Count > 0) parts.Add(string.Join(", ", added) + " only in the second result");
             if (gone.Count > 0) parts.Add(string.Join(", ", gone) + " only in the first");
-            return ($"the {what} differ ({string.Join("; ", parts)})", dependsOn);
+            return $"The {what} differ: {string.Join("; ", parts)}";
         }
-        static (string, string)? SettingChange(ActiveSetup x, ActiveSetup y)
+        static string? SettingChange(ActiveSetup x, ActiveSetup y)
         {
             var xs = x.Settings.GroupBy(p => p.Key.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Value);
             var ys = y.Settings.GroupBy(p => p.Key.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Value);
@@ -1022,30 +1029,29 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
                 if (xs.GetValueOrDefault(k) != ys.GetValueOrDefault(k))
                 {
                     string name = x.Settings.Keys.Concat(y.Settings.Keys).First(n => n.ToLowerInvariant() == k);
-                    return ($"the movement setting {name} is {xs.GetValueOrDefault(k) ?? "absent"} in the first and {ys.GetValueOrDefault(k) ?? "absent"} in the second",
-                            "what that setting does to the player's movement");
+                    return $"The movement setting {name} is {xs.GetValueOrDefault(k) ?? "absent"} in the first result and {ys.GetValueOrDefault(k) ?? "absent"} in the second";
                 }
             return null;
         }
-        static (string, string)? SetupFileChange(ActiveSetup x, ActiveSetup y)
+        static string? SetupFileChange(ActiveSetup x, ActiveSetup y)
         {
             var xs = x.Files.GroupBy(f => f.Path.Replace('/', '\\').ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().ContentSha256.ToLowerInvariant());
             var ys = y.Files.GroupBy(f => f.Path.Replace('/', '\\').ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().ContentSha256.ToLowerInvariant());
             foreach (var k in xs.Keys.Union(ys.Keys).Order(StringComparer.Ordinal))
                 if (xs.GetValueOrDefault(k) != ys.GetValueOrDefault(k))
-                    return ($"the movement setup's file {k} has different contents", "what that file changes in the player's movement");
+                    return $"The movement setup's file {k} has different contents in the two results";
             return null;
         }
-        static (string, string)? ShapeChange(AccessConfigurationIdentity x, AccessConfigurationIdentity y)
+        static string? ShapeChange(AccessConfigurationIdentity x, AccessConfigurationIdentity y)
         {
             var ys = y.Shapes.GroupBy(s => s.Path).ToDictionary(g => g.Key, g => g.First());
             foreach (var s in x.Shapes.OrderBy(s => s.Path, StringComparer.Ordinal))
             {
                 if (!ys.TryGetValue(s.Path, out var o)) continue;
                 if (!string.Equals(s.Provider, o.Provider, StringComparison.Ordinal))
-                    return ($"the shape {s.Path} was read from {s.Provider} in the first and from {o.Provider} in the second", "what that shape blocks or supports where it stands");
+                    return $"The shape {s.Path} was read from {s.Provider} in the first result and from {o.Provider} in the second";
                 if (!string.Equals(s.ContentSha256, o.ContentSha256, StringComparison.OrdinalIgnoreCase))
-                    return ($"the shape {s.Path} has different contents", "what that shape blocks or supports where it stands");
+                    return $"The shape {s.Path} has different contents in the two results";
             }
             return null;
         }

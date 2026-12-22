@@ -138,16 +138,14 @@ public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState Stat
     /// the arms and selection, the inputs, the previous state, the movement setup and the evidence version.</summary>
     public static AccessSentence? Disagreement(AccessReceipt npc, AccessReceipt player)
     {
-        string? what = npc.Arm != player.Arm ? $"the NPC check measured {AccessArmSelection.Words(npc.Arm)} and the player check {AccessArmSelection.Words(player.Arm)}"
-            : AccessArmSelection.Difference(npc.Arms, player.Arms) is { } arms ? $"the two checks compared other mods: {arms}"
-            : npc.InputDigest != player.InputDigest ? "the two checks read other plugins or files"
-            : npc.Baseline != player.Baseline ? "the two checks compared against other previous load orders"
-            : npc.Setup != player.Setup ? $"the NPC check ran with the movement setup {npc.Setup} and the player check with {player.Setup}"
-            : npc.EvidenceVersion != player.EvidenceVersion ? $"the two checks were made by other versions of the access checks ({npc.EvidenceVersion} and {player.EvidenceVersion})"
+        string? what = npc.Arm != player.Arm ? $"The NPC check measured {AccessArmSelection.Words(npc.Arm)} and the player check {AccessArmSelection.Words(player.Arm)}"
+            : AccessArmSelection.Difference(npc.Arms, player.Arms, "the NPC check", "the player check") is { } arms ? arms
+            : npc.InputDigest != player.InputDigest ? "The NPC check and the player check read other plugins or files"
+            : npc.Baseline != player.Baseline ? "The NPC check and the player check compared against other previous load orders"
+            : npc.Setup != player.Setup ? $"The NPC check ran with the movement setup {npc.Setup} and the player check with {player.Setup}"
+            : npc.EvidenceVersion != player.EvidenceVersion ? $"The NPC check and the player check were made by two versions of the access checks ({npc.EvidenceVersion} and {player.EvidenceVersion})"
             : null;
-        return what is null ? null
-            : new($"The NPC and player access results of this scan do not match: {what}.",
-                  "Which change takes away both an NPC use and a player use depends on results measured on the same load orders, so each check's results are shown on their own.");
+        return what is null ? null : new(what + ".", AccessConfigurationIdentity.SideBySideOpen);
     }
 }
 

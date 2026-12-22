@@ -54,6 +54,7 @@ public enum NotAssessedCode
     BaselineNotMeasured,
     OutdoorTarget,
     EntrySideSenseUnmeasured,
+    /// <summary>Internal: the stage-S0 stubs' own state, never shown to a modder (<see cref="NotAssessedReason.IsVisible"/>).</summary>
     NotImplemented,
 }
 
@@ -80,6 +81,7 @@ public sealed record NotAssessedReason
                 throw new ArgumentException($"the not-assessed reason {code} needs a number for {n}, and was given '{v}'");
         }
         var want = Placeholders(code);
+        if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if (!want.SetEquals(dict.Keys))
             throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
         return new NotAssessedReason(code, dict);
@@ -88,7 +90,7 @@ public sealed record NotAssessedReason
     /// <summary>What this scan established, with its numbers and names.</summary>
     public string Established => Fill(Templates[Code].Established);
     /// <summary>The one outcome still open and what it depends on.</summary>
-    public string StillOpen => Fill(Templates[Code].StillOpen);
+    public string StillOpen => Fill(Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
     /// <summary>Both parts as one <see cref="AccessSentence"/>.</summary>
     public AccessSentence Words => new(Established, StillOpen);
     /// <summary>The sentence a modder reads: the two parts together.</summary>
@@ -108,7 +110,38 @@ public sealed record NotAssessedReason
 
     /// <summary>The placeholders whose value is a measured number (units, a count, degrees).</summary>
     public static readonly IReadOnlySet<string> Numeric = new HashSet<string>(StringComparer.Ordinal)
-        { "width", "height", "distance", "rooms", "doors", "count", "angle", "tried", "changes", "level" };
+        { "width", "height", "distance", "rooms", "doors", "count", "angle", "tried", "changes", "level", "passed", "refused" };
+
+    /// <summary>For the reasons about a measured quantity, the second part used when the calibration row holds a measured
+    /// bracket (plan 11.1): what the lab saw at each end, {passed} and {refused}, and that the value lies between them. A
+    /// reason given both values reads this form; without them it reads the "depends on" form of <see cref="Templates"/>.</summary>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, string> MeasuredStillOpen = new Dictionary<NotAssessedCode, string>
+    {
+        [NotAssessedCode.PlayerBodyUnmeasured] = "In the lab the player passed an opening of {passed} units and was refused at {refused}; {width} lies between them.",
+        [NotAssessedCode.PlayerStepUnmeasured] = "In the lab the player walked up a step of {passed} units and was stopped by one of {refused}; {height} lies between them.",
+        [NotAssessedCode.SlopeUnmeasured] = "In the lab the player walked up a slope of {passed} degrees and slid back on one of {refused}; {angle} lies between them.",
+        [NotAssessedCode.JumpLimitsUnmeasured] = "In the lab the player jumped up {passed} units and fell short of {refused}; {height} lies between them.",
+        [NotAssessedCode.DropUnmeasured] = "In the lab the player took no damage from a drop of {passed} units and took damage from one of {refused}; {height} lies between them.",
+        [NotAssessedCode.PickLengthUnmeasured] = "In the lab the player could use an object from {passed} units away and not from {refused}; {distance} lies between them.",
+        [NotAssessedCode.PlayerGapWalkUnmeasured] = "In the lab the player walked across a gap of {passed} units and fell into one of {refused}; {width} lies between them.",
+        [NotAssessedCode.NpcGapUnmeasured] = "In the lab NPCs walked across a navmesh break of {passed} units and stopped at one of {refused}; {width} lies between them.",
+        [NotAssessedCode.NpcNarrowingUnmeasured] = "In the lab NPCs got through a gap of {passed} units and not through one of {refused}; {width} lies between them.",
+        [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = "In the lab NPCs followed a navmesh strip {passed} units wide and not one {refused} units wide; {width} lies between them.",
+        [NotAssessedCode.EntryBandUnmeasured] = "In the lab NPCs walked {passed} units off their navmesh to sit down and not {refused}; {distance} lies between them.",
+    };
+
+    /// <summary>The two bracket values of a calibration row, as <see cref="Of"/> takes them: {passed} is the band's strict end
+    /// (the value the lab saw succeed) and {refused} its generous end (the value the lab saw fail). Empty while either end is
+    /// open, so the reason keeps its "depends on" form.</summary>
+    public static (string Name, string Value)[] Bracket(AccessCalibrationEntry? row) =>
+        row is { Type: AccessEntryType.Threshold, Band: { Strict: { } passed, Generous: { } refused } }
+            ? [("passed", Num(passed)), ("refused", Num(refused))] : [];
+
+    static string Num(float v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Whether a modder may ever read the code. <see cref="NotAssessedCode.NotImplemented"/> is the stage-S0 stubs'
+    /// internal state, never a reason on a row the app or a report shows (<see cref="AccessOutcome.Problem"/> refuses it).</summary>
+    public static bool IsVisible(NotAssessedCode code) => code != NotAssessedCode.NotImplemented;
 
     /// <summary>The why of <see cref="NotAssessedCode.ShapeUnread"/> when the record names a model that no file in the load
     /// order provides.</summary>
@@ -180,31 +213,31 @@ public sealed record NotAssessedReason
             "In {place}, {tried} combinations of the {changes} changes on the way to {target} were undone and measured, the last of them in a larger search of {place} on its own, and none of them brought {target} back.",
             "Which change keeps {target} out of reach depends on larger combinations of those changes."),
         [NotAssessedCode.NpcGapUnmeasured] = (
-            "The walking ground on the way to {target} now has a {width}-unit break at {place}, on a floor that is still there.",
+            "The navmesh on the way to {target} now has a {width}-unit break at {place}, on a floor that is still there.",
             "Whether NPCs walk across a break that wide depends on the game's pathfinding."),
         [NotAssessedCode.RemovedLinkOnly] = (
-            "{mod} removed the stored link between two pieces of walking ground at {place} on the way to {target}; the two pieces still touch and the floor under them is still there.",
+            "{mod} removed the stored link between two navmesh triangles at {place} on the way to {target}; the two triangles still touch and the floor under them is still there.",
             "Whether NPCs going about their own routines still cross there depends on whether the game's pathfinding needs that link; in the lab a removed link alone did not stop an NPC sent across by command."),
         [NotAssessedCode.NpcWallUnmeasured] = (
-            "{object} from {mod} now stands across {width} units of the walking ground on the way to {target}, and the walking ground under it is still there.",
-            "Whether NPCs find a way past it depends on how the game steers them round an object their walking ground does not avoid."),
+            "{object} from {mod} now stands across {width} units of the navmesh on the way to {target}, and the navmesh under it is still there.",
+            "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid."),
         [NotAssessedCode.NpcNarrowingUnmeasured] = (
             "{object} from {mod} leaves a {width}-unit gap beside it on the way to {target}.",
             "Whether NPCs get through a gap that narrow depends on the game's pathfinding and the size of the NPC."),
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = (
-            "The walking ground on the way to {target} narrows to a strip {width} units wide at {place}, on a floor that is still there.",
+            "The navmesh on the way to {target} narrows to a strip {width} units wide at {place}, on a floor that is still there.",
             "Whether NPCs follow a strip that narrow depends on the game's pathfinding."),
         [NotAssessedCode.NpcSeatUseUnmeasured] = (
             "NPCs reach the front of {target}, a seat of the kind {kind}, and nothing stands in the way of sitting down.",
             "Whether NPCs sit on a seat of this kind at all depends on its sitting animation and markers in the game; in the lab NPCs sat on ordinary chairs."),
         [NotAssessedCode.EntryBandUnmeasured] = (
-            "The nearest walking ground to the {side} entry of {target} is {distance} units from it.",
-            "Whether an NPC walks that far off its walking ground to sit down depends on the game's pathfinding."),
+            "The nearest navmesh to the {side} entry of {target} is {distance} units from it.",
+            "Whether an NPC walks that far off its navmesh to sit down depends on the game's pathfinding."),
         [NotAssessedCode.LastStretchUnmeasured] = (
             "{object} from {mod} leaves only a {width}-unit opening on the {side} of {target}.",
             "Whether a sitter can use an opening that narrow depends on how the game places the sitter; in the lab a sit succeeded with the front blocked and a side fully open, and failed with every side closed."),
         [NotAssessedCode.NavcutUnresolved] = (
-            "{object} from {mod} is a navcut box {width} units across on the walking ground to {target}.",
+            "{object} from {mod} is a navcut box {width} units across on the navmesh to {target}.",
             "Whether NPCs going about their own routines are turned away by it or only stopped by its body depends on how the game treats a navcut box."),
         [NotAssessedCode.ClosedDoorOnNpcRoute] = (
             "The only way found in this load order from where {actor} starts to {target} passes the closed door {object}.",
@@ -267,7 +300,7 @@ public sealed record NotAssessedReason
             "{actor} starts at {start}, which lies outside the rooms followed to {target}.",
             "Whether {actor} gets to {target} depends on the way from {start}."),
         [NotAssessedCode.NavmeshBorderMismatch] = (
-            "The walking ground of {mod} at {place} ends {distance} units from the walking ground beside it.",
+            "The navmesh of {mod} at {place} ends {distance} units from the navmesh beside it.",
             "Whether NPCs cross that border depends on how the game joins the two."),
         [NotAssessedCode.UndoNotPerformed] = (
             "{unit} changes the way to {target}, and undoing it in a copy of this load order failed: {why}.",

@@ -21,8 +21,8 @@ public class AccessArmContractTests
         Assert.Null(new AccessArmSelection(AccessEntryKind.Lab, AccessArms.Dependencies, AccessArms.Combined, [Mod("Walls", "Walls.esp")], "unit:2").Problem());
         Assert.Null(new AccessArmSelection(AccessEntryKind.Lab, AccessArms.Dependencies, AccessArms.Combined, [Mod("Walls", "Walls.esp")], AccessArms.Subject).Problem());
         var wrong = new AccessArmSelection(AccessEntryKind.InPlace, AccessArms.Dependencies, AccessArms.Combined, [Mod("Walls", "Walls.esp")]).Problem();
-        Assert.Equal("This scan set the selected mods' masters alone against the whole load order. Which uses the selected mods take away depends on setting " +
-                     "the load order without the selected mods against the whole load order, so no access result is made from this pairing.", wrong!.Text);
+        Assert.Equal("The access checks compare the load order with and without the selected mods. " +
+                     "This run compared the selected mods' masters alone with the whole load order, so no access result was made.", wrong!.Text);
         Assert.NotNull(new AccessArmSelection(AccessEntryKind.Lab, AccessArms.Dependencies, AccessArms.Subject, [Mod("Walls", "Walls.esp")]).Problem());
         Assert.NotNull(new AccessArmSelection(AccessEntryKind.InPlace, AccessArms.WithoutSelection, AccessArms.Combined, [Mod("Walls", "Walls.esp")], AccessArms.Subject).Problem());
         Assert.NotNull(new AccessArmSelection(AccessEntryKind.Lab, AccessArms.Dependencies, AccessArms.Combined, [Mod("Walls", "Walls.esp")], "unit:02").Problem());
@@ -44,17 +44,17 @@ public class AccessArmContractTests
 
         var otherMods = Id(AccessArmSelection.InPlace(Mod("Walls", "Walls.esp")));
         Assert.NotEqual(a.Key, otherMods.Key);
-        Assert.Equal("These two access results were measured on different evidence: they compared other mods: the selected mods differ (Rugs only in the first).",
+        Assert.Equal("The selected mods differ: Rugs only in the first result.",
                      AccessConfigurationIdentity.RefuseComparison(a, otherMods)!.Established);
 
         var otherPlugins = Id(AccessArmSelection.InPlace(Mod("Walls", "Walls.esp", "Walls - Extra.esp"), Mod("Rugs", "Rugs.esp")));
         Assert.NotEqual(a.Key, otherPlugins.Key);
-        Assert.Contains("the selected mod Walls has other plugins or folders", AccessConfigurationIdentity.RefuseComparison(a, otherPlugins)!.Established);
+        Assert.Contains("The selected mod Walls has other plugins or folders in the first result than in the second.", AccessConfigurationIdentity.RefuseComparison(a, otherPlugins)!.Established);
 
         var lab = Id(new AccessArmSelection(AccessEntryKind.Lab, AccessArms.Dependencies, AccessArms.Combined, [Mod("Walls", "Walls.esp"), Mod("Rugs", "Rugs.esp")], AccessArms.Subject));
         Assert.NotEqual(a.Key, lab.Key);
-        Assert.Equal("These two access results were measured on different evidence: they compared other mods: the first set the load order without the selected mods " +
-                     "against the whole load order, the second set the selected mods' masters alone against the whole load order and measured the selected mod with its masters.",
+        Assert.Equal("The first result compared the load order without the selected mods with the whole load order, " +
+                     "the second the selected mods' masters alone with the whole load order and measured the selected mod with its masters.",
                      AccessConfigurationIdentity.RefuseComparison(a, lab)!.Established);
 
         Assert.NotNull(AccessConfigurationIdentity.RefuseComparison(a, Id(null)));
@@ -72,11 +72,11 @@ public class AccessArmContractTests
             new(k, AccessProgramState.Ran, null, arm, "inputs-1", AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key, "ordinary", AccessConfigurationIdentity.CurrentModelVersion) { Arms = s };
         Assert.Null(AccessReceipt.Disagreement(R(AccessCheckKind.NpcAccess, arms), R(AccessCheckKind.PlayerAccess, AccessArmSelection.InPlace(Mod("walls", "WALLS.esp")))));
         var other = AccessReceipt.Disagreement(R(AccessCheckKind.NpcAccess, arms), R(AccessCheckKind.PlayerAccess, AccessArmSelection.InPlace(Mod("Rugs", "Rugs.esp"))));
-        Assert.Equal("The NPC and player access results of this scan do not match: the two checks compared other mods: the selected mods differ (Rugs only in the second; Walls only in the first).",
+        Assert.Equal("The selected mods differ: Rugs only in the player check; Walls only in the NPC check.",
                      other!.Established);
         Assert.Null(AccessWording.Problem(other));
         var arm = AccessReceipt.Disagreement(R(AccessCheckKind.NpcAccess, arms), R(AccessCheckKind.PlayerAccess, arms, AccessArms.WithoutSelection));
-        Assert.Equal("The NPC and player access results of this scan do not match: the NPC check measured the whole load order and the player check the load order without the selected mods.",
+        Assert.Equal("The NPC check measured the whole load order and the player check the load order without the selected mods.",
                      arm!.Established);
         Assert.NotNull(AccessReceipt.Disagreement(R(AccessCheckKind.NpcAccess, arms), R(AccessCheckKind.PlayerAccess, null)));
     }
@@ -174,5 +174,58 @@ public class AccessArmContractTests
         var undo = src.Build(AccessArms.Combined, [RepairUnit.MeshFile("Walls", "meshes\\wall.nif")]);
         Assert.False(undo.Built);
         Assert.Equal("the test scene cannot write its plugins with Walls's replacement of meshes\\wall.nif undone", undo.Failure);
+    }
+
+    static AccessCalibrationEntry Row(float? strict, float? generous) =>
+        new("t1", "step", "step height", AccessEntryType.Threshold, AccessFavours.Higher, "u", strict is null || generous is null ? "open" : "measured",
+            new AccessBand(generous, false, strict, true), "", [], [], "2026-12-21", "lab", "", "");
+
+    [Fact]
+    public void A_reason_cites_the_lab_bracket_when_the_calibration_row_holds_one_and_says_what_it_depends_on_otherwise()
+    {
+        var bracket = NotAssessedReason.Bracket(Row(strict: 30, generous: 48.5f));
+        Assert.Equal([("passed", "30"), ("refused", "48.5")], bracket);
+        var measured = NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, [("target", "chest01"), ("width", "40"), ("object", "Crate (000B02:AxC.esp)"), .. bracket]);
+        Assert.Equal("The way to chest01 passes a 40-unit opening by Crate (000B02:AxC.esp). In the lab the player passed an opening of 30 units and was refused at 48.5; " +
+                     "40 lies between them.", measured.Sentence);
+        // the row is still open: the "depends on" form stands
+        Assert.Empty(NotAssessedReason.Bracket(Row(strict: 30, generous: null)));
+        Assert.Empty(NotAssessedReason.Bracket(null));
+        var open = NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"), ("width", "40"), ("object", "Crate (000B02:AxC.esp)"));
+        Assert.Equal("The way to chest01 passes a 40-unit opening by Crate (000B02:AxC.esp). " +
+                     "Whether the player fits through an opening that narrow depends on the size of the player's body in the game.", open.Sentence);
+        // every quantity with a bracket form reads both forms under the wording rule, cites both ends and the value
+        foreach (var (code, form) in NotAssessedReason.MeasuredStillOpen)
+        {
+            var parts = NotAssessedReason.Placeholders(code).Select(p => (p, AccessContractTests.Sample(p))).ToList();
+            var r = NotAssessedReason.Of(code, [.. parts, ("passed", "7"), ("refused", "9")]);
+            Assert.Null(AccessWording.Problem(r.Words));
+            Assert.StartsWith("In the lab ", r.StillOpen);
+            Assert.Contains("7", r.StillOpen); Assert.Contains("9", r.StillOpen);
+            Assert.EndsWith("12 lies between them.", r.StillOpen);
+            Assert.Null(AccessWording.Problem(NotAssessedReason.Of(code, [.. parts]).Words));
+            // one end alone is not a bracket
+            Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(code, [.. parts, ("passed", "7")]));
+            Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(code, [.. parts, ("passed", "7"), ("refused", "wide")]));
+        }
+        // a reason without a measured quantity takes no bracket
+        Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(NotAssessedCode.OutdoorTarget, ("target", "t"), ("place", "p"), ("passed", "7"), ("refused", "9")));
+    }
+
+    [Fact]
+    public void The_stubs_not_implemented_state_is_never_a_reason_on_a_row_the_app_or_a_report_shows()
+    {
+        Assert.False(NotAssessedReason.IsVisible(NotAssessedCode.NotImplemented));
+        Assert.All(Enum.GetValues<NotAssessedCode>().Where(c => c != NotAssessedCode.NotImplemented), c => Assert.True(NotAssessedReason.IsVisible(c)));
+        var stub = NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that joins the NPC and player results"));
+        var outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, stub);
+        Assert.Equal("an outcome the app or a report shows cannot carry the stubs' internal not-implemented state", outcome.Problem());
+        var gap = NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "c"), ("width", "64"), ("place", "Hall"));
+        Assert.Null(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, gap).Problem());
+        Assert.NotNull((new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Completion, gap) { AlsoWithheldBy = [stub] }).Problem());
+        // the outcome check is the one every row of a use result, an impact and a saved row carries
+        var use = new AccessUse(AccessCheckKind.NpcAccess, "sit", "000801:AxMaster.esm", AccessActors.NpcsInRoom);
+        var row = new AccessRow(AccessIdentity.Row(use, null), use, AccessIdentity.UnknownCause, null, outcome, null);
+        Assert.NotNull(row.Outcome.Problem());
     }
 }
