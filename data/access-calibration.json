@@ -56,8 +56,8 @@
         }
       ],
       "evidence": [
-        "S:/Dev/houseCARL/_claude/Research/FLOOR-OFFSET-IN-GAME-2026-09-05.md#3",
-        "S:/Dev/houseCARL/_claude/Research/ACTOR-BAND-BOTTOM-2026-09-05.md"
+        "research record FLOOR-OFFSET-IN-GAME-2026-09-05, section 3",
+        "research record ACTOR-BAND-BOTTOM-2026-09-05"
       ],
       "date": "2026-09-05",
       "owner": "Claude lab (reuse)",
@@ -110,7 +110,7 @@
         }
       ],
       "evidence": [
-        "S:/Dev/houseCARL/_claude/Research/ROUTE-CUT-RULE-2026-09-02.md",
+        "research record ROUTE-CUT-RULE-2026-09-02",
         "_geometry-harness/_shared/DetectorModel.cs (RouteCut, BlockedBelow)"
       ],
       "date": "2026-09-02",
@@ -133,8 +133,8 @@
       "known": "Stand-off distances, not a body width: Q23's walkers stopped 24.9-28.1 u short of a wall at every scale and race; Part C's walker stopped 20-29 u short of a face, and the route rule took 22 u as its model radius (npc.path-line-model-radius). These are observations in their contexts and give no exclusion width.",
       "counts": [],
       "evidence": [
-        "S:/Dev/houseCARL/_claude/Research/ACTOR-BAND-BOTTOM-2026-09-05.md#3",
-        "S:/Dev/houseCARL/_claude/Research/ROUTE-CUT-RULE-2026-09-02.md"
+        "research record ACTOR-BAND-BOTTOM-2026-09-05, section 3",
+        "research record ROUTE-CUT-RULE-2026-09-02"
       ],
       "date": "2026-09-05",
       "owner": "Claude lab (reuse)",
@@ -174,7 +174,7 @@
         }
       ],
       "evidence": [
-        "S:/Dev/houseCARL/_claude/Research/ROUTE-CUT-RULE-2026-09-02.md",
+        "research record ROUTE-CUT-RULE-2026-09-02",
         "_geometry-harness/_shared/DetectorModel.cs (RouteCut)"
       ],
       "date": "2026-09-02",
@@ -222,7 +222,7 @@
         }
       ],
       "evidence": [
-        "S:/Dev/houseCARL/_claude/Research/FLOOR-OFFSET-IN-GAME-2026-09-05.md#4"
+        "research record FLOOR-OFFSET-IN-GAME-2026-09-05, section 4"
       ],
       "date": "2026-09-05",
       "owner": "Claude lab (reuse)",
@@ -418,7 +418,7 @@
       "known": "Piranha's ruling: a warp is as bad as getting stuck. Applied when scoring lab rows.",
       "counts": [],
       "evidence": [
-        "S:/Dev/houseCARL/_claude/GlobalDocs/CLAIMS.md (ROUTE CUT row)"
+        "claims ledger row ROUTE CUT"
       ],
       "date": "2026-09-05",
       "owner": "Piranha",
@@ -542,7 +542,7 @@
         }
       ],
       "evidence": [
-        "S:/Dev/houseCARL/_claude/runs/2026-11-12-terrain-standing-slope/RESULT.md"
+        "run record 2026-11-12-terrain-standing-slope, RESULT"
       ],
       "date": "2026-11-12",
       "owner": "Claude lab",
@@ -814,7 +814,7 @@
         }
       ],
       "evidence": [
-        "S:/Dev/houseCARL/_claude/Research/FLOOR-OFFSET-IN-GAME-2026-09-05.md#6"
+        "research record FLOOR-OFFSET-IN-GAME-2026-09-05, section 6"
       ],
       "date": "2026-09-05",
       "owner": "Claude lab",
