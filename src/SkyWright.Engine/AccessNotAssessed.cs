@@ -25,6 +25,12 @@ public enum NotAssessedCode
     NpcStepUnmeasured,
     /// <summary>An object floating as low over the navmesh as the NPC floating-wall row leaves open (turn 6 ruling 4).</summary>
     NpcFloatWallUnmeasured,
+    /// <summary>A solid over the way stops the strict body and the generous body walks under it (plan 13.39 (2)): how much head
+    /// room the game's NPCs need is the row npc.head-room, open or not settled at that height.</summary>
+    NpcHeadRoomUnmeasured,
+    /// <summary>A solid over the way the generous body walks under, where the NPC's standing height could not be read, so the
+    /// head-room row cannot be applied to it (plan 13.39 (2)).</summary>
+    NpcHeightUnread,
     NpcNarrowingUnmeasured,
     NpcNarrowWalkingGroundUnmeasured,
     NpcSeatUseUnmeasured,
@@ -226,6 +232,8 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcWallUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "width", "how much of the navmesh it covers"),
         [NotAssessedCode.NpcStepUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs step up it"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
+        [NotAssessedCode.NpcHeadRoomUnmeasured] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
+        [NotAssessedCode.NpcHeightUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
         [NotAssessedCode.NpcNarrowingUnmeasured] = ("{object} narrowing the way to {target}", "width of the gap beside it", "whether NPCs get through"),
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = ("a narrow strip of navmesh on the way to {target}", "width", "whether NPCs can follow it"),
         [NotAssessedCode.NpcSeatUseUnmeasured] = ("a seat, {target}, that NPCs reach", "seat kind", "which kind of seat it is"),
@@ -309,6 +317,8 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcWallUnmeasured] = ["object", "mod", "width", "target"],
         [NotAssessedCode.NpcStepUnmeasured] = ["object", "mod", "height", "target"],
         [NotAssessedCode.NpcFloatWallUnmeasured] = ["object", "mod", "height", "target"],
+        [NotAssessedCode.NpcHeadRoomUnmeasured] = ["object", "mod", "height", "actor"],
+        [NotAssessedCode.NpcHeightUnread] = ["object", "mod", "height", "actor"],
         [NotAssessedCode.NpcNarrowingUnmeasured] = ["object", "mod", "width", "target"],
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = ["target", "width", "place"],
         [NotAssessedCode.NpcSeatUseUnmeasured] = ["target", "kind"],
@@ -386,6 +396,12 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcFloatWallUnmeasured] = (
             "{object} from {mod} floats {height} units over the navmesh on the way to {target}.",
             "Whether NPCs get past it depends on how the game treats an object floating that low over the navmesh."),
+        [NotAssessedCode.NpcHeadRoomUnmeasured] = (
+            "{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
+            "Whether an NPC walks under it depends on how much head room the game's NPCs need."),
+        [NotAssessedCode.NpcHeightUnread] = (
+            "{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}, and the height of {actor} could not be read from the load order.",
+            "Whether {actor} walks under it depends on how tall {actor} is."),
         [NotAssessedCode.NpcNarrowingUnmeasured] = (
             "{object} from {mod} leaves a {width}-unit gap beside it on the way to {target}.",
             "Whether NPCs get through a gap that narrow depends on the game's pathfinding and the size of the NPC."),
@@ -523,7 +539,7 @@ public static class NotAssessedOrder
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.DoorSceneUnread, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
-        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcNarrowingUnmeasured,
+        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,

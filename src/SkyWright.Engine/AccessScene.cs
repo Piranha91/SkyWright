@@ -46,7 +46,12 @@ public sealed record AccessBaseRecord(FormKey Key, string RecordType, string? Ed
 /// <summary>A placed reference handed to the scene: the winning record in the view, its plugin, its base as the view takes it
 /// (null: no plugin of the view defines it), whether it is there at load, whether that answer is settled (an enable chain read
 /// to the end) and the lock record.</summary>
-public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBaseRecord? Base, bool Present, bool PresenceSettled, AccessLockRecord? Lock);
+public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBaseRecord? Base, bool Present, bool PresenceSettled, AccessLockRecord? Lock)
+{
+    /// <summary>For a placed actor: its race's height times its own height setting, before its placed scale (null: either
+    /// could not be read, or the reference is not an actor).</summary>
+    public float? ActorHeightFactor { get; init; }
+}
 
 /// <summary>What reading one model file gave: the path, the mod or archive providing it, the content hash of the bytes read
 /// (sha-256, lower case hex; null when nothing was read), the facts, and why it could not be read (null when it was).</summary>
@@ -85,7 +90,12 @@ public sealed record AccessSeatEntry(int Index, Vector3 Point, float Heading, st
 
 public sealed record AccessSeatFacts(int Ref, IReadOnlyList<AccessSeatEntry> Entries, IReadOnlyList<int> DisabledMarkers);
 public sealed record AccessIdleFacts(int Ref, Vec3 Position, float Heading);
-public sealed record AccessActorFacts(int Ref, FormKey? Npc);
+public sealed record AccessActorFacts(int Ref, FormKey? Npc)
+{
+    /// <summary>The actor's standing height in units (plan 13.38 (2)): 128 times its race's height, its own height setting and
+    /// its placed scale; null when any of them could not be read.</summary>
+    public float? StandingHeight { get; init; }
+}
 
 /// <summary>One navmesh record of the view as it will be walked (links already matched by the caller), with its plugin.</summary>
 public sealed record AccessViewNavmesh(NavmeshGeometry Geometry, string Plugin);
@@ -171,7 +181,8 @@ public static class AccessSceneBuilder
                     AddBox(tris, idx, new AccessBox(V(region.Box.Min), V(region.Box.Max), layer), v => v);
                 }
             }
-            else if (role == AccessRefRole.Actor) actors.Add(new AccessActorFacts(idx, r.Base));
+            else if (role == AccessRefRole.Actor)
+                actors.Add(new AccessActorFacts(idx, r.Base) { StandingHeight = input.ActorHeightFactor is { } f ? AccessNpcBody.StandingUnit * f * r.Scale : null });
             else if (b is not null && Bodied.Contains(b.RecordType))
             {
                 if (b.Model is null) state = AccessShapeState.NoModel;

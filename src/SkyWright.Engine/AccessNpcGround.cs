@@ -12,29 +12,52 @@ namespace SkyWright.Engine;
 /// stands higher than <see cref="StepUp"/> above the feet or floats higher than <see cref="FloatWall"/>, and its underside is
 /// below <see cref="Top"/>. An open end gives the strict pass the end that blocks most and the generous pass the one that
 /// blocks least.</summary>
-public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, float FloatWall, float Top)
+public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, float FloatWall, float Top, bool WalksUnderAtTop = true)
 {
-    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass)
+    /// <summary>An NPC's standing height is this many units times its race's height, its own height setting and its placed
+    /// scale (plan 13.38 (2)).</summary>
+    public const float StandingUnit = 128;
+
+    /// <summary>The body of one pass for an NPC <paramref name="standingHeight"/> units tall (null: its height could not be
+    /// read).</summary>
+    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass, float? standingHeight = null)
     {
         bool strict = pass == AccessPass.Strict;
         var step = cal.ForVerdict(AccessBehaviours.NpcStepUp).Band;
         var flt = cal.ForVerdict(AccessBehaviours.NpcFloatWall).Band;
         float stepUp = (strict ? step.Strict : step.Generous) ?? (strict ? 0 : float.PositiveInfinity);
         float floatWall = (strict ? flt.Strict : flt.Generous) ?? (strict ? 0 : float.PositiveInfinity);
-        // no row states the NPC's height: the strict pass takes every object above the step band as a wall; the generous pass
-        // ignores anything whose underside floats above the step it gets up (a body reaches at least that high)
-        float top = strict ? float.PositiveInfinity : stepUp;
+        // plan 13.39 (2), corrected by the first overhead-ladder game (coordinator, December 22): the body's top comes only
+        // from the measured row npc.head-room, whose ends are heights above the feet in units, not fractions of the NPC's
+        // height (an NPC at scale 1.3 walked under what stopped the standard one). Where the pass's end is open, or the ends do
+        // not speak for this NPC, the strict body has no top (every solid over the way stops it) and the generous body ignores
+        // anything whose underside floats above the step it gets up
+        var head = cal.ForVerdict(AccessBehaviours.NpcHeadRoom).Band;
+        float? end = strict ? head.Strict : head.Generous;
+        bool known = end is not null && HeadRoomSpeaksFor(standingHeight);
+        float top = known ? end!.Value : strict ? float.PositiveInfinity : stepUp;
+        bool under = !known || (strict ? head.StrictInclusive : head.GenerousInclusive);
         float radius = strict ? cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, StrictPathLineRule) ?? 0 : 0;
-        return new AccessNpcBody(pass, radius, stepUp, floatWall, top);
+        return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under);
     }
+
+    /// <summary>Whether the head-room row's ends speak for an NPC <paramref name="standingHeight"/> units tall. THE ONE PLACE
+    /// THE ROW'S SCOPE IS TESTED: the row will carry a scope (which actors its ends speak for), and an actor outside it is not
+    /// settled; until that field exists the ends apply to every actor whose height was read. An actor whose height could not
+    /// be read is outside every scope.</summary>
+    public static bool HeadRoomSpeaksFor(float? standingHeight) => standingHeight is not null;
 
     /// <summary>The one rule the path-line model radius may be used by (its row's scope).</summary>
     public const string StrictPathLineRule = "strict path-line test";
 
+    /// <summary>Whether the body walks under an underside <paramref name="over"/> units above its feet: at or above its top
+    /// when the row's end was walked under, above it when the end was refused.</summary>
+    public bool WalksUnder(float over) => WalksUnderAtTop ? over >= Top : over > Top;
+
     /// <summary>Whether an object spanning <paramref name="underside"/>..<paramref name="top"/> stops this body standing at
     /// <paramref name="feet"/>.</summary>
     public bool Stops(float underside, float top, float feet) =>
-        top > feet && underside - feet < Top && (top - feet > StepUp || underside - feet > FloatWall);
+        top > feet && !WalksUnder(underside - feet) && (top - feet > StepUp || underside - feet > FloatWall);
 }
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
@@ -66,9 +89,12 @@ public sealed class AccessNpcGround
     readonly Dictionary<(AccessPass, bool), bool[]> _passable = new();
     readonly HashSet<int> _portals;
 
-    public AccessNpcGround(AccessScene scene, AccessCalibration cal)
+    /// <summary>The standing height of the NPC this ground's bodies are for, in units (null: it could not be read).</summary>
+    public float? StandingHeight { get; }
+
+    public AccessNpcGround(AccessScene scene, AccessCalibration cal, float? standingHeight = null)
     {
-        Scene = scene; _cal = cal;
+        Scene = scene; _cal = cal; StandingHeight = standingHeight;
         var navs = scene.Navmeshes.Where(n => !n.Geometry.Deleted).ToDictionary(n => n.Geometry.FormKey, n => n.Geometry);
         _stored = NavGraph.Build(navs, NavGraph.LinkPolicy.Default).Nodes;
         _all = NavGraph.Build(navs, NavGraph.LinkPolicy.AllLinks).Nodes;
@@ -146,7 +172,7 @@ public sealed class AccessNpcGround
         return covered;
     }
 
-    public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass);
+    public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass, StandingHeight);
 
     /// <summary>Whether a reference's collision stops an NPC in this pass by its layers: a layer the calibration says blocks
     /// the body does in both passes; an open one only in the strict pass.</summary>
@@ -322,6 +348,59 @@ public sealed class AccessNpcGround
         foreach (var o in RunsAt(p, pass, except, radius).Where(r => r.Stops).SelectMany(r => r.Named).Distinct()) yield return o;
         if (pass == AccessPass.Strict && unread)
             foreach (var u in UnreadAt(p, Body(pass).Radius)) yield return u;
+    }
+
+    // ---- head room (plan 13.39 (2)) -------------------------------------------------------------------------------------------
+
+    /// <summary>Whether a run that stops the strict body stops it only for want of head room: the generous body walks under it.
+    /// A run that stops the generous body too is a wall, a step or a floating object, never head room.</summary>
+    public bool HeadRoomOnly(AccessBodyRun run, float feet) => run.Stops && Body(AccessPass.Generous).WalksUnder(run.Underside - feet);
+
+    /// <summary>Of <paramref name="runs"/> (each with the feet it was measured from), the lowest that stops the strict body only
+    /// for want of head room, with the object of it whose part is lowest and its underside's height above the feet; null when
+    /// none stops the body or one stops it otherwise.</summary>
+    (int Owner, float Height)? HeadRoom(IEnumerable<(AccessBodyRun Run, float Feet)> runs)
+    {
+        (int Owner, float Height)? best = null;
+        foreach (var (r, feet) in runs)
+        {
+            if (!r.Stops) continue;
+            if (!HeadRoomOnly(r, feet)) return null;
+            float h = r.Underside - feet;
+            int o = r.Parts.Where(p => r.Named.Contains(p.Owner)).OrderBy(p => p.Underside).ThenBy(p => p.Owner).First().Owner;
+            if (best is null || h < best.Value.Height) best = (o, h);
+        }
+        return best;
+    }
+
+    /// <summary>The runs a strict body meets moving from <paramref name="a"/> to <paramref name="b"/> (as <see cref="StoppersOn"/>
+    /// reads them), each with the feet it was measured from.</summary>
+    IEnumerable<(AccessBodyRun, float)> StrictRunsOn(Vector3 a, Vector3 b, int? except) =>
+        RunsAlong(a, b, AccessPass.Strict, except).Select(r => (r, MathF.Min(a.Z, b.Z)))
+            .Concat(RunsAt(a, AccessPass.Strict, except).Select(r => (r, a.Z))).Concat(RunsAt(b, AccessPass.Strict, except).Select(r => (r, b.Z)));
+
+    /// <summary>At a start <paramref name="p"/> whose lines to <paramref name="to"/> a strict start needs: the lowest solid that
+    /// stops the strict body there only for want of head room (null: something else stops it, or nothing).</summary>
+    public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except = null) =>
+        HeadRoom(RunsAt(p, AccessPass.Strict, except).Select(r => (r, p.Z)).Concat(to.SelectMany(n => StrictRunsOn(p, n, except))));
+
+    /// <summary>Where a strict reach (<paramref name="inside"/>) ends: of the steps out of it the links and the step allow, those
+    /// stopped only for want of head room, the lowest solid with its height above the navmesh (null: none).</summary>
+    public (int Owner, float Height)? HeadRoomAtEdge(IReadOnlySet<int> inside, int? except)
+    {
+        (int Owner, float Height)? best = null;
+        var body = Body(AccessPass.Strict);
+        foreach (var k in inside)
+            foreach (var n in Neighbours(k))
+            {
+                if (inside.Contains(n)) continue;
+                var s = _samples[k]; var t = _samples[n];
+                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp || (!Joined(s.Tri, t.Tri, AccessPass.Strict) && !Joined(t.Tri, s.Tri, AccessPass.Strict))) continue;
+                if (UnreadAt(t.P, body.Radius).Any()) continue;
+                if (HeadRoom(StrictRunsOn(s.P, t.P, except)) is { } h
+                    && (best is null || h.Height < best.Value.Height || h.Height == best.Value.Height && h.Owner < best.Value.Owner)) best = h;
+            }
+        return best;
     }
 
     /// <summary>Unread shapes whose known bounds the strict body at <paramref name="p"/> meets (plan 2.4: the strict pass blocks
