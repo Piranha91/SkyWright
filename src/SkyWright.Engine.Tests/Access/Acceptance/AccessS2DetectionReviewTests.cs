@@ -133,6 +133,36 @@ public class AccessS2DetectionReviewTests
         Assert.Equal(["test: a short row"], cal!.Entry(row).Evidence);
     }
 
+    [Fact]
+    public void Addition8_b_the_support_and_no_opening_sentence_forms_read_in_two_parts_and_the_old_forms_stay()
+    {
+        // Plan 13.34 (4), for the player lane: LayerUnmeasured for support (object, layer, target) and PlayerBodyUnmeasured
+        // where there is no opening to name (target). The existing forms keep their placeholders and words.
+        NotAssessedReason? support = null, body = null;
+        var error = Record.Exception(() =>
+        {
+            support = NotAssessedReason.Of(NotAssessedCode.LayerUnmeasured, ("object", "Plank"), ("layer", "L_CLUTTER"), ("target", "chest01"));
+            body = NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"));
+        });
+        Assert.Null(error?.Message);
+        Assert.Equal("Plank, on the collision layer L_CLUTTER, is the only surface to stand on along the way to chest01.", support!.Established);
+        Assert.Equal("Whether the player can stand on it depends on what the game lets a player stand on for that kind of collision.", support.StillOpen);
+        Assert.Equal("Every way to chest01 found in this load order needs room for the player's body.", body!.Established);
+        Assert.Equal("Whether the player fits along it depends on the size of the player's body in the game.", body.StillOpen);
+        Assert.Null(AccessWording.Problem(support.Words));
+        Assert.Null(AccessWording.Problem(body.Words));
+        // a saved reason in a new form reads back the same
+        Assert.Equal(support, NotAssessedReason.FromSaved("LayerUnmeasured", support.Parts));
+        Assert.Equal(body, NotAssessedReason.FromSaved("PlayerBodyUnmeasured", body.Parts));
+        // the existing forms, unchanged
+        Assert.Equal("Plank, on the collision layer L_CLUTTER, stands on the way to chest01. Whether it stops the player depends on what the game lets that layer stop.",
+            NotAssessedReason.Of(NotAssessedCode.LayerUnmeasured, ("object", "Plank"), ("layer", "L_CLUTTER"), ("target", "chest01"), ("effect", "the player")).Sentence);
+        Assert.Equal("The way to chest01 passes a 40-unit opening by Crate. Whether the player fits through an opening that narrow depends on the size of the player's body in the game.",
+            NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"), ("width", "40"), ("object", "Crate")).Sentence);
+        // a part set that fits no form is still refused
+        Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"), ("object", "Crate")));
+    }
+
     // ---- point 1: every arrival counts ---------------------------------------------------------------------------------
 
     [Theory]

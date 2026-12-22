@@ -91,7 +91,11 @@ public sealed record NotAssessedReason
     public NotAssessedCode Code { get; }
     public IReadOnlyDictionary<string, string> Parts { get; }
 
-    NotAssessedReason(NotAssessedCode code, IReadOnlyDictionary<string, string> parts) { Code = code; Parts = parts; }
+    /// <summary>The form of <see cref="OtherForms"/> the reason reads in; null for the code's own template.</summary>
+    readonly (string Established, string StillOpen)? form;
+
+    NotAssessedReason(NotAssessedCode code, IReadOnlyDictionary<string, string> parts, (string, string)? form)
+    { Code = code; Parts = parts; this.form = form; }
 
     /// <summary>Make a reason. Each placeholder of the code's template must be given exactly, and nothing else; a value that
     /// is a measured number (<see cref="Numeric"/>) must be a number.</summary>
@@ -109,15 +113,21 @@ public sealed record NotAssessedReason
         var want = Placeholders(code);
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
+        (string, string)? form = null;
         if (!want.SetEquals(dict.Keys))
-            throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
-        return new NotAssessedReason(code, dict);
+        {
+            // another form of the code, chosen by exactly the values it was given
+            form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(dict.Keys));
+            if (form is null)
+                throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
+        }
+        return new NotAssessedReason(code, dict, form);
     }
 
     /// <summary>What this scan established, with its numbers and names.</summary>
-    public string Established => Fill(Templates[Code].Established);
+    public string Established => Fill((form ?? Templates[Code]).Established);
     /// <summary>The one outcome still open and what it depends on.</summary>
-    public string StillOpen => Fill(Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
+    public string StillOpen => Fill(form is { } f ? f.StillOpen : Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
     /// <summary>Both parts as one <see cref="AccessSentence"/>.</summary>
     public AccessSentence Words => new(Established, StillOpen);
     /// <summary>The sentence a modder reads: the two parts together.</summary>
@@ -132,8 +142,25 @@ public sealed record NotAssessedReason
 
     static readonly Regex Placeholder = new(@"\{([a-z]+)\}", RegexOptions.CultureInvariant);
 
-    public static HashSet<string> Placeholders(NotAssessedCode code) =>
-        Placeholder.Matches(Templates[code].Established + " " + Templates[code].StillOpen).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+    public static HashSet<string> Placeholders(NotAssessedCode code) => PlaceholdersOf(Templates[code]);
+
+    static HashSet<string> PlaceholdersOf((string Established, string StillOpen) t) =>
+        Placeholder.Matches(t.Established + " " + t.StillOpen).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Further forms of a code, each in the two parts of plan 11.1, for a case the code's own template does not fit;
+    /// a reason reads in the form whose placeholders are exactly the values it was given (plan 13.34 (4)).
+    /// <see cref="NotAssessedCode.LayerUnmeasured"/> for a surface the player would stand on (no {effect}: what is open is
+    /// support); <see cref="NotAssessedCode.PlayerBodyUnmeasured"/> where no opening can be named (what is open is the room the
+    /// player's body needs).</summary>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)[]> OtherForms = new Dictionary<NotAssessedCode, (string, string)[]>
+    {
+        [NotAssessedCode.LayerUnmeasured] = [(
+            "{object}, on the collision layer {layer}, is the only surface to stand on along the way to {target}.",
+            "Whether the player can stand on it depends on what the game lets a player stand on for that kind of collision.")],
+        [NotAssessedCode.PlayerBodyUnmeasured] = [(
+            "Every way to {target} found in this load order needs room for the player's body.",
+            "Whether the player fits along it depends on the size of the player's body in the game.")],
+    };
 
     /// <summary>The placeholders whose value is a measured number (units, a count, degrees).</summary>
     public static readonly IReadOnlySet<string> Numeric = new HashSet<string>(StringComparer.Ordinal)
