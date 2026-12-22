@@ -62,7 +62,10 @@ public static class AccessRoomsToJudgeRun
         foreach (var d in res.Rooms.Where(r => r.Reason == AccessJudgedRooms.BehindDoor).GroupBy(r => r.Depth).OrderBy(g => g.Key))
             md.AppendLine($"| behind {d.Key} door(s) | {d.Count()} | {d.Sum(r => r.NpcUses):N0} | {d.Sum(r => r.PlayerUses):N0} |");
         md.AppendLine("\n| room | reason | doors | via | NPC uses | player uses | interior rooms one load door away |\n|---|---|---|---|---|---|---|");
-        foreach (var r in res.Rooms) md.AppendLine($"| {r.EditorId} ({r.Cell}) | {r.Reason} | {(r.Depth < 0 ? "" : r.Depth)} | {r.Via} | {r.NpcUses:N0} | {r.PlayerUses:N0} | {string.Join(", ", r.Neighbours)} |");
+        foreach (var r in res.Rooms) md.AppendLine($"| {r.EditorId} ({r.Cell}) | {r.Reason} | {(r.Depth < 0 ? "" : r.Depth)} | {(r.ViaCell is null ? "" : $"{r.Via} ({r.ViaCell})")} | {r.NpcUses:N0} | {r.PlayerUses:N0} | "
+                                         + $"{string.Join(", ", (r.NeighbourCells ?? []).Zip(r.Neighbours, (k, label) => label == k ? k : $"{label} ({k})"))} |");
+        foreach (var (name, cells) in res.SharedNames ?? [])
+            md.AppendLine($"\nThe name {name} is carried by {cells.Count} rooms ({string.Join(", ", cells)}); each is listed by its own form key.");
         File.WriteAllText(Path.Combine(output, "rooms-to-judge.md"), md.ToString());
         return res;
     }

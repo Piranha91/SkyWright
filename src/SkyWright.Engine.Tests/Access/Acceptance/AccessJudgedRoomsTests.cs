@@ -63,4 +63,38 @@ public class AccessJudgedRoomsTests
         File.WriteAllText(file, AccessJudgedRooms.Tsv(res));
         Assert.Equal(res.Rooms.Select(x => x.Cell).ToList(), AccessJudgedRooms.ReadList(file));
     }
+
+    [Fact]
+    public void A_name_two_rooms_carry_lists_both_rooms_each_by_its_own_form_key_and_says_so()
+    {
+        // review of 88e87793: a room asked for by an editor id that two cells carry was judged for one and dropped for the
+        // other. Each twin has its own neighbour, so a mix-up shows; a third room whose editor id only begins with the name
+        // (as the lab's ...UtilityCell and ...UtilityCellDUPLICATE001) is not taken
+        var s = new Scene("Jr2");
+        using var _s = s;
+        var m = s.F.Master;
+        var twin1 = s.F.Room("Twin"); var twin2 = s.F.Room("Twin"); var dup = s.F.Room("TwinDUPLICATE001");
+        var n1 = s.F.Room("N1"); var n2 = s.F.Room("N2"); var n3 = s.F.Room("N3");
+        foreach (var (x, y) in new[] { (twin1, n1), (twin2, n2), (dup, n3) })
+            m.LoadDoors(x, new(100, 0, 0), 0, new(100, 64, 0), y, new(200, 0, 0), 0, new(200, 64, 0));
+        Assert.Equal(twin1.EditorId, twin2.EditorId);
+
+        var res = AccessJudgedRooms.Build([twin1.EditorId], Walk(s, m), [], AccessLimits.Default.DoorFollowDepth);
+
+        var by = res.Rooms.ToDictionary(x => x.Cell);
+        Assert.Equal(new[] { twin1, twin2, n1, n2 }.Select(r => r.Cell.ToString()).Order().ToList(), by.Keys.Order().ToList());
+        Assert.Equal((AccessJudgedRooms.Measured, AccessJudgedRooms.Measured), (by[twin1.Cell.ToString()].Reason, by[twin2.Cell.ToString()].Reason));
+        Assert.Equal(twin1.Cell.ToString(), by[n1.Cell.ToString()].ViaCell);
+        Assert.Equal(twin2.Cell.ToString(), by[n2.Cell.ToString()].ViaCell);
+        Assert.Equal([n1.Cell.ToString()], by[twin1.Cell.ToString()].NeighbourCells);
+        Assert.Equal([n2.Cell.ToString()], by[twin2.Cell.ToString()].NeighbourCells);
+        var shared = Assert.Single(res.SharedNames!);
+        Assert.Equal(twin1.EditorId, shared.Name);
+        Assert.Equal(new[] { twin1, twin2 }.Select(r => r.Cell.ToString()).Order().ToList(), shared.Cells.Order().ToList());
+        // the list file names each twin by its own form key
+        string file = Path.Combine(s.Order.Folder, "rooms.tsv");
+        File.WriteAllText(file, AccessJudgedRooms.Tsv(res));
+        Assert.Equal(res.Rooms.Select(x => x.Cell).ToList(), AccessJudgedRooms.ReadList(file));
+        Assert.Contains($"# {twin1.EditorId} names 2 rooms", File.ReadAllText(file));
+    }
 }

@@ -36,7 +36,7 @@ public class AccessRoomsReadingTests
     /// outdoors, a solid outdoors, and an actor a later plugin moves outdoors. The later plugin moves a chair,
     /// removes another, replaces the side room's walking ground and disables the far room's door; a third plugin turns one of
     /// the side room's outdoor doors into a plain door and deletes another.</summary>
-    static (Scene S, FixturePlugin[] Order, FixtureRoom Hall, FixtureRoom Side, FixtureRoom Far, FixtureRef SolidOut, FixtureRef ActorOut) Build()
+    static (Scene S, FixturePlugin[] Order, FixtureRoom Hall, FixtureRoom Side, FixtureRoom Far, FixtureRef SolidOut, FixtureRef ActorOut, FixtureRef Crate) Build()
     {
         var s = new Scene("Rr1");
         var m = s.F.Master;
@@ -61,6 +61,9 @@ public class AccessRoomsReadingTests
         later.Remove(chairs[2]);
         later.Navmesh(side, NavShape.Grid(0, 0, 512, 448, 0));
         later.Disable(toFar);
+        // a crate in the side room whose enable parent no plugin places: its presence rests on a chain not read to its end
+        var crate = m.Solid(side, new Vector3(300, 100, 0), new Vector3(32, 32, 32));
+        later.Disable(crate, new FixtureRef(m.NewKey(), crate.Base, side, new Vector3(0, 0, 0), 0));
         // two more doors outdoors into the side room: a third plugin keeps the first as a plain door (no teleport) and deletes
         // the second, so the named reading must follow later sightings of a door it keeps
         var (_, plain) = m.LoadDoorOutside(side, new Vector3(256, 500, 0), 0, new Vector3(256, 440, 0), new Vector3(5000, 5000, 0), 0, new Vector3(5000, 4900, 0));
@@ -71,7 +74,7 @@ public class AccessRoomsReadingTests
         o.Base.SetTo(plain.Base);
         cell.Persistent.Add(o);
         cell.Persistent.Add(new PlacedObject(gone.Key, AccessFixture.Rel) { IsDeleted = true });
-        return (s, [m, later, outdoors], hall, side, far, solidOut, actorOut);
+        return (s, [m, later, outdoors], hall, side, far, solidOut, actorOut, crate);
     }
 
     /// <summary>The fixture's exterior cell in a plugin that places nothing else outdoors through the fixture's helpers.</summary>
@@ -88,7 +91,7 @@ public class AccessRoomsReadingTests
     [Fact]
     public void The_named_rooms_reading_gives_each_room_the_same_check_inputs_as_the_whole_reading_and_keeps_less()
     {
-        var (s, order, hall, side, far, solidOut, actorOut) = Build();
+        var (s, order, hall, side, far, solidOut, actorOut, crate) = Build();
         using var _s = s;
         var rooms = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { hall.Cell.ToString(), side.EditorId };
         var (wholeView, whole) = Open(s, order, null);
@@ -119,6 +122,11 @@ public class AccessRoomsReadingTests
         Assert.Contains(hallLines, l => l.StartsWith("use ", StringComparison.Ordinal));
         Assert.Contains(hallLines, l => l.StartsWith("arrival ", StringComparison.Ordinal) && l.Contains("from outdoors", StringComparison.Ordinal));
         Assert.Contains(AccessRoomsReading.Digest(namedView, side.Cell.ToString()), l => l.StartsWith("arrival ", StringComparison.Ordinal));
+        // a presence resting on an enable chain not read to its end stays unsettled with the reference in the named room's
+        // inputs (the side room is asked for by its editor id)
+        var sideLines = AccessRoomsReading.Digest(namedView, side.Cell.ToString());
+        Assert.Contains(sideLines, l => l.StartsWith($"ref {crate.Key} ", StringComparison.Ordinal) && l.Contains("/False lock", StringComparison.Ordinal));
+        Assert.Contains(sideLines, l => l.StartsWith("input ", StringComparison.Ordinal) && l.Contains("\"presenceSettled\":false", StringComparison.Ordinal));
 
         // the global facts: every cell, each reference's last sighting and presence, who names what
         Assert.Equal(whole.Cells.Order(), named.Cells.Order());

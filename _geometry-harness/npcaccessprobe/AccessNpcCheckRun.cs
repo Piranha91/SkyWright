@@ -31,11 +31,18 @@ public static class AccessNpcCheckRun
         var comb = source.Build(AccessArms.Combined, []);
         if (!comb.Built || comb.View is not AccessReadArmView view)
             throw new InvalidDataException($"The combined arm could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
+        var sharedNames = new List<string>();
         if (input.Cells is { } named)
         {
             var known = view.Cells.Where(view.Judged).ToList();
             if (known.Count == 0)
                 throw new InvalidDataException($"No interior cell of the combined arm is named {string.Join(", ", named)}; give editor ids or form keys of interior cells.");
+            // an editor id two rooms carry names both, and both are judged, each by its own form key
+            foreach (var g in known.GroupBy(c => view.Place(c), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1 && named.Contains(g.Key)))
+            {
+                sharedNames.Add($"The name {g.Key} is carried by {g.Count()} rooms ({string.Join(", ", g)}); each is judged by its own form key.");
+                log("   " + sharedNames[^1]);
+            }
         }
         if (input.InputsOnly) return Inputs(input, orders, source, comb, total, log);
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
@@ -79,6 +86,7 @@ public static class AccessNpcCheckRun
         md.AppendLine($"Arm orders: `{input.ArmOrders}`; profile `{input.Profile}`; calibration `{input.Calibration}`; marker table `{input.MarkerTable}` ({tableSha[..Math.Min(12, tableSha.Length)]}).");
         md.AppendLine($"Rooms judged: {(input.Cells is null ? "every interior cell of the combined arm" : string.Join(", ", view.Cells.Where(view.Judged).Select(c => $"{view.Place(c)} ({c})")))}.");
         md.AppendLine("Times were taken beside other work on a shared machine and are provisional.");
+        foreach (var line in sharedNames) md.AppendLine(line);
         md.AppendLine();
         md.AppendLine($"| measure | value |\n|---|---|");
         md.AppendLine($"| NPC uses judged | {result.Uses.Count:N0} |");
