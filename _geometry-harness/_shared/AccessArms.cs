@@ -813,6 +813,9 @@ public static class AccessMeasuredSet
 /// <see cref="Withheld"/> names each walk that could not be followed and where it stopped; a result that depends on such a walk
 /// is withheld, and the dependency is kept all the same. This is the input a later reuse key takes
 /// (<see cref="AccessNamedWalks.ReuseInput"/>).</summary>
+/// <summary>One outdoor leg the route search proved: every outdoor square the route crossed, in the order it crossed them.</summary>
+public sealed record AccessOutdoorLeg(IReadOnlyList<(FormKey World, int X, int Y)> Crossed);
+
 public sealed record AccessNamedDependency(string Setup, string Actor, AccessNamedPath Path, IReadOnlyList<string> Cells, IReadOnlyList<string> Doors,
                                            IReadOnlyList<(FormKey World, int X, int Y)> OutdoorSquares, IReadOnlyList<string> Withheld, int Walks)
 {
@@ -824,6 +827,14 @@ public sealed record AccessNamedDependency(string Setup, string Actor, AccessNam
 /// by, or null when the actor itself stands outside, and the door it goes in by); a proof for one pair is never lent to another.</summary>
 public static class AccessNamedWalks
 {
+    /// <summary>The 13.11 (4) shape: the outdoor route search answers each leg (the door the walk comes out by, or null when the
+    /// actor stands outside, and the door it goes in by) with the leg it proved, carrying the squares that route crossed, or null
+    /// when no route is proved. The crossed squares are the leg's own dependency list. Not yet taken into the dependency (the
+    /// reuse input is a later turn of stage S2): this overload follows the proved legs exactly as the yes-or-no form does.</summary>
+    public static AccessNamedDependency Of(string setup, string actor, AccessNamedPath n, IReadOnlyList<AccessDoorEdge> setupEdges, int depth, int windowRadius,
+                                           Func<AccessDoorEdge?, AccessDoorEdge, AccessOutdoorLeg?> outdoorRoute) =>
+        Of(setup, actor, n, setupEdges, depth, windowRadius, (exit, entry) => outdoorRoute(exit, entry) is not null);
+
     public static AccessNamedDependency Of(string setup, string actor, AccessNamedPath n, IReadOnlyList<AccessDoorEdge> setupEdges, int depth, int windowRadius,
                                            Func<AccessDoorEdge?, AccessDoorEdge, bool>? outdoorProved = null)
     {
