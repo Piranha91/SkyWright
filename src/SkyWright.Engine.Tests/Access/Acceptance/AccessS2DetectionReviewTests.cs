@@ -366,4 +366,86 @@ public class AccessS2DetectionReviewTests
         Assert.Equal(Expected("npc", [.. chairs.Select(c => Block(LossBeforeMod.Npc.Replace("chair01", s.Sub(c.Key.ToString())), "outcome NotAssessed at WalkingGroundAtUsePoint: NpcGapUnmeasured"))]),
                      Uses(s, r, Part.Outcome | Part.Codes));
     }
+
+    // ---- plan 13.23 (1): a door whose far side is outdoors or cannot be read is an open way, never a silent skip --------
+
+    /// <summary>A scene source that leaves one cell's scene unread in every setup (its far side cannot be read).</summary>
+    sealed class HideScene(IAccessSceneSource inner, string cell) : IAccessSceneSource
+    {
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
+        {
+            var b = inner.Build(arm, undo);
+            return b.View is null ? b : b with { View = new View(b.View, cell) };
+        }
+
+        sealed class View(IAccessArmView v, string hidden) : IAccessArmView
+        {
+            public IReadOnlyList<string> Cells => v.Cells;
+            public AccessScene? Scene(string cell) => cell == hidden ? null : v.Scene(cell);
+            public IReadOnlyList<AccessCandidateUse> Uses(string cell) => cell == hidden ? [] : v.Uses(cell);
+            public IReadOnlyList<AccessArrival> Arrivals(string cell) => v.Arrivals(cell);
+            public string? CellOf(Mutagen.Bethesda.Plugins.FormKey reference) => v.CellOf(reference);
+            public string Name(Mutagen.Bethesda.Plugins.FormKey reference) => v.Name(reference);
+            public string Place(string cell) => v.Place(cell);
+        }
+    }
+
+    /// <summary>Home holds the guest; before the selection its west door leads straight into the hall by the chair, and Gone,
+    /// a selected plugin, stands a block over that door.</summary>
+    static (Scene S, FixtureRoom Hall, FixtureRoom Home, FixtureRef Chair, NavShape HomeNav, List<(Vector2, FixtureRef)> HallDoors, FixturePlugin Gone)
+        DirectDoorGone(string prefix)
+    {
+        var s = new Scene(prefix);
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = Room(s, "Home", 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var direct = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                                 hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
+        var gone = s.F.Plugin("Gone");
+        s.L(gone.Solid(home, new Vector3(40, 256, 0), new Vector3(80, 160, 256)), "block");
+        return (s, hall, home, chair, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), direct.Here.Key),
+                [(new Vector2(992, 128), direct.There)], gone);
+    }
+
+    [Fact]
+    public void Point1_a_way_that_continues_outdoors_is_open_not_lost()
+    {
+        // Home's east door leads outdoors, and the hall's own door from outdoors arrives by its west wall, so the guest may walk
+        // round outside into the hall; the outdoor leg is not built yet (plan 13.9), so the use is open with that reason.
+        var (s, hall, home, _, homeNav, hallDoors, gone) = DirectDoorGone("S2r1d");
+        using var _s = s;
+        var m = s.F.Master;
+        var o = m.LoadDoorOutside(home, new Vector3(504, 256, 0), Review.Facing(-1, 0), new Vector3(448, 256, 0),
+                                  new Vector3(3000, 3000, 0), Review.Facing(0, -1), new Vector3(3000, 2940, 0));
+        m.Navmesh(home, homeNav.DoorAt(new Vector2(480, 256), o.Inside.Key));
+        Review.HallNav(s, hall, [.. hallDoors]);
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: OutdoorLegUnmeasured")),
+                     Review.Named(s, [m, gone, rug], Part.Outcome | Part.Codes));
+    }
+
+    [Fact]
+    public void Point1_a_way_through_a_room_that_cannot_be_read_is_open_not_lost()
+    {
+        // Home's east door leads into Passage, whose far door leads into the hall by the chair; Passage's scene cannot be read.
+        var (s, hall, home, _, homeNav, hallDoors, gone) = DirectDoorGone("S2r1e");
+        using var _s = s;
+        var m = s.F.Master;
+        var passage = Room(s, "Passage", 256, 256);
+        var a = m.LoadDoors(home, new Vector3(504, 256, 0), Review.Facing(-1, 0), new Vector3(448, 256, 0),
+                            passage, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        var b = m.LoadDoors(passage, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                            hall, new Vector3(1016, 256, 0), Review.Facing(-1, 0), new Vector3(960, 256, 0));
+        m.Navmesh(home, homeNav.DoorAt(new Vector2(480, 256), a.Here.Key));
+        m.Navmesh(passage, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), a.There.Key).DoorAt(new Vector2(224, 128), b.Here.Key));
+        Review.HallNav(s, hall, [.. hallDoors, (new Vector2(992, 256), b.There)]);
+        var rug = Review.Rug(s, hall);
+        var input = s.Input(Cal.Test, [m, gone, rug]);
+        var r = NpcAccessCheck.Run(input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString()) });
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: DoorSceneUnread")),
+                     Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
+    }
 }

@@ -262,6 +262,8 @@ sealed class NpcAccessRun(AccessCheckInput input)
         var reached = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
         var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
+        var unread = new List<(FormKey Door, string Cell)>();
+        var outdoors = new List<(FormKey Door, string Cell)>();
         void Arrive(string cell, IReadOnlyList<int> samples, int depth)
         {
             (arrived.TryGetValue(cell, out var a) ? a : arrived[cell] = new HashSet<int>()).UnionWith(samples);
@@ -279,11 +281,17 @@ sealed class NpcAccessRun(AccessCheckInput input)
             foreach (var d in g.Scene.LoadDoors)
             {
                 var door = g.Scene.Refs[d.Ref].Key;
-                if (view.CellOf(d.OtherDoor) is not { } there || Ground(arm, there) is not { } gt) continue;
+                var there = view.CellOf(d.OtherDoor);
+                var gt = there is null ? null : Ground(arm, there);
                 // where an actor comes through this door on this side: the far door's own arrival, else the door itself
-                var here = gt.Scene.LoadDoors.FirstOrDefault(x => gt.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival) : V(g.Scene.Refs[d.Ref].Position);
+                // (for a door from outdoors, its arrival into this cell); else the door itself
+                var here = gt?.Scene.LoadDoors.FirstOrDefault(x => gt.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival)
+                         : view.Arrivals(cell).FirstOrDefault(x => x.Door == door) is { } inward ? inward.Point : V(g.Scene.Refs[d.Ref].Position);
                 // a door an earlier reach of this cell got to was followed from that reach, at its lesser depth
                 if (!g.BeforeDoor(door, here, pass).Any(fresh.Contains)) continue;
+                // plan 13.23 (1): a door outdoors or into a room that cannot be read is an open way, never a silent skip
+                if (there is null) { outdoors.Add((door, cell)); continue; }
+                if (gt is null) { unread.Add((door, there)); continue; }
                 var arrival = gt.StartAt(V(d.Arrival), pass);
                 if (arrival.Count == 0) continue;
                 if (depth + 1 > input.Limits.DoorFollowDepth) beyond.Add((there, arrival));
@@ -294,6 +302,17 @@ sealed class NpcAccessRun(AccessCheckInput input)
         var stopped = stop.Cell is null ? null
             : NotAssessedReason.Of(NotAssessedCode.DoorFollowDepth, ("place", view.Name(FormKey.Factory(stop.Cell))),
                                    ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)), ("target", targetName));
+        if (stopped is null && unread.Count > 0)
+            stopped = NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(unread[0].Door)), ("place", view.Place(unread[0].Cell)), ("target", targetName));
+        // outdoors leads somewhere new only through another door from outdoors whose arrival no walk here reached
+        if (stopped is null && outdoors.Count > 0)
+        {
+            var exits = outdoors.Select(o => o.Door).ToHashSet();
+            bool elsewhere = view.Cells.Any(c => view.Arrivals(c).Any(a => a.FromCell is null && !exits.Contains(a.Door)
+                && (Ground(arm, c) is not { } ga || ga.StartAt(a.Point, pass).Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true))));
+            if (elsewhere)
+                stopped = NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("place", view.Place(outdoors[0].Cell)), ("object", view.Name(outdoors[0].Door)), ("target", targetName));
+        }
         return (arrived.TryGetValue(targetCell, out var at) ? at.Order().ToList() : [], stopped);
     }
 
