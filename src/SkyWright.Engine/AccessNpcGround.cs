@@ -224,6 +224,189 @@ public sealed class AccessNpcGround
         return shared >= 2;
     }
 
+    // ---- thin walking ground (plan 2.4 continuous motion): the generous pass must keep a strip the raster misses possible ----
+
+    /// <summary>A navmesh triangle too narrow for the raster to cross faithfully: its largest inscribed circle is narrower than
+    /// a raster square's diagonal, so the 4-neighbour raster may miss it or find it disconnected.</summary>
+    static bool Thin(NavGraph.Node n)
+    {
+        float a = Vector2.Distance(new(n.B.X, n.B.Y), new(n.C.X, n.C.Y)), b = Vector2.Distance(new(n.A.X, n.A.Y), new(n.C.X, n.C.Y)), c = Vector2.Distance(new(n.A.X, n.A.Y), new(n.B.X, n.B.Y));
+        float area = MathF.Abs((n.B.X - n.A.X) * (n.C.Y - n.A.Y) - (n.C.X - n.A.X) * (n.B.Y - n.A.Y)) / 2;
+        float per = a + b + c;
+        return per <= 0 || 2 * (2 * area / per) < Step * MathF.Sqrt(2);
+    }
+
+    Dictionary<NavGraph.TriRef, HashSet<NavGraph.TriRef>>? _adj;
+    Dictionary<NavGraph.TriRef, int>? _comp;
+    List<(List<NavGraph.TriRef> Tris, List<(NavGraph.TriRef Thin, NavGraph.TriRef Other)> Edges)>? _comps;
+    Dictionary<NavGraph.TriRef, List<int>>? _byTri;
+
+    /// <summary>Triangles joined for the generous pass: by a link of any type or by a shared edge.</summary>
+    Dictionary<NavGraph.TriRef, HashSet<NavGraph.TriRef>> Adjacent()
+    {
+        if (_adj is not null) return _adj;
+        var adj = _stored.Keys.ToDictionary(k => k, _ => new HashSet<NavGraph.TriRef>());
+        foreach (var (k, n) in _all) foreach (var l in n.Links) if (adj.ContainsKey(l.To) && adj.ContainsKey(k)) { adj[k].Add(l.To); adj[l.To].Add(k); }
+        var edges = new Dictionary<(Vector3, Vector3), List<NavGraph.TriRef>>();
+        static Vector3 R(Vector3 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2), MathF.Round(v.Z, 2));
+        static (Vector3, Vector3) E(Vector3 p, Vector3 q) { p = R(p); q = R(q); return p.X < q.X || (p.X == q.X && (p.Y < q.Y || (p.Y == q.Y && p.Z <= q.Z))) ? (p, q) : (q, p); }
+        foreach (var (k, n) in _stored)
+            foreach (var e in new[] { E(n.A, n.B), E(n.B, n.C), E(n.C, n.A) })
+                (edges.TryGetValue(e, out var l) ? l : edges[e] = new()).Add(k);
+        foreach (var l in edges.Values) foreach (var x in l) foreach (var y in l) if (x != y) adj[x].Add(y);
+        return _adj = adj;
+    }
+
+    /// <summary>The thin triangles grouped into strips (joined generously), each with the edges where it meets another triangle.</summary>
+    void Strips()
+    {
+        if (_comps is not null) return;
+        var adj = Adjacent();
+        _comp = new(); _comps = new();
+        _byTri = new();
+        for (int k = 0; k < _samples.Count; k++) (_byTri.TryGetValue(_samples[k].Tri, out var l) ? l : _byTri[_samples[k].Tri] = new()).Add(k);
+        foreach (var t in _stored.Keys.OrderBy(x => x.Mesh.ToString(), StringComparer.Ordinal).ThenBy(x => x.Index))
+        {
+            if (_comp.ContainsKey(t) || !Thin(_stored[t])) continue;
+            int id = _comps.Count; var tris = new List<NavGraph.TriRef>(); var q = new Queue<NavGraph.TriRef>();
+            _comp[t] = id; q.Enqueue(t);
+            while (q.Count > 0)
+            {
+                var x = q.Dequeue(); tris.Add(x);
+                foreach (var y in adj[x]) if (!_comp.ContainsKey(y) && Thin(_stored[y])) { _comp[y] = id; q.Enqueue(y); }
+            }
+            var edges = new List<(NavGraph.TriRef, NavGraph.TriRef)>();
+            foreach (var x in tris) foreach (var y in adj[x]) if (!_comp.TryGetValue(y, out var c) || c != id) edges.Add((x, y));
+            _comps.Add((tris, edges));
+        }
+    }
+
+    /// <summary>The strips a sample can step into: its own triangle's strip, and the strips its triangle borders.</summary>
+    IEnumerable<int> StripsAt(int k)
+    {
+        Strips();
+        var t = _samples[k].Tri;
+        if (_comp!.TryGetValue(t, out var own)) yield return own;
+        foreach (var y in _adj![t]) if (_comp.TryGetValue(y, out var c) && c != own) yield return c;
+    }
+
+    /// <summary>The samples a generous body reaches from sample <paramref name="k"/> across a strip of thin walking ground: into
+    /// the strip at a triangle beside or under the sample, through it while no solid stands at a strip triangle's centre, and out
+    /// to the samples of each triangle the strip meets, each leg clear of solids.</summary>
+    IEnumerable<(int Sample, int Strip)> Bridged(int k, AccessPass pass, bool unread, bool[] ok)
+    {
+        var s = _samples[k];
+        foreach (var id in StripsAt(k))
+        {
+            var (tris, edges) = _comps![id];
+            if (tris.Any(t => StoppersAt(_stored[t].Centroid, pass, null, unread).Any())) continue;
+            var into = tris.Where(t => t == s.Tri || _adj![t].Contains(s.Tri)).Select(t => _stored[t].Centroid).ToList();
+            if (!into.Any(c => MathF.Abs(c.Z - s.P.Z) <= Body(pass).StepUp && !StoppersOn(s.P, c, pass, null, unread).Any())) continue;
+            foreach (var (thin, other) in edges.Concat(tris.Select(t => (t, t))))
+            {
+                if (!_byTri!.TryGetValue(other, out var there)) continue;
+                var from = _stored[thin].Centroid;
+                foreach (var n in there)
+                    if (n != k && ok[n] && MathF.Abs(_samples[n].P.Z - from.Z) <= Body(pass).StepUp && !StoppersOn(from, _samples[n].P, pass, null, unread).Any())
+                        yield return (n, id);
+            }
+        }
+    }
+
+    /// <summary>The narrowest width, in units, a body passes through strip <paramref name="strip"/> from the triangles of
+    /// <paramref name="fromTris"/> to those of <paramref name="toTris"/>: twice the largest clearance (distance to the edge of
+    /// the walking ground) that can be kept all the way, found on a quarter-unit grid inside the strip.</summary>
+    public float StripWidth(int strip, IReadOnlySet<NavGraph.TriRef> fromTris, IReadOnlySet<NavGraph.TriRef> toTris)
+    {
+        Strips();
+        const float g = 0.25f;
+        var (tris, _) = _comps![strip];
+        // the walking ground's own edge: every triangle side no other undeleted triangle shares
+        var count = new Dictionary<(Vector2, Vector2), int>();
+        static Vector2 R(Vector3 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2));
+        static (Vector2, Vector2) E(Vector3 p, Vector3 q) { var a = R(p); var b = R(q); return a.X < b.X || (a.X == b.X && a.Y <= b.Y) ? (a, b) : (b, a); }
+        foreach (var n in _stored.Values) foreach (var e in new[] { E(n.A, n.B), E(n.B, n.C), E(n.C, n.A) }) count[e] = count.GetValueOrDefault(e) + 1;
+        var lo = new Vector2(tris.Min(t => MathF.Min(_stored[t].A.X, MathF.Min(_stored[t].B.X, _stored[t].C.X))), tris.Min(t => MathF.Min(_stored[t].A.Y, MathF.Min(_stored[t].B.Y, _stored[t].C.Y))));
+        var hi = new Vector2(tris.Max(t => MathF.Max(_stored[t].A.X, MathF.Max(_stored[t].B.X, _stored[t].C.X))), tris.Max(t => MathF.Max(_stored[t].A.Y, MathF.Max(_stored[t].B.Y, _stored[t].C.Y))));
+        var border = count.Where(c => c.Value == 1).Select(c => c.Key)
+                          .Where(e => MathF.Max(e.Item1.X, e.Item2.X) >= lo.X - 4 * Step && MathF.Min(e.Item1.X, e.Item2.X) <= hi.X + 4 * Step
+                                   && MathF.Max(e.Item1.Y, e.Item2.Y) >= lo.Y - 4 * Step && MathF.Min(e.Item1.Y, e.Item2.Y) <= hi.Y + 4 * Step).ToList();
+        static float SegDist(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var d = b - a; float l = d.LengthSquared();
+            float t = l <= 0 ? 0 : Math.Clamp(Vector2.Dot(p - a, d) / l, 0, 1);
+            return Vector2.Distance(p, a + d * t);
+        }
+        static float TriDist(Vector2 p, NavGraph.Node n) =>
+            Inside(n, p.X, p.Y) ? 0 : MathF.Min(SegDist(p, new(n.A.X, n.A.Y), new(n.B.X, n.B.Y)), MathF.Min(SegDist(p, new(n.B.X, n.B.Y), new(n.C.X, n.C.Y)), SegDist(p, new(n.C.X, n.C.Y), new(n.A.X, n.A.Y))));
+        var clear = new Dictionary<(int, int), float>();
+        var start = new List<(int, int)>(); var goal = new HashSet<(int, int)>();
+        var near = tris.SelectMany(t => _adj![t]).Concat(tris).Distinct().ToList();
+        foreach (var t in tris)
+        {
+            var n = _stored[t];
+            for (int i = (int)MathF.Floor(MathF.Min(n.A.X, MathF.Min(n.B.X, n.C.X)) / g); i * g <= MathF.Max(n.A.X, MathF.Max(n.B.X, n.C.X)); i++)
+                for (int j = (int)MathF.Floor(MathF.Min(n.A.Y, MathF.Min(n.B.Y, n.C.Y)) / g); j * g <= MathF.Max(n.A.Y, MathF.Max(n.B.Y, n.C.Y)); j++)
+                {
+                    if (clear.ContainsKey((i, j)) || !Inside(n, i * g, j * g)) continue;
+                    var p = new Vector2(i * g, j * g);
+                    clear[(i, j)] = border.Count == 0 ? float.PositiveInfinity : border.Min(e => SegDist(p, e.Item1, e.Item2));
+                    if (near.Any(x => fromTris.Contains(x) && TriDist(p, _stored[x]) <= g)) start.Add((i, j));
+                    if (near.Any(x => toTris.Contains(x) && TriDist(p, _stored[x]) <= g)) goal.Add((i, j));
+                }
+        }
+        // the widest path (the largest clearance kept all the way) from the start points to the goal points
+        var best = new Dictionary<(int, int), float>();
+        var q = new PriorityQueue<(int, int), float>();
+        foreach (var p in start) { best[p] = clear[p]; q.Enqueue(p, -clear[p]); }
+        while (q.TryDequeue(out var p, out var negW))
+        {
+            float w = -negW;
+            if (w < best[p]) continue;
+            if (goal.Contains(p)) return 2 * w;
+            for (int di = -1; di <= 1; di++) for (int dj = -1; dj <= 1; dj++)
+            {
+                var m = (p.Item1 + di, p.Item2 + dj);
+                if ((di == 0 && dj == 0) || !clear.TryGetValue(m, out var c)) continue;
+                float nw = MathF.Min(w, c);
+                if (nw > best.GetValueOrDefault(m, -1)) { best[m] = nw; q.Enqueue(m, -nw); }
+            }
+        }
+        return 0;
+    }
+
+    /// <summary>The plugin whose navmesh holds a triangle.</summary>
+    public string PluginOf(NavGraph.TriRef tri) => Scene.Navmeshes.First(n => n.Geometry.FormKey == tri.Mesh).Plugin;
+
+    /// <summary>A step between neighbouring samples that the generous pass's links allow and the strict pass's do not, from a
+    /// sample in <paramref name="inside"/> to one outside it: where a removed stored link stops the strict pass.</summary>
+    public (int From, int To)? UnlinkedStep(IReadOnlySet<int> inside, AccessPass pass)
+    {
+        var ok = Passable(pass, true);
+        foreach (var k in inside.Order())
+            foreach (var n in Neighbours(k))
+                if (!inside.Contains(n) && ok[n] && !Joined(_samples[k].Tri, _samples[n].Tri, AccessPass.Strict) && !Joined(_samples[n].Tri, _samples[k].Tri, AccessPass.Strict)
+                    && (Joined(_samples[k].Tri, _samples[n].Tri, AccessPass.Generous) || Joined(_samples[n].Tri, _samples[k].Tri, AccessPass.Generous)))
+                    return (k, n);
+        return null;
+    }
+
+    /// <summary>The strips the generous pass crossed: those entered from <paramref name="before"/> (reach without strips) that
+    /// lead to samples only reached with them.</summary>
+    public IEnumerable<(int Strip, HashSet<NavGraph.TriRef> From, HashSet<NavGraph.TriRef> To)> StripsCrossed(IReadOnlySet<int> before, IReadOnlySet<int> after, AccessPass pass)
+    {
+        var ok = Passable(pass, true);
+        var found = new Dictionary<int, (HashSet<NavGraph.TriRef> From, HashSet<NavGraph.TriRef> To)>();
+        foreach (var k in before.Order())
+            foreach (var (n, id) in Bridged(k, pass, true, ok))
+                if (!before.Contains(n) && after.Contains(n))
+                {
+                    var e = found.TryGetValue(id, out var v) ? v : found[id] = (new(), new());
+                    e.From.Add(_samples[k].Tri); e.To.Add(_samples[n].Tri);
+                }
+        return found.Select(f => (f.Key, f.Value.From, f.Value.To));
+    }
+
     IEnumerable<int> Neighbours(int k)
     {
         var s = _samples[k];
@@ -232,10 +415,13 @@ public sealed class AccessNpcGround
     }
 
     /// <summary>Every sample a body of this pass reaches from <paramref name="from"/>, moving between neighbouring samples on
-    /// joined triangles without being stopped. With <paramref name="unread"/> false the strict pass ignores unread shapes
-    /// (used only to name what stopped it).</summary>
-    public HashSet<int> Reach(IEnumerable<int> from, AccessPass pass, bool unread = true)
+    /// joined triangles without being stopped, and for the generous pass across strips of thin walking ground. With
+    /// <paramref name="unread"/> false the strict pass ignores unread shapes; <paramref name="links"/> joins triangles as
+    /// another pass does and <paramref name="strips"/> turns strip crossing on or off (both used only to name what stopped a
+    /// pass).</summary>
+    public HashSet<int> Reach(IEnumerable<int> from, AccessPass pass, bool unread = true, AccessPass? links = null, bool? strips = null)
     {
+        bool cross = strips ?? pass == AccessPass.Generous;
         var ok = Passable(pass, unread);
         var body = Body(pass);
         var seen = new HashSet<int>(); var q = new Queue<int>();
@@ -248,10 +434,13 @@ public sealed class AccessNpcGround
                 if (seen.Contains(n) || !ok[n]) continue;
                 var t = _samples[n];
                 if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp) continue;
-                if (!Joined(s.Tri, t.Tri, pass) && !Joined(t.Tri, s.Tri, pass)) continue;
+                if (!Joined(s.Tri, t.Tri, links ?? pass) && !Joined(t.Tri, s.Tri, links ?? pass)) continue;
                 if (StoppersOn(s.P, t.P, pass, null, unread).Any()) continue;
                 seen.Add(n); q.Enqueue(n);
             }
+            if (cross)
+                foreach (var (n, _) in Bridged(k, pass, unread, ok))
+                    if (seen.Add(n)) q.Enqueue(n);
         }
         return seen;
     }

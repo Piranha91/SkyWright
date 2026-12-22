@@ -617,6 +617,9 @@ public interface IAccessArmView
 
     /// <summary>A reference as a modder names it in a sentence: its base's editor id and its form key.</summary>
     string Name(FormKey reference);
+
+    /// <summary>A cell as a reason's place names it: its editor id, or its form key when it has none.</summary>
+    string Place(string cell);
 }
 
 /// <summary>One load-door arrival into a cell: the door of that cell, where the arrival puts an actor, and the far door's cell

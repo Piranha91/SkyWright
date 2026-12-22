@@ -188,6 +188,13 @@ sealed class NpcAccessRun(AccessCheckInput input)
         }
 
         var stands = Stands(ground, seat, out var senseOpen);
+        // every start's reach for a body of one pass, with another pass's links or strip crossing (to name what stopped it)
+        HashSet<int> ReachWith(AccessPass body, AccessPass? links, bool? strips)
+        {
+            var set = new HashSet<int>();
+            foreach (var s in starts.Where(s => s.Only is null || s.Only == body)) set.UnionWith(ground.Reach(s.Samples, body, true, links, strips));
+            return set;
+        }
         List<(AccessStart Start, HashSet<int> Reach)> Reached(AccessPass pass) =>
             starts.Where(s => s.Only is null || s.Only == pass).Select(s => (s.Start, ground.Reach(s.Samples, pass))).ToList();
         var reach = new Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>>
@@ -198,7 +205,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             if (startWhy is not null) return new(AccessStep.Start, AccessStep.Start, startWhy, []);
             if (mine.All(s => s.Samples.Count == 0))
                 return new(AccessStep.Start, AccessStep.Start, pass == AccessPass.Strict ? StrictStartWhy(arm, view, c, ground) : null, []);
-            return Steps(ground, view, target, seat, stands, senseOpen, reach, pass);
+            return Steps(ground, view, target, seat, stands, senseOpen, reach, pass, ReachWith);
         }
         return new(null, One(AccessPass.Strict), One(AccessPass.Generous));
     }
@@ -322,7 +329,8 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// sit. When no allowed entry passes, the seat's four physical sides decide (plan 11.7): every side closed keeps the
     /// failure; a side open or narrowed earns nothing and leaves the use open.</summary>
     NpcStepResult Steps(AccessNpcGround g, IAccessArmView view, FormKey target, AccessSeatFacts seat, List<SeatApproach> stands, bool senseOpen,
-                        Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>> reach, AccessPass pass)
+                        Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>> reach, AccessPass pass,
+                        Func<AccessPass, AccessPass?, bool?, HashSet<int>> reachWith)
     {
         bool strict = pass == AccessPass.Strict;
         int seatRef = seat.Ref;
@@ -396,7 +404,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             AccessStep.SweepIntoSeat when first is { } s => NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured,
                 ("object", view.Name(g.Scene.Refs[s.Item2].Key)), ("mod", g.Scene.Refs[s.Item2].Plugin),
                 ("width", Width(g, s.Item2, s.Item1.Marker)), ("side", s.Item1.Side), ("target", targetName)),
-            _ => WalkWhy(g, view, stands, seatRef, targetName),
+            _ => WalkWhy(g, view, stands, seatRef, targetName, reachWith),
         };
         return new(failed, failed, reason, reachedFrom);
     }
@@ -427,14 +435,29 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// <summary>Why the strict pass did not reach an entry the generous pass may reach: an unread shape whose bounds stop it,
     /// a wall on walking ground while the calibration leaves walls open, or the entry band left open; anything else is named by
     /// a later turn.</summary>
-    NotAssessedReason WalkWhy(AccessNpcGround g, IAccessArmView view, List<SeatApproach> stands, int seatRef, string targetName)
+    NotAssessedReason WalkWhy(AccessNpcGround g, IAccessArmView view, List<SeatApproach> stands, int seatRef, string targetName,
+                              Func<AccessPass, AccessPass?, bool?, HashSet<int>> reachWith)
     {
+        // whether a reach comes within one raster square of an allowed entry's edge (the use point reached at all)
+        bool AtUse(HashSet<int> r, AccessPass pass) => stands.Any(a => Near(g, a.Edge, AccessNpcGround.Step, g.Body(pass).StepUp).Any(r.Contains));
+        string place = view.Place(g.Scene.Cell.ToString());
         foreach (var u in g.Scene.Unread)
         {
             if (u.KnownBounds is null) continue;
             var r = g.Scene.Refs[u.Ref];
             return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(r.Key)), ("file", u.What), ("why", u.Why), ("target", targetName));
         }
+        // a stored link removed where the triangles still share the edge: the strict body gets there with the generous links
+        var strictNow = reachWith(AccessPass.Strict, null, false);
+        if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, AccessPass.Generous, false), AccessPass.Strict)
+            && g.UnlinkedStep(strictNow, AccessPass.Strict) is { } cut)
+            return NotAssessedReason.Of(NotAssessedCode.RemovedLinkOnly, ("mod", g.PluginOf(g.Samples[cut.From].Tri)), ("place", place), ("target", targetName));
+        // a strip of walking ground too narrow for the raster: only the generous pass's strip crossing gets there
+        var before = reachWith(AccessPass.Generous, null, false);
+        var after = reachWith(AccessPass.Generous, null, true);
+        if (!AtUse(before, AccessPass.Generous) && AtUse(after, AccessPass.Generous)
+            && g.StripsCrossed(before, after, AccessPass.Generous).Select(c => g.StripWidth(c.Strip, c.From, c.To)).DefaultIfEmpty(-1).Min() is var narrow && narrow >= 0)
+            return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, ("target", targetName), ("width", Num(narrow)), ("place", place));
         if (!g.WallsStop)
             foreach (var a in stands)
                 if (g.StoppersAt(a.Stand, AccessPass.Strict, seatRef, unread: false).Concat(g.StoppersAt(a.Edge, AccessPass.Strict, seatRef, unread: false))

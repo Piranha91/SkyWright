@@ -70,6 +70,8 @@ public sealed class FixtureArmView : IAccessArmView
 
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 
+    public string Place(string cell) => _read.CellEditorId(FormKey.Factory(cell)) ?? cell;
+
     public string Name(FormKey reference)
     {
         string? edid = null;
