@@ -96,6 +96,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
         var before = AccessPreviousState.OfArm(AccessArms.WithoutSelection);
         cmp.Add(Compare(AccessComparisonKind.Literal, before, c, cs, cg));
         if (prev.Kind != AccessPreviousKind.Arm) cmp.Add(Compare(AccessComparisonKind.ViableVersion, prev, c, cs, cg));
+        // plan 13.2: a mod that places the use's own start (a named actor) also supplies a version of the use
+        foreach (var m in StartMods(use).Where(m => !prev.Mods.Contains(m, StringComparer.OrdinalIgnoreCase)))
+            cmp.Add(Compare(AccessComparisonKind.ViableVersion, AccessPreviousState.ModsOwnArm(m), c, cs, cg));
 
         if (cg.Failed is { } lostAt && cmp.Any(x => x.Verdict == AccessComparisonVerdict.Loss))
             return Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp);
@@ -138,6 +141,17 @@ sealed class NpcAccessRun(AccessCheckInput input)
                                                              || string.Equals(p, r.BasePlugin, StringComparison.OrdinalIgnoreCase)))
                                  .Select(m => m.Mod).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         return mods.Length == 0 ? before : AccessPreviousState.ModsOwnArm(mods);
+    }
+
+    /// <summary>The evaluated mods whose placement of a named use's actor wins in the combined setup (plan 13.2: changes that
+    /// touch the use's start). A changed package, the route's cells and the use's support are not yet followed here.</summary>
+    IReadOnlyList<string> StartMods(AccessUse use)
+    {
+        if (input.Arms is not { } arms || AccessActors.IsToken(use.ActorOrClass) || !FormKey.TryFactory(use.ActorOrClass, out var actor)) return [];
+        if (Arm(AccessArms.Combined).View is not { } view || view.CellOf(actor) is not { } cell) return [];
+        if (Ground(AccessArms.Combined, cell)?.Scene.Refs.FirstOrDefault(r => r.Key == actor) is not { } placed) return [];
+        return arms.Selection.Where(m => m.Plugins.Any(p => string.Equals(p, placed.Plugin, StringComparison.OrdinalIgnoreCase)))
+                             .Select(m => m.Mod).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     // ---- measuring one use in one setup (plan 2.5 steps 2 to 5) ------------------------------------------------------------
@@ -339,6 +353,15 @@ sealed class NpcAccessRun(AccessCheckInput input)
         var last = completion ? AccessStep.Completion : AccessStep.SweepIntoSeat;
         var reached = reach[pass];
 
+        if (stands.Count == 0 && g.Scene.Unread.FirstOrDefault(u => u.Ref == seatRef) is { } unreadSeat)
+        {
+            // the seat's own shape could not be read, so where it is entered is unknown: open for the strict pass, possible for
+            // the generous one (plan 2.4)
+            var self = g.Scene.Refs[seatRef];
+            return strict ? new(AccessStep.WalkingGroundAtUsePoint, AccessStep.WalkingGroundAtUsePoint,
+                                NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(self.Key)), ("file", unreadSeat.What), ("why", unreadSeat.Why), ("target", targetName)), [])
+                          : new(null, last, null, []);
+        }
         if (stands.Count == 0)
         {
             var why = senseOpen ? NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", targetName), ("sides", SidesOf(g, seatRef))) : null;
