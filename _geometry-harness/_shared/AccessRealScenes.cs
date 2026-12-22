@@ -18,7 +18,12 @@ namespace HarnessShared;
 /// <summary>One arm opened whole: its walk, its plugins in load order (their paths), how it reads a model file (its own folders
 /// and archives), which folder provides each of its plugins, and what to close when the source is done.</summary>
 public sealed record AccessOpenedArm(AccessOrderRead Read, IReadOnlyList<ISkyrimModGetter> Mods, IReadOnlyList<string> Paths,
-                                     AccessShapeSource Shape, Func<string, string?> ProviderOf, IDisposable? Owner);
+                                     AccessShapeSource Shape, Func<string, string?> ProviderOf, IDisposable? Owner)
+{
+    /// <summary>A model file's identity in this arm for a saved result's key: who provides it and a digest of its bytes (null:
+    /// the digest of the shape as read, which parses the file).</summary>
+    public Func<string, string>? ModelDigest { get; init; }
+}
 
 /// <summary>Opens an arm by its plugin and folder lists (in the candidate arm's order and priority). <c>candidatePath</c> is the
 /// evaluation's own candidate file for the previous and the candidate arm, null for a synthesised arm.</summary>
@@ -142,7 +147,10 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     (AccessArmBuild, string) Opened(string arm, AccessOpenedArm a, string how)
     {
         var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, _judge, JudgeOrder)
-        { Progress = Progress is { } p ? line => p($"   [{arm}] {line}") : null };
+        {
+            Progress = Progress is { } p ? line => p($"   [{arm}] {line}") : null,
+            ModelDigest = a.ModelDigest ?? (model => a.Shape(model) is var r ? $"{r.Provider}|{r.ContentSha256 ?? "unread: " + r.UnreadWhy}" : ""),
+        };
         AccessMeshReader meshes = path => a.Shape(path).Facts;
         return (new AccessArmBuild(arm, [], a.Paths, meshes) { View = view }, how);
     }
@@ -193,6 +201,8 @@ public sealed class AccessReadArmView : IAccessArmView
     }
     public readonly Stopwatch Clock = Stopwatch.StartNew();
     public Action<string>? Progress { get; init; }
+    /// <summary>A model file's identity in this arm (its provider and a digest of its bytes), for a saved result's key.</summary>
+    public Func<string, string> ModelDigest { get; init; } = model => "not given";
     /// <summary>The arm's own order walk this view reads.</summary>
     public AccessOrderRead Read => _read;
 

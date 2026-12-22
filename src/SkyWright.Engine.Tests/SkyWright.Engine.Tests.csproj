@@ -54,6 +54,7 @@
     <Compile Include="..\..\_geometry-harness\_shared\AccessCheckLines.cs" Link="Harness\AccessCheckLines.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessPluginReads.cs" Link="Harness\AccessPluginReads.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedResults.cs" Link="Harness\AccessSavedResults.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessSavedRun.cs" Link="Harness\AccessSavedRun.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\PluginOpen.cs" Link="Harness\PluginOpen.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\NavViews.cs" Link="Harness\NavViews.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\BaseGamePlugins.cs" Link="Harness\BaseGamePlugins.cs" />

@@ -140,7 +140,27 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
         }
         var providers = arm.Cfg.Plugins.ToDictionary(p => p.Name, p => p.Provider, StringComparer.OrdinalIgnoreCase);
         return new AccessOpenedArm(arm.Read, arm.Mods, arm.Cfg.OrderedPaths.ToList(), model => Shape(arm, model),
-                                   p => providers.TryGetValue(p, out var pv) ? pv : null, arm);
+                                   p => providers.TryGetValue(p, out var pv) ? pv : null, arm) { ModelDigest = model => Digest(arm, model) };
+    }
+
+    readonly Dictionary<string, string> _digests = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Model files hashed for saved results' keys (not from the cache), and the seconds spent reading and hashing them.</summary>
+    public int ModelsHashed { get; private set; }
+    public double HashSeconds { get; private set; }
+
+    /// <summary>A model file's identity in <paramref name="arm"/>: who provides it and SHA-256 of its bytes, read once per source
+    /// file whichever arm asks; the file is not parsed.</summary>
+    string Digest(AccessOpenArm arm, string model)
+    {
+        var src = arm.Source(model);
+        if (src is null) return "no file of this path is in the load order";
+        string provider = src.OwningMod ?? (src.Kind == AssetKind.Bsa ? Path.GetFileName(src.ArchivePath ?? src.ProviderName) : src.ProviderName);
+        string key = AccessArmCompare.Identity(src) + "|" + model;
+        lock (_digests) if (_digests.TryGetValue(key, out var hit)) return hit;
+        var sw = Stopwatch.StartNew();
+        var (bytes, err) = AssetResolver.ReadPlacementSource(src);
+        string d = bytes is null ? $"{provider}|could not be read ({err})" : $"{provider}|{AccessSavedKey.Of(bytes)}";
+        lock (_digests) { ModelsHashed++; HashSeconds += sw.Elapsed.TotalSeconds; return _digests[key] = d; }
     }
 
     AccessShapeRead Shape(AccessOpenArm arm, string model)

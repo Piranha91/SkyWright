@@ -27,6 +27,7 @@
     <Compile Include="..\_shared\PluginOpen.cs" Link="PluginOpen.cs" />
     <Compile Include="..\_shared\AccessPluginReads.cs" Link="AccessPluginReads.cs" />
     <Compile Include="..\_shared\AccessSavedResults.cs" Link="AccessSavedResults.cs" />
+    <Compile Include="..\_shared\AccessSavedRun.cs" Link="AccessSavedRun.cs" />
     <Compile Include="..\_shared\LastSighting.cs" Link="LastSighting.cs" />
     <Compile Include="..\_shared\NavViews.cs" Link="NavViews.cs" />
     <Compile Include="..\_shared\BaseGamePlugins.cs" Link="BaseGamePlugins.cs" />

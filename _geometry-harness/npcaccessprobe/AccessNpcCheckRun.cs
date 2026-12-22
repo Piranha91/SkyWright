@@ -28,6 +28,11 @@ public static class AccessNpcCheckRun
         /// <summary>Read each plugin file once in the run and replay it in every setup's own order (plan 13.70 (1)); false: each
         /// setup reads its plugins itself.</summary>
         public bool SharedReads { get; init; }
+        /// <summary>The folder of saved results (null: none): each room's result is reused when its key matches and saved after it is
+        /// judged (AccessSavedRun).</summary>
+        public string? SavedResults { get; init; }
+        /// <summary>Judge every room afresh and say, per room, whether the result is byte-equal to the saved one it would have reused.</summary>
+        public bool SavedVerify { get; init; }
     }
 
     public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
@@ -36,6 +41,8 @@ public static class AccessNpcCheckRun
     public static Summary Run(Input input, Action<string> log)
     {
         var total = Stopwatch.StartNew();
+        double startup;
+        using (var me = Process.GetCurrentProcess()) startup = (DateTime.Now - me.StartTime).TotalSeconds;
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
         var calibration = AccessCalibration.ReadFile(input.Calibration);
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
@@ -67,9 +74,20 @@ public static class AccessNpcCheckRun
                                               ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default, asked)
         { Arms = source.Selection, Scenes = source };
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
+        AccessSavedRun? saved = null;
+        if (input.SavedResults is { } store)
+        {
+            var parts = new AccessRunParts(AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location), AccessRunParts.FileDigest(typeof(AccessNpcCheckRun).Assembly.Location),
+                                           AccessRunParts.FileDigest(input.Calibration), tableSha,
+                                           AccessSavedKey.Of(AccessJson.Write(checkInput.Limits) + "|" + AccessJson.Write(checkInput.Setup)));
+            saved = new AccessSavedRun(source, orders, asked, parts, store, input.SavedVerify);
+            log($"   saved results in {store}: keys of {saved.Rooms.Count} rooms made (setups opened {saved.OpenSeconds:0.0} s, inputs {saved.InputSeconds:0.0} s, "
+                + $"model files {saved.ModelSeconds:0.0} s ({opener.ModelsHashed:N0} hashed in {opener.HashSeconds:0.0} s), lookup {saved.LookupSeconds:0.0} s); "
+                + $"{saved.Rooms.Count - saved.Judge.Count} reused, {saved.Judge.Count} to judge{(input.SavedVerify ? " (verifying: every room judged)" : "")}");
+        }
         // before the check, each judged room's walking ground in the combined arm: its samples, the seconds to build it, and the
         // seconds of one reach of each pass from all its starts, so a room the check spends long on can be told by its size
-        foreach (var cell in view.Cells.Where(view.Judged))
+        foreach (var cell in view.Cells.Where(view.Judged).Where(c => saved is null || saved.Judge.Contains(c)))
         {
             if (view.Scene(cell) is not { } scene) continue;
             var gw = Stopwatch.StartNew();
@@ -88,8 +106,29 @@ public static class AccessNpcCheckRun
         }
         log($"   check: {source.Log.Count} arm(s) open; judging {(input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
         var checkClock = Stopwatch.StartNew();
-        var result = NpcAccessCheck.Run(checkInput, lines.Options(input.HeartbeatInterval, input.Budget));
-        lines.Counters(result.SearchWork, result.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
+        AccessCheckResult Check(AccessCheckInput ci)
+        {
+            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget));
+            lines.Counters(r.SearchWork, r.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
+            return r;
+        }
+        AccessCheckResult result;
+        IReadOnlyList<AccessRoomReuse>? reuse = null;
+        if (saved is null) result = Check(checkInput);
+        else
+        {
+            (result, reuse) = saved.Finish(judge => Check(checkInput with { Cells = judge }));
+            foreach (var r in reuse)
+                log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "nothing was saved for it"))}"
+                    + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use stopped at the budget)")}" : "; not saved")
+                    + (r.SameAsSaved is { } same ? same ? "; the fresh result is byte-equal to the saved one" : "; THE FRESH RESULT DIFFERS FROM THE SAVED ONE" : ""));
+            if (saved.SaveProblem is { } problem) log("   " + problem);
+            if (saved.StaleRemoved > 0) log($"   saved results: {saved.StaleRemoved} temporary file(s) a stopped run left were removed");
+            File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved complete\tsame as saved\twhy" }
+                .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}")));
+        }
+        string answers = AccessSavedKey.Of(AccessSavedRun.Answers(result));
+        log($"   answers sha256 {answers}");
         var checkSeconds = checkClock.Elapsed.TotalSeconds;
         var checkEnd = view.Clock.Elapsed;
         File.WriteAllText(Path.Combine(input.Output, "npc-access.json"), AccessJson.Write(result));
@@ -116,6 +155,16 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| earlier setups built, cause searches (result.Work) | {result.Work.EarlierSetupsBuilt}, {result.Work.CauseSearches} |");
         md.AppendLine($"| model files read (not from cache); seconds | {opener.ShapesRead:N0}; {N(opener.ShapeSeconds)} |");
         md.AppendLine($"| the check itself (s) | {N(checkSeconds)} |");
+        md.AppendLine($"| start-up before the run (s) | {N(startup)} |");
+        md.AppendLine($"| answers (SHA-256 of the result without its work counters) | {answers} |");
+        if (saved is not null && reuse is not null)
+        {
+            md.AppendLine($"| saved results: rooms reused / judged | {reuse.Count(r => r.Reused):N0} / {reuse.Count(r => !r.Reused):N0} |");
+            md.AppendLine($"| keys: setups opened, inputs, model files ({opener.ModelsHashed:N0} hashed), lookup (s) | {N(saved.OpenSeconds)}, {N(saved.InputSeconds)}, {N(saved.ModelSeconds)} ({N(opener.HashSeconds)} reading and hashing), {N(saved.LookupSeconds)} |");
+            if (saved.SaveProblem is { } sp) md.AppendLine($"| saved results not written | {sp} |");
+            if (reuse.Any(r => r.SameAsSaved is not null))
+                md.AppendLine($"| verifying: fresh results byte-equal to the saved / differing | {reuse.Count(r => r.SameAsSaved == true):N0} / {reuse.Count(r => r.SameAsSaved == false):N0} |");
+        }
         md.AppendLine($"| whole run (s) | {N(total.Elapsed.TotalSeconds)} |");
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
@@ -163,7 +212,7 @@ public static class AccessNpcCheckRun
         foreach (var (arm, _, _) in source.Log)
         {
             if (source.Build(arm, []) is not { View: AccessReadArmView v }) continue;
-            foreach (var cell in v.Cells.Where(v.Judged))
+            foreach (var cell in v.Cells.Where(v.Judged).Where(c => saved is null || saved.Judge.Contains(c)))
             {
                 if (v.Scene(cell) is not { } scene) continue;
                 var g = new AccessNpcGround(scene, calibration);
