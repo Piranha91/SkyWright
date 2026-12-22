@@ -2623,7 +2623,7 @@
       "generousInclusive": false,
       "strict": 144,
       "strictInclusive": true,
-      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists. Game c1, walking through standing: 144 u passed 6 of 6 (9 of 9 over b1a, b2 and c1, settled), 140 u refused 6 of 6 (0 of 11 over b2, b4 and c1), 142 u passed once and was refused once (mixed, one game), 148 u passed 4 of 4 (one game). Game c2's head-room walks ran after its race block and are set apart as changed player state (plan 13.57): they stay observations and count neither for nor against any value, so 148 u stays at c1's 4 of 4 in one game and 142 u at c1's 1 of 2. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
+      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists. Game c1, walking through standing: 144 u passed 6 of 6 (9 of 9 over b1a, b2 and c1, settled), 140 u refused 6 of 6 (0 of 11 over b2, b4 and c1), 142 u passed once and was refused once (mixed, one game), 148 u passed 4 of 4 (one game). Game c2's head-room walks ran after its race block and are set apart as changed player state (plan 13.57): they stay observations and count neither for nor against any value, so 148 u stays at c1's 4 of 4 in one game and 142 u at c1's 1 of 2. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Games c3 and c3c (plan 13.88): 148 u passed 2 of 2 in each, so 148 u stands at 8 of 8 over c1, c3 and c3c; 142 u passed 2 of 2 in each, so over all games it passed 5 of 6, a frequency that settles nothing.",
       "counts": [
         {
           "class": "ceiling 140 u, standing (b2 2, b4 3, c1 6)",
@@ -2810,34 +2810,50 @@
           ]
         },
         {
-          "class": "ceiling 142 u, standing (c1 2): passed once (P3H142#c1), refused once (P3H142#c2)",
+          "class": "ceiling 142 u, standing: passed 5 of 6 over all games, a frequency and never one outcome (c1: passed once, P3H142#c1, refused once, P3H142#c2; c3 re-scored after the game with the corrected control (plan 13.73, 13.74): passed 2 of 2; c3c: passed 2 of 2)",
           "at": [
             142
           ],
-          "numerator": 1,
-          "denominator": 2,
+          "numerator": 5,
+          "denominator": 6,
           "scored": true,
           "technique": "walked through standing",
           "games": [
             {
               "game": "c1",
               "trials": 2
+            },
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
             }
           ]
         },
         {
-          "class": "ceiling 148 u, standing (c1 4)",
+          "class": "ceiling 148 u, standing (c1 4, c3 re-scored after the game with the corrected control (plan 13.73, 13.74) 2, c3c 2)",
           "at": [
             148
           ],
-          "numerator": 4,
-          "denominator": 4,
+          "numerator": 8,
+          "denominator": 8,
           "scored": true,
           "technique": "walked through standing",
           "games": [
             {
               "game": "c1",
               "trials": 4
+            },
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
             }
           ]
         }
@@ -2871,7 +2887,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md (Head room)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md (6. What the instrument got wrong)",
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -3497,7 +3515,7 @@
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Games c3 and c3c (plan 13.88) each landed the 112 u ledge from placed 96 and 128 u, once each: 112 u now stands at 8 of 8 over c1, c3 and c3c, settled at its own value. The row's strict end stays 64 u: from a placed start 96 u before the face the 88 and 96 u ledges were refused 0 of 5 each, so 112 u lends no end to the heights below it; it holds for the 112 u ledge and those starts only.",
       "counts": [
         {
           "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4, c2 2)",
@@ -3792,12 +3810,12 @@
           ]
         },
         {
-          "class": "onto a 112 u tile ledge from 96 u and 128 u back (c1: y96 twice and y128 twice, all landed)",
+          "class": "onto a 112 u tile ledge from 96 u and 128 u back (c1: y96 twice and y128 twice; c3 re-scored after the game with the corrected control (plan 13.73, 13.74): y96 and y128 once each; c3c: y96 and y128 once each; all landed)",
           "at": [
             112
           ],
-          "numerator": 4,
-          "denominator": 4,
+          "numerator": 8,
+          "denominator": 8,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
           "pace": "standing",
@@ -3809,6 +3827,14 @@
             {
               "game": "c1",
               "trials": 4
+            },
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
             }
           ]
         },
@@ -4026,7 +4052,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/driver/extract_c2.out (P5e)"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/driver/extract_c2.out (P5e)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -8050,7 +8078,7 @@
       "generousInclusive": false,
       "strict": 16.0,
       "strictInclusive": true,
-      "known": "On a body of the animated-static collision layer (SKYL_ANIMSTATIC) the crosshair also takes a target whose collision lies within a side reach R of the aim line plus the body's own Havok radius: sideways only, flat-ended, cut at the pick length and at the first other reference on the line. On a static body (SKYL_STATIC) the crosshair is a thin ray with no side reach (the map panel: 193 of 193 c1 looks with the thin ray alone; a side reach there gave 42 extra looks). Other layers were not sampled, so the row says nothing for them. Strict end 16.0 u: the game's own pick radius setting (fActivatePickRadius reads 16.0); every fitted R lies above it, and at R 16.0 the rule credits no look the game did not name (chest 135 of 135, door 192 of 192). Generous end 17.3 u = 16.58 (the largest fitted R, the door's) + 0.32 (the eye-position error: the camera, used as the eye, lies up to 0.32 u from the commanded eye) + 0.4 (the bracket error, the larger of the report's 0.3 to 0.4 u at 70 to 100 u) = 17.30 u, not rounded down (plan 13.47 (3)); no named look of either target lies beyond it. That derivation answers where the named looks end, not whether a look aimed outside the end is taken: the c1 looks aimed outside 17.3 u are, per target and distance, the chest 0 of 3 at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 7 at 20 to 25, 0 of 9 at 25 to 35 and 0 of 4 at 35 to 60 u, and the door none at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 2 at 20 to 25 and 0 of 6 at 25 to 35 u (the observations); no count pools them, and the generous end rests on the chest's three nearest (0 of 3, 17.35 to 17.84 u). The chest and the door are fitted apart: chest R 16.33 to 16.39 on 187 of 187 looks, door R 16.42 to 16.58 on 226 of 226; the brackets are disjoint, so no common exact fit is claimed (plan 13.47 (2)). The lever (198 of 201 at R 16.45 with the handle turned 45 degrees; its rest pose is not established) is an observation, not an end. Game b5's reach looks (69 of 69 on each, at R 16.5) were not fitted and agree. The fit rests on one fresh game: the crosshair scans were made in game c1 alone (lab/RESULTS-c1.md, 'Crosshair scan'; lab/scan-shapes/REPORT.md, from runs/c1/log.jsonl); b5's looks test the rule at R 16.5 only and are not looks at either end. So the settled view holds both ends open (plan 13.20). The vertical scans of games c2s and c2 are in and do not settle them: their frozen scoring (lab/driver/score_c2add.py) places each target's top and bottom edge on its centre line, and the two games agree to 0.01 u (door bottom 13.5 u and top 13.6 u in front of the collision box's front face, the top 16.0 u below the box top; chest bottom 20.0 u in front of the box front at the floor; chest top 11.3 u behind the back face, 16.1 u above the top; the map panel control 0.81 and 0.82 u outside its box). Edge points are not looks scored by the side-reach rule: neither game's looks have been replayed through the scan-shapes rule at R 16.0 and R 17.3 by target, so no count at either end names c2s or c2. What is missing for each end is a second game's count at that value: the c2s or c2 looks the rule credits at R 16.0, every one named by the game, and for the generous end, looks aimed 17.3 to 18.0 u to the side of each target (past its Havok radius), none taken, at least four per target over at least two games: c1 gives the chest three such looks and the door none. Whether the c2s and c2 looks add any outside 17.3 u is not known until those games' looks (lab/runs/c2s and lab/runs/c2, log.jsonl) are replayed through the frozen scan-shapes model (lab/scan-shapes). Scope: the animated-static layer; the target in the view and at the distance of its trials (eyeDistance 76.3 to 157.1 u, a machine field: the chest's own trials looked from 100.7 to 157.1 u, the door's from 76.3 to 101.6 u); the stretch between the aim line and the body unobstructed. Whether a static wall in that stretch cuts the reach is not measured (a lab test is being built, plan 13.47 (5)); a detector gets the ends only by stating that layer, both conditions and an eye distance inside that range (ForScope); a use that states no eye distance, or one outside it, gets the row open with the reason.",
+      "known": "On a body of the animated-static collision layer (SKYL_ANIMSTATIC) the crosshair also takes a target whose collision lies within a side reach R of the aim line plus the body's own Havok radius: sideways only, flat-ended, cut at the pick length and at the first other reference on the line. On a static body (SKYL_STATIC) the crosshair is a thin ray with no side reach (the map panel: 193 of 193 c1 looks with the thin ray alone; a side reach there gave 42 extra looks). Other layers were not sampled, so the row says nothing for them. Strict end 16.0 u: the game's own pick radius setting (fActivatePickRadius reads 16.0); every fitted R lies above it, and at R 16.0 the rule credits no look the game did not name (chest 135 of 135, door 192 of 192). Generous end 17.3 u = 16.58 (the largest fitted R, the door's) + 0.32 (the eye-position error: the camera, used as the eye, lies up to 0.32 u from the commanded eye) + 0.4 (the bracket error, the larger of the report's 0.3 to 0.4 u at 70 to 100 u) = 17.30 u, not rounded down (plan 13.47 (3)); no named look of either target lies beyond it. That derivation answers where the named looks end, not whether a look aimed outside the end is taken: the c1 looks aimed outside 17.3 u are, per target and distance, the chest 0 of 3 at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 7 at 20 to 25, 0 of 9 at 25 to 35 and 0 of 4 at 35 to 60 u, and the door none at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 2 at 20 to 25 and 0 of 6 at 25 to 35 u (the observations); no count pools them, and the generous end rests on the chest's three nearest (0 of 3, 17.35 to 17.84 u). The chest and the door are fitted apart: chest R 16.33 to 16.39 on 187 of 187 looks, door R 16.42 to 16.58 on 226 of 226; the brackets are disjoint, so no common exact fit is claimed (plan 13.47 (2)). The lever (198 of 201 at R 16.45 with the handle turned 45 degrees; its rest pose is not established) is an observation, not an end. Game b5's reach looks (69 of 69 on each, at R 16.5) were not fitted and agree. The fit rests on one fresh game: the crosshair scans were made in game c1 alone (lab/RESULTS-c1.md, 'Crosshair scan'; lab/scan-shapes/REPORT.md, from runs/c1/log.jsonl); b5's looks test the rule at R 16.5 only and are not looks at either end. So the settled view holds both ends open (plan 13.20). The vertical scans of games c2s and c2 are in and do not settle them: their frozen scoring (lab/driver/score_c2add.py) places each target's top and bottom edge on its centre line, and the two games agree to 0.01 u (door bottom 13.5 u and top 13.6 u in front of the collision box's front face, the top 16.0 u below the box top; chest bottom 20.0 u in front of the box front at the floor; chest top 11.3 u behind the back face, 16.1 u above the top; the map panel control 0.81 and 0.82 u outside its box). Edge points are not looks scored by the side-reach rule: neither game's looks have been replayed through the scan-shapes rule at R 16.0 and R 17.3 by target, so no count at either end names c2s or c2. What is missing for each end is a second game's count at that value: the c2s or c2 looks the rule credits at R 16.0, every one named by the game, and for the generous end, looks aimed 17.3 to 18.0 u to the side of each target (past its Havok radius), none taken, at least four per target over at least two games: c1 gives the chest three such looks and the door none. Whether the c2s and c2 looks add any outside 17.3 u is not known until those games' looks (lab/runs/c2s and lab/runs/c2, log.jsonl) are replayed through the frozen scan-shapes model (lab/scan-shapes). Scope: the animated-static layer; the target in the view and at the distance of its trials (eyeDistance 76.3 to 157.1 u, a machine field: the chest's own trials looked from 100.7 to 157.1 u, the door's from 76.3 to 101.6 u); the stretch between the aim line and the body unobstructed. Whether a static wall in that stretch cuts the reach is not measured (a lab test is being built, plan 13.47 (5)); a detector gets the ends only by stating that layer, both conditions and an eye distance inside that range (ForScope); a use that states no eye distance, or one outside it, gets the row open with the reason. The blocked side (item 8 of games c3 and c3c, plan 13.88; both games valid, their direct and outer controls passing): a 2 u static blocker standing between the aim line and the chest did not cut the side reach at aims 10 to 18 u beside the chest's box side (4 of 4 at each, as without it), and at 22 u the chest was named in no phase. The aims are measured from the chest's collision box side, not as the R of this row, so these are counts with no value of R and move no end. The condition 'stretch between the aim line and the body unobstructed' stays: one blocker shape and one chest were tried. Item 7 (layer copies) gives no row: no copy was named at its centre in either game, so the construction failed and nothing about the layers follows.",
       "counts": [
         {
           "class": "RChest: c1 looks the rule credits at R 16.0, every one named by the game (143 named, 8 missed within one bracket of an edge, none credited that the game did not name)",
@@ -8101,6 +8129,142 @@
             {
               "game": "c1",
               "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 10 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 12 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 14 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 16 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 18 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 22 u beside the chest's box side: named 0 of 12 over the three phases (c3 6, c3c 6): no side reach here",
+          "numerator": 0,
+          "denominator": 12,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 6
+            },
+            {
+              "game": "c3c",
+              "trials": 6
+            }
+          ]
+        },
+        {
+          "class": "blocked side, direct control BSd (chest centred on the aim line): named 8 of 8 (c3 4, c3c 4)",
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 4
+            },
+            {
+              "game": "c3c",
+              "trials": 4
+            }
+          ]
+        },
+        {
+          "class": "blocked side, outer control BSo (chest side 60 u from the aim line): named 0 of 24 (c3 12, c3c 12)",
+          "numerator": 0,
+          "denominator": 24,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 12
+            },
+            {
+              "game": "c3c",
+              "trials": 12
             }
           ]
         }
@@ -8224,7 +8388,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2s-add.md (Vertical scan)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md (Vertical scan)",
         "settling: the scans rest on game c1 alone; the vertical scans of c2s and c2 give edge points, not looks scored at R 16.0 or R 17.3, so both ends stay open until those games' looks are replayed through the scan-shapes rule",
-        "exposures outside the candidate generous end: impl/Scal/t9/exposures9.py over lab/scan-shapes/looks.json (game c1) with the frozen scoring (model.py --thin-bare --cyl), per target and distance band in impl/Scal/t9/exposures9.json; the lever is left out (its rest pose is not established) and the map panel is static (no side reach)"
+        "exposures outside the candidate generous end: impl/Scal/t9/exposures9.py over lab/scan-shapes/looks.json (game c1) with the frozen scoring (model.py --thin-bare --cyl), per target and distance band in impl/Scal/t9/exposures9.json; the lever is left out (its rest pose is not established) and the map panel is static (no side reach)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (item 8)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-PREP-C3.md (Item 8)"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",

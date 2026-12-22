@@ -813,7 +813,8 @@ public class AccessCalibrationTests
         Assert.Equal([("RChest", 135, 135), ("RDoor", 192, 192)], strict);
         var generous = e.Counts.Where(c => c.At.Contains(17.3f)).Select(c => (c.Class[..c.Class.IndexOf(':')], c.Numerator, c.Denominator)).ToList();
         Assert.Equal([("RChest", 0, 3)], generous);
-        Assert.All(e.Counts, c => Assert.Equal([("c1", c.Denominator)], c.Games.Select(x => (x.Game, x.Trials))));
+        // the blocked side of games c3 and c3c (turn 11) is the only other game's count, and it gives no value of R
+        Assert.All(e.Counts.Where(c => !c.Class.StartsWith("blocked side", StringComparison.Ordinal)), c => Assert.Equal([("c1", c.Denominator)], c.Games.Select(x => (x.Game, x.Trials))));
         Assert.All(e.Counts, c => Assert.StartsWith("first person standing", c.Scope?.Technique ?? ""));
         // the residuals apart: the chest's and the door's brackets are disjoint, so no common fit is entered
         var chest = e.Observations.Single(o => o.Context.StartsWith("RChest, closed", StringComparison.Ordinal));
@@ -861,7 +862,7 @@ public class AccessCalibrationTests
                 c["games"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["game"] = "c2", ["trials"] = 4 });
                 c["denominator"] = (int)c["denominator"]! + 4;
                 if ((int)c["numerator"]! > 0) c["numerator"] = (int)c["numerator"]! + 4;
-                if (c["at"]!.AsArray().Any(v => Math.Abs((double)v! - 17.3) < 1e-3)) c["at"] = new System.Text.Json.Nodes.JsonArray(17.3);
+                if (c["at"] is System.Text.Json.Nodes.JsonArray atList && atList.Any(v => Math.Abs((double)v! - 17.3) < 1e-3)) c["at"] = new System.Text.Json.Nodes.JsonArray(17.3);
             }
         })), "two-games.json");
         var both = two.ForScope(id, AnimStaticPick);
@@ -1029,7 +1030,7 @@ public class AccessCalibrationTests
         Assert.All(ladder, c => Assert.True(c.Numerator > 0, $"'{c.Class}' has no landing"));
         Assert.All(ladder, c => Assert.Equal((new AccessSpan(96, 128), (AccessSpan?)null), (c.Scope!.Start, c.Scope.TakeOff)));
         var top = ladder.Single(c => c.At[0] == 112);
-        Assert.Equal((4, 4), (top.Numerator, top.Denominator));
+        Assert.Equal((8, 8), (top.Numerator, top.Denominator));   // c1 4, with games c3 and c3c 2 each (turn 11)
         Assert.Contains("no failing height was found up to 112 u", e.Known, StringComparison.Ordinal);
     }
 
@@ -1062,8 +1063,9 @@ public class AccessCalibrationTests
         var height = cal.Entry(AccessBehaviours.PlayerBodyHeight).Counts;
         var h140 = height.Single(c => c.Class == "ceiling 140 u, standing (b2 2, b4 3, c1 6)");
         Assert.Equal((0, 11), (h140.Numerator, h140.Denominator));
-        Assert.Equal((1, 2), height.Where(c => c.At.SequenceEqual([142f])).Select(c => (c.Numerator, c.Denominator)).Single());
-        Assert.Equal((4, 4), height.Where(c => c.At.SequenceEqual([148f])).Select(c => (c.Numerator, c.Denominator)).Single());
+        // with games c3 and c3c (turn 11): 142 u 5 of 6 over all games, 148 u 8 of 8
+        Assert.Equal((5, 6), height.Where(c => c.At.SequenceEqual([142f])).Select(c => (c.Numerator, c.Denominator)).Single());
+        Assert.Equal((8, 8), height.Where(c => c.At.SequenceEqual([148f])).Select(c => (c.Numerator, c.Denominator)).Single());
         Assert.Equal(new AccessBand(140, false, 144, true), cal.ForVerdict(AccessBehaviours.PlayerBodyHeight).Band);
         // the gap crossed sprinting with no jump: 3 of 3 at 136 and 144 u in c1 alone stay counts; 128 u 4 of 4 over b3 and
         // c1 settles the strict end (plan 13.52 (1), the test below), and 152 u, 3 of 3 in c1 alone, is an observation
@@ -1321,9 +1323,10 @@ public class AccessCalibrationTests
         Assert.Equal(14, cal.Entries.Values.SelectMany(x => x.Observations).Where(Marked).Sum(o => o.Denominator));
         Assert.All(stand.Observations.Where(Marked), o => Assert.Contains("0.1 to 3.2 u forward of the placed spot", o.Context, StringComparison.Ordinal));
         // and they change no count: 112 u standing and the 142 and 148 u ceilings stay c1's, and no count of either row names c2
-        Assert.Equal((4, 4, "c1"), stand.Counts.Where(c => c.At.SequenceEqual([112f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
-        Assert.Equal((4, 4, "c1"), height.Counts.Where(c => c.At.SequenceEqual([148f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
-        Assert.Equal((1, 2, "c1"), height.Counts.Where(c => c.At.SequenceEqual([142f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
+        // c2's set-apart attempts joined neither count; games c3 and c3c did (turn 11)
+        Assert.Equal((8, 8, "c1,c3,c3c"), stand.Counts.Where(c => c.At.SequenceEqual([112f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
+        Assert.Equal((8, 8, "c1,c3,c3c"), height.Counts.Where(c => c.At.SequenceEqual([148f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
+        Assert.Equal((5, 6, "c1,c3,c3c"), height.Counts.Where(c => c.At.SequenceEqual([142f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
         // (the 64 u standing count and the 144 u ceiling hold c2's attempts from before its race block: ruling (4), turn 10)
         Assert.Empty(stand.Counts.Where(c => c.Games.Any(g => g.Game == "c2") && c.At.Any(v => v <= 112) && !c.At.SequenceEqual([64f])).Select(c => c.Class));
         Assert.Empty(height.Counts.Where(c => c.Games.Any(g => g.Game == "c2") && !c.At.SequenceEqual([144f])).Select(c => c.Class));
@@ -1774,5 +1777,33 @@ public class AccessCalibrationTests
         Assert.Equal([4, 0, 4, 4, 0, 0, 0, 0], roofed.Select(k => k.Numerator));
         // game c1 released W by time: observations, joining no count
         Assert.Equal(16, e.Observations.Count(o => o.Context.StartsWith("game c1,", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Games_c3_and_c3c_add_their_112_u_landings_their_head_room_walks_and_the_blocked_side()
+    {
+        // plan 13.88: c3's attempts count re-scored where c3c passes its controls and agrees
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        AccessCount At(string id, float v) => cal.Entry(id).Counts.Single(c => c.At.SequenceEqual([v]) && c.Scope is not null);
+        var l112 = At(AccessBehaviours.PlayerJumpStandingHeight, 112);
+        Assert.Equal((8, 8), (l112.Numerator, l112.Denominator));
+        Assert.Equal([("c1", 4), ("c3", 2), ("c3c", 2)], l112.Games.Select(g => (g.Game, g.Trials)));
+        Assert.Contains("c3 re-scored after the game with the corrected control", l112.Class, StringComparison.Ordinal);
+        Assert.Equal(64f, cal.ForVerdict(AccessBehaviours.PlayerJumpStandingHeight).Band.Strict);
+        var h148 = At(AccessBehaviours.PlayerBodyHeight, 148);
+        Assert.Equal((8, 8), (h148.Numerator, h148.Denominator));
+        var h142 = At(AccessBehaviours.PlayerBodyHeight, 142);
+        Assert.Equal((5, 6), (h142.Numerator, h142.Denominator));
+        Assert.Equal([("c1", 2), ("c3", 2), ("c3c", 2)], h142.Games.Select(g => (g.Game, g.Trials)));
+        Assert.Contains("a frequency and never one outcome", h142.Class, StringComparison.Ordinal);
+        Assert.Equal(new AccessBand(140, false, 144, true), cal.ForVerdict(AccessBehaviours.PlayerBodyHeight).Band);
+        // item 8: counts with no value of R, so the side reach's ends and condition stay as they were
+        var reach = cal.Entry(AccessBehaviours.PlayerPickSideReach);
+        var bs = reach.Counts.Where(c => c.Class.StartsWith("blocked side", StringComparison.Ordinal)).ToList();
+        Assert.Equal(8, bs.Count);
+        Assert.All(bs, c => Assert.Empty(c.At));
+        Assert.Equal(5, bs.Count(c => c.Class.EndsWith("not cut", StringComparison.Ordinal) && c.Numerator == 4 && c.Denominator == 4));
+        Assert.Single(bs, c => c.Class.EndsWith("no side reach here", StringComparison.Ordinal) && c.Numerator == 0);
+        Assert.Contains(AccessScopeConditions.AimLineToBodyUnobstructed, reach.AppliesTo!.Conditions);
     }
 }
