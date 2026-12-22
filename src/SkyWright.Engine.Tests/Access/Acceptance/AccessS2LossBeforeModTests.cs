@@ -334,9 +334,12 @@ public class AccessS2DecisionBranchTests
     [Fact]
     public void Case08_no_previous_use_has_three_outcomes_missing_inputs_missing_target_and_measured_failure()
     {
-        // Missing inputs: the master's cook has a task on the master's chair, but only Hire places the cook. Missing target:
-        // Seats places a new chair, which works in Seats' setup and which Walls closes. Measured failure: Own places a new chair
-        // and closes it off itself.
+        // Missing inputs: the master's cook has a task on the master's chair, but only Hire places the cook, so the cook is
+        // known to be absent from the earlier setup: the task did not exist there, a definite "no previous use" (plan 13.11 1).
+        // Missing target: Seats places a new chair, which works in Seats' setup and which Walls closes. Measured failure: Own
+        // places a new chair and closes it off itself. Unreadable input (plan 13.11 1): the master's cook has a task on the
+        // master's chair, whose model cannot be read; Refit gives the chair a readable model and Walls closes it. The earlier
+        // setup's comparison stays open with its reason, as in case 2: neither a loss nor "no previous use".
         var expected = new System.Text.StringBuilder();
         string Inputs()
         {
@@ -378,7 +381,23 @@ public class AccessS2DecisionBranchTests
                                                   Viable(Own(own), V.NoPreviousUse, NP.MeasuredFailure))) + "claimed lost: False\n");
             return Uses(s, r, Part.Comparisons) + $"claimed lost: {r.Uses.Any(u => u.Outcome.Kind == AccessOutcomeKind.Lost)}\n";
         }
-        var actual = Inputs() + Target() + Failure();
+        string Unread()
+        {
+            var s = new Scene("S2a8u");
+            using var _s = s;
+            var hall = s.BuildHall();
+            var oldBase = s.F.Chair("OldChair");
+            s.F.Unreadable(s.F.Meshes.Keys.Single(k => k.EndsWith("oldchair.nif", StringComparison.Ordinal)));
+            var chair = s.Chairs(hall, 1, 960, 960, 440, oldBase)[0];
+            s.Focus(chair);
+            var (cook, packs) = s.F.Npc("Cook", chair);
+            s.L(packs[0], "cook task"); s.L(s.F.Master.Actor(hall, cook, new Vector3(256, 256, 0)), "cook");
+            var refit = s.F.Plugin("Refit"); refit.Rebase(chair, s.F.Chair("NewChair"));
+            var walls = LossBeforeMod.CornerWalls(s, hall);
+            expected.Append(Expected("npc", Block("NPC-ACCESS|sit|chair01|cook|cook task", Literal(Before, V.Open) + " ShapeUnread", Viable(Own(refit), V.Loss))));
+            return LossBeforeMod.NpcUses(s, [s.F.Master, refit, walls], Part.Comparisons, u => u.Use.OriginOrPackage is not null);
+        }
+        var actual = Inputs() + Target() + Failure() + Unread();
         Assert.Equal(expected.ToString(), actual);
     }
 }
