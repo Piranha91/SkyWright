@@ -67,21 +67,95 @@ public sealed class AccessOrderRead
     public string? CellEditorId(FormKey cell) => _cellEdid.GetValueOrDefault(cell);
     public IReadOnlySet<int> PluginsOf(FormKey cell) => _interior.TryGetValue(cell, out var l) ? l.Select(x => x.P).ToHashSet() : new HashSet<int>();
 
-    AccessOrderRead(IReadOnlyList<string> names, HashSet<int>[] closure) { Names = names; _closure = closure; }
+    AccessOrderRead(IReadOnlyList<string> names, HashSet<int>[] closure, RoomsScope? scope) { Names = names; _closure = closure; Scope = scope; }
+
+    /// <summary>A reading for named rooms (stage S3 part a, turn 3): the rooms whose walking ground is read during the walk
+    /// (form keys or editor ids of interior cells); <paramref name="ExteriorWhole"/> keeps every exterior reference, navmesh and
+    /// terrain square as the whole reading does (the census's outdoor windows read them).</summary>
+    public sealed record RoomsScope(IReadOnlySet<string> Rooms, bool ExteriorWhole = false);
+
+    /// <summary>The named-rooms reading this walk was made with (null: the whole reading).</summary>
+    public RoomsScope? Scope { get; }
+
+    // a named-rooms reading: each interior cell's sightings whose navmeshes are read when the cell is first viewed
+    readonly Dictionary<FormKey, List<(int P, ICellGetter Cell)>> _navLater = new();
+    readonly object _navGate = new();
+
+    /// <summary>Interior cells whose navmeshes have not been read yet (a named-rooms reading reads them when the cell is first
+    /// viewed); 0 for the whole reading.</summary>
+    public int CellsWithNavmeshesNotRead { get { lock (_navGate) return _navLater.Count; } }
 
     /// <summary>Walk <paramref name="mods"/> (in load order; <paramref name="names"/> their file names). Masters are each
     /// plugin's declared masters as found in the order.</summary>
-    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names)
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names) => Walk(mods, names, null);
+
+    /// <summary>Walk <paramref name="mods"/> for <paramref name="scope"/>'s rooms (null: the whole reading). A named-rooms
+    /// reading keeps what the whole reading keeps of base records, NPCs, packages, quests, every reference's last sighting and
+    /// enable facts, placed actors, load doors, locks and every interior cell's references; of the outdoors it keeps load doors
+    /// and placed actors only (and every later sighting of one), unless the scope keeps the outdoors whole; and it reads a
+    /// room's navmeshes during the walk only for the named rooms, any other room's when the room is first viewed. The mods stay
+    /// open while the walk is read.</summary>
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, RoomsScope? scope)
     {
         var index = names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i, StringComparer.OrdinalIgnoreCase);
         var direct = mods.Select((m, p) => (IReadOnlySet<int>)m.ModHeader.MasterReferences
             .Select(r => index.TryGetValue(r.Master.FileName.String, out var i) ? i : -1).Where(i => i >= 0 && i < p).ToHashSet()).ToList();
-        var w = new AccessOrderRead(names, DetectorModel.MasterClosure(direct));
-        for (int p = 0; p < mods.Count; p++) w.Observe(p, mods[p]);
+        var w = new AccessOrderRead(names, DetectorModel.MasterClosure(direct), scope);
+        for (int p = 0; p < mods.Count; p++)
+            if (scope is null) w.Observe(p, mods[p]);
+            else w.ObserveForRooms(p, mods[p], scope);
+        if (scope is not null)
+            foreach (var cell in w._navLater.Keys.ToList())
+                if (scope.Rooms.Contains(cell.ToString()) || w.CellEditorId(cell) is { } e && scope.Rooms.Contains(e)) w.ReadNavmeshes(cell);
         return w;
     }
 
     void Observe(int p, ISkyrimModGetter mod)
+    {
+        ObserveRecords(p, mod);
+        foreach (var cp in LastSighting.Cells(mod)) ObserveCell(p, cp, wholeExterior: true);
+        ObserveTerrain(mod);
+        // lock records (XLOC) are not part of PlacementExtract's reference: read them off every placed object here, interior and
+        // exterior (the exterior side of a load door carries the lock that keeps the player out of the interior)
+        foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>()) NoteLock(p, r);
+    }
+
+    /// <summary>One plugin of a named-rooms reading: the same record pass; the same cells in the same order as
+    /// LastSighting.Cells (PlacementExtract.CellRecords, which FromMod walks), each read for its references only unless the
+    /// outdoors is kept whole, an interior cell's sightings kept for its navmeshes later; locks read off each cell's placed
+    /// objects in the same pass.</summary>
+    void ObserveForRooms(int p, ISkyrimModGetter mod, RoomsScope scope)
+    {
+        ObserveRecords(p, mod);
+        foreach (var (cell, world) in PlacementExtract.CellRecords(mod))
+        {
+            bool interior = cell.Flags.HasFlag(Cell.Flag.IsInteriorCell);
+            var cp = PlacementExtract.FromCell(cell, world, referencesOnly: interior || !scope.ExteriorWhole);
+            ObserveCell(p, cp, scope.ExteriorWhole);
+            if (cp.Interior) Note(_navLater, cp.Cell, (p, cell));
+            foreach (var r in cell.Persistent) if (r is IPlacedObjectGetter o) NoteLock(p, o);
+            foreach (var r in cell.Temporary) if (r is IPlacedObjectGetter o) NoteLock(p, o);
+        }
+        if (scope.ExteriorWhole) ObserveTerrain(mod);
+    }
+
+    /// <summary>Read the navmeshes of a cell whose sightings a named-rooms reading kept for later (the caller holds the gate,
+    /// or the walk is still running).</summary>
+    void ReadNavmeshes(FormKey cell)
+    {
+        if (!_navLater.Remove(cell, out var sightings)) return;
+        foreach (var (p, c) in sightings) _nav.Note(p, PlacementExtract.FromCell(c, FormKey.Null));
+    }
+
+    void NoteLock(int p, IPlacedObjectGetter r)
+    {
+        if (r.Lock is not { } lk) return;
+        var rec = Lock(lk);
+        _locks[(p, r.FormKey)] = rec;
+        _lockLevelNames.TryAdd(rec.Level, lk.Level.ToString());
+    }
+
+    void ObserveRecords(int p, ISkyrimModGetter mod)
     {
         foreach (var rec in mod.EnumerateMajorRecords())
         {
@@ -101,29 +175,46 @@ public sealed class AccessOrderRead
                     break;
             }
         }
-        foreach (var cp in LastSighting.Cells(mod))
+    }
+
+    void ObserveCell(int p, CellPlacements cp, bool wholeExterior)
+    {
+        foreach (var r in cp.Refs)
         {
-            foreach (var r in cp.Refs)
-            {
-                _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
-                if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r.Base, r.Deleted));
-                else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true));
-                if (r.Teleport is not null || _doorLast.ContainsKey(r.FormKey)) Note(_doorLast, r.FormKey, (p, cp.Cell, cp.Interior));
-            }
-            if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true)); }
-            if (!cp.Interior)
+            _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
+            if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r.Base, r.Deleted));
+            else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true));
+            if (r.Teleport is not null || _doorLast.ContainsKey(r.FormKey)) Note(_doorLast, r.FormKey, (p, cp.Cell, cp.Interior));
+        }
+        if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true)); }
+        if (!cp.Interior)
+        {
+            if (wholeExterior)
             {
                 foreach (var r in cp.Refs) _ext[r.FormKey] = (p, cp.Worldspace, r.Deleted ? null : r);
                 if (cp.DeletedRefs is { } xd) foreach (var d in xd) _ext[d.FormKey] = (p, cp.Worldspace, null);
                 foreach (var g in cp.Navmeshes) _extNav[g.FormKey] = (p, cp.Worldspace, cp.Grid, g);
                 if (cp.DeletedNavmeshes is { } dn) foreach (var d in dn) _extNav[d.FormKey] = (p, cp.Worldspace, cp.Grid, null);
-                continue;
             }
-            foreach (var r in cp.Refs) _ext.Remove(r.FormKey);       // moved indoors by a later plugin
-            (_interior.TryGetValue(cp.Cell, out var l) ? l : _interior[cp.Cell] = new()).Add((p, cp));
-            _cellEdid[cp.Cell] = cp.CellEditorId ?? _cellEdid.GetValueOrDefault(cp.Cell);
-            _nav.Note(p, cp);
+            else
+            {
+                // a named-rooms reading keeps of the outdoors the load doors and placed actors, and every later sighting
+                // of a reference it keeps (an override that drops the teleport, a deletion), so each kept entry is the
+                // whole reading's
+                foreach (var r in cp.Refs)
+                    if (r.Teleport is not null || r.RecordType == "PlacedNpc" || _ext.ContainsKey(r.FormKey)) _ext[r.FormKey] = (p, cp.Worldspace, r.Deleted ? null : r);
+                if (cp.DeletedRefs is { } xd) foreach (var d in xd) if (_ext.ContainsKey(d.FormKey)) _ext[d.FormKey] = (p, cp.Worldspace, null);
+            }
+            return;
         }
+        foreach (var r in cp.Refs) _ext.Remove(r.FormKey);       // moved indoors by a later plugin
+        (_interior.TryGetValue(cp.Cell, out var l) ? l : _interior[cp.Cell] = new()).Add((p, cp));
+        _cellEdid[cp.Cell] = cp.CellEditorId ?? _cellEdid.GetValueOrDefault(cp.Cell);
+        _nav.Note(p, cp);
+    }
+
+    void ObserveTerrain(ISkyrimModGetter mod)
+    {
         // terrain: the last plugin that carries a cell's landscape decides its heights (an override of the cell without one keeps them)
         foreach (var w in mod.Worldspaces.Records)
             foreach (var block in w.SubCells)
@@ -131,15 +222,6 @@ public sealed class AccessOrderRead
                     foreach (var cell in sub.Items)
                         if (cell.Grid is { } g && cell.Landscape is { } land)
                             _extLand[(w.FormKey, g.Point.X, g.Point.Y)] = LandToken(land);
-        // lock records (XLOC) are not part of PlacementExtract's reference: read them off every placed object here, interior and
-        // exterior (the exterior side of a load door carries the lock that keeps the player out of the interior)
-        foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>())
-            if (r.Lock is { } lk)
-            {
-                var rec = Lock(lk);
-                _locks[(p, r.FormKey)] = rec;
-                _lockLevelNames.TryAdd(rec.Level, lk.Level.ToString());
-            }
     }
 
     /// <summary>The lock levels met in the walk, by stored value, with Mutagen's name for each (LockLevel).</summary>
@@ -292,7 +374,9 @@ public sealed class AccessOrderRead
                 pres = pres with { Resolved = false };
             list.Add(new ViewRef(r, p, r.Base is { } bk ? BaseIn(bk, set) : null, pres, _locks.GetValueOrDefault((p, k))));
         }
-        var nav = _nav.Make(cell, set.Has);
+        NavView nav;
+        if (Scope is null) nav = _nav.Make(cell, set.Has);
+        else lock (_navGate) { ReadNavmeshes(cell); nav = _nav.Make(cell, set.Has); }
         var (navs, why) = matchLinks ? MatchLinks(nav, set)
             : (nav.Geo.Values.Select(g => new AccessViewNavmesh(g, Names[nav.Map[g.FormKey.ToString()]])).ToList(), (IReadOnlyList<string>)[]);
         return new View(cell, set, list, nav, navs, why);

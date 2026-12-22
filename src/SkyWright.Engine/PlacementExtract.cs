@@ -249,8 +249,10 @@ public static class PlacementExtract
         }
     }
 
-    // Keep the structural order in one place, including persistent cells and duplicate records.
-    static IEnumerable<(ICellGetter Cell, FormKey World)> CellRecords(ISkyrimModGetter mod)
+    /// <summary>Every cell record of one plugin with its worldspace (<see cref="FormKey.Null"/> for an interior), in the
+    /// structural order <see cref="FromMod"/> walks: interior blocks, then each worldspace's persistent cell and its blocks.
+    /// Persistent cells and duplicate records are kept.</summary>
+    public static IEnumerable<(ICellGetter Cell, FormKey World)> CellRecords(ISkyrimModGetter mod)
     {
         foreach (var block in mod.Cells.Records)
             foreach (var sub in block.SubBlocks)
@@ -292,7 +294,13 @@ public static class PlacementExtract
 
     /// <summary>One cell's placed content. <paramref name="worldspace"/> is the containing worldspace's key, or
     /// <see cref="FormKey.Null"/> for an interior — the caller supplies it because the cell record does not carry it.</summary>
-    public static CellPlacements FromCell(ICellGetter cell, FormKey worldspace)
+    public static CellPlacements FromCell(ICellGetter cell, FormKey worldspace) => FromCell(cell, worldspace, referencesOnly: false);
+
+    /// <summary>One cell's placed content; with <paramref name="referencesOnly"/> its references and reference deletions
+    /// alone, read exactly as the whole cell's are, with no navmesh and no terrain decoded (Navmeshes and DeletedNavmeshes
+    /// empty, Land null): for a walk that needs every reference's last sighting but a cell's walking ground only when the
+    /// cell is asked for.</summary>
+    public static CellPlacements FromCell(ICellGetter cell, FormKey worldspace, bool referencesOnly)
     {
         bool interior = cell.Flags.HasFlag(Cell.Flag.IsInteriorCell);
         (int X, int Y)? grid = (!interior && cell.Grid is { } g) ? (g.Point.X, g.Point.Y) : null;
@@ -310,13 +318,14 @@ public static class PlacementExtract
             else if (p.IsDeleted) deleted.Add(new DeletedRef(p.FormKey, RecordNaming.StripGetterInterface(InterfaceNameOf(p)), false));
         }
 
-        var navs = new List<NavmeshGeometry>(cell.NavigationMeshes.Count);
+        var navs = new List<NavmeshGeometry>(referencesOnly ? 0 : cell.NavigationMeshes.Count);
         var deletedNavs = new List<DeletedNavmesh>();
-        foreach (var nav in cell.NavigationMeshes)
-        {
-            if (ToNav(nav) is { } n) navs.Add(n);
-            else deletedNavs.Add(new DeletedNavmesh(nav.FormKey, nav.IsDeleted));
-        }
+        if (!referencesOnly)
+            foreach (var nav in cell.NavigationMeshes)
+            {
+                if (ToNav(nav) is { } n) navs.Add(n);
+                else deletedNavs.Add(new DeletedNavmesh(nav.FormKey, nav.IsDeleted));
+            }
 
         // The terrain, decoded once here so every consumer reads one height. A LAND that says it has heights and gives
         // none is named (LandUnreadableReason), never read as "no LAND": a caller that took it as absent would keep an
@@ -324,7 +333,7 @@ public static class PlacementExtract
         float[,]? land = null;
         string? landWhy = null;
         bool landDeclaresNone = false;
-        if (!interior)
+        if (!interior && !referencesOnly)
         {
             ILandscapeGetter? ls = null;
             try { ls = cell.Landscape; } catch (Exception ex) { landWhy = "LAND unreadable: " + ex.GetType().Name; }
