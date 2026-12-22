@@ -90,6 +90,7 @@
         "--cells": "Only these interior cells (editor ids or FormKeys, comma-separated).",
         "--cells-file": "With --check: judge the rooms of a list file (its first column; # starts a comment), as --rooms-to-judge writes it.",
         "--rooms-to-judge": "Write rooms-to-judge.tsv and rooms-to-judge.md: the rooms the evaluation's scan measured, every room behind their load doors up to the NPC check's door depth in either arm, each named actor's own room for a use in a listed room, and the uses in each.",
+        "--open-cost": "Write open-cost.md: the seconds, counts and held memory of each pass opening the candidate arm whole makes, and of reading the named rooms' placements alone; it measures and changes no reading.",
         "--scan": "With --rooms-to-judge: the evaluation's route-cut output for the candidate; default beside its candidates folder.",
         "--arm-orders": "With --census: an arm-orders file naming the evaluation's previous and candidate arms and the selection; compares those two arms instead of --order.",
         "--write-arm-orders": "Write an arm-orders file from an evaluation run on disk (with --entry, --candidates, --instance and --output).",

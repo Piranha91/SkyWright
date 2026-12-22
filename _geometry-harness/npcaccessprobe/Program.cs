@@ -41,6 +41,10 @@ using SkyWright.RunLog;
 //   every room behind their load doors up to the NPC check's door depth in either arm, and each named actor's own room for a
 //   use in a listed room, with the uses in each (AccessJudgedRooms)
 //
+// usage: npcaccessprobe --open-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]
+//   writes open-cost.md in --output: the seconds, counts and held memory of each pass opening the candidate arm whole makes,
+//   and of reading the named rooms' placements alone (AccessOpenCostRun); it measures and changes no reading
+//
 // usage: npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE
 //   writes the arm-orders file of an in-place evaluation already on disk (its entry and its candidates folder)
 // Reads the instance, the game and the plugins; writes only into --output, which must lie outside the instance and the game.
@@ -52,19 +56,21 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
     Console.WriteLine("    with --arm-orders: [--motion-cache DIR | --no-motion-cache] [--whole-synthetic-arms]");
     Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE]");
     Console.WriteLine("npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]");
+    Console.WriteLine("npcaccessprobe --open-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
     return args.Length == 0 ? 2 : 0;
 }
 try
 {
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false;
+    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false;
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
         if (flag == "--census") { census = true; continue; }
         if (flag == "--check") { check = true; continue; }
         if (flag == "--rooms-to-judge") { rooms = true; continue; }
+        if (flag == "--open-cost") { openCost = true; continue; }
         if (flag == "--write-arm-orders") { writeArms = true; continue; }
         if (flag == "--no-motion-cache") { noCache = true; continue; }
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
@@ -74,7 +80,7 @@ try
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
     string Need(string key) => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v
-        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : rooms ? "rooms-to-judge" : "census")} run.");
+        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : rooms ? "rooms-to-judge" : openCost ? "open-cost" : "census")} run.");
     if (writeArms)
     {
         var ao = AccessArmOrders.FromInPlaceRun(Need("--entry"), Need("--candidates"), Mo2Instance.Folders(Path.GetFullPath(Need("--instance"))).ModsDir);
@@ -84,8 +90,8 @@ try
         Console.WriteLine($"npcaccessprobe: wrote {outFile}: {ao.Previous.Arm} -> {ao.Candidate.Arm}, {ao.Selection.Count} selected mods");
         return 0;
     }
-    if ((check ? 1 : 0) + (census ? 1 : 0) + (rooms ? 1 : 0) > 1) throw new InvalidDataException("--check, --census and --rooms-to-judge are separate runs; give one of them.");
-    if (!census && !check && !rooms) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
+    if ((check ? 1 : 0) + (census ? 1 : 0) + (rooms ? 1 : 0) + (openCost ? 1 : 0) > 1) throw new InvalidDataException("--check, --census, --rooms-to-judge and --open-cost are separate runs; give one of them.");
+    if (!census && !check && !rooms && !openCost) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
     string instance = Path.GetFullPath(Need("--instance")), game = Path.GetFullPath(Need("--game")), profile = Need("--profile");
     string output = Path.GetFullPath(Need("--output"));
     var folders = Mo2Instance.Folders(instance);
@@ -99,6 +105,13 @@ try
         : values.TryGetValue("--cells-file", out var cf) ? AccessJudgedRooms.ReadList(Path.GetFullPath(cf)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
     if (cells is { Count: 0 }) throw new InvalidDataException("The rooms file names no room; check that it is a list --rooms-to-judge wrote.");
 
+    if (openCost)
+    {
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "open-cost.md"), AccessOpenCostRun.Run(Need("--arm-orders"), instance, profile, game, cells, Console.WriteLine));
+        Console.WriteLine($"npcaccessprobe: {Path.Combine(output, "open-cost.md")}");
+        return 0;
+    }
     if (rooms)
     {
         Directory.CreateDirectory(output);
