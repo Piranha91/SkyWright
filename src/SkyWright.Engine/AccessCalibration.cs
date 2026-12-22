@@ -87,7 +87,12 @@ public static class AccessBehaviours
 
 /// <summary>A count behind a value: in <paramref name="Class"/>, <paramref name="Numerator"/> of <paramref name="Denominator"/>
 /// trials did the thing the entry's quantity names; <paramref name="Scored"/> is false for a pilot the source did not score.</summary>
-public sealed record AccessCount(string Class, int Numerator, int Denominator, bool Scored);
+public sealed record AccessCount(string Class, int Numerator, int Denominator, bool Scored)
+{
+    /// <summary>The value or values of the entry's quantity, in its unit, at which the count's trials were run ("at" in the
+    /// file); empty for a count that stands for no value of the quantity (a control or another condition).</summary>
+    public IReadOnlyList<float> At { get; init; } = [];
+}
 
 /// <summary>What was seen in one context, kept as seen: the range of the quantity in that context and the trials. An
 /// observation never becomes a band end or an exclusion width.</summary>
@@ -337,7 +342,14 @@ public sealed class AccessCalibration
             if (c.ValueKind != JsonValueKind.Object) throw Refuse(source, $"a count of '{id}' is not a JSON object");
             string cls = Str(c, "class", source);
             var (ni, di) = Trials(c, $"the count '{cls}' of '{id}'", source);
-            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)));
+            var at = new List<float>();
+            if (c.TryGetProperty("at", out var ats) && ats.ValueKind != JsonValueKind.Null)
+            {
+                if (ats.ValueKind != JsonValueKind.Array || ats.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.Number || v.GetSingle() < 0))
+                    throw Refuse(source, $"the count '{cls}' of '{id}' gives its values as something other than a list of numbers that are not negative");
+                at.AddRange(ats.EnumerateArray().Select(v => v.GetSingle()));
+            }
+            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at });
         }
         var observations = new List<AccessObservation>();
         if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)
@@ -358,14 +370,21 @@ public sealed class AccessCalibration
         // a shipped row that claims measured trials must carry them
         if (purpose == "shipped" && status is "measured" or "band" or "model" && counts.Count == 0)
             throw Refuse(source, $"the shipped behaviour '{id}' claims measured trials but gives no counts");
-        // a shipped threshold's ends rest on scored counts: the strict end on one in which every one of at least two trials did
-        // what the quantity names (a single trial never sets it), the generous end on one in which none did
+        // a shipped threshold's ends each rest on a scored count at that end's own value (plan 13.16 (3)): the strict end on one
+        // in which every one of at least two trials did what the quantity names, run at the end or beyond it in the hard
+        // direction only (a single trial, or a count that also holds easier values, never sets it); the generous end on one
+        // that holds the end's value and in which every trial failed. A value a fraction past the end rounds to it toward the
+        // end's own side (27.3 u climbed sets a strict step of 27, a failure at 180.05 a generous end of 181).
         if (purpose == "shipped" && type == AccessEntryType.Threshold && status is "measured" or "band")
         {
-            if (s is not null && !counts.Any(k => k.Scored && k.Denominator >= 2 && k.Numerator == k.Denominator))
-                throw Refuse(source, $"the strict end of '{id}' rests on no scored count in which every one of at least two trials did what its quantity names");
-            if (g is not null && !counts.Any(k => k.Scored && k.Numerator == 0))
-                throw Refuse(source, $"the generous end of '{id}' rests on no scored count in which every trial failed");
+            bool higher = favours == AccessFavours.Higher;
+            if (s is { } sEnd && !counts.Any(k => k.Scored && k.Denominator >= 2 && k.Numerator == k.Denominator && k.At.Count > 0
+                                              && k.At.All(v => higher ? v >= sEnd : v <= sEnd)
+                                              && k.At.Any(v => Same(v, sEnd) || Same(higher ? MathF.Floor(v) : MathF.Ceiling(v), sEnd))))
+                throw Refuse(source, $"the strict end {Num(sEnd)} of '{id}' rests on no scored count at that value in which every one of at least two trials did what its quantity names");
+            if (g is { } gEnd && !counts.Any(k => k.Scored && k.Numerator == 0
+                                              && k.At.Any(v => Same(v, gEnd) || Same(higher ? MathF.Ceiling(v) : MathF.Floor(v), gEnd))))
+                throw Refuse(source, $"the generous end {Num(gEnd)} of '{id}' rests on no scored count at that value in which every trial failed");
         }
 
         var evidence = new List<string>();
@@ -388,6 +407,9 @@ public sealed class AccessCalibration
             Scope = scope.Length > 0 ? scope : null, Observations = observations,
         };
     }
+
+    static bool Same(float a, float b) => MathF.Abs(a - b) < 1e-3f;
+    static string Num(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
     static (int N, int D) Trials(JsonElement c, string what, string source)
     {

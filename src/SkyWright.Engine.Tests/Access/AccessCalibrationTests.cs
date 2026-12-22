@@ -48,7 +48,8 @@ public class AccessCalibrationTests
         var e = AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.NpcFloatWall);
         Assert.Equal(new AccessBand(22, false, 14, true), e.Band);
         Assert.Equal(AccessFavours.Higher, e.Favours);
-        Assert.Equal([(19, 19), (12, 12), (5, 8), (0, 14)], e.Counts.Select(c => (c.Numerator, c.Denominator)));
+        // the 8-14 u rungs are split so the strict end 14 rests on its own rung (3 of 3; plan 13.16 (3)); the record's figures are unchanged
+        Assert.Equal([(3, 3), (16, 16), (12, 12), (5, 8), (0, 14)], e.Counts.Select(c => (c.Numerator, c.Denominator)));
     }
 
     [Fact]
@@ -168,7 +169,7 @@ public class AccessCalibrationTests
         Assert.Equal(Because("its schema is not skywright-access-calibration"), Refused("{\"schema\":\"other\"}"));
         Assert.Equal(Because("it has no entry for player.drop-no-damage"), Refused(ShippedWith("player.drop-no-damage", o => o["id"] = "player.drop-no-damage@C1")));
         Assert.Equal(Because("the count 'underside 16 u' of 'npc.float-wall' is not a whole number of trials out of a positive whole number"),
-                     Refused(ShippedWith("npc.float-wall", o => o["counts"]![2]!["numerator"] = 9)));
+                     Refused(ShippedWith("npc.float-wall", o => o["counts"]!.AsArray().Single(c => (string?)c!["class"] == "underside 16 u")!["numerator"] = 9)));
         Assert.Equal(Because("the open behaviour 'npc.walking-ground-gap' states a band end"),
                      Refused(ShippedWith("npc.walking-ground-gap", o => { o["generous"] = 40; o["generousInclusive"] = true; })));
         Assert.Equal(Because("it names an unknown behaviour 'npc.step-up@C1'"), Refused(ShippedWith("npc.step-up", o => o["id"] = "npc.step-up@C1")));
@@ -255,15 +256,15 @@ public class AccessCalibrationTests
     {
         // the corridor ladder with only its one-attempt rungs: 52 u passed once, 56 u passed once, 44 u refused four times
         string single = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
-            Count("corridor 52 u", 1, 1), Count("corridor 56 u", 1, 1), Count("corridor 44 u", 0, 4)));
-        Assert.Equal(Because("the strict end of 'player.body-radius' rests on no scored count in which every one of at least two trials did what its quantity names"), Refused(single));
+            CountAt("corridor 52 u", 1, 1, 26), CountAt("corridor 56 u", 1, 1, 28), CountAt("corridor 44 u", 0, 4, 22)));
+        Assert.Equal(Because("the strict end 24 of 'player.body-radius' rests on no scored count at that value in which every one of at least two trials did what its quantity names"), Refused(single));
         // an unscored run of passes does not set it either
         string unscored = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
-            Count("corridor 48 u", 4, 4, scored: false), Count("corridor 44 u", 0, 4)));
-        Assert.Equal(Because("the strict end of 'player.body-radius' rests on no scored count in which every one of at least two trials did what its quantity names"), Refused(unscored));
+            Unscored(CountAt("corridor 48 u", 4, 4, 24)), CountAt("corridor 44 u", 0, 4, 22)));
+        Assert.Equal(Because("the strict end 24 of 'player.body-radius' rests on no scored count at that value in which every one of at least two trials did what its quantity names"), Refused(unscored));
         // two passes in two trials do
         string two = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
-            Count("corridor 48 u", 2, 2), Count("corridor 44 u", 0, 4)));
+            CountAt("corridor 48 u", 2, 2, 24), CountAt("corridor 44 u", 0, 4, 22)));
         Assert.Equal(24f, AccessCalibration.Parse(Encoding.UTF8.GetBytes(two), "two.json").StrictEnd(AccessBehaviours.PlayerBodyRadius));
         // a band with its strict end open needs no such count (the gap crossed without a jump: single attempts only)
         var gap = AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.PlayerGapWithoutJump);
@@ -280,7 +281,69 @@ public class AccessCalibrationTests
             foreach (var k in o["counts"]!.AsArray().Select(n => n!.AsObject()).Where(k => (int)k["numerator"]! == 0))
                 k["numerator"] = 1;
         });
-        Assert.Equal(Because("the generous end of 'player.drop-no-damage' rests on no scored count in which every trial failed"), Refused(mixed));
+        Assert.Equal(Because("the generous end 640 of 'player.drop-no-damage' rests on no scored count at that value in which every trial failed"), Refused(mixed));
+    }
+
+    static System.Text.Json.Nodes.JsonObject Unscored(System.Text.Json.Nodes.JsonObject c) { c["scored"] = false; return c; }
+
+    static System.Text.Json.Nodes.JsonObject CountAt(string cls, int n, int d, params float[] at)
+    {
+        var c = Count(cls, n, d);
+        c["at"] = new System.Text.Json.Nodes.JsonArray([.. at.Select(v => (System.Text.Json.Nodes.JsonNode?)v)]);
+        return c;
+    }
+
+    [Fact]
+    public void A_strict_end_needs_an_all_pass_count_of_more_than_one_trial_at_its_own_value()
+    {
+        // Codex's fault (plan 13.16 (3)): the body radius's strict end moved to 22.5 (a 45 u corridor), where one trial passed,
+        // while the four passes stand at 24 (48 u): a count at another value admits no end
+        string fault = ShippedWith(AccessBehaviours.PlayerBodyRadius, o =>
+        {
+            o["strict"] = 22.5;
+            o["counts"] = new System.Text.Json.Nodes.JsonArray(
+                CountAt("corridor 44 u", 0, 4, 22), CountAt("corridor 45 u", 1, 1, 22.5f), CountAt("corridor 48 u", 4, 4, 24));
+        });
+        Assert.Equal(Because("the strict end 22.5 of 'player.body-radius' rests on no scored count at that value in which every one of at least two trials did what its quantity names"),
+                     Refused(fault));
+        // a count that also holds an easier value does not set it: its trials at the end itself may be one (here corridors
+        // 48 and 60 u, radius 24 and 30)
+        string spans = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
+            CountAt("corridor 44 u", 0, 4, 22), CountAt("corridors 48 and 60 u", 4, 4, 24, 30)));
+        Assert.Equal(Because("the strict end 24 of 'player.body-radius' rests on no scored count at that value in which every one of at least two trials did what its quantity names"),
+                     Refused(spans));
+        // the count at the end's own value sets it; a value a fraction past it in the strict direction rounds to it
+        string own = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
+            CountAt("corridor 44 u", 0, 4, 22), CountAt("corridor 47.4 u", 2, 2, 23.7f)));
+        Assert.Equal(24f, AccessCalibration.Parse(Encoding.UTF8.GetBytes(own), "own.json").StrictEnd(AccessBehaviours.PlayerBodyRadius));
+    }
+
+    [Fact]
+    public void A_generous_end_needs_an_all_fail_count_at_its_own_value()
+    {
+        // the mirror fault: the body radius's generous end moved to 23 (a 46 u corridor, never run) while the failures stand
+        // at 22 (44 u)
+        string fault = ShippedWith(AccessBehaviours.PlayerBodyRadius, o =>
+        {
+            o["generous"] = 23;
+            o["counts"] = new System.Text.Json.Nodes.JsonArray(CountAt("corridor 44 u", 0, 4, 22), CountAt("corridor 48 u", 4, 4, 24));
+        });
+        Assert.Equal(Because("the generous end 23 of 'player.body-radius' rests on no scored count at that value in which every trial failed"), Refused(fault));
+        // a count without values stands for no value
+        string bare = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
+            Count("corridor 44 u", 0, 4), CountAt("corridor 48 u", 4, 4, 24)));
+        Assert.Equal(Because("the generous end 22 of 'player.body-radius' rests on no scored count at that value in which every trial failed"), Refused(bare));
+    }
+
+    [Fact]
+    public void Each_shipped_band_end_rests_on_a_count_at_its_own_value()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        foreach (var e in cal.Entries.Values.Where(e => e.Type == AccessEntryType.Threshold && e.Status is "band" or "measured"))
+        {
+            if (e.Band.Strict is { } s) Assert.Contains(e.Counts, k => k.Numerator == k.Denominator && k.Denominator >= 2 && k.At.Count > 0);
+            if (e.Band.Generous is { } g) Assert.Contains(e.Counts, k => k.Numerator == 0 && k.At.Count > 0);
+        }
     }
 
     [Fact]
