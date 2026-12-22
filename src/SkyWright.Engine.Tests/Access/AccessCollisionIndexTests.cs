@@ -49,8 +49,11 @@ public class AccessCollisionIndexTests
             var cap = index.Capsule(a, b, r); Assert.Equal(AccessCollisionIndex.BruteForce.Capsule(tris, a, b, r), cap);
             float z0 = a.Z - 50, z1 = a.Z + 80;
             var col = index.Column(a.X, a.Y, r, z0, z1); Assert.Equal(AccessCollisionIndex.BruteForce.Column(tris, a.X, a.Y, r, z0, z1), col);
+            var sh = index.Sheet(new(a.X, a.Y), new(b.X, b.Y), r, z0, z1); Assert.Equal(AccessCollisionIndex.BruteForce.Sheet(tris, new(a.X, a.Y), new(b.X, b.Y), r, z0, z1), sh);
+            // a sheet whose two ends are one point is the column there
+            Assert.Equal(col, index.Sheet(new(a.X, a.Y), new(a.X, a.Y), r, z0, z1));
             nonEmpty += (seg.Count > 0 ? 1 : 0) + (cap.Count > 0 ? 1 : 0) + (col.Count > 0 ? 1 : 0);
-            foreach (var h in seg.Concat(cap).Concat(col)) Assert.Equal(tris[h.Triangle].Owner, h.Owner);
+            foreach (var h in seg.Concat(cap).Concat(col).Concat(sh)) Assert.Equal(tris[h.Triangle].Owner, h.Owner);
         }
         Assert.True(nonEmpty > 100, $"only {nonEmpty} of 1200 queries hit anything: the scene does not test the index");
     }

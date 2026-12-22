@@ -689,8 +689,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     static float ClearRadius(AccessNpcGround g, int seatRef, SeatApproach sd)
     {
         float r = 0;
-        while (r < g.Body(AccessPass.Strict).Radius && !g.Scene.Collision.Column(sd.Edge.X, sd.Edge.Y, r + 1, sd.Edge.Z + 1e-2f, sd.Edge.Z + 1e5f)
-                                                         .Any(h => h.Owner != seatRef && g.Stops(h.Owner, AccessPass.Strict, sd.Edge.Z))) r += 1;
+        while (r < g.Body(AccessPass.Strict).Radius && !g.StoppersAt(sd.Edge, AccessPass.Strict, seatRef, unread: false, radius: r + 1).Any()) r += 1;
         return r;
     }
 

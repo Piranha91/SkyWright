@@ -37,6 +37,13 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         top > feet && underside - feet < Top && (top - feet > StepUp || underside - feet > FloatWall);
 }
 
+/// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
+public readonly record struct AccessRunPart(int Owner, float Underside, float Top);
+
+/// <summary>One run of joined collision in the space a body takes (plan 13.38 (1), 13.39 (1)): its underside and top, whether it
+/// stops the body by the body's rule, the objects it names when it does, and each object's part.</summary>
+public sealed record AccessBodyRun(float Underside, float Top, bool Stops, IReadOnlyList<int> Named, IReadOnlyList<AccessRunPart> Parts);
+
 /// <summary>One sample of walking ground: its raster square, its point on the navmesh and the triangle it lies in.</summary>
 public readonly record struct AccessGroundSample(int I, int J, Vector3 P, NavGraph.TriRef Tri);
 
@@ -164,24 +171,157 @@ public sealed class AccessNpcGround
         return under.SelectMany(Neighbours).Any(n => !under.Contains(n) && !inside.Contains(n));
     }
 
-    /// <summary>The underside and top of a reference's collision, and the middle of its plan.</summary>
+    /// <summary>The underside and top of a reference's collision, and the middle of its plan (what a reason may state of the
+    /// object; whether it stops a body is decided by the runs in the body's space, never by these bounds).</summary>
     public (float Underside, float Top, Vector2 Middle) Extent(int owner) =>
         (_owners[owner].Min.Z, _owners[owner].Max.Z, new Vector2(_owners[owner].Min.X + _owners[owner].Max.X, _owners[owner].Min.Y + _owners[owner].Max.Y) / 2);
 
-    /// <summary>Whether <paramref name="owner"/> stops this pass's body standing at <paramref name="feet"/>.</summary>
-    public bool Stops(int owner, AccessPass pass, float feet, int? except = null) =>
-        owner != except && LayerStops(owner, pass) && Body(pass).Stops(_owners[owner].Min.Z, _owners[owner].Max.Z, feet);
+    // ---- what stands in the body's space (plan 13.38 (1) as sharpened by 13.39 (1)) ----------------------------------------
 
-    /// <summary>The references that stop a body of this pass at <paramref name="p"/> (feet at p.Z): the strict body's column
-    /// of the model radius, or the generous body's point.</summary>
-    public IEnumerable<int> StoppersAt(Vector3 p, AccessPass pass, int? except = null, bool unread = true)
+    /// <summary>The only tolerance two triangles are joined by: numerical, so a real gap is never bridged.</summary>
+    public const float JoinTolerance = 0.01f;
+
+    readonly Dictionary<(Vector3, AccessPass, int, float), IReadOnlyList<AccessBodyRun>> _runsAt = new();
+
+    /// <summary>The runs of joined collision in the body's column at <paramref name="p"/> (feet at p.Z): the triangles that meet
+    /// the column of this pass's radius (<paramref name="radius"/> when given) between the feet and the body's top, each clipped
+    /// to the column's square, joined where they share a vertex or where their clipped footprints touch in plan while their
+    /// height ranges overlap or touch. <paramref name="except"/> is left out before the runs are built.</summary>
+    public IReadOnlyList<AccessBodyRun> RunsAt(Vector3 p, AccessPass pass, int? except = null, float? radius = null)
     {
-        var b = Body(pass);
-        float high = float.IsPositiveInfinity(b.Top) ? p.Z + 1e5f : p.Z + b.Top;
-        var hits = Scene.Collision.Column(p.X, p.Y, MathF.Max(b.Radius, 1e-3f), p.Z, high).Select(h => h.Owner).Distinct();
-        foreach (var o in hits) if (Stops(o, pass, p.Z, except)) yield return o;
+        float r = MathF.Max(radius ?? Body(pass).Radius, 1e-3f);
+        var key = (p, pass, except ?? -1, r);
+        if (_runsAt.TryGetValue(key, out var hit)) return hit;
+        var hits = Scene.Collision.Column(p.X, p.Y, r, p.Z, High(p.Z, Body(pass)));
+        Vector2[] square = [new(p.X - r, p.Y - r), new(p.X + r, p.Y - r), new(p.X + r, p.Y + r), new(p.X - r, p.Y + r)];
+        return _runsAt[key] = Runs(hits, square, p.Z, pass, except);
+    }
+
+    /// <summary>The runs of joined collision a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>:
+    /// the triangles in the vertical sheet over the line between them (a full-width cut), from the lower end's feet to the
+    /// body's top, each clipped to the line's thin strip and joined as <see cref="RunsAt"/> joins them.</summary>
+    public IReadOnlyList<AccessBodyRun> RunsAlong(Vector3 a, Vector3 b, AccessPass pass, int? except = null)
+    {
+        const float w = 1e-3f;
+        float feet = MathF.Min(a.Z, b.Z);
+        Vector2 a2 = new(a.X, a.Y), b2 = new(b.X, b.Y);
+        var hits = Scene.Collision.Sheet(a2, b2, w, feet, High(feet, Body(pass)));
+        var d = b2 - a2;
+        Vector2[] strip;
+        if (d.LengthSquared() < 1e-8f) strip = [new(a.X - w, a.Y - w), new(a.X + w, a.Y - w), new(a.X + w, a.Y + w), new(a.X - w, a.Y + w)];
+        else
+        {
+            var u = Vector2.Normalize(d) * w; var n = new Vector2(-u.Y, u.X);
+            strip = [a2 - u - n, b2 + u - n, b2 + u + n, a2 - u + n];
+        }
+        return Runs(hits, strip, feet, pass, except);
+    }
+
+    static float High(float feet, AccessNpcBody b) => float.IsPositiveInfinity(b.Top) ? feet + 1e5f : feet + b.Top;
+
+    readonly record struct Part(int Tri, int Owner, Vector3[] Poly, float Lo, float Hi, Vector2 Min, Vector2 Max);
+
+    IReadOnlyList<AccessBodyRun> Runs(List<AccessHit> hits, Vector2[] region, float feet, AccessPass pass, int? except)
+    {
+        var body = Body(pass);
+        var parts = new List<Part>();
+        foreach (var h in hits)
+        {
+            var t = Scene.Collision.Triangles[h.Triangle];
+            if (t.Owner == except || !LayerStops(t.Owner, pass)) continue;
+            var poly = ClipToPlan([t.A, t.B, t.C], region);
+            if (poly.Length == 0) continue;
+            var lo = new Vector2(poly.Min(v => v.X), poly.Min(v => v.Y)); var hi = new Vector2(poly.Max(v => v.X), poly.Max(v => v.Y));
+            parts.Add(new Part(h.Triangle, t.Owner, poly, poly.Min(v => v.Z), poly.Max(v => v.Z), lo, hi));
+        }
+        var up = Enumerable.Range(0, parts.Count).ToArray();
+        int Find(int x) { while (up[x] != x) x = up[x] = up[up[x]]; return x; }
+        for (int i = 0; i < parts.Count; i++)
+            for (int j = i + 1; j < parts.Count; j++)
+                if (Find(i) != Find(j) && Joins(parts[i], parts[j])) up[Find(i)] = Find(j);
+        var runs = new List<AccessBodyRun>();
+        foreach (var g in Enumerable.Range(0, parts.Count).GroupBy(Find).OrderBy(g => g.Min()))
+        {
+            var ps = g.Select(k => parts[k]).ToList();
+            float under = ps.Min(x => x.Lo), top = ps.Max(x => x.Hi);
+            bool stops = body.Stops(under, top, feet);
+            bool floating = under - feet > body.FloatWall;
+            // the objects named: for a floating run every object of it; else those with a part whose own top is above the step
+            var named = !stops ? [] : ps.Where(x => floating || x.Hi - feet > body.StepUp).Select(x => x.Owner).Distinct().Order().ToList();
+            runs.Add(new AccessBodyRun(under, top, stops, named,
+                ps.GroupBy(x => x.Owner).Select(o => new AccessRunPart(o.Key, o.Min(x => x.Lo), o.Max(x => x.Hi))).OrderBy(x => x.Owner).ToList()));
+        }
+        return runs;
+    }
+
+    /// <summary>Two clipped triangles are one run when the triangles share a vertex, or their clipped footprints touch in plan
+    /// while their height ranges overlap or touch (plan 13.39 (1)), each within <see cref="JoinTolerance"/>.</summary>
+    bool Joins(in Part p, in Part q)
+    {
+        var a = Scene.Collision.Triangles[p.Tri]; var b = Scene.Collision.Triangles[q.Tri];
+        foreach (var u in new[] { a.A, a.B, a.C })
+            if (Vector3.Distance(u, b.A) <= JoinTolerance || Vector3.Distance(u, b.B) <= JoinTolerance || Vector3.Distance(u, b.C) <= JoinTolerance) return true;
+        if (MathF.Max(p.Lo, q.Lo) > MathF.Min(p.Hi, q.Hi) + JoinTolerance) return false;
+        if (p.Min.X > q.Max.X + JoinTolerance || q.Min.X > p.Max.X + JoinTolerance || p.Min.Y > q.Max.Y + JoinTolerance || q.Min.Y > p.Max.Y + JoinTolerance) return false;
+        return PlanGap(p.Poly, q.Poly) <= JoinTolerance;
+    }
+
+    /// <summary>The least plan distance between two convex polygons (zero where they overlap).</summary>
+    static float PlanGap(Vector3[] p, Vector3[] q)
+    {
+        if (InsideConvex(p, q[0]) || InsideConvex(q, p[0])) return 0;
+        float best = float.MaxValue;
+        for (int i = 0; i < p.Length; i++)
+            for (int j = 0; j < q.Length; j++)
+                best = MathF.Min(best, AccessCollisionIndex.SegmentSegmentDistanceSq(p[i] with { Z = 0 }, p[(i + 1) % p.Length] with { Z = 0 },
+                                                                                      q[j] with { Z = 0 }, q[(j + 1) % q.Length] with { Z = 0 }));
+        return MathF.Sqrt(best);
+    }
+
+    static bool InsideConvex(Vector3[] poly, Vector3 v)
+    {
+        if (poly.Length < 3) return false;
+        float area = 0;
+        for (int i = 0; i < poly.Length; i++) { var a = poly[i]; var b = poly[(i + 1) % poly.Length]; area += a.X * b.Y - b.X * a.Y; }
+        if (MathF.Abs(area) <= 1e-6f) return false;
+        bool pos = false, neg = false;
+        for (int i = 0; i < poly.Length; i++)
+        {
+            var a = poly[i]; var b = poly[(i + 1) % poly.Length];
+            float s = (b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X);
+            if (s > 1e-6f) pos = true; else if (s < -1e-6f) neg = true;
+        }
+        return !(pos && neg);
+    }
+
+    /// <summary>A polygon clipped in plan to a convex region given counter-clockwise (heights carried along).</summary>
+    static Vector3[] ClipToPlan(Vector3[] poly, Vector2[] region)
+    {
+        var cur = poly.ToList();
+        for (int e = 0; e < region.Length && cur.Count > 0; e++)
+        {
+            var r0 = region[e]; var r1 = region[(e + 1) % region.Length];
+            float Side(Vector3 v) => (r1.X - r0.X) * (v.Y - r0.Y) - (r1.Y - r0.Y) * (v.X - r0.X);
+            var next = new List<Vector3>();
+            for (int i = 0; i < cur.Count; i++)
+            {
+                var a = cur[i]; var b = cur[(i + 1) % cur.Count];
+                float sa = Side(a), sb = Side(b);
+                if (sa >= 0) next.Add(a);
+                if ((sa >= 0) != (sb >= 0)) next.Add(a + (b - a) * (sa / (sa - sb)));
+            }
+            cur = next;
+        }
+        return cur.ToArray();
+    }
+
+    /// <summary>The references that stop a body of this pass at <paramref name="p"/> (feet at p.Z): those named by a run in the
+    /// body's column that stops it (<see cref="RunsAt"/>), and in the strict pass the unread shapes whose bounds it meets.</summary>
+    public IEnumerable<int> StoppersAt(Vector3 p, AccessPass pass, int? except = null, bool unread = true, float? radius = null)
+    {
+        foreach (var o in RunsAt(p, pass, except, radius).Where(r => r.Stops).SelectMany(r => r.Named).Distinct()) yield return o;
         if (pass == AccessPass.Strict && unread)
-            foreach (var u in UnreadAt(p, b.Radius)) yield return u;
+            foreach (var u in UnreadAt(p, Body(pass).Radius)) yield return u;
     }
 
     /// <summary>Unread shapes whose known bounds the strict body at <paramref name="p"/> meets (plan 2.4: the strict pass blocks
@@ -198,20 +338,14 @@ public sealed class AccessNpcGround
         }
     }
 
-    /// <summary>The references a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>: the line
-    /// between them at heights through the body's band (a full-width cut), plus, in the strict pass, the body's column at
-    /// both ends.</summary>
+    /// <summary>The references a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>: those named
+    /// by a stopping run of the cut along the move (<see cref="RunsAlong"/>), plus, in the strict pass, the body's column at both
+    /// ends.</summary>
     public IEnumerable<int> StoppersOn(Vector3 a, Vector3 b, AccessPass pass, int? except = null, bool unread = true)
     {
-        var body = Body(pass);
-        float band = float.IsPositiveInfinity(body.StepUp) ? Step : body.StepUp;
         var seen = new HashSet<int>();
-        for (int k = 1; k <= 7; k++)
-        {
-            var up = new Vector3(0, 0, band * k / 8f);
-            foreach (var h in Scene.Collision.Segment(a + up, b + up))
-                if (seen.Add(h.Owner) && Stops(h.Owner, pass, MathF.Min(a.Z, b.Z), except)) yield return h.Owner;
-        }
+        foreach (var o in RunsAlong(a, b, pass, except).Where(r => r.Stops).SelectMany(r => r.Named))
+            if (seen.Add(o)) yield return o;
         if (pass == AccessPass.Strict)
             foreach (var o in StoppersAt(a, pass, except, unread).Concat(StoppersAt(b, pass, except, unread))) if (seen.Add(o)) yield return o;
     }

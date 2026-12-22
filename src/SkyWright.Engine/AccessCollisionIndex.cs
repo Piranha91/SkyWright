@@ -95,6 +95,15 @@ public sealed class AccessCollisionIndex
         return Collect(new Vector3(x, y, zLow), new Vector3(x, y, zHigh), radius, t => ColumnMeets(x, y, radius, zLow, zHigh, t));
     }
 
+    /// <summary>The triangles with a point with z in zLow..zHigh within <paramref name="radius"/> on the plan of the segment
+    /// <paramref name="a"/>..<paramref name="b"/>: the vertical sheet a body passes through moving along a line (a column when
+    /// a and b are one point).</summary>
+    public List<AccessHit> Sheet(Vector2 a, Vector2 b, float radius, float zLow, float zHigh)
+    {
+        if (!(radius >= 0) || !(zHigh >= zLow)) throw new ArgumentOutOfRangeException(nameof(radius), "a sheet needs a radius of zero or more and zLow at or below zHigh");
+        return Collect(new Vector3(Vector2.Min(a, b), zLow), new Vector3(Vector2.Max(a, b), zHigh), radius, t => SheetMeets(a, b, radius, zLow, zHigh, t));
+    }
+
     List<AccessHit> Collect(Vector3 min, Vector3 max, float pad, Func<AccessWorldTriangle, bool> test)
     {
         var hits = new List<AccessHit>();
@@ -118,6 +127,8 @@ public sealed class AccessCollisionIndex
             All(t, x => SegmentTriangleDistanceSq(a, b, x) <= r * r);
         public static List<AccessHit> Column(IReadOnlyList<AccessWorldTriangle> t, float x, float y, float r, float zLow, float zHigh) =>
             All(t, tri => ColumnMeets(x, y, r, zLow, zHigh, tri));
+        public static List<AccessHit> Sheet(IReadOnlyList<AccessWorldTriangle> t, Vector2 a, Vector2 b, float r, float zLow, float zHigh) =>
+            All(t, tri => SheetMeets(a, b, r, zLow, zHigh, tri));
         static List<AccessHit> All(IReadOnlyList<AccessWorldTriangle> t, Func<AccessWorldTriangle, bool> test)
         {
             var hits = new List<AccessHit>();
@@ -216,6 +227,26 @@ public sealed class AccessCollisionIndex
         {
             var a = new Vector2(buf1[i].X, buf1[i].Y); var b = new Vector2(buf1[(i + 1) % n].X, buf1[(i + 1) % n].Y);
             best = MathF.Min(best, PointSegmentDistanceSq2(p, a, b));
+        }
+        return best <= r * r;
+    }
+
+    /// <summary>Does the triangle have a point with z in zLow..zHigh within <paramref name="r"/> on the plan of the segment
+    /// a..b? The triangle is clipped to the height band and the plan distance taken from what is left to the segment.</summary>
+    public static bool SheetMeets(Vector2 a, Vector2 b, float r, float zLow, float zHigh, in AccessWorldTriangle t)
+    {
+        Span<Vector3> buf1 = stackalloc Vector3[8], buf2 = stackalloc Vector3[8];
+        buf1[0] = t.A; buf1[1] = t.B; buf1[2] = t.C;
+        int n = Clip(buf1, 3, buf2, zLow, keepAbove: true);
+        n = Clip(buf2, n, buf1, zHigh, keepAbove: false);
+        if (n == 0) return false;
+        if (n >= 3 && (InsidePlan(buf1[..n], a) || InsidePlan(buf1[..n], b))) return true;
+        var a3 = new Vector3(a, 0); var b3 = new Vector3(b, 0);
+        float best = float.MaxValue;
+        for (int i = 0; i < n; i++)
+        {
+            var p = buf1[i] with { Z = 0 }; var q = buf1[(i + 1) % n] with { Z = 0 };
+            best = MathF.Min(best, SegmentSegmentDistanceSq(a3, b3, p, q));
         }
         return best <= r * r;
     }

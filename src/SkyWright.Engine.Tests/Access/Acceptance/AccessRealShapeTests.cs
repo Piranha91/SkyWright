@@ -129,6 +129,49 @@ public class AccessRealShapeTests
     }
 
     [Fact]
+    public void One_mesh_room_stops_a_body_only_where_its_wall_or_ceiling_stands_in_the_bodys_space()
+    {
+        // Test file: step 64, float 20, strict radius 22, walls stop; npc.head-room open, so the strict body has no top and the
+        // generous body's top is the step, 64. Middle: the column meets the floor (0 to 0, not above the step, not floating) and
+        // the ceiling (288 to 288, floating 288 > 20): the strict body is stopped by the ceiling's run alone, the generous body
+        // not at all (288 is not under its top of 64). Beside the wall: floor, wall and ceiling share corners, one run 0 to 288,
+        // above the step: the strict body is stopped and the piece named; the generous body's point meets only the floor.
+        Assert.Equal("middle Strict: room piece\nmiddle Generous: -\nbeside wall Strict: room piece\nbeside wall Generous: -", Room(true));
+    }
+
+    [Fact]
+    public void The_same_triangles_as_three_objects_give_the_same_results()
+    {
+        // The same triangles as floor, walls and ceiling: in the middle only the ceiling stops the strict body; beside the wall
+        // the one run (floor, wall, ceiling joined at shared corners) names the wall and the ceiling, each with a part above the
+        // step, not the floor. Whether each body is stopped is the same at every sample as for the one-mesh room.
+        var three = Room(false);
+        Assert.Equal("middle Strict: ceiling piece\nmiddle Generous: -\nbeside wall Strict: ceiling piece, wall piece\nbeside wall Generous: -", three);
+        static string Stopped(string text) => string.Join("\n", text.Split('\n').Select(l => l[..l.IndexOf(':')] + (l.EndsWith(": -") ? " clear" : " stopped")));
+        Assert.Equal(Stopped(Room(true)), Stopped(three));
+    }
+
+    [Fact]
+    public void No_stair_tread_stops_a_body_in_either_pass_and_both_walk_to_the_landing()
+    {
+        // The navmesh ramp passes through every nosing, so every tread lies at or below the feet. A column of radius 22 at x
+        // reaches risers whose tops are at most (x + 22 - 40) * 2 / 3, and the feet are at (x - 40) * 2 / 3: at most 22 * 2 / 3
+        // = 14.67 u above the feet, under the step of 64, and the run's underside is at or below the feet. So no sample is
+        // stopped, and each pass walks from the bottom (x 8) to the landing (x 312).
+        var s = new Scene("Rst");
+        using var _s = s;
+        var (room, _) = RealShapes.Stairs(s);
+        var g = RealShapes.Ground(s, room);
+        foreach (var pass in Both)
+        {
+            Assert.All(g.Samples, x => Assert.Equal("-", RealShapes.Stoppers(s, g, x.P, pass)));
+            var bottom = g.Samples.Select((x, k) => (x, k)).Where(x => x.x.P.X < 16).Select(x => x.k).ToList();
+            var reach = g.Reach(bottom, pass);
+            Assert.Contains(reach, k => g.Samples[k].P.X > 304 && MathF.Abs(g.Samples[k].P.Z - 96) < 0.01f);
+        }
+    }
+
+    [Fact]
     public void A_box_on_a_floor_is_named_and_the_floor_is_not()
     {
         // A box 64 u square and 100 u tall stands on the floor at x 160..224, 8 u east of the sample's column centre... its west
@@ -194,6 +237,16 @@ public class AccessRealShapeTests
         // neither (the crate ends at 148, the beam begins at 160).
         Assert.Equal("beam", CrateAndBeam("Rcb", 12, AccessPass.Strict));
         Assert.Equal("-", CrateAndBeam("Rcg", 12, AccessPass.Generous));
+    }
+
+    [Fact]
+    public void The_joining_tolerance_joins_a_beam_0_005_units_from_a_crate_and_not_one_0_5_units_away()
+    {
+        // The beam's height range (24 to 40) overlaps the crate's (0 to 30). 0.005 u apart in plan (within 0.01) the two are one
+        // run with the floor, 0 to 40: under the step and not floating, so nothing stops the body. 0.5 u apart (a real gap) the
+        // beam is its own floating run and is named.
+        Assert.Equal("-", CrateAndBeam("Rj1", 0.005f, AccessPass.Strict));
+        Assert.Equal("beam", CrateAndBeam("Rj2", 0.5f, AccessPass.Strict));
     }
 
     [Fact]
