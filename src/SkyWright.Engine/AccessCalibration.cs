@@ -109,8 +109,9 @@ public sealed record AccessSpan(float Low, float High);
 
 /// <summary>The scope of a count's trials, as measured (plan 13.42 (1), 13.43): the technique (how the player moved or
 /// looked), the target (the reference looked at, or the ledge, box or gap jumped onto or across; null where the count does
-/// not name one), the start distance (where the player stood still before moving) and the take-off distance (where the jump
-/// left the ground), each before the face or edge. A distance the trials had no use for, or did not measure, is null. A
+/// not name one), the start distance (where the player stood still before moving; for a standing jump the placed spot, which
+/// is never a take-off) and the take-off distance (where the jump left the ground, only where it was recorded), each before
+/// the face or edge. A distance the trials had no use for, or did not measure, is null. A
 /// verdict may credit an end only inside the scope that settled it.</summary>
 public sealed record AccessTrialScope(string Technique, string? Target, AccessSpan? Start, AccessSpan? TakeOff);
 

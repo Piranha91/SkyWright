@@ -953,20 +953,6 @@ public class AccessCalibrationTests
     }
 
     [Fact]
-    public void The_standing_jumps_strict_end_carries_its_approach_for_the_detectors()
-    {
-        // plan 13.40 (1): a standing jump onto a ledge is credited only where it takes off as far before the face as the
-        // row's trials did, 96 to 128 u; nearer, the player meets the face while rising (0 of 12 from 64 u)
-        var cal = AccessCalibration.ReadFile(ShippedPath);
-        var v = cal.ForVerdict(AccessBehaviours.PlayerJumpStandingHeight);
-        Assert.Equal(64f, v.Band.Strict);
-        Assert.True(v.StrictScope is not null, "the standing jump's settled strict end carries no approach");
-        Assert.Equal(new AccessSpan(96, 128), v.StrictScope.TakeOff);
-        Assert.Equal(new AccessSpan(96, 128), v.StrictScope.Start);
-        Assert.StartsWith("standing jump", v.StrictScope.Technique, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void A_settled_end_whose_count_does_not_state_its_technique_is_refused()
     {
         string bare = ShippedWith(AccessBehaviours.PlayerBodyRadius, o =>
@@ -993,7 +979,7 @@ public class AccessCalibrationTests
         var ladder = e.Counts.Where(c => c.Games.Any(g => g.Game == "c1") && c.At.Count == 1 && c.At[0] > 64).ToList();
         Assert.Equal([68f, 72, 76, 80, 88, 96, 104, 112], ladder.Select(c => c.At[0]));
         Assert.All(ladder, c => Assert.True(c.Numerator > 0, $"'{c.Class}' has no landing"));
-        Assert.All(ladder, c => Assert.Equal(new AccessSpan(96, 128), c.Scope!.TakeOff));
+        Assert.All(ladder, c => Assert.Equal((new AccessSpan(96, 128), (AccessSpan?)null), (c.Scope!.Start, c.Scope.TakeOff)));
         var top = ladder.Single(c => c.At[0] == 112);
         Assert.Equal((4, 4), (top.Numerator, top.Denominator));
         Assert.Contains("no failing height was found up to 112 u", e.Known, StringComparison.Ordinal);
@@ -1235,5 +1221,28 @@ public class AccessCalibrationTests
         foreach (var h in new[] { 88f, 96f })
             Assert.Equal((1, 2, "c1"), e.Counts.Where(c => c.At.SequenceEqual([h])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
         Assert.Equal(64f, cal.StrictEnd(AccessBehaviours.PlayerJumpStandingHeight));
+    }
+    [Fact]
+    public void The_standing_rows_scope_names_the_placed_start_and_exposes_no_take_off()
+    {
+        // plan 13.57 (3) as corrected by 13.59: placement stays placement; nothing in a standing row is a take-off
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.PlayerJumpStandingHeight);
+        var withTechnique = e.Counts.Where(c => c.Scope is not null).ToList();
+        Assert.NotEmpty(withTechnique);
+        Assert.Empty(withTechnique.Where(c => c.Scope!.TakeOff is not null).Select(c => c.Class));
+        Assert.All(withTechnique, c => Assert.Equal(new AccessSpan(96, 128), c.Scope!.Start));
+        // no standing jump of any row exposes a take-off value, in the measured or the settled view
+        foreach (var x in cal.Entries.Values)
+        {
+            Assert.Empty(x.Counts.Where(c => c.Scope?.Technique.StartsWith("standing jump", StringComparison.Ordinal) == true && c.Scope.TakeOff is not null).Select(c => x.Id + ": " + c.Class));
+            foreach (var sc in new[] { x.Verdict.StrictScope, x.Verdict.GenerousScope })
+                Assert.False(sc?.Technique.StartsWith("standing jump", StringComparison.Ordinal) == true && sc.TakeOff is not null, $"'{x.Id}' gives a standing jump a take-off");
+        }
+        var v = cal.ForVerdict(AccessBehaviours.PlayerJumpStandingHeight);
+        Assert.Equal((new AccessSpan(96, 128), (AccessSpan?)null), (v.StrictScope?.Start, v.StrictScope?.TakeOff));
+        Assert.Contains("displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded", e.Known, StringComparison.Ordinal);
+        Assert.DoesNotContain("on the ground", e.Known, StringComparison.Ordinal);
+        Assert.DoesNotContain("Taking off 96 to 128 u", e.Known, StringComparison.Ordinal);
     }
 }
