@@ -329,129 +329,188 @@
     {
       "id": "npc.head-room",
       "row": "NPC head room",
-      "quantity": "the height of a solid's flat underside above a walking humanoid NPC's feet, in u, at or above which it walks under; the ends hold only for the NPC body the trials measured (appliesTo)",
+      "quantity": "the height of a solid's flat underside above a walking humanoid NPC's feet, in u, at or above which it walks under; the ends hold only for the NPC bodies the trials measured (appliesTo), each on its own counts",
       "type": "threshold",
       "favours": "lower",
       "unit": "u",
       "status": "band",
       "appliesTo": {
-        "actor": {
-          "body": "adult",
-          "raceHeight": 1.03,
-          "ownHeight": 1.0,
-          "placedScale": 1.0,
-          "underside": "flat",
-          "gait": "walk"
-        }
+        "actor": [
+          {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          },
+          {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.3,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          },
+          {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.3,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        ]
       },
       "generous": 128,
       "generousInclusive": false,
+      "generousKeptOpen": "It rests on 2 attempts on the line over two games, both stopped; the other 2 followed a stopped NPC and left the line.",
       "strict": 136,
       "strictInclusive": true,
-      "known": "Both ends are settled under the lab's rule for one NPC body only, the one the overhead ladder measured: an adult Nord of race height 1.03 with its own height setting 1.0 and no placed scale (load-time scale 1.03, standing height 131.84 u), walking to a chair at walking pace (its default walk), under a flat box-beam underside, feet, floor and navmesh level (games H1overhead and H2overhead, 4 attempts per rung over the two, one outcome per rung). The generous end, 128 u, is the highest underside it never walked under (96 to 128 u, 0 of 4 each: it stopped 22 to 23 u short of the beam face, 11 u short at 128 u, and the game moved it about 100 u in one frame after 15 to 34 s, which counts as not walked under). The strict end, 136 u, is the lowest underside it walked under every time (136, 144 and 160 u, 4 of 4 each). Controls: no beam, walked through 4 of 4; a wall to the floor, stopped 23 u short and moved by the game 2 of 2 (one per game; a control signature below the row rule); 24 of 24 beam heights read back 0.0 u off the manifest; outfits read clothed on every sample; the lab restored after both games. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and any other load-time scale; a detector gets the ends only by stating the NPC's body (ForScope) and only when it is this one, and any other NPC is not settled, with the reason that its body was not measured (plan 13.48 (4): carrying the ends to other bodies waits for the own-height game). An NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3) walked under 145.6, 166.4 and 187.2 u, 4 of 4 each over the two games: these are observations, never ends. Its top lies below 145.6 u and is not placed; a top growing in proportion to scale (171 u) is ruled out, a smaller growth is not, so the top is not called unchanged (plan 13.49 (1)). Game H3overheadN (one game, nothing settled; plan 13.53) added observations: an NPC whose record's own height setting is 1.3 (GetScale 1.339) walked under 145.6, 166.4 and 187.2 u, 2 of 2 each, so its top lies below 145.6 u and is not placed; the measured NPC with SetScale 1.3 called in the running game stopped at 120 and 128 u and walked under 136 and 144 u, 2 of 2 each, where the unscaled body stopped and walked. Game V4H1 (fixture out-v4, one game, nothing settled) added more: an NPC with own height 1.3 on its record and one with placed scale 1.3 in the plugin (GetScale 1.339 each) stopped at 120 and 128 u and walked under 136 and 144 u, 2 of 2 each, where the standard body stopped and walked; an NPC with own height 0.9 (GetScale 0.927, standing height 118.66 u) stopped at 104, 112, 120 and 128 u, 2 of 2 each, so a shorter body was not seen to pass lower. This agrees with game H3overheadN, where the own-height 1.3 NPC walked under 145.6 u and higher and the SetScale 1.3 NPC stopped at 120 and 128 u. These are observations: the scope of the settled ends does not widen to either body. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20).",
+      "known": "Counted on the line only (plan 13.66, 13.67, 13.69; lab/phaseD/RETAB-ONLINE.md re-counts games H1overhead, H2overhead, H3overheadN, V4H1 and V4H2 with the on-the-line check of HANDBACK-V4H2, 23 u, which reproduces V4H1 and V4H2 on 54 of 54 attempts). An attempt counts only if the NPC stayed within 23 u of its lane's centre line up to the beam; every second guest that followed a stopped first guest left the line (28 of 28 over the five games) and is set apart as an observation that changes no count; every first guest (53 of 53) and every second guest after a walked first guest (25 of 25) stayed on it. The strict end, 136 u, is settled for three measured bodies, each on its own count of 4 attempts on the line over two games, all walked under: the standard body (an adult Nord of race height 1.03, own height setting 1.0, no placed scale; load-time scale 1.03, standing height 131.84 u; games H1overhead and H2overhead, also 4 of 4 at 144 and 160 u), and two bodies of load-time scale 1.339 (standing height 171.39 u; games V4H1 and V4H2, also 4 of 4 at 144 u): own height 1.3 on the record, and placed scale 1.3 in the plugin; own height 1.3 and placed scale 1.3 are separate entries, never merged; a detector states race height, own height and placed scale apart and gets the ends only for a body the list names exactly. Nothing between or beyond the measured bodies is claimed (own height 1.15, for one, reads open). The generous end, 128 u, is open for every body: each body has 2 attempts on the line at 120 and 128 u over two games, both stopped (the standard body also at 96, 104 and 112 u): it stopped 22 to 23 u short of the beam face, 11 u short at 128 u, and the game moved it through, which counts as not walked under. The other 2 attempts at each of those values followed a stopped NPC and left the line; they stopped at the same stand-off but are corroboration only (plan 13.69). For a modder: an NPC of a measured body certainly fits under 136 u or more; whether it can pass under 128 u or less is not settled, because 2 independent refusals per value are missing, not because any attempt passed (none did). Higher walks, as observations: placed scale 1.3 walked under 145.6, 166.4 and 187.2 u, 4 of 4 each (H1overhead, H2overhead); own height 1.3 under the same three, 2 of 2 each (H3overheadN alone). Own height 0.9 (GetScale 0.927, standing height 118.66 u) stopped at 104, 112, 120 and 128 u, 2 on the line each over V4H1 and V4H2: observations, its body is not in the scope, and no rung above 128 u was measured for it. The standard record resized with SetScale 1.3 in the running game (H3overheadN alone) stopped at 120 and 128 u (1 on the line each) and walked under 136 and 144 u (2 of 2): observations, since a detector reads plugins, not scripts. Controls: no beam, walked through 4 of 4 (and 2 of 2 in H3overheadN; 4 of 4 over V4H1 and V4H2); a wall to the floor, stopped about 23 u short and moved by the game, 2 of 2 over H1overhead and H2overhead and 2 of 2 over V4H1 and V4H2, never walked through; the beam heights read back 0.0 u off the manifest (24 of 24 over H1overhead and H2overhead, 13 of 13 in V4H1 and in V4H2); the lab restored after every game. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and every body not listed. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20).",
       "counts": [
         {
-          "class": "flat beam underside 96 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 96 u above the feet, on the line (H1overhead 1, H2overhead 1): stopped short, then moved by the game",
           "at": [
             96
           ],
           "numerator": 0,
-          "denominator": 4,
+          "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
           "games": [
             {
               "game": "H1overhead",
-              "trials": 2
+              "trials": 1
             },
             {
               "game": "H2overhead",
-              "trials": 2
+              "trials": 1
             }
-          ]
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
         },
         {
-          "class": "flat beam underside 104 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 104 u above the feet, on the line (H1overhead 1, H2overhead 1): stopped short, then moved by the game",
           "at": [
             104
           ],
           "numerator": 0,
-          "denominator": 4,
+          "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
           "games": [
             {
               "game": "H1overhead",
-              "trials": 2
+              "trials": 1
             },
             {
               "game": "H2overhead",
-              "trials": 2
+              "trials": 1
             }
-          ]
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
         },
         {
-          "class": "flat beam underside 112 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 112 u above the feet, on the line (H1overhead 1, H2overhead 1): stopped short, then moved by the game",
           "at": [
             112
           ],
           "numerator": 0,
-          "denominator": 4,
+          "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
           "games": [
             {
               "game": "H1overhead",
-              "trials": 2
+              "trials": 1
             },
             {
               "game": "H2overhead",
-              "trials": 2
+              "trials": 1
             }
-          ]
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
         },
         {
-          "class": "flat beam underside 120 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 120 u above the feet, on the line (H1overhead 1, H2overhead 1): stopped short, then moved by the game",
           "at": [
             120
           ],
           "numerator": 0,
-          "denominator": 4,
+          "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
           "games": [
             {
               "game": "H1overhead",
-              "trials": 2
+              "trials": 1
             },
             {
               "game": "H2overhead",
-              "trials": 2
+              "trials": 1
             }
-          ]
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
         },
         {
-          "class": "flat beam underside 128 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 128 u above the feet, on the line (H1overhead 1, H2overhead 1): stopped short, then moved by the game",
           "at": [
             128
           ],
           "numerator": 0,
-          "denominator": 4,
+          "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
           "games": [
             {
               "game": "H1overhead",
-              "trials": 2
+              "trials": 1
             },
             {
               "game": "H2overhead",
-              "trials": 2
+              "trials": 1
             }
-          ]
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
         },
         {
-          "class": "flat beam underside 136 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 136 u above the feet, on the line (H1overhead 2, H2overhead 2): walked under",
           "at": [
             136
           ],
@@ -468,10 +527,18 @@
               "game": "H2overhead",
               "trials": 2
             }
-          ]
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
         },
         {
-          "class": "flat beam underside 144 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 144 u above the feet, on the line (H1overhead 2, H2overhead 2): walked under",
           "at": [
             144
           ],
@@ -488,10 +555,18 @@
               "game": "H2overhead",
               "trials": 2
             }
-          ]
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
         },
         {
-          "class": "flat beam underside 160 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 160 u above the feet, on the line (H1overhead 2, H2overhead 2): walked under",
           "at": [
             160
           ],
@@ -508,7 +583,239 @@
               "game": "H2overhead",
               "trials": 2
             }
-          ]
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "own height 1.3 (race height 1.03, placed scale 1.0): flat beam underside 120 u above the feet, on the line (V4H1 1, V4H2 1): stopped short, then moved by the game",
+          "at": [
+            120
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "V4H1",
+              "trials": 1
+            },
+            {
+              "game": "V4H2",
+              "trials": 1
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.3,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "own height 1.3 (race height 1.03, placed scale 1.0): flat beam underside 128 u above the feet, on the line (V4H1 1, V4H2 1): stopped short, then moved by the game",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "V4H1",
+              "trials": 1
+            },
+            {
+              "game": "V4H2",
+              "trials": 1
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.3,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "own height 1.3 (race height 1.03, placed scale 1.0): flat beam underside 136 u above the feet, on the line (V4H1 2, V4H2 2): walked under",
+          "at": [
+            136
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "V4H1",
+              "trials": 2
+            },
+            {
+              "game": "V4H2",
+              "trials": 2
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.3,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "own height 1.3 (race height 1.03, placed scale 1.0): flat beam underside 144 u above the feet, on the line (V4H1 2, V4H2 2): walked under",
+          "at": [
+            144
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "V4H1",
+              "trials": 2
+            },
+            {
+              "game": "V4H2",
+              "trials": 2
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.3,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "placed scale 1.3 (race height 1.03, own height 1.0): flat beam underside 120 u above the feet, on the line (V4H1 1, V4H2 1): stopped short, then moved by the game",
+          "at": [
+            120
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "V4H1",
+              "trials": 1
+            },
+            {
+              "game": "V4H2",
+              "trials": 1
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.3,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "placed scale 1.3 (race height 1.03, own height 1.0): flat beam underside 128 u above the feet, on the line (V4H1 1, V4H2 1): stopped short, then moved by the game",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "V4H1",
+              "trials": 1
+            },
+            {
+              "game": "V4H2",
+              "trials": 1
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.3,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "placed scale 1.3 (race height 1.03, own height 1.0): flat beam underside 136 u above the feet, on the line (V4H1 2, V4H2 2): walked under",
+          "at": [
+            136
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "V4H1",
+              "trials": 2
+            },
+            {
+              "game": "V4H2",
+              "trials": 2
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.3,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "placed scale 1.3 (race height 1.03, own height 1.0): flat beam underside 144 u above the feet, on the line (V4H1 2, V4H2 2): walked under",
+          "at": [
+            144
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "V4H1",
+              "trials": 2
+            },
+            {
+              "game": "V4H2",
+              "trials": 2
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.3,
+            "underside": "flat",
+            "gait": "walk"
+          }
         },
         {
           "class": "no beam (control), lane PDHCtl (H1overhead 2, H2overhead 2): walked through",
@@ -627,23 +934,23 @@
           "scored": true
         },
         {
-          "context": "the measured NPC with SetScale 1.3 called in the running game (read 1.339 after the set and at the end of each trial, restored to 1.030; game H3overheadN alone): stopped short of a flat underside 120 u above the feet, 2 of 2 (22.6 to 22.8 u short, then moved by the game); an observation only, a detector reads plugins, not scripts (plan 13.53 (2))",
+          "context": "the standard body with SetScale 1.3 called in the running game (read 1.339 after the set and at the end of each trial, restored to 1.030; game H3overheadN alone), on the line: stopped short of a flat underside 120 u above the feet, then moved by the game, 0 of 1 (the other attempt left the line and is set apart); an observation only, a detector reads plugins, not scripts (plan 13.53 (2))",
           "low": 120,
           "high": 120,
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 1,
           "scored": true
         },
         {
-          "context": "the measured NPC with SetScale 1.3 called in the running game (read 1.339 after the set and at the end of each trial, restored to 1.030; game H3overheadN alone): stopped short of a flat underside 128 u above the feet, 2 of 2 (11.2 to 11.3 u short, then moved by the game); an observation only, a detector reads plugins, not scripts (plan 13.53 (2))",
+          "context": "the standard body with SetScale 1.3 called in the running game (read 1.339 after the set and at the end of each trial, restored to 1.030; game H3overheadN alone), on the line: stopped short of a flat underside 128 u above the feet, then moved by the game, 0 of 1 (the other attempt left the line and is set apart); an observation only, a detector reads plugins, not scripts (plan 13.53 (2))",
           "low": 128,
           "high": 128,
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 1,
           "scored": true
         },
         {
-          "context": "the measured NPC with SetScale 1.3 called in the running game (read 1.339 after the set and at the end of each trial, restored to 1.030; game H3overheadN alone): walked under a flat underside 136 u above the feet, 2 of 2; an observation only, a detector reads plugins, not scripts (plan 13.53 (2))",
+          "context": "the standard body with SetScale 1.3 called in the running game (read 1.339 after the set and at the end of each trial, restored to 1.030; game H3overheadN alone), on the line: walked under a flat underside 136 u above the feet, 2 of 2; an observation only, a detector reads plugins, not scripts (plan 13.53 (2))",
           "low": 136,
           "high": 136,
           "numerator": 2,
@@ -651,7 +958,7 @@
           "scored": true
         },
         {
-          "context": "the measured NPC with SetScale 1.3 called in the running game (read 1.339 after the set and at the end of each trial, restored to 1.030; game H3overheadN alone): walked under a flat underside 144 u above the feet, 2 of 2; an observation only, a detector reads plugins, not scripts (plan 13.53 (2))",
+          "context": "the standard body with SetScale 1.3 called in the running game (read 1.339 after the set and at the end of each trial, restored to 1.030; game H3overheadN alone), on the line: walked under a flat underside 144 u above the feet, 2 of 2; an observation only, a detector reads plugins, not scripts (plan 13.53 (2))",
           "low": 144,
           "high": 144,
           "numerator": 2,
@@ -659,71 +966,7 @@
           "scored": true
         },
         {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 1.3 on its record (placed scale 1, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVN120 to 144) walked under a beam 120 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
-          "low": 120,
-          "high": 120,
-          "numerator": 0,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 1.3 on its record (placed scale 1, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVN120 to 144) walked under a beam 128 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
-          "low": 128,
-          "high": 128,
-          "numerator": 0,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 1.3 on its record (placed scale 1, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVN120 to 144) walked under a beam 136 u above the feet 2 of 2 times; no game move (lab/phaseD/HANDBACK-V4H1.md)",
-          "low": 136,
-          "high": 136,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 1.3 on its record (placed scale 1, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVN120 to 144) walked under a beam 144 u above the feet 2 of 2 times; no game move (lab/phaseD/HANDBACK-V4H1.md)",
-          "low": 144,
-          "high": 144,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC whose placed scale in the plugin is 1.3 (own height 1.0, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVS120 to 144) walked under a beam 120 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
-          "low": 120,
-          "high": 120,
-          "numerator": 0,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC whose placed scale in the plugin is 1.3 (own height 1.0, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVS120 to 144) walked under a beam 128 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
-          "low": 128,
-          "high": 128,
-          "numerator": 0,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC whose placed scale in the plugin is 1.3 (own height 1.0, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVS120 to 144) walked under a beam 136 u above the feet 2 of 2 times; no game move (lab/phaseD/HANDBACK-V4H1.md)",
-          "low": 136,
-          "high": 136,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC whose placed scale in the plugin is 1.3 (own height 1.0, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVS120 to 144) walked under a beam 144 u above the feet 2 of 2 times; no game move (lab/phaseD/HANDBACK-V4H1.md)",
-          "low": 144,
-          "high": 144,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 0.9 on its record (placed scale 1, race height 1.03, standing height 118.66 u, GetScale 0.927; lanes PDVT104 to 128) walked under a beam 104 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "context": "own height 0.9 (race height 1.03, placed scale 1.0), GetScale 0.927, standing height 118.66 u, on the line (V4H1 1, V4H2 1): stopped short of a flat underside 104 u above the feet, then moved by the game, 0 of 2; an observation, its body is not in the scope (no rung above 128 u measured)",
           "low": 104,
           "high": 104,
           "numerator": 0,
@@ -731,7 +974,7 @@
           "scored": true
         },
         {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 0.9 on its record (placed scale 1, race height 1.03, standing height 118.66 u, GetScale 0.927; lanes PDVT104 to 128) walked under a beam 112 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "context": "own height 0.9 (race height 1.03, placed scale 1.0), GetScale 0.927, standing height 118.66 u, on the line (V4H1 1, V4H2 1): stopped short of a flat underside 112 u above the feet, then moved by the game, 0 of 2; an observation, its body is not in the scope (no rung above 128 u measured)",
           "low": 112,
           "high": 112,
           "numerator": 0,
@@ -739,7 +982,7 @@
           "scored": true
         },
         {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 0.9 on its record (placed scale 1, race height 1.03, standing height 118.66 u, GetScale 0.927; lanes PDVT104 to 128) walked under a beam 120 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "context": "own height 0.9 (race height 1.03, placed scale 1.0), GetScale 0.927, standing height 118.66 u, on the line (V4H1 1, V4H2 1): stopped short of a flat underside 120 u above the feet, then moved by the game, 0 of 2; an observation, its body is not in the scope (no rung above 128 u measured)",
           "low": 120,
           "high": 120,
           "numerator": 0,
@@ -747,11 +990,131 @@
           "scored": true
         },
         {
-          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 0.9 on its record (placed scale 1, race height 1.03, standing height 118.66 u, GetScale 0.927; lanes PDVT104 to 128) walked under a beam 128 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "context": "own height 0.9 (race height 1.03, placed scale 1.0), GetScale 0.927, standing height 118.66 u, on the line (V4H1 1, V4H2 1): stopped short of a flat underside 128 u above the feet, then moved by the game, 0 of 2; an observation, its body is not in the scope (no rung above 128 u measured)",
           "low": 128,
           "high": 128,
           "numerator": 0,
           "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): standard body (race height 1.03, own height 1.0, placed scale 1.0), flat beam underside 96 u above the feet, the second guest of H1overhead lane PDH096 and H2overhead lane PDH096: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 2.97 to 3.02 s after its start (397.1 to 397.8 u before the beam's face), reached the face 59.1 to 59.1 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 96,
+          "high": 96,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): standard body (race height 1.03, own height 1.0, placed scale 1.0), flat beam underside 104 u above the feet, the second guest of H1overhead lane PDH104 and H2overhead lane PDH104: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 2.95 to 2.99 s after its start (396.9 to 397.6 u before the beam's face), reached the face 59 to 59 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 104,
+          "high": 104,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): standard body (race height 1.03, own height 1.0, placed scale 1.0), flat beam underside 112 u above the feet, the second guest of H1overhead lane PDH112 and H2overhead lane PDH112: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 2.98 to 3 s after its start (397.4 to 397.5 u before the beam's face), reached the face 59.1 to 59.1 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 112,
+          "high": 112,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): standard body (race height 1.03, own height 1.0, placed scale 1.0), flat beam underside 120 u above the feet, the second guest of H1overhead lane PDH120 and H2overhead lane PDH120: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 2.98 to 3.01 s after its start (397 to 397 u before the beam's face), reached the face 59 to 59 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 120,
+          "high": 120,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): standard body (race height 1.03, own height 1.0, placed scale 1.0), flat beam underside 128 u above the feet, the second guest of H1overhead lane PDH128 and H2overhead lane PDH128: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 3.05 to 3.06 s after its start (392.5 to 393.5 u before the beam's face), reached the face 59 to 59.1 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 128,
+          "high": 128,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): own height 1.3 (race height 1.03, placed scale 1.0), flat beam underside 120 u above the feet, the second guest of V4H1 lane PDVN120 and V4H2 lane PDVN120: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 2.31 to 2.32 s after its start (412.2 to 412.5 u before the beam's face), reached the face 65.7 to 126.3 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 120,
+          "high": 120,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): own height 1.3 (race height 1.03, placed scale 1.0), flat beam underside 128 u above the feet, the second guest of V4H1 lane PDVN128 and V4H2 lane PDVN128: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 2.36 to 2.39 s after its start (408.4 to 409.2 u before the beam's face), reached the face 65.7 to 65.8 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 128,
+          "high": 128,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): placed scale 1.3 (race height 1.03, own height 1.0), flat beam underside 120 u above the feet, the second guest of V4H1 lane PDVS120 and V4H2 lane PDVS120: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 2.33 to 2.35 s after its start (411.6 to 412.1 u before the beam's face), reached the face 125.7 to 126.1 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 120,
+          "high": 120,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): placed scale 1.3 (race height 1.03, own height 1.0), flat beam underside 128 u above the feet, the second guest of V4H1 lane PDVS128 and V4H2 lane PDVS128: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 2.34 to 2.4 s after its start (408.5 to 408.7 u before the beam's face), reached the face 65.8 to 65.9 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 128,
+          "high": 128,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): own height 0.9 (race height 1.03, placed scale 1.0), flat beam underside 104 u above the feet, the second guest of V4H1 lane PDVT104 and V4H2 lane PDVT104: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 3.26 to 3.3 s after its start (391.8 to 392.1 u before the beam's face), reached the face 56.8 to 56.8 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 104,
+          "high": 104,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): own height 0.9 (race height 1.03, placed scale 1.0), flat beam underside 112 u above the feet, the second guest of V4H1 lane PDVT112 and V4H2 lane PDVT112: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 3.27 to 3.29 s after its start (391.7 to 392.5 u before the beam's face), reached the face 56.8 to 56.9 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 112,
+          "high": 112,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): own height 0.9 (race height 1.03, placed scale 1.0), flat beam underside 120 u above the feet, the second guest of V4H1 lane PDVT120 and V4H2 lane PDVT120: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 3.27 to 3.32 s after its start (390.5 to 391.4 u before the beam's face), reached the face 56.7 to 56.8 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 120,
+          "high": 120,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): own height 0.9 (race height 1.03, placed scale 1.0), flat beam underside 128 u above the feet, the second guest of V4H1 lane PDVT128 and V4H2 lane PDVT128: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 3.35 to 3.37 s after its start (387.4 to 387.8 u before the beam's face), reached the face 56.8 to 56.8 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 128,
+          "high": 128,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): the standard body with SetScale 1.3 called in the running game, flat beam underside 120 u above the feet, the second guest of H3overheadN lane PDH120: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 3.19 to 3.19 s after its start (412.4 to 412.4 u before the beam's face), reached the face 65.7 to 65.7 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 120,
+          "high": 120,
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "set apart, changes no count (left the line; plan 13.66 (3), 13.67, 13.69): the standard body with SetScale 1.3 called in the running game, flat beam underside 128 u above the feet, the second guest of H3overheadN lane PDH128: it followed a first guest that was stopped and moved by the game, left the lane's centre line by more than 23 u 3.21 to 3.21 s after its start (410.2 to 410.2 u before the beam's face), reached the face 66.6 to 66.6 u off the line, and was stopped and moved by the game; an off-line stop is corroboration only",
+          "low": 128,
+          "high": 128,
+          "numerator": 0,
+          "denominator": 1,
           "scored": true
         }
       ],
@@ -770,12 +1133,18 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-H3overheadN.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/H3overheadN/restoration.json",
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.53)",
-        "game V4H1: C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-V4H1.md (27 of 27 trials; controls PDVCtl walked 2 of 2, PDVWall moved by the game 1 of 1)"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-V4H1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/V4H1/restoration.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-V4H2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/V4H2/restoration.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RETAB-ONLINE.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RETAB-ONLINE.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.60, 13.66, 13.67, 13.69)"
       ],
       "date": "2026-12-22",
       "owner": "the NPC lab lane",
-      "test": "the own-height game (H3overheadN) and the next build's rows: own height 1.3 and placed scale 1.3 at 120 to 144 u, own height 0.9 at 104 to 128 u (plan 13.49 (3))",
-      "withholds": "NPC ways under a solid whose underside is lower than the strict end, and every way under a solid for an NPC body the ladder did not measure"
+      "test": "fixture v5 with the lane-reset driver (games V4H3 and V4H4; plan 13.66 (6), 13.67 (4)): the standard body at 120, 128 and 136 u; own height 1.3 and placed scale 1.3 at 120 and 128 u; own height 0.9 at 104 to 144 u; each attempt in a fresh lane state, controls before and after",
+      "withholds": "NPC ways under a solid whose underside is lower than the strict end, the generous end for every body (2 independent attempts per stopped value), and every way under a solid for an NPC body the trials did not measure"
     },
     {
       "id": "npc.walking-ground-gap",
