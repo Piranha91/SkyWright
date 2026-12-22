@@ -62,19 +62,28 @@ public static class AccessArmOpen
     /// <summary>Resolve the candidate file against the instance, open and walk its plugins, and build its asset view.</summary>
     public static AccessOpenArm Open(string id, string candidatePath, string profile, string game, Layout lay, Action<string> log)
     {
-        var sw = Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew(); var whole = Stopwatch.StartNew();
         var cand = CandidateFile.Read(candidatePath);
         var cfg = HarnessOrderCli.Resolve(profile, Path.Combine(lay.ProfilesDir, profile), lay.ModsDir, lay.DataDir, lay.OverwriteDir, game,
                                           candidatePath, null, null);
         if (cfg.Refused) throw new InvalidDataException($"The {id} arm's order could not be resolved: {cfg.RefusedReason}");
         var names = cfg.OrderedPaths.Select(p => Path.GetFileName(p)!).ToList();
+        // where an arm's opening time and memory go (stage S3 part a, item 4): each phase's seconds and the process's working set after it
+        var phases = new List<string>();
+        void Phase(string what) { using var pr = Process.GetCurrentProcess(); phases.Add($"{what} {sw.Elapsed.TotalSeconds:0.0} s / {pr.WorkingSet64 >> 20:N0} MB"); sw.Restart(); }
+        Phase("resolve");
         var mods = cfg.OrderedPaths.Select(p => (ISkyrimModGetter)PluginOpen.Open(p, "npcaccessprobe's arm walk")).ToList();
+        Phase("open");
         var read = AccessOrderRead.Walk(mods, names);
+        Phase("walk");
         var assets = AssetResolver.Build(lay.OverwriteDir, lay.ModsDir, lay.DataDir, cfg.EnabledMods, cfg.Archives.Archives);
+        Phase("assets");
         var folders = new List<(string, string)> { ("overwrite", lay.OverwriteDir) };
         folders.AddRange(cfg.EnabledMods.Select(m => (m, Path.Combine(lay.ModsDir, m))));
         folders.Add(("Data", lay.DataDir));
-        log($"   arm {id}: {names.Count} plugins, {cfg.EnabledMods.Count} mod folders, {read.InteriorCells:N0} interior cells, walked in {sw.Elapsed.TotalSeconds:0.0} s");
+        int doorsOutside = read.ExteriorRefs.Values.Count(e => e.R?.Teleport is not null);
+        log($"   arm {id}: {names.Count} plugins, {cfg.EnabledMods.Count} mod folders, {read.InteriorCells:N0} interior cells, walked in {whole.Elapsed.TotalSeconds:0.0} s "
+            + $"({string.Join("; ", phases)}; {read.ExteriorRefs.Count:N0} exterior references kept, {doorsOutside:N0} of them load doors)");
         return new AccessOpenArm { Id = id, Cfg = cfg, Candidate = cand, Names = names, Mods = mods, Read = read, Assets = assets, Folders = folders };
     }
 
