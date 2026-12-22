@@ -47,6 +47,7 @@ public sealed class AccessOrderRead
     readonly Dictionary<FormKey, (int P, FormKey World, PlacedRef? R)> _ext = new();
     /// <summary>Exterior navmeshes by their last version (null: deleted), with the worldspace and the cell's grid.</summary>
     readonly Dictionary<FormKey, (int P, FormKey World, (int X, int Y)? Grid, NavmeshGeometry? G)> _extNav = new();
+    readonly Dictionary<(FormKey World, int X, int Y), string> _extLand = new();
     readonly Dictionary<int, string> _lockLevelNames = new();
 
     public int InteriorCells => _interior.Count;
@@ -110,6 +111,13 @@ public sealed class AccessOrderRead
             _cellEdid[cp.Cell] = cp.CellEditorId ?? _cellEdid.GetValueOrDefault(cp.Cell);
             _nav.Note(p, cp);
         }
+        // terrain: the last plugin that carries a cell's landscape decides its heights (an override of the cell without one keeps them)
+        foreach (var w in mod.Worldspaces.Records)
+            foreach (var block in w.SubCells)
+                foreach (var sub in block.Items)
+                    foreach (var cell in sub.Items)
+                        if (cell.Grid is { } g && cell.Landscape is { } land)
+                            _extLand[(w.FormKey, g.Point.X, g.Point.Y)] = LandToken(land);
         // lock records (XLOC) are not part of PlacementExtract's reference: read them off every placed object here, interior and
         // exterior (the exterior side of a load door carries the lock that keeps the player out of the interior)
         foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>())
@@ -135,6 +143,19 @@ public sealed class AccessOrderRead
 
     /// <summary>Exterior navmeshes by their last version (G null: deleted).</summary>
     public IReadOnlyDictionary<FormKey, (int P, FormKey World, (int X, int Y)? Grid, NavmeshGeometry? G)> ExteriorNavmeshes => _extNav;
+    /// <summary>Each exterior square's terrain heights as content (the winning landscape's decoded heights, to 0.01 u).</summary>
+    public IReadOnlyDictionary<(FormKey World, int X, int Y), string> ExteriorTerrain => _extLand;
+
+    static string LandToken(ILandscapeGetter land)
+    {
+        float[,]? h;
+        try { h = LandHeight.Decode(land.VertexHeightMap); } catch (Exception ex) { return "undecodable: " + ex.GetType().Name; }
+        if (h is null) return "no height map";
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buf = new byte[4];
+        foreach (var v in h) { BitConverter.TryWriteBytes(buf, MathF.Round(v, 2)); hash.AppendData(buf); }
+        return Convert.ToHexString(hash.GetHashAndReset())[..32];
+    }
 
     /// <summary>Whether an exterior reference is there at load, by its enable chain in this order (Resolved false: the chain is
     /// not read to the end).</summary>
@@ -274,6 +295,15 @@ public sealed class AccessOrderRead
 
     static readonly HashSet<string> Items = new(StringComparer.Ordinal)
     { "MiscItem", "Book", "Ingestible", "Ingredient", "Weapon", "Armor", "Ammunition", "SoulGem", "Key", "Scroll" };
+
+    /// <summary>Whether a reference of this base can be a use's target (the record types Population makes uses of); a load
+    /// door is a target whatever its base.</summary>
+    public static bool CanBeUseTarget(AccessBaseRecord b) => b.RecordType switch
+    {
+        "Furniture" or "IdleMarker" or "Door" or "Container" or "Flora" or "Tree" => true,
+        "Activator" => b.Model is not null,
+        var t => Items.Contains(t),
+    };
 
     /// <summary>Who names each reference: (actor or null for a class use, origin, actor's cell).</summary>
     public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> NamedTargets()

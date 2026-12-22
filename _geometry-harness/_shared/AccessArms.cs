@@ -158,21 +158,44 @@ public static class AccessArmCompare
         return bytes is null ? "unreadable:" + Identity(s) : "sha256:" + Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     }
 
+    /// <summary>A model's collision as content: whether it has any solid collision triangle (an unread model counts as having
+    /// one) and a hash of its triangles, layers and completeness, so two files that differ only in what is drawn compare equal.</summary>
+    public static (bool Solid, string Collision) CollisionOf(AccessShapeRead r)
+    {
+        if (r.Facts is not { } f) return (true, "unread:" + (r.ContentSha256 ?? r.UnreadWhy ?? "no file"));
+        if (f.Triangles.Count == 0 && f.Collision.Count == 0) return (false, f.CollisionComplete ? "no collision" : "no collision, incomplete");
+        using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buf = new byte[4];
+        void F(float x) { BitConverter.TryWriteBytes(buf, MathF.Round(x, 2)); h.AppendData(buf); }
+        foreach (var t in f.Triangles) { F(t.A.X); F(t.A.Y); F(t.A.Z); F(t.B.X); F(t.B.Y); F(t.B.Z); F(t.C.X); F(t.C.Y); F(t.C.Z); h.AppendData(System.Text.Encoding.UTF8.GetBytes(t.Layer)); }
+        foreach (var bx in f.Collision) { F(bx.Min.X); F(bx.Min.Y); F(bx.Min.Z); F(bx.Max.X); F(bx.Max.Y); F(bx.Max.Z); h.AppendData(System.Text.Encoding.UTF8.GetBytes(bx.Layer)); }
+        h.AppendData(f.CollisionComplete ? [1] : [0]);
+        return (true, "coll:" + Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant()[..32]);
+    }
+
     public static string Identity(PlacementSource s) =>
         $"{s.Kind}|{(s.LooseFilePath is { } l ? Path.GetFullPath(l) : "")}|{(s.ArchivePath is { } ap ? Path.GetFullPath(ap) : "")}|{s.EntryPath}".ToLowerInvariant();
 
+    /// <summary>Whether a placed reference can matter to access: it has a primitive (a box marker), it is a load door, it can
+    /// be a use's target, or its model has collision (<paramref name="solidModel"/>; a model that cannot be read counts). A
+    /// light, a sound marker or a decoration without collision is no unit.</summary>
+    public static bool Relevant(PlacedRef r, AccessBaseRecord? b, Func<string, bool> solidModel) =>
+        r.Primitive is not null || r.Teleport is not null
+        || b is not null && (AccessOrderRead.CanBeUseTarget(b) || b.Model is { } m && solidModel(m));
+
     /// <summary>A cell view's units for comparing two arms (10R.3 item 1): each navmesh by content; each present reference
-    /// (not an actor) by its placement record's content (base, position, rotation, scale, primitive, collision layer, its door
-    /// link and its lock); each base record of something present by content; each model file a present reference reads, by
-    /// <paramref name="modelId"/> (10R.6: a file that differs is its own unit, not a difference of every reference using it).
-    /// Nothing names a plugin or a folder.</summary>
-    public static Dictionary<(AccessUnitKind Kind, string Key), string> Units(AccessOrderRead.View v, Func<string, string> modelId)
+    /// (not an actor) that <paramref name="relevant"/> keeps (all when null), by its placement record's content (base,
+    /// position, rotation, scale, primitive, collision layer, its door link and its lock); the base record of each such
+    /// reference by content; each model file such a reference reads, by <paramref name="modelId"/> (10R.6: a file that differs
+    /// is its own unit, not a difference of every reference using it). Nothing names a plugin or a folder.</summary>
+    public static Dictionary<(AccessUnitKind Kind, string Key), string> Units(AccessOrderRead.View v, Func<string, string> modelId,
+                                                                             Func<AccessOrderRead.ViewRef, bool>? relevant = null)
     {
         var u = new Dictionary<(AccessUnitKind, string), string>();
         foreach (var (key, g) in v.Nav.Geo) u[(AccessUnitKind.WalkingGround, key)] = AccessOrderRead.NavToken(g);
         foreach (var r in v.Refs)
         {
-            if (!r.Presence.Enabled || r.Ref.RecordType == "PlacedNpc") continue;
+            if (!r.Presence.Enabled || r.Ref.RecordType == "PlacedNpc" || relevant is not null && !relevant(r)) continue;
             u[(AccessUnitKind.Solid, r.Ref.FormKey.ToString())] = RefToken(r.Ref, r.Lock);
             if (r.Base is { } b)
             {
@@ -183,8 +206,35 @@ public static class AccessArmCompare
         return u;
     }
 
+    /// <summary>A placement record's content, positions to 0.01 u and angles to 0.0001 rad (a re-save that moves a reference by
+    /// less does not change where anything stands for a check on a 16 u grid).</summary>
     public static string RefToken(PlacedRef r, AccessLockRecord? lk) => FormattableString.Invariant(
-        $"{r.Base} {r.Position} {r.Rotation} {r.Scale:0.###} {r.Primitive} {r.CollisionLayerIndex} {r.InitiallyDisabled} {r.EnableParent} {r.EnableParentOpposite} {r.Teleport?.Door} {r.Teleport?.Arrival} {lk}");
+        $"{r.Base} {r.Position.X:F2},{r.Position.Y:F2},{r.Position.Z:F2} {r.Rotation.X:F4},{r.Rotation.Y:F4},{r.Rotation.Z:F4} {r.Scale:0.###} {r.Primitive} {r.CollisionLayerIndex} {r.InitiallyDisabled} {r.EnableParent} {r.EnableParentOpposite} {r.Teleport?.Door} {r.Teleport?.Arrival} {lk}");
+
+    /// <summary>What differs between two versions of one placement: base, position (beyond 0.01 u), rotation (beyond 0.0001
+    /// rad), scale, primitive, collision layer, enable state, door link, lock. Empty: the same placement to those tolerances.</summary>
+    public static List<string> PlacementChanges(PlacedRef a, AccessLockRecord? la, PlacedRef b, AccessLockRecord? lb)
+    {
+        var f = new List<string>();
+        static float D(Vec3 x, Vec3 y) => MathF.Sqrt((x.X - y.X) * (x.X - y.X) + (x.Y - y.Y) * (x.Y - y.Y) + (x.Z - y.Z) * (x.Z - y.Z));
+        if (a.Base != b.Base) f.Add("base");
+        if (D(a.Position, b.Position) > 0.01f) f.Add("position");
+        if (D(a.Rotation, b.Rotation) > 0.0001f) f.Add("rotation");
+        if (MathF.Abs(a.Scale - b.Scale) > 0.0005f) f.Add("scale");
+        if (!Equals(a.Primitive, b.Primitive)) f.Add("primitive");
+        if (a.CollisionLayerIndex != b.CollisionLayerIndex) f.Add("collision layer");
+        if (a.InitiallyDisabled != b.InitiallyDisabled || a.EnableParent != b.EnableParent || a.EnableParentOpposite != b.EnableParentOpposite) f.Add("enable state");
+        if (!Equals(a.Teleport, b.Teleport)) f.Add("door link");
+        if (!Equals(la, lb)) f.Add("lock");
+        return f;
+    }
+
+    /// <summary>The differing units with the placements that are the same to <see cref="PlacementChanges"/>'s tolerances left
+    /// out (their tokens can still differ where a rounding boundary falls between two re-saved values).</summary>
+    public static IReadOnlyList<AccessDifferingUnit> Settle(IReadOnlyList<AccessDifferingUnit> d, AccessOrderRead.View a, AccessOrderRead.View b) =>
+        d.Where(u => u.Kind != AccessUnitKind.Solid || u.Baseline is null || u.Combined is null
+                     || a.Of(FormKey.Factory(u.Key)) is not { } x || b.Of(FormKey.Factory(u.Key)) is not { } y
+                     || PlacementChanges(x.Ref, x.Lock, y.Ref, y.Lock).Count > 0).ToList();
 
     public static string BaseToken(AccessBaseRecord b) =>
         $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"));

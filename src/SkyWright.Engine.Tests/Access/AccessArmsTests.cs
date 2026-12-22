@@ -149,6 +149,10 @@ public class AccessArmsTests
             var only = Assert.Single(d);
             Assert.Equal((AccessUnitKind.Solid, wallA.Key.ToString()), (only.Kind, only.Key));
             Assert.DoesNotContain(d, u => u.Key == chair.Key.ToString());
+            // the move is a position change and survives settling; the same placement compared with itself has no change
+            Assert.Equal(["position"], AccessArmCompare.PlacementChanges(vp.Of(wallA.Key)!.Ref, null, vc.Of(wallB.Key)!.Ref, null));
+            Assert.Single(AccessArmCompare.Settle(d, vp, vc));
+            Assert.Empty(AccessArmCompare.PlacementChanges(vp.Of(wallA.Key)!.Ref, null, vp.Of(wallA.Key)!.Ref with { Position = vp.Of(wallA.Key)!.Ref.Position with { X = vp.Of(wallA.Key)!.Ref.Position.X + 0.004f } }, null));
         }
         finally { foreach (var m in mods) (m as IDisposable)?.Dispose(); }
     }
@@ -194,6 +198,35 @@ public class AccessArmsTests
             var d = AccessCellRule.Differing(AccessArmCompare.Units(v, m => "old"), AccessArmCompare.Units(v, m => m == model ? "new" : "old"));
             Assert.All(d, u => Assert.Equal(AccessUnitKind.Mesh, u.Kind));
             Assert.Contains(d, u => u.Key == model.ToLowerInvariant());
+        }
+        finally { foreach (var m in ms) (m as IDisposable)?.Dispose(); }
+    }
+
+    [Fact]
+    public void Model_files_compared_by_collision_ignore_what_is_drawn_and_a_reference_without_collision_is_no_unit()
+    {
+        var tri = new AccessTriangle(new Vector3(0, 0, 0), new Vector3(10, 0, 0), new Vector3(0, 10, 0), "SKYL_STATIC");
+        AccessShapeRead Read(string sha, params AccessTriangle[] t) => new("a.nif", "p", sha, new AccessMeshFacts([], t, [], true, "p"), null);
+        var (s1, c1) = AccessArmCompare.CollisionOf(Read("aaa", tri));
+        var (_, c2) = AccessArmCompare.CollisionOf(Read("bbb", tri));                           // other bytes, same collision
+        var (_, c3) = AccessArmCompare.CollisionOf(Read("ccc", tri with { C = new Vector3(0, 20, 0) }));
+        Assert.True(s1); Assert.Equal(c1, c2); Assert.NotEqual(c1, c3);
+        Assert.False(AccessArmCompare.CollisionOf(Read("ddd")).Solid);                         // nothing solid: a light, a decoration
+        Assert.True(AccessArmCompare.CollisionOf(new AccessShapeRead("x.nif", "p", "eee", null, "the model could not be read")).Solid);
+
+        var (f, room, _, wall, chair) = Build(400);
+        using var o = f.Write();
+        var ms = new[] { f.Master }.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(o.Paths[p.Key], AccessFixture.Rel)).ToList();
+        try
+        {
+            var read = AccessOrderRead.Walk(ms, [f.Master.FileName]);
+            var v = read.ViewOf(room.Cell, read.Combined);
+            var floor = v.Refs.Single(r => r.Base?.RecordType == "Static");
+            // the floor's model has no collision here: it is no unit; the chair is a use's target and stays one
+            var units = AccessArmCompare.Units(v, m => "x", r => AccessArmCompare.Relevant(r.Ref, r.Base, m => false));
+            Assert.DoesNotContain((AccessUnitKind.Solid, floor.Ref.FormKey.ToString()), units.Keys);
+            Assert.Contains((AccessUnitKind.Solid, chair.Key.ToString()), units.Keys);
+            Assert.Contains((AccessUnitKind.Solid, floor.Ref.FormKey.ToString()), AccessArmCompare.Units(v, m => "x", r => AccessArmCompare.Relevant(r.Ref, r.Base, m => true)).Keys);
         }
         finally { foreach (var m in ms) (m as IDisposable)?.Dispose(); }
     }
