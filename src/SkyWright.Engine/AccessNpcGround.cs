@@ -535,28 +535,34 @@ public sealed class AccessNpcGround
         return seen;
     }
 
-    /// <summary>The samples a start at <paramref name="p"/> stands on: those in the navmesh triangle under it (nearest in
-    /// height), else the nearest sample within one raster square.</summary>
-    public IReadOnlyList<int> StartAt(Vector3 p)
+    /// <summary>The samples a start at <paramref name="p"/> stands on in one pass (plan 13.17 (2): starts are local): those
+    /// of the navmesh triangle under it (nearest in height) with a clear line from <paramref name="p"/>. Off every triangle
+    /// the strict pass has no start; the generous pass takes the samples within one raster square, again by a clear line.</summary>
+    public IReadOnlyList<int> StartAt(Vector3 p, AccessPass pass)
     {
         var under = _samples.Select((s, k) => (s, k)).Where(x => _stored.TryGetValue(x.s.Tri, out var n) && Inside(n, p.X, p.Y)
                                                                && MathF.Abs(x.s.P.Z - p.Z) <= Step * 4).ToList();
         if (under.Count > 0)
         {
             var tri = under.OrderBy(x => MathF.Abs(x.s.P.Z - p.Z)).First().s.Tri;
-            return under.Where(x => x.s.Tri == tri).Select(x => x.k).ToList();
+            return under.Where(x => x.s.Tri == tri && Clear(p, x.s.P, pass)).Select(x => x.k).ToList();
         }
-        return _samples.Select((s, k) => (s, k)).Where(x => Vector2.Distance(new(x.s.P.X, x.s.P.Y), new(p.X, p.Y)) <= Step && MathF.Abs(x.s.P.Z - p.Z) <= Step * 4)
+        if (pass == AccessPass.Strict) return [];
+        return _samples.Select((s, k) => (s, k)).Where(x => Vector2.Distance(new(x.s.P.X, x.s.P.Y), new(p.X, p.Y)) <= Step && MathF.Abs(x.s.P.Z - p.Z) <= Step * 4
+                                                            && Clear(p, x.s.P, pass))
                        .Select(x => x.k).ToList();
     }
 
-    /// <summary>The samples in the triangles the navmesh's door table puts before <paramref name="door"/>.</summary>
-    public IReadOnlyList<int> BeforeDoor(FormKey door)
+    /// <summary>The samples in the triangles the navmesh's door table puts before <paramref name="door"/> that have a clear line
+    /// to <paramref name="at"/>, the place an actor comes through the door on this side (plan 13.17 (2)).</summary>
+    public IReadOnlyList<int> BeforeDoor(FormKey door, Vector3 at, AccessPass pass)
     {
         var tris = new HashSet<NavGraph.TriRef>();
         foreach (var n in Scene.Navmeshes)
             foreach (var d in n.Geometry.DoorTriangles ?? [])
                 if (d.Door == door) tris.Add(new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor));
-        return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri)).Select(x => x.k).ToList();
+        return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri) && Clear(at, x.s.P, pass)).Select(x => x.k).ToList();
     }
+
+    bool Clear(Vector3 a, Vector3 b, AccessPass pass) => !StoppersOn(a, b, pass).Any();
 }

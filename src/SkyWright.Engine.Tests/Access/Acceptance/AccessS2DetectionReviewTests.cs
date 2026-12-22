@@ -54,6 +54,14 @@ static class Review
     }
 
     public static float Facing(float x, float y) => Scene.FacingYaw(new Vector2(x, y));
+
+    /// <summary>Replace a room's navmesh with <paramref name="nav"/>.</summary>
+    public static void Nav(Scene s, FixtureRoom room, NavShape nav)
+    {
+        var navs = s.F.Master.Cell(room).NavigationMeshes;
+        navs.RemoveAt(navs.Select((n, i) => (n, i)).Single(x => x.n.FormKey == room.Navmesh).i);
+        s.F.Master.Navmesh(room, nav);
+    }
 }
 
 public class AccessS2DetectionReviewTests
@@ -116,5 +124,74 @@ public class AccessS2DetectionReviewTests
         var rug = Review.Rug(s, hall);
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion", "reached from NamedActor guest")),
                      Review.Named(s, [m, rug], Part.Outcome | Part.ReachedFrom));
+    }
+
+    // ---- point 2: starts are local ------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Point2_a_wall_across_one_large_triangle_between_the_guest_and_the_chair_cuts_the_guests_start()
+    {
+        // The hall's navmesh is two 512-unit squares, each two triangles, so the guest at (200, 256) and the hall's east half
+        // share a triangle. Wall, a selected plugin, stands a wall across the whole hall at x 300, between the guest and the
+        // chair, without splitting the navmesh.
+        var s = new Scene("S2r2a");
+        using var _s = s;
+        var hall = s.BuildHall();
+        Review.Nav(s, hall, NavShape.Grid(0, 0, 1024, 512, 0, 512).DoorAt(new Vector2(32, 256), s.HallDoor!.Key));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+                     Review.Named(s, [s.F.Master, wall, rug], Part.Outcome | Part.Codes));
+    }
+
+    [Fact]
+    public void Point2_a_door_triangle_the_guest_reaches_only_on_the_far_side_of_a_wall_does_not_take_it_through_the_door()
+    {
+        // Home's navmesh is one 512-unit square (two triangles); its door to the hall stands at the west wall, the guest at
+        // (400, 256). Wall, a selected plugin, stands a wall across Home at x 200, between the guest and the door, without
+        // splitting the door's triangle.
+        var s = new Scene("S2r2b");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = s.L(s.F.Room("Home")); m.Floor(home, 0, 0, 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var d = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                            hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        m.Navmesh(home, NavShape.Grid(0, 0, 512, 512, 0, 512).DoorAt(new Vector2(32, 256), d.Here.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
+        Review.PlaceGuest(s, home, new Vector3(400, 256, 0), chair);
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(home, new Vector2(200, 0), new Vector2(200, 512)), "wall");
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at Start")),
+                     Review.Named(s, [s.F.Master, wall, rug], Part.Outcome | Part.Codes));
+    }
+
+    [Fact]
+    public void Point2_a_guest_standing_just_off_the_navmesh_across_a_gap_has_no_proved_start()
+    {
+        // Home's floor has a 4-unit gap at x 256..260; its navmesh covers only the west part. The guest stands at (262, 248),
+        // just across the gap from the navmesh's edge. The strict pass gives it no start; the generous one may.
+        var s = new Scene("S2r2c");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = s.L(s.F.Room("Home")); m.Floor(home, 0, 0, 256, 512); m.Floor(home, 260, 0, 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var d = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                            hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        m.Navmesh(home, NavShape.Grid(0, 0, 256, 512, 0, 64).DoorAt(new Vector2(32, 256), d.Here.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
+        Review.PlaceGuest(s, home, new Vector3(262, 248, 0), chair);
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NotImplemented")),
+                     Review.Named(s, [s.F.Master, rug], Part.Outcome | Part.Codes));
     }
 }

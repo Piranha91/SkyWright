@@ -197,12 +197,15 @@ sealed class NpcAccessRun(AccessCheckInput input)
         }
         else
         {
-            foreach (var a in view.Arrivals(cell!))
-                starts.Add((new AccessStart(AccessStartKind.DoorArrival, a.Door.ToString()), ground.StartAt(a.Point), null));
-            foreach (var a in ground.Scene.Actors)
+            foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
             {
-                var r = ground.Scene.Refs[a.Ref];
-                starts.Add((new AccessStart(AccessStartKind.PlacedActor, r.Key.ToString()), ground.StartAt(V(r.Position)), null));
+                foreach (var a in view.Arrivals(cell!))
+                    starts.Add((new AccessStart(AccessStartKind.DoorArrival, a.Door.ToString()), ground.StartAt(a.Point, pass), pass));
+                foreach (var a in ground.Scene.Actors)
+                {
+                    var r = ground.Scene.Refs[a.Ref];
+                    starts.Add((new AccessStart(AccessStartKind.PlacedActor, r.Key.ToString()), ground.StartAt(V(r.Position), pass), pass));
+                }
             }
         }
 
@@ -251,7 +254,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             foreach (var x in samples) if (s.Add(x) && known?.Contains(x) != true) grew = true;
             return grew;
         }
-        Arrive(actorCell, g0.StartAt(V(r0.Position)));
+        Arrive(actorCell, g0.StartAt(V(r0.Position), pass));
         queue.Enqueue((actorCell, 0));
         NotAssessedReason? stopped = null;
         while (queue.Count > 0)
@@ -263,9 +266,11 @@ sealed class NpcAccessRun(AccessCheckInput input)
             foreach (var d in g.Scene.LoadDoors)
             {
                 var door = g.Scene.Refs[d.Ref].Key;
-                if (!g.BeforeDoor(door).Any(reach.Contains)) continue;
                 if (view.CellOf(d.OtherDoor) is not { } there || Ground(arm, there) is not { } gt) continue;
-                var arrival = gt.StartAt(V(d.Arrival));
+                // where an actor comes through this door on this side: the far door's own arrival, else the door itself
+                var here = gt.Scene.LoadDoors.FirstOrDefault(x => gt.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival) : V(g.Scene.Refs[d.Ref].Position);
+                if (!g.BeforeDoor(door, here, pass).Any(reach.Contains)) continue;
+                var arrival = gt.StartAt(V(d.Arrival), pass);
                 if (depth + 1 > input.Limits.DoorFollowDepth)
                 {
                     if (!started.TryGetValue(there, out var have) || arrival.Any(x => !have.Contains(x)))
