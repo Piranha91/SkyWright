@@ -8,7 +8,7 @@ namespace SkyWright.Engine.Tests.Access.Contracts;
 /// (impl/S0fix/repro-old/console-old.txt) and are refused now.</summary>
 public class AccessRepairProofTests
 {
-    const string Cfg = "cfg-1", Base = "baseline:Master.esm", Ord = "ordinary";
+    const string Cfg = "cfg-1", Base = "arm:without-selection", Ord = "ordinary";
     const string U1 = "000B01:AxC.esp", U2 = "000B02:AxC.esp", U3 = "000B03:AxC.esp";
     static readonly string Use = AccessIdentity.Use(new AccessUse(AccessCheckKind.NpcAccess, "sit", "000801:AxMaster.esm", AccessActors.NpcsInRoom));
     static readonly string PlayerUse = AccessIdentity.Use(new AccessUse(AccessCheckKind.PlayerAccess, "sit", "000801:AxMaster.esm", AccessActors.Player));
@@ -143,8 +143,8 @@ public class AccessRepairProofTests
         Assert.Equal($"The repair's subset measurement none measured another use ({PlayerUse}), not {Use}.", Check(Pair(), t));
         t = PairTable(); t[1] = t[1] with { ConfigurationKey = "cfg-2" };
         Assert.Equal("The repair's subset measurement none was measured under another configuration than this run's.", Check(Pair(), t));
-        t = PairTable(); t[1] = t[1] with { Baseline = "baseline:Other.esm" };
-        Assert.Equal("The repair's subset measurement none compared against the baseline baseline:Other.esm, not baseline:Master.esm.", Check(Pair(), t));
+        t = PairTable(); t[1] = t[1] with { Baseline = "ii:other.esm" };
+        Assert.Equal("The repair's subset measurement none compared against the previous state ii:other.esm, not arm:without-selection.", Check(Pair(), t));
         t = PairTable(); t[3] = t[3] with { Status = AccessMeasurementStatus.Aborted, AbortReason = "the undo of the navmesh could not be written" };
         Assert.Equal("The repair's subset measurement s2 was aborted (the undo of the navmesh could not be written), so it proves nothing.", Check(Pair(), t));
         t[3] = t[3] with { AbortReason = null };
@@ -250,7 +250,7 @@ public class AccessRepairProofTests
         // a second measurement of a subset that agrees, and one under another previous state, are not contradictions
         t[^1] = M("also", AccessPass.Generous, AccessStep.Start, U1);
         Assert.Null(Check(Pair(), t));
-        t[^1] = M("also", AccessPass.Generous, AccessStep.Completion) with { Baseline = "baseline:Other.esm" };
+        t[^1] = M("also", AccessPass.Generous, AccessStep.Completion) with { Baseline = "ii:other.esm" };
         Assert.Null(Check(Pair(), t));
     }
 

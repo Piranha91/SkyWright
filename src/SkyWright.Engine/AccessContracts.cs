@@ -62,6 +62,8 @@ public static class AccessIdentity
 {
     public const string UnknownCause = "unknown";
     public const string NoOrigin = "-";
+    /// <summary>The cause slot of a mesh-file unit (plan 10R.6): this prefix and the path (<see cref="RepairUnit.Cause"/>).</summary>
+    public const string MeshCausePrefix = "mesh:";
 
     /// <summary>The use's own key: every slot of the row identity except the cause.</summary>
     public static string Use(AccessUse use) => string.Join("|",
@@ -71,7 +73,15 @@ public static class AccessIdentity
 
     /// <summary>The row identity of (use, cause). <paramref name="cause"/> is the repair unit's FormKey, or null when no cause
     /// is isolated (written <see cref="UnknownCause"/>). The word "unknown" itself is refused as a cause.</summary>
-    public static string Row(AccessUse use, string? cause) => Use(use) + "|" + (cause is null ? UnknownCause : Key(cause, "cause"));
+    public static string Row(AccessUse use, string? cause) => Use(use) + "|" + (cause is null ? UnknownCause : Cause(cause));
+
+    static string Cause(string cause)
+    {
+        if (!cause.StartsWith(MeshCausePrefix, StringComparison.Ordinal)) return Key(cause, "cause");
+        string path = RepairUnit.MeshPath(cause[MeshCausePrefix.Length..]);
+        if (path.Length == 0 || path.Contains('|')) throw new ArgumentException($"the mesh cause '{cause}' of an access row identity names no path");
+        return MeshCausePrefix + path;
+    }
 
     /// <summary>The class a use key belongs to, or null when the key is not a whole access use key in its canonical form
     /// (<see cref="ParseUse"/>): a truncated or hand-made key names no class.</summary>
@@ -163,12 +173,20 @@ public enum AccessOutcomeKind
 {
     Accessible,
     Lost,
-    /// <summary>Already out of reach in its own mod's setup: the baseline did not qualify. Not a loss.</summary>
-    AlreadyOutOfReachInOwnSetup,
+    /// <summary>Plan 10R.5 (d): already out of reach in the previous state of the use, and within reach with the mod and its
+    /// masters alone: "already out of reach without &lt;the other mod&gt;", <see cref="AccessOutcome.Mod"/> against
+    /// <see cref="AccessOutcome.OtherMod"/>. Shown, not counted as a warning for the pair.</summary>
+    AlreadyOutOfReachWithoutOtherMod,
     /// <summary>The combined order disables or re-parents the target: "state changed by &lt;mod&gt;". Not a loss.</summary>
     StateChanged,
-    /// <summary>One plugin owns every unit of every verified repair, and its own order loses the same use (plan 2.9).</summary>
-    BlockedInsideOneMod,
+    /// <summary>Plan 10R.5 (c), the former "blocked inside one mod": within reach (strict) with the mod's masters alone, out of
+    /// reach (generous) with the mod and its masters alone, and every repair is the mod's own. Said for any use, vanilla
+    /// targets included. Shown, not counted as a warning.</summary>
+    OutOfReachWithItsMastersAlone,
+    /// <summary>Plan 10R.5 (b): a loss whose smallest repair spans two evaluated mods, out of reach in each mod's own arm (i):
+    /// "each of &lt;A&gt; and &lt;B&gt; closes it alone" (<see cref="AccessOutcome.Mod"/> and <see cref="AccessOutcome.OtherMod"/>);
+    /// each mod then goes through (c).</summary>
+    ClosedByEachAlone,
     NotAssessed,
     /// <summary>One option (an entry, a start) is lost and another still works: a note on the use, not a warning.</summary>
     PreservedWithLostOption,
@@ -205,7 +223,7 @@ public sealed record AccessCondition(AccessConditionKind Kind, string Subject, A
 /// <summary>An outcome with the step it was established for (plan 2.5 step 5-6, 2.6 step 7-8). For a loss, the first step
 /// that held in the baseline and fails now; for accessible, the last step measured inside its witnessed domain; for not
 /// assessed, the step where the verdict stops. <paramref name="Mod"/> names the mod for <c>StateChanged</c>,
-/// <c>AlreadyOutOfReachInOwnSetup</c> and <c>BlockedInsideOneMod</c>.</summary>
+/// <c>AlreadyOutOfReachWithoutOtherMod</c>, <c>OutOfReachWithItsMastersAlone</c> and <c>ClosedByEachAlone</c>.</summary>
 public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotAssessedReason? Reason = null, string? Mod = null,
                                    string? Note = null)
 {
@@ -220,13 +238,33 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
     public AccessMove? Move { get; init; }
 
+    /// <summary>The second mod of <c>AlreadyOutOfReachWithoutOtherMod</c> (the other mod) and of <c>ClosedByEachAlone</c>
+    /// (B of "each of A and B").</summary>
+    public string? OtherMod { get; init; }
+
+    /// <summary>The sentence of the outcomes of plan 10R.5 (b) to (d) for the named target, or null for any other kind. These
+    /// are settled results, said in one sentence each.</summary>
+    public string? Words(string target) => Kind switch
+    {
+        AccessOutcomeKind.OutOfReachWithItsMastersAlone => $"{target} is out of reach with {Mod} and its masters alone.",
+        AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod => $"{target} is already out of reach without {OtherMod}: {Mod} against the rest of the load order.",
+        AccessOutcomeKind.ClosedByEachAlone => $"Each of {Mod} and {OtherMod} closes {target} alone.",
+        _ => null,
+    };
+
     /// <summary>The outcome's problem, or null: a not-assessed outcome carries a reason and nothing else does; no condition's
     /// subject appears twice.</summary>
     public string? Problem() =>
         Kind == AccessOutcomeKind.NotAssessed && Reason is null ? "a not-assessed outcome needs a reason from the fixed list"
         : Kind != AccessOutcomeKind.NotAssessed && Reason is not null ? $"a {Kind} outcome carries a not-assessed reason"
-        : Kind is AccessOutcomeKind.StateChanged or AccessOutcomeKind.AlreadyOutOfReachInOwnSetup or AccessOutcomeKind.BlockedInsideOneMod
+        : Kind is AccessOutcomeKind.StateChanged or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod or AccessOutcomeKind.OutOfReachWithItsMastersAlone
+                  or AccessOutcomeKind.ClosedByEachAlone
           && string.IsNullOrWhiteSpace(Mod) ? $"a {Kind} outcome needs the mod it names"
+        : Kind is AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod or AccessOutcomeKind.ClosedByEachAlone
+          && (string.IsNullOrWhiteSpace(OtherMod) || string.Equals(OtherMod.Trim(), Mod!.Trim(), StringComparison.OrdinalIgnoreCase))
+            ? $"a {Kind} outcome needs a second mod other than {Mod}"
+        : Kind is not (AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod or AccessOutcomeKind.ClosedByEachAlone) && OtherMod is not null
+            ? $"a {Kind} outcome names no second mod"
         : Conditions.GroupBy(c => c.SubjectKey).FirstOrDefault(g => g.Count() > 1) is { } twice ? $"the condition {twice.Key} is stated twice"
         : Conditions.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.Subject)) is not null ? "a condition names no subject"
         : null;
@@ -269,8 +307,8 @@ public static class AccessDecisions
     };
 }
 
-/// <summary>A record a modder can change (plan 2.1).</summary>
-public enum RepairUnitKind { NavmeshRecord, PlacedReference, BaseRecord }
+/// <summary>A record a modder can change (plan 2.1), or a mesh file a mod replaces (plan 10R.6).</summary>
+public enum RepairUnitKind { NavmeshRecord, PlacedReference, BaseRecord, MeshFile }
 
 /// <summary>The undo the blame search performs on a unit (plan 2.8): a real change a modder could make.</summary>
 public enum UndoKind
@@ -289,23 +327,40 @@ public enum UndoKind
     EnableParentRestored,
     /// <summary>A base record (furniture entry sides, a static's model, a door's base) back to the baseline's winner.</summary>
     BaseRecordBackToBaseline,
+    /// <summary>A mesh file a mod replaces, read instead from the previous arm's folders (plan 10R.6: "use the previous arm's
+    /// file").</summary>
+    MeshFileFromPreviousArm,
 }
 
-/// <summary>One repair unit and its undo. <paramref name="FormKey"/> is the record's FormKey; <paramref name="Plugin"/> the
-/// plugin whose change it is.</summary>
+/// <summary>One repair unit and its undo. <paramref name="FormKey"/> is the record's FormKey, or for a
+/// <see cref="RepairUnitKind.MeshFile"/> the file's path under Data; <paramref name="Plugin"/> the plugin whose change it is, or
+/// for a mesh file the mod whose folder replaces it (a mesh mod need have no plugin).</summary>
 public sealed record RepairUnit(RepairUnitKind Kind, string FormKey, string Plugin, UndoKind Undo, string? Label = null)
 {
+    /// <summary>Plan 10R.6: "&lt;mod&gt;'s replacement of &lt;file&gt;", undone by reading the file from the previous arm's folders.</summary>
+    public static RepairUnit MeshFile(string mod, string file) =>
+        new(RepairUnitKind.MeshFile, MeshPath(file), mod, UndoKind.MeshFileFromPreviousArm, $"{mod}'s replacement of {MeshPath(file)}");
+
+    /// <summary>A mesh path in its one form: backslashes, lower case, no leading separator.</summary>
+    public static string MeshPath(string file) => file.Trim().Replace('/', '\\').TrimStart('\\').ToLowerInvariant();
+
+    /// <summary>The cause slot of the unit's row identity (<see cref="AccessIdentity.Row"/>): the record's FormKey, or
+    /// <see cref="AccessIdentity.MeshCausePrefix"/> and the path for a mesh file.</summary>
+    public string Cause => Kind == RepairUnitKind.MeshFile ? AccessIdentity.MeshCausePrefix + MeshPath(FormKey) : FormKey;
+
     public static bool UndoFits(RepairUnitKind kind, UndoKind undo) => Enum.IsDefined(kind) && Enum.IsDefined(undo) && kind switch
     {
         RepairUnitKind.NavmeshRecord => undo is UndoKind.NavmeshBackToBaseline or UndoKind.NavmeshRemoved,
         RepairUnitKind.PlacedReference => undo is UndoKind.ReferenceRemoved or UndoKind.ReferencePutBack or UndoKind.ReferenceRestored or UndoKind.EnableParentRestored,
         RepairUnitKind.BaseRecord => undo is UndoKind.BaseRecordBackToBaseline,
+        RepairUnitKind.MeshFile => undo is UndoKind.MeshFileFromPreviousArm,
         _ => false,
     };
 
     /// <summary>What was undone, as a saved measurement and a proof must both name it: the kind, the unit in its canonical
     /// form, the plugin whose change it is and the undo performed. The label is not part of it.</summary>
-    public string Identity => string.Join("|", Kind, FormKey.Trim().ToUpperInvariant(), Plugin.Trim().ToLowerInvariant(), Undo);
+    public string Identity => string.Join("|", Kind, Kind == RepairUnitKind.MeshFile ? MeshPath(FormKey) : FormKey.Trim().ToUpperInvariant(),
+                                          Plugin.Trim().ToLowerInvariant(), Undo);
 
     /// <summary>The unit's own problem, or null.</summary>
     public string? Problem() =>
@@ -313,6 +368,7 @@ public sealed record RepairUnit(RepairUnitKind Kind, string FormKey, string Plug
         : !Enum.IsDefined(Undo) ? $"The unit {FormKey} names an undo ({(int)Undo}) that does not exist."
         : string.IsNullOrWhiteSpace(FormKey) || string.IsNullOrWhiteSpace(Plugin) ? "A unit names no record or no plugin."
         : !UndoFits(Kind, Undo) ? $"The unit {FormKey} is a {Kind}, which cannot be undone by {Undo}."
+        : Kind == RepairUnitKind.MeshFile && (FormKey.Contains('|') || MeshPath(FormKey).Length == 0) ? $"The mesh file '{FormKey}' is not a path under Data."
         : null;
 }
 
@@ -333,6 +389,154 @@ public static class AccessArms
         || arm is not null && arm.StartsWith(UnitPrefix, StringComparison.Ordinal)
            && int.TryParse(arm.AsSpan(UnitPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int i)
            && arm == UnitPrefix + i.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>How an evaluation was entered (plan 10R.1): a scan the app starts (and the pairs F, C, L), or a lab entry.</summary>
+public enum AccessEntryKind { InPlace, Lab }
+
+/// <summary>One selected mod of an evaluation's selection record (plan 10R.2): its name, its plugins and its folders.</summary>
+public sealed record AccessSelectedMod(string Mod, IReadOnlyList<string> Plugins, IReadOnlyList<string> Folders);
+
+/// <summary>Which arms a run compared and what was selected (plan 10R.1, 10R.2): the previous arm, the candidate arm, in a lab
+/// entry the selected mod's own arm, and the selection record. Part of the configuration identity and of the join check: two
+/// results that compared other arms or another selection are never set side by side.</summary>
+public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousArm, string CandidateArm, IReadOnlyList<AccessSelectedMod> Selection,
+                                        string? OwnArm = null)
+{
+    /// <summary>An in-place entry: <c>without-selection</c> against <c>combined</c>.</summary>
+    public static AccessArmSelection InPlace(params AccessSelectedMod[] selection) =>
+        new(AccessEntryKind.InPlace, AccessArms.WithoutSelection, AccessArms.Combined, selection);
+
+    /// <summary>The selection's problem in two parts, or null: a pairing other than the two of plan 10R.1, an own arm that is
+    /// not <c>subject</c> or <c>unit:i</c> (or any own arm in an in-place entry), no mod selected, a mod twice, a mod with
+    /// neither a plugin nor a folder.</summary>
+    public AccessSentence? Problem()
+    {
+        string expected = Entry == AccessEntryKind.InPlace ? AccessArms.WithoutSelection : AccessArms.Dependencies;
+        if (!Enum.IsDefined(Entry) || PreviousArm != expected || CandidateArm != AccessArms.Combined)
+            return new($"This scan set {Words(PreviousArm)} against {Words(CandidateArm)}.",
+                       $"Which uses the selected mods take away depends on setting {Words(Enum.IsDefined(Entry) ? expected : AccessArms.WithoutSelection)} against {Words(AccessArms.Combined)}, so no access result is made from this pairing.");
+        if (Entry == AccessEntryKind.InPlace ? OwnArm is not null : OwnArm is not null && (OwnArm == AccessArms.Combined || OwnArm == AccessArms.Dependencies || OwnArm == AccessArms.WithoutSelection || !AccessArms.IsArm(OwnArm)))
+            return new($"This scan names {Words(OwnArm!)} as the selected mod's own setup.",
+                       "Which uses the selected mod takes away on its own depends on the selected mod with its masters, so no access result is made from this pairing.");
+        if (Selection.Count == 0)
+            return new("This scan selected no mod.", "Which uses a mod takes away depends on which mod is selected, so no access result is made.");
+        if (Selection.GroupBy(m => m.Mod.Trim().ToLowerInvariant()).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            return new($"This scan's selection names {twice.First().Mod} twice.", "Which of its two entries holds the mod's files depends on the selection, so no access result is made.");
+        if (Selection.FirstOrDefault(m => string.IsNullOrWhiteSpace(m.Mod) || m.Plugins.Count == 0 && m.Folders.Count == 0) is { } empty)
+            return new($"This scan's selection names {(string.IsNullOrWhiteSpace(empty.Mod) ? "a mod without a name" : empty.Mod)} with no plugin and no folder.",
+                       "Which uses that mod takes away depends on its files, so no access result is made.");
+        return null;
+    }
+
+    /// <summary>An arm as a modder reads it.</summary>
+    public static string Words(string arm) => arm switch
+    {
+        AccessArms.WithoutSelection => "the load order without the selected mods",
+        AccessArms.Combined => "the whole load order",
+        AccessArms.Dependencies => "the selected mods' masters alone",
+        AccessArms.Subject => "the selected mod with its masters",
+        _ when AccessArms.IsArm(arm) => $"part {arm[AccessArms.UnitPrefix.Length..]} of the selected mod with its masters",
+        _ => $"a setup named '{arm}'",
+    };
+
+    /// <summary>The canonical text: entry, the arms, then each selected mod (by name, lower case) with its plugins and folders
+    /// sorted, so the same selection in any order writes the same text.</summary>
+    public string Canonical()
+    {
+        var sb = new StringBuilder();
+        void F(string tag, string v) => sb.Append(tag).Append(':').Append(v.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(v).Append(';');
+        F("entry", Entry.ToString()); F("previous", PreviousArm); F("candidate", CandidateArm); F("own", OwnArm ?? "");
+        foreach (var m in Selection.OrderBy(m => m.Mod.Trim().ToLowerInvariant(), StringComparer.Ordinal))
+        {
+            F("mod", m.Mod.Trim().ToLowerInvariant());
+            foreach (var p in m.Plugins.Select(p => p.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal)) F("plugin", p);
+            foreach (var d in m.Folders.Select(d => d.Trim().Replace('/', '\\').TrimEnd('\\').ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal)) F("folder", d);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>The first difference between two selections in words, or null when they agree.</summary>
+    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b)
+    {
+        if (a is null && b is null) return null;
+        if (a is null || b is null) return "only one of them records which mods were selected";
+        if (a.Entry != b.Entry || a.PreviousArm != b.PreviousArm || a.CandidateArm != b.CandidateArm || a.OwnArm != b.OwnArm)
+            return $"the first set {Words(a.PreviousArm)} against {Words(a.CandidateArm)}{(a.OwnArm is null ? "" : $" and measured {Words(a.OwnArm)}")}, " +
+                   $"the second set {Words(b.PreviousArm)} against {Words(b.CandidateArm)}{(b.OwnArm is null ? "" : $" and measured {Words(b.OwnArm)}")}";
+        if (a.Canonical() == b.Canonical()) return null;
+        var an = a.Selection.Select(m => m.Mod.Trim()).ToList(); var bn = b.Selection.Select(m => m.Mod.Trim()).ToList();
+        var onlyA = an.Where(x => !bn.Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
+        var onlyB = bn.Where(x => !an.Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (onlyA.Count + onlyB.Count > 0)
+            return "the selected mods differ (" + string.Join("; ", new[] { onlyB.Count > 0 ? string.Join(", ", onlyB) + " only in the second" : null,
+                                                                             onlyA.Count > 0 ? string.Join(", ", onlyA) + " only in the first" : null }.OfType<string>()) + ")";
+        var changed = a.Selection.First(m => b.Selection.First(n => string.Equals(n.Mod.Trim(), m.Mod.Trim(), StringComparison.OrdinalIgnoreCase)) is { } n
+                                             && new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [m]).Canonical() != new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [n]).Canonical());
+        return $"the selected mod {changed.Mod.Trim()} has other plugins or folders";
+    }
+}
+
+/// <summary>Which previous state a use's row was decided against (plan 10R.4): an arm by id; (i) the previous arm with the
+/// named mods' plugins and folders added (in a lab entry, the mod's own arm); or (ii) one mod with its masters alone.
+/// <see cref="Key"/> is what a saved measurement names as its baseline.</summary>
+public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, IReadOnlyList<string> Mods)
+{
+    public static AccessPreviousState OfArm(string arm) => new(AccessPreviousKind.Arm, arm, []);
+    public static AccessPreviousState ModsOwnArm(params string[] mods) => new(AccessPreviousKind.ModsOwnArm, null, mods);
+    public static AccessPreviousState MastersAlone(string mod) => new(AccessPreviousKind.MastersAlone, null, [mod]);
+
+    /// <summary>The state a <see cref="Key"/> names, or null when the text is not exactly a key this record writes.</summary>
+    public static AccessPreviousState? Parse(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        AccessPreviousState? s = key.StartsWith("arm:", StringComparison.Ordinal) ? OfArm(key[4..])
+            : key.StartsWith("i:", StringComparison.Ordinal) ? ModsOwnArm(key[2..].Split(','))
+            : key.StartsWith("ii:", StringComparison.Ordinal) ? MastersAlone(key[3..]) : null;
+        return s is not null && s.Problem() is null && s.Key == key ? s : null;
+    }
+
+    /// <summary><c>arm:&lt;id&gt;</c>, <c>i:&lt;mods, lower case, sorted&gt;</c> or <c>ii:&lt;mod&gt;</c>.</summary>
+    public string Key => Kind switch
+    {
+        AccessPreviousKind.Arm => "arm:" + Arm,
+        AccessPreviousKind.ModsOwnArm => "i:" + string.Join(",", Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal)),
+        AccessPreviousKind.MastersAlone => "ii:" + Mods[0].Trim().ToLowerInvariant(),
+        _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
+    };
+
+    /// <summary>The state's problem, or null: an arm that is not a previous arm of plan 10R.1, (i) with no mod or a mod twice,
+    /// (ii) with other than one mod, a mod or arm where its kind has none.</summary>
+    public string? Problem() => Kind switch
+    {
+        AccessPreviousKind.Arm => Arm is AccessArms.WithoutSelection or AccessArms.Dependencies && Mods.Count == 0 ? null
+            : $"The previous state names the setup '{Arm}', which is not a previous setup of an evaluation.",
+        AccessPreviousKind.ModsOwnArm => Arm is not null || Mods.Count == 0 || Mods.Any(string.IsNullOrWhiteSpace) ? "The previous state (i) names no mod."
+            : Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Count() != Mods.Count ? "The previous state (i) names a mod twice." : null,
+        AccessPreviousKind.MastersAlone => Arm is null && Mods.Count == 1 && !string.IsNullOrWhiteSpace(Mods[0]) ? null : "The previous state (ii) names other than one mod.",
+        _ => $"The previous state has a kind ({(int)Kind}) that does not exist.",
+    };
+}
+
+/// <summary>The kinds of previous state of plan 10R.4.</summary>
+public enum AccessPreviousKind { Arm, ModsOwnArm, MastersAlone }
+
+/// <summary>What a scene source built for one arm with one undo set (plan 10R.7): the arm, the units it undid, the plugin
+/// paths in load order and the mesh reader over that arm's own folders; or, when it could not be built, why (one plain
+/// clause), which becomes <see cref="NotAssessedCode.UndoNotPerformed"/> or <see cref="NotAssessedCode.BaselineNotMeasured"/>.</summary>
+public sealed record AccessArmBuild(string Arm, IReadOnlyList<RepairUnit> Undone, IReadOnlyList<string> LoadOrder, AccessMeshReader? Meshes, string? Failure = null)
+{
+    public bool Built => Failure is null;
+}
+
+/// <summary>The engine's scene source (plan 10R.7): the probe implements it over the harness (link re-matching for a navmesh
+/// undo), the fixtures over the test plugins. The engine asks for an arm by id with an undo set and never builds scenes
+/// itself, so the engine library keeps no dependency on harness code.</summary>
+public interface IAccessSceneSource
+{
+    /// <summary>Build <paramref name="arm"/> (an <see cref="AccessArms"/> id, or a previous state's
+    /// <see cref="AccessPreviousState.Key"/>) with <paramref name="undo"/> undone.</summary>
+    AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo);
 }
 
 /// <summary>Whether a saved measurement ran to its end. An aborted measurement (a crash, a limit, an undo the engine could not
@@ -372,13 +576,16 @@ public sealed record AccessMeasurement(string Id, string UseKey, string Setup, s
         if (AccessIdentity.ClassOfUseKey(UseKey) is not { } c) return $"The measurement {Id} does not name a whole access use ({UseKey}).";
         if (string.IsNullOrWhiteSpace(Setup) || string.IsNullOrWhiteSpace(ConfigurationKey) || string.IsNullOrWhiteSpace(Arm) || string.IsNullOrWhiteSpace(Baseline))
             return $"The measurement {Id} does not name its setup, configuration, arm and previous state.";
+        if (!AccessArms.IsArm(Arm)) return $"The measurement {Id} names the setup '{Arm}', which is not a setup an evaluation builds.";
+        if (AccessPreviousState.Parse(Baseline) is not { } prev || prev.Problem() is not null)
+            return $"The measurement {Id} names the previous state '{Baseline}', which is not a previous state an evaluation decides against.";
         if (!Enum.IsDefined(Pass)) return $"The measurement {Id} has a pass ({(int)Pass}) that does not exist.";
         if (!Enum.IsDefined(Status)) return $"The measurement {Id} has a status ({(int)Status}) that does not exist.";
         if (LastStep is { } ls && !Enum.IsDefined(ls)) return $"The measurement {Id} claims a step ({(int)ls}) that does not exist.";
         foreach (var d in Varied) if (!Enum.IsDefined(d)) return $"The measurement {Id} varied a dimension ({(int)d}) that does not exist.";
         if (Varied.Distinct().Count() != Varied.Count) return $"The measurement {Id} lists a varied dimension twice.";
         foreach (var u in Undone) if (u.Problem() is { } up) return $"The measurement {Id} lists an undo that is not valid: {up}";
-        if (Undone.Select(u => u.FormKey.Trim().ToUpperInvariant()).Distinct().Count() != Undone.Count) return $"The measurement {Id} lists a unit as undone twice.";
+        if (Undone.Select(u => u.Cause.Trim().ToUpperInvariant()).Distinct().Count() != Undone.Count) return $"The measurement {Id} lists a unit as undone twice.";
         if (Status == AccessMeasurementStatus.Aborted && string.IsNullOrWhiteSpace(AbortReason)) return $"The measurement {Id} was aborted without saying why.";
         if (Status == AccessMeasurementStatus.Completed && AbortReason is not null) return $"The measurement {Id} completed but carries an abort reason.";
         if (LastStep is { } s && !AccessSteps.Belongs(c, s)) return $"The measurement {Id} claims the step {s}, which is not a step of a {c} use.";
@@ -423,7 +630,7 @@ public sealed class AccessMeasurementTable
         if (m.Setup != setup) return (null, $"The {what} {id} was measured with the setup {m.Setup}, not {setup}; every measurement of a proof uses one setup.");
         if (m.ConfigurationKey != ConfigurationKey) return (null, $"The {what} {id} was measured under another configuration than this run's.");
         if (m.Arm != CandidateArm) return (null, $"The {what} {id} was measured on the arm {m.Arm}, not on this run's candidate arm {CandidateArm}.");
-        if (baseline is not null && m.Baseline != baseline) return (null, $"The {what} {id} compared against the baseline {m.Baseline}, not {baseline}.");
+        if (baseline is not null && m.Baseline != baseline) return (null, $"The {what} {id} compared against the previous state {m.Baseline}, not {baseline}.");
         if (m.Status == AccessMeasurementStatus.Aborted) return (null, $"The {what} {id} was aborted ({m.AbortReason}), so it proves nothing.");
         return (m, null);
     }
@@ -719,6 +926,10 @@ public sealed record ShapeDependency(string Model, string Provider, string Conte
 public sealed record AccessConfigurationIdentity(string CalibrationSha256, ActiveSetup Setup, IReadOnlyList<ShapeDependency> Shapes,
                                                  string MarkerTableSha256, string ModelVersion)
 {
+    /// <summary>The arms the run compared and the selection record (plan 10R.2, 10R.4). Null only for a run that names none
+    /// (the stage-S0 stubs); two runs of which only one names it are not compared.</summary>
+    public AccessArmSelection? Arms { get; init; }
+
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
     public const string CurrentModelVersion = "access-model-1";
 
@@ -727,6 +938,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     /// open because of it).</summary>
     public AccessSentence? Problem()
     {
+        if (Arms?.Problem() is { } arms) return arms;
         if (Shapes.GroupBy(s => s.Path).FirstOrDefault(g => g.Select(s => (s.Provider, s.ContentSha256.ToLowerInvariant())).Distinct().Count() > 1) is { } g)
             return new($"In this run the shape {g.Key} was read twice with different contents ({string.Join(" and ", g.Select(s => s.Provider).Distinct())}).",
                        "Which of the two the game uses depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.");
@@ -755,6 +967,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
                                      .OrderBy(f => f.P, StringComparer.Ordinal).ThenBy(f => f.S, StringComparer.Ordinal)) { F("setup-file", f.P); F("sha", f.S); }
         F("markers", MarkerTableSha256.ToLowerInvariant());
         F("model", ModelVersion);
+        F("arms", Arms?.Canonical() ?? "");
         foreach (var s in Shapes.Select(s => (s.Path, s.Provider, Sha: s.ContentSha256.ToLowerInvariant())).Distinct()
                                 .OrderBy(s => s.Path, StringComparer.Ordinal).ThenBy(s => s.Provider, StringComparer.Ordinal))
         { F("shape", s.Path); F("provider", s.Provider); F("sha", s.Sha); }
@@ -784,6 +997,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
                 ? ("the table of collision shapes SkyWright measured differs", "which shapes the changed rows describe") : null;
         d ??= a.ModelVersion != b.ModelVersion
                 ? ($"they were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})", "the rules that changed between those versions") : null;
+        d ??= AccessArmSelection.Difference(a.Arms, b.Arms) is { } arms ? ($"they compared other mods: {arms}", "which of those mods' changes each set against the rest of the load order") : null;
         d ??= ShapeChange(a, b);
         return d is not { } x ? null
             : new($"These two access results were measured on different evidence: {x.What}.",

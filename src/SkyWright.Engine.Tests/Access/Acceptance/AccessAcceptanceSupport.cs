@@ -195,9 +195,18 @@ public sealed class Scene : IDisposable
                                   AccessCheckResult? baseResult = null, string testFile = "test-measured.json")
     {
         var (table, sha) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
+        var selected = Selected(order);
         return new AccessCheckInput(Order.Of([.. order]), Calibration(cal, testFile), Reader, table, sha, setup ?? Ordinary,
-                                    limits ?? AccessLimits.Default, null, baseResult);
+                                    limits ?? AccessLimits.Default, null, baseResult)
+        { Arms = Selection(order), Scenes = new FixtureSceneSource(this, order, selected) };
     }
+
+    /// <summary>The mods a fixture run evaluates: every plugin of the order but the fixture's master, an in-place selection.</summary>
+    public IReadOnlyList<FixturePlugin> Selected(IReadOnlyList<FixturePlugin> order) => order.Where(p => p.Key != F.Master.Key).ToList();
+
+    /// <summary>The selection record of a fixture run (plan 10R.2): an in-place entry, one mod per selected plugin.</summary>
+    public AccessArmSelection Selection(IReadOnlyList<FixturePlugin> order) =>
+        AccessArmSelection.InPlace([.. Selected(order).Select(p => new AccessSelectedMod(p.FileName, [p.FileName], []))]);
 
     public AccessMeshFacts? Reader(string path) => F.Lookup(path) is { } m
         ? new AccessMeshFacts(m.Collision.Select(b => new AccessBox(b.Min, b.Max, b.Layer)).ToList(),
@@ -206,8 +215,10 @@ public sealed class Scene : IDisposable
                               m.Complete, m.Provider)
         : null;
 
-    public static AccessReceipt Receipt(AccessCheckResult r, AccessProgramState state = AccessProgramState.Ran, string setup = MovementSetup.OrdinaryName) =>
-        new(r.Kind, state, state == AccessProgramState.Ran ? r : null, "arm-a", "inputs-1", "baseline-1", setup, AccessConfigurationIdentity.CurrentModelVersion);
+    public static AccessReceipt Receipt(AccessCheckResult r, AccessProgramState state = AccessProgramState.Ran, string setup = MovementSetup.OrdinaryName,
+                                        AccessArmSelection? arms = null) =>
+        new(r.Kind, state, state == AccessProgramState.Ran ? r : null, AccessArms.Combined, "inputs-1", AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key,
+            setup, AccessConfigurationIdentity.CurrentModelVersion) { Arms = arms };
 
     public AccessRun Run(Cal cal, IReadOnlyList<FixturePlugin> order, ActiveSetup? setup = null, AccessLimits? limits = null,
                          IReadOnlyList<OtherCheckRow>? others = null, string testFile = "test-measured.json")
@@ -217,7 +228,8 @@ public sealed class Scene : IDisposable
         var player = PlayerAccessCheck.Run(input);
         var findings = AccessCauses.Findings([npc, player]);
         string setupName = (setup ?? Ordinary).Setup?.Name ?? "not identified";
-        var join = AccessJoin.Join(Receipt(npc, setup: setupName), Receipt(player, setup: setupName), others ?? []);
+        var arms = Selection(order);
+        var join = AccessJoin.Join(Receipt(npc, setup: setupName, arms: arms), Receipt(player, setup: setupName, arms: arms), others ?? []);
         return new AccessRun(npc, player, findings, join);
     }
 
@@ -240,7 +252,7 @@ public sealed class Scene : IDisposable
         {
             var t = r.Join.Totals;
             sb.Append($"totals: warnings {t.Warnings}, lost uses {t.LostUses}, npc impacts {t.NpcImpacts}, player impacts {t.PlayerImpacts}, " +
-                      $"listed under several {t.ListedUnderSeveral}, inside one mod {t.InsideOneMod}\n");
+                      $"listed under several {t.ListedUnderSeveral}, with its masters alone {t.InsideOneMod}\n");
         }
         return sb.ToString();
     }
@@ -255,7 +267,7 @@ public sealed class Scene : IDisposable
         if (f.HostedBy is not null) sb.Append(" hosted by ").Append(Sub(f.HostedBy));
         foreach (var refId in f.RefersTo.Select(x => byId.TryGetValue(x, out var u) ? "[" + u + "]" : Sub(x)).Order(StringComparer.Ordinal))
             sb.Append(" refers to ").Append(refId);
-        if (f.InsideOneMod is not null) sb.Append(" inside ").Append(f.InsideOneMod);
+        if (f.InsideOneMod is not null) sb.Append(" with its masters alone ").Append(f.InsideOneMod);
         sb.Append('\n');
         if (show.HasFlag(Show.Impacts))
             foreach (var line in f.Impacts.Select(Impact).Order(StringComparer.Ordinal)) sb.Append(line);
@@ -359,7 +371,7 @@ public sealed class Expect
         if (show.HasFlag(Show.PlayerUses) && _playerShown) Uses(sb, "player", _playerCount, _player);
         if (show.HasFlag(Show.Rows)) foreach (var r in _rows.Order(StringComparer.Ordinal)) sb.Append("row ").Append(r).Append('\n');
         if (show.HasFlag(Show.Totals) && _totals is { } t)
-            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]}, listed under several {t[4]}, inside one mod {t[5]}\n");
+            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]}, listed under several {t[4]}, with its masters alone {t[5]}\n");
         return sb.ToString();
     }
 
@@ -383,4 +395,34 @@ public static class Say
 
     public static string Lost(AccessStep step) => $"Lost at {step}";
     public static string Ok(AccessStep step) => $"Accessible at {step}";
+}
+
+/// <summary>The fixtures' scene source (plan 10R.7): each arm of an in-place entry, and (i) and (ii), as the fixture's own
+/// plugins in load order, with the fixture's mesh reader. The fixture plugins cannot yet be written with a unit undone, so an
+/// undo set is answered with the reason it was not built; the blame search (stage S2) extends this with the harness's undo.</summary>
+public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin> order, IReadOnlyList<FixturePlugin> selected) : IAccessSceneSource
+{
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
+    {
+        var plugins = Plugins(arm);
+        if (plugins is null) return new(arm, undo, [], null, $"the test scene has no setup named '{arm}'");
+        if (undo.Count > 0) return new(arm, undo, [], null, $"the test scene cannot write its plugins with {string.Join(" and ", undo.Select(u => u.Label ?? u.Cause))} undone");
+        return new(arm, [], scene.Order.Of([.. plugins]), scene.Reader);
+    }
+
+    IReadOnlyList<FixturePlugin>? Plugins(string arm)
+    {
+        var without = order.Where(p => !selected.Contains(p)).ToList();
+        if (arm == AccessArms.Combined) return order;
+        if (arm == AccessArms.WithoutSelection || arm == AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key) return without;
+        if (AccessPreviousState.Parse(arm) is not { } prev) return null;
+        var named = selected.Where(p => prev.Mods.Contains(p.FileName, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (named.Count != prev.Mods.Count) return null;
+        if (prev.Kind == AccessPreviousKind.ModsOwnArm) return order.Where(p => without.Contains(p) || named.Contains(p)).ToList();
+        // (ii): the mod and the closure of its masters, in load order
+        var closure = new HashSet<FixturePlugin>();
+        void Add(FixturePlugin p) { if (closure.Add(p)) foreach (var m in p.Masters) Add(m); }
+        Add(named[0]);
+        return order.Where(closure.Contains).ToList();
+    }
 }

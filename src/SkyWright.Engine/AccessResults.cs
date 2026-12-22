@@ -45,7 +45,14 @@ public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCe
 /// <paramref name="Base"/>: an earlier result of the same check to answer per row (--base).</summary>
 public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCalibration Calibration, AccessMeshReader Meshes,
                                       IReadOnlyList<PrimitiveMeasurement> MarkerTable, string MarkerTableSha256, ActiveSetup Setup,
-                                      AccessLimits Limits, IReadOnlySet<string>? Cells = null, AccessCheckResult? Base = null);
+                                      AccessLimits Limits, IReadOnlySet<string>? Cells = null, AccessCheckResult? Base = null)
+{
+    /// <summary>The arms compared and the selection record (plan 10R.2, the <c>--arm-orders</c> file).</summary>
+    public AccessArmSelection? Arms { get; init; }
+
+    /// <summary>The scene source the check builds each arm and undo set from (plan 10R.7).</summary>
+    public IAccessSceneSource? Scenes { get; init; }
+}
 
 /// <summary>One use's result in one check: the outcome under the active setup (or, when no setup is identified, the outcome
 /// that holds whatever the setup), the conditional outcomes per calibrated setup (a stable member of the row, never part of its
@@ -59,6 +66,9 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// <summary>Combinations that restored the use without a proof that they are the smallest change: "worked together",
     /// never a repair and never a reason to call a unit needed.</summary>
     public IReadOnlyList<AccessWorkedTogether> WorkedTogether { get; init; } = [];
+
+    /// <summary>The previous state the use was decided against (plan 10R.4): the previous arm, (i) with its mods, or (ii).</summary>
+    public AccessPreviousState? PreviousState { get; init; }
 }
 
 /// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
@@ -103,7 +113,11 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
 
 /// <summary>One saved row: (lost use, cause), its identity written by <see cref="AccessIdentity.Row"/>, its finding, its
 /// outcome and, after --base or a recheck, its two statuses.</summary>
-public sealed record AccessRow(string Identity, AccessUse Use, string Cause, string? FindingId, AccessOutcome Outcome, RowStatus? Status);
+public sealed record AccessRow(string Identity, AccessUse Use, string Cause, string? FindingId, AccessOutcome Outcome, RowStatus? Status)
+{
+    /// <summary>The previous state the row was decided against (plan 10R.4), stored with the row.</summary>
+    public AccessPreviousState? PreviousState { get; init; }
+}
 
 /// <summary>What AccessCauses returns for one or more check results: the findings and the rows they own.</summary>
 public sealed record AccessFindings(IReadOnlyList<AccessFinding> Findings, IReadOnlyList<AccessRow> Rows);
@@ -114,7 +128,28 @@ public enum AccessProgramState { Ran, Skipped, Stopped, Stale, Absent, Failed }
 /// <summary>One access program's receipt as the join reads it: state, result, and what both results must agree on before
 /// they are joined (plan 2.9 "The join").</summary>
 public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState State, AccessCheckResult? Result, string Arm,
-                                   string InputDigest, string Baseline, string Setup, string EvidenceVersion);
+                                   string InputDigest, string Baseline, string Setup, string EvidenceVersion)
+{
+    /// <summary>The arms compared and the selection record the program ran with (plan 10R.4: the join compares arm ids and the
+    /// selection record).</summary>
+    public AccessArmSelection? Arms { get; init; }
+
+    /// <summary>Why the NPC and player receipts cannot be joined, in two parts, or null when they agree on the candidate arm,
+    /// the arms and selection, the inputs, the previous state, the movement setup and the evidence version.</summary>
+    public static AccessSentence? Disagreement(AccessReceipt npc, AccessReceipt player)
+    {
+        string? what = npc.Arm != player.Arm ? $"the NPC check measured {AccessArmSelection.Words(npc.Arm)} and the player check {AccessArmSelection.Words(player.Arm)}"
+            : AccessArmSelection.Difference(npc.Arms, player.Arms) is { } arms ? $"the two checks compared other mods: {arms}"
+            : npc.InputDigest != player.InputDigest ? "the two checks read other plugins or files"
+            : npc.Baseline != player.Baseline ? "the two checks compared against other previous load orders"
+            : npc.Setup != player.Setup ? $"the NPC check ran with the movement setup {npc.Setup} and the player check with {player.Setup}"
+            : npc.EvidenceVersion != player.EvidenceVersion ? $"the two checks were made by other versions of the access checks ({npc.EvidenceVersion} and {player.EvidenceVersion})"
+            : null;
+        return what is null ? null
+            : new($"The NPC and player access results of this scan do not match: {what}.",
+                  "Which change takes away both an NPC use and a player use depends on results measured on the same load orders, so each check's results are shown on their own.");
+    }
+}
 
 /// <summary>Another check's row the join may attach a finding to: its check, identity, the lost connection its saved proof
 /// names (null when it names none; it hosts only when <see cref="AccessConnections.Resolve"/> finds exactly one), and the

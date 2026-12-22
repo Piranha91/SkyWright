@@ -284,14 +284,14 @@ public class AccessFurtherAttributionTests
     }
 
     [Fact]
-    public void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_listed_inside_one_mod_without_a_warning()
+    public void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone_without_a_warning()
     {
         var (s, _, _, p, _) = BuildOneModWall();
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect().Warnings(0)
-                 .Npc(1, (1, $"BlockedInsideOneMod at WalkingGroundAtUsePoint by {p.FileName}"))
-                 .Player(1, (1, $"BlockedInsideOneMod at AimLine by {p.FileName}"))
+                 .Npc(1, (1, $"OutOfReachWithItsMastersAlone at WalkingGroundAtUsePoint by {p.FileName}"))
+                 .Player(1, (1, $"OutOfReachWithItsMastersAlone at AimLine by {p.FileName}"))
                  .Totals(0, 0, 0, 0, inside: 2), run);
     }
 
