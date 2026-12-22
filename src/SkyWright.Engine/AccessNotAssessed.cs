@@ -220,7 +220,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.EntranceUnresolved] = ("that the door {object} leads somewhere no matching door was found", "destination", "where the door leads"),
         [NotAssessedCode.DoorFollowDepth] = ("that its search into {place} stopped at the most doors it follows", "count of doors", "how far the search reached"),
         [NotAssessedCode.OriginNotFollowed] = ("that {actor} starts outside the rooms followed to {target}", "starting place", "where {actor} starts"),
-        [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts where there is no walking ground", "starting place", "where {actor} starts"),
+        [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts where there is no navmesh", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartObstructed] = ("that {actor} starts inside {object}", "starting place", "where {actor} starts"),
         [NotAssessedCode.OutdoorLegUnmeasured] = ("that the way from {place} continues outdoors through {object}", "name of the door", "which door leads outdoors"),
         [NotAssessedCode.DoorSceneUnread] = ("that the door {object} leads into {place}, which could not be read", "name of the place", "where the door leads"),
@@ -429,16 +429,16 @@ public sealed record NotAssessedReason
             "{actor} starts at {start}, which lies outside the rooms followed to {target}.",
             "Whether {actor} gets to {target} depends on the way from {start}."),
         [NotAssessedCode.NpcStartOffWalkingGround] = (
-            "{actor} starts at {start}, where there is no walking ground.",
-            "Whether {actor} then walks to {target} depends on where the game puts an actor that starts off the walking ground."),
+            "{actor} starts at {start}, where there is no navmesh.",
+            "Whether {actor} then walks to {target} depends on where the game puts an actor that starts off the navmesh."),
         [NotAssessedCode.NpcStartObstructed] = (
-            "{actor} starts at {start} inside {object} from {mod}, on walking ground that is still there.",
+            "{actor} starts at {start} inside {object} from {mod}, on navmesh that is still there.",
             "Whether {actor} then walks to {target} depends on where the game puts an actor that starts inside an object."),
         [NotAssessedCode.OutdoorLegUnmeasured] = (
             "The way from {place} to {target} continues outdoors through {object}.",
             "Whether {target} can be reached that way depends on the walk outdoors to another door."),
         [NotAssessedCode.DoorSceneUnread] = (
-            "The door {object} on the way to {target} leads into {place}, whose walking ground and objects could not be read.",
+            "The door {object} on the way to {target} leads into {place}, whose navmesh and objects could not be read.",
             "Whether {target} can be reached through {place} depends on what stands there."),
         [NotAssessedCode.NavmeshBorderMismatch] = (
             "The navmesh of {mod} at {place} ends {distance} units from the navmesh beside it.",

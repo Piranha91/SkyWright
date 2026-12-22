@@ -540,6 +540,26 @@ public class AccessS2DetectionReviewTests
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
+    // ---- turn 7 ruling 1 (plan 13.30 (5)): a sentence a modder reads says "navmesh", never "walking ground" -------------
+
+    [Fact]
+    public void Ruling7_1_no_reason_a_modder_reads_says_walking_ground()
+    {
+        foreach (var code in Enum.GetValues<NotAssessedCode>())
+        {
+            var (established, open) = NotAssessedReason.Templates[code];
+            Assert.DoesNotContain("walking ground", established, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("walking ground", open, StringComparison.OrdinalIgnoreCase);
+            if (NotAssessedReason.MeasuredStillOpen.TryGetValue(code, out var bracket))
+                Assert.DoesNotContain("walking ground", bracket, StringComparison.OrdinalIgnoreCase);
+            // the reading of an earlier saved reason that lacks its values
+            Assert.DoesNotContain("walking ground", NotAssessedReason.FromSaved(code.ToString(), new Dictionary<string, string>()).Sentence, StringComparison.OrdinalIgnoreCase);
+        }
+        Assert.Equal("Guest starts at Hall inside Cover from Cover.esp, on navmesh that is still there. " +
+                     "Whether Guest then walks to chair01 depends on where the game puts an actor that starts inside an object.",
+            NotAssessedReason.Of(NotAssessedCode.NpcStartObstructed, ("actor", "Guest"), ("start", "Hall"), ("object", "Cover"), ("mod", "Cover.esp"), ("target", "chair01")).Sentence);
+    }
+
     // ---- plan 13.23 (1): a door whose far side is outdoors or cannot be read is an open way, never a silent skip --------
 
     /// <summary>A scene source that leaves one cell's scene unread in every setup (its far side cannot be read).</summary>
