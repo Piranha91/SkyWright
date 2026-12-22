@@ -89,8 +89,8 @@ public sealed class Scene : IDisposable
         m.Wall(hall, new Vector2(HallX, HallY), new Vector2(0, HallY));
         m.Wall(hall, new Vector2(0, HallY), new Vector2(0, 0));
         if (!outsideDoor) { m.Navmesh(hall, HallNav(omitNav)); return hall; }
-        var (inside, outside) = m.LoadDoorOutside(hall, new Vector3(8, 256, 0), 0, new Vector3(64, 256, 0),
-                                                  new Vector3(-512, 256, 0), MathF.PI, new Vector3(-600, 256, 0));
+        var (inside, outside) = m.LoadDoorOutside(hall, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0),
+                                                  new Vector3(-512, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(-600, 256, 0));
         L(inside, "hall door"); L(outside, "outside door");
         m.SolidOutside(new Vector3(-512, 256, -16), new Vector3(1024, 1024, 16));
         HallDoor = inside;
@@ -100,9 +100,19 @@ public sealed class Scene : IDisposable
 
     public FixtureRef? HallDoor { get; private set; }
 
+    /// <summary>The record yaw that turns a model's +y axis (a door's or an actor's front) onto <paramref name="direction"/>:
+    /// stated as a matrix and turned into the record's angles by the engine's own inverse (SpatialOverlap.RefrAngles), as
+    /// <see cref="FixturePlugin.YawAlong"/> does for +x. A load door faces into its room, so its 128 u width lies along the
+    /// wall, and the player arriving through it faces into the room too.</summary>
+    public static float FacingYaw(Vector2 direction) =>
+        SpatialOverlap.RefrAngles(Matrix4x4.CreateRotationZ(MathF.Atan2(direction.Y, direction.X) - MathF.PI / 2)).Z;
+
+    /// <summary>The wall a later plugin stands across the hall's north-east corner, from (800, 512) to (1024, 288): it closes
+    /// the corner off cleanly, 28 u clear of a chair at (960, 440).</summary>
+    public static readonly (Vector2 From, Vector2 To) CornerWall = (new Vector2(800, 512), new Vector2(1024, 288));
+
     public static NavShape HallNav(Func<float, float, bool>? omit = null) => NavShape.Grid(0, 0, HallX, HallY, 0, 64, omit);
 
-    /// <summary>The navmesh as a later plugin states it, with the hall door's triangle kept.</summary>
     /// <summary>The two triangles of <paramref name="shape"/> that share the edge from <paramref name="a"/> to <paramref name="b"/>
     /// (by their index in the shape as written), for naming a lost edge.</summary>
     public static (int From, int To) TrianglesAcross(NavShape shape, Vector3 a, Vector3 b)
@@ -113,6 +123,7 @@ public sealed class Scene : IDisposable
         return (hits[0], hits[1]);
     }
 
+    /// <summary>The navmesh as a later plugin states it, with the hall door's triangle kept.</summary>
     public NavShape HallNavWithDoor(Func<float, float, bool>? omit = null) => HallNav(omit).DoorAt(new Vector2(32, 256), HallDoor!.Key);
 
     /// <summary>Column and row spacing of the chairs: a chair is 48 x 48, so 92 leaves 44 u between neighbours (an NPC of the

@@ -26,8 +26,8 @@ public class AccessFixtureTests
         var chairBase = f.Chair();
         var chair = a.Place(hall, chairBase, new Vector3(128, 128, 0), MathF.PI / 2);
         var bowl = a.Place(hall, f.ItemBase, new Vector3(0, 0, 0));
-        var (inDoor, outDoor) = f.Master.LoadDoorOutside(hall, new Vector3(-250, 0, 0), 0, new Vector3(-200, 0, 0), new Vector3(0, -512, 0), 0, new Vector3(0, -600, 0));
-        f.Master.LoadDoors(hall, new Vector3(250, 0, 0), MathF.PI, new Vector3(200, 0, 0), cellar, new Vector3(0, 0, 0), 0, new Vector3(0, 50, 0));
+        var (inDoor, outDoor) = f.Master.LoadDoorOutside(hall, new Vector3(-250, 0, 0), Acceptance.Scene.FacingYaw(new Vector2(1, 0)), new Vector3(-200, 0, 0), new Vector3(0, -512, 0), Acceptance.Scene.FacingYaw(new Vector2(0, -1)), new Vector3(0, -600, 0));
+        f.Master.LoadDoors(hall, new Vector3(250, 0, 0), Acceptance.Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(200, 0, 0), cellar, new Vector3(0, 0, 0), Acceptance.Scene.FacingYaw(new Vector2(0, 1)), new Vector3(0, 50, 0));
         grid.DoorAt(new Vector2(-250, 0), inDoor.Key);
         f.Master.Navmesh(hall, grid);
         var (npc, packs) = f.Npc("Guest", chair, chair);

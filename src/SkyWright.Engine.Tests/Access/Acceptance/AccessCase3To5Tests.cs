@@ -12,22 +12,27 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 
 public class AccessCase3OneWallTests
 {
-    // One chair in the hall's north-east corner, facing south. A later plugin adds one wall across the corner (from (860, 512)
-    // to (1024, 348)), closing the chair off from the rest of the hall for NPCs and the player alike; the navmesh is unchanged.
-    static (Scene S, FixtureRef Chair, FixturePlugin WallPlugin, FixtureRef Wall) Build(bool sideEntry)
+    // One chair in the hall's north-east corner, facing south. A later plugin adds one wall across the corner (Scene.CornerWall,
+    // from (800, 512) to (1024, 288)), closing the chair off from the rest of the hall for NPCs and the player alike; the navmesh
+    // is unchanged. The player can still stand within reach of the chair on the hall side of the wall, so what the player
+    // loses is the line from the eye to the chair (AimLine), not every stance (the oracle tests show both).
+    internal const float SideChairX = 900;
+
+    internal static (Scene S, FixtureRef Chair, FixturePlugin WallPlugin, FixtureRef Wall) Build(bool sideEntry)
     {
         var s = new Scene("Ac3");
         var hall = s.BuildHall();
-        var chairBase = sideEntry
-            ? s.F.Chair("SideChair", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front"),
-                                      new FixtureEntry(new Vector3(-2, 0, 34), -MathF.PI / 2, "Sit", "Left")])
-            : s.F.Chair();
-        var chair = s.Chairs(hall, 1, 960, 960, 440, chairBase)[0];
+        // the side-entry chair has one entry marker allowing Front and Left at heading 0; which world side Left names is the
+        // calibration's declared sense (seat.entry-side-sense), so the verdicts of 3b read it, and the test files declare the
+        // seated actor's left: east for a chair facing south
+        var chairBase = sideEntry ? s.F.Chair("SideChair", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front, Left")]) : s.F.Chair();
+        float x = sideEntry ? SideChairX : 960;
+        var chair = s.Chairs(hall, 1, x, x, 440, chairBase)[0];
         var plugin = s.F.Plugin("Wall");
         // with a side entry the wall is short and stands only in front of the chair: the left approach survives
         var wall = sideEntry
-            ? s.L(plugin.Wall(hall, new Vector2(920, 392), new Vector2(1024, 392)), "wall")
-            : s.L(plugin.Wall(hall, new Vector2(860, 512), new Vector2(1024, 348)), "wall");
+            ? s.L(plugin.Wall(hall, new Vector2(SideChairX - 40, 392), new Vector2(SideChairX + 40, 392)), "wall")
+            : s.L(plugin.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
         s.Focus(chair);
         return (s, chair, plugin, wall);
     }
@@ -44,7 +49,7 @@ public class AccessCase3OneWallTests
             s.Check(new Expect().Warnings(1)
                      .Finding($"finding OneUnit [wall by {plugin.FileName}] npc 1 player 1")
                      .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
-                     .Player(1, (1, Lost(Step.StanceReached)))
+                     .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 2, 1, 1), run);
         else
             s.Check(new Expect().Warnings(0)

@@ -103,22 +103,19 @@ public class AccessRootTests
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
         s.Focus(chair);
         var p = s.F.Plugin("Wall");
-        s.L(p.Wall(hall, new Vector2(860, 512), new Vector2(1024, 348)), "wall");
+        s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
         var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Player(1, (1, "Lost at StanceReached (if AssumedRoot outside door: Assumed)")), run, Show.Warnings | Show.PlayerUses);
+        s.Check(new Expect().Warnings(0).Player(1, (1, "Lost at AimLine (if AssumedRoot outside door: Assumed)")), run, Show.Warnings | Show.PlayerUses);
     }
 }
 
 public class AccessAttributionTests
 {
-    [Fact]
-    public void One_navmesh_record_with_two_unconnected_edits_to_two_doors_is_a_record_level_repair_with_causes_not_separated()
+    /// <summary>The scene of 9.4: the hall with load doors to a Cellar and an Attic on its east wall, a guest whose packages
+    /// name a chair in each, and a later plugin whose hall navmesh cuts each door's triangle off from the hall.</summary>
+    internal static (Scene S, FixtureRoom Hall, List<FixtureRef> Chairs, List<FixtureRef> Doors, FixturePlugin Edit) BuildTwoDoorEdits()
     {
-        // 9.4. The hall has interior load doors to a Cellar (east wall, y 128) and an Attic (east wall, y 384). A guest in the
-        // hall has packages naming a chair in each. A later plugin's hall navmesh deletes the triangles in front of each door
-        // (two edits with no edge in common).
         var s = new Scene("As5");
-        using var _s = s;
         var hall = s.BuildHall();
         var m = s.F.Master;
         var chairs = new List<FixtureRef>();
@@ -127,7 +124,7 @@ public class AccessAttributionTests
         {
             var room = s.L(s.F.Room(name));
             m.Floor(room, 0, 0, 512, 512);
-            var (hs, rs) = m.LoadDoors(hall, new Vector3(1016, y, 0), MathF.PI, new Vector3(960, y, 0), room, new Vector3(8, 256, 0), 0, new Vector3(64, 256, 0));
+            var (hs, rs) = m.LoadDoors(hall, new Vector3(1016, y, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(960, y, 0), room, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
             doors.Add(hs);
             m.Navmesh(room, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), rs.Key));
             chairs.Add(s.L(m.Place(room, s.F.Chair(), new Vector3(448, 256, 0), MathF.PI / 2), name.ToLowerInvariant() + " chair"));
@@ -135,10 +132,29 @@ public class AccessAttributionTests
         var (npc, packs) = s.F.Npc("Guest", chairs[0], chairs[1]);
         s.L(m.Actor(hall, npc, new Vector3(256, 256, 0)), "guest");
         s.L(packs[0], "cellar task"); s.L(packs[1], "attic task");
-        var nav = s.HallNavWithDoor().DoorAt(new Vector2(992, 128), doors[0].Key).DoorAt(new Vector2(992, 384), doors[1].Key)
-                   .Delete((x, y) => x > 896 && x < 960 && (MathF.Abs(y - 128) < 64 || MathF.Abs(y - 384) < 64));
+        // the master's hall navmesh joins both east doors to the hall (BuildHall wrote it with the outside door only)
+        NavShape WithDoors() => s.HallNavWithDoor().DoorAt(new Vector2(992, 128), doors[0].Key).DoorAt(new Vector2(992, 384), doors[1].Key);
+        var masterNavs = m.Cell(hall).NavigationMeshes;
+        masterNavs.RemoveAt(masterNavs.Select((n, i) => (n, i)).Single(x => x.n.FormKey == hall.Navmesh).i);
+        m.Navmesh(hall, WithDoors());
+        var nav = WithDoors()
+                   .Delete((x, y) => x > 896 && (MathF.Abs(y - 128) < 96 || MathF.Abs(y - 384) < 96));
+        // the door triangles themselves stay: each door keeps its triangle, cut off from the hall by the deleted ring round it
+        foreach (var t in nav.DoorTriangles.Keys) nav.Triangles[t] = nav.Triangles[t] with { Deleted = false };
         var p = s.F.Plugin("Edit");
         p.Navmesh(hall, nav);
+        return (s, hall, chairs, doors, p);
+    }
+
+    [Fact]
+    public void One_navmesh_record_with_two_unconnected_edits_to_two_doors_is_a_record_level_repair_with_causes_not_separated()
+    {
+        // 9.4. The hall has interior load doors to a Cellar (east wall, y 128) and an Attic (east wall, y 384). A guest in the
+        // hall has packages naming a chair in each. A later plugin's hall navmesh deletes the triangles in front of each door
+        // (two edits with no edge in common).
+        var (s, _, chairs, _, p) = BuildTwoDoorEdits();
+        using var _s = s;
+        var m = s.F.Master;
         s.Focus(chairs);
         var run = s.Run(Cal.Test, [m, p]);
         s.Check(new Expect().Warnings(1)
@@ -164,7 +180,7 @@ public class AccessIdentityTests
         s.L(packs[0], "morning task"); s.L(packs[1], "evening task");
         s.Focus(chair);
         var p = s.F.Plugin("Wall");
-        s.L(p.Wall(hall, new Vector2(860, 512), new Vector2(1024, 348)), "wall");
+        s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect()
                  .Row("NPC-ACCESS|sit|chair01|guest|evening task|wall")
@@ -203,7 +219,7 @@ public class AccessJoinStateTests
         var hall = s.BuildHall();
         s.Chairs(hall, 1, 960, 960, 440);
         var p = s.F.Plugin("Wall");
-        s.L(p.Wall(hall, new Vector2(860, 512), new Vector2(1024, 348)), "wall");
+        s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
         var input = s.Input(Cal.Test, [s.F.Master, p]);
         var npc = NpcAccessCheck.Run(input);
         var player = PlayerAccessCheck.Run(input);
@@ -222,7 +238,7 @@ public class AccessJoinStateTests
         var hall = s.BuildHall();
         s.Chairs(hall, 1, 960, 960, 440);
         var p = s.F.Plugin("Wall");
-        p.Wall(hall, new Vector2(860, 512), new Vector2(1024, 348));
+        p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To);
         var input = s.Input(Cal.Test, [s.F.Master, p]);
         var npc = NpcAccessCheck.Run(input);
         var player = PlayerAccessCheck.Run(input);

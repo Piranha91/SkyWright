@@ -75,14 +75,21 @@ public class AccessCase6AlternativesTests
                  .Totals(1, 2, 1, 1), run, Show.Warnings | Show.Totals);
     }
 
+    /// <summary>The scene of 6c: the divided hall, a plugin closing the north opening, and a plugin closing the south opening
+    /// with two boxes one behind the other (each alone closes it), so only undoing both reopens it.</summary>
+    internal static (Scene S, FixtureRoom Hall, FixturePlugin North, FixturePlugin South) BuildTwoPieces()
+    {
+        var (s, hall, _) = DividedHall.Build("Ac6c");
+        var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
+        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box 1", 528); DividedHall.South(s, south, hall, "south box 2", 560);
+        return (s, hall, north, south);
+    }
+
     [Fact]
     public void One_route_needing_two_pieces_keeps_both_alternatives()
     {
-        var (s, hall, _) = DividedHall.Build("Ac6c");
+        var (s, _, north, south) = BuildTwoPieces();
         using var _s = s;
-        var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
-        // the south opening is closed by two boxes one behind the other: only undoing both reopens it
-        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box 1", 528); DividedHall.South(s, south, hall, "south box 2", 600);
         var run = s.Run(Cal.Test, [s.F.Master, north, south]);
         s.Check(new Expect()
                  .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [north box] Proved or [south box 1 + south box 2] Proved; needed: none")),

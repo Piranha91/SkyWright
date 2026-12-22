@@ -408,6 +408,14 @@ public static class FurnitureEntrySides
         return e.Status == "measured" ? e.Answer : null;
     }
 
+    /// <summary>The direction (unit, on the floor plane) a seat placed with <paramref name="yaw"/> faces for an entry of
+    /// heading 0: the model's +y turned by the engine's REFR rotation. A front entry with heading 0 needs no declared sense.</summary>
+    public static Vector2 Front(float yaw)
+    {
+        var f3 = Vector3.Transform(Vector3.UnitY, SpatialOverlap.RefrRotation(new Vec3(0, 0, yaw)));
+        return Vector2.Normalize(new Vector2(f3.X, f3.Y));
+    }
+
     /// <summary>The world direction (unit, on the floor plane) from the seat towards where an actor stands to use the entry
     /// <paramref name="flag"/> ("Front", "Behind", "Left", "Right"), for a seat placed with <paramref name="seatYaw"/> and an
     /// entry of <paramref name="heading"/>, under <paramref name="sense"/>. Null when the sense is open.</summary>
@@ -415,9 +423,7 @@ public static class FurnitureEntrySides
     {
         if (sense is null) return null;
         if (!Answers.Contains(sense)) throw new ArgumentException($"'{sense}' is not a furniture entry sense");
-        float turn = sense.StartsWith("clockwise", StringComparison.Ordinal) ? seatYaw + heading : seatYaw - heading;
-        var f3 = Vector3.Transform(Vector3.UnitY, SpatialOverlap.RefrRotation(new Vec3(0, 0, turn)));
-        var facing = Vector2.Normalize(new Vector2(f3.X, f3.Y));
+        var facing = Front(sense.StartsWith("clockwise", StringComparison.Ordinal) ? seatYaw + heading : seatYaw - heading);
         var actorLeft = new Vector2(-facing.Y, facing.X);
         bool actorSides = sense.EndsWith("actor-sides", StringComparison.Ordinal);
         return flag switch
