@@ -703,7 +703,7 @@ public class AccessCalibrationTests
         // the one earlier trial (Ratway hall), now in u: low the record's height above the navmesh, high above the feet
         foreach (var (lo, hi, n) in new[] { (100f, 110f, 0), (120f, 130f, 1), (140f, 150f, 1), (160f, 170f, 1) })
             Assert.Contains(e.Observations, o => o.Low == lo && o.High == hi && o.Numerator == n && o.Denominator == 1);
-        Assert.Equal(14, e.Observations.Count);
+        Assert.Equal(26, e.Observations.Count);
         Assert.Contains(LabPhaseD + "OVERHEAD-TOTALS-H1H2.md", e.Evidence);
         Assert.Contains(LabPhaseD + "runs/H1overhead/restoration.json", e.Evidence);
         Assert.Contains(LabPhaseD + "runs/H2overhead/restoration.json", e.Evidence);
@@ -1362,5 +1362,21 @@ public class AccessCalibrationTests
         Assert.Equal(136f, cal.ForScope(id, new AccessScopeClaim(Actor: LadderNpc)).Band.Strict);
         Assert.Null(cal.ForScope(id, new AccessScopeClaim(Actor: LadderNpc with { OwnHeight = 1.3f })).Band.Strict);
         Assert.Contains(e.Evidence, x => x.EndsWith("phaseD/HANDBACK-H3overheadN.md", StringComparison.Ordinal));
+    }
+    [Fact]
+    public void Game_V4H1_adds_head_room_observations_for_three_bodies_and_widens_no_scope()
+    {
+        // lab/phaseD/HANDBACK-V4H1.md: one game, 2 attempts a rung; observations only
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcHeadRoom;
+        var e = cal.Entry(id);
+        var v4 = e.Observations.Where(o => o.Context.StartsWith("game V4H1", StringComparison.Ordinal)).ToList();
+        Assert.Equal([(120f, 0), (128f, 0), (136f, 2), (144f, 2), (120f, 0), (128f, 0), (136f, 2), (144f, 2), (104f, 0), (112f, 0), (120f, 0), (128f, 0)],
+                     v4.Select(o => (o.Low, o.Numerator)));
+        Assert.All(v4, o => Assert.Equal((o.Low, 2, true), (o.High, o.Denominator, o.Scored)));
+        Assert.Empty(e.Counts.Where(c => c.Games.Any(g => g.Game == "V4H1")).Select(c => c.Class));
+        Assert.Equal(136f, cal.ForScope(id, new AccessScopeClaim(Actor: LadderNpc)).Band.Strict);
+        Assert.Null(cal.ForScope(id, new AccessScopeClaim(Actor: LadderNpc with { OwnHeight = 0.9f })).Band.Strict);
+        Assert.Contains("Game V4H1 (fixture out-v4, one game, nothing settled)", e.Known, StringComparison.Ordinal);
     }
 }

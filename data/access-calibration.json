@@ -348,7 +348,7 @@
       "generousInclusive": false,
       "strict": 136,
       "strictInclusive": true,
-      "known": "Both ends are settled under the lab's rule for one NPC body only, the one the overhead ladder measured: an adult Nord of race height 1.03 with its own height setting 1.0 and no placed scale (load-time scale 1.03, standing height 131.84 u), walking to a chair at walking pace (its default walk), under a flat box-beam underside, feet, floor and navmesh level (games H1overhead and H2overhead, 4 attempts per rung over the two, one outcome per rung). The generous end, 128 u, is the highest underside it never walked under (96 to 128 u, 0 of 4 each: it stopped 22 to 23 u short of the beam face, 11 u short at 128 u, and the game moved it about 100 u in one frame after 15 to 34 s, which counts as not walked under). The strict end, 136 u, is the lowest underside it walked under every time (136, 144 and 160 u, 4 of 4 each). Controls: no beam, walked through 4 of 4; a wall to the floor, stopped 23 u short and moved by the game 2 of 2 (one per game; a control signature below the row rule); 24 of 24 beam heights read back 0.0 u off the manifest; outfits read clothed on every sample; the lab restored after both games. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and any other load-time scale; a detector gets the ends only by stating the NPC's body (ForScope) and only when it is this one, and any other NPC is not settled, with the reason that its body was not measured (plan 13.48 (4): carrying the ends to other bodies waits for the own-height game). An NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3) walked under 145.6, 166.4 and 187.2 u, 4 of 4 each over the two games: these are observations, never ends. Its top lies below 145.6 u and is not placed; a top growing in proportion to scale (171 u) is ruled out, a smaller growth is not, so the top is not called unchanged (plan 13.49 (1)). Game H3overheadN (one game, nothing settled; plan 13.53) added observations: an NPC whose record's own height setting is 1.3 (GetScale 1.339) walked under 145.6, 166.4 and 187.2 u, 2 of 2 each, so its top lies below 145.6 u and is not placed; the measured NPC with SetScale 1.3 called in the running game stopped at 120 and 128 u and walked under 136 and 144 u, 2 of 2 each, where the unscaled body stopped and walked. These are observations: the scope of the settled ends does not widen to either body. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20).",
+      "known": "Both ends are settled under the lab's rule for one NPC body only, the one the overhead ladder measured: an adult Nord of race height 1.03 with its own height setting 1.0 and no placed scale (load-time scale 1.03, standing height 131.84 u), walking to a chair at walking pace (its default walk), under a flat box-beam underside, feet, floor and navmesh level (games H1overhead and H2overhead, 4 attempts per rung over the two, one outcome per rung). The generous end, 128 u, is the highest underside it never walked under (96 to 128 u, 0 of 4 each: it stopped 22 to 23 u short of the beam face, 11 u short at 128 u, and the game moved it about 100 u in one frame after 15 to 34 s, which counts as not walked under). The strict end, 136 u, is the lowest underside it walked under every time (136, 144 and 160 u, 4 of 4 each). Controls: no beam, walked through 4 of 4; a wall to the floor, stopped 23 u short and moved by the game 2 of 2 (one per game; a control signature below the row rule); 24 of 24 beam heights read back 0.0 u off the manifest; outfits read clothed on every sample; the lab restored after both games. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and any other load-time scale; a detector gets the ends only by stating the NPC's body (ForScope) and only when it is this one, and any other NPC is not settled, with the reason that its body was not measured (plan 13.48 (4): carrying the ends to other bodies waits for the own-height game). An NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3) walked under 145.6, 166.4 and 187.2 u, 4 of 4 each over the two games: these are observations, never ends. Its top lies below 145.6 u and is not placed; a top growing in proportion to scale (171 u) is ruled out, a smaller growth is not, so the top is not called unchanged (plan 13.49 (1)). Game H3overheadN (one game, nothing settled; plan 13.53) added observations: an NPC whose record's own height setting is 1.3 (GetScale 1.339) walked under 145.6, 166.4 and 187.2 u, 2 of 2 each, so its top lies below 145.6 u and is not placed; the measured NPC with SetScale 1.3 called in the running game stopped at 120 and 128 u and walked under 136 and 144 u, 2 of 2 each, where the unscaled body stopped and walked. Game V4H1 (fixture out-v4, one game, nothing settled) added more: an NPC with own height 1.3 on its record and one with placed scale 1.3 in the plugin (GetScale 1.339 each) stopped at 120 and 128 u and walked under 136 and 144 u, 2 of 2 each, where the standard body stopped and walked; an NPC with own height 0.9 (GetScale 0.927, standing height 118.66 u) stopped at 104, 112, 120 and 128 u, 2 of 2 each, so a shorter body was not seen to pass lower. This agrees with game H3overheadN, where the own-height 1.3 NPC walked under 145.6 u and higher and the SetScale 1.3 NPC stopped at 120 and 128 u. These are observations: the scope of the settled ends does not widen to either body. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20).",
       "counts": [
         {
           "class": "flat beam underside 96 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
@@ -657,6 +657,102 @@
           "numerator": 2,
           "denominator": 2,
           "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 1.3 on its record (placed scale 1, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVN120 to 144) walked under a beam 120 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 120,
+          "high": 120,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 1.3 on its record (placed scale 1, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVN120 to 144) walked under a beam 128 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 128,
+          "high": 128,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 1.3 on its record (placed scale 1, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVN120 to 144) walked under a beam 136 u above the feet 2 of 2 times; no game move (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 136,
+          "high": 136,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 1.3 on its record (placed scale 1, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVN120 to 144) walked under a beam 144 u above the feet 2 of 2 times; no game move (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 144,
+          "high": 144,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC whose placed scale in the plugin is 1.3 (own height 1.0, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVS120 to 144) walked under a beam 120 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 120,
+          "high": 120,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC whose placed scale in the plugin is 1.3 (own height 1.0, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVS120 to 144) walked under a beam 128 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 128,
+          "high": 128,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC whose placed scale in the plugin is 1.3 (own height 1.0, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVS120 to 144) walked under a beam 136 u above the feet 2 of 2 times; no game move (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 136,
+          "high": 136,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC whose placed scale in the plugin is 1.3 (own height 1.0, race height 1.03, standing height 171.39 u, GetScale 1.339; lanes PDVS120 to 144) walked under a beam 144 u above the feet 2 of 2 times; no game move (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 144,
+          "high": 144,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 0.9 on its record (placed scale 1, race height 1.03, standing height 118.66 u, GetScale 0.927; lanes PDVT104 to 128) walked under a beam 104 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 104,
+          "high": 104,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 0.9 on its record (placed scale 1, race height 1.03, standing height 118.66 u, GetScale 0.927; lanes PDVT104 to 128) walked under a beam 112 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 112,
+          "high": 112,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 0.9 on its record (placed scale 1, race height 1.03, standing height 118.66 u, GetScale 0.927; lanes PDVT104 to 128) walked under a beam 120 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 120,
+          "high": 120,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game V4H1 (fixture out-v4; one game): an NPC with own height 0.9 on its record (placed scale 1, race height 1.03, standing height 118.66 u, GetScale 0.927; lanes PDVT104 to 128) walked under a beam 128 u above the feet 0 of 2 times; each attempt stopped short and the game moved it through (lab/phaseD/HANDBACK-V4H1.md)",
+          "low": 128,
+          "high": 128,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
         }
       ],
       "evidence": [
@@ -673,7 +769,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/OVERHEAD-H3.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-H3overheadN.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/H3overheadN/restoration.json",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.53)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.53)",
+        "game V4H1: C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-V4H1.md (27 of 27 trials; controls PDVCtl walked 2 of 2, PDVWall moved by the game 1 of 1)"
       ],
       "date": "2026-12-22",
       "owner": "the NPC lab lane",
