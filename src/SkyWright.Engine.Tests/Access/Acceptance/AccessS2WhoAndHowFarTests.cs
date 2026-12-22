@@ -3,6 +3,7 @@ using SkyWright.Engine;
 using SkyWright.TestKit;
 using Xunit;
 using static SkyWright.Engine.Tests.Access.Acceptance.S2;
+using V = SkyWright.Engine.AccessComparisonVerdict;
 
 namespace SkyWright.Engine.Tests.Access.Acceptance;
 
@@ -100,22 +101,37 @@ public class AccessS2WhoAndHowFarTests
     public void Case12_a_reserved_seat_and_a_begun_entry_are_each_not_a_sit()
     {
         // chair01 (960, 440): Clutter puts a box on the seat (z 40..128), so an NPC reaches the front and begins the entry but
-        // cannot sweep into the seat. chair02 (300, 440): the cook's task names it, and the cook stands in the cellar beyond the
-        // block: the task can claim the seat, the cook cannot arrive.
+        // cannot sweep into the seat. chair02 (300, 440): the cook's task (a package record) names it, and the cook stands in the
+        // cellar beyond the block: the records let the task claim the seat, the cook cannot arrive. chair03 (640, 440), the
+        // control, is untouched: the sit completes there. Plan 13.11 2: per setup the exact reason or the loss evidence, neither
+        // the begun entry nor the claimed seat earns "works again" on a recheck with nothing repaired, and no reservation is
+        // stated from geometry (the claim is the package record's; the check states only the steps it measured).
         var (s, hall, cellar, block) = WhoAndHowFar.HallAndCellar("S2b12");
         using var _s = s;
         var m = s.F.Master;
         var c1 = s.Chairs(hall, 1, 960, 960, 440)[0];
         var c2 = s.L(m.Place(hall, s.F.Chair(), new Vector3(300, 440, 0), MathF.PI), "chair02");
-        s.Focus(c1, c2);
+        var c3 = s.L(m.Place(hall, s.F.Chair(), new Vector3(640, 440, 0), MathF.PI), "chair03");
+        s.Focus(c1, c2, c3);
         var (cook, cp) = s.F.Npc("Cook", c2); s.L(m.Actor(cellar, cook, new Vector3(256, 400, 0)), "cook"); s.L(cp[0], "cook task");
         var clutter = s.F.Plugin("Clutter"); s.L(clutter.Solid(hall, new Vector3(960, 440, 40), new Vector3(48, 48, 88)), "box on the seat");
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, block, clutter]));
+        IReadOnlyList<FixturePlugin> order = [m, block, clutter];
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, order));
+        bool Shown(AccessUseResult u) => u.Use.OriginOrPackage is null ? u.Use.Target != c2.Key.ToString() : u.Use.Target == c2.Key.ToString();
         string Line(AccessUseResult u) => $"{s.Sub(AccessIdentity.Use(u.Use))}: accessible {u.Outcome.Kind == AccessOutcomeKind.Accessible}, last step {u.Outcome.Step}\n";
-        var shown = r.Uses.Where(u => u.Use.Target == c1.Key.ToString() && u.Use.OriginOrPackage is null || u.Use.Target == c2.Key.ToString() && u.Use.OriginOrPackage is not null)
-                          .Select(Line).Order(StringComparer.Ordinal);
+        var run = s.Run(Cal.Test, order);
+        var rec = AccessRecheck.Of(run.Join, NpcAccessCheck.Run(s.Input(Cal.Test, order)), PlayerAccessCheck.Run(s.Input(Cal.Test, order)));
+        var worksAgain = rec.Rows.Where(p => p.Value.Use == UseStatus.WorksAgain).Select(p => s.Sub(p.Key)).Order(StringComparer.Ordinal);
         Assert.Equal("NPC-ACCESS|sit|chair01|npcs-in-room|-: accessible False, last step SweepIntoSeat\n" +
-                     "NPC-ACCESS|sit|chair02|cook|cook task: accessible False, last step Start\n",
-                     string.Concat(shown));
+                     "NPC-ACCESS|sit|chair02|cook|cook task: accessible False, last step Start\n" +
+                     "NPC-ACCESS|sit|chair03|npcs-in-room|-: accessible True, last step Completion\n" +
+                     Expected("npc",
+                         Block("NPC-ACCESS|sit|chair01|npcs-in-room|-", "outcome NotAssessed at SweepIntoSeat: LastStretchUnmeasured", Literal(Before, V.Open) + " LastStretchUnmeasured"),
+                         Block("NPC-ACCESS|sit|chair02|cook|cook task", "outcome Lost at Start", Literal(Before, V.Loss)),
+                         Block("NPC-ACCESS|sit|chair03|npcs-in-room|-", "outcome Accessible at Completion")) +
+                     "works again after a recheck with nothing repaired: none\n",
+                     string.Concat(r.Uses.Where(Shown).Select(Line).Order(StringComparer.Ordinal)) +
+                     Uses(s, r, Part.Outcome | Part.Codes | Part.Comparisons, Shown) +
+                     $"works again after a recheck with nothing repaired: {(worksAgain.Any() ? string.Join(", ", worksAgain) : "none")}\n");
     }
 }
