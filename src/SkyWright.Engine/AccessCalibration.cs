@@ -7,8 +7,8 @@ namespace SkyWright.Engine;
 
 // ACCESS CALIBRATION (plan section 4, corrected after Codex's S0 review item 4): one data file, Data\access-calibration.json
 // (shipped from data\ by the build), with one entry per behaviour that decides a verdict. The access checks read every
-// threshold from it and from nowhere else, and only from its machine-readable fields (type, favours, unit, status, ends,
-// actor, effect, layer, answer, scope, appliesTo); the words (row, quantity, known) are for people and never decide anything. A
+// threshold from it and from nowhere else, and only from its machine-readable fields (type, favours, unit, status, ends
+// and other strict ends, actor, effect, layer, answer, scope, appliesTo); the words (row, quantity, known) are for people and never decide anything. A
 // threshold has a generous end (the end that favours access) and a strict end (the end that is certain); a missing end is
 // open, and the two passes do the rest. An observation row keeps what was seen in its context and gives no end at all. A
 // model row gives one value that only the rule it names may use. The reader refuses a file it cannot read, or a test file,
@@ -108,10 +108,17 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
 public sealed record AccessSpan(float Low, float High);
 
 /// <summary>The scope of a count's trials, as measured (plan 13.42 (1), 13.43): the technique (how the player moved or
-/// looked), the target looked at where the trials were looks (null otherwise), the start distance (where the player stood
-/// still before moving) and the take-off distance (where the jump left the ground), each before the face or edge. A distance
-/// the trials had no use for, or did not measure, is null. A verdict may credit an end only inside the scope that settled it.</summary>
+/// looked), the target (the reference looked at, or the ledge, box or gap jumped onto or across; null where the count does
+/// not name one), the start distance (where the player stood still before moving) and the take-off distance (where the jump
+/// left the ground), each before the face or edge. A distance the trials had no use for, or did not measure, is null. A
+/// verdict may credit an end only inside the scope that settled it.</summary>
 public sealed record AccessTrialScope(string Technique, string? Target, AccessSpan? Start, AccessSpan? TakeOff);
+
+/// <summary>One more strict end of a row ("moreStrict" in the file), beside the row's own (plan 13.57): it rests on its own
+/// count, is settled by the lab's rule on that count alone, and carries the scope of that count's trials. A caller's scope
+/// decides which strict end applies; none replaces another. <paramref name="Value"/> is null while the end is open for
+/// verdicts, and <paramref name="HeldOpen"/> then says why.</summary>
+public sealed record AccessScopedEnd(float? Value, bool Inclusive, AccessTrialScope? Scope, string? HeldOpen);
 
 /// <summary>An NPC's body kind, as an actor scope states it.</summary>
 public enum AccessNpcBody { Adult, Child, Creature }
@@ -185,6 +192,13 @@ public sealed record AccessVerdictBand(AccessBand Band, string? GenerousHeldOpen
     /// <summary>The scope of the trials that settled the strict end under the lab's rule; null when the end is open or the row
     /// is exempt from the rule.</summary>
     public AccessTrialScope? StrictScope { get; init; }
+    /// <summary>The row's other strict ends, each with the scope of the count that settled it, or open with its reason; empty
+    /// for a row that states none.</summary>
+    public IReadOnlyList<AccessScopedEnd> MoreStrict { get; init; } = Array.Empty<AccessScopedEnd>();
+    /// <summary>Every strict end this view gives, the row's own first, each with the scope of its trials: a detector credits
+    /// one only inside its scope, and an end open for verdicts is not here.</summary>
+    public IReadOnlyList<AccessScopedEnd> StrictEntries =>
+        [.. Band.Strict is { } s ? new[] { new AccessScopedEnd(s, Band.StrictInclusive, StrictScope, null) } : [], .. MoreStrict.Where(m => m.Value is not null)];
 }
 
 /// <summary>What kind of thing an entry calibrates: a numeric threshold, a yes-or-no (or named) behaviour, or a ruling.</summary>
@@ -226,6 +240,9 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     /// <summary>The band a caller whose stated scope matches <see cref="AppliesTo"/> reads (the lab's rule applied as in
     /// <see cref="Verdict"/>); the same as <see cref="Verdict"/> for a row with no scope.</summary>
     public AccessVerdictBand ScopedVerdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
+    /// <summary>The row's other strict ends as measured ("moreStrict"), each with the scope of the count it rests on, settled
+    /// or not; a detector reads them through <see cref="Verdict"/> or <see cref="AccessCalibration.ForScope"/>.</summary>
+    public IReadOnlyList<AccessScopedEnd> MoreStrict { get; init; } = Array.Empty<AccessScopedEnd>();
 }
 
 /// <summary>The file could not be used; the message is one plain sentence: what went wrong and what to try.</summary>
@@ -270,7 +287,7 @@ public sealed class AccessCalibration
         var e = Entry(id);
         if (e.AppliesTo is null) return e.Verdict;
         string? outside = OutsideScope(id, e.AppliesTo, claim);
-        return outside is null ? e.ScopedVerdict : HeldForScope(outside);
+        return outside is null ? e.ScopedVerdict : HeldForScope(outside, e.MoreStrict);
     }
 
     /// <summary>Null when <paramref name="claim"/> matches the row's scope, else the one plain sentence that says what it does
@@ -288,7 +305,9 @@ public sealed class AccessCalibration
         return null;
     }
 
-    static AccessVerdictBand HeldForScope(string why) => new(new AccessBand(null, false, null, false), why, why);
+    static AccessVerdictBand HeldForScope(string why, IReadOnlyList<AccessScopedEnd> more) =>
+        new(new AccessBand(null, false, null, false), why, why)
+        { MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more.Select(m => new AccessScopedEnd(null, false, null, why)).ToList() };
 
     static string Describe(AccessActorScope a) =>
         $"{(a.Body == AccessNpcBody.Adult ? "an adult" : a.Body == AccessNpcBody.Child ? "a child" : "a creature")} of race height {Num(a.RaceHeight)}, "
@@ -441,6 +460,21 @@ public sealed class AccessCalibration
         // an end kept open against its counts (plan 13.42 (2)): one plain sentence that says why, which the settled view shows
         string? gKept = Kept(el, "generous", g, unit, id, source), sKept = Kept(el, "strict", s, unit, id, source);
         bool anyEnd = g is not null || s is not null;
+        // the row's other strict ends (plan 13.57): each a strict end of its own, with the scope of the count it rests on
+        var more = new List<(float Value, bool Inclusive)>();
+        if (el.TryGetProperty("moreStrict", out var ms) && ms.ValueKind != JsonValueKind.Null)
+        {
+            if (ms.ValueKind != JsonValueKind.Array || ms.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.Object))
+                throw Refuse(source, $"the other strict ends of '{id}' are not a list of ends");
+            foreach (var m in ms.EnumerateArray())
+            {
+                var (mv, mi) = End(m, "strict", id, source);
+                if (mv is not { } v) throw Refuse(source, $"an other strict end of '{id}' states no value");
+                if (s is null || Same(v, s.Value) || more.Any(x => Same(x.Value, v)))
+                    throw Refuse(source, $"the other strict end {Num(v)} of '{id}' {(s is null ? "stands beside no strict end of the row's own" : "repeats a strict end the row already states")}");
+                more.Add((v, mi));
+            }
+        }
 
         // the unit fits the type
         if (type == AccessEntryType.Threshold && !Units.Contains(unit))
@@ -460,8 +494,12 @@ public sealed class AccessCalibration
         // ends: negative, reversed, and what each status allows
         foreach (var (name, val) in new[] { ("generous", g), ("strict", s) })
             if (val is < 0) throw Refuse(source, $"the {name} end of '{id}' is negative, which a length or an angle cannot be");
-        if (g is { } gv && s is { } sv && (favours == AccessFavours.Higher ? gv < sv : gv > sv))
-            throw Refuse(source, $"the ends of '{id}' are reversed: its generous end must be {(favours == AccessFavours.Higher ? "at least" : "at most")} its strict end");
+        foreach (var (mv, _) in more)
+            if (mv < 0) throw Refuse(source, $"the other strict end {Num(mv)} of '{id}' is negative, which a length or an angle cannot be");
+        foreach (var sv in more.Select(m => m.Value).Prepend(s ?? float.NaN).Where(float.IsFinite))
+            if (g is { } gv && (favours == AccessFavours.Higher ? gv < sv : gv > sv))
+                throw Refuse(source, $"the ends of '{id}' are reversed: its generous end must be {(favours == AccessFavours.Higher ? "at least" : "at most")} its strict end{(more.Count > 0 ? "s" : "")}");
+        if (status == "model" && more.Count > 0) throw Refuse(source, $"the model value '{id}' states other strict ends, and a model value is one value");
         if (status is "open" or "observed" && anyEnd) throw Refuse(source, $"the {status} behaviour '{id}' states a band end");
         if (status == "measured" && type == AccessEntryType.Threshold && (g is null || s is null)) throw Refuse(source, $"the measured behaviour '{id}' has an open end");
         if (status == "band" && !anyEnd) throw Refuse(source, $"the band '{id}' states neither end");
@@ -544,10 +582,11 @@ public sealed class AccessCalibration
         if (purpose == "shipped" && type == AccessEntryType.Threshold && status is "measured" or "band")
         {
             bool higher = favours == AccessFavours.Higher;
-            if (s is { } sEnd && !counts.Any(k => k.Scored && k.Denominator >= 2 && k.Numerator == k.Denominator && k.At.Count > 0
-                                              && k.At.All(v => higher ? v >= sEnd : v <= sEnd)
-                                              && k.At.Any(v => Same(v, sEnd) || Same(higher ? MathF.Floor(v) : MathF.Ceiling(v), sEnd))))
-                throw Refuse(source, $"the strict end {Num(sEnd)} of '{id}' rests on no scored count at that value in which every one of at least two trials did what its quantity names");
+            foreach (var sEnd in more.Select(m => m.Value).Prepend(s ?? float.NaN).Where(float.IsFinite))
+                if (!counts.Any(k => k.Scored && k.Denominator >= 2 && k.Numerator == k.Denominator && k.At.Count > 0
+                                     && k.At.All(v => higher ? v >= sEnd : v <= sEnd)
+                                     && k.At.Any(v => Same(v, sEnd) || Same(higher ? MathF.Floor(v) : MathF.Ceiling(v), sEnd))))
+                    throw Refuse(source, $"the strict end {Num(sEnd)} of '{id}' rests on no scored count at that value in which every one of at least two trials did what its quantity names");
             if (g is { } gEnd && !counts.Any(k => k.Scored && k.Numerator == 0
                                               && k.At.Any(v => Same(v, gEnd) || Same(higher ? MathF.Ceiling(v) : MathF.Floor(v), gEnd))))
                 throw Refuse(source, $"the generous end {Num(gEnd)} of '{id}' rests on no scored count at that value in which every trial failed");
@@ -583,16 +622,33 @@ public sealed class AccessCalibration
         }
         if (gKept is not null) (gHeld, gBy) = (gKept, null);
         if (sKept is not null) (sHeld, sBy) = (sKept, null);
+        // each other strict end follows the same rule on its own count, and carries that count's scope; a row the rule does not
+        // bind gives them as measured, with the scope of the count at the value where one states it
+        var moreRead = new List<AccessScopedEnd>();
+        var moreMeasured = new List<AccessScopedEnd>();
+        foreach (var (mv, mi) in more)
+        {
+            bool higher = favours == AccessFavours.Higher;
+            var atEnd = counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, mv, higher ? MathF.Floor : MathF.Ceiling)).ToList();
+            var (held, by) = underLabRule ? HeldOpen(id, unit, "strict", mv, true, atEnd) : ((string?)null, atEnd.FirstOrDefault());
+            if (underLabRule && by is { Scope: null })
+                throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its other strict end {Num(mv)} and does not state the technique its trials used");
+            moreMeasured.Add(new AccessScopedEnd(mv, mi, atEnd.FirstOrDefault(k => k.Scope is not null)?.Scope, null));
+            moreRead.Add(held is null ? new AccessScopedEnd(mv, mi, by?.Scope, null) : new AccessScopedEnd(null, false, null, held));
+        }
         // a model row is never two settled physical ends (plan 13.41 (3)): the settled view holds both ends open, and the one
         // rule it names reads its value through the scoped accessor (ModelValue) alone
         string? modelHeld = status == "model"
             ? $"'{id}' is a model value that only the rule '{scope}' may use, through its scoped accessor, so it gives no settled end." : null;
         var ruled = modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
             : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld)
-              { GenerousScope = gHeld is null ? gBy?.Scope : null, StrictScope = sHeld is null ? sBy?.Scope : null };
+              {
+                  GenerousScope = gHeld is null ? gBy?.Scope : null, StrictScope = sHeld is null ? sBy?.Scope : null,
+                  MoreStrict = moreRead.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreRead,
+              };
         // a row that states what its ends were measured on gives them only through ForScope, to a caller whose scope matches;
         // every other reader gets the row open with the reason (plan 13.48 (2), (4))
-        var verdict = appliesTo is null ? ruled : HeldForScope(OutsideScope(id, appliesTo, null)!);
+        var verdict = appliesTo is null ? ruled : HeldForScope(OutsideScope(id, appliesTo, null)!, moreMeasured);
 
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
@@ -613,6 +669,7 @@ public sealed class AccessCalibration
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
             Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict, UnderLabRule = underLabRule,
             AppliesTo = appliesTo, ScopedVerdict = ruled,
+            MoreStrict = moreMeasured.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreMeasured,
         };
     }
 

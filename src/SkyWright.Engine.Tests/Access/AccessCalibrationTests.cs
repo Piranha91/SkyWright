@@ -1164,4 +1164,62 @@ public class AccessCalibrationTests
         // the row speaks for a sprint with its run-up and does not clear a seam for a walking player (plan 13.50 (1))
         Assert.Contains("does not clear a seam for a walking player", e.Known, StringComparison.Ordinal);
     }
+
+    // ---- turn 9: games c2s and c2 (plan 13.57, 13.59) and game H3overheadN (plan 13.53) ----
+
+    [Fact]
+    public void The_running_jump_has_a_second_strict_entry_at_112_u_with_the_take_off_near_the_face()
+    {
+        // plan 13.57: from the same 464 u start, taking off 92.7 to 126.8 u before the face (RESULTS-c2add.md, P6nL112), the
+        // running jump landed on the 112 u tile ledge 4 of 4 over c2s and c2; the 99 u entry with its far take-off stays
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.PlayerJumpRunningHeight;
+        var e = cal.Entry(id);
+        var near = Assert.Single(e.Counts.Where(c => c.At.SequenceEqual([112f]) && c.Scope?.TakeOff is { High: < 150 }));
+        Assert.Equal((4, 4), (near.Numerator, near.Denominator));
+        Assert.Equal([("c2s", 2), ("c2", 2)], near.Games.Select(g => (g.Game, g.Trials)));
+        var v = cal.ForVerdict(id);
+        var more = Assert.Single(v.MoreStrict);
+        Assert.Equal(new AccessScopedEnd(112f, true, near.Scope, null), more);
+        Assert.Equal((new AccessSpan(464, 464), new AccessSpan(92.7f, 126.8f)), (more.Scope!.Start, more.Scope.TakeOff));
+        // both strict entries, each with its own take-off band: neither replaces the other
+        Assert.Equal([(99f, new AccessSpan(201.7f, 213.6f)), (112f, new AccessSpan(92.7f, 126.8f))],
+                     v.StrictEntries.Select(x => (x.Value!.Value, x.Scope!.TakeOff!)));
+        Assert.Equal(99f, cal.StrictEnd(id));
+        // the far take-off's own 112 u count is mixed (1 of 3) and stays a count
+        Assert.Single(e.Counts.Where(c => c.At.SequenceEqual([112f]) && c.Numerator == 1 && c.Denominator == 3));
+        // the measured view keeps it too
+        Assert.Equal([112f], e.MoreStrict.Select(m => m.Value!.Value));
+    }
+
+    [Fact]
+    public void Another_strict_end_follows_the_lab_rule_on_its_own_count_and_is_refused_without_one()
+    {
+        string id = AccessBehaviours.PlayerJumpRunningHeight;
+        static System.Text.Json.Nodes.JsonObject More(float v) => new() { ["strict"] = v, ["strictInclusive"] = true };
+        // the shipped file holds the count this test thins out
+        Assert.Single(AccessCalibration.ReadFile(ShippedPath).Entry(id).Counts.Where(c => c.Class.StartsWith("tile ledge 112 u, take-off near", StringComparison.Ordinal)));
+        // one game's two attempts at 112 u: held open with the rule's reason, and the row's own strict end still given
+        var oneGame = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(id, o =>
+        {
+            o["moreStrict"] = new System.Text.Json.Nodes.JsonArray(More(112));
+            foreach (var c in o["counts"]!.AsArray().Select(n => n!.AsObject()).Where(c => ((string?)c["class"])!.StartsWith("tile ledge 112 u, take-off near", StringComparison.Ordinal)))
+            { c["numerator"] = 2; c["denominator"] = 2; c["games"]!.AsArray().RemoveAt(1); }
+        })), "one-game.json");
+        var held = Assert.Single(oneGame.ForVerdict(id).MoreStrict);
+        Assert.Equal(new AccessScopedEnd(null, false, null,
+            "The strict end 112 u of 'player.jump.running-height' is open for verdicts: it rests on 2 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game."), held);
+        Assert.Equal([99f], oneGame.ForVerdict(id).StrictEntries.Select(x => x.Value!.Value));
+        // no count at the value, the row's own value repeated, or past the generous end: refused
+        Assert.Equal(Because("the strict end 108 of 'player.jump.running-height' rests on no scored count at that value in which every one of at least two trials did what its quantity names"),
+                     Refused(ShippedWith(id, o => o["moreStrict"] = new System.Text.Json.Nodes.JsonArray(More(108)))));
+        Assert.Equal(Because("the other strict end 99 of 'player.jump.running-height' repeats a strict end the row already states"),
+                     Refused(ShippedWith(id, o => o["moreStrict"] = new System.Text.Json.Nodes.JsonArray(More(99)))));
+        Assert.Equal(Because("the ends of 'player.jump.running-height' are reversed: its generous end must be at least its strict ends"),
+                     Refused(ShippedWith(id, o => o["moreStrict"] = new System.Text.Json.Nodes.JsonArray(More(130)))));
+        Assert.Equal(Because("the other strict end 30 of 'player.jump.run-up' stands beside no strict end of the row's own"),
+                     Refused(ShippedWith(AccessBehaviours.PlayerJumpRunUp, o => { o["strict"] = null; o["strictInclusive"] = false; o["moreStrict"] = new System.Text.Json.Nodes.JsonArray(More(30)); })));
+        // a row with no other strict end reads exactly as before
+        Assert.Empty(AccessCalibration.ReadFile(ShippedPath).ForVerdict(AccessBehaviours.PlayerJumpGap).MoreStrict);
+    }
 }

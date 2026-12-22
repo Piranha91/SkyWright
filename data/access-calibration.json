@@ -3278,8 +3278,14 @@
       "generousInclusive": false,
       "strict": 99,
       "strictInclusive": true,
+      "moreStrict": [
+        {
+          "strict": 112,
+          "strictInclusive": true
+        }
+      ],
       "generousKeptOpen": "It is kept open although 0 of 4 running jumps landed on the 120 u tile ledge (b4 2, c1 2): every one took off 201.8 to 213.6 u before the face, while a standing jump from 96 or 128 u before the face landed on 104 u 2 of 2 and on 112 u 4 of 4 (c1) with no failing height found, so 120 u is where one technique failed and not the highest ledge a jump reaches (plan 13.42 (2)).",
-      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored). Game c1 added 2 of 2 onto the 99.3 u box (5 of 5 over b6b and c1, settled) and 0 of 2 onto the 120 u tile ledge (0 of 4 over b4 and c1). Every running jump of the lab started 464 u before the face and took off about 200 to 214 u before it (the driver's take-off rule); a running jump taking off nearer the face was never tried. The generous end is kept open (generousKeptOpen): the lab extends the standing ladder to 120-144 u from 96 and 128 u and tries running jumps taking off 96 to 128 u before the face (plan 13.42 (2), (8)).",
+      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored). Game c1 added 2 of 2 onto the 99.3 u box (5 of 5 over b6b and c1, settled) and 0 of 2 onto the 120 u tile ledge (0 of 4 over b4 and c1). Until games c2s and c2 every running jump of the lab started 464 u before the face and took off about 200 to 214 u before it (the driver's take-off rule). In c2s and c2 the same start with the take-off near the face landed on the 104 u and the 112 u tile ledges 4 of 4 each (take-offs 90.5 to 125.5 and 92.7 to 126.8 u before the face). So the row has two strict entries, each settled with the scope of its own trials (plan 13.57): 99 u with the take-off 201.7 to 213.6 u before the face (the closed box), and 112 u with the take-off 92.7 to 126.8 u before the face (moreStrict; the tile ledge). A caller's scope decides which applies; neither replaces the other, and neither speaks for a take-off between the two bands or beyond them. The generous end is kept open (generousKeptOpen): the lab extends the standing ladder to 120-144 u from 96 and 128 u and tries running jumps taking off 96 to 128 u before the face (plan 13.42 (2), (8)).",
       "counts": [
         {
           "class": "closed box, surface 67.5 u",
@@ -3540,6 +3546,64 @@
           ]
         },
         {
+          "class": "tile ledge 104 u, take-off near the face (c2s 2, c2 2)",
+          "at": [
+            104
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump with the take-off near the face",
+          "target": "tile ledge 104 u",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            90.5,
+            125.5
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "tile ledge 112 u, take-off near the face (c2s 2, c2 2)",
+          "at": [
+            112
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump with the take-off near the face",
+          "target": "tile ledge 112 u",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            92.7,
+            126.8
+          ],
+          "games": [
+            {
+              "game": "c2s",
+              "trials": 2
+            },
+            {
+              "game": "c2",
+              "trials": 2
+            }
+          ]
+        },
+        {
           "class": "tile ledge 120 u (b4 2, c1 2)",
           "at": [
             120
@@ -3634,11 +3698,17 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2S.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2s-add.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "running jumps onto closed boxes at 100-107 u and onto open-sheet ledges at 104-120 u, 3 each",
+      "test": "running jumps taking off between the two measured bands (128 to 200 u before the face) onto 104 to 120 u ledges, at least 4 attempts over 2 fresh games each",
       "withholds": "routes by a running jump"
     },
     {
