@@ -122,7 +122,7 @@ public sealed record AccessTrialScope(string Technique, string? Target, AccessSp
 public sealed record AccessScopedEnd(float? Value, bool Inclusive, AccessTrialScope? Scope, string? HeldOpen);
 
 /// <summary>An NPC's body kind, as an actor scope states it.</summary>
-public enum AccessNpcBody { Adult, Child, Creature }
+public enum AccessNpcBodyKind { Adult, Child, Creature }
 
 /// <summary>The shape of the underside an NPC walked under, as an actor scope states it.</summary>
 public enum AccessUnderside { Flat, Round }
@@ -134,7 +134,7 @@ public enum AccessGait { Walk, Run, Fight }
 /// scale, all applied when the NPC loads; the underside it is under; how it moves. A row's actor scope is the body its trials
 /// measured; a detector states the body of the NPC it judges, and only the same body gets the row's ends (no arithmetic on
 /// heights carries them to another, plan 13.44 (3)).</summary>
-public sealed record AccessActorScope(AccessNpcBody Body, float RaceHeight, float OwnHeight, float PlacedScale, AccessUnderside Underside, AccessGait Gait)
+public sealed record AccessActorScope(AccessNpcBodyKind Body, float RaceHeight, float OwnHeight, float PlacedScale, AccessUnderside Underside, AccessGait Gait)
 {
     /// <summary>The NPC's scale when it loads: its race's height times its own height setting times its placed scale.</summary>
     public float LoadScale => RaceHeight * OwnHeight * PlacedScale;
@@ -316,7 +316,7 @@ public sealed class AccessCalibration
         { MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more.Select(m => new AccessScopedEnd(null, false, null, why)).ToList() };
 
     static string Describe(AccessActorScope a) =>
-        $"{(a.Body == AccessNpcBody.Adult ? "an adult" : a.Body == AccessNpcBody.Child ? "a child" : "a creature")} of race height {Num(a.RaceHeight)}, "
+        $"{(a.Body == AccessNpcBodyKind.Adult ? "an adult" : a.Body == AccessNpcBodyKind.Child ? "a child" : "a creature")} of race height {Num(a.RaceHeight)}, "
         + $"own height setting {Num(a.OwnHeight)} and placed scale {Num(a.PlacedScale)}, so load-time scale {Num(a.LoadScale)}, "
         + $"under a {(a.Underside == AccessUnderside.Flat ? "flat" : "round")} underside, {(a.Gait == AccessGait.Walk ? "walking" : a.Gait == AccessGait.Run ? "running" : "fighting")}";
     /// <summary>The end that favours access, as a verdict may use it (null: open, or measured and not yet settled).</summary>
@@ -679,7 +679,7 @@ public sealed class AccessCalibration
         };
     }
 
-    static readonly Dictionary<string, AccessNpcBody> Bodies = new() { ["adult"] = AccessNpcBody.Adult, ["child"] = AccessNpcBody.Child, ["creature"] = AccessNpcBody.Creature };
+    static readonly Dictionary<string, AccessNpcBodyKind> Bodies = new() { ["adult"] = AccessNpcBodyKind.Adult, ["child"] = AccessNpcBodyKind.Child, ["creature"] = AccessNpcBodyKind.Creature };
     static readonly Dictionary<string, AccessUnderside> Undersides = new() { ["flat"] = AccessUnderside.Flat, ["round"] = AccessUnderside.Round };
     static readonly Dictionary<string, AccessGait> Gaits = new() { ["walk"] = AccessGait.Walk, ["run"] = AccessGait.Run, ["fight"] = AccessGait.Fight };
 

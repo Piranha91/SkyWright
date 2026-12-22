@@ -624,7 +624,7 @@ public class AccessCalibrationTests
 
     /// <summary>The NPC body the overhead ladder measured (lab/phaseD/OVERHEAD-TOTALS-H1H2.md, "standard"): an adult Nord,
     /// race height 1.03, its own height setting 1.0, no placed scale, under a flat underside, walking to a chair.</summary>
-    static readonly AccessActorScope LadderNpc = new(AccessNpcBody.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+    static readonly AccessActorScope LadderNpc = new(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
 
     [Fact]
     public void An_NPCs_head_room_is_in_units_above_the_feet_with_both_ends_settled_for_the_measured_body_only()
@@ -675,8 +675,8 @@ public class AccessCalibrationTests
             ("own height 0.9", new(LadderNpc with { OwnHeight = 0.9f })),
             ("race height 1.0", new(LadderNpc with { RaceHeight = 1.0f })),
             ("race 1.0, own 1.03: the same load-time scale", new(LadderNpc with { RaceHeight = 1.0f, OwnHeight = 1.03f })),
-            ("a child", new(LadderNpc with { Body = AccessNpcBody.Child })),
-            ("a creature", new(LadderNpc with { Body = AccessNpcBody.Creature })),
+            ("a child", new(LadderNpc with { Body = AccessNpcBodyKind.Child })),
+            ("a creature", new(LadderNpc with { Body = AccessNpcBodyKind.Creature })),
             ("a round underside", new(LadderNpc with { Underside = AccessUnderside.Round })),
             ("running", new(LadderNpc with { Gait = AccessGait.Run })),
             ("fighting", new(LadderNpc with { Gait = AccessGait.Fight })),
