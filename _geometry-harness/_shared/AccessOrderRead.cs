@@ -106,48 +106,175 @@ public sealed class AccessOrderRead
     /// and placed actors only (and every later sighting of one), unless the scope keeps the outdoors whole; and it reads a
     /// room's navmeshes during the walk only for the named rooms, any other room's when the room is first viewed. The mods stay
     /// open while the walk is read.</summary>
-    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, RoomsScope? scope)
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, RoomsScope? scope) =>
+        Walk(names, scope, p => Extract(mods[p], names[p], scope));
+
+    /// <summary>Walk an order from each plugin's extraction (<paramref name="extractOf"/>, by place in the order): every
+    /// plugin's extraction is replayed in this order, with this order's masters, through the same accumulation as a walk that
+    /// reads each plugin itself, so two orders that share a plugin file may share its extraction (plan 13.70 (1)).</summary>
+    public static AccessOrderRead Walk(IReadOnlyList<string> names, RoomsScope? scope, Func<int, PluginExtract> extractOf)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var ex = new List<PluginExtract>(names.Count);
+        for (int p = 0; p < names.Count; p++)
+        {
+            var e = extractOf(p);
+            if (!string.Equals(e.Name, names[p], StringComparison.OrdinalIgnoreCase) || !Equals(e.Scope, scope))
+                throw new ArgumentException($"The extraction given for {names[p]} is of {e.Name} read for another reading; read the plugin for this order.", nameof(extractOf));
+            ex.Add(e);
+        }
+        double extract = sw.Elapsed.TotalSeconds; sw.Restart();
         var index = names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i, StringComparer.OrdinalIgnoreCase);
-        var direct = mods.Select((m, p) => (IReadOnlySet<int>)m.ModHeader.MasterReferences
-            .Select(r => index.TryGetValue(r.Master.FileName.String, out var i) ? i : -1).Where(i => i >= 0 && i < p).ToHashSet()).ToList();
+        var direct = ex.Select((e, p) => (IReadOnlySet<int>)e.Masters
+            .Select(m => index.TryGetValue(m, out var i) ? i : -1).Where(i => i >= 0 && i < p).ToHashSet()).ToList();
         var w = new AccessOrderRead(names, DetectorModel.MasterClosure(direct), scope);
-        for (int p = 0; p < mods.Count; p++)
-            if (scope is null) w.Observe(p, mods[p]);
-            else w.ObserveForRooms(p, mods[p], scope);
+        for (int p = 0; p < ex.Count; p++) w.Replay(p, ex[p]);
         if (scope is not null)
             foreach (var cell in w._navLater.Keys.ToList())
                 if (scope.Rooms.Contains(cell.ToString()) || w.CellEditorId(cell) is { } e && scope.Rooms.Contains(e)) w.ReadNavmeshes(cell);
+        w.ExtractSeconds = extract; w.ReplaySeconds = sw.Elapsed.TotalSeconds;
         return w;
     }
 
-    void Observe(int p, ISkyrimModGetter mod)
+    /// <summary>Seconds this walk spent waiting for the plugins' extractions (reading them, or 0 for one shared and already
+    /// read) and replaying them in its order.</summary>
+    public double ExtractSeconds { get; private set; }
+    public double ReplaySeconds { get; private set; }
+
+    /// <summary>Everything a walk reads from one plugin (plan 13.70 (1)), in the order it reads it, independent of where the
+    /// plugin stands in an order: its masters by name, each base record and every other record a reference may name, the NPC,
+    /// race, faction, keyword, levelled NPC, package and quest records the populations and heights read, each cell's sighting
+    /// (with the cell kept when its navmeshes are read later), the terrain of each exterior square, and each placed object's
+    /// lock and owner. The plugin stays open while a walk that keeps a cell for later is read.</summary>
+    public sealed class PluginExtract
     {
-        ObserveRecords(p, mod);
-        foreach (var cp in LastSighting.Cells(mod)) ObserveCell(p, cp, wholeExterior: true);
-        ObserveTerrain(mod);
-        // lock records (XLOC) are not part of PlacementExtract's reference: read them off every placed object here, interior and
-        // exterior (the exterior side of a load door carries the lock that keeps the player out of the interior)
-        foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>()) NoteLock(p, r);
+        public required string Name { get; init; }
+        public required RoomsScope? Scope { get; init; }
+        public required IReadOnlyList<string> Masters { get; init; }
+        internal readonly List<AccessBaseRecord> Bases = new();
+        internal readonly List<FormKey> OtherBases = new();
+        internal readonly List<object> Records = new();
+        internal readonly List<(CellPlacements Cp, ICellGetter? Later)> Cells = new();
+        internal bool WholeExterior;
+        internal readonly List<((FormKey World, int X, int Y) Square, string Token)> Terrain = new();
+        internal readonly List<(FormKey Ref, AccessLockRecord Lock, string LevelName)> Locks = new();
+        internal readonly List<(FormKey Ref, FormKey Owner)> Owners = new();
     }
 
-    /// <summary>One plugin of a named-rooms reading: the same record pass; the same cells in the same order as
-    /// LastSighting.Cells (PlacementExtract.CellRecords, which FromMod walks), each read for its references only unless the
-    /// outdoors is kept whole, an interior cell's sightings kept for its navmeshes later; locks read off each cell's placed
-    /// objects in the same pass.</summary>
-    void ObserveForRooms(int p, ISkyrimModGetter mod, RoomsScope scope)
+    sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
+    sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords);
+    sealed record LeveledNpcRecord(FormKey Key, string? EditorId);
+    sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
+    sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages);
+    sealed record FactionRecord(FormKey Key, string? EditorId);
+    sealed record NpcKeywordRecord(FormKey Key);
+
+    /// <summary>Read one plugin for <paramref name="scope"/>'s reading (null: whole).</summary>
+    public static PluginExtract Extract(ISkyrimModGetter mod, string name, RoomsScope? scope)
     {
-        ObserveRecords(p, mod);
+        var e = new PluginExtract { Name = name, Scope = scope, Masters = mod.ModHeader.MasterReferences.Select(r => r.Master.FileName.String).ToList() };
+        ExtractRecords(e, mod);
+        if (scope is null)
+        {
+            e.WholeExterior = true;
+            foreach (var cp in LastSighting.Cells(mod)) e.Cells.Add((cp, null));
+            ExtractTerrain(e, mod);
+            // lock records (XLOC) and owners (XOWN) are not part of PlacementExtract's reference: read them off every placed
+            // object here, interior and exterior (the exterior side of a load door carries the lock that keeps the player out)
+            foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>()) ExtractRefRecord(e, r);
+            return e;
+        }
+        // a named-rooms reading: the same cells in the same order as LastSighting.Cells (PlacementExtract.CellRecords, which
+        // FromMod walks), each read for its references only unless the outdoors is kept whole, an interior cell kept for its
+        // navmeshes later; locks and owners read off each cell's placed objects in the same pass
+        e.WholeExterior = scope.ExteriorWhole;
         foreach (var (cell, world) in PlacementExtract.CellRecords(mod))
         {
             bool interior = cell.Flags.HasFlag(Cell.Flag.IsInteriorCell);
             var cp = PlacementExtract.FromCell(cell, world, referencesOnly: interior || !scope.ExteriorWhole);
-            ObserveCell(p, cp, scope.ExteriorWhole);
-            if (cp.Interior) Note(_navLater, cp.Cell, (p, cell));
-            foreach (var r in cell.Persistent) if (r is IPlacedObjectGetter o) NoteLock(p, o);
-            foreach (var r in cell.Temporary) if (r is IPlacedObjectGetter o) NoteLock(p, o);
+            e.Cells.Add((cp, cp.Interior ? cell : null));
+            foreach (var r in cell.Persistent) if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o);
+            foreach (var r in cell.Temporary) if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o);
         }
-        if (scope.ExteriorWhole) ObserveTerrain(mod);
+        if (scope.ExteriorWhole) ExtractTerrain(e, mod);
+        return e;
+    }
+
+    static void ExtractRefRecord(PluginExtract e, IPlacedObjectGetter r)
+    {
+        if (r.Owner.FormKeyNullable is { IsNull: false } owner) e.Owners.Add((r.FormKey, owner));
+        if (r.Lock is { } lk) e.Locks.Add((r.FormKey, Lock(lk), lk.Level.ToString()));
+    }
+
+    static void ExtractRecords(PluginExtract e, ISkyrimModGetter mod)
+    {
+        foreach (var rec in mod.EnumerateMajorRecords())
+        {
+            if (Base(rec, e.Name) is { } b) e.Bases.Add(b);
+            else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) e.OtherBases.Add(rec.FormKey);
+            switch (rec)
+            {
+                case INpcGetter npc:
+                    e.Records.Add(new NpcRecord(npc.FormKey, npc.Packages.Select(k => k.FormKey).ToList(),
+                        new NpcTraits(npc.EditorID, npc.Race.FormKey, npc.Template.FormKeyNullable is { IsNull: false } t ? t : null,
+                            npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Traits), npc.Configuration.Flags.HasFlag(NpcConfiguration.Flag.Female),
+                            npc.Height, npc.IsDeleted)));
+                    break;
+                case IRaceGetter race:
+                    e.Records.Add(new RaceRecord(race.FormKey, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
+                                                 race.Keywords?.Select(k => k.FormKey).ToList() ?? []));
+                    break;
+                case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID)); break;
+                case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): e.Records.Add(new NpcKeywordRecord(kw.FormKey)); break;
+                case ILeveledNpcGetter list: e.Records.Add(new LeveledNpcRecord(list.FormKey, list.EditorID)); break;
+                case IPackageGetter pk:
+                    e.Records.Add(new PackageRecord(pk.FormKey, pk.EditorID, pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
+                        .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList()));
+                    break;
+                case IQuestGetter q:
+                    foreach (var a in q.Aliases)
+                        e.Records.Add(new AliasRecord(q.FormKey, a.ID, q.EditorID, a.Name ?? a.ID.ToString(), a.ForcedReference.FormKeyNullable, a.UniqueActor.FormKeyNullable,
+                                                      a.PackageData.Select(k => k.FormKey).ToList()));
+                    break;
+            }
+        }
+    }
+
+    static void ExtractTerrain(PluginExtract e, ISkyrimModGetter mod)
+    {
+        // terrain: the last plugin that carries a cell's landscape decides its heights (an override of the cell without one keeps them)
+        foreach (var w in mod.Worldspaces.Records)
+            foreach (var block in w.SubCells)
+                foreach (var sub in block.Items)
+                    foreach (var cell in sub.Items)
+                        if (cell.Grid is { } g && cell.Landscape is { } land)
+                            e.Terrain.Add(((w.FormKey, g.Point.X, g.Point.Y), LandToken(land)));
+    }
+
+    /// <summary>Apply one plugin's extraction at place <paramref name="p"/> of this order.</summary>
+    void Replay(int p, PluginExtract e)
+    {
+        foreach (var b in e.Bases) (_bases.TryGetValue(b.Key, out var l) ? l : _bases[b.Key] = new()).Add((p, b));
+        foreach (var k in e.OtherBases) _otherBases.Add(k);
+        foreach (var rec in e.Records)
+            switch (rec)
+            {
+                case NpcRecord n: Note(_npcPackages, n.Key, (p, n.Packages)); Note(_npcTraits, n.Key, (p, n.Traits)); break;
+                case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords)); break;
+                case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); break;
+                case NpcKeywordRecord k: _actorTypeNpc.Add(k.Key); break;
+                case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId)); break;
+                case PackageRecord pk: Note(_packages, pk.Key, (p, pk.EditorId, pk.Targets)); break;
+                case AliasRecord a: Note(_aliases, (a.Quest, a.Id), (p, a.QuestEditorId, a.Name, a.Forced, a.Unique, a.Packages)); break;
+            }
+        foreach (var (cp, later) in e.Cells)
+        {
+            ObserveCell(p, cp, e.WholeExterior);
+            if (later is not null) Note(_navLater, cp.Cell, (p, later));
+        }
+        foreach (var (sq, token) in e.Terrain) _extLand[sq] = token;
+        foreach (var (r, owner) in e.Owners) _owners[(p, r)] = owner;
+        foreach (var (r, rec, level) in e.Locks) { _locks[(p, r)] = rec; _lockLevelNames.TryAdd(rec.Level, level); }
     }
 
     /// <summary>Read the navmeshes of a cell whose sightings a named-rooms reading kept for later (the caller holds the gate,
@@ -156,49 +283,6 @@ public sealed class AccessOrderRead
     {
         if (!_navLater.Remove(cell, out var sightings)) return;
         foreach (var (p, c) in sightings) _nav.Note(p, PlacementExtract.FromCell(c, FormKey.Null));
-    }
-
-    void NoteLock(int p, IPlacedObjectGetter r)
-    {
-        if (r.Owner.FormKeyNullable is { IsNull: false } owner) _owners[(p, r.FormKey)] = owner;
-        if (r.Lock is not { } lk) return;
-        var rec = Lock(lk);
-        _locks[(p, r.FormKey)] = rec;
-        _lockLevelNames.TryAdd(rec.Level, lk.Level.ToString());
-    }
-
-    void ObserveRecords(int p, ISkyrimModGetter mod)
-    {
-        foreach (var rec in mod.EnumerateMajorRecords())
-        {
-            if (Base(rec, Names[p]) is { } b) (_bases.TryGetValue(b.Key, out var l) ? l : _bases[b.Key] = new()).Add((p, b));
-            else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) _otherBases.Add(rec.FormKey);
-            switch (rec)
-            {
-                case INpcGetter npc:
-                    Note(_npcPackages, npc.FormKey, (p, (IReadOnlyList<FormKey>)npc.Packages.Select(k => k.FormKey).ToList()));
-                    Note(_npcTraits, npc.FormKey, (p, new NpcTraits(npc.EditorID, npc.Race.FormKey, npc.Template.FormKeyNullable is { IsNull: false } t ? t : null,
-                        npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Traits), npc.Configuration.Flags.HasFlag(NpcConfiguration.Flag.Female),
-                        npc.Height, npc.IsDeleted)));
-                    break;
-                case IRaceGetter race:
-                    Note(_races, race.FormKey, (p, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
-                                                (IReadOnlyList<FormKey>)(race.Keywords?.Select(k => k.FormKey).ToList() ?? [])));
-                    break;
-                case IFactionGetter fac: _factions[fac.FormKey] = fac.EditorID ?? _factions.GetValueOrDefault(fac.FormKey); break;
-                case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): _actorTypeNpc.Add(kw.FormKey); break;
-                case ILeveledNpcGetter list: Note(_leveledNpcs, list.FormKey, (p, list.EditorID)); break;
-                case IPackageGetter pk:
-                    Note(_packages, pk.FormKey, (p, pk.EditorID, (IReadOnlyList<FormKey>)pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
-                        .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList()));
-                    break;
-                case IQuestGetter q:
-                    foreach (var a in q.Aliases)
-                        Note(_aliases, (q.FormKey, a.ID), (p, q.EditorID, a.Name ?? a.ID.ToString(), a.ForcedReference.FormKeyNullable, a.UniqueActor.FormKeyNullable,
-                                                       (IReadOnlyList<FormKey>)a.PackageData.Select(k => k.FormKey).ToList()));
-                    break;
-            }
-        }
     }
 
     void ObserveCell(int p, CellPlacements cp, bool wholeExterior)
@@ -237,16 +321,6 @@ public sealed class AccessOrderRead
         _nav.Note(p, cp);
     }
 
-    void ObserveTerrain(ISkyrimModGetter mod)
-    {
-        // terrain: the last plugin that carries a cell's landscape decides its heights (an override of the cell without one keeps them)
-        foreach (var w in mod.Worldspaces.Records)
-            foreach (var block in w.SubCells)
-                foreach (var sub in block.Items)
-                    foreach (var cell in sub.Items)
-                        if (cell.Grid is { } g && cell.Landscape is { } land)
-                            _extLand[(w.FormKey, g.Point.X, g.Point.Y)] = LandToken(land);
-    }
 
     /// <summary>The lock levels met in the walk, by stored value, with Mutagen's name for each (LockLevel).</summary>
     public IReadOnlyDictionary<int, string> LockLevelNames => _lockLevelNames;
