@@ -124,9 +124,16 @@ public class AccessSearchWorkTests
         // far, and every use's answer is the one the run without a heartbeat gives.
         var (s, hall) = TwoChairs("Sw5");
         using var _s = s;
+        // the beats the check's own thread sends: a reach beats even when the timer's thread is starved on a busy machine
         var beats = new System.Collections.Concurrent.ConcurrentQueue<AccessCheckHeartbeat>();
+        int me = Environment.CurrentManagedThreadId;
         var input = s.Input(Cal.Test, [s.F.Master]);
-        var r = NpcAccessCheck.Run(input, new NpcAccessOptions { Heartbeat = beats.Enqueue, HeartbeatInterval = TimeSpan.FromMilliseconds(1), SavedMoves = false });
+        var r = NpcAccessCheck.Run(input, new NpcAccessOptions
+        {
+            Heartbeat = b => { if (Environment.CurrentManagedThreadId == me) beats.Enqueue(b); },
+            HeartbeatInterval = TimeSpan.FromMilliseconds(1),
+            SavedMoves = false,
+        });
         var plain = NpcAccessCheck.Run(input);
         Assert.Equal(AccessSavedMovesTests.Lines(s, plain), AccessSavedMovesTests.Lines(s, r));
         Assert.Contains(beats, b => b.Step == "reach" && b.Cell == hall.Cell.ToString() && b.SamplesExpanded > 0 && b.RoomsRead >= 1);

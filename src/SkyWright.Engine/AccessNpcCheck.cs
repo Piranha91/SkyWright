@@ -78,8 +78,19 @@ sealed class NpcAccessRun(AccessCheckInput input)
 
     void Step(string step, string arm, string cell) { _step = step; _stepArm = arm; _stepCell = cell; }
 
+    long _lastBeatTicks;
+
+    /// <summary>A beat from the check's own thread when the interval has passed: a reach beats even when the timer's thread is
+    /// starved on a busy machine.</summary>
+    void BeatIfDue()
+    {
+        if (Options.Heartbeat is null || _clock.Elapsed.Ticks - System.Threading.Interlocked.Read(ref _lastBeatTicks) < Options.HeartbeatInterval.Ticks) return;
+        Beat();
+    }
+
     void Beat()
     {
+        System.Threading.Interlocked.Exchange(ref _lastBeatTicks, _clock.Elapsed.Ticks);
         long samples = 0, moves = 0; int rooms = 0;
         // the check thread may add a ground while the counts are read: the counts then come from the next beat's reading
         for (int tries = 0; tries < 3; tries++)
@@ -123,7 +134,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         if (input.Cells is { } asked && !asked.Contains(cell)) _readBeyond.Add(new AccessRoomRead(arm, cell));
         // the grounds of one room share its saved moves, each under its own actor's body
         g = scene is null ? null : new AccessNpcGround(scene, _cal, height, _moves.TryGetValue((arm, cell), out var mv) ? mv : _moves[(arm, cell)] = new(scene, _cal)) { SavedMoves = SavedMoves };
-        if (g is not null) g.Interrupt = () => { if (_step != "reach" || _stepCell != cell) Step("reach", arm, cell); return Over(); };
+        if (g is not null) g.Interrupt = () => { if (_step != "reach" || _stepCell != cell) Step("reach", arm, cell); BeatIfDue(); return Over(); };
         if (g is not null) g.Requested = pass => (_served.TryGetValue((arm, cell, pass), out var s) ? s : _served[(arm, cell, pass)] = new(StringComparer.Ordinal)).Add(_serving);
         return _grounds[(arm, cell, height)] = g;
     }
