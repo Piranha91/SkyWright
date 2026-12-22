@@ -83,6 +83,16 @@ public static class AccessNpcCheckRun
         foreach (var (arm, _, _) in source.Log)
             if (source.Build(arm, []) is { View: AccessReadArmView v })
                 foreach (var (cell, s) in v.SceneSeconds.OrderByDescending(p => p.Value)) md.AppendLine($"| `{arm}` | {v.Place(cell)} ({cell}) | {N(s)} |");
+        // plan 13.32 (2): rooms the check reads as "records read, geometry not" (null scene) and rooms named by a door but absent
+        md.AppendLine();
+        md.AppendLine("## Rooms not read, per arm\n\n| arm | rooms read with no scene (why) | doors to a room absent from the arm (door in room -> far door) |\n|---|---|---|");
+        foreach (var (arm, _, _) in source.Log)
+        {
+            if (source.Build(arm, []) is not { View: AccessReadArmView v }) continue;
+            var absent = v.DoorsToUnreadRooms();
+            md.AppendLine($"| `{arm}` | {v.SceneFailures.Count}{(v.SceneFailures.Count == 0 ? "" : ": " + string.Join("; ", v.SceneFailures.Take(5).Select(f => $"{v.Place(f.Key)} ({f.Value})")))} | "
+                          + $"{absent.Count}{(absent.Count == 0 ? "" : ": " + string.Join("; ", absent.Take(5).Select(d => $"{d.Door} in {(d.In is null ? "outdoors" : v.Place(d.In))} -> {d.FarDoor}")))} |");
+        }
         // the starts of the class "NPCs who are in or enter this room" in each judged room, per arm: where each load-door arrival
         // and each placed actor stands, whether walking ground lies under it, and how many walking-ground samples each pass
         // starts from there (NpcAccessCheck's own ground and StartAt), so a use stopped at its start can be traced to the start

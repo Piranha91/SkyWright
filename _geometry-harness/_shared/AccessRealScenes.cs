@@ -173,6 +173,19 @@ public sealed class AccessReadArmView : IAccessArmView
     /// cell's uses once, then assesses them, so the time to the next ask is the time spent on that cell).</summary>
     public readonly Dictionary<string, double> SceneSeconds = new(StringComparer.Ordinal);
     public readonly List<(string Cell, int Uses, TimeSpan At)> UsesAsked = new();
+    /// <summary>Rooms in <see cref="Cells"/> whose scene could not be built (their scene is null), with why.</summary>
+    public readonly Dictionary<string, string> SceneFailures = new(StringComparer.Ordinal);
+
+    /// <summary>Load doors of this arm whose far door no plugin of the arm places: the room behind them is named by a door and
+    /// absent from <see cref="Cells"/> (nothing of it was read). Each: the door, the cell it stands in (null: outside), the far door.</summary>
+    public IReadOnlyList<(FormKey Door, string? In, FormKey FarDoor)> DoorsToUnreadRooms()
+    {
+        var res = new List<(FormKey, string?, FormKey)>();
+        foreach (var c in Cells)
+            foreach (var r in RefView(FormKey.Factory(c)).Refs)
+                if (r.Ref.Teleport is { } tp && _read.LastOf(tp.Door) is null && !_read.ExteriorRefs.ContainsKey(tp.Door)) res.Add((r.Ref.FormKey, c, tp.Door));
+        return res;
+    }
     public readonly Stopwatch Clock = Stopwatch.StartNew();
     public Action<string>? Progress { get; init; }
 
@@ -203,8 +216,20 @@ public sealed class AccessReadArmView : IAccessArmView
         if (_scenes.TryGetValue(cell, out var s)) return s;
         if (!_cellSet.Contains(cell)) return _scenes[cell] = null;
         var sw = Stopwatch.StartNew();
-        var v = View(FormKey.Factory(cell));
-        s = _scenes[cell] = AccessSceneBuilder.Build(v.Cell, v.Set.Name, _read.SceneInputs(v), v.Navmeshes, v.BorderMismatch, _shape, _opts);
+        // plan 13.32 (2): a room whose records were read but whose geometry could not be built stays in Cells with a null scene,
+        // so the check keeps its door edges; why it failed is kept for the summary
+        try
+        {
+            var v = View(FormKey.Factory(cell));
+            s = _scenes[cell] = AccessSceneBuilder.Build(v.Cell, v.Set.Name, _read.SceneInputs(v), v.Navmeshes, v.BorderMismatch, _shape, _opts);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            SceneFailures[cell] = ex.Message.TrimEnd('.');
+            s = _scenes[cell] = null;
+            Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: could not build {Place(cell)}: {SceneFailures[cell]}");
+            return null;
+        }
         SceneSeconds[cell] = sw.Elapsed.TotalSeconds;
         Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: read {Place(cell)} in {sw.Elapsed.TotalSeconds:0.00} s");
         return s;

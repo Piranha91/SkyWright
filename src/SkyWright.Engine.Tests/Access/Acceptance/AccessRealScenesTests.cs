@@ -18,7 +18,7 @@ public class AccessRealScenesTests
 {
     /// <summary>Opens an arm's plugins from the fixture's folder on disk; each model is read by the fixture's mesh reader for
     /// the arm's plugins.</summary>
-    sealed class FixtureOpener(Scene s) : IAccessArmOpener
+    sealed class FixtureOpener(Scene s, bool shapesThrow = false) : IAccessArmOpener
     {
         public readonly List<string> Opened = new();
         public AccessOpenedArm Open(string label, IReadOnlyList<string> plugins, IReadOnlyList<string> mods, string? candidatePath)
@@ -29,7 +29,8 @@ public class AccessRealScenesTests
             var opened = paths.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(p, AccessFixture.Rel)).ToList();
             var read = AccessOrderRead.Walk(opened, plugins.ToList());
             var reader = s.ReaderFor(plugins.ToHashSet(StringComparer.OrdinalIgnoreCase));
-            AccessShapeRead Shape(string path) => reader(path) is { } f
+            AccessShapeRead Shape(string path) => shapesThrow ? throw new IOException("the archive holding the model is damaged")
+                : reader(path) is { } f
                 ? new AccessShapeRead(path, f.Provider, AccessSceneBuilder.FactsSha256(f), f, null)
                 : new AccessShapeRead(path, null, null, null, "no file of this path is in the load order");
             return new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened));
@@ -42,14 +43,14 @@ public class AccessRealScenesTests
     }
 
     static (AccessCheckInput Fixture, AccessCheckInput Real, AccessRealScenes Source, FixtureOpener Opener) Inputs(Scene s, IReadOnlyList<FixturePlugin> order,
-                                                                                                                  IReadOnlySet<string>? judge = null)
+                                                                                                                  IReadOnlySet<string>? judge = null, bool shapesThrow = false)
     {
         var fixture = s.Input(Cal.Test, order);
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
                                          new AccessArmRef(AccessArms.Combined, "candidate.json"),
                                          selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
-        var opener = new FixtureOpener(s);
+        var opener = new FixtureOpener(s, shapesThrow);
         var (table, _) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
         var source = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
                                           order.Select(p => p.FileName).ToList(), [], opener, table, judge);
@@ -95,6 +96,20 @@ public class AccessRealScenesTests
         var view = source.Build(AccessArms.Combined, []).View!;
         Assert.NotNull(view.Scene(hall.Cell.ToString()));
         Assert.Empty(view.Uses(hall.Cell.ToString()));
+    }
+
+    [Fact]
+    public void A_room_whose_geometry_cannot_be_built_stays_a_cell_with_no_scene_and_says_why()
+    {
+        // plan 13.32 (2): records read, geometry not: the room stays in the arm's cells with a null scene
+        var (s, hall, _, strip) = StrandedHall.Build();
+        using var _s = s;
+        var (_, _, source, _) = Inputs(s, [s.F.Master, strip], shapesThrow: true);
+        var view = (AccessReadArmView)source.Build(AccessArms.Combined, []).View!;
+        string cell = hall.Cell.ToString();
+        Assert.Contains(cell, view.Cells);
+        Assert.Null(view.Scene(cell));
+        Assert.Contains("the archive holding the model is damaged", view.SceneFailures[cell]);
     }
 
     [Fact]
