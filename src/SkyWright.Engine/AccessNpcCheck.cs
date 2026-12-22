@@ -304,16 +304,51 @@ sealed class NpcAccessRun(AccessCheckInput input)
                                    ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)), ("target", targetName));
         if (stopped is null && unread.Count > 0)
             stopped = NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(unread[0].Door)), ("place", view.Place(unread[0].Cell)), ("target", targetName));
-        // outdoors leads somewhere new only through another door from outdoors whose arrival no walk here reached
+        // outdoors leads somewhere new only through another door from outdoors whose arrival no walk here reached, and from
+        // which ground in the target's room that no walk here reached can be walked to (plan 13.28 (1)): a room elsewhere
+        // with a door from outdoors and no way on to the target opens nothing
         if (stopped is null && outdoors.Count > 0)
         {
             var exits = outdoors.Select(o => o.Door).ToHashSet();
             bool elsewhere = view.Cells.Any(c => view.Arrivals(c).Any(a => a.FromCell is null && !exits.Contains(a.Door)
-                && (Ground(arm, c) is not { } ga || ga.StartAt(a.Point, pass).Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true))));
+                && (Ground(arm, c) is not { } ga ? c == targetCell
+                    : ga.StartAt(a.Point, pass) is var from && from.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true)
+                      && LeadsToTarget(c, from))));
             if (elsewhere)
                 stopped = NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("place", view.Place(outdoors[0].Cell)), ("object", view.Name(outdoors[0].Door)), ("target", targetName));
         }
         return (arrived.TryGetValue(targetCell, out var at) ? at.Order().ToList() : [], stopped);
+
+        // whether a walk of this pass from samples of a room, through load doors within the depth limit, gets to ground in the
+        // target's room that the walk from the actor did not reach
+        bool LeadsToTarget(string cell, IReadOnlyList<int> from)
+        {
+            var seen = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+            var q = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
+            q.Enqueue((cell, 0, from));
+            while (q.Count > 0)
+            {
+                var (c, depth, samples) = q.Dequeue();
+                var known = seen.TryGetValue(c, out var k) ? k : seen[c] = new HashSet<int>();
+                if (samples.All(known.Contains)) continue;
+                var g = Ground(arm, c)!;
+                var fresh = g.Reach(samples, pass).Where(x => !known.Contains(x)).ToHashSet();
+                known.UnionWith(fresh);
+                if (c == targetCell && fresh.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true)) return true;
+                if (depth + 1 > input.Limits.DoorFollowDepth) continue;
+                foreach (var d in g.Scene.LoadDoors)
+                {
+                    var there = view.CellOf(d.OtherDoor);
+                    if (there is null || Ground(arm, there) is not { } gt) continue;
+                    var door = g.Scene.Refs[d.Ref].Key;
+                    var here = gt.Scene.LoadDoors.FirstOrDefault(x => gt.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival) : V(g.Scene.Refs[d.Ref].Position);
+                    if (!g.BeforeDoor(door, here, pass).Any(fresh.Contains)) continue;
+                    var arrival = gt.StartAt(V(d.Arrival), pass);
+                    if (arrival.Count > 0) q.Enqueue((there, depth + 1, arrival));
+                }
+            }
+            return false;
+        }
     }
 
     /// <summary>Why the strict pass found no start where the generous one did (named only for what this turn measures).</summary>

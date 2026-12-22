@@ -470,6 +470,30 @@ public class AccessS2DetectionReviewTests
         => ShortRowAcrossTheHall("S2t6f", AccessBehaviours.NpcFloatWall, 20, 30, 16, 30, "NpcFloatWallUnmeasured");
 
     [Fact]
+    public void Point16_an_unrelated_inn_with_a_door_from_outdoors_does_not_open_a_closed_way()
+    {
+        // Plan 13.28 (1): the hall of the wall case (the guest by the hall's door from outdoors, Wall across the hall between
+        // it and the chair, no other way in) plus an inn with its own door from outdoors and no door into the hall. The walk
+        // can go outdoors and into the inn, but nothing from the inn leads to the chair: the use stays lost.
+        var s = new Scene("S2p16");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var inn = Room(s, "Inn", 512, 512);
+        var o = m.LoadDoorOutside(inn, new Vector3(504, 256, 0), Review.Facing(-1, 0), new Vector3(448, 256, 0),
+                                  new Vector3(5000, 3000, 0), Review.Facing(0, -1), new Vector3(5000, 2940, 0));
+        m.Navmesh(inn, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(480, 256), o.Inside.Key));
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+                     Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
+    }
+
+    [Fact]
     public void Ruling3_a_hall_whose_back_door_from_outdoors_arrives_beyond_a_wall_is_open_by_the_outdoor_way_not_lost()
     {
         // Turn 6 ruling 3: "somewhere the walk did not reach" is a place, not a room. The guest stands in the hall's west part,
