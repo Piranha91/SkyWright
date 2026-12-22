@@ -4598,10 +4598,48 @@
       "status": "band",
       "generous": 0,
       "generousInclusive": false,
-      "strict": 3,
+      "strict": 1,
       "strictInclusive": true,
-      "known": "Two wood-tile panels in front of a chest, level aim through the slit at the face centre, first person standing: a slit of 3, 5 or 8 u, vertical or horizontal, showed the prompt every time; closed panels (0 u) never did; the station with no panels always did. Slits under 3 u were not built, so whether any opening narrower than 3 u lets the line through is open and settled by slits of 1 and 2 u.",
+      "known": "Two wood-tile panels in front of a chest, level aim through the slit at the face centre, first person standing: a slit of 3, 5 or 8 u, vertical or horizontal, showed the prompt every time; closed panels (0 u) never did; the station with no panels always did. Slits under 3 u were not built, so whether any opening narrower than 3 u lets the line through is open and settled by slits of 1 and 2 u. Games c1s and c1 (plan 13.42 (3)): through a 1 u slit the prompt showed at 16 of 16 looks over the two fresh games, vertical and horizontal (c1s 8, c1 8); 2 u 8 of 8 in c1; 3 u 24 of 24 over b5 and c1; the closed panels stopped 24 of 24 over b5 and c1. The strict end is 1 u, scoped to the view and target of its trials (first person standing, the chest behind panels SV01 and SH01) until the offline replay of the crosshair scan against the real shapes reports (plan 13.43 (3)). No slit narrower than 1 u was built, so whether a line passes an opening under 1 u is not measured.",
       "counts": [
+        {
+          "class": "slit 1 u, vertical and horizontal (c1s 8, c1 8)",
+          "at": [
+            1
+          ],
+          "numerator": 16,
+          "denominator": 16,
+          "scored": true,
+          "technique": "first person standing, four looks per read",
+          "target": "the chest behind panels SV01 and SH01 (1 u slits); panels SV03 and SH03 (3 u) showed it at every look too",
+          "games": [
+            {
+              "game": "c1s",
+              "trials": 8
+            },
+            {
+              "game": "c1",
+              "trials": 8
+            }
+          ]
+        },
+        {
+          "class": "slit 2 u, vertical and horizontal (c1 8)",
+          "at": [
+            2
+          ],
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "technique": "first person standing, four looks per read",
+          "target": "the chest behind panels SV02 and SH02",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 8
+            }
+          ]
+        },
         {
           "class": "slit 3 u, vertical and horizontal (b5 8, c1 16)",
           "at": [
@@ -4691,7 +4729,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Aim line through a slit)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Aim line)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1s"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",

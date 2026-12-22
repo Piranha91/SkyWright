@@ -401,7 +401,7 @@ public class AccessCalibrationTests
         Assert.Equal(new AccessBand(47, false, 46, true), cal.Band(AccessBehaviours.PlayerSlopeMeshStand));
         Assert.Equal(new AccessBand(160, false, null, false), cal.Band(AccessBehaviours.PlayerGapWithoutJump));
         Assert.Equal(new AccessBand(192, false, 224, true), cal.Band(AccessBehaviours.PlayerJumpCeiling));
-        Assert.Equal(new AccessBand(0, false, 3, true), cal.Band(AccessBehaviours.PlayerAimLineSlit));
+        Assert.Equal(new AccessBand(0, false, 1, true), cal.Band(AccessBehaviours.PlayerAimLineSlit));
         // the jump heights (plan 13.13): standing from C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P5;
         // Standing jump onto L064 from a distance: 6 of 6), running from RESULTS-tables.md (P6a; Running jump onto a box ledge:
         // box surface 99.3 u 3 of 3; an open-sheet tile ledge was landed once at 112 u and never at 120-144 u, 0 of 8, row P6a)
@@ -595,7 +595,7 @@ public class AccessCalibrationTests
             [AccessBehaviours.PlayerJumpCeiling] = new(192, false, 224, true),
             [AccessBehaviours.PlayerDropNoDamage] = new(640, false, 560, true),
             [AccessBehaviours.PlayerPickLength] = new(183, false, 173, true),
-            [AccessBehaviours.PlayerAimLineSlit] = new(0, false, 3, true),
+            [AccessBehaviours.PlayerAimLineSlit] = new(0, false, 1, true),
         };
         foreach (var (id, band) in expected)
         {
@@ -745,7 +745,6 @@ public class AccessCalibrationTests
         (AccessBehaviours.PlayerJumpGap, "strict", "gap 320 u (b3 1, b4 2, c1 2)"),
         (AccessBehaviours.PlayerJumpCeiling, "strict", "ceiling 224 u, running (b3 1, b4 2, c1 2)"),
         (AccessBehaviours.PlayerPickLength, "strict", "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5 4), the same ray repeated (c1 2)"),
-        (AccessBehaviours.PlayerAimLineSlit, "strict", "slit 3 u, vertical and horizontal (b5 8, c1 16)"),
         (AccessBehaviours.PlayerSlopeMeshStand, "generous", "tile ramp 47 degrees, placed (b2 2, b4 1, c1 2)"),
         (AccessBehaviours.PlayerJumpGap, "generous", "gap 384 u (b4 2, c1 2; one b3 attempt unscored)"),
         (AccessBehaviours.PlayerGapWithoutJump, "generous", "sprint, no jump, gap 160 u (b3 1, c1 5)"),
@@ -791,6 +790,9 @@ public class AccessCalibrationTests
         Assert.Equal((new AccessSpan(142.0f, 148.3f), new AccessSpan(139.5f, 145.7f)), (ceiling.StrictScope!.TakeOff, ceiling.GenerousScope!.TakeOff));
         Assert.Equal(new AccessSpan(64, 464), cal.ForVerdict(AccessBehaviours.PlayerStepUp).StrictScope!.Start);
         Assert.Null(cal.ForVerdict(AccessBehaviours.PlayerStepUp).StrictScope!.TakeOff);
+        // the slit's 3 u short end met the rule too (24 of 24 over b5 and c1); plan 13.42 (3) then moves the strict end to 1 u
+        var three = cal.Entry(AccessBehaviours.PlayerAimLineSlit).Counts.Single(c => c.Class == "slit 3 u, vertical and horizontal (b5 8, c1 16)");
+        Assert.Equal((24, 24, 2), (three.Numerator, three.Denominator, three.Games.Select(g => g.Game).Distinct().Count()));
     }
 
     [Fact]
@@ -869,6 +871,27 @@ public class AccessCalibrationTests
         var top = ladder.Single(c => c.At[0] == 112);
         Assert.Equal((4, 4), (top.Numerator, top.Denominator));
         Assert.Contains("a standing jump reached 112 u with no failing height found", e.Known, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_aim_line_slits_strict_end_is_one_u_scoped_to_the_view_and_target_of_its_looks()
+    {
+        // plan 13.42 (3), 13.43 (3): 16 of 16 looks through 1 u over c1s and c1; the closed panels stopped 24 of 24
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.PlayerAimLineSlit);
+        var one = e.Counts.Single(c => c.At.SequenceEqual([1f]));
+        var closed = e.Counts.Single(c => c.At.SequenceEqual([0f]));
+        Assert.Equal((16, 16), (one.Numerator, one.Denominator));
+        Assert.Equal(["c1s", "c1"], one.Games.Select(g => g.Game));
+        Assert.Equal((0, 24, 2), (closed.Numerator, closed.Denominator, closed.Games.Select(g => g.Game).Distinct().Count()));
+        Assert.Equal(new AccessBand(0, false, 1, true), e.Band);
+        var v = cal.ForVerdict(AccessBehaviours.PlayerAimLineSlit);
+        Assert.Equal(new AccessBand(0, false, 1, true), v.Band);
+        Assert.True(v.StrictScope is not null, "the slit's settled strict end carries no scope");
+        Assert.Equal("first person standing, four looks per read", v.StrictScope.Technique);
+        Assert.Contains("SV01 and SH01", v.StrictScope.Target, StringComparison.Ordinal);
+        Assert.Contains("SV03 and SH03", v.StrictScope.Target, StringComparison.Ordinal);
+        Assert.Contains("under 1 u is not measured", e.Known, StringComparison.Ordinal);
     }
 
     [Fact]
