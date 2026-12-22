@@ -107,7 +107,11 @@ public class AccessRoomsReadingTests
                 var (alone, aloneRead) = Open(s, o, scope);
                 var names = o.Select(p => p.FileName).ToList();
                 var paths = o.Select(p => s.Order.Paths[p.Key]).ToList();
-                var sharedRead = AccessOrderRead.Walk(names, scope, p => reads.Extract(paths[p], names[p], scope));
+                AccessOrderRead sharedRead = null!;
+                // the walk must take every shared extraction it is given: a refusal here means the shared reads handed it one
+                // read for another plugin or reading
+                var refused = Record.Exception(() => sharedRead = AccessOrderRead.Walk(names, scope, p => reads.Extract(paths[p], names[p], scope)));
+                Assert.True(refused is null, $"the shared walk refused an extraction it should have been given right: {refused?.Message}");
                 var shared = new AccessReadArmView(sharedRead, sharedRead.Combined, path => new AccessShapeRead(path, null, null, null, "not read here"),
                                                    CollisionLayerTable.Of(o.Select(p => reads.Open(s.Order.Paths[p.Key])).ToList()), null, null);
                 foreach (var room in new[] { hall, side, far })
@@ -127,9 +131,19 @@ public class AccessRoomsReadingTests
         File.Copy(s.Order.Paths[later.Key], copy);
         reads.Extract(copy, later.FileName, null);
         Assert.Equal(7, reads.Reads);
-        // an extraction read for another plugin or reading is refused
+    }
+
+    /// <summary>A walk given an extraction read for another reading refuses it, with its type and one sentence.</summary>
+    [Fact]
+    public void A_walk_refuses_an_extraction_read_for_another_reading()
+    {
+        var (s, order, hall, side, _, _, _, _) = Build();
+        using var _s = s;
+        var m = order[0];
+        var rooms = new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { hall.Cell.ToString(), side.EditorId });
+        using var reads = new AccessPluginReads();
         var ex = Assert.Throws<ArgumentException>(() => AccessOrderRead.Walk([m.FileName], rooms, _ => reads.Extract(s.Order.Paths[m.Key], m.FileName, null)));
-        Assert.Contains("read for another reading", ex.Message);
+        Assert.Equal($"The extraction given for {m.FileName} is of {m.FileName} read for another reading; read the plugin for this order. (Parameter 'extractOf')", ex.Message);
     }
 
     [Fact]
