@@ -323,9 +323,10 @@ public class AccessIdentityTests
         using var _s = s;
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]));
         var after = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip], testFile: "test-measured-step60.json"));
-        Assert.Equal("These two access results cannot be compared because the access calibration file changed between them; " +
-                     "scan both load orders again with this version of SkyWright.",
-                     AccessRecheck.Refusal(before, after));
+        Assert.Equal("These two access results were measured on different evidence: the access calibration file differs. " +
+                     "Whether a use that differs between them differs because of the load orders or because of that difference depends on " +
+                     "which calibration rows changed and what each decides, so their rows are not set side by side.",
+                     AccessRecheck.Refusal(before, after)?.Text);
     }
 }
 

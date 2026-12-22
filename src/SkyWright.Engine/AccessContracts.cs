@@ -73,11 +73,23 @@ public static class AccessIdentity
     /// is isolated (written <see cref="UnknownCause"/>). The word "unknown" itself is refused as a cause.</summary>
     public static string Row(AccessUse use, string? cause) => Use(use) + "|" + (cause is null ? UnknownCause : Key(cause, "cause"));
 
-    /// <summary>The class a use key belongs to (its first slot), or null when the key is not an access use key.</summary>
-    public static ActorClass? ClassOfUseKey(string useKey)
+    /// <summary>The class a use key belongs to, or null when the key is not a whole access use key in its canonical form
+    /// (<see cref="ParseUse"/>): a truncated or hand-made key names no class.</summary>
+    public static ActorClass? ClassOfUseKey(string useKey) => ParseUse(useKey) is { } u ? u.Class : null;
+
+    /// <summary>The use a use key names, or null when it is not exactly what <see cref="Use"/> writes: five slots, each valid,
+    /// in the canonical form (so "NPC-ACCESS|" or a key with a lower-case FormKey is refused).</summary>
+    public static AccessUse? ParseUse(string? useKey)
     {
-        int bar = useKey.IndexOf('|');
-        return bar > 0 && AccessKinds.Parse(useKey[..bar]) is { } k ? AccessKinds.ClassOf(k) : null;
+        if (string.IsNullOrEmpty(useKey)) return null;
+        var s = useKey.Split('|');
+        if (s.Length != 5 || AccessKinds.Parse(s[0]) is not { } kind) return null;
+        try
+        {
+            var use = new AccessUse(kind, s[1], s[2], s[3], s[4] == NoOrigin ? null : s[4]);
+            return Use(use) == useKey ? use : null;
+        }
+        catch (ArgumentException) { return null; }
     }
 
     /// <summary>One FormKey slot in its canonical text: parsed by Mutagen and written by <see cref="FormIdToken.Of"/>, the
@@ -227,22 +239,34 @@ public sealed record AccessStoredDecision(string RowIdentity, string Decision, I
 public static class AccessDecisions
 {
     /// <summary>Whether a stored decision still holds for the row's current outcome: null when every condition it was taken
-    /// under is unchanged, otherwise one sentence reopening it that names each change (a condition whose state changed, one
-    /// that is new, one that no longer applies). A change in one condition reopens the decision even when another is the same.</summary>
-    public static string? ReopenBecause(AccessStoredDecision stored, AccessOutcome current)
+    /// under is unchanged, otherwise two parts reopening it: each change (a condition whose state changed, one that is new, one
+    /// that no longer applies), then what the stored decision now depends on. A change in one condition reopens the decision
+    /// even when another is the same.</summary>
+    public static AccessSentence? ReopenBecause(AccessStoredDecision stored, AccessOutcome current)
     {
-        var before = stored.State.ToDictionary(c => c.SubjectKey);
-        var now = current.Conditions.ToDictionary(c => c.SubjectKey);
+        var before = stored.State.GroupBy(c => c.SubjectKey).ToDictionary(g => g.Key, g => g.First());
+        var now = current.Conditions.GroupBy(c => c.SubjectKey).ToDictionary(g => g.Key, g => g.First());
         var changes = new List<string>();
         foreach (var (k, c) in now.OrderBy(p => p.Key, StringComparer.Ordinal))
-            if (!before.TryGetValue(k, out var b)) changes.Add($"{Name(c)} is a new condition ({c.State})");
-            else if (b.State != c.State) changes.Add($"{Name(c)} changed from {b.State} to {c.State}");
+            if (!before.TryGetValue(k, out var b)) changes.Add($"{Name(c)} is a new condition ({Words(c.State)})");
+            else if (b.State != c.State) changes.Add($"{Name(c)} was {Words(b.State)} and is now {Words(c.State)}");
         foreach (var (k, b) in before.OrderBy(p => p.Key, StringComparer.Ordinal))
             if (!now.ContainsKey(k)) changes.Add($"{Name(b)} no longer applies");
         return changes.Count == 0 ? null
-            : $"The decision on this row was reopened because {string.Join(" and ", changes)}; review it again.";
+            : new($"This row's result now holds under other conditions than when the decision on it was stored: {string.Join(", and ", changes)}.",
+                  $"Whether the stored decision still fits depends on {(changes.Count == 1 ? "that change" : "those changes")}, so it is shown as open again.");
         static string Name(AccessCondition c) => (c.Kind == AccessConditionKind.MovementSetup ? "the movement setup " : "the assumed start ") + (c.Label ?? c.Subject);
     }
+
+    /// <summary>A condition's state in the modder's words.</summary>
+    public static string Words(AccessConditionState s) => s switch
+    {
+        AccessConditionState.Active => "in use",
+        AccessConditionState.NotActive => "not in use",
+        AccessConditionState.NotIdentified => "not identified in the load order",
+        AccessConditionState.Assumed => "assumed",
+        _ => throw new ArgumentOutOfRangeException(nameof(s), s, "a condition state that does not exist"),
+    };
 }
 
 /// <summary>A record a modder can change (plan 2.1).</summary>
@@ -271,12 +295,44 @@ public enum UndoKind
 /// plugin whose change it is.</summary>
 public sealed record RepairUnit(RepairUnitKind Kind, string FormKey, string Plugin, UndoKind Undo, string? Label = null)
 {
-    public static bool UndoFits(RepairUnitKind kind, UndoKind undo) => kind switch
+    public static bool UndoFits(RepairUnitKind kind, UndoKind undo) => Enum.IsDefined(kind) && Enum.IsDefined(undo) && kind switch
     {
         RepairUnitKind.NavmeshRecord => undo is UndoKind.NavmeshBackToBaseline or UndoKind.NavmeshRemoved,
         RepairUnitKind.PlacedReference => undo is UndoKind.ReferenceRemoved or UndoKind.ReferencePutBack or UndoKind.ReferenceRestored or UndoKind.EnableParentRestored,
-        _ => undo is UndoKind.BaseRecordBackToBaseline,
+        RepairUnitKind.BaseRecord => undo is UndoKind.BaseRecordBackToBaseline,
+        _ => false,
     };
+
+    /// <summary>What was undone, as a saved measurement and a proof must both name it: the kind, the unit in its canonical
+    /// form, the plugin whose change it is and the undo performed. The label is not part of it.</summary>
+    public string Identity => string.Join("|", Kind, FormKey.Trim().ToUpperInvariant(), Plugin.Trim().ToLowerInvariant(), Undo);
+
+    /// <summary>The unit's own problem, or null.</summary>
+    public string? Problem() =>
+        !Enum.IsDefined(Kind) ? $"The unit {FormKey} has a kind ({(int)Kind}) that does not exist."
+        : !Enum.IsDefined(Undo) ? $"The unit {FormKey} names an undo ({(int)Undo}) that does not exist."
+        : string.IsNullOrWhiteSpace(FormKey) || string.IsNullOrWhiteSpace(Plugin) ? "A unit names no record or no plugin."
+        : !UndoFits(Kind, Undo) ? $"The unit {FormKey} is a {Kind}, which cannot be undone by {Undo}."
+        : null;
+}
+
+/// <summary>The arms an evaluation builds, by id (plan 10R.1). An in-place entry (every scan the app starts) compares
+/// <see cref="WithoutSelection"/> with <see cref="Combined"/>; a lab entry compares <see cref="Dependencies"/> with
+/// <see cref="Combined"/>, with a selected mod's own arm <see cref="Subject"/> or <c>unit:i</c>.</summary>
+public static class AccessArms
+{
+    public const string WithoutSelection = "without-selection";
+    public const string Combined = "combined";
+    public const string Dependencies = "dependencies";
+    public const string Subject = "subject";
+    public const string UnitPrefix = "unit:";
+
+    /// <summary>Whether <paramref name="arm"/> is one of the ids above (<c>unit:i</c> with i a whole number written plainly).</summary>
+    public static bool IsArm(string? arm) =>
+        arm is WithoutSelection or Combined or Dependencies or Subject
+        || arm is not null && arm.StartsWith(UnitPrefix, StringComparison.Ordinal)
+           && int.TryParse(arm.AsSpan(UnitPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int i)
+           && arm == UnitPrefix + i.ToString(CultureInfo.InvariantCulture);
 }
 
 /// <summary>Whether a saved measurement ran to its end. An aborted measurement (a crash, a limit, an undo the engine could not
@@ -288,11 +344,13 @@ public enum NeededDimension { BaseRecord, Placement, Support, Roots, Geometry, E
 
 /// <summary>One saved measurement of a cell with some units undone (the proof of a repair or of "needed"). It names the use it
 /// measured (<see cref="AccessIdentity.Use"/>), the movement setup, the run's configuration key
-/// (<see cref="AccessConfigurationIdentity.Key"/>), the baseline it compared against, the units undone (FormKeys), the pass,
-/// whether it completed (and if not, why it stopped), and the last step it established for the use (null: not even the
-/// start). <see cref="Varied"/> names the dimensions of plan 9.4 this measurement varied, for a "needed" proof.</summary>
-public sealed record AccessMeasurement(string Id, string UseKey, string Setup, string ConfigurationKey, string Baseline,
-                                       IReadOnlyList<string> Undone, AccessPass Pass, AccessMeasurementStatus Status,
+/// (<see cref="AccessConfigurationIdentity.Key"/>), the arm its scene was built from (<see cref="AccessArms"/>), the previous
+/// state it compared against (its key, written by the run), the units undone with the plugin and the undo actually
+/// performed on each, the pass, whether it completed (and if not, why it stopped), and the last step it established for the
+/// use (null: not even the start). <see cref="Varied"/> names the dimensions of plan 9.4 this measurement's world set to their
+/// most generous choice, for a "needed" proof.</summary>
+public sealed record AccessMeasurement(string Id, string UseKey, string Setup, string ConfigurationKey, string Arm, string Baseline,
+                                       IReadOnlyList<RepairUnit> Undone, AccessPass Pass, AccessMeasurementStatus Status,
                                        AccessStep? LastStep, string? AbortReason = null)
 {
     public IReadOnlyList<NeededDimension> Varied { get; init; } = [];
@@ -301,19 +359,26 @@ public sealed record AccessMeasurement(string Id, string UseKey, string Setup, s
     /// may fail earlier; a success may not stop earlier.</summary>
     public bool Reached(AccessStep claimed) =>
         Status == AccessMeasurementStatus.Completed && LastStep is { } s && AccessIdentity.ClassOfUseKey(UseKey) is { } c
-        && AccessSteps.Belongs(c, s) && AccessSteps.AtOrBeyond(c, s, claimed);
+        && AccessSteps.Belongs(c, s) && AccessSteps.Belongs(c, claimed) && AccessSteps.AtOrBeyond(c, s, claimed);
 
-    public IReadOnlySet<string> UndoneSet => Undone.ToHashSet(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The undone units by <see cref="RepairUnit.Identity"/>: a unit undone another way, or attributed to another
+    /// plugin, is another undo.</summary>
+    public IReadOnlySet<string> UndoneSet => Undone.Select(u => u.Identity).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The measurement's own problem, or null.</summary>
     public string? Problem()
     {
         if (string.IsNullOrWhiteSpace(Id)) return "A saved measurement has no id.";
-        if (AccessIdentity.ClassOfUseKey(UseKey) is not { } c) return $"The measurement {Id} does not name an access use.";
-        if (string.IsNullOrWhiteSpace(Setup) || string.IsNullOrWhiteSpace(ConfigurationKey) || string.IsNullOrWhiteSpace(Baseline))
-            return $"The measurement {Id} does not name its setup, configuration and baseline.";
-        if (Undone.Any(string.IsNullOrWhiteSpace)) return $"The measurement {Id} lists an empty unit as undone.";
-        if (UndoneSet.Count != Undone.Count) return $"The measurement {Id} lists a unit as undone twice.";
+        if (AccessIdentity.ClassOfUseKey(UseKey) is not { } c) return $"The measurement {Id} does not name a whole access use ({UseKey}).";
+        if (string.IsNullOrWhiteSpace(Setup) || string.IsNullOrWhiteSpace(ConfigurationKey) || string.IsNullOrWhiteSpace(Arm) || string.IsNullOrWhiteSpace(Baseline))
+            return $"The measurement {Id} does not name its setup, configuration, arm and previous state.";
+        if (!Enum.IsDefined(Pass)) return $"The measurement {Id} has a pass ({(int)Pass}) that does not exist.";
+        if (!Enum.IsDefined(Status)) return $"The measurement {Id} has a status ({(int)Status}) that does not exist.";
+        if (LastStep is { } ls && !Enum.IsDefined(ls)) return $"The measurement {Id} claims a step ({(int)ls}) that does not exist.";
+        foreach (var d in Varied) if (!Enum.IsDefined(d)) return $"The measurement {Id} varied a dimension ({(int)d}) that does not exist.";
+        if (Varied.Distinct().Count() != Varied.Count) return $"The measurement {Id} lists a varied dimension twice.";
+        foreach (var u in Undone) if (u.Problem() is { } up) return $"The measurement {Id} lists an undo that is not valid: {up}";
+        if (Undone.Select(u => u.FormKey.Trim().ToUpperInvariant()).Distinct().Count() != Undone.Count) return $"The measurement {Id} lists a unit as undone twice.";
         if (Status == AccessMeasurementStatus.Aborted && string.IsNullOrWhiteSpace(AbortReason)) return $"The measurement {Id} was aborted without saying why.";
         if (Status == AccessMeasurementStatus.Completed && AbortReason is not null) return $"The measurement {Id} completed but carries an abort reason.";
         if (LastStep is { } s && !AccessSteps.Belongs(c, s)) return $"The measurement {Id} claims the step {s}, which is not a step of a {c} use.";
@@ -322,17 +387,21 @@ public sealed record AccessMeasurement(string Id, string UseKey, string Setup, s
 }
 
 /// <summary>The saved measurement table of one run: every proof refers to its measurements by id, so a proof can only cite a
-/// measurement that was saved, under the run's own configuration key. <see cref="Problem"/> is the first fault of the table
-/// itself (a repeated id, a measurement's own fault), or null.</summary>
+/// measurement that was saved, under the run's own configuration key and on the run's candidate arm. A proof is checked
+/// against the whole table, not only against what it cites (<see cref="Peers"/>). <see cref="Problem"/> is the first fault of
+/// the table itself (a repeated id, a measurement's own fault), or null.</summary>
 public sealed class AccessMeasurementTable
 {
     public string ConfigurationKey { get; }
+    /// <summary>The arm every repair and needed proof of this run measured: the candidate arm (<see cref="AccessArms.Combined"/>).</summary>
+    public string CandidateArm { get; }
     public IReadOnlyDictionary<string, AccessMeasurement> ById { get; }
     public string? Problem { get; }
 
-    public AccessMeasurementTable(string configurationKey, IEnumerable<AccessMeasurement> measurements)
+    public AccessMeasurementTable(string configurationKey, IEnumerable<AccessMeasurement> measurements, string candidateArm = AccessArms.Combined)
     {
         ConfigurationKey = configurationKey;
+        CandidateArm = candidateArm;
         var byId = new Dictionary<string, AccessMeasurement>(StringComparer.Ordinal);
         foreach (var m in measurements)
         {
@@ -340,11 +409,12 @@ public sealed class AccessMeasurementTable
             if (!byId.TryAdd(m.Id ?? "", m)) Problem ??= $"The measurement table holds the id {m.Id} twice.";
         }
         if (string.IsNullOrWhiteSpace(configurationKey)) Problem ??= "The measurement table names no configuration.";
+        if (!AccessArms.IsArm(candidateArm)) Problem ??= $"The measurement table names '{candidateArm}' as its candidate arm, which is not an arm.";
         ById = byId;
     }
 
-    /// <summary>Resolve <paramref name="id"/> and check it is bound to the use, setup, this table's configuration and (when
-    /// given) the baseline; the problem in one sentence, or the measurement.</summary>
+    /// <summary>Resolve <paramref name="id"/> and check it is bound to the use, setup, this table's configuration and
+    /// candidate arm and (when given) the previous state; the problem in one sentence, or the measurement.</summary>
     internal (AccessMeasurement? M, string? Problem) Bound(string id, string what, string useKey, string setup, string? baseline)
     {
         if (string.IsNullOrWhiteSpace(id) || !ById.TryGetValue(id, out var m))
@@ -352,9 +422,40 @@ public sealed class AccessMeasurementTable
         if (m.UseKey != useKey) return (null, $"The {what} {id} measured another use ({m.UseKey}), not {useKey}.");
         if (m.Setup != setup) return (null, $"The {what} {id} was measured with the setup {m.Setup}, not {setup}; every measurement of a proof uses one setup.");
         if (m.ConfigurationKey != ConfigurationKey) return (null, $"The {what} {id} was measured under another configuration than this run's.");
+        if (m.Arm != CandidateArm) return (null, $"The {what} {id} was measured on the arm {m.Arm}, not on this run's candidate arm {CandidateArm}.");
         if (baseline is not null && m.Baseline != baseline) return (null, $"The {what} {id} compared against the baseline {m.Baseline}, not {baseline}.");
         if (m.Status == AccessMeasurementStatus.Aborted) return (null, $"The {what} {id} was aborted ({m.AbortReason}), so it proves nothing.");
         return (m, null);
+    }
+
+    /// <summary>Every completed measurement of the table that answers the same question as a proof: the same use, setup,
+    /// configuration, candidate arm and previous state. A proof must agree with all of them, cited or not.</summary>
+    internal IEnumerable<AccessMeasurement> Peers(string useKey, string setup, string baseline) =>
+        ById.Values.Where(m => m.Status == AccessMeasurementStatus.Completed && m.UseKey == useKey && m.Setup == setup
+                               && m.ConfigurationKey == ConfigurationKey && m.Arm == CandidateArm && m.Baseline == baseline)
+                   .OrderBy(m => m.Id, StringComparer.Ordinal);
+
+    /// <summary>The first conflict among the table's measurements of one question (<see cref="Peers"/>), grouped by setup and
+    /// undo set, whatever a proof cites: two measurements of the same undo set whose results cannot both hold (the same pass
+    /// with one reaching <paramref name="claimed"/> and one not, or the strict pass reaching where the generous pass did not).
+    /// Null when every group agrees.</summary>
+    internal string? Conflict(string useKey, string setup, string baseline, AccessStep claimed)
+    {
+        foreach (var g in Peers(useKey, setup, baseline).GroupBy(m => string.Join("\n", m.UndoneSet.Order(StringComparer.Ordinal))))
+        {
+            var list = g.ToList();
+            for (int i = 0; i < list.Count; i++)
+                for (int j = i + 1; j < list.Count; j++)
+                {
+                    var (x, y) = (list[i], list[j]);
+                    bool rx = x.Reached(claimed), ry = y.Reached(claimed);
+                    bool clash = x.Pass == y.Pass ? rx != ry
+                        : (x.Pass == AccessPass.Strict ? rx && !ry : ry && !rx);
+                    if (clash)
+                        return $"The saved measurements {x.Id} and {y.Id} undo the same units with the same setup and give conflicting results, so no proof over them holds.";
+                }
+        }
+        return null;
     }
 }
 
@@ -381,21 +482,23 @@ public sealed record AccessRepair(string UseKey, string Setup, AccessStep Claime
     /// <summary>The tested combination, as the row states it: the units' FormKeys in the order the search undid them.</summary>
     public string Combination => string.Join(" + ", Units.Select(u => u.FormKey));
 
-    /// <summary>The proof's problem in one sentence, or null when it holds against <paramref name="table"/>.</summary>
+    /// <summary>The proof's problem in one sentence, or null when it holds against <paramref name="table"/>: against what it
+    /// cites and against every other completed measurement of the table that answers the same question.</summary>
     public string? ProofProblem(AccessMeasurementTable table)
     {
         if (Units.Count == 0) return "A repair needs at least one unit.";
         if (Units.Count > MaxUnits) return $"A repair of {Units.Count} units is larger than the {MaxUnits} the search proves; it can only be shown as worked together.";
-        foreach (var u in Units) if (!RepairUnit.UndoFits(u.Kind, u.Undo)) return $"The unit {u.FormKey} is a {u.Kind}, which cannot be undone by {u.Undo}.";
-        var keys = Units.Select(u => u.FormKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (keys.Count != Units.Count) return "A repair names one unit twice.";
+        foreach (var u in Units) if (u.Problem() is { } up) return up;
+        if (!Enum.IsDefined(Strength)) return $"A repair has a strength ({(int)Strength}) that does not exist.";
+        if (Units.Select(u => u.FormKey.Trim().ToUpperInvariant()).Distinct().Count() != Units.Count) return "A repair names one unit twice.";
+        var keys = Units.Select(u => u.Identity).ToHashSet(StringComparer.Ordinal);
         if (table.Problem is { } tp) return tp;
-        if (AccessIdentity.ClassOfUseKey(UseKey) is not { } cls) return $"The repair names '{UseKey}', which is not an access use.";
+        if (AccessIdentity.ClassOfUseKey(UseKey) is not { } cls) return $"The repair names '{UseKey}', which is not a whole access use.";
         if (!AccessSteps.Belongs(cls, ClaimedStep)) return $"The repair claims the step {ClaimedStep}, which is not a step of a {cls} use.";
 
         var (all, p) = table.Bound(WithAll, "repair's measurement with every unit undone", UseKey, Setup, null);
         if (all is null) return p;
-        if (!all.UndoneSet.SetEquals(keys)) return $"The measurement {all.Id} does not undo exactly the repair's units.";
+        if (!all.UndoneSet.SetEquals(keys)) return $"The measurement {all.Id} does not undo exactly the repair's units, each with the same plugin and the same undo.";
         if (!all.Reached(ClaimedStep))
             return $"The measurement {all.Id} established only {(all.LastStep?.ToString() ?? "nothing")}, short of the claimed step {ClaimedStep}.";
         string baseline = all.Baseline;
@@ -422,29 +525,46 @@ public sealed record AccessRepair(string UseKey, string Setup, AccessStep Claime
             if (!seen.Add(id ?? "")) return $"The repair lists the measurement {id} twice.";
             var (m, mp) = table.Bound(id ?? "", "repair's subset measurement", UseKey, Setup, baseline);
             if (m is null) return mp;
-            if (!m.UndoneSet.IsProperSubsetOf(keys)) return $"The measurement {m.Id} undoes {Name(m.UndoneSet)}, which is not a proper subset of the repair's units.";
-            if (m.Pass != AccessPass.Generous) return $"The measurement {m.Id} with {Name(m.UndoneSet)} was not the generous pass.";
+            if (!m.UndoneSet.IsProperSubsetOf(keys)) return $"The measurement {m.Id} undoes {Name(m)}, which is not a proper subset of the repair's units with the same undos.";
+            if (m.Pass != AccessPass.Generous) return $"The measurement {m.Id} with {Name(m)} was not the generous pass.";
             var k = SetKey(m.UndoneSet);
             if (!bySet.TryGetValue(k, out var l)) bySet[k] = l = new();
             l.Add(m);
         }
         foreach (var l in bySet.Values.Where(l => l.Count > 1))
             return l.Select(m => m.Reached(ClaimedStep)).Distinct().Count() > 1
-                ? $"The measurements {string.Join(" and ", l.Select(m => m.Id))} with {Name(l[0].UndoneSet)} contradict each other."
-                : $"The measurements {string.Join(" and ", l.Select(m => m.Id))} measure {Name(l[0].UndoneSet)} twice.";
+                ? $"The measurements {string.Join(" and ", l.Select(m => m.Id))} with {Name(l[0])} contradict each other."
+                : $"The measurements {string.Join(" and ", l.Select(m => m.Id))} measure {Name(l[0])} twice.";
 
-        var arr = Units.Select(u => u.FormKey).ToArray();
+        var arr = Units.ToArray();
         for (int mask = 0; mask < (1 << arr.Length) - 1; mask++)
         {
-            var w = Enumerable.Range(0, arr.Length).Where(i => (mask & (1 << i)) != 0).Select(i => arr[i]).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (!bySet.TryGetValue(SetKey(w), out var l)) return $"No saved measurement with {Name(w)}.";
+            var w = Enumerable.Range(0, arr.Length).Where(i => (mask & (1 << i)) != 0).Select(i => arr[i]).ToList();
+            if (!bySet.TryGetValue(SetKey(w.Select(u => u.Identity)), out var l)) return $"No saved measurement with {Name(w)}.";
             if (l[0].Reached(ClaimedStep)) return $"The use was reached with {Name(w)}, so the set is not minimal.";
+        }
+
+        // The whole table: a measurement the proof does not cite still counts. Any completed measurement of a proper subset
+        // that reached the use (in either pass) contradicts minimality; a strict measurement of the whole set that did not
+        // reach contradicts a proved repair.
+        if (table.Conflict(UseKey, Setup, baseline, ClaimedStep) is { } conflict) return conflict;
+        foreach (var peer in table.Peers(UseKey, Setup, baseline))
+        {
+            if (seen.Contains(peer.Id) || peer.Id == all.Id || peer.Id == StrictWithAll) continue;
+            var set = peer.UndoneSet;
+            if (set.IsProperSubsetOf(keys) && peer.Reached(ClaimedStep))
+                return $"The saved measurement {peer.Id} reached the use with {Name(peer)}, which contradicts the proof's measurement {bySet[SetKey(set)][0].Id}.";
+            if (set.SetEquals(keys) && peer.Pass == AccessPass.Strict && Strength == RepairStrength.Proved && !peer.Reached(ClaimedStep))
+                return $"The saved strict measurement {peer.Id} of the repair's units did not reach the use, which contradicts the proof's measurement {all.Id}.";
+            if (set.SetEquals(keys) && peer.Pass == AccessPass.Strict && Strength == RepairStrength.Likely && peer.Reached(ClaimedStep))
+                return $"The saved strict measurement {peer.Id} reached the use with the repair's units undone, so the repair is proved, not likely.";
         }
         return null;
     }
 
-    static string Name(IReadOnlySet<string> w) => w.Count == 0 ? "nothing undone" : string.Join(" + ", w.Order(StringComparer.OrdinalIgnoreCase));
-    static string SetKey(IReadOnlySet<string> w) => string.Join("\n", w.Select(x => x.ToLowerInvariant()).Order(StringComparer.Ordinal));
+    static string Name(AccessMeasurement m) => Name(m.Undone);
+    static string Name(IEnumerable<RepairUnit> w) => w.Any() ? string.Join(" + ", w.Select(u => u.FormKey).Order(StringComparer.OrdinalIgnoreCase)) : "nothing undone";
+    static string SetKey(IEnumerable<string> identities) => string.Join("\n", identities.Order(StringComparer.Ordinal));
 }
 
 /// <summary>A combination of undos after which the use was reached, but whose minimality is not proved (more units than
@@ -459,11 +579,16 @@ public sealed record AccessWorkedTogether(string UseKey, string Setup, AccessSte
     public string? ProofProblem(AccessMeasurementTable table)
     {
         if (Units.Count == 0) return "A combination that worked together needs at least one unit.";
+        foreach (var u in Units) if (u.Problem() is { } up) return up;
+        if (Units.Select(u => u.FormKey.Trim().ToUpperInvariant()).Distinct().Count() != Units.Count) return "A combination that worked together names one unit twice.";
         if (table.Problem is { } tp) return tp;
+        if (AccessIdentity.ClassOfUseKey(UseKey) is not { } cls || !AccessSteps.Belongs(cls, ClaimedStep))
+            return $"The combination that worked together claims the step {ClaimedStep}, which is not a step of the use {UseKey}.";
         var (all, p) = table.Bound(WithAll, "measurement of what worked together", UseKey, Setup, null);
         if (all is null) return p;
-        if (!all.UndoneSet.SetEquals(Units.Select(u => u.FormKey).ToHashSet(StringComparer.OrdinalIgnoreCase)))
-            return $"The measurement {all.Id} does not undo exactly the units that worked together.";
+        if (!all.UndoneSet.SetEquals(Units.Select(u => u.Identity).ToHashSet(StringComparer.Ordinal)))
+            return $"The measurement {all.Id} does not undo exactly the units that worked together, each with the same plugin and the same undo.";
+        if (all.Pass != AccessPass.Strict) return $"The measurement {all.Id} reached the use only in the generous pass, so the units did not restore it.";
         if (!all.Reached(ClaimedStep)) return $"The measurement {all.Id} did not reach the claimed step {ClaimedStep}.";
         return null;
     }
@@ -474,20 +599,25 @@ public sealed record AccessWorkedTogether(string UseKey, string Setup, AccessSte
 public sealed record NeededCoverage(NeededDimension Dimension, IReadOnlyList<string> Measurements, string? Inapplicable = null);
 
 /// <summary>"Needed" is its own proved fact (plan 2.8, 9.4): the most generous world that leaves <paramref name="Unit"/> alone,
-/// measured in the generous pass, did not reach the use, and each of the six dimensions of 9.4 is covered by measurements of
-/// that world that varied it (none reaching the use) or is stated inapplicable with a reason. Being in every repair found so
-/// far is not this.</summary>
+/// measured in the generous pass, did not reach the use. That world sets every dimension of 9.4 that applies to its most
+/// generous choice at once (the cross-combination: single-factor variations alone do not make it), each dimension is also
+/// covered by measurements that varied it (none reaching the use) or stated inapplicable with a reason, and no completed
+/// measurement of the saved table that leaves the unit alone reached the use, whether the proof cites it or not. Being in
+/// every repair found so far is not this.</summary>
 public sealed record NeededFact(string UseKey, string Setup, AccessStep ClaimedStep, RepairUnit Unit, string MostGenerousWorld,
                                 IReadOnlyList<NeededCoverage> Coverage)
 {
     public string? ProofProblem(AccessMeasurementTable table)
     {
+        if (Unit.Problem() is { } up) return up;
         if (table.Problem is { } tp) return tp;
         if (AccessIdentity.ClassOfUseKey(UseKey) is not { } cls || !AccessSteps.Belongs(cls, ClaimedStep))
             return $"The needed proof claims the step {ClaimedStep}, which is not a step of the use {UseKey}.";
+        if (Coverage.FirstOrDefault(c => !Enum.IsDefined(c.Dimension)) is { } odd) return $"The needed proof covers a dimension ({(int)odd.Dimension}) that does not exist.";
         var (world, p) = table.Bound(MostGenerousWorld, "most generous world", UseKey, Setup, null);
         if (world is null) return p;
         if (Problem(world) is { } wp) return wp;
+        var applicable = new List<NeededDimension>();
         foreach (var d in Enum.GetValues<NeededDimension>())
         {
             var cs = Coverage.Where(c => c.Dimension == d).ToList();
@@ -498,6 +628,7 @@ public sealed record NeededFact(string UseKey, string Setup, AccessStep ClaimedS
             if (c.Inapplicable is not null && !justified) return $"The dimension {d} is marked inapplicable without a reason.";
             if (justified && c.Measurements.Count > 0) return $"The dimension {d} is both measured and marked inapplicable.";
             if (!justified && c.Measurements.Count == 0) return $"The dimension {d} names no measurement and no reason it does not apply.";
+            if (!justified) applicable.Add(d);
             foreach (var id in c.Measurements)
             {
                 var (m, mp) = table.Bound(id ?? "", $"measurement for {d}", UseKey, Setup, world.Baseline);
@@ -506,12 +637,20 @@ public sealed record NeededFact(string UseKey, string Setup, AccessStep ClaimedS
                 if (Problem(m) is { } q) return q;
             }
         }
+        var apart = applicable.Where(d => !world.Varied.Contains(d)).ToList();
+        if (apart.Count > 0)
+            return $"The most generous world {world.Id} did not set {string.Join(", ", apart)} to its most generous choice together with the other dimensions, so the cross-combinations are not covered.";
+        if (table.Conflict(UseKey, Setup, world.Baseline, ClaimedStep) is { } conflict) return conflict;
+        foreach (var peer in table.Peers(UseKey, Setup, world.Baseline))
+            if (peer.Reached(ClaimedStep) && !peer.UndoneSet.Contains(Unit.Identity))
+                return $"The saved measurement {peer.Id} reached the use without undoing {Unit.FormKey}, so the unit is not needed.";
         return null;
 
         string? Problem(AccessMeasurement m) =>
             m.Pass != AccessPass.Generous ? $"The measurement {m.Id} was not the generous pass; needed is proved only there."
             : m.Reached(ClaimedStep) ? $"The use was reached in the measurement {m.Id} without {Unit.FormKey}, so the unit is not needed."
-            : m.UndoneSet.Contains(Unit.FormKey) ? $"The measurement {m.Id} undoes {Unit.FormKey}, which the most generous world must leave alone."
+            : m.Undone.Any(u => string.Equals(u.FormKey.Trim(), Unit.FormKey.Trim(), StringComparison.OrdinalIgnoreCase))
+                ? $"The measurement {m.Id} undoes {Unit.FormKey}, which the most generous world must leave alone."
             : null;
     }
 }
@@ -582,13 +721,25 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
     public const string CurrentModelVersion = "access-model-1";
 
-    /// <summary>The identity's own problem (a shape read twice with different bytes in one run), or null.</summary>
-    public string? Problem() =>
-        Shapes.GroupBy(s => s.Path).FirstOrDefault(g => g.Select(s => (s.Provider, s.ContentSha256.ToLowerInvariant())).Distinct().Count() > 1) is { } g
-            ? $"The shape {g.Key} was read twice with different contents in one run; scan the load order again."
-            : null;
+    /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
+    /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is
+    /// open because of it).</summary>
+    public AccessSentence? Problem()
+    {
+        if (Shapes.GroupBy(s => s.Path).FirstOrDefault(g => g.Select(s => (s.Provider, s.ContentSha256.ToLowerInvariant())).Distinct().Count() > 1) is { } g)
+            return new($"In this run the shape {g.Key} was read twice with different contents ({string.Join(" and ", g.Select(s => s.Provider).Distinct())}).",
+                       "Which of the two the game uses depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.");
+        if (Setup.Files.GroupBy(f => f.Path.Replace('/', '\\').ToLowerInvariant()).FirstOrDefault(x => x.Select(f => f.ContentSha256.ToLowerInvariant()).Distinct().Count() > 1) is { } f)
+            return new($"In this run the movement setup's file {f.Key} was listed twice with different contents.",
+                       "Which of the two the game reads depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.");
+        if (Setup.Settings.GroupBy(p => p.Key.ToLowerInvariant()).FirstOrDefault(x => x.Select(p => p.Value).Distinct().Count() > 1) is { } k)
+            return new($"In this run the movement setting {k.First().Key} was read twice, as {string.Join(" and ", k.Select(p => p.Value).Distinct())}.",
+                       "Which value the game uses depends on which setting file wins when the game loads it, so this run's access results are kept apart from every other run's.");
+        return null;
+    }
 
-    /// <summary>The canonical serialization: every field length-prefixed, lists in a fixed order, so no two identities share it.</summary>
+    /// <summary>The canonical serialization: every field length-prefixed, lists in a fixed order, so no two identities share it.
+    /// It holds the movement setup's mods and the climbing or vaulting mods found as well as its settings and files.</summary>
     public string Canonical()
     {
         var sb = new StringBuilder();
@@ -596,8 +747,11 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
         F("calibration", CalibrationSha256.ToLowerInvariant());
         F("setup", Setup.Setup?.Name ?? "");
         F("setup-by", Setup.How.ToString());
-        foreach (var (k, v) in Setup.Settings.OrderBy(p => p.Key, StringComparer.Ordinal)) { F("setting", k); F("value", v); }
-        foreach (var f in Setup.Files.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)) { F("setup-file", f.Path.ToLowerInvariant()); F("sha", f.ContentSha256.ToLowerInvariant()); }
+        foreach (var m in Mods(Setup.Setup?.Mods)) F("setup-mod", m);
+        foreach (var m in Mods(Setup.UncalibratedClimbingMods)) F("climbing-mod", m);
+        foreach (var (k, v) in Setup.Settings.Select(p => (K: p.Key.ToLowerInvariant(), V: p.Value)).Distinct().OrderBy(p => p.K, StringComparer.Ordinal).ThenBy(p => p.V, StringComparer.Ordinal)) { F("setting", k); F("value", v); }
+        foreach (var f in Setup.Files.Select(f => (P: f.Path.Replace('/', '\\').ToLowerInvariant(), S: f.ContentSha256.ToLowerInvariant())).Distinct()
+                                     .OrderBy(f => f.P, StringComparer.Ordinal).ThenBy(f => f.S, StringComparer.Ordinal)) { F("setup-file", f.P); F("sha", f.S); }
         F("markers", MarkerTableSha256.ToLowerInvariant());
         F("model", ModelVersion);
         foreach (var s in Shapes.Select(s => (s.Path, s.Provider, Sha: s.ContentSha256.ToLowerInvariant())).Distinct()
@@ -606,46 +760,77 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
         return sb.ToString();
     }
 
+    static IEnumerable<string> Mods(IEnumerable<string>? mods) =>
+        (mods ?? []).Select(m => m.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal);
+
     public string Key => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Canonical())));
 
-    /// <summary>One plain sentence refusing a comparison of two runs, naming the first difference, or null when every
-    /// dependency they share agrees.</summary>
-    public static string? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b)
+    /// <summary>The refusal of a comparison of two runs in two parts, naming the first difference and what it leaves open, or
+    /// null when every dependency they share agrees.</summary>
+    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b)
     {
-        string? what =
-            (a.Problem() ?? b.Problem()) is not null ? "one of them read a shape twice with different contents"
-            : !string.Equals(a.CalibrationSha256, b.CalibrationSha256, StringComparison.OrdinalIgnoreCase) ? "the access calibration file changed"
-            : a.Setup.Setup?.Name != b.Setup.Setup?.Name || a.Setup.How != b.Setup.How ? "the active movement setup or the way it was identified changed"
-            : SettingChange(a.Setup, b.Setup) is { } s ? s
-            : SetupFileChange(a.Setup, b.Setup) is { } f ? f
-            : !string.Equals(a.MarkerTableSha256, b.MarkerTableSha256, StringComparison.OrdinalIgnoreCase) ? "the marker table changed"
-            : a.ModelVersion != b.ModelVersion ? "the access model's version changed"
-            : ShapeChange(a, b) is { } sh ? sh
-            : null;
-        return what is null ? null : $"These two access results cannot be compared because {what} between them; scan both load orders again with this version of SkyWright.";
+        if ((a.Problem() ?? b.Problem()) is { } own) return own;
+        (string What, string DependsOn)? d =
+            !string.Equals(a.CalibrationSha256, b.CalibrationSha256, StringComparison.OrdinalIgnoreCase)
+                ? ("the access calibration file differs", "which calibration rows changed and what each decides") : null;
+        d ??= !string.Equals(a.Setup.Setup?.Name, b.Setup.Setup?.Name, StringComparison.Ordinal) || a.Setup.How != b.Setup.How
+                ? ($"the movement setup differs ({SetupName(a.Setup)} against {SetupName(b.Setup)})", "how far each setup lets the player step and jump") : null;
+        d ??= ModsChange("movement setup's mods", a.Setup.Setup?.Mods, b.Setup.Setup?.Mods, "what those mods change in the player's movement");
+        d ??= ModsChange("climbing or vaulting mods", a.Setup.UncalibratedClimbingMods, b.Setup.UncalibratedClimbingMods, "where those mods let the player climb");
+        d ??= SettingChange(a.Setup, b.Setup);
+        d ??= SetupFileChange(a.Setup, b.Setup);
+        d ??= !string.Equals(a.MarkerTableSha256, b.MarkerTableSha256, StringComparison.OrdinalIgnoreCase)
+                ? ("the table of collision shapes SkyWright measured differs", "which shapes the changed rows describe") : null;
+        d ??= a.ModelVersion != b.ModelVersion
+                ? ($"they were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})", "the rules that changed between those versions") : null;
+        d ??= ShapeChange(a, b);
+        return d is not { } x ? null
+            : new($"These two access results were measured on different evidence: {x.What}.",
+                  $"Whether a use that differs between them differs because of the load orders or because of that difference depends on {x.DependsOn}, so their rows are not set side by side.");
 
-        static string? SettingChange(ActiveSetup x, ActiveSetup y)
+        static string SetupName(ActiveSetup s) => s.Setup?.Name ?? "a setup that was not identified";
+        static (string, string)? ModsChange(string what, IEnumerable<string>? x, IEnumerable<string>? y, string dependsOn)
         {
-            foreach (var k in x.Settings.Keys.Union(y.Settings.Keys).Order(StringComparer.Ordinal))
-                if (x.Settings.GetValueOrDefault(k) != y.Settings.GetValueOrDefault(k)) return $"the movement setting {k} changed";
-            return null;
+            var xs = Mods(x).ToList(); var ys = Mods(y).ToList();
+            if (xs.SequenceEqual(ys)) return null;
+            var added = ys.Except(xs).ToList(); var gone = xs.Except(ys).ToList();
+            var parts = new List<string>();
+            if (added.Count > 0) parts.Add(string.Join(", ", added) + " only in the second");
+            if (gone.Count > 0) parts.Add(string.Join(", ", gone) + " only in the first");
+            return ($"the {what} differ ({string.Join("; ", parts)})", dependsOn);
         }
-        static string? SetupFileChange(ActiveSetup x, ActiveSetup y)
+        static (string, string)? SettingChange(ActiveSetup x, ActiveSetup y)
         {
-            var xs = x.Files.ToDictionary(f => f.Path.ToLowerInvariant(), f => f.ContentSha256.ToLowerInvariant());
-            var ys = y.Files.ToDictionary(f => f.Path.ToLowerInvariant(), f => f.ContentSha256.ToLowerInvariant());
+            var xs = x.Settings.GroupBy(p => p.Key.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Value);
+            var ys = y.Settings.GroupBy(p => p.Key.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Value);
             foreach (var k in xs.Keys.Union(ys.Keys).Order(StringComparer.Ordinal))
-                if (xs.GetValueOrDefault(k) != ys.GetValueOrDefault(k)) return $"the movement setup's file {k} changed";
+                if (xs.GetValueOrDefault(k) != ys.GetValueOrDefault(k))
+                {
+                    string name = x.Settings.Keys.Concat(y.Settings.Keys).First(n => n.ToLowerInvariant() == k);
+                    return ($"the movement setting {name} is {xs.GetValueOrDefault(k) ?? "absent"} in the first and {ys.GetValueOrDefault(k) ?? "absent"} in the second",
+                            "what that setting does to the player's movement");
+                }
             return null;
         }
-        static string? ShapeChange(AccessConfigurationIdentity x, AccessConfigurationIdentity y)
+        static (string, string)? SetupFileChange(ActiveSetup x, ActiveSetup y)
+        {
+            var xs = x.Files.GroupBy(f => f.Path.Replace('/', '\\').ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().ContentSha256.ToLowerInvariant());
+            var ys = y.Files.GroupBy(f => f.Path.Replace('/', '\\').ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().ContentSha256.ToLowerInvariant());
+            foreach (var k in xs.Keys.Union(ys.Keys).Order(StringComparer.Ordinal))
+                if (xs.GetValueOrDefault(k) != ys.GetValueOrDefault(k))
+                    return ($"the movement setup's file {k} has different contents", "what that file changes in the player's movement");
+            return null;
+        }
+        static (string, string)? ShapeChange(AccessConfigurationIdentity x, AccessConfigurationIdentity y)
         {
             var ys = y.Shapes.GroupBy(s => s.Path).ToDictionary(g => g.Key, g => g.First());
             foreach (var s in x.Shapes.OrderBy(s => s.Path, StringComparer.Ordinal))
             {
                 if (!ys.TryGetValue(s.Path, out var o)) continue;
-                if (!string.Equals(s.Provider, o.Provider, StringComparison.Ordinal)) return $"the shape {s.Path} was read from a different mod or archive";
-                if (!string.Equals(s.ContentSha256, o.ContentSha256, StringComparison.OrdinalIgnoreCase)) return $"the shape {s.Path} has different contents";
+                if (!string.Equals(s.Provider, o.Provider, StringComparison.Ordinal))
+                    return ($"the shape {s.Path} was read from {s.Provider} in the first and from {o.Provider} in the second", "what that shape blocks or supports where it stands");
+                if (!string.Equals(s.ContentSha256, o.ContentSha256, StringComparison.OrdinalIgnoreCase))
+                    return ($"the shape {s.Path} has different contents", "what that shape blocks or supports where it stands");
             }
             return null;
         }
@@ -667,15 +852,24 @@ public sealed record AccessTransition(string Space, string From, string To, bool
 /// and the transition it blocks, so one long wall beside two unrelated routes gives two keys.</summary>
 public sealed record AccessConnection(AccessConnectionKind Kind, string Record, AccessTransition Transition, Vector3? A = null, Vector3? B = null)
 {
-    /// <summary>The key: every field length-prefixed, floats written exactly (round-trip), so no two connections share one.</summary>
+    /// <summary>The key: every field length-prefixed, floats written exactly (round-trip), so no two connections share one, and
+    /// one connection named from either side has one key: an undirected transition writes its two faces in ordinal order
+    /// and an edge its two end points in ordinal order; a directed one keeps its faces as given.</summary>
     public string Key
     {
         get
         {
             var sb = new StringBuilder(Kind == AccessConnectionKind.NavmeshEdge ? "navmesh-edge" : "obstacle");
             void F(string v) => sb.Append('|').Append(v.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(v);
-            F(Record); F(Transition.Space); F(Transition.From); F(Transition.To); F(Transition.Directed ? "directed" : "both");
-            if (A is { } a && B is { } b) { F(P(a)); F(P(b)); }
+            string from = Transition.From, to = Transition.To;
+            if (!Transition.Directed && string.CompareOrdinal(from, to) > 0) (from, to) = (to, from);
+            F(Record); F(Transition.Space); F(from); F(to); F(Transition.Directed ? "directed" : "both");
+            if (A is { } a && B is { } b)
+            {
+                string pa = P(a), pb = P(b);
+                if (string.CompareOrdinal(pa, pb) > 0) (pa, pb) = (pb, pa);
+                F(pa); F(pb);
+            }
             return sb.ToString();
         }
     }

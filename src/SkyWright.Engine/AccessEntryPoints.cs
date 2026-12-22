@@ -40,8 +40,9 @@ public static class AccessRecheck
     public static AccessRecheckResult Of(AccessJoinResult before, AccessCheckResult? npcAfter, AccessCheckResult? playerAfter) =>
         new(new Dictionary<string, RowStatus>(), []);
 
-    /// <summary>A recheck refused across configuration identities (plan 2.10): the sentence, or null when it may run.</summary>
-    public static string? Refusal(AccessCheckResult before, AccessCheckResult after) => null;
+    /// <summary>A recheck refused across configuration identities (plan 2.10): the two-part sentence of
+    /// <see cref="AccessConfigurationIdentity.RefuseComparison"/>, or null when it may run.</summary>
+    public static AccessSentence? Refusal(AccessCheckResult before, AccessCheckResult after) => null;
 }
 
 /// <summary>How an older saved result of another kind reads when reopened beside the access checks (plan 2.10).</summary>

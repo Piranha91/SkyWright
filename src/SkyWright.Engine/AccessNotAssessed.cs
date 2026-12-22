@@ -184,3 +184,38 @@ public static class NotAssessedOrder
         throw new ArgumentException($"the not-assessed code {code} has no place in the fixed order");
     }
 }
+
+/// <summary>A sentence a modder reads about a result that is not settled (plan 11.1): what this scan established, with its
+/// numbers and names, then the one outcome still open and what it depends on. Both parts are required.</summary>
+public sealed record AccessSentence(string Established, string StillOpen)
+{
+    public string Text => Established + " " + StillOpen;
+    public override string ToString() => Text;
+}
+
+/// <summary>The wording rule of plan 11.1 and 11.2 for every sentence a modder can see in the access contracts, stated once:
+/// both parts present and ending in a full stop, none of the bare phrases that say only that something was not settled, and
+/// no instruction to the modder to scan or run anything.</summary>
+public static class AccessWording
+{
+    /// <summary>Phrases that fail alone (plan 11.1); a visible sentence never contains them.</summary>
+    public static readonly IReadOnlyList<string> BarePhrases = ["not assessed", "has not been measured", "not tested", "unknown", "cannot tell"];
+
+    static readonly Regex Instruction = new(
+        @"\b(re-?scan\w*|re-?run\w*|scan (again|both|this cell|it|each)|run (again|it|skywright)|please|try (again|to|scanning|running))\b|(^|[.;:]\s+|,\s*then\s+)(scan|run|check|open|load|review|try)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>The first fault of a visible sentence, or null.</summary>
+    public static string? Problem(AccessSentence s)
+    {
+        if (string.IsNullOrWhiteSpace(s.Established)) return "the sentence says nothing about what was established";
+        if (string.IsNullOrWhiteSpace(s.StillOpen)) return "the sentence says nothing about what is still open";
+        foreach (var part in new[] { s.Established, s.StillOpen })
+        {
+            if (!part.TrimEnd().EndsWith('.')) return $"the part \"{part}\" does not end with a full stop";
+            if (BarePhrases.FirstOrDefault(p => part.Contains(p, StringComparison.OrdinalIgnoreCase)) is { } bare) return $"the part \"{part}\" says \"{bare}\"";
+            if (Instruction.Match(part) is { Success: true } m) return $"the part \"{part}\" tells the modder to act (\"{m.Value.Trim()}\")";
+        }
+        return null;
+    }
+}

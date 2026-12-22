@@ -8,6 +8,7 @@ namespace SkyWright.Engine.Tests.Access.Contracts;
 /// order, the conditions an outcome holds under, and the configuration identity. Green from S0 on.</summary>
 public class AccessContractTests
 {
+    const string O = " Whether a use that differs between them differs because of the load orders or because of that difference depends on ";
     const string Chair = "000801:AxMaster.esm", Chest = "000802:AxMaster.esm", DoorA = "000803:AxMaster.esm";
 
     [Fact]
@@ -166,11 +167,14 @@ public class AccessContractTests
         var same = new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.StanceReached) { Conditions = [C1NotActive, RootAssumed] };
         Assert.Null(AccessDecisions.ReopenBecause(stored, same));
         var setupChanged = same with { Conditions = [RootAssumed, C1NotActive with { State = AccessConditionState.Active }] };
-        Assert.Equal("The decision on this row was reopened because the movement setup C1 changed from NotActive to Active; review it again.",
-                     AccessDecisions.ReopenBecause(stored, setupChanged));
+        Assert.Equal("This row's result now holds under other conditions than when the decision on it was stored: the movement setup C1 was not in use and is now in use. " +
+                     "Whether the stored decision still fits depends on that change, so it is shown as open again.",
+                     AccessDecisions.ReopenBecause(stored, setupChanged)?.Text);
         var rootProved = same with { Conditions = [C1NotActive] };
-        Assert.Equal("The decision on this row was reopened because the assumed start outside door no longer applies; review it again.",
-                     AccessDecisions.ReopenBecause(stored, rootProved));
+        Assert.Equal("This row's result now holds under other conditions than when the decision on it was stored: the assumed start outside door no longer applies. " +
+                     "Whether the stored decision still fits depends on that change, so it is shown as open again.",
+                     AccessDecisions.ReopenBecause(stored, rootProved)?.Text);
+        Assert.Null(AccessWording.Problem(AccessDecisions.ReopenBecause(stored, rootProved)!));
     }
 
     static ActiveSetup Setup(string name = "ordinary", string jump = "1.0") =>
@@ -186,9 +190,10 @@ public class AccessContractTests
         var a = Id("aaaa"); var b = Id("bbbb");
         Assert.NotEqual(a.Key, b.Key);
         Assert.Null(AccessConfigurationIdentity.RefuseComparison(a, Id("AAAA")));
-        Assert.Equal("These two access results cannot be compared because the access calibration file changed between them; scan both load orders again with this version of SkyWright.",
-                     AccessConfigurationIdentity.RefuseComparison(a, b));
-        Assert.Contains("the active movement setup", AccessConfigurationIdentity.RefuseComparison(a, Id(setup: Setup("better-jumping-ng"))));
+        Assert.Equal("These two access results were measured on different evidence: the access calibration file differs." + O +
+                     "which calibration rows changed and what each decides, so their rows are not set side by side.",
+                     AccessConfigurationIdentity.RefuseComparison(a, b)?.Text);
+        Assert.Contains("the movement setup differs (ordinary against better-jumping-ng)", AccessConfigurationIdentity.RefuseComparison(a, Id(setup: Setup("better-jumping-ng")))?.Text);
     }
 
     [Fact]
@@ -208,8 +213,9 @@ public class AccessContractTests
         var before = Id(shapes: new ShapeDependency(@"meshes\ax\wall.nif", "Loose Wall Mod", "0101"));
         var after = Id(shapes: new ShapeDependency(@"Meshes/ax/wall.nif", "Loose Wall Mod", "0202"));
         Assert.NotEqual(before.Key, after.Key);
-        Assert.Equal("These two access results cannot be compared because the shape ax\\wall.nif has different contents between them; scan both load orders again with this version of SkyWright.",
-                     AccessConfigurationIdentity.RefuseComparison(before, after));
+        Assert.Equal("These two access results were measured on different evidence: the shape ax\\wall.nif has different contents." + O +
+                     "what that shape blocks or supports where it stands, so their rows are not set side by side.",
+                     AccessConfigurationIdentity.RefuseComparison(before, after)?.Text);
     }
 
     [Fact]
@@ -217,10 +223,11 @@ public class AccessContractTests
     {
         var a = Id(setup: Setup(jump: "1.0")); var b = Id(setup: Setup(jump: "1.5"));
         Assert.NotEqual(a.Key, b.Key);
-        Assert.Equal("These two access results cannot be compared because the movement setting fJumpHeightMin changed between them; scan both load orders again with this version of SkyWright.",
-                     AccessConfigurationIdentity.RefuseComparison(a, b));
+        Assert.Equal("These two access results were measured on different evidence: the movement setting fJumpHeightMin is 1.0 in the first and 1.5 in the second." + O +
+                     "what that setting does to the player's movement, so their rows are not set side by side.",
+                     AccessConfigurationIdentity.RefuseComparison(a, b)?.Text);
         var c = Id(setup: Setup() with { Files = [new SetupFile("SKSE/Plugins/Jump.dll", "bb22")] });
-        Assert.Contains("the movement setup's file skse/plugins/jump.dll changed", AccessConfigurationIdentity.RefuseComparison(a, c));
+        Assert.Contains("the movement setup's file skse\\plugins\\jump.dll has different contents", AccessConfigurationIdentity.RefuseComparison(a, c)?.Text);
     }
 
     [Fact]
@@ -231,10 +238,71 @@ public class AccessContractTests
         Assert.Null(AccessConfigurationIdentity.RefuseComparison(npc, player));
         Assert.NotEqual(npc.Key, player.Key);
         var other = Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "N.bsa", "01")]);
-        Assert.Contains("the shape floor.nif was read from a different mod or archive", AccessConfigurationIdentity.RefuseComparison(npc, other));
-        Assert.Equal("The shape floor.nif was read twice with different contents in one run; scan the load order again.",
-                     Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "M.bsa", "01"), new ShapeDependency(@"floor.nif", "M.bsa", "02")]).Problem());
+        Assert.Contains("the shape floor.nif was read from M.bsa in the first and from N.bsa in the second", AccessConfigurationIdentity.RefuseComparison(npc, other)?.Text);
+        Assert.Equal("In this run the shape floor.nif was read twice with different contents (M.bsa). " +
+                     "Which of the two the game uses depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.",
+                     Id(shapes: [new ShapeDependency(@"meshes\floor.nif", "M.bsa", "01"), new ShapeDependency(@"floor.nif", "M.bsa", "02")]).Problem()?.Text);
     }
+
+    // ---- Codex's recheck of 027bca29 (wordcheck2/console.txt): each was accepted or threw at be4bfb2c (impl/S0fix/repro3/before) ----
+
+    [Fact]
+    public void Recheck_an_added_climbing_mod_or_changed_movement_mods_change_the_key_and_refuse_the_comparison()
+    {
+        var a = Id();
+        var climb = Id(setup: Setup() with { UncalibratedClimbingMods = ["SkyClimb.esp"] });
+        var mods = Id(setup: Setup() with { Setup = new MovementSetup("ordinary", ["Other.esp"]) });
+        Assert.NotEqual(a.Key, climb.Key);
+        Assert.NotEqual(a.Key, mods.Key);
+        Assert.Equal("These two access results were measured on different evidence: the climbing or vaulting mods differ (skyclimb.esp only in the second)." + O +
+                     "where those mods let the player climb, so their rows are not set side by side.", AccessConfigurationIdentity.RefuseComparison(a, climb)?.Text);
+        Assert.Equal("These two access results were measured on different evidence: the movement setup's mods differ (other.esp only in the second)." + O +
+                     "what those mods change in the player's movement, so their rows are not set side by side.", AccessConfigurationIdentity.RefuseComparison(a, mods)?.Text);
+        // the order and case of the mods do not matter
+        Assert.Equal(Id(setup: Setup() with { UncalibratedClimbingMods = ["B.esp", "a.esp"] }).Key, Id(setup: Setup() with { UncalibratedClimbingMods = ["A.esp", "b.esp"] }).Key);
+    }
+
+    [Fact]
+    public void Recheck_setup_files_at_one_path_are_a_problem_of_the_identity_not_an_exception()
+    {
+        var twice = Id(setup: Setup() with { Files = [new SetupFile("one.ini", "aa"), new SetupFile("ONE.ini", "ab")] });
+        string expected = "In this run the movement setup's file one.ini was listed twice with different contents. " +
+                          "Which of the two the game reads depends on which file wins when the game loads it, so this run's access results are kept apart from every other run's.";
+        Assert.Equal(expected, twice.Problem()?.Text);
+        Assert.Equal(expected, AccessConfigurationIdentity.RefuseComparison(Id(), twice)?.Text);
+        Assert.Equal(expected, AccessConfigurationIdentity.RefuseComparison(twice, Id())?.Text);
+        var same = Id(setup: Setup() with { Files = [new SetupFile("one.ini", "aa"), new SetupFile("ONE.ini", "AA")] });
+        Assert.Null(same.Problem());
+        Assert.Equal(Id(setup: Setup() with { Files = [new SetupFile("one.ini", "aa")] }).Key, same.Key);
+        Assert.Equal("In this run the movement setting fJumpHeightMin was read twice, as 1.0 and 2.0. " +
+                     "Which value the game uses depends on which setting file wins when the game loads it, so this run's access results are kept apart from every other run's.",
+                     Id(setup: Setup() with { Settings = new Dictionary<string, string> { ["fJumpHeightMin"] = "1.0", ["fjumpheightmin"] = "2.0" } }).Problem()?.Text);
+    }
+
+    [Fact]
+    public void Recheck_no_configuration_sentence_tells_the_modder_to_scan_again()
+    {
+        var sentences = new[]
+        {
+            AccessConfigurationIdentity.RefuseComparison(Id("aaaa"), Id("bbbb")),
+            AccessConfigurationIdentity.RefuseComparison(Id(), Id(setup: Setup("C1"))),
+            AccessConfigurationIdentity.RefuseComparison(Id(), Id(setup: Setup() with { UncalibratedClimbingMods = ["SkyClimb.esp"] })),
+            AccessConfigurationIdentity.RefuseComparison(Id(), Id(setup: Setup(jump: "2.0"))),
+            AccessConfigurationIdentity.RefuseComparison(Id(), Id(setup: Setup() with { Files = [new SetupFile("SKSE/Plugins/Jump.dll", "bb22")] })),
+            AccessConfigurationIdentity.RefuseComparison(Id(), Id() with { MarkerTableSha256 = "00" }),
+            AccessConfigurationIdentity.RefuseComparison(Id(), Id() with { ModelVersion = "access-model-0" }),
+            AccessConfigurationIdentity.RefuseComparison(Id(), Id(shapes: new ShapeDependency(@"meshes\a.nif", "Skyrim - Meshes0.bsa", "0202"))),
+            AccessConfigurationIdentity.RefuseComparison(Id(), Id(shapes: new ShapeDependency(@"meshes\a.nif", "Other.bsa", "0101"))),
+            Id(shapes: [new ShapeDependency("a.nif", "M.bsa", "01"), new ShapeDependency("a.nif", "M.bsa", "02")]).Problem(),
+            Id(setup: Setup() with { Files = [new SetupFile("one.ini", "aa"), new SetupFile("ONE.ini", "ab")] }).Problem(),
+        };
+        foreach (var s in sentences)
+        {
+            Assert.NotNull(s);
+            Assert.Null(AccessWording.Problem(s!));
+        }
+    }
+
 }
 
 /// <summary>The keys of a lost connection and the resolver contract the join uses (Codex's S0 review item 2). The resolver
@@ -258,9 +326,13 @@ public class AccessConnectionTests
     {
         var p = new Vector3(512, 256, 0); var q = new Vector3(512, 320, 0);
         Assert.True(AccessConnections.NavmeshEdge(Nav, 142, 145, p, q).Same(AccessConnections.NavmeshEdge(Nav, 145, 142, q, p)));
+        // Codex's recheck: the same undirected edge named from the other side had another key
+        Assert.Equal(AccessConnections.NavmeshEdge(Nav, 142, 145, p, q).Key, AccessConnections.NavmeshEdge(Nav, 145, 142, q, p).Key);
+        Assert.Equal(AccessConnections.NavmeshEdge(Nav, 142, 145, p, q).Key, AccessConnections.NavmeshEdge(Nav, 142, 145, q, p).Key);
         var up = AccessConnections.NavmeshEdge(Nav, 142, 145, p, q, directed: true);
         Assert.False(up.Same(AccessConnections.NavmeshEdge(Nav, 145, 142, p, q, directed: true)));
         Assert.True(up.Same(AccessConnections.NavmeshEdge(Nav, 142, 145, q, p, directed: true)));
+        Assert.NotEqual(up.Key, AccessConnections.NavmeshEdge(Nav, 145, 142, p, q, directed: true).Key);
         Assert.False(up.Same(AccessConnections.NavmeshEdge(Nav, 142, 145, p, q)));
     }
 
