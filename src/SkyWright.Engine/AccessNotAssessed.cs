@@ -58,6 +58,8 @@ public enum NotAssessedCode
     NpcStartOffWalkingGround,
     /// <summary>A named actor starts on intact walking ground inside an object (plan 13.28 (2)).</summary>
     NpcStartObstructed,
+    /// <summary>A named actor starts on navmesh too narrow for a strict start, with nothing over it (turn 7 ruling 4).</summary>
+    NpcStartOnNarrowNavmesh,
     /// <summary>A named actor's way continues through a door outdoors (plan 13.23 (1)); the outdoor legs of plan 13.9 are not
     /// built yet, so the way is open, never skipped.</summary>
     OutdoorLegUnmeasured,
@@ -222,6 +224,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.OriginNotFollowed] = ("that {actor} starts outside the rooms followed to {target}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts where there is no navmesh", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartObstructed] = ("that {actor} starts inside {object}", "starting place", "where {actor} starts"),
+        [NotAssessedCode.NpcStartOnNarrowNavmesh] = ("that {actor} starts on a narrow piece of navmesh", "width", "how narrow the navmesh is where {actor} starts"),
         [NotAssessedCode.OutdoorLegUnmeasured] = ("that the way from {place} continues outdoors through {object}", "name of the door", "which door leads outdoors"),
         [NotAssessedCode.DoorSceneUnread] = ("that the door {object} leads into {place}, which could not be read", "name of the place", "where the door leads"),
         [NotAssessedCode.NavmeshBorderMismatch] = ("a gap at the border of the navmesh of {mod}", "distance", "how far apart the two navmeshes end"),
@@ -303,6 +306,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.OriginNotFollowed] = ["actor", "start", "target"],
         [NotAssessedCode.NpcStartOffWalkingGround] = ["actor", "start"],
         [NotAssessedCode.NpcStartObstructed] = ["actor", "object", "mod", "start"],
+        [NotAssessedCode.NpcStartOnNarrowNavmesh] = ["actor", "start", "width"],
         [NotAssessedCode.OutdoorLegUnmeasured] = ["place", "object"],
         [NotAssessedCode.DoorSceneUnread] = ["object", "place"],
         [NotAssessedCode.NavmeshBorderMismatch] = ["mod", "place", "distance"],
@@ -434,6 +438,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcStartObstructed] = (
             "{actor} starts at {start} inside {object} from {mod}, on navmesh that is still there.",
             "Whether {actor} then walks to {target} depends on where the game puts an actor that starts inside an object."),
+        [NotAssessedCode.NpcStartOnNarrowNavmesh] = (
+            "{actor} starts at {start} on navmesh only {width} units wide, and nothing stands over it.",
+            "Whether {actor} then walks to {target} depends on how the game moves an actor from navmesh that narrow."),
         [NotAssessedCode.OutdoorLegUnmeasured] = (
             "The way from {place} to {target} continues outdoors through {object}.",
             "Whether {target} can be reached that way depends on the walk outdoors to another door."),
@@ -479,7 +486,7 @@ public static class NotAssessedOrder
     [
         NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
-        NotAssessedCode.DoorSceneUnread, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
+        NotAssessedCode.DoorSceneUnread, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,

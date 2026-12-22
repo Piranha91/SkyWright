@@ -616,6 +616,34 @@ public class AccessS2DetectionReviewTests
             Assert.Contains("Store", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["place"]);
     }
 
+    [Fact]
+    public void Ruling7_4_a_guest_on_a_navmesh_strip_too_narrow_to_stand_on_is_not_said_to_have_no_navmesh()
+    {
+        // Turn 7 ruling 4 (plan 13.30 (3)): Home's navmesh leaves out x 128..256 except a strip 12 u wide (y 250..262), and the
+        // guest stands on that strip at (192, 256); the floor is whole and nothing stands there. The strip is navmesh under the
+        // guest, too narrow for a strict start, so the use is open with the reason that says so and its width, never "no
+        // navmesh".
+        var s = new Scene("S2t7r4");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = Room(s, "Home", 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var d = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                            hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        var nav = NavShape.Grid(0, 0, 512, 512, 0, 64, (x, _) => x >= 128 && x < 256).DoorAt(new Vector2(32, 256), d.Here.Key);
+        Scene.Square(nav, 128, 250, 256, 262, 0, 0);
+        m.Navmesh(home, nav);
+        Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
+        Review.PlaceGuest(s, home, new Vector3(192, 256, 0), chair);
+        var rug = Review.Rug(s, hall);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug]));
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NpcStartOnNarrowNavmesh")),
+                     Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
+        Assert.Equal("12", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["width"]);
+    }
+
     // ---- turn 7 ruling 1 (plan 13.30 (5)): a sentence a modder reads says "navmesh", never "walking ground" -------------
 
     [Fact]

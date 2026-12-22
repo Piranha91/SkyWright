@@ -390,8 +390,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
     IReadOnlySet<int>? UsePoint(AccessNpcGround g, List<SeatApproach> stands, AccessPass pass) =>
         stands.Count == 0 ? null : stands.SelectMany(a => Near(g, a.Edge, BandOf(pass), g.Body(pass).StepUp)).ToHashSet();
 
-    /// <summary>Why a named actor has no strict start at <paramref name="p"/> (plan 13.23 (2), 13.28 (2)): no walking ground
-    /// underfoot; else an object whose shape could not be read over it; else the solid over it.</summary>
+    /// <summary>Why a named actor has no strict start at <paramref name="p"/> (plan 13.23 (2), 13.28 (2), 13.30 (3)): no navmesh
+    /// underfoot; else an object whose shape could not be read over it; else the solid over it; else navmesh too narrow for the
+    /// raster.</summary>
     static NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, FormKey actor, Vector3 p, string actorCell, string targetName)
     {
         string who = view.Name(actor), start = view.Place(actorCell);
@@ -401,12 +402,17 @@ sealed class NpcAccessRun(AccessCheckInput input)
             var why = g.Scene.Unread.First(x => x.Ref == u);
             return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(g.Scene.Refs[u].Key)), ("file", why.What), ("why", why.Why), ("target", targetName));
         }
-        // a solid where the actor stands, else one between it and the nearest walking ground under it
-        var near = g.Samples.Select((x, k) => (x, k)).Where(t => MathF.Abs(t.x.P.Z - p.Z) <= AccessNpcGround.Step * 4)
-                            .OrderBy(t => Vector2.DistanceSquared(new(t.x.P.X, t.x.P.Y), new(p.X, p.Y))).Select(t => t.x.P).Take(1);
-        var over = g.StoppersAt(p, AccessPass.Strict, null, unread: false).Concat(near.SelectMany(n => g.StoppersOn(p, n, AccessPass.Strict, null, unread: false)))
+        // a solid where the actor stands, else one between it and the samples of the triangle under it (a strict start is
+        // exactly those samples with a clear line, so with samples there and none clear a solid is on one of these lines)
+        var tri = g.TriangleUnder(p)!.Value;
+        var own = g.SamplesOf(tri).Select(k => g.Samples[k].P).ToList();
+        var over = g.StoppersAt(p, AccessPass.Strict, null, unread: false).Concat(own.SelectMany(n => g.StoppersOn(p, n, AccessPass.Strict, null, unread: false)))
                     .Where(o => g.Scene.Refs[o].Key != actor).FirstOrDefault(-1);
-        if (over < 0) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
+        // turn 7 ruling 4: navmesh underfoot, nothing unread and nothing standing there: the triangle is too narrow for the raster
+        if (over < 0 && own.Count == 0)
+            return NotAssessedReason.Of(NotAssessedCode.NpcStartOnNarrowNavmesh, ("actor", who), ("start", start), ("width", Num(g.NarrowestAcross(tri))), ("target", targetName));
+        if (over < 0)
+            throw new InvalidOperationException($"The NPC check found no reason why {who} has no start at {start}; this is a fault in SkyWright, please report it with this load order.");
         return NotAssessedReason.Of(NotAssessedCode.NpcStartObstructed, ("actor", who), ("object", view.Name(g.Scene.Refs[over].Key)), ("mod", g.Scene.Refs[over].Plugin),
                                     ("start", start), ("target", targetName));
     }
