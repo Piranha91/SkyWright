@@ -232,6 +232,10 @@ public static class AccessArmCensus
         public int BehindDoorCutOffCandidates { get; set; }
         public int NamedPaths { get; set; }
         public int NamedActorsNotPlaced { get; set; }
+        public int NamedWalkUses { get; set; }
+        public int NamedWalkUsesThroughOutside { get; set; }
+        public int NamedWalkUsesWithheld { get; set; }
+        public List<string> NamedWalkWithheldSample { get; set; } = new();
         public int MeasuredCells { get; set; }
         public Dictionary<string, int> UsesInDifferingCellsByClass { get; set; } = new();
         public Dictionary<string, int> UsesInMeasuredSetByClass { get; set; } = new();
@@ -381,18 +385,29 @@ public static class AccessArmCensus
 
         // ---- the closure (10R.3 item 3), named paths of both arms -------------------------------------------------------
         var paths = new List<AccessNamedPath>();
+        var actorPaths = new HashSet<(string Setup, string Actor, AccessNamedPath Path)>();
         foreach (var arm in new[] { prev, cand })
             foreach (var (target, list) in arm.Named)
             {
                 if (arm.Read.LastOf(target) is not { Interior: true } tl) continue;
                 foreach (var n in list)
                 {
-                    if (n.Actor is null) continue;
+                    if (n.Actor is not { } actor) continue;
                     if (n.ActorCell is not { } ac) { rep.NamedActorsNotPlaced++; continue; }
-                    paths.Add(new AccessNamedPath(n.ActorInterior ? ac.ToString() : AccessDoorEdge.Outside, tl.Cell.ToString()));
+                    var path = new AccessNamedPath(n.ActorInterior ? ac.ToString() : AccessDoorEdge.Outside, tl.Cell.ToString());
+                    paths.Add(path);
+                    actorPaths.Add((arm.Id, actor.ToString(), path));
                 }
             }
         paths = paths.Distinct().ToList(); rep.NamedPaths = paths.Count;
+        // each named actor's walks per setup (13.4): kept whatever brought a cell into the measured set; the census proves no
+        // outdoor leg, so a walk across the outside is kept as a dependency and its result withheld
+        var walkDeps = actorPaths.OrderBy(x => x.Setup, StringComparer.Ordinal).ThenBy(x => x.Actor, StringComparer.Ordinal)
+            .Select(x => AccessNamedWalks.Of(x.Setup, x.Actor, x.Path, x.Setup == prev.Id ? edgesPrev : edgesCand, input.Depth, input.WindowRadius)).ToList();
+        rep.NamedWalkUses = walkDeps.Count;
+        rep.NamedWalkUsesThroughOutside = walkDeps.Count(d => d.OutdoorSquares.Count > 0 || d.Path.ActorPlace == AccessDoorEdge.Outside);
+        rep.NamedWalkUsesWithheld = walkDeps.Count(d => d.IsWithheld);
+        rep.NamedWalkWithheldSample = walkDeps.Where(d => d.IsWithheld).Take(20).Select(d => $"{d.Setup}: {d.Withheld[0]}").ToList();
         var closure = AccessMeasuredSet.CloseFull(diffOf.Keys, squareUnits.Keys.ToHashSet(), edges, paths, input.Depth, input.WindowRadius);
         var measured = closure.Cells;
         rep.CrossArmOnlyCells = closure.CrossArmOnly.Count;
@@ -446,7 +461,7 @@ public static class AccessArmCensus
             var seen = new HashSet<string>(StringComparer.Ordinal);
             // over every measured cell a walk inside the set leads from (not only the least-depth links: a minimum-depth result is
             // never used to invalidate or reuse a cache entry, to decide a repair, or to prune a longer route)
-            foreach (var c in AccessMeasuredSet.Contributors(measured, edges, cell).Append(cell))
+            foreach (var c in AccessMeasuredSet.Contributors(measured, edges, cell, walkDeps).Append(cell))
             {
                 n += diffOf.TryGetValue(c, out var d) ? d.Count(u => !records || u.Kind != AccessUnitKind.Mesh) : 0;
                 foreach (var e in edges.Where(e => e.To == c && e.From == AccessDoorEdge.Outside && e.World is not null))
@@ -883,6 +898,7 @@ public static class AccessArmCensus
         md.AppendLine($"| cells added behind a door that every way in reaches through a measured cell | {r.BehindDoorCutOffCandidates:N0} |");
         md.AppendLine($"| exterior squares in door windows / differing / of those, in terrain heights | {r.ExteriorSquaresInWindows:N0} / {r.ExteriorSquaresDiffering:N0} / {r.WindowSquaresTerrainDiffering:N0} |");
         md.AppendLine($"| named actor paths followed / actors not placed | {r.NamedPaths:N0} / {r.NamedActorsNotPlaced:N0} |");
+        md.AppendLine($"| named actor uses per setup: all / with a walk across the outside / result withheld (a walk not followed) | {r.NamedWalkUses:N0} / {r.NamedWalkUsesThroughOutside:N0} / {r.NamedWalkUsesWithheld:N0} |");
         md.AppendLine($"| measured cells only a chain of one arm's door onto the other arm's door reaches | {r.CrossArmOnlyCells:N0} |");
         md.AppendLine($"| continuations left at the depth limit (listed below) | {r.UnvisitedAtDepthLimit:N0} |");
         md.AppendLine($"| movement setup files that differ between the arms | {r.MovementFilesDiffering.Count:N0} |");
@@ -921,6 +937,12 @@ public static class AccessArmCensus
         md.AppendLine().AppendLine("## Continuations left at the depth limit (first 40)").AppendLine();
         foreach (var c in r.UnvisitedAtDepthLimitSample) md.AppendLine($"- {c}");
         md.AppendLine();
+        if (r.NamedWalkWithheldSample.Count > 0)
+        {
+            md.AppendLine("## Named actor uses withheld: a walk that could not be followed (first 20)").AppendLine();
+            foreach (var c in r.NamedWalkWithheldSample) md.AppendLine($"- {c}");
+            md.AppendLine();
+        }
         if (r.MovementFilesDiffering.Count > 0) { md.AppendLine("## Movement setup files that differ").AppendLine(); foreach (var f in r.MovementFilesDiffering) md.AppendLine($"- {f}"); md.AppendLine(); }
         if (r.SynthesisRefusals.Count > 0) { md.AppendLine("## Synthesised arms that could not be built").AppendLine(); foreach (var (k, v) in r.SynthesisRefusals) md.AppendLine($"- {k}: {v}"); md.AppendLine(); }
         md.AppendLine($"Inputs pinned by content: {r.Inputs.Count:N0}. {r.SavedResultInOutput}").AppendLine();

@@ -454,8 +454,8 @@ public static class AccessArmCompare
 }
 
 /// <summary>One load door of an arm as the door graph takes it: the cell it stands in ("outside" for any exterior), the cell
-/// it leads to, the door reference, its lock (null: none), for an exterior door where it stands, and the arm it was read
-/// from (empty: not stated).</summary>
+/// it leads to, the door reference, its lock (null: none), for an exterior door where it stands (for a door out of an
+/// interior, where its far door stands outside), and the arm it was read from (empty: not stated).</summary>
 public sealed record AccessDoorEdge(string From, string To, string Door, AccessLockRecord? Lock, FormKey? World = null, (int X, int Y)? Grid = null,
                                     string Arm = "")
 {
@@ -475,7 +475,13 @@ public static class AccessDoorGraph
         foreach (var v in interiorViews)
             foreach (var r in v.Refs)
                 if (r.Ref.Teleport is { } tp && r.Presence.Enabled && Node(tp.Door) is { Length: > 0 } to)
-                    edges.Add(new AccessDoorEdge(v.Cell.ToString(), to, r.Ref.FormKey.ToString(), r.Lock, Arm: arm));
+                {
+                    // a door out of an interior carries where its far door stands outside (the place the walk comes out)
+                    FormKey? w = null; (int, int)? g = null;
+                    if (to == AccessDoorEdge.Outside && read.ExteriorRefs.TryGetValue(tp.Door, out var far) && far.R is { } fr)
+                    { w = far.World; g = AccessArmCompare.GridOf(fr.Position.X, fr.Position.Y); }
+                    edges.Add(new AccessDoorEdge(v.Cell.ToString(), to, r.Ref.FormKey.ToString(), r.Lock, w, g, arm));
+                }
         foreach (var (k, (p, world, r)) in read.ExteriorRefs)
             if (r?.Teleport is { } tp && read.PresenceOf(k).Enabled && Node(tp.Door) is { Length: > 0 } to && to != AccessDoorEdge.Outside)
                 edges.Add(new AccessDoorEdge(AccessDoorEdge.Outside, to, k.ToString(), read.LockOf(p, k), world, AccessArmCompare.GridOf(r.Position.X, r.Position.Y), arm));
@@ -753,12 +759,16 @@ public static class AccessMeasuredSet
     /// <summary>Every measured cell from which <paramref name="cell"/> can be reached inside the measured set, over every door
     /// of either arm between measured cells and every named-path link, by any walk (not only the shortest): the cells whose
     /// changes can reach a use in <paramref name="cell"/>. This is the set the census counts candidates over.</summary>
-    public static HashSet<string> Contributors(IReadOnlyDictionary<string, AccessMeasuredCell> set, IReadOnlyList<AccessDoorEdge> edges, string cell)
+    /// The cells on every named actor's walk to a target (<paramref name="walks"/>) count for that target whatever brought them
+    /// into the set: a target's own change does not hide the walk (Home, outside, Inn keeps Home when the Inn changed too).
+    public static HashSet<string> Contributors(IReadOnlyDictionary<string, AccessMeasuredCell> set, IReadOnlyList<AccessDoorEdge> edges, string cell,
+                                               IReadOnlyList<AccessNamedDependency>? walks = null)
     {
         var into = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         void Link(string from, string to) { if (from != to && set.ContainsKey(from) && set.ContainsKey(to)) (into.TryGetValue(to, out var l) ? l : into[to] = new()).Add(from); }
         foreach (var e in edges) Link(e.From, e.To);
         foreach (var (c, m) in set) foreach (var l in m.Via) Link(l.From, c);
+        foreach (var w in walks ?? []) foreach (var c in w.Cells) Link(c, w.Path.TargetCell);
         var seen = new HashSet<string>(StringComparer.Ordinal) { cell };
         var stack = new Stack<string>(); stack.Push(cell);
         while (stack.Count > 0)
@@ -794,6 +804,103 @@ public static class AccessMeasuredSet
             if (!reach.Contains(c.Cell)) res.Add(c.Cell);
         }
         return res;
+    }
+}
+
+/// <summary>What one named actor's use depends on in one setup (an arm), kept whatever brought any cell into the measured set:
+/// the actor, every cell on every simple door walk of at most the depth from the actor's place to the target, every door those
+/// walks use, and the outdoor squares around each place a walk crosses the outside (where it comes out and where it goes in).
+/// <see cref="Withheld"/> names each walk that could not be followed and where it stopped; a result that depends on such a walk
+/// is withheld, and the dependency is kept all the same. This is the input a later reuse key takes
+/// (<see cref="AccessNamedWalks.ReuseInput"/>).</summary>
+public sealed record AccessNamedDependency(string Setup, string Actor, AccessNamedPath Path, IReadOnlyList<string> Cells, IReadOnlyList<string> Doors,
+                                           IReadOnlyList<(FormKey World, int X, int Y)> OutdoorSquares, IReadOnlyList<string> Withheld, int Walks)
+{
+    public bool IsWithheld => Withheld.Count > 0;
+}
+
+/// <summary>The named actors' walks of one setup (13.4). The census does not measure outdoor reach, so a walk that crosses the
+/// outside is followed only where <c>outdoorProved</c> proves that leg for that exact pair of doors (the door the walk comes out
+/// by, or null when the actor itself stands outside, and the door it goes in by); a proof for one pair is never lent to another.</summary>
+public static class AccessNamedWalks
+{
+    public static AccessNamedDependency Of(string setup, string actor, AccessNamedPath n, IReadOnlyList<AccessDoorEdge> setupEdges, int depth, int windowRadius,
+                                           Func<AccessDoorEdge?, AccessDoorEdge, bool>? outdoorProved = null)
+    {
+        var adj = setupEdges.GroupBy(e => e.From, StringComparer.Ordinal)
+                            .ToDictionary(g => g.Key, g => g.OrderBy(e => e.To, StringComparer.Ordinal).ThenBy(e => e.Door, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+        var radj = setupEdges.GroupBy(e => e.To, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Select(e => e.From).Distinct().ToList(), StringComparer.Ordinal);
+        var rev = AccessMeasuredSet.Bounded(radj, n.TargetCell, depth);
+        var cells = new SortedSet<string>(StringComparer.Ordinal);
+        var doors = new SortedSet<string>(StringComparer.Ordinal);
+        var squares = new HashSet<(FormKey, int, int)>();
+        var withheld = new SortedSet<string>(StringComparer.Ordinal);
+        int walks = 0, steps = 0; bool stop = false;
+        var legs = new List<AccessDoorEdge>();
+        var onPath = new HashSet<string>(StringComparer.Ordinal) { n.ActorPlace };
+        string Place(AccessDoorEdge e) => e.World is { } w && e.Grid is { } g ? $"{e.Door} at {w}:{g.X},{g.Y}" : $"{e.Door} (where it stands outside is not read)";
+        void Square(AccessDoorEdge e) { if (e.World is { } w && e.Grid is { } g) squares.UnionWith(AccessMeasuredSet.Window(w, g, windowRadius)); }
+        void Found()
+        {
+            walks++;
+            string? stopped = null;
+            for (int i = 0; i < legs.Count; i++)
+            {
+                var e = legs[i]; doors.Add(e.Door);
+                if (e.From != AccessDoorEdge.Outside) cells.Add(e.From);
+                if (e.To != AccessDoorEdge.Outside) cells.Add(e.To);
+                if (e.From != AccessDoorEdge.Outside) continue;
+                // an outdoor leg: from the door before it (or the actor's own outdoor place) to this door
+                AccessDoorEdge? exit = i > 0 ? legs[i - 1] : null;
+                if (exit is not null) Square(exit);
+                Square(e);
+                if (stopped is null && outdoorProved?.Invoke(exit, e) != true)
+                    stopped = exit is null
+                        ? $"it starts outside and would go in by door {Place(e)}; no outdoor route from the actor's place to that door is proved"
+                        : $"it comes out by door {Place(exit)} and would go in by door {Place(e)}; no outdoor route between them is proved";
+            }
+            if (stopped is not null)
+                withheld.Add($"{actor}'s walk {string.Join(" > ", legs.Select(l => l.From).Append(n.TargetCell))} was not followed: {stopped}");
+        }
+        void Walk(string at, int left)
+        {
+            if (stop) return;
+            foreach (var e in adj.GetValueOrDefault(at) ?? [])
+            {
+                if (++steps > 200_000) { stop = true; return; }
+                legs.Add(e);
+                if (e.To == n.TargetCell) Found();
+                else if (left > 1 && !onPath.Contains(e.To) && rev.TryGetValue(e.To, out var rn) && rn <= left - 1)
+                {
+                    onPath.Add(e.To);
+                    Walk(e.To, left - 1);
+                    onPath.Remove(e.To);
+                }
+                legs.RemoveAt(legs.Count - 1);
+            }
+        }
+        if (n.ActorPlace != AccessDoorEdge.Outside) cells.Add(n.ActorPlace);
+        cells.Add(n.TargetCell);
+        if (n.ActorPlace != n.TargetCell) Walk(n.ActorPlace, depth);
+        if (stop) withheld.Add($"{actor}'s walks from {n.ActorPlace} to {n.TargetCell} are too many to follow; the ones past the first 200,000 steps were not followed");
+        if (n.ActorPlace != n.TargetCell && walks == 0)
+            withheld.Add($"{actor}'s walk from {n.ActorPlace} to {n.TargetCell} was not followed: no door walk of at most {depth} doors reaches the target");
+        return new AccessNamedDependency(setup, actor, n, cells.ToList(), doors.ToList(),
+            squares.OrderBy(q => q.Item1.ToString(), StringComparer.Ordinal).ThenBy(q => q.Item2).ThenBy(q => q.Item3).ToList(), withheld.ToList(), walks);
+    }
+
+    /// <summary>The reuse input of a named use: a hash over its setup, actor, target, and the current content token of every cell,
+    /// door and outdoor square it depends on. Any change to any of them changes it, so a saved answer is refused.</summary>
+    public static string ReuseInput(AccessNamedDependency d, Func<string, string> cellToken, Func<string, string> doorToken,
+                                    Func<(FormKey World, int X, int Y), string> squareToken)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(d.Setup).Append('\n').Append(d.Actor).Append('\n').Append(d.Path.ActorPlace).Append('\n').Append(d.Path.TargetCell).Append('\n');
+        foreach (var c in d.Cells) sb.Append("cell ").Append(c).Append('=').Append(cellToken(c)).Append('\n');
+        foreach (var x in d.Doors) sb.Append("door ").Append(x).Append('=').Append(doorToken(x)).Append('\n');
+        foreach (var q in d.OutdoorSquares) sb.Append("square ").Append(q.ToString()).Append('=').Append(squareToken(q)).Append('\n');
+        if (d.IsWithheld) sb.Append("withheld\n");
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sb.ToString())));
     }
 }
 
