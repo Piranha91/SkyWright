@@ -762,6 +762,99 @@ public class AccessCalibrationTests
                      Refused(ShippedWith(AccessBehaviours.NpcSeatUse, o => o["appliesTo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"actor\":{\"body\":\"adult\",\"raceHeight\":1,\"ownHeight\":1,\"placedScale\":1,\"underside\":\"flat\",\"gait\":\"walk\"}}"))));
     }
 
+    /// <summary>The scope a pick test states for a body of the animated-static layer with both conditions of the scan's trials.</summary>
+    static readonly AccessScopeClaim AnimStaticPick = new(Layer: "SKYL_ANIMSTATIC",
+        Holds: new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.TargetInViewAtTrialDistance, AccessScopeConditions.AimLineToBodyUnobstructed });
+
+    [Fact]
+    public void The_crosshairs_side_reach_is_a_row_with_each_targets_fit_apart_and_its_one_game_held_open()
+    {
+        // plan 13.45 (3), 13.47: lab/scan-shapes/REPORT.md (tables B and D), model-thinbare-cyl.out; looks of game c1
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.PlayerPickSideReach;
+        var e = cal.Entry(id);
+        Assert.Equal(("band", AccessEntryType.Threshold, (AccessFavours?)AccessFavours.Higher, "u"), (e.Status, e.Type, e.Favours, e.Unit));
+        // strict: the game's own pick radius; generous: the largest fitted R (the door's 16.58) + the eye-position error 0.32 +
+        // the bracket error, the larger figure 0.4, not rounded down
+        Assert.Equal(16.0f, e.Band.Strict);
+        Assert.True(e.Band.Generous is { } g && g >= 16.58f + 0.32f + 0.4f - 1e-4f && MathF.Abs(g - 17.3f) < 1e-4f, $"the generous end is {e.Band.Generous}");
+        Assert.Equal((false, true), (e.Band.GenerousInclusive, e.Band.StrictInclusive));
+        Assert.True(e.UnderLabRule);
+        // each target's counts apart; all from game c1
+        var strict = e.Counts.Where(c => c.At.SequenceEqual([16.0f])).Select(c => (c.Class[..c.Class.IndexOf(':')], c.Numerator, c.Denominator)).ToList();
+        Assert.Equal([("RChest", 135, 135), ("RDoor", 192, 192)], strict);
+        var generous = e.Counts.Where(c => c.At.SequenceEqual([17.3f])).Select(c => (c.Class[..c.Class.IndexOf(':')], c.Numerator, c.Denominator)).ToList();
+        Assert.Equal([("RChest", 0, 143), ("RDoor", 0, 204)], generous);
+        Assert.All(e.Counts, c => Assert.Equal([("c1", c.Denominator)], c.Games.Select(x => (x.Game, x.Trials))));
+        Assert.All(e.Counts, c => Assert.StartsWith("first person standing", c.Scope?.Technique ?? ""));
+        // the residuals apart: the chest's and the door's brackets are disjoint, so no common fit is entered
+        var chest = e.Observations.Single(o => o.Context.StartsWith("RChest, closed", StringComparison.Ordinal));
+        var door = e.Observations.Single(o => o.Context.StartsWith("RDoor, closed", StringComparison.Ordinal));
+        Assert.Equal((16.33f, 16.39f, 187, 187), (chest.Low, chest.High, chest.Numerator, chest.Denominator));
+        Assert.Equal((16.42f, 16.58f, 226, 226), (door.Low, door.High, door.Numerator, door.Denominator));
+        Assert.True(chest.High < door.Low);
+        Assert.Equal(door.High, e.Observations.Max(o => o.Context.Contains("closed", StringComparison.Ordinal) ? o.High : 0));
+        // the lever is an observation, not an end
+        var lever = e.Observations.Single(o => o.Context.StartsWith("RLever", StringComparison.Ordinal));
+        Assert.Equal((16.45f, 198, 201), (lever.Low, lever.Numerator, lever.Denominator));
+        Assert.Empty(e.Counts.Where(c => c.Class.Contains("RLever", StringComparison.Ordinal)));
+        // the scope: the animated-static layer, the target as in its trials, the stretch to the body unobstructed
+        Assert.Equal("SKYL_ANIMSTATIC", e.AppliesTo?.Layer);
+        Assert.Equal([AccessScopeConditions.TargetInViewAtTrialDistance, AccessScopeConditions.AimLineToBodyUnobstructed], e.AppliesTo!.Conditions);
+        Assert.Null(e.AppliesTo.Actor);
+        Assert.Contains("16.58 + 0.32 + 0.4 = 17.30", string.Join(" ", e.Evidence), StringComparison.Ordinal);
+        Assert.Contains("c2s and c2", string.Join(" ", e.Evidence), StringComparison.Ordinal);
+        Assert.Contains("Whether a static wall in that stretch cuts the reach is not measured", e.Known, StringComparison.Ordinal);
+
+        // one game: the settled view holds both ends open for the matching scope, by the lab's rule
+        var v = cal.ForScope(id, AnimStaticPick);
+        Assert.True(new AccessBand(null, false, null, false) == v.Band, $"the side reach reads as {v.Band}");
+        Assert.Equal("The strict end 16 u of 'player.pick-side-reach' is open for verdicts: it rests on 192 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs a second game.", v.StrictHeldOpen);
+        Assert.EndsWith("so it needs a second game.", v.GenerousHeldOpen);
+        // a caller that states no scope, a static body, an unsampled layer or one missing condition reads it open with its reason
+        string layerWhy(string stated) => $"The ends of 'player.pick-side-reach' hold only on bodies of the collision layer SKYL_ANIMSTATIC, the one its trials measured; {stated}, so neither end is settled for it.";
+        Assert.Equal(layerWhy("no layer was stated"), cal.ForVerdict(id).StrictHeldOpen);
+        Assert.Equal(layerWhy("the layer SKYL_STATIC was not measured"), cal.ForScope(id, AnimStaticPick with { Layer = "SKYL_STATIC" }).StrictHeldOpen);
+        Assert.Equal(layerWhy("the layer SKYL_CLUTTER was not measured"), cal.ForScope(id, AnimStaticPick with { Layer = "SKYL_CLUTTER" }).GenerousHeldOpen);
+        var noWall = AnimStaticPick with { Holds = new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.TargetInViewAtTrialDistance } };
+        Assert.Equal("The ends of 'player.pick-side-reach' hold only under the condition of its trials 'stretch between the aim line and the body unobstructed'; that was not stated for this use, so neither end is settled for it.",
+                     cal.ForScope(id, noWall).StrictHeldOpen);
+        Assert.Null(cal.StrictEnd(id));
+        Assert.Null(cal.GenerousEnd(id));
+        // a condition the reader does not know is refused: a detector could never state it
+        Assert.Equal(Because("the behaviour 'player.pick-side-reach' states a condition of its trials that is not one of 'stretch between the aim line and the body unobstructed', 'target in view at the distance of its trials'"),
+                     Refused(ShippedWith(id, o => o["appliesTo"]!["conditions"]!.AsArray().Add("lit"))));
+
+        // once a second game's scans are in, the matching scope gets both ends and nothing else does
+        var two = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(id, o =>
+        {
+            foreach (var c in o["counts"]!.AsArray().Select(n => n!.AsObject()))
+            {
+                c["games"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["game"] = "c2", ["trials"] = 4 });
+                c["denominator"] = (int)c["denominator"]! + 4;
+                if ((int)c["numerator"]! > 0) c["numerator"] = (int)c["numerator"]! + 4;
+            }
+        })), "two-games.json");
+        var both = two.ForScope(id, AnimStaticPick);
+        Assert.Equal(new AccessBand(17.3f, false, 16, true), both.Band);
+        Assert.StartsWith("RDoor (NorDoorSm01.nif, closed)", both.StrictScope?.Target ?? "");
+        Assert.True(new AccessBand(null, false, null, false) == two.ForVerdict(id).Band);
+        Assert.True(new AccessBand(null, false, null, false) == two.ForScope(id, AnimStaticPick with { Layer = "SKYL_STATIC" }).Band);
+    }
+
+    [Fact]
+    public void The_test_files_hold_the_side_reach_open()
+    {
+        foreach (var (name, cal) in EveryFile().Skip(1))
+        {
+            var e = cal.Entry(AccessBehaviours.PlayerPickSideReach);
+            Assert.Equal(("open", "u"), (e.Status, e.Unit));
+            Assert.True(OpenForVerdicts == cal.ForVerdict(AccessBehaviours.PlayerPickSideReach), name);
+            Assert.True(new AccessBand(null, false, null, false) == cal.ForScope(AccessBehaviours.PlayerPickSideReach, AnimStaticPick).Band, name);
+        }
+        Assert.DoesNotContain(AccessBehaviours.PlayerPickSideReach, AccessBehaviours.PerSetup);
+    }
+
     [Fact]
     public void The_running_jumps_run_up_is_an_open_row_that_withholds_a_use_reached_only_by_a_running_jump()
     {

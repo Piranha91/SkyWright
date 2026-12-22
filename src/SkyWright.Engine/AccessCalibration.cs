@@ -54,6 +54,7 @@ public static class AccessBehaviours
     public const string PlayerPickLength = "player.pick-length";
     public const string PlayerPickLineStops = "player.pick-line-stops";
     public const string PlayerAimLineSlit = "player.aim-line-slit";
+    public const string PlayerPickSideReach = "player.pick-side-reach";
     public const string PlayerPromptNeedsCollision = "player.prompt-needs-collision";
     public const string PlayerLoadDoorLanding = "player.load-door-landing";
     public const string PlayerLockKeyOnly = "player.lock.key-only";
@@ -82,7 +83,7 @@ public static class AccessBehaviours
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
         PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerJumpCeiling, PlayerJumpRunUp, PlayerJumpGapRunUp, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
-        PlayerPickLineStops, PlayerAimLineSlit, PlayerPromptNeedsCollision, PlayerLoadDoorLanding, PlayerLockKeyOnly, PlayerLockPickable,
+        PlayerPickLineStops, PlayerAimLineSlit, PlayerPickSideReach, PlayerPromptNeedsCollision, PlayerLoadDoorLanding, PlayerLockKeyOnly, PlayerLockPickable,
         LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
         LayerStaticStopsAim, LayersOther,
     ];
@@ -138,12 +139,26 @@ public sealed record AccessActorScope(AccessNpcBody Body, float RaceHeight, floa
     static bool Near(float a, float b) => MathF.Abs(a - b) < 1e-3f;
 }
 
-/// <summary>What a row's ends were measured on ("appliesTo" in the file): the NPC body its trials measured. A row with one
-/// gives its ends only to a caller whose stated scope matches (<see cref="AccessCalibration.ForScope"/>).</summary>
-public sealed record AccessRowScope(AccessActorScope? Actor);
+/// <summary>What a row's ends were measured on ("appliesTo" in the file): the NPC body its trials measured, the collision
+/// layer of the bodies its trials measured, and the conditions every trial had (names from <see cref="AccessScopeConditions"/>).
+/// A row with one gives its ends only to a caller whose stated scope matches every part (<see cref="AccessCalibration.ForScope"/>).</summary>
+public sealed record AccessRowScope(AccessActorScope? Actor, string? Layer, IReadOnlyList<string> Conditions);
 
-/// <summary>The scope a detector states for one use: the body of the NPC it judges (null when it states none).</summary>
-public sealed record AccessScopeClaim(AccessActorScope? Actor = null);
+/// <summary>The scope a detector states for one use: the body of the NPC it judges, the collision layer of the body it judges,
+/// and the conditions it has established for the use (names from <see cref="AccessScopeConditions"/>); null where it states none.</summary>
+public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null);
+
+/// <summary>The conditions a row's trials had that a detector must establish for a use before it reads the row's ends: one
+/// name each, the same in the file and in code (plan 13.45 (1), 13.47).</summary>
+public static class AccessScopeConditions
+{
+    /// <summary>The target is in the view and at the distance of the row's trials.</summary>
+    public const string TargetInViewAtTrialDistance = "target in view at the distance of its trials";
+    /// <summary>The straight stretch from the aim line's nearest point to the body is itself unobstructed (whether a static
+    /// wall there cuts the reach is not measured).</summary>
+    public const string AimLineToBodyUnobstructed = "stretch between the aim line and the body unobstructed";
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { TargetInViewAtTrialDistance, AimLineToBodyUnobstructed };
+}
 
 /// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>
 public sealed record AccessGameTrials(string Game, int Trials);
@@ -264,6 +279,12 @@ public sealed class AccessCalibration
     {
         if (scope.Actor is { } a && (claim?.Actor is not { } stated || !a.Matches(stated)))
             return $"The ends of '{id}' hold only for the NPC body its trials measured ({Describe(a)}); this NPC's body was not measured, so neither end is settled for it.";
+        if (scope.Layer is { } l && claim?.Layer != l)
+            return $"The ends of '{id}' hold only on bodies of the collision layer {l}, the one its trials measured; "
+                   + $"{(claim?.Layer is null ? "no layer was stated" : $"the layer {claim.Layer} was not measured")}, so neither end is settled for it.";
+        foreach (var c in scope.Conditions)
+            if (claim?.Holds is null || !claim.Holds.Contains(c))
+                return $"The ends of '{id}' hold only under the condition of its trials '{c}'; that was not stated for this use, so neither end is settled for it.";
         return null;
     }
 
@@ -617,8 +638,16 @@ public sealed class AccessCalibration
                 EnumField(ac, "underside", id, source, Undersides) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's underside"),
                 EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"));
         }
-        if (actor is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
-        return new AccessRowScope(actor);
+        string layer = Str(a, "layer", source, optional: true);
+        var conditions = new List<string>();
+        if (a.TryGetProperty("conditions", out var cs) && cs.ValueKind != JsonValueKind.Null)
+        {
+            if (cs.ValueKind != JsonValueKind.Array || cs.EnumerateArray().Any(c => c.ValueKind != JsonValueKind.String || !AccessScopeConditions.All.Contains(c.GetString()!)))
+                throw Refuse(source, $"the behaviour '{id}' states a condition of its trials that is not one of {string.Join(", ", AccessScopeConditions.All.Order().Select(c => "'" + c + "'"))}");
+            conditions.AddRange(cs.EnumerateArray().Select(c => c.GetString()!).Distinct(StringComparer.Ordinal));
+        }
+        if (actor is null && layer.Length == 0 && conditions.Count == 0) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
+        return new AccessRowScope(actor, layer.Length > 0 ? layer : null, conditions);
     }
 
     static float Positive(JsonElement o, string name, string id, string source) =>

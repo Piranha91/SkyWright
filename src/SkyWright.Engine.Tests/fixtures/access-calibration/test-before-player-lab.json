@@ -1347,6 +1347,28 @@
       "withholds": "loss by a blocked line through an opening narrower than 3 u"
     },
     {
+      "id": "player.pick-side-reach",
+      "row": "Player crosshair: side reach on animated-static bodies",
+      "quantity": "the side reach R of the crosshair: on a body of the animated-static collision layer, the crosshair also takes a target whose collision lies within R plus the body's own Havok radius of the aim line, measured sideways only (flat-ended), cut at the pick length and at the first other reference on the line",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file: no test case credits the crosshair's side reach.",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.45, 13.47)"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the vertical scans of games c2s and c2; the layer comparison and the blocked-side comparison (plan 13.47 (1), (5))",
+      "withholds": "a use whose pick turns on the crosshair taking a target off the thin aim ray"
+    },
+    {
       "id": "player.prompt-needs-collision",
       "row": "Pick length and what it is measured between (B-2)",
       "quantity": "whether an activator with no collision of its own shows no prompt at any distance",

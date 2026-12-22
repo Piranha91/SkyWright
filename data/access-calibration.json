@@ -5456,6 +5456,153 @@
       "withholds": "loss by a blocked line through an opening narrower than 3 u"
     },
     {
+      "id": "player.pick-side-reach",
+      "row": "Player crosshair: side reach on animated-static bodies",
+      "quantity": "the side reach R of the crosshair: on a body of the animated-static collision layer, the crosshair also takes a target whose collision lies within R plus the body's own Havok radius of the aim line, measured sideways only (flat-ended), cut at the pick length and at the first other reference on the line",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "band",
+      "appliesTo": {
+        "layer": "SKYL_ANIMSTATIC",
+        "conditions": [
+          "target in view at the distance of its trials",
+          "stretch between the aim line and the body unobstructed"
+        ]
+      },
+      "generous": 17.3,
+      "generousInclusive": false,
+      "strict": 16.0,
+      "strictInclusive": true,
+      "known": "On a body of the animated-static collision layer (SKYL_ANIMSTATIC) the crosshair also takes a target whose collision lies within a side reach R of the aim line plus the body's own Havok radius: sideways only, flat-ended, cut at the pick length and at the first other reference on the line. On a static body (SKYL_STATIC) the crosshair is a thin ray with no side reach (the map panel: 193 of 193 c1 looks with the thin ray alone; a side reach there gave 42 extra looks). Other layers were not sampled, so the row says nothing for them. Strict end 16.0 u: the game's own pick radius setting (fActivatePickRadius reads 16.0); every fitted R lies above it, and at R 16.0 the rule credits no look the game did not name (chest 135 of 135, door 192 of 192). Generous end 17.3 u = 16.58 (the largest fitted R, the door's) + 0.32 (the eye-position error: the camera, used as the eye, lies up to 0.32 u from the commanded eye) + 0.4 (the bracket error, the larger of the report's 0.3 to 0.4 u at 70 to 100 u) = 17.30 u, not rounded down (plan 13.47 (3)); no named look of either target lies beyond it. The chest and the door are fitted apart: chest R 16.33 to 16.39 on 187 of 187 looks, door R 16.42 to 16.58 on 226 of 226; the brackets are disjoint, so no common exact fit is claimed (plan 13.47 (2)). The lever (198 of 201 at R 16.45 with the handle turned 45 degrees; its rest pose is not established) is an observation, not an end. Game b5's reach looks (69 of 69 on each, at R 16.5) were not fitted and agree. The fit rests on one fresh game: the crosshair scans were made in game c1 alone (lab/RESULTS-c1.md, 'Crosshair scan'; lab/scan-shapes/REPORT.md, from runs/c1/log.jsonl); b5's looks test the rule at R 16.5 only and are not looks at either end. So the settled view holds both ends open until the vertical scans of games c2s and c2 are in (plan 13.20). Scope: the animated-static layer; the target in the view and at the distance of its trials (eye 76 to 157 u); the stretch between the aim line and the body unobstructed. Whether a static wall in that stretch cuts the reach is not measured (a lab test is being built, plan 13.47 (5)); a detector gets the ends only by stating that layer and both conditions (ForScope).",
+      "counts": [
+        {
+          "class": "RChest: c1 looks the rule credits at R 16.0, every one named by the game (143 named, 8 missed within one bracket of an edge, none credited that the game did not name)",
+          "at": [
+            16.0
+          ],
+          "numerator": 135,
+          "denominator": 135,
+          "scored": true,
+          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
+          "target": "RChest (Chest01.nif, closed): lid box and base box on the animated-static layer, Havok radius 3.0 and 7.0 u; eye 100.7 to 157.1 u from the scanned edges",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 135
+            }
+          ]
+        },
+        {
+          "class": "RDoor: c1 looks the rule credits at R 16.0, every one named by the game (204 named, 12 missed: 4 real, 8 within one bracket of an edge; none credited that the game did not name)",
+          "at": [
+            16.0
+          ],
+          "numerator": 192,
+          "denominator": 192,
+          "scored": true,
+          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
+          "target": "RDoor (NorDoorSm01.nif, closed): two panel boxes on the animated-static layer, Havok radius 5.41 and 4.63 u; eye 76.3 to 101.6 u from the scanned edges",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 192
+            }
+          ]
+        },
+        {
+          "class": "RChest: named c1 looks taken from beyond R 17.3 plus the body's radius off the thin ray: none of 143 (every named look lies within R 16.33)",
+          "at": [
+            17.3
+          ],
+          "numerator": 0,
+          "denominator": 143,
+          "scored": true,
+          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
+          "target": "RChest (Chest01.nif, closed): lid box and base box on the animated-static layer, Havok radius 3.0 and 7.0 u; eye 100.7 to 157.1 u from the scanned edges",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 143
+            }
+          ]
+        },
+        {
+          "class": "RDoor: named c1 looks taken from beyond R 17.3 plus the body's radius off the thin ray: none of 204 (every named look lies within R 16.42)",
+          "at": [
+            17.3
+          ],
+          "numerator": 0,
+          "denominator": 204,
+          "scored": true,
+          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
+          "target": "RDoor (NorDoorSm01.nif, closed): two panel boxes on the animated-static layer, Havok radius 5.41 and 4.63 u; eye 76.3 to 101.6 u from the scanned edges",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 204
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "RChest, closed: every one of the 187 c1 looks agrees with the rule for R from 16.33 to 16.39 (farthest named 16.326, nearest unnamed 16.392); the chest's own fit",
+          "low": 16.33,
+          "high": 16.39,
+          "numerator": 187,
+          "denominator": 187,
+          "scored": true
+        },
+        {
+          "context": "RDoor, closed: every one of the 226 c1 looks agrees with the rule for R from 16.42 to 16.58 (farthest named 16.422, nearest unnamed 16.578); the door's own fit, disjoint from the chest's, so no common exact fit is claimed",
+          "low": 16.42,
+          "high": 16.58,
+          "numerator": 226,
+          "denominator": 226,
+          "scored": true
+        },
+        {
+          "context": "RLever, handle turned 45 degrees (the scan's best pose; its rest pose is not established): 198 of 201 c1 looks agree at R 16.45 (3 missed within one bracket of an edge); an observation, not an end",
+          "low": 16.45,
+          "high": 16.45,
+          "numerator": 198,
+          "denominator": 201,
+          "scored": true
+        },
+        {
+          "context": "RChest, game b5: 69 of 69 first-person reach looks (standing and sneaking; a set the rule was not fitted to) agree at R 16.5",
+          "low": 16.5,
+          "high": 16.5,
+          "numerator": 69,
+          "denominator": 69,
+          "scored": true
+        },
+        {
+          "context": "RDoor, game b5: 69 of 69 first-person reach looks (standing and sneaking; a set the rule was not fitted to) agree at R 16.5",
+          "low": 16.5,
+          "high": 16.5,
+          "numerator": 69,
+          "denominator": 69,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/scan-shapes/REPORT.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/scan-shapes/model-thinbare-cyl.out",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/scan-shapes/b5check-thinbare-cyl.out",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (Crosshair scan)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.45, 13.47)",
+        "generous end: 16.58 + 0.32 + 0.4 = 17.30 u (largest fitted R, the door's; eye-position error; bracket error, the larger figure)",
+        "settling: the scans rest on game c1 alone; both ends stay open for verdicts until the vertical scans of games c2s and c2 are in"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the vertical scans of games c2s and c2; the layer comparison and the blocked-side comparison (plan 13.47 (1), (5))",
+      "withholds": "a use whose pick turns on the crosshair taking a target off the thin aim ray"
+    },
+    {
       "id": "player.prompt-needs-collision",
       "row": "Pick length and what it is measured between (B-2)",
       "quantity": "whether an activator with no collision of its own shows no prompt at any distance",
