@@ -8,7 +8,7 @@ namespace SkyWright.Engine;
 // ACCESS CALIBRATION (plan section 4, corrected after Codex's S0 review item 4): one data file, Data\access-calibration.json
 // (shipped from data\ by the build), with one entry per behaviour that decides a verdict. The access checks read every
 // threshold from it and from nowhere else, and only from its machine-readable fields (type, favours, unit, status, ends,
-// actor, effect, layer, answer, scope); the words (row, quantity, known) are for people and never decide anything. A
+// actor, effect, layer, answer, scope, appliesTo); the words (row, quantity, known) are for people and never decide anything. A
 // threshold has a generous end (the end that favours access) and a strict end (the end that is certain); a missing end is
 // open, and the two passes do the rest. An observation row keeps what was seen in its context and gives no end at all. A
 // model row gives one value that only the rule it names may use. The reader refuses a file it cannot read, or a test file,
@@ -112,6 +112,39 @@ public sealed record AccessSpan(float Low, float High);
 /// the trials had no use for, or did not measure, is null. A verdict may credit an end only inside the scope that settled it.</summary>
 public sealed record AccessTrialScope(string Technique, string? Target, AccessSpan? Start, AccessSpan? TakeOff);
 
+/// <summary>An NPC's body kind, as an actor scope states it.</summary>
+public enum AccessNpcBody { Adult, Child, Creature }
+
+/// <summary>The shape of the underside an NPC walked under, as an actor scope states it.</summary>
+public enum AccessUnderside { Flat, Round }
+
+/// <summary>How an NPC moved, as an actor scope states it: its default walk, a run, or fighting.</summary>
+public enum AccessGait { Walk, Run, Fight }
+
+/// <summary>An NPC body (plan 13.48 (2), 13.49): its kind; its race's height, its own height setting and its placed reference's
+/// scale, all applied when the NPC loads; the underside it is under; how it moves. A row's actor scope is the body its trials
+/// measured; a detector states the body of the NPC it judges, and only the same body gets the row's ends (no arithmetic on
+/// heights carries them to another, plan 13.44 (3)).</summary>
+public sealed record AccessActorScope(AccessNpcBody Body, float RaceHeight, float OwnHeight, float PlacedScale, AccessUnderside Underside, AccessGait Gait)
+{
+    /// <summary>The NPC's scale when it loads: its race's height times its own height setting times its placed scale.</summary>
+    public float LoadScale => RaceHeight * OwnHeight * PlacedScale;
+
+    /// <summary>Whether <paramref name="other"/> is this body: every field the same, each factor of the scale on its own.</summary>
+    public bool Matches(AccessActorScope other) =>
+        Body == other.Body && Near(RaceHeight, other.RaceHeight) && Near(OwnHeight, other.OwnHeight) && Near(PlacedScale, other.PlacedScale)
+        && Underside == other.Underside && Gait == other.Gait;
+
+    static bool Near(float a, float b) => MathF.Abs(a - b) < 1e-3f;
+}
+
+/// <summary>What a row's ends were measured on ("appliesTo" in the file): the NPC body its trials measured. A row with one
+/// gives its ends only to a caller whose stated scope matches (<see cref="AccessCalibration.ForScope"/>).</summary>
+public sealed record AccessRowScope(AccessActorScope? Actor);
+
+/// <summary>The scope a detector states for one use: the body of the NPC it judges (null when it states none).</summary>
+public sealed record AccessScopeClaim(AccessActorScope? Actor = null);
+
 /// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>
 public sealed record AccessGameTrials(string Game, int Trials);
 
@@ -170,8 +203,14 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     /// <summary>Whether the entry's ends rest on this lab's games and follow the lab's rule: a shipped threshold with an end
     /// that the file's "earlierSourceRows" does not name. Decided by that named source, never by the counts (plan 13.25 (1)).</summary>
     public bool UnderLabRule { get; init; }
-    /// <summary>The band as the detectors read it: a measured end the lab's rule has not settled is open, with its reason.</summary>
+    /// <summary>The band as the detectors read it: a measured end the lab's rule has not settled is open, with its reason. A
+    /// row with a scope of trials reads open here, with the reason; its ends are read through <see cref="ScopedVerdict"/>.</summary>
     public AccessVerdictBand Verdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
+    /// <summary>What the row's ends were measured on ("appliesTo"); null when the row states none.</summary>
+    public AccessRowScope? AppliesTo { get; init; }
+    /// <summary>The band a caller whose stated scope matches <see cref="AppliesTo"/> reads (the lab's rule applied as in
+    /// <see cref="Verdict"/>); the same as <see cref="Verdict"/> for a row with no scope.</summary>
+    public AccessVerdictBand ScopedVerdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
 }
 
 /// <summary>The file could not be used; the message is one plain sentence: what went wrong and what to try.</summary>
@@ -183,7 +222,7 @@ public sealed class AccessCalibration
     public const string Schema = "skywright-access-calibration";
     public const int Version = 2;
     public static readonly IReadOnlySet<string> Statuses = new HashSet<string>(StringComparer.Ordinal) { "measured", "band", "open", "rule", "observed", "model" };
-    public static readonly IReadOnlySet<string> Units = new HashSet<string>(StringComparer.Ordinal) { "u", "degrees", "times standing height" };
+    public static readonly IReadOnlySet<string> Units = new HashSet<string>(StringComparer.Ordinal) { "u", "degrees" };
 
     /// <summary>The answers a category may settle on: yes or no, except where a behaviour names its own (the entry-side sense).</summary>
     public static IReadOnlySet<string> AnswersOf(string id) =>
@@ -208,6 +247,32 @@ public sealed class AccessCalibration
     /// rule settles it, and the reason says why. A model row reads as open at both ends (plan 13.41 (3)); its value is read
     /// only through <see cref="ModelValue"/>, by the rule it names.</summary>
     public AccessVerdictBand ForVerdict(string id) => Entry(id).Verdict;
+    /// <summary>The band a verdict may use for one use whose scope the detector states (plan 13.48 (2), (4)): a row that states
+    /// what its ends were measured on gives them only when the claim matches every part of it, and otherwise reads open with the
+    /// reason; a row with no scope reads as <see cref="ForVerdict"/>.</summary>
+    public AccessVerdictBand ForScope(string id, AccessScopeClaim claim)
+    {
+        var e = Entry(id);
+        if (e.AppliesTo is null) return e.Verdict;
+        string? outside = OutsideScope(id, e.AppliesTo, claim);
+        return outside is null ? e.ScopedVerdict : HeldForScope(outside);
+    }
+
+    /// <summary>Null when <paramref name="claim"/> matches the row's scope, else the one plain sentence that says what it does
+    /// not match; a null claim states nothing.</summary>
+    static string? OutsideScope(string id, AccessRowScope scope, AccessScopeClaim? claim)
+    {
+        if (scope.Actor is { } a && (claim?.Actor is not { } stated || !a.Matches(stated)))
+            return $"The ends of '{id}' hold only for the NPC body its trials measured ({Describe(a)}); this NPC's body was not measured, so neither end is settled for it.";
+        return null;
+    }
+
+    static AccessVerdictBand HeldForScope(string why) => new(new AccessBand(null, false, null, false), why, why);
+
+    static string Describe(AccessActorScope a) =>
+        $"{(a.Body == AccessNpcBody.Adult ? "an adult" : a.Body == AccessNpcBody.Child ? "a child" : "a creature")} of race height {Num(a.RaceHeight)}, "
+        + $"own height setting {Num(a.OwnHeight)} and placed scale {Num(a.PlacedScale)}, so load-time scale {Num(a.LoadScale)}, "
+        + $"under a {(a.Underside == AccessUnderside.Flat ? "flat" : "round")} underside, {(a.Gait == AccessGait.Walk ? "walking" : a.Gait == AccessGait.Run ? "running" : "fighting")}";
     /// <summary>The end that favours access, as a verdict may use it (null: open, or measured and not yet settled).</summary>
     public float? GenerousEnd(string id) => ForVerdict(id).Band.Generous;
     /// <summary>The end that is certain, as a verdict may use it (null: open, or measured and not yet settled).</summary>
@@ -391,6 +456,7 @@ public sealed class AccessCalibration
         if (layer.Length > 0 && (type != AccessEntryType.Category || actor is null or AccessActorField.Both || effect is null))
             throw Refuse(source, $"the layer behaviour '{id}' must be a category naming one actor (npc or player) and one effect");
         if (layer.Length == 0 && effect is not null) throw Refuse(source, $"the behaviour '{id}' states an effect without a layer");
+        var appliesTo = AppliesTo(el, id, type, status, source);
 
         var counts = new List<AccessCount>();
         if (!el.TryGetProperty("counts", out var cs) || cs.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of counts");
@@ -500,9 +566,12 @@ public sealed class AccessCalibration
         // rule it names reads its value through the scoped accessor (ModelValue) alone
         string? modelHeld = status == "model"
             ? $"'{id}' is a model value that only the rule '{scope}' may use, through its scoped accessor, so it gives no settled end." : null;
-        var verdict = modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
+        var ruled = modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
             : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld)
               { GenerousScope = gHeld is null ? gBy?.Scope : null, StrictScope = sHeld is null ? sBy?.Scope : null };
+        // a row that states what its ends were measured on gives them only through ForScope, to a caller whose scope matches;
+        // every other reader gets the row open with the reason (plan 13.48 (2), (4))
+        var verdict = appliesTo is null ? ruled : HeldForScope(OutsideScope(id, appliesTo, null)!);
 
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
@@ -522,8 +591,39 @@ public sealed class AccessCalibration
         {
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
             Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict, UnderLabRule = underLabRule,
+            AppliesTo = appliesTo, ScopedVerdict = ruled,
         };
     }
+
+    static readonly Dictionary<string, AccessNpcBody> Bodies = new() { ["adult"] = AccessNpcBody.Adult, ["child"] = AccessNpcBody.Child, ["creature"] = AccessNpcBody.Creature };
+    static readonly Dictionary<string, AccessUnderside> Undersides = new() { ["flat"] = AccessUnderside.Flat, ["round"] = AccessUnderside.Round };
+    static readonly Dictionary<string, AccessGait> Gaits = new() { ["walk"] = AccessGait.Walk, ["run"] = AccessGait.Run, ["fight"] = AccessGait.Fight };
+
+    /// <summary>What a row's ends were measured on ("appliesTo"), or null when it states none. Only a threshold that is not a
+    /// model value has one; it names at least one thing, and an actor gives every one of its fields.</summary>
+    static AccessRowScope? AppliesTo(JsonElement el, string id, AccessEntryType type, string status, string source)
+    {
+        if (!el.TryGetProperty("appliesTo", out var a) || a.ValueKind == JsonValueKind.Null) return null;
+        if (type != AccessEntryType.Threshold) throw Refuse(source, $"the {type.ToString().ToLowerInvariant()} '{id}' states a scope of trials, which only a threshold has");
+        if (status == "model") throw Refuse(source, $"the model value '{id}' states a scope of trials, and only the one rule it names may use it");
+        if (a.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the scope of trials of '{id}' is not a JSON object");
+        AccessActorScope? actor = null;
+        if (a.TryGetProperty("actor", out var ac) && ac.ValueKind != JsonValueKind.Null)
+        {
+            if (ac.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the actor of '{id}' is not a JSON object");
+            actor = new AccessActorScope(
+                EnumField(ac, "body", id, source, Bodies) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's body"),
+                Positive(ac, "raceHeight", id, source), Positive(ac, "ownHeight", id, source), Positive(ac, "placedScale", id, source),
+                EnumField(ac, "underside", id, source, Undersides) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's underside"),
+                EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"));
+        }
+        if (actor is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
+        return new AccessRowScope(actor);
+    }
+
+    static float Positive(JsonElement o, string name, string id, string source) =>
+        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && float.IsFinite(v.GetSingle()) && v.GetSingle() > 0 ? v.GetSingle()
+        : throw Refuse(source, $"the behaviour '{id}' does not state its actor's {name} as a positive number");
 
     /// <summary>Whether every value of a count is the end itself, or rounds to it on the end's side: only then are all its
     /// trials attempts at that end's own value.</summary>

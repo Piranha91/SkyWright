@@ -15,6 +15,8 @@ public class AccessCalibrationTests
     [Fact]
     public void The_shipped_file_reads_and_holds_every_behaviour()
     {
+        var refused = Record.Exception(() => AccessCalibration.ReadFile(ShippedPath));
+        Assert.True(refused is null, $"the shipped file is refused: {refused?.Message}");
         var cal = AccessCalibration.ReadFile(ShippedPath);
         Assert.Equal("shipped", cal.Purpose);
         Assert.Equal(AccessBehaviours.All.Order(), cal.Entries.Keys.Order());
@@ -188,7 +190,7 @@ public class AccessCalibrationTests
     [Fact]
     public void Invalid_units_reversed_or_negative_ends_and_a_type_that_does_not_fit_are_refused()
     {
-        Assert.Equal(Because("the threshold 'npc.step-up' states the unit 'cm', which is not one of degrees, times standing height, u"), Refused(ShippedWith("npc.step-up", o => o["unit"] = "cm")));
+        Assert.Equal(Because("the threshold 'npc.step-up' states the unit 'cm', which is not one of degrees, u"), Refused(ShippedWith("npc.step-up", o => o["unit"] = "cm")));
         Assert.Equal(Because("the category 'npc.seat-use' states a unit, which only a threshold has"), Refused(ShippedWith("npc.seat-use", o => o["unit"] = "u")));
         Assert.Equal(Because("the ends of 'npc.step-up' are reversed: its generous end must be at least its strict end"),
                      Refused(ShippedWith("npc.step-up", o => { o["generous"] = 60; })));
@@ -639,46 +641,125 @@ public class AccessCalibrationTests
 
     static readonly AccessVerdictBand OpenForVerdicts = new(new AccessBand(null, false, null, false), null, null);
 
+    /// <summary>The NPC body the overhead ladder measured (lab/phaseD/OVERHEAD-TOTALS-H1H2.md, "standard"): an adult Nord,
+    /// race height 1.03, its own height setting 1.0, no placed scale, under a flat underside, walking to a chair.</summary>
+    static readonly AccessActorScope LadderNpc = new(AccessNpcBody.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+
     [Fact]
-    public void An_NPCs_head_room_is_an_open_band_in_standing_heights_that_keeps_the_one_earlier_trial()
+    public void An_NPCs_head_room_is_in_units_above_the_feet_with_both_ends_settled_for_the_measured_body_only()
     {
-        foreach (var (name, cal) in EveryFile())
+        // plan 13.44 (2), 13.48, 13.49: lab/phaseD/OVERHEAD-TOTALS-H1H2.md, games H1overhead and H2overhead, 2 attempts each
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcHeadRoom;
+        var e = cal.Entry(id);
+        Assert.Equal(("band", AccessEntryType.Threshold, (AccessFavours?)AccessFavours.Lower, "u"), (e.Status, e.Type, e.Favours, e.Unit));
+        Assert.Equal(new AccessBand(128, false, 136, true), e.Band);
+        Assert.True(e.UnderLabRule);
+        // every rung: 4 attempts over the two games, one outcome (moved by the game counts as not walked under)
+        foreach (var (at, n) in new[] { (96f, 0), (104f, 0), (112f, 0), (120f, 0), (128f, 0), (136f, 4), (144f, 4), (160f, 4) })
         {
-            Assert.Contains(AccessBehaviours.NpcHeadRoom, cal.Entries.Keys);
-            var e = cal.Entry(AccessBehaviours.NpcHeadRoom);
-            Assert.Equal(("open", AccessEntryType.Threshold, (AccessFavours?)AccessFavours.Lower, "times standing height"), (e.Status, e.Type, e.Favours, e.Unit));
-            // both ends open as measured and as a verdict reads them: never zero, and no reason, because nothing is held
-            Assert.Equal(new AccessBand(null, false, null, false), e.Band);
-            Assert.True(OpenForVerdicts == cal.ForVerdict(AccessBehaviours.NpcHeadRoom), $"{name}: the head room reads as {cal.ForVerdict(AccessBehaviours.NpcHeadRoom)} for verdicts");
-            Assert.Null(cal.StrictEnd(AccessBehaviours.NpcHeadRoom));
-            Assert.Null(cal.GenerousEnd(AccessBehaviours.NpcHeadRoom));
-            Assert.False(cal.IsSettled(AccessBehaviours.NpcHeadRoom));
-            Assert.False(e.UnderLabRule);
-            Assert.Null(cal.ModelValue(AccessBehaviours.NpcHeadRoom, "strict head-room test"));
-            Assert.Empty(e.Counts);
-            Assert.Equal("NPC ways under a solid lower than the NPC's standing height", e.Withholds);
-            // the one earlier trial, from the research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02 (Part C, Station 1, the
-            // overhead ladder) that ROUTE-CUT-RULE-2026-09-02 uses: a scale-1 Nord of race height 1.03 (132 u nominal; standing
-            // height 128 x 1.03 = 131.84 u), one commanded walker, one attempt per rung, undersides 100 (stopped), 120, 140 and
-            // 160 u (passed under) above the navmesh; the navmesh floated 10.0 u over the floor at that station (addendum Q24),
-            // so each underside stood 10 u higher above the feet. Low is the record's navmesh height, high the height above the
-            // feet, each over 131.84: 100/131.84 = 0.7585, 110/131.84 = 0.8343; 120 -> 0.9102, 0.9860; 140 -> 1.0619, 1.1377;
-            // 160 -> 1.2136, 1.2894.
-            var expected = new (float Low, float High, int N)[] { (0.7585f, 0.8343f, 0), (0.9102f, 0.9860f, 1), (1.0619f, 1.1377f, 1), (1.2136f, 1.2894f, 1) };
-            Assert.Equal(expected.Length, e.Observations.Count);
-            for (int i = 0; i < expected.Length; i++)
-            {
-                var o = e.Observations[i];
-                Assert.True(MathF.Abs(o.Low - expected[i].Low) < 1e-4f && MathF.Abs(o.High - expected[i].High) < 1e-4f,
-                            $"{name}: rung {i} reads {o.Low}..{o.High}, not {expected[i].Low}..{expected[i].High}");
-                Assert.Equal((expected[i].N, 1, true), (o.Numerator, o.Denominator, o.Scored));
-            }
-            Assert.Contains("research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02", e.Evidence);
-            Assert.Contains("research record ROUTE-CUT-RULE-2026-09-02", e.Evidence);
-            // the expectation that an NPC walks under a solid higher than itself is provisional and no rule may use it (plan 13.39)
-            Assert.Contains("provisional", e.Known, StringComparison.Ordinal);
-            Assert.Contains("no rule may use it", e.Known, StringComparison.Ordinal);
+            var k = e.Counts.Single(c => c.At.SequenceEqual([at]));
+            Assert.Equal((n, 4), (k.Numerator, k.Denominator));
+            Assert.Equal([("H1overhead", 2), ("H2overhead", 2)], k.Games.Select(g => (g.Game, g.Trials)));
+            Assert.Equal("the default walk to a chair at walking pace", k.Scope?.Technique);
         }
+        // the controls are counts of another condition: no value, so they settle nothing
+        var noBeam = e.Counts.Single(c => c.Class.StartsWith("no beam (control)", StringComparison.Ordinal));
+        Assert.Equal((4, 4, 0), (noBeam.Numerator, noBeam.Denominator, noBeam.At.Count));
+        var wall = e.Counts.Single(c => c.Class.StartsWith("wall to the floor (control)", StringComparison.Ordinal));
+        Assert.Equal((0, 2, 0), (wall.Numerator, wall.Denominator, wall.At.Count));
+        Assert.Equal([("H1overhead", 1), ("H2overhead", 1)], wall.Games.Select(g => (g.Game, g.Trials)));
+
+        // the scope a detector reads: race height 1.03, own height 1.0, no placed scale (load-time scale 1.03), flat
+        // underside, walking
+        Assert.True(e.AppliesTo?.Actor is not null, "the head room states no actor scope");
+        Assert.True(e.AppliesTo.Actor.Matches(LadderNpc), $"the head room's actor is {e.AppliesTo.Actor}");
+        Assert.True(MathF.Abs(e.AppliesTo.Actor.LoadScale - 1.03f) < 1e-3f, $"load-time scale {e.AppliesTo.Actor.LoadScale}");
+
+        // the measured body gets both ends, with the scope of the trials that settled them
+        var mine = cal.ForScope(id, new AccessScopeClaim(LadderNpc));
+        Assert.Equal(new AccessBand(128, false, 136, true), mine.Band);
+        Assert.Equal(((string?)null, (string?)null), (mine.GenerousHeldOpen, mine.StrictHeldOpen));
+        Assert.Equal("the default walk to a chair at walking pace", mine.StrictScope?.Technique);
+        Assert.Equal("the default walk to a chair at walking pace", mine.GenerousScope?.Technique);
+
+        // a caller that states no body, or another body, gets the row open: this NPC's body was not measured
+        string why = "The ends of 'npc.head-room' hold only for the NPC body its trials measured (an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking); this NPC's body was not measured, so neither end is settled for it.";
+        var others = new (string Name, AccessScopeClaim? Claim)[]
+        {
+            ("no scope", null),
+            ("no body", new AccessScopeClaim()),
+            ("placed scale 1.3", new(LadderNpc with { PlacedScale = 1.3f })),
+            ("own height 1.3", new(LadderNpc with { OwnHeight = 1.3f })),
+            ("own height 0.9", new(LadderNpc with { OwnHeight = 0.9f })),
+            ("race height 1.0", new(LadderNpc with { RaceHeight = 1.0f })),
+            ("race 1.0, own 1.03: the same load-time scale", new(LadderNpc with { RaceHeight = 1.0f, OwnHeight = 1.03f })),
+            ("a child", new(LadderNpc with { Body = AccessNpcBody.Child })),
+            ("a creature", new(LadderNpc with { Body = AccessNpcBody.Creature })),
+            ("a round underside", new(LadderNpc with { Underside = AccessUnderside.Round })),
+            ("running", new(LadderNpc with { Gait = AccessGait.Run })),
+            ("fighting", new(LadderNpc with { Gait = AccessGait.Fight })),
+        };
+        foreach (var (name, claim) in others)
+        {
+            var v = claim is null ? cal.ForVerdict(id) : cal.ForScope(id, claim);
+            Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{name}: the head room reads as {v.Band}");
+            Assert.Equal((why, why), (v.GenerousHeldOpen, v.StrictHeldOpen));
+            Assert.Equal(((AccessTrialScope?)null, (AccessTrialScope?)null), (v.GenerousScope, v.StrictScope));
+        }
+        Assert.Null(cal.StrictEnd(id));
+        Assert.Null(cal.GenerousEnd(id));
+        Assert.False(cal.IsSettled(id));
+
+        // the NPC whose placed reference carries scale 1.3 in the plugin: observations, never ends (plan 13.49 (1))
+        foreach (var h in new[] { 145.6f, 166.4f, 187.2f })
+        {
+            var o = e.Observations.Single(x => MathF.Abs(x.Low - h) < 1e-3f);
+            Assert.Equal((h, 4, 4, true), (o.High, o.Numerator, o.Denominator, o.Scored));
+            Assert.Contains("placed reference carries scale 1.3", o.Context, StringComparison.Ordinal);
+        }
+        Assert.Contains("Its top lies below 145.6 u and is not placed", e.Known, StringComparison.Ordinal);
+        Assert.Contains("Run-time SetScale on an NPC has not been measured", e.Known, StringComparison.Ordinal);
+        // the one earlier trial (Ratway hall), now in u: low the record's height above the navmesh, high above the feet
+        foreach (var (lo, hi, n) in new[] { (100f, 110f, 0), (120f, 130f, 1), (140f, 150f, 1), (160f, 170f, 1) })
+            Assert.Contains(e.Observations, o => o.Low == lo && o.High == hi && o.Numerator == n && o.Denominator == 1);
+        Assert.Equal(7, e.Observations.Count);
+        Assert.Contains(LabPhaseD + "OVERHEAD-TOTALS-H1H2.md", e.Evidence);
+        Assert.Contains(LabPhaseD + "runs/H1overhead/restoration.json", e.Evidence);
+        Assert.Contains(LabPhaseD + "runs/H2overhead/restoration.json", e.Evidence);
+        Assert.DoesNotContain("standing height", e.Quantity, StringComparison.Ordinal);
+    }
+
+    const string LabPhaseD = "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/";
+
+    [Fact]
+    public void The_test_files_keep_the_head_room_open_in_units_with_the_one_earlier_trial()
+    {
+        foreach (var (name, cal) in EveryFile().Skip(1))
+        {
+            var e = cal.Entry(AccessBehaviours.NpcHeadRoom);
+            Assert.Equal(("open", "u"), (e.Status, e.Unit));
+            Assert.Equal(new AccessBand(null, false, null, false), e.Band);
+            Assert.True(new AccessBand(null, false, null, false) == cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc)).Band, name);
+            Assert.Equal([(100f, 110f), (120f, 130f), (140f, 150f), (160f, 170f)], e.Observations.Select(o => (o.Low, o.High)));
+        }
+    }
+
+    [Fact]
+    public void A_fraction_of_standing_height_is_no_longer_a_unit_and_a_bad_scope_is_refused()
+    {
+        // plan 13.44 (2): the head room is a height in u; no row is measured in standing heights
+        Assert.DoesNotContain("times standing height", AccessCalibration.Units);
+        Assert.Equal(Because("the threshold 'npc.head-room' states the unit 'times standing height', which is not one of degrees, u"),
+                     Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["unit"] = "times standing height")));
+        Assert.Equal(Because("the behaviour 'npc.head-room' states the body 'teen', which is not one of adult, child, creature"),
+                     Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["appliesTo"]!["actor"]!["body"] = "teen")));
+        Assert.Equal(Because("the behaviour 'npc.head-room' does not state its actor's placedScale as a positive number"),
+                     Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["appliesTo"]!["actor"]!.AsObject().Remove("placedScale"))));
+        Assert.Equal(Because("the behaviour 'npc.head-room' states a scope of trials that names nothing"),
+                     Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["appliesTo"] = new System.Text.Json.Nodes.JsonObject())));
+        Assert.Equal(Because("the category 'npc.seat-use' states a scope of trials, which only a threshold has"),
+                     Refused(ShippedWith(AccessBehaviours.NpcSeatUse, o => o["appliesTo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"actor\":{\"body\":\"adult\",\"raceHeight\":1,\"ownHeight\":1,\"placedScale\":1,\"underside\":\"flat\",\"gait\":\"walk\"}}"))));
     }
 
     [Fact]
@@ -989,14 +1070,5 @@ public class AccessCalibrationTests
         Assert.Contains("c1", o.Context, StringComparison.Ordinal);
         // the row speaks for a sprint with its run-up and does not clear a seam for a walking player (plan 13.50 (1))
         Assert.Contains("does not clear a seam for a walking player", e.Known, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void A_threshold_may_be_measured_in_standing_heights()
-    {
-        // the head room is a fraction of the NPC's own standing height; any other unit is still refused
-        Assert.Contains("times standing height", AccessCalibration.Units);
-        Assert.Equal(Because("the threshold 'npc.step-up' states the unit 'standing heights', which is not one of degrees, times standing height, u"),
-                     Refused(ShippedWith("npc.step-up", o => o["unit"] = "standing heights")));
     }
 }

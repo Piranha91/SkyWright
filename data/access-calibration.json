@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "shipped",
-  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. A unit of 'times standing height' is a fraction of the NPC's own standing height: 128 u times its race's height, its own height setting and its placed scale. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts.",
+  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts. A row may say what its ends were measured on in 'appliesTo': the NPC body ('actor': body adult, child or creature; raceHeight, ownHeight and placedScale, all applied when the NPC loads; underside flat or round; gait walk, run or fight), the collision 'layer' of the target, and 'conditions' every trial had. Such a row gives its ends only to a detector that states its own scope and matches every one of them (ForScope); any other caller reads the row as open, with the reason.",
   "earlierSourceRows": [
     "npc.step-up",
     "npc.narrowing",
@@ -329,59 +329,295 @@
     {
       "id": "npc.head-room",
       "row": "NPC head room",
-      "quantity": "the height of a solid's underside above a walking humanoid NPC's feet, as a fraction of the NPC's standing height (128 u times its race's height, its own height setting and its placed scale), at or above which it walks under",
+      "quantity": "the height of a solid's flat underside above a walking humanoid NPC's feet, in u, at or above which it walks under; the ends hold only for the NPC body the trials measured (appliesTo)",
       "type": "threshold",
       "favours": "lower",
-      "unit": "times standing height",
-      "status": "open",
-      "generous": null,
+      "unit": "u",
+      "status": "band",
+      "appliesTo": {
+        "actor": {
+          "body": "adult",
+          "raceHeight": 1.03,
+          "ownHeight": 1.0,
+          "placedScale": 1.0,
+          "underside": "flat",
+          "gait": "walk"
+        }
+      },
+      "generous": 128,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Open: neither end is measured. The strict end is the lowest fraction walked under every time; the generous end is the highest fraction refused every time. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03 (132 u nominal; 128 x 1.03 = 131.84 u), one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The record gives the heights from the navmesh, which floated 10.0 u over the collision floor at that station (its addendum Q24), so each underside stood about 10 u higher above the feet: each observation's low is the navmesh height and its high the height above the feet, both over 131.84 u. One walker and one attempt per rung in one game settle neither end under the lab's rule (plan 13.20). The expectation that an NPC walks under a solid whose underside is higher than its own standing height is provisional: it is what the two highest rungs of the lab's overhead ladder test, it settles nothing and no rule may use it.",
-      "counts": [],
+      "strict": 136,
+      "strictInclusive": true,
+      "known": "Both ends are settled under the lab's rule for one NPC body only, the one the overhead ladder measured: an adult Nord of race height 1.03 with its own height setting 1.0 and no placed scale (load-time scale 1.03, standing height 131.84 u), walking to a chair at walking pace (its default walk), under a flat box-beam underside, feet, floor and navmesh level (games H1overhead and H2overhead, 4 attempts per rung over the two, one outcome per rung). The generous end, 128 u, is the highest underside it never walked under (96 to 128 u, 0 of 4 each: it stopped 22 to 23 u short of the beam face, 11 u short at 128 u, and the game moved it about 100 u in one frame after 15 to 34 s, which counts as not walked under). The strict end, 136 u, is the lowest underside it walked under every time (136, 144 and 160 u, 4 of 4 each). Controls: no beam, walked through 4 of 4; a wall to the floor, stopped 23 u short and moved by the game 2 of 2 (one per game; a control signature below the row rule); 24 of 24 beam heights read back 0.0 u off the manifest; outfits read clothed on every sample; the lab restored after both games. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and any other load-time scale; a detector gets the ends only by stating the NPC's body (ForScope) and only when it is this one, and any other NPC is not settled, with the reason that its body was not measured (plan 13.48 (4): carrying the ends to other bodies waits for the own-height game). An NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3) walked under 145.6, 166.4 and 187.2 u, 4 of 4 each over the two games: these are observations, never ends. Its top lies below 145.6 u and is not placed; a top growing in proportion to scale (171 u) is ruled out, a smaller growth is not, so the top is not called unchanged (plan 13.49 (1)). Run-time SetScale on an NPC has not been measured. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20).",
+      "counts": [
+        {
+          "class": "flat beam underside 96 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            96
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 104 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            104
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 112 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            112
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 120 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            120
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 128 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 136 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "at": [
+            136
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 144 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "at": [
+            144
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 160 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "at": [
+            160
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "no beam (control), lane PDHCtl (H1overhead 2, H2overhead 2): walked through",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "wall to the floor (control), lane PDHWall (H1overhead 1, H2overhead 1): stopped 23 u short, moved by the game at about 22 s, never walked through",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 1
+            },
+            {
+              "game": "H2overhead",
+              "trials": 1
+            }
+          ]
+        }
+      ],
       "observations": [
         {
+          "context": "an NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3; lane PDHS112): walked under a flat underside 145.6 u above the feet, 4 of 4 (H1overhead 2, H2overhead 2)",
+          "low": 145.6,
+          "high": 145.6,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "an NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3; lane PDHS128): walked under a flat underside 166.4 u above the feet, 4 of 4 (H1overhead 2, H2overhead 2)",
+          "low": 166.4,
+          "high": 166.4,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "an NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3; lane PDHS144): walked under a flat underside 187.2 u above the feet, 4 of 4 (H1overhead 2, H2overhead 2)",
+          "low": 187.2,
+          "high": 187.2,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
           "context": "overhead ladder, Ratway hall: beam underside 100 u above the navmesh (110 u above the feet), stopped 17 u short (0 of 1 walked under)",
-          "low": 0.7585,
-          "high": 0.8343,
+          "low": 100,
+          "high": 110,
           "numerator": 0,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 120 u above the navmesh (130 u above the feet), steered aside and passed under (1 of 1)",
-          "low": 0.9102,
-          "high": 0.986,
+          "low": 120,
+          "high": 130,
           "numerator": 1,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 140 u above the navmesh (150 u above the feet), passed under without reacting (1 of 1)",
-          "low": 1.0619,
-          "high": 1.1377,
+          "low": 140,
+          "high": 150,
           "numerator": 1,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 160 u above the navmesh (170 u above the feet), passed under without reacting (1 of 1)",
-          "low": 1.2136,
-          "high": 1.2894,
+          "low": 160,
+          "high": 170,
           "numerator": 1,
           "denominator": 1,
           "scored": true
         }
       ],
       "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/OVERHEAD-TOTALS-H1H2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/OVERHEAD-TOTALS-H1H2.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-H1overhead.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-H2overhead.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/H1overhead/restoration.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/H2overhead/restoration.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.44, 13.48, 13.49)",
         "research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02",
         "research record ROUTE-CUT-RULE-2026-09-02"
       ],
       "date": "2026-12-22",
       "owner": "the NPC lab lane",
-      "test": "an overhead ladder in the NPC route game, undersides from 96 to 160 u above the feet, two rungs of it above standing height (plan 13.38 (2))",
-      "withholds": "NPC ways under a solid lower than the NPC's standing height"
+      "test": "the own-height game (H3overheadN) and the next build's rows: own height 1.3 and placed scale 1.3 at 120 to 144 u, own height 0.9 at 104 to 128 u (plan 13.49 (3))",
+      "withholds": "NPC ways under a solid whose underside is lower than the strict end, and every way under a solid for an NPC body the ladder did not measure"
     },
     {
       "id": "npc.walking-ground-gap",
