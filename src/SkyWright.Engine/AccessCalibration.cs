@@ -209,6 +209,12 @@ public sealed record AccessVerdictBand(AccessBand Band, string? GenerousHeldOpen
     /// <summary>The scope of the trials that settled the strict end under the lab's rule; null when the end is open or the row
     /// is exempt from the rule.</summary>
     public AccessTrialScope? StrictScope { get; init; }
+    /// <summary>The scopes of every count that settles the generous end under the lab's rule on its own, in the file's order
+    /// (one per pace or technique that settled it; turn 11); empty when the end is open or the row is exempt.</summary>
+    public IReadOnlyList<AccessTrialScope> GenerousSettledBy { get; init; } = Array.Empty<AccessTrialScope>();
+    /// <summary>The scopes of every count that settles the strict end under the lab's rule on its own, in the file's order;
+    /// empty when the end is open or the row is exempt.</summary>
+    public IReadOnlyList<AccessTrialScope> StrictSettledBy { get; init; } = Array.Empty<AccessTrialScope>();
     /// <summary>The row's other strict ends, each with the scope of the count that settled it, or open with its reason; empty
     /// for a row that states none.</summary>
     public IReadOnlyList<AccessScopedEnd> MoreStrict { get; init; } = Array.Empty<AccessScopedEnd>();
@@ -315,21 +321,35 @@ public sealed class AccessCalibration
         return claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace) : v;
     }
 
-    /// <summary>The band for a use that needs <paramref name="pace"/> (plan 13.61 (2)): each end whose trials ran at that pace
-    /// stays; an end whose trials ran at another pace, or whose pace was not recorded, is open with one plain sentence.</summary>
+    /// <summary>The band for a use that needs <paramref name="pace"/> (plan 13.61 (2)): an end stays when a count at that pace
+    /// settles it on its own (an end settled at two paces, each on its own count, holds for either; turn 11); an end whose
+    /// trials ran at another pace, or whose pace was not recorded, is open with one plain sentence.</summary>
     static AccessVerdictBand AtPace(string id, string unit, AccessVerdictBand v, AccessPace pace)
     {
-        string? Why(string side, float end, AccessTrialScope? s) => s?.Pace == pace ? null
-            : $"The {side} end {Num(end)} {unit} of '{id}' is open for this use: "
-              + (s?.Pace is { } tp ? $"its trials were {PaceWords(tp)}" : "pace not recorded for its trials") + $", and this use is {PaceWords(pace)}.";
-        string? gw = v.Band.Generous is { } g ? Why("generous", g, v.GenerousScope) : null;
-        string? sw = v.Band.Strict is { } st ? Why("strict", st, v.StrictScope) : null;
-        var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, m.Scope) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
+        // the scopes that settled an end: every count that settles it on its own, else the one scope the view carries
+        static IReadOnlyList<AccessTrialScope> By(IReadOnlyList<AccessTrialScope> all, AccessTrialScope? one) =>
+            all.Count > 0 ? all : one is null ? Array.Empty<AccessTrialScope>() : [one];
+        AccessTrialScope? At(IReadOnlyList<AccessTrialScope> by) => by.FirstOrDefault(s => s.Pace == pace);
+        string? Why(string side, float end, IReadOnlyList<AccessTrialScope> by)
+        {
+            if (At(by) is not null) return null;
+            var paces = by.Where(s => s.Pace is not null).Select(s => s.Pace!.Value).Distinct().ToList();
+            return $"The {side} end {Num(end)} {unit} of '{id}' is open for this use: "
+                   + (paces.Count > 0 ? $"its trials were {string.Join(" and ", paces.Select(PaceWords))}" : "pace not recorded for its trials") + $", and this use is {PaceWords(pace)}.";
+        }
+        var gBy = By(v.GenerousSettledBy, v.GenerousScope); var sBy = By(v.StrictSettledBy, v.StrictScope);
+        string? gw = v.Band.Generous is { } g ? Why("generous", g, gBy) : null;
+        string? sw = v.Band.Strict is { } st ? Why("strict", st, sBy) : null;
+        var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, By(Array.Empty<AccessTrialScope>(), m.Scope)) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
+        static IReadOnlyList<AccessTrialScope> Only(IReadOnlyList<AccessTrialScope> by, AccessPace p) =>
+            by.Where(s => s.Pace == p).ToList() is { Count: > 0 } l ? l : Array.Empty<AccessTrialScope>();
         return v with
         {
             Band = new AccessBand(gw is null ? v.Band.Generous : null, gw is null && v.Band.GenerousInclusive, sw is null ? v.Band.Strict : null, sw is null && v.Band.StrictInclusive),
             GenerousHeldOpen = gw ?? v.GenerousHeldOpen, StrictHeldOpen = sw ?? v.StrictHeldOpen,
-            GenerousScope = gw is null ? v.GenerousScope : null, StrictScope = sw is null ? v.StrictScope : null,
+            GenerousScope = gw is null && v.Band.Generous is not null ? At(gBy) : null, StrictScope = sw is null && v.Band.Strict is not null ? At(sBy) : null,
+            GenerousSettledBy = gw is null ? Only(v.GenerousSettledBy, pace) : Array.Empty<AccessTrialScope>(),
+            StrictSettledBy = sw is null ? Only(v.StrictSettledBy, pace) : Array.Empty<AccessTrialScope>(),
             MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more,
         };
     }
@@ -683,22 +703,24 @@ public sealed class AccessCalibration
         {
             string? gHeld = null, sHeld = null;
             AccessCount? gBy = null, sBy = null;
+            IReadOnlyList<AccessCount> gAll = [], sAll = [];
             if (underLabRule)
             {
                 bool higher = favours == AccessFavours.Higher;
                 if (s is { } sEnd)
-                    (sHeld, sBy) = HeldOpen(id, unit, "strict", sEnd, true,
-                        counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)));
+                    (sHeld, sAll) = HeldOpenAll(id, unit, "strict", sEnd, true,
+                        counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)).ToList());
                 if (g is { } gEnd)
-                    (gHeld, gBy) = HeldOpen(id, unit, "generous", gEnd, false,
-                        counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)));
+                    (gHeld, gAll) = HeldOpenAll(id, unit, "generous", gEnd, false,
+                        counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)).ToList());
+                (gBy, sBy) = (gAll.FirstOrDefault(), sAll.FirstOrDefault());
                 // a settled end carries the scope its trials had (plan 13.42 (1)), so a verdict can credit it only inside that scope
                 foreach (var (side, by) in new[] { ("generous", gBy), ("strict", sBy) })
                     if (by is { Scope: null })
                         throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its {side} end and does not state the technique its trials used");
             }
-            if (gKept is not null) (gHeld, gBy) = (gKept, null);
-            if (sKept is not null) (sHeld, sBy) = (sKept, null);
+            if (gKept is not null) (gHeld, gBy, gAll) = (gKept, null, []);
+            if (sKept is not null) (sHeld, sBy, sAll) = (sKept, null, []);
             // each other strict end follows the same rule on its own count, and carries that count's scope; a row the rule does not
             // bind gives them as measured, with the scope of the count at the value where one states it
             var moreRead = new List<AccessScopedEnd>();
@@ -719,6 +741,8 @@ public sealed class AccessCalibration
                 : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld)
                   {
                       GenerousScope = gHeld is null ? gBy?.Scope : null, StrictScope = sHeld is null ? sBy?.Scope : null,
+                      GenerousSettledBy = gHeld is null ? Scopes(gAll) : Array.Empty<AccessTrialScope>(),
+                      StrictSettledBy = sHeld is null ? Scopes(sAll) : Array.Empty<AccessTrialScope>(),
                       MoreStrict = moreRead.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreRead,
                   };
         }
@@ -761,6 +785,10 @@ public sealed class AccessCalibration
             MoreStrict = moreMeasured.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreMeasured,
         };
     }
+
+    /// <summary>The scopes of the counts that settle an end; the one shared empty list when there are none or one states none.</summary>
+    static IReadOnlyList<AccessTrialScope> Scopes(IReadOnlyList<AccessCount> by) =>
+        by.Count == 0 || by.Any(k => k.Scope is null) ? Array.Empty<AccessTrialScope>() : by.Select(k => k.Scope!).ToList();
 
     static readonly Dictionary<string, AccessNpcBodyKind> Bodies = new() { ["adult"] = AccessNpcBodyKind.Adult, ["child"] = AccessNpcBodyKind.Child, ["creature"] = AccessNpcBodyKind.Creature };
     static readonly Dictionary<string, AccessUnderside> Undersides = new() { ["flat"] = AccessUnderside.Flat, ["round"] = AccessUnderside.Round };
@@ -829,19 +857,35 @@ public sealed class AccessCalibration
     /// sentence a detector gives for holding it open, naming the count it rests on and what the rule still asks for.</summary>
     static (string? Held, AccessCount? By) HeldOpen(string id, string unit, string side, float end, bool strict, IEnumerable<AccessCount> atEnd)
     {
+        var (held, all) = HeldOpenAll(id, unit, side, end, strict, atEnd.ToList());
+        return (held, all.FirstOrDefault());
+    }
+
+    /// <summary>As <see cref="HeldOpen"/>, with every count that settles the end on its own: the one <see cref="HeldOpen"/>
+    /// names first, then the others in the file's order.</summary>
+    static (string? Held, IReadOnlyList<AccessCount> All) HeldOpenAll(string id, string unit, string side, float end, bool strict, IReadOnlyList<AccessCount> atEnd)
+    {
+        static bool Settles((AccessCount Count, int Attempts, int Games) t) => t.Attempts >= 4 && t.Games >= 2;
         var ranked = atEnd.Select(k => (Count: k, Attempts: k.Games.Sum(x => x.Trials), Games: k.Games.Select(x => x.Game).Distinct(StringComparer.Ordinal).Count()))
                           .OrderByDescending(t => t.Attempts >= 4 && t.Games >= 2).ThenByDescending(t => t.Attempts).ThenByDescending(t => t.Games).ToList();
         var best = ranked.Select(t => ((int Attempts, int Games)?)(t.Attempts, t.Games)).FirstOrDefault();
-        if (best is { Attempts: >= 4, Games: >= 2 }) return (null, ranked[0].Count);
+        if (best is { Attempts: >= 4, Games: >= 2 })
+            return (null, [ranked[0].Count, .. ranked.Skip(1).Where(Settles).Select(t => t.Count).OrderBy(k => IndexIn(atEnd, k))]);
         string what = $"The {side} end {Num(end)} {unit} of '{id}' is open for verdicts";
         if (best is not { } b)
-            return (what + $": no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.", null);
+            return (what + $": no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.", []);
         string outcome = strict ? "every one passed" : "every one failed";
         var missing = new List<string>();
         if (b.Attempts < 4) missing.Add(4 - b.Attempts == 1 ? "one more attempt" : $"{Words(4 - b.Attempts)} more attempts");
         if (b.Games < 2) missing.Add("a second game");
         return (what + $": it rests on {b.Attempts} {(b.Attempts == 1 ? "attempt" : "attempts")} in {Words(b.Games)} {(b.Games == 1 ? "game" : "games")}, {outcome}, "
-                    + $"and the lab's rule asks for at least four attempts across at least two games, so it needs {string.Join(" and ", missing)}.", null);
+                    + $"and the lab's rule asks for at least four attempts across at least two games, so it needs {string.Join(" and ", missing)}.", []);
+    }
+
+    static int IndexIn(IReadOnlyList<AccessCount> list, AccessCount k)
+    {
+        for (int i = 0; i < list.Count; i++) if (ReferenceEquals(list[i], k)) return i;
+        return list.Count;
     }
 
     static string Words(int n) => n switch { 1 => "one", 2 => "two", 3 => "three", 4 => "four", 5 => "five", 6 => "six", 7 => "seven", 8 => "eight", 9 => "nine", _ => n.ToString(CultureInfo.InvariantCulture) };

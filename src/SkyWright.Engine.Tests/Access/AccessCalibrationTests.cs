@@ -1660,4 +1660,36 @@ public class AccessCalibrationTests
         Assert.Null(on112.Band.Generous);
         Assert.Contains("jumps onto a ledge this high were not measured under a roof", on112.StrictHeldOpen, StringComparison.Ordinal);
     }
+
+    static System.Text.Json.Nodes.JsonArray Games(params (string Game, int Trials)[] games) =>
+        new(games.Select(g => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject { ["game"] = g.Game, ["trials"] = g.Trials }).ToArray());
+
+    [Fact]
+    public void An_end_settled_at_two_paces_holds_for_a_use_at_either_and_for_no_other_pace()
+    {
+        // turn 11 (the floor seams of games c3 and c3c): one end settled by a count at a sprint and by another at a walk, each
+        // on its own attempts, holds for a use at either pace and for no third
+        string id = AccessBehaviours.PlayerGapWithoutJump;
+        var cal = ReadOrFail(ShippedWith(id, o => o["counts"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
+        {
+            ["class"] = "walk test at 128 u", ["at"] = new System.Text.Json.Nodes.JsonArray(128), ["numerator"] = 4, ["denominator"] = 4, ["scored"] = true,
+            ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2), ("w2", 2)),
+        })));
+        foreach (var pace in new[] { AccessPace.Sprint, AccessPace.Walk })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(Pace: pace));
+            Assert.Equal(((float?)128f, (string?)null), (v.Band.Strict, v.StrictHeldOpen));
+            Assert.Equal(pace, v.StrictScope?.Pace);
+        }
+        var run = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
+        Assert.Null(run.Band.Strict);
+        Assert.Equal("The strict end 128 u of 'player.gap-without-jump' is open for this use: its trials were at a sprint and at a walk, and this use is at a run.", run.StrictHeldOpen);
+        // a walk count short of the rule lends the walk nothing
+        var short1 = ReadOrFail(ShippedWith(id, o => o["counts"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
+        {
+            ["class"] = "walk test at 128 u", ["at"] = new System.Text.Json.Nodes.JsonArray(128), ["numerator"] = 2, ["denominator"] = 2, ["scored"] = true,
+            ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2)),
+        })));
+        Assert.Null(short1.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk)).Band.Strict);
+    }
 }
