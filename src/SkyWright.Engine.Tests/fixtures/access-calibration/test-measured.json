@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "test",
-  "about": "TEST FILE, never shipped: declares the behaviours the access acceptance cases need as measured, with chosen values, and calibrates one jump-mod setup C1. layers.other stays open. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open.",
+  "about": "TEST FILE, never shipped: declares the behaviours the access acceptance cases need as measured, with chosen values, and calibrates one jump-mod setup C1. layers.other stays open. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is as in the shipped file: open, with the one earlier trial as observations.",
   "behaviours": [
     {
       "id": "npc.step-up",
@@ -122,6 +122,63 @@
       "owner": "test",
       "test": "none",
       "withholds": "NPC routes past an object floating 16-20 u above the floor"
+    },
+    {
+      "id": "npc.head-room",
+      "row": "NPC head room",
+      "quantity": "the height of a solid's underside above a walking humanoid NPC's feet, as a fraction of the NPC's standing height (128 u times its race's height, its own height setting and its placed scale), at or above which it walks under",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "times standing height",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open: neither end is measured. The strict end is the lowest fraction walked under every time; the generous end is the highest fraction refused every time. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03 (132 u nominal; 128 x 1.03 = 131.84 u), one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The record gives the heights from the navmesh, which floated 10.0 u over the collision floor at that station (its addendum Q24), so each underside stood about 10 u higher above the feet: each observation's low is the navmesh height and its high the height above the feet, both over 131.84 u. One walker and one attempt per rung in one game settle neither end under the lab's rule (plan 13.20). The expectation that an NPC walks under a solid whose underside is higher than its own standing height is provisional: it is what the two highest rungs of the lab's overhead ladder test, it settles nothing and no rule may use it.",
+      "counts": [],
+      "observations": [
+        {
+          "context": "overhead ladder, Ratway hall: beam underside 100 u above the navmesh (110 u above the feet), stopped 17 u short (0 of 1 walked under)",
+          "low": 0.7585,
+          "high": 0.8343,
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "overhead ladder, Ratway hall: beam underside 120 u above the navmesh (130 u above the feet), steered aside and passed under (1 of 1)",
+          "low": 0.9102,
+          "high": 0.986,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "overhead ladder, Ratway hall: beam underside 140 u above the navmesh (150 u above the feet), passed under without reacting (1 of 1)",
+          "low": 1.0619,
+          "high": 1.1377,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "overhead ladder, Ratway hall: beam underside 160 u above the navmesh (170 u above the feet), passed under without reacting (1 of 1)",
+          "low": 1.2136,
+          "high": 1.2894,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02",
+        "research record ROUTE-CUT-RULE-2026-09-02"
+      ],
+      "date": "2026-12-22",
+      "owner": "the NPC lab lane",
+      "test": "an overhead ladder in the NPC route game, undersides from 96 to 160 u above the feet, two rungs of it above standing height (plan 13.38 (2))",
+      "withholds": "NPC ways under a solid lower than the NPC's standing height"
     },
     {
       "id": "npc.walking-ground-gap",

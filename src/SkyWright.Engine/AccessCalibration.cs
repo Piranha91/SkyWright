@@ -24,6 +24,7 @@ public static class AccessBehaviours
     public const string NpcBodyRadius = "npc.body-radius";
     public const string NpcPathLineModelRadius = "npc.path-line-model-radius";
     public const string NpcFloatWall = "npc.float-wall";
+    public const string NpcHeadRoom = "npc.head-room";
     public const string NpcWalkingGroundGap = "npc.walking-ground-gap";
     public const string NpcWallOnWalkingGround = "npc.wall-on-walking-ground";
     public const string NpcSeatUse = "npc.seat-use";
@@ -75,7 +76,7 @@ public static class AccessBehaviours
 
     public static readonly IReadOnlyList<string> All =
     [
-        NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
+        NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
         PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerJumpCeiling, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
@@ -160,7 +161,7 @@ public sealed class AccessCalibration
     public const string Schema = "skywright-access-calibration";
     public const int Version = 2;
     public static readonly IReadOnlySet<string> Statuses = new HashSet<string>(StringComparer.Ordinal) { "measured", "band", "open", "rule", "observed", "model" };
-    public static readonly IReadOnlySet<string> Units = new HashSet<string>(StringComparer.Ordinal) { "u", "degrees" };
+    public static readonly IReadOnlySet<string> Units = new HashSet<string>(StringComparer.Ordinal) { "u", "degrees", "times standing height" };
 
     /// <summary>The answers a category may settle on: yes or no, except where a behaviour names its own (the entry-side sense).</summary>
     public static IReadOnlySet<string> AnswersOf(string id) =>

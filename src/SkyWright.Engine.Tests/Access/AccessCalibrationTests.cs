@@ -188,7 +188,7 @@ public class AccessCalibrationTests
     [Fact]
     public void Invalid_units_reversed_or_negative_ends_and_a_type_that_does_not_fit_are_refused()
     {
-        Assert.Equal(Because("the threshold 'npc.step-up' states the unit 'cm', which is not one of degrees, u"), Refused(ShippedWith("npc.step-up", o => o["unit"] = "cm")));
+        Assert.Equal(Because("the threshold 'npc.step-up' states the unit 'cm', which is not one of degrees, times standing height, u"), Refused(ShippedWith("npc.step-up", o => o["unit"] = "cm")));
         Assert.Equal(Because("the category 'npc.seat-use' states a unit, which only a threshold has"), Refused(ShippedWith("npc.seat-use", o => o["unit"] = "u")));
         Assert.Equal(Because("the ends of 'npc.step-up' are reversed: its generous end must be at least its strict end"),
                      Refused(ShippedWith("npc.step-up", o => { o["generous"] = 60; })));
@@ -612,5 +612,66 @@ public class AccessCalibrationTests
                      cal.ForVerdict(AccessBehaviours.PlayerBodyHeight).StrictHeldOpen);
         // its generous end, 0 of 5 at 140 u in b2 and b4, is settled
         Assert.Equal(140f, cal.GenerousEnd(AccessBehaviours.PlayerBodyHeight));
+    }
+
+    // ---- the rows the detectors need next (plan 13.38 (2), 13.36 (1), 13.39) ----
+
+    /// <summary>The shipped file and every test file, each read as a test may read it.</summary>
+    static IEnumerable<(string Name, AccessCalibration Cal)> EveryFile() =>
+        new[] { ("shipped", AccessCalibration.ReadFile(ShippedPath)) }
+            .Concat(new[] { "test-measured.json", "test-measured-step60.json", "test-before-player-lab.json" }
+                        .Select(f => (f, AccessCalibration.ReadFile(TestPath(f), allowTest: true))));
+
+    static readonly AccessVerdictBand OpenForVerdicts = new(new AccessBand(null, false, null, false), null, null);
+
+    [Fact]
+    public void An_NPCs_head_room_is_an_open_band_in_standing_heights_that_keeps_the_one_earlier_trial()
+    {
+        foreach (var (name, cal) in EveryFile())
+        {
+            Assert.Contains(AccessBehaviours.NpcHeadRoom, cal.Entries.Keys);
+            var e = cal.Entry(AccessBehaviours.NpcHeadRoom);
+            Assert.Equal(("open", AccessEntryType.Threshold, (AccessFavours?)AccessFavours.Lower, "times standing height"), (e.Status, e.Type, e.Favours, e.Unit));
+            // both ends open as measured and as a verdict reads them: never zero, and no reason, because nothing is held
+            Assert.Equal(new AccessBand(null, false, null, false), e.Band);
+            Assert.True(OpenForVerdicts == cal.ForVerdict(AccessBehaviours.NpcHeadRoom), $"{name}: the head room reads as {cal.ForVerdict(AccessBehaviours.NpcHeadRoom)} for verdicts");
+            Assert.Null(cal.StrictEnd(AccessBehaviours.NpcHeadRoom));
+            Assert.Null(cal.GenerousEnd(AccessBehaviours.NpcHeadRoom));
+            Assert.False(cal.IsSettled(AccessBehaviours.NpcHeadRoom));
+            Assert.False(e.UnderLabRule);
+            Assert.Null(cal.ModelValue(AccessBehaviours.NpcHeadRoom, "strict head-room test"));
+            Assert.Empty(e.Counts);
+            Assert.Equal("NPC ways under a solid lower than the NPC's standing height", e.Withholds);
+            // the one earlier trial, from the research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02 (Part C, Station 1, the
+            // overhead ladder) that ROUTE-CUT-RULE-2026-09-02 uses: a scale-1 Nord of race height 1.03 (132 u nominal; standing
+            // height 128 x 1.03 = 131.84 u), one commanded walker, one attempt per rung, undersides 100 (stopped), 120, 140 and
+            // 160 u (passed under) above the navmesh; the navmesh floated 10.0 u over the floor at that station (addendum Q24),
+            // so each underside stood 10 u higher above the feet. Low is the record's navmesh height, high the height above the
+            // feet, each over 131.84: 100/131.84 = 0.7585, 110/131.84 = 0.8343; 120 -> 0.9102, 0.9860; 140 -> 1.0619, 1.1377;
+            // 160 -> 1.2136, 1.2894.
+            var expected = new (float Low, float High, int N)[] { (0.7585f, 0.8343f, 0), (0.9102f, 0.9860f, 1), (1.0619f, 1.1377f, 1), (1.2136f, 1.2894f, 1) };
+            Assert.Equal(expected.Length, e.Observations.Count);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var o = e.Observations[i];
+                Assert.True(MathF.Abs(o.Low - expected[i].Low) < 1e-4f && MathF.Abs(o.High - expected[i].High) < 1e-4f,
+                            $"{name}: rung {i} reads {o.Low}..{o.High}, not {expected[i].Low}..{expected[i].High}");
+                Assert.Equal((expected[i].N, 1, true), (o.Numerator, o.Denominator, o.Scored));
+            }
+            Assert.Contains("research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02", e.Evidence);
+            Assert.Contains("research record ROUTE-CUT-RULE-2026-09-02", e.Evidence);
+            // the expectation that an NPC walks under a solid higher than itself is provisional and no rule may use it (plan 13.39)
+            Assert.Contains("provisional", e.Known, StringComparison.Ordinal);
+            Assert.Contains("no rule may use it", e.Known, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void A_threshold_may_be_measured_in_standing_heights()
+    {
+        // the head room is a fraction of the NPC's own standing height; any other unit is still refused
+        Assert.Contains("times standing height", AccessCalibration.Units);
+        Assert.Equal(Because("the threshold 'npc.step-up' states the unit 'standing heights', which is not one of degrees, times standing height, u"),
+                     Refused(ShippedWith("npc.step-up", o => o["unit"] = "standing heights")));
     }
 }
