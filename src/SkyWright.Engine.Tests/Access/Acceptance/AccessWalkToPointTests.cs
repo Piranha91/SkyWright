@@ -81,6 +81,29 @@ public class AccessWalkToPointTests
         Assert.True(open.StartsWith("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured ", StringComparison.Ordinal) && open.Contains("object=beam"), open);
     }
 
+    [Theory]
+    [InlineData(Kind.Idle)]
+    [InlineData(Kind.Named)]
+    [InlineData(Kind.Door)]
+    [InlineData(Kind.Chair)]
+    public void Out_of_reach_in_both_setups_is_already_out_of_reach_before_these_mods_never_a_loss(Kind kind)
+    {
+        Assert.Equal("AlreadyOutOfReachBefore at WalkingGroundAtUsePoint", Run("Wb" + kind, kind, Setup.ClosedBefore));
+    }
+
+    [Theory]
+    [InlineData(Kind.Idle)]
+    [InlineData(Kind.Named)]
+    [InlineData(Kind.Door)]
+    [InlineData(Kind.Chair)]
+    public void Not_settled_before_and_out_of_reach_now_is_not_settled_with_the_earlier_setups_reason(Kind kind)
+    {
+        // the earlier setup stops the strict body at the beam (head room open) and lets the generous body under it; the selected
+        // plugin then closes the target off: whether it was reached before is not settled, so neither is the loss
+        var line = Run("Wn" + kind, kind, Setup.BeamBeforeClosedByMod);
+        Assert.True(line.StartsWith("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured ", StringComparison.Ordinal) && line.Contains("object=beam"), line);
+    }
+
     [Fact]
     public void A_load_doors_own_arrival_is_no_walk_to_it()
     {

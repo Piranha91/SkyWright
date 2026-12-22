@@ -237,7 +237,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             Assessment = o.Kind switch
             {
                 AccessOutcomeKind.NotAssessed => AccessAssessment.Unassessed,
-                AccessOutcomeKind.Accessible => AccessAssessment.Unchanged,
+                AccessOutcomeKind.Accessible or AccessOutcomeKind.AlreadyOutOfReachBefore => AccessAssessment.Unchanged,
                 _ => AccessAssessment.Changed,
             },
         };
@@ -260,9 +260,24 @@ sealed class NpcAccessRun(AccessCheckInput input)
             return Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp);
         if (cg.Failed is null)
             return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, cs.Why), prev, cmp);
-        // out of reach in the combined setup with no loss: 10R.5 (c) to (e) decide with setup (ii), a later turn of stage S2
-        return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cg.Failed.Value,
-                    NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that decides a use already out of reach before the selected mods (setup (ii))"))), prev, cmp);
+        return Done(Earlier(cg.Failed.Value, cmp), prev, cmp);
+    }
+
+    /// <summary>THE EARLIER-SETUP STEP (brief S2 turn 12 item 2) for a use out of reach (generous) in the combined setup that no
+    /// comparison shows lost: a use is lost only if it was reached before. An earlier setup that was not settled (its strict
+    /// pass stopped where its generous pass got through, or it could not be built) leaves the use not settled, with that
+    /// setup's reason, whatever another comparison shows, since the use may have been reached there. Out of reach in an earlier
+    /// setup too (or in the version a mod supplies) is "already out of reach before these mods", never a loss. A use none of
+    /// whose comparisons had a version before (a new target or actor) is decided by a later turn (plan 10R.5 (c) to (e)).</summary>
+    static AccessOutcome Earlier(AccessStep now, IReadOnlyList<AccessComparison> cmp)
+    {
+        if (cmp.FirstOrDefault(x => x.Verdict == AccessComparisonVerdict.Open) is { } open)
+            return new AccessOutcome(AccessOutcomeKind.NotAssessed, now, open.Open
+                   ?? NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names why an earlier setup's strict pass stopped")));
+        if (cmp.Any(x => x.Verdict == AccessComparisonVerdict.NoLoss || x.NoPreviousUse == NoPreviousUseKind.MeasuredFailure))
+            return new AccessOutcome(AccessOutcomeKind.AlreadyOutOfReachBefore, now);
+        return new AccessOutcome(AccessOutcomeKind.NotAssessed, now,
+                                 NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that decides a use with no earlier version that is out of reach now (plan 10R.5 (c) to (e))")));
     }
 
     /// <summary>One comparison of plan 13.1, from <paramref name="from"/> to the combined setup.</summary>
