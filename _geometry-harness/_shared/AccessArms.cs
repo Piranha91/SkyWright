@@ -289,15 +289,16 @@ public static class AccessArmCompare
 
     /// <summary>The inputs of a use that its target's own record does not carry, in one arm: the actors and packages or aliases
     /// that name it with each actor's cell (a changed task or start), and the cell its door leads to (a far door moved
-    /// elsewhere). Null when there is none. A package is compared by its editor id and its targets; its schedule and
-    /// conditions are not read.</summary>
+    /// elsewhere). Null when there is none. A package is compared by its form key and its targets, never by its editor id (plan
+    /// 13.18: a rename is not a change, a switch to another package of the same name is); its schedule and conditions are not
+    /// read.</summary>
     public static Func<AccessOrderRead.ViewRef, string?> UseInputs(AccessOrderRead read,
         IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named,
         AccessOrderRead.PluginSet? set = null) => r =>
     {
         var parts = new List<string>();
         if (named.TryGetValue(r.Ref.FormKey, out var l))
-            parts.Add("named " + string.Join("; ", l.Select(n => $"{n.Actor}|{n.Origin}|{(n.ActorInterior ? n.ActorCell?.ToString() : n.ActorCell is null ? "not placed" : "outside")}").Order(StringComparer.Ordinal)));
+            parts.Add("named " + string.Join("; ", l.Select(n => $"{n.Actor}|{n.Package?.ToString() ?? n.Origin}|{(n.ActorInterior ? n.ActorCell?.ToString() : n.ActorCell is null ? "not placed" : "outside")}").Order(StringComparer.Ordinal)));
         if (r.Ref.Teleport is { } tp)
             parts.Add("leads to " + (read.DoorLastOf(tp.Door, set) is { } d ? (d.Interior ? d.Cell.ToString() : "outside") : "no placed door"));
         return parts.Count == 0 ? null : string.Join(" ", parts);

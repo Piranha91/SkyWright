@@ -73,7 +73,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     {
         var use = c.Use;
         var comb = Measure(AccessArms.Combined, c);
-        var basic = new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []);
+        var basic = new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName };
         AccessUseResult Done(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
             Outcome = o, BySetup = [o], PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],

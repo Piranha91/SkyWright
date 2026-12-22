@@ -45,13 +45,9 @@ public sealed class FixtureArmView : IAccessArmView
                                                        new AccessSceneBuilder.Options(CollisionLayers.IsActorSolid, _layers, _markers));
     }
 
-    /// <summary>The cell's uses, each named use's origin given by its package's form key, the row identity's key (plan 13.7;
-    /// the order reader also hands over the package's name, which two packages may share).</summary>
+    /// <summary>The cell's uses as the order reader gives them: a named use's origin is its package's form key (plan 13.18).</summary>
     public IReadOnlyList<AccessCandidateUse> Uses(string cell) =>
-        Cells.Contains(cell)
-            ? _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_read.Combined)).Uses
-                   .Select(u => u.Package is { } k ? u with { Use = u.Use with { OriginOrPackage = k.ToString() } } : u).ToList()
-            : [];
+        Cells.Contains(cell) ? _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_read.Combined)).Uses : [];
 
     public IReadOnlyList<AccessArrival> Arrivals(string cell)
     {

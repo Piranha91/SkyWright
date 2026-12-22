@@ -96,6 +96,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
 
     /// <summary>Unassessed, assessed and unchanged, or assessed with a change (plan 13.7).</summary>
     public AccessAssessment? Assessment { get; init; }
+
+    /// <summary>The readable name of the package or alias that names the use (its form key is the use's origin slot), shown
+    /// to the modder and never part of the identity (plan 13.18).</summary>
+    public string? OriginName { get; init; }
 }
 
 /// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>

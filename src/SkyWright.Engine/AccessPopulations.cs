@@ -53,6 +53,10 @@ public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTarget
     /// <summary>For a use named by a package, the package's form key: the row identity's key (plan 13.7), where the use's
     /// origin is the package's name a modder reads. Two packages may share an editor id; never their form keys.</summary>
     public FormKey? Package { get; init; }
+
+    /// <summary>For a named use, the readable name of what names it (the package's editor id, or the quest alias and package),
+    /// shown to the modder; never part of the identity (plan 13.18).</summary>
+    public string? OriginName { get; init; }
 }
 
 /// <summary>Why a candidate is out (plan 2.2 "Out, with reason").</summary>

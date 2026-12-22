@@ -447,10 +447,10 @@ public sealed class AccessOrderRead
                                                     why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev));
                     foreach (var n in names ?? [])
                         if (n.Actor is { } a)
-                            uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Origin), cell, kind,
+                            uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Package?.ToString()), cell, kind,
                                                             $"{n.Origin} names it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
                                                             n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed")
-                                     { Package = n.Package });
+                                     { Package = n.Package, OriginName = n.Origin });
                 }
             }
         }
