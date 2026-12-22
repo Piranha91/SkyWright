@@ -59,8 +59,10 @@ public static class AccessArmOpen
         }
     }
 
-    /// <summary>Resolve the candidate file against the instance, open and walk its plugins, and build its asset view.</summary>
-    public static AccessOpenArm Open(string id, string candidatePath, string profile, string game, Layout lay, Action<string> log)
+    /// <summary>Resolve the candidate file against the instance, open and walk its plugins (whole, or for
+    /// <paramref name="reading"/>'s named rooms), and build its asset view.</summary>
+    public static AccessOpenArm Open(string id, string candidatePath, string profile, string game, Layout lay, Action<string> log,
+                                     AccessOrderRead.RoomsScope? reading = null)
     {
         var sw = Stopwatch.StartNew(); var whole = Stopwatch.StartNew();
         var cand = CandidateFile.Read(candidatePath);
@@ -74,7 +76,7 @@ public static class AccessArmOpen
         Phase("resolve");
         var mods = cfg.OrderedPaths.Select(p => (ISkyrimModGetter)PluginOpen.Open(p, "npcaccessprobe's arm walk")).ToList();
         Phase("open");
-        var read = AccessOrderRead.Walk(mods, names);
+        var read = AccessOrderRead.Walk(mods, names, reading);
         Phase("walk");
         var assets = AssetResolver.Build(lay.OverwriteDir, lay.ModsDir, lay.DataDir, cfg.EnabledMods, cfg.Archives.Archives);
         Phase("assets");
@@ -82,27 +84,30 @@ public static class AccessArmOpen
         folders.AddRange(cfg.EnabledMods.Select(m => (m, Path.Combine(lay.ModsDir, m))));
         folders.Add(("Data", lay.DataDir));
         int doorsOutside = read.ExteriorRefs.Values.Count(e => e.R?.Teleport is not null);
+        string how = reading is null ? "whole reading" : $"reading for {reading.Rooms.Count} named rooms{(reading.ExteriorWhole ? ", the outdoors whole" : "")}, "
+                                                        + $"{read.CellsWithNavmeshesNotRead:N0} rooms' navmeshes left until asked";
         log($"   arm {id}: {names.Count} plugins, {cfg.EnabledMods.Count} mod folders, {read.InteriorCells:N0} interior cells, walked in {whole.Elapsed.TotalSeconds:0.0} s "
-            + $"({string.Join("; ", phases)}; {read.ExteriorRefs.Count:N0} exterior references kept, {doorsOutside:N0} of them load doors)");
+            + $"({how}; {string.Join("; ", phases)}; {read.ExteriorRefs.Count:N0} exterior references kept, {doorsOutside:N0} of them load doors)");
         return new AccessOpenArm { Id = id, Cfg = cfg, Candidate = cand, Names = names, Mods = mods, Read = read, Assets = assets, Folders = folders };
     }
 
     /// <summary>Write a synthesised arm's lists as a candidate file at <paramref name="path"/> (provenance: the arm and
     /// <paramref name="role"/>) and open it whole.</summary>
     public static AccessOpenArm Synthesise(string label, string path, CandidateFile from, List<string> plugins, List<string> mods, string role,
-                                           string profile, string game, Layout lay, Action<string> log)
+                                           string profile, string game, Layout lay, Action<string> log, AccessOrderRead.RoomsScope? reading = null)
     {
         var c = new CandidateFile(from.SchemaVersion, $"{from.Name}: {label}", from.BaseProfile, plugins, mods, [$"npcaccessprobe synthesised arm {label}"],
                                   CandidateFile.TextProvenance(new Dictionary<string, string> { ["arm"] = label, ["role"] = role }));
         c.Write(path);
-        return Open(label, path, profile, game, lay, log);
+        return Open(label, path, profile, game, lay, log, reading);
     }
 }
 
 /// <summary>The real scene source's opener over the MO2 instance: the previous and candidate arms from their own candidate
 /// files, a synthesised arm written as a candidate file under <paramref name="workDir"/>; each arm reads a model from its own
 /// folders and archives (AccessOrderRead.ReadShape), a file read once per source file whichever arm asks.</summary>
-public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpen.Layout lay, string workDir, Action<string> log) : IAccessArmOpener
+public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpen.Layout lay, string workDir, Action<string> log,
+                                       AccessOrderRead.RoomsScope? reading = null) : IAccessArmOpener
 {
     readonly Dictionary<string, AccessShapeRead> _shapes = new(StringComparer.OrdinalIgnoreCase);
     long _cachedTriangles;
@@ -117,7 +122,7 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
         AccessOpenArm arm;
         if (candidatePath is not null)
         {
-            arm = AccessArmOpen.Open(label, candidatePath, profile, game, lay, log);
+            arm = AccessArmOpen.Open(label, candidatePath, profile, game, lay, log, reading);
             _template ??= arm.Candidate;
         }
         else
@@ -126,7 +131,7 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
             Directory.CreateDirectory(workDir);
             string safe = string.Concat(label.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_'));
             arm = AccessArmOpen.Synthesise(label, Path.Combine(workDir, safe + ".json"), _template, plugins.ToList(), mods.ToList(),
-                                           "synthesised by npcaccessprobe --check", profile, game, lay, log);
+                                           "synthesised by npcaccessprobe --check", profile, game, lay, log, reading);
         }
         var providers = arm.Cfg.Plugins.ToDictionary(p => p.Name, p => p.Provider, StringComparer.OrdinalIgnoreCase);
         return new AccessOpenedArm(arm.Read, arm.Mods, arm.Cfg.OrderedPaths.ToList(), model => Shape(arm, model),

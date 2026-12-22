@@ -18,10 +18,10 @@ public static class AccessArmCensus
 {
     public sealed record Input(AccessArmOrders Orders, string Instance, string Profile, string Game, IReadOnlySet<string>? Cells,
                                string Output, int WindowRadius = 1, int Depth = 4, string? OrdersPath = null, MotionDiskCache? Disk = null,
-                               bool WholeSyntheticArms = false);
+                               bool WholeSyntheticArms = false, AccessOrderRead.RoomsScope? Reading = null);
 
     static Arm Open(string id, string candidatePath, Input input, Layout lay, Action<string> log) =>
-        AccessArmOpen.Open(id, candidatePath, input.Profile, input.Game, lay, log);
+        AccessArmOpen.Open(id, candidatePath, input.Profile, input.Game, lay, log, input.Reading);
 
     /// <summary>Each model of one arm against another: its file's content id and its access content (AccessMeshContent), read
     /// once per source file and kept on disk by the file's hash and the engine build (MotionDiskCache), so a file is read for
@@ -796,7 +796,7 @@ public static class AccessArmCensus
     }
 
     static Arm Synthesise(string label, string path, CandidateFile from, List<string> plugins, List<string> mods, Input input, Layout lay, Action<string> log) =>
-        AccessArmOpen.Synthesise(label, path, from, plugins, mods, "synthesised by npcaccessprobe for counting only", input.Profile, input.Game, lay, log);
+        AccessArmOpen.Synthesise(label, path, from, plugins, mods, "synthesised by npcaccessprobe for counting only", input.Profile, input.Game, lay, log, input.Reading);
 
     /// <summary>The exterior squares (inside the windows) where the arms differ, with the number of differing units in each:
     /// references by placement content, worldspace and effective presence (an enable parent changed elsewhere counts), their

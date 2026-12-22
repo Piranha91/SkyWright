@@ -10,8 +10,11 @@ using SkyWright.Engine;
 // not-assessed by reason code, the arms built, the rooms whose scenes were read, time per room and in total, peak memory.
 public static class AccessNpcCheckRun
 {
+    /// <param name="Reading">How each arm's order is read: null, whole; otherwise for the named rooms (AccessOrderRead.RoomsScope).</param>
+    /// <param name="InputsOnly">Write the judged rooms' inputs in the combined and the previous arm (AccessRoomsReading) and stop
+    /// before the check: two readings of the same order are compared by these files.</param>
     public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration,
-                               string MarkerTable, IReadOnlySet<string>? Cells);
+                               string MarkerTable, IReadOnlySet<string>? Cells, AccessOrderRead.RoomsScope? Reading = null, bool InputsOnly = false);
 
     public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
                                  string Markdown);
@@ -23,7 +26,7 @@ public static class AccessNpcCheckRun
         var calibration = AccessCalibration.ReadFile(input.Calibration);
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
-        var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log);
+        var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log, input.Reading);
         using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log);
         var comb = source.Build(AccessArms.Combined, []);
         if (!comb.Built || comb.View is not AccessReadArmView view)
@@ -34,6 +37,7 @@ public static class AccessNpcCheckRun
             if (known.Count == 0)
                 throw new InvalidDataException($"No interior cell of the combined arm is named {string.Join(", ", named)}; give editor ids or form keys of interior cells.");
         }
+        if (input.InputsOnly) return Inputs(input, orders, source, comb, total, log);
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
                                               ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default)
         { Arms = source.Selection, Scenes = source };
@@ -140,6 +144,35 @@ public static class AccessNpcCheckRun
         }
         File.WriteAllText(Path.Combine(input.Output, "npc-access.md"), md.ToString());
         return new Summary(result.Uses.Count, outcomes, na, total.Elapsed.TotalSeconds, peak, md.ToString());
+    }
+
+    /// <summary>--inputs-only: the judged rooms' inputs in the combined and the previous arm, one line each (inputs.txt), and how
+    /// long each arm took to open and the peak working set (inputs.md); the check is not run.</summary>
+    static Summary Inputs(Input input, AccessArmOrders orders, AccessRealScenes source, AccessArmBuild comb, Stopwatch total, Action<string> log)
+    {
+        var lines = new List<string>();
+        int uses = 0;
+        foreach (var (arm, b) in new[] { (AccessArms.Combined, comb), (orders.Previous.Arm, source.Build(orders.Previous.Arm, [])) })
+        {
+            if (b.View is not AccessReadArmView v) { lines.Add($"{arm} not built: {b.Failure}"); continue; }
+            foreach (var cell in v.Cells.Where(v.Judged))
+                foreach (var l in AccessRoomsReading.Digest(v, cell)) { lines.Add($"{arm} {l}"); if (l.StartsWith("use ", StringComparison.Ordinal)) uses++; }
+        }
+        File.WriteAllText(Path.Combine(input.Output, "inputs.txt"), AccessRoomsReading.Text(lines));
+        var proc = Process.GetCurrentProcess(); proc.Refresh();
+        long peak = proc.PeakWorkingSet64 >> 20;
+        string N(double s) => s.ToString("0.0", CultureInfo.InvariantCulture);
+        var md = new StringBuilder();
+        md.AppendLine("# npcaccessprobe --check --inputs-only\n");
+        md.AppendLine($"Arm orders: `{input.ArmOrders}`; reading: {(input.Reading is null ? "whole" : $"named rooms ({input.Reading.Rooms.Count})")}. "
+                      + "Times were taken beside other work on a shared machine and are provisional.\n");
+        md.AppendLine("| arm | answered | s |\n|---|---|---|");
+        foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");
+        md.AppendLine($"\n| measure | value |\n|---|---|\n| lines in inputs.txt | {lines.Count:N0} |\n| uses listed (both arms) | {uses:N0} |"
+                      + $"\n| whole run (s) | {N(total.Elapsed.TotalSeconds)} |\n| peak working set (MB) | {peak:N0} |");
+        File.WriteAllText(Path.Combine(input.Output, "inputs.md"), md.ToString());
+        log($"   inputs: {lines.Count:N0} lines, {uses:N0} uses, written to inputs.txt");
+        return new Summary(uses, new Dictionary<string, int>(), new Dictionary<string, int>(), total.Elapsed.TotalSeconds, peak, md.ToString());
     }
 
     /// <summary>A scene reference as the summary names it: its name, kind, role and how its shape was read.</summary>
