@@ -61,8 +61,11 @@ public class AccessCase3OneWallTests
     [InlineData(Cal.Shipped)]
     public void With_a_surviving_side_entry_the_lost_front_approach_is_a_note(Cal cal)
     {
-        // Plan 11.7: the short wall closes the front only; the chair's left (and its right and back) stay physically open, so
-        // the use is possible and carries the seat note (AccessSeatSides.Of), whatever the entry flags allow.
+        // Plan 11.7: the short wall (80 u long, 16 thick) closes the front only. The chair's left is an entry its marker allows
+        // and stays physically open, so the NPC's use passes by its own steps through that entry (the way to the left stance,
+        // the body room there and the sweep into the seat; the oracle shows each); the note only names the open space. In the
+        // shipped file the side entry's sense is open, so the front approach stands and the wall across 80 u of its walking
+        // ground withholds it.
         var (s, chair, plugin, wall) = Build(sideEntry: true);
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, plugin]);
@@ -72,7 +75,7 @@ public class AccessCase3OneWallTests
                      .Totals(0, 0, 0, 0), run, Show.Warnings | Show.NpcUses | Show.Totals);
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("width", "317"), ("target", s.Name(chair))))), run, Show.Warnings | Show.NpcUses);
+                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("width", "80"), ("target", s.Name(chair))))), run, Show.Warnings | Show.NpcUses);
     }
 }
 

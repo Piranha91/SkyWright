@@ -45,4 +45,19 @@ public class AccessSeatAndMeshWordingTests
         Assert.Contains("100 by 34", shipped.Known);
         Assert.Contains("370 by 370", shipped.Known);
     }
+
+    [Fact]
+    public void The_seat_side_opening_row_cites_the_reviewers_seat_observations_and_their_four_games_and_says_what_was_seen()
+    {
+        var shipped = AccessCalibration.ReadFile(AccessCalibrationTests.ShippedPath).Entry(AccessBehaviours.SeatSideOpening);
+        Assert.Contains(shipped.Evidence, e => e.Contains("Interaction.md", StringComparison.Ordinal));
+        foreach (var game in new[] { "useF1", "useF2b", "useS1", "useS2b" })
+            Assert.Contains(shipped.Evidence, e => e.Contains($"/interact/{game}/", StringComparison.Ordinal));
+        Assert.Contains("aimed from the west side and sat down", shipped.Known);
+        Assert.Contains("moved through the box", shipped.Known);
+        Assert.Contains("the NPC came in from the east", shipped.Known);
+        Assert.Contains("only that the seat is not enclosed", shipped.Known);
+        Assert.DoesNotContain("96 by 40", shipped.Known);
+        Assert.Equal("open", shipped.Status);
+    }
 }
