@@ -432,9 +432,23 @@ public sealed class AccessNpcGround
             .Concat(RunsAt(a, AccessPass.Strict, except).Select(r => (r, a.Z))).Concat(RunsAt(b, AccessPass.Strict, except).Select(r => (r, b.Z)));
 
     /// <summary>At a start <paramref name="p"/> whose lines to <paramref name="to"/> a strict start needs: the lowest solid that
-    /// stops the strict body there only for want of head room (null: something else stops it, or nothing).</summary>
-    public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except = null) =>
-        HeadRoom(RunsAt(p, AccessPass.Strict, except).Select(r => (r, p.Z)).Concat(to.SelectMany(n => StrictRunsOn(p, n, except))));
+    /// stops the strict body there only for want of head room (null: something else stops it, or nothing). Plan 13.62 (2): a
+    /// start under an object hung above the floor (a trophy on a wall) is a question of that object's head room even where a
+    /// line to a nearer sample meets something else that stands there (the wall it hangs on, joined to it): when every solid in
+    /// the body's own column at the start stops it only for want of head room, a line stopped otherwise counts against the head
+    /// room only where one of those same objects reaches down into the body there (a closed box over the start, seen from
+    /// inside as its lid, is an obstruction; a trophy whose own part stays high over the line is not).</summary>
+    public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except = null)
+    {
+        var here = RunsAt(p, AccessPass.Strict, except).Select(r => (r, p.Z)).ToList();
+        var lines = to.SelectMany(n => StrictRunsOn(p, n, except)).ToList();
+        if (HeadRoom(here.Concat(lines)) is { } both) return both;
+        if (!here.Any(x => x.r.Stops) || HeadRoom(here) is not { } hung) return null;
+        var over = here.Where(x => x.r.Stops).SelectMany(x => x.r.Named).ToHashSet();
+        var generous = Body(AccessPass.Generous);
+        return lines.Any(x => x.Item1.Stops && !HeadRoomOnly(x.Item1, x.Item2)
+                              && x.Item1.Parts.Any(q => over.Contains(q.Owner) && !generous.WalksUnder(q.Underside - x.Item2))) ? null : hung;
+    }
 
     /// <summary>Where a strict reach (<paramref name="inside"/>) ends: of the steps out of it the links and the step allow, those
     /// stopped only for want of head room, the lowest solid with its height above the navmesh (null: none).</summary>
