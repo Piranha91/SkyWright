@@ -83,7 +83,12 @@ public sealed record AccessBaseline(string Placer, IReadOnlyList<string> Plugins
 }
 
 /// <summary>A unit two orders can differ in (plan 2.2 "Cells").</summary>
-public enum AccessUnitKind { WalkingGround, Solid, Floor, BaseRecord }
+public enum AccessUnitKind
+{
+    WalkingGround, Solid, Floor, BaseRecord,
+    /// <summary>A model file, by the content of the bytes each arm reads for its path (plan 10R.6: "&lt;mod&gt;'s replacement of &lt;file&gt;").</summary>
+    Mesh,
+}
 
 /// <summary>One unit the baseline and combined views of a cell disagree on: its kind, its key (a navmesh, a reference, a base)
 /// and what each view holds (a token naming the winning plugin and content; null: the view does not hold it).</summary>

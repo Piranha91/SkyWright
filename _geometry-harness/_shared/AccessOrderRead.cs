@@ -42,6 +42,12 @@ public sealed class AccessOrderRead
     readonly Dictionary<FormKey, (int P, IReadOnlyList<FormKey> Packages)> _npcPackages = new();
     readonly Dictionary<FormKey, (int P, string? EditorId, IReadOnlyList<FormKey> Targets)> _packages = new();
     readonly Dictionary<(FormKey Quest, uint Alias), (int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages)> _aliases = new();
+    /// <summary>Exterior references by their last sighting (null: deleted there), with the worldspace; stage S1b reads them
+    /// for the outdoor window of load doors and the door graph.</summary>
+    readonly Dictionary<FormKey, (int P, FormKey World, PlacedRef? R)> _ext = new();
+    /// <summary>Exterior navmeshes by their last version (null: deleted), with the worldspace and the cell's grid.</summary>
+    readonly Dictionary<FormKey, (int P, FormKey World, (int X, int Y)? Grid, NavmeshGeometry? G)> _extNav = new();
+    readonly Dictionary<int, string> _lockLevelNames = new();
 
     public int InteriorCells => _interior.Count;
     public IEnumerable<FormKey> Cells => _interior.Keys;
@@ -91,18 +97,48 @@ public sealed class AccessOrderRead
                 else _actors.Remove(r.FormKey);
             }
             if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); _actors.Remove(d.FormKey); }
-            if (!cp.Interior) continue;
+            if (!cp.Interior)
+            {
+                foreach (var r in cp.Refs) _ext[r.FormKey] = (p, cp.Worldspace, r.Deleted ? null : r);
+                if (cp.DeletedRefs is { } xd) foreach (var d in xd) _ext[d.FormKey] = (p, cp.Worldspace, null);
+                foreach (var g in cp.Navmeshes) _extNav[g.FormKey] = (p, cp.Worldspace, cp.Grid, g);
+                if (cp.DeletedNavmeshes is { } dn) foreach (var d in dn) _extNav[d.FormKey] = (p, cp.Worldspace, cp.Grid, null);
+                continue;
+            }
+            foreach (var r in cp.Refs) _ext.Remove(r.FormKey);       // moved indoors by a later plugin
             (_interior.TryGetValue(cp.Cell, out var l) ? l : _interior[cp.Cell] = new()).Add((p, cp));
             _cellEdid[cp.Cell] = cp.CellEditorId ?? _cellEdid.GetValueOrDefault(cp.Cell);
             _nav.Note(p, cp);
         }
-        // lock records (XLOC) are not part of PlacementExtract's reference: read them off the interior cells' doors here
-        foreach (var block in mod.Cells.Records)
-            foreach (var sub in block.SubBlocks)
-                foreach (var cell in sub.Cells)
-                    foreach (var r in cell.Persistent.Concat(cell.Temporary).OfType<IPlacedObjectGetter>())
-                        if (r.Lock is { } lk) _locks[(p, r.FormKey)] = Lock(lk);
+        // lock records (XLOC) are not part of PlacementExtract's reference: read them off every placed object here, interior and
+        // exterior (the exterior side of a load door carries the lock that keeps the player out of the interior)
+        foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>())
+            if (r.Lock is { } lk)
+            {
+                var rec = Lock(lk);
+                _locks[(p, r.FormKey)] = rec;
+                _lockLevelNames.TryAdd(rec.Level, lk.Level.ToString());
+            }
     }
+
+    /// <summary>The lock levels met in the walk, by stored value, with Mutagen's name for each (LockLevel).</summary>
+    public IReadOnlyDictionary<int, string> LockLevelNames => _lockLevelNames;
+
+    /// <summary>The lock record a plugin's version of a reference carries (null: none).</summary>
+    public AccessLockRecord? LockOf(int p, FormKey reference) => _locks.GetValueOrDefault((p, reference));
+
+    /// <summary>Where a reference's last sighting in this order stands (null: no plugin places it).</summary>
+    public (int P, FormKey Cell, bool Interior)? LastOf(FormKey reference) => _last.TryGetValue(reference, out var l) ? l : null;
+
+    /// <summary>Exterior references by their last sighting (R null: deleted).</summary>
+    public IReadOnlyDictionary<FormKey, (int P, FormKey World, PlacedRef? R)> ExteriorRefs => _ext;
+
+    /// <summary>Exterior navmeshes by their last version (G null: deleted).</summary>
+    public IReadOnlyDictionary<FormKey, (int P, FormKey World, (int X, int Y)? Grid, NavmeshGeometry? G)> ExteriorNavmeshes => _extNav;
+
+    /// <summary>Whether an exterior reference is there at load, by its enable chain in this order (Resolved false: the chain is
+    /// not read to the end).</summary>
+    public EnableResolution PresenceOf(FormKey reference) => EnableState.Resolve(reference, _enable.Facts);
 
     /// <summary>A lock record as stored: Mutagen's LockLevel carries the level byte (255 when it needs a key).</summary>
     public static AccessLockRecord Lock(ILockDataGetter l) =>
@@ -268,7 +304,8 @@ public sealed class AccessOrderRead
 
     /// <summary>The population of one cell in the combined view: every use with why it is in, every candidate left out.</summary>
     public (List<AccessCandidateUse> Uses, List<AccessExcludedCandidate> Out) Population(View combined,
-        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> named)
+        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> named,
+        Func<ViewRef, string?>? stateChangedBy = null)
     {
         var uses = new List<AccessCandidateUse>(); var outs = new List<AccessExcludedCandidate>();
         string cell = combined.Cell.ToString();
@@ -322,7 +359,7 @@ public sealed class AccessOrderRead
                 foreach (var k in kinds.Select(k => k.Check).Distinct()) Out(k, AccessExclusionReason.EditorMarker, $"{b.EditorId ?? b.Key.ToString()} is an editor marker");
                 continue;
             }
-            if (StateChangedBy(combined, v) is { } mod)
+            if ((stateChangedBy is not null ? stateChangedBy(v) : StateChangedBy(combined, v)) is { } mod)
             {
                 foreach (var k in kinds.Select(k => k.Check).Distinct())
                     Out(k, AccessExclusionReason.StateChangedByMod, $"state changed by {mod}");
