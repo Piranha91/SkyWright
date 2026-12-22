@@ -5207,10 +5207,13 @@ Modifiers (do not select a separate mode):
 - `--game` — Skyrim game folder, read only.
 - `--help` — Show supported options.
 - `--instance` — Mod Organizer instance folder, read only.
+- `--motion-cache` — With --arm-orders: the folder where each model file's access content (collision, layers, furniture markers) is kept by its hash and the engine build; default SKYWRIGHT_MOTION_CACHE_DIR or the local application data folder.
+- `--no-motion-cache` — With --arm-orders: keep no model access content on disk.
 - `--order` — Optional candidate load order (the combined order), resolved by the shared load-order reader.
 - `--output` — Work folder for census.json and census.md; must be outside the instance and game.
 - `--primitive-solidity` — The measured marker table; without it every box marker is counted as unsettled.
 - `--profile` — Profile name in that instance, read only.
+- `--whole-synthetic-arms` — With --arm-orders: resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk (for timing the two).
 - `--write-arm-orders` — Write an arm-orders file from an evaluation run on disk (with --entry, --candidates, --instance and --output).
 
 <a id="tool-occlprobe"></a>
