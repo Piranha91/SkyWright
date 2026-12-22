@@ -1,0 +1,468 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
+
+namespace HarnessShared;
+
+// THE ACCESS CHECKS' ORDER WALK (plan 2026-12-21 interaction access, sections 2.2 and 2.3; stage S1 items 3 to 5). One pass over
+// a load order keeps what the two views of every interior cell need: each plugin's sightings of the cell (references,
+// deletions, navmeshes), each plugin's version of every base record the cells name, the lock records, the enable facts, where
+// every actor is placed, and which references packages and quest aliases name. From that it answers, per cell:
+//
+//   - the COMBINED view (every plugin) and a use's BASELINE view (the plugin that last placed the target and its masters,
+//     DetectorModel.MasterClosure; every base-game plugin for a base-game target, BaseGamePlugins.IsBaseGame, as StrandScan
+//     does), each the last sighting among its plugins (LastSighting's rule; NavViews for the navmeshes), with the navmesh links
+//     across records matched again by border geometry (NavEdit.UseVersionSet's matcher; a refusal is the named not-assessed
+//     reason NavmeshBorderMismatch);
+//   - the POPULATION: every NPC and player use with why it is in and its evidence class, and every candidate left out with why;
+//   - the CELL RULE's units (AccessCellRule): walking ground, present solids, base records of what is present;
+//   - each use's saved ORIGINS: the plugin whose record wins in both views for the placement, the base and each navmesh.
+//
+// Only interior cells are walked in full: this version measures interiors (plan 2.2 "Scope"); a target outdoors is listed with
+// that reason. A reference moved out of a cell is followed by its last sighting in the combined order only; a baseline that
+// would keep a version the combined order moved elsewhere keeps it only when the mover is outside the baseline.
+public sealed class AccessOrderRead
+{
+    public IReadOnlyList<string> Names { get; }
+    readonly HashSet<int>[] _closure;
+    readonly Dictionary<FormKey, List<(int P, CellPlacements Cp)>> _interior = new();
+    readonly Dictionary<FormKey, string?> _cellEdid = new();
+    readonly NavViews _nav = new();
+    readonly Dictionary<FormKey, List<(int P, AccessBaseRecord B)>> _bases = new();
+    readonly Dictionary<(int P, FormKey Ref), AccessLockRecord> _locks = new();
+    readonly EnableFactsIndex _enable = new();
+    /// <summary>ref -> the plugin and cell of its last sighting in the combined order (interior or not).</summary>
+    readonly Dictionary<FormKey, (int P, FormKey Cell, bool Interior)> _last = new();
+    readonly Dictionary<FormKey, (FormKey Cell, bool Interior, FormKey? Npc)> _actors = new();
+    readonly Dictionary<FormKey, (int P, IReadOnlyList<FormKey> Packages)> _npcPackages = new();
+    readonly Dictionary<FormKey, (int P, string? EditorId, IReadOnlyList<FormKey> Targets)> _packages = new();
+    readonly Dictionary<(FormKey Quest, uint Alias), (int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages)> _aliases = new();
+
+    public int InteriorCells => _interior.Count;
+    public IEnumerable<FormKey> Cells => _interior.Keys;
+    public string? CellEditorId(FormKey cell) => _cellEdid.GetValueOrDefault(cell);
+    public IReadOnlySet<int> PluginsOf(FormKey cell) => _interior.TryGetValue(cell, out var l) ? l.Select(x => x.P).ToHashSet() : new HashSet<int>();
+
+    AccessOrderRead(IReadOnlyList<string> names, HashSet<int>[] closure) { Names = names; _closure = closure; }
+
+    /// <summary>Walk <paramref name="mods"/> (in load order; <paramref name="names"/> their file names). Masters are each
+    /// plugin's declared masters as found in the order.</summary>
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names)
+    {
+        var index = names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i, StringComparer.OrdinalIgnoreCase);
+        var direct = mods.Select((m, p) => (IReadOnlySet<int>)m.ModHeader.MasterReferences
+            .Select(r => index.TryGetValue(r.Master.FileName.String, out var i) ? i : -1).Where(i => i >= 0 && i < p).ToHashSet()).ToList();
+        var w = new AccessOrderRead(names, DetectorModel.MasterClosure(direct));
+        for (int p = 0; p < mods.Count; p++) w.Observe(p, mods[p]);
+        return w;
+    }
+
+    void Observe(int p, ISkyrimModGetter mod)
+    {
+        foreach (var rec in mod.EnumerateMajorRecords())
+        {
+            if (Base(rec, Names[p]) is { } b) (_bases.TryGetValue(b.Key, out var l) ? l : _bases[b.Key] = new()).Add((p, b));
+            switch (rec)
+            {
+                case INpcGetter npc: _npcPackages[npc.FormKey] = (p, npc.Packages.Select(k => k.FormKey).ToList()); break;
+                case IPackageGetter pk:
+                    _packages[pk.FormKey] = (p, pk.EditorID, pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
+                        .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList());
+                    break;
+                case IQuestGetter q:
+                    foreach (var a in q.Aliases)
+                        _aliases[(q.FormKey, a.ID)] = (p, q.EditorID, a.Name ?? a.ID.ToString(), a.ForcedReference.FormKeyNullable, a.UniqueActor.FormKeyNullable,
+                                                       a.PackageData.Select(k => k.FormKey).ToList());
+                    break;
+            }
+        }
+        foreach (var cp in LastSighting.Cells(mod))
+        {
+            foreach (var r in cp.Refs)
+            {
+                _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
+                if (r.RecordType == "PlacedNpc") _actors[r.FormKey] = (cp.Cell, cp.Interior, r.Base);
+                else _actors.Remove(r.FormKey);
+            }
+            if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); _actors.Remove(d.FormKey); }
+            if (!cp.Interior) continue;
+            (_interior.TryGetValue(cp.Cell, out var l) ? l : _interior[cp.Cell] = new()).Add((p, cp));
+            _cellEdid[cp.Cell] = cp.CellEditorId ?? _cellEdid.GetValueOrDefault(cp.Cell);
+            _nav.Note(p, cp);
+        }
+        // lock records (XLOC) are not part of PlacementExtract's reference: read them off the interior cells' doors here
+        foreach (var block in mod.Cells.Records)
+            foreach (var sub in block.SubBlocks)
+                foreach (var cell in sub.Cells)
+                    foreach (var r in cell.Persistent.Concat(cell.Temporary).OfType<IPlacedObjectGetter>())
+                        if (r.Lock is { } lk) _locks[(p, r.FormKey)] = Lock(lk);
+    }
+
+    /// <summary>A lock record as stored: Mutagen's LockLevel carries the level byte (255 when it needs a key).</summary>
+    public static AccessLockRecord Lock(ILockDataGetter l) =>
+        new((int)l.Level == -1 ? 255 : (int)l.Level, l.Key.FormKeyNullable is { IsNull: false } k ? k : null, l.Flags.HasFlag(LockData.Flag.LeveledLock));
+
+    /// <summary>A base record as the scene reads it, for the record types a reference can stand on; null for the rest.</summary>
+    public static AccessBaseRecord? Base(Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter rec, string plugin)
+    {
+        string? type = rec switch
+        {
+            IStaticGetter => "Static", IMoveableStaticGetter => "MoveableStatic", IFurnitureGetter => "Furniture", IDoorGetter => "Door",
+            IContainerGetter => "Container", IActivatorGetter => "Activator", IFloraGetter => "Flora", ITreeGetter => "Tree",
+            IMiscItemGetter => "MiscItem", IBookGetter => "Book", IIngestibleGetter => "Ingestible", IIngredientGetter => "Ingredient",
+            IWeaponGetter => "Weapon", IArmorGetter => "Armor", IAmmunitionGetter => "Ammunition", ISoulGemGetter => "SoulGem",
+            IKeyGetter => "Key", IScrollGetter => "Scroll", ILightGetter => "Light", IIdleMarkerGetter => "IdleMarker",
+            ITalkingActivatorGetter => "TalkingActivator", _ => null,
+        };
+        if (type is null) return null;
+        string? model = rec is IModeledGetter m ? m.Model?.File.ToString() : null;
+        (Vector3, Vector3)? bounds = rec is IObjectBoundedGetter ob && ob.ObjectBounds is { } bb
+            ? (new Vector3(bb.First.X, bb.First.Y, bb.First.Z), new Vector3(bb.Second.X, bb.Second.Y, bb.Second.Z)) : null;
+        var markers = rec is IFurnitureGetter f ? Markers(f) : [];
+        bool markerFlag = ((uint)rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0;
+        return new AccessBaseRecord(rec.FormKey, type, rec.EditorID, string.IsNullOrEmpty(model) ? null : model, markerFlag, markers, bounds, plugin);
+    }
+
+    /// <summary>A furniture record's markers (Mutagen's Furniture.Markers, one per marker index the record states).</summary>
+    public static IReadOnlyList<AccessFurnitureMarkerRecord> Markers(IFurnitureGetter f)
+    {
+        var list = new List<AccessFurnitureMarkerRecord>();
+        if (f.Markers is null) return list;                                   // a furniture record that states no markers
+        for (int i = 0; i < f.Markers.Count; i++)
+        {
+            var m = f.Markers[i];
+            list.Add(new AccessFurnitureMarkerRecord(i, m.Enabled, m.EntryPoints?.Type.ToString() ?? "unknown",
+                                                     (AccessEntrySides)(int)(m.EntryPoints?.Points ?? 0), (AccessEntrySides)(int)(m.DisabledEntryPoints?.Points ?? 0)));
+        }
+        return list;
+    }
+
+    // ---- views -----------------------------------------------------------------------------------------------------------
+
+    /// <summary>A set of plugins: the combined order, or a use's baseline.</summary>
+    public sealed record PluginSet(string Name, IReadOnlySet<int> Plugins)
+    {
+        public bool Has(int p) => Plugins.Contains(p);
+        public string Key => string.Join(",", Plugins.Order());
+    }
+
+    public PluginSet Combined => new("combined", Enumerable.Range(0, Names.Count).ToHashSet());
+
+    /// <summary>The baseline of a target the plugin <paramref name="placer"/> last placed (plan 2.3).</summary>
+    public PluginSet BaselineOf(int placer)
+    {
+        if (BaseGamePlugins.IsBaseGame(Names[placer]))
+        {
+            var bg = Enumerable.Range(0, Names.Count).Where(p => BaseGamePlugins.IsBaseGame(Names[p])).ToHashSet();
+            foreach (var p in bg.ToList()) bg.UnionWith(_closure[p]);
+            return new PluginSet("base game", bg);
+        }
+        var s = new HashSet<int>(_closure[placer]) { placer };
+        return new PluginSet(Names[placer], s);
+    }
+
+    /// <summary>One placed reference in a view: its winning record, plugin, base as the view takes it, presence and lock.</summary>
+    public sealed record ViewRef(PlacedRef Ref, int P, AccessBaseRecord? Base, EnableResolution Presence, AccessLockRecord? Lock);
+
+    public sealed record View(FormKey Cell, PluginSet Set, IReadOnlyList<ViewRef> Refs, NavView Nav, IReadOnlyList<AccessViewNavmesh> Navmeshes,
+                              IReadOnlyList<string> BorderMismatch)
+    {
+        public ViewRef? Of(FormKey k) => Refs.FirstOrDefault(r => r.Ref.FormKey == k);
+    }
+
+    public AccessBaseRecord? BaseIn(FormKey baseKey, PluginSet set)
+    {
+        AccessBaseRecord? b = null;
+        if (_bases.TryGetValue(baseKey, out var l)) foreach (var (p, rec) in l) if (set.Has(p)) b = rec;
+        return b;
+    }
+
+    /// <summary>The cell as <paramref name="set"/> leaves it.</summary>
+    public View ViewOf(FormKey cell, PluginSet set, bool matchLinks = true)
+    {
+        var refs = new Dictionary<FormKey, (int P, PlacedRef? R)>();
+        foreach (var (p, cp) in _interior.GetValueOrDefault(cell) ?? new())
+        {
+            if (!set.Has(p)) continue;
+            foreach (var r in cp.Refs) refs[r.FormKey] = (p, r.Deleted ? null : r);
+            if (cp.DeletedRefs is { } d) foreach (var x in d) refs[x.FormKey] = (p, null);
+        }
+        // a later plugin of the set that moved the reference to another cell takes it out here
+        foreach (var k in refs.Keys.ToList())
+            if (_last.TryGetValue(k, out var last) && last.Cell != cell && set.Has(last.P) && last.P > refs[k].P) refs[k] = (last.P, null);
+
+        var memo = new Dictionary<FormKey, EnableResolution>();
+        EnableFacts? Facts(FormKey k)
+        {
+            if (refs.TryGetValue(k, out var v)) return v.R is { } r ? new EnableFacts(r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite) : null;
+            return _enable.Facts(k);
+        }
+        var list = new List<ViewRef>();
+        foreach (var (k, (p, r)) in refs.OrderBy(x => x.Key.ToString(), StringComparer.Ordinal))
+        {
+            if (r is null) continue;
+            var pres = EnableState.Resolve(k, Facts, memo);
+            // a chain through a parent the set does not decide (its winning version is outside the set) is not settled
+            if (pres.ViaParent && r.EnableParent is { } parent && !refs.ContainsKey(parent) && _last.TryGetValue(parent, out var lp) && !set.Has(lp.P))
+                pres = pres with { Resolved = false };
+            list.Add(new ViewRef(r, p, r.Base is { } bk ? BaseIn(bk, set) : null, pres, _locks.GetValueOrDefault((p, k))));
+        }
+        var nav = _nav.Make(cell, set.Has);
+        var (navs, why) = matchLinks ? MatchLinks(nav, set)
+            : (nav.Geo.Values.Select(g => new AccessViewNavmesh(g, Names[nav.Map[g.FormKey.ToString()]])).ToList(), (IReadOnlyList<string>)[]);
+        return new View(cell, set, list, nav, navs, why);
+    }
+
+    (IReadOnlyList<AccessViewNavmesh>, IReadOnlyList<string>) MatchLinks(NavView nav, PluginSet set) =>
+        MatchLinks(nav.Geo.Values.Select(g => new AccessViewNavmesh(g, Names[nav.Map[g.FormKey.ToString()]])).ToList(), set.Name);
+
+    /// <summary>A view's navmesh records with their cross-record links matched again by border geometry
+    /// (NavEdit.UseVersionSet's matcher, each record carried as its own version, NavRuleDefaults.Edge): planned, the records
+    /// with the matched links; refused, the records as read and the matcher's reasons (the NavmeshBorderMismatch reason).</summary>
+    public static (IReadOnlyList<AccessViewNavmesh> Navmeshes, IReadOnlyList<string> Mismatch) MatchLinks(IReadOnlyList<AccessViewNavmesh> navs, string setName)
+    {
+        if (navs.Count < 2 || navs.All(g => g.Geometry.EdgeLinks is not { Count: > 0 })) return (navs, []);
+        var members = navs.Select(g => new SetMember(g.Geometry, g.Geometry)).ToList();
+        var res = NavEdit.UseVersionSet(members, setName, new Dictionary<FormKey, NavmeshGeometry>(), NavRuleDefaults.Edge);
+        if (res.Status != "planned") return (navs, res.Why.ToList());
+        return (res.Members.Select((m, i) => new AccessViewNavmesh(m.After ?? navs[i].Geometry, navs[i].Plugin)).ToList(), []);
+    }
+
+    // ---- populations ------------------------------------------------------------------------------------------------------
+
+    static readonly HashSet<string> Items = new(StringComparer.Ordinal)
+    { "MiscItem", "Book", "Ingestible", "Ingredient", "Weapon", "Armor", "Ammunition", "SoulGem", "Key", "Scroll" };
+
+    /// <summary>Who names each reference: (actor or null for a class use, origin, actor's cell).</summary>
+    public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> NamedTargets()
+    {
+        var named = new Dictionary<FormKey, List<(FormKey?, string, FormKey?, bool)>>();
+        void Add(FormKey t, FormKey? actor, string origin)
+        {
+            (FormKey? cell, bool interior) = actor is { } a && _actors.TryGetValue(a, out var ac) ? (ac.Cell, ac.Interior) : ((FormKey?)null, false);
+            (named.TryGetValue(t, out var l) ? l : named[t] = new()).Add((actor, origin, cell, interior));
+        }
+        string PackageName(FormKey k) => _packages.TryGetValue(k, out var pk) && pk.EditorId is { Length: > 0 } e ? e : k.ToString();
+        foreach (var (actor, (cell, _, npc)) in _actors)
+            if (npc is { } n && _npcPackages.TryGetValue(n, out var np))
+                foreach (var pk in np.Packages)
+                    if (_packages.TryGetValue(pk, out var pkg)) foreach (var t in pkg.Targets) Add(t, actor, PackageName(pk));
+        var uniquePlacement = _actors.Where(a => a.Value.Npc is not null).GroupBy(a => a.Value.Npc!.Value).Where(g => g.Count() == 1)
+                                     .ToDictionary(g => g.Key, g => g.Single().Key);
+        foreach (var ((_, _), al) in _aliases)
+        {
+            string origin = $"{al.Quest ?? "quest"} alias {al.Name}";
+            FormKey? actor = al.Forced is { } f && _actors.ContainsKey(f) ? f
+                           : al.Unique is { } u && uniquePlacement.TryGetValue(u, out var up) ? up : null;
+            if (al.Forced is { } forced && !_actors.ContainsKey(forced)) Add(forced, null, origin);
+            if (actor is { } act) foreach (var pk in al.Packages) if (_packages.TryGetValue(pk, out var pkg)) foreach (var t in pkg.Targets) Add(t, act, $"{origin} {PackageName(pk)}");
+        }
+        return named;
+    }
+
+    /// <summary>The population of one cell in the combined view: every use with why it is in, every candidate left out.</summary>
+    public (List<AccessCandidateUse> Uses, List<AccessExcludedCandidate> Out) Population(View combined,
+        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> named)
+    {
+        var uses = new List<AccessCandidateUse>(); var outs = new List<AccessExcludedCandidate>();
+        string cell = combined.Cell.ToString();
+        bool actorsHere = combined.Refs.Any(r => r.Ref.RecordType == "PlacedNpc" && r.Presence.Enabled);
+        foreach (var v in combined.Refs)
+        {
+            var r = v.Ref; string target = r.FormKey.ToString();
+            if (r.RecordType == "PlacedNpc") continue;
+            named.TryGetValue(r.FormKey, out var names);
+            void Out(AccessCheckKind k, AccessExclusionReason why, string detail) => outs.Add(new AccessExcludedCandidate(k, target, cell, why, detail));
+            if (v.Base is not { } b)
+            {
+                if (r.Base is not null) Out(AccessCheckKind.NpcAccess, AccessExclusionReason.NoBaseRecord, $"no plugin of the order defines its base {r.Base}");
+                continue;
+            }
+            bool marker = DetectorModel.ClassifyHost(b.RecordType, b.EditorId, b.MarkerFlag) == HostClass.Marker && b.RecordType != "IdleMarker";
+            var kinds = new List<(AccessCheckKind Check, AccessTargetKind Kind, AccessEvidenceClass Ev, string Why)>();
+            if (r.Teleport is not null)
+            {
+                kinds.Add((AccessCheckKind.NpcAccess, AccessTargetKind.LoadDoor, AccessEvidenceClass.NpcWalkTarget, "a load door NPCs walk to"));
+                kinds.Add((AccessCheckKind.PlayerAccess, AccessTargetKind.LoadDoor, AccessEvidenceClass.PlayerUse, "a load door the player opens"));
+            }
+            else switch (b.RecordType)
+            {
+                case "Furniture" when !marker || b.Markers.Count > 0:
+                    var ev = names is not null ? AccessEvidenceClass.NamedByPackageOrAlias : actorsHere ? AccessEvidenceClass.FurnitureInCellWithActors : AccessEvidenceClass.FurnitureNpcsCouldUse;
+                    kinds.Add((AccessCheckKind.NpcAccess, AccessTargetKind.Furniture, ev,
+                               ev switch { AccessEvidenceClass.NamedByPackageOrAlias => "furniture a package or alias names", AccessEvidenceClass.FurnitureInCellWithActors => "furniture in a cell with placed actors", _ => "furniture NPCs could use" }));
+                    kinds.Add((AccessCheckKind.PlayerAccess, AccessTargetKind.Furniture, AccessEvidenceClass.PlayerUse, "furniture the player uses"));
+                    break;
+                case "IdleMarker":
+                    kinds.Add((AccessCheckKind.NpcAccess, AccessTargetKind.IdleMarker, AccessEvidenceClass.NpcWalkTarget, "an idle marker NPCs stand at"));
+                    break;
+                case "Door": kinds.Add((AccessCheckKind.PlayerAccess, AccessTargetKind.Door, AccessEvidenceClass.PlayerUse, "a door the player opens")); break;
+                case "Container": kinds.Add((AccessCheckKind.PlayerAccess, AccessTargetKind.Container, AccessEvidenceClass.PlayerUse, "a container the player opens")); break;
+                case "Activator" when b.Model is not null: kinds.Add((AccessCheckKind.PlayerAccess, AccessTargetKind.Activator, AccessEvidenceClass.PlayerUse, "an activator the player activates")); break;
+                case "Flora": kinds.Add((AccessCheckKind.PlayerAccess, AccessTargetKind.Flora, AccessEvidenceClass.PlayerUse, "flora the player harvests")); break;
+                case "Tree": kinds.Add((AccessCheckKind.PlayerAccess, AccessTargetKind.Tree, AccessEvidenceClass.PlayerUse, "a tree the player harvests")); break;
+                case var t when Items.Contains(t): kinds.Add((AccessCheckKind.PlayerAccess, AccessTargetKind.Item, AccessEvidenceClass.PlayerUse, "a loose item the player takes")); break;
+            }
+            if (names is not null && !kinds.Any(k => k.Check == AccessCheckKind.NpcAccess))
+                kinds.Add((AccessCheckKind.NpcAccess, AccessTargetKind.NamedReference, AccessEvidenceClass.NamedByPackageOrAlias, "a reference a package or alias names"));
+            if (kinds.Count == 0)
+            {
+                if (marker) Out(AccessCheckKind.PlayerAccess, AccessExclusionReason.EditorMarker, $"{b.EditorId ?? b.Key.ToString()} is an editor marker");
+                continue;
+            }
+            if (marker && names is null)
+            {
+                foreach (var k in kinds.Select(k => k.Check).Distinct()) Out(k, AccessExclusionReason.EditorMarker, $"{b.EditorId ?? b.Key.ToString()} is an editor marker");
+                continue;
+            }
+            if (StateChangedBy(combined, v) is { } mod)
+            {
+                foreach (var k in kinds.Select(k => k.Check).Distinct())
+                    Out(k, AccessExclusionReason.StateChangedByMod, $"state changed by {mod}");
+                continue;
+            }
+            if (!v.Presence.Enabled)
+            {
+                foreach (var k in kinds.Select(k => k.Check).Distinct())
+                    Out(k, AccessExclusionReason.NotThereAtLoad, v.Presence.ViaParent ? "not there when the cell loads (its enable parent)" : "not there when the cell loads (initially disabled)");
+                continue;
+            }
+            string animation = b.Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation ?? "Sit";
+            foreach (var (check, kind, ev, why) in kinds)
+            {
+                string action = AccessActions.For(kind, animation);
+                if (check == AccessCheckKind.PlayerAccess)
+                    uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.Player), cell, kind, why, ev));
+                else
+                {
+                    uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.NpcsInRoom), cell, kind,
+                                                    why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev));
+                    foreach (var n in names ?? [])
+                        if (n.Actor is { } a)
+                            uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Origin), cell, kind,
+                                                            $"{n.Origin} names it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
+                                                            n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed"));
+                }
+            }
+        }
+        return (uses, outs);
+    }
+
+    /// <summary>The plugin that changed a target's state at load (plan 2.2 "a target the combined order disables or re-parents"):
+    /// the winning record comes from a plugin outside the first placer's baseline and states another initially-disabled flag
+    /// or enable parent than the first placer's version. Null when the state is the placer's own.</summary>
+    string? StateChangedBy(View combined, ViewRef v)
+    {
+        var sightings = _interior.GetValueOrDefault(combined.Cell);
+        if (sightings is null) return null;
+        int first = -1; PlacedRef? original = null;
+        foreach (var (p, cp) in sightings)
+        {
+            var hit = cp.Refs.FirstOrDefault(x => x.FormKey == v.Ref.FormKey);
+            if (hit is not null) { first = p; original = hit; break; }
+        }
+        if (original is null || first == v.P) return null;
+        var placerSet = BaselineOf(first);
+        if (placerSet.Has(v.P)) return null;
+        bool changed = original.InitiallyDisabled != v.Ref.InitiallyDisabled || original.EnableParent != v.Ref.EnableParent
+                    || original.EnableParentOpposite != v.Ref.EnableParentOpposite;
+        return changed ? Names[v.P] : null;
+    }
+
+    /// <summary>Which plugin last placed a reference in this cell in the combined order.</summary>
+    public int PlacerOf(View combined, FormKey target) => combined.Of(target)?.P ?? -1;
+
+    /// <summary>The named targets placed outdoors, listed apart (plan 2.2 "Scope").</summary>
+    public IEnumerable<AccessExcludedCandidate> OutdoorNamed(IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior)>> named)
+    {
+        foreach (var (t, _) in named)
+            if (_last.TryGetValue(t, out var l) && !l.Interior)
+                yield return new AccessExcludedCandidate(AccessCheckKind.NpcAccess, t.ToString(), l.Cell.ToString(), AccessExclusionReason.OutdoorTarget, "the named reference is outdoors");
+            else if (!_last.ContainsKey(t))
+                yield return new AccessExcludedCandidate(AccessCheckKind.NpcAccess, t.ToString(), "-", AccessExclusionReason.NamedTargetNotPlaced, "no plugin of the order places the named reference");
+    }
+
+    // ---- baselines, origins and the cell rule ----------------------------------------------------------------------------
+
+    /// <summary>A use's baseline facts in its view: the target present at load, a start in the cell (a load door there at load,
+    /// or the use's own actor placed in the cell), and the saved origins.</summary>
+    public AccessBaseline Baseline(AccessCandidateUse use, View combined, View baseline)
+    {
+        var t = FormKey.Factory(use.Use.Target);
+        var bv = baseline.Of(t); var cv = combined.Of(t);
+        bool present = bv is { } x && x.Presence.Enabled;
+        bool start = baseline.Refs.Any(r => r.Ref.Teleport is not null && r.Presence.Enabled)
+                  || (use.Use.ActorOrClass is not (AccessActors.Player or AccessActors.NpcsInRoom) && baseline.Refs.Any(r => r.Ref.FormKey.ToString() == use.Use.ActorOrClass && r.Presence.Enabled));
+        var origins = new List<AccessOrigin>
+        {
+            new("placement", bv is null ? null : Names[bv.P], cv is null ? null : Names[cv.P]),
+            new("base", bv?.Base?.Plugin, cv?.Base?.Plugin),
+            new("model", bv?.Base?.Model, cv?.Base?.Model),
+        };
+        foreach (var key in baseline.Nav.Map.Keys.Union(combined.Nav.Map.Keys).Order(StringComparer.Ordinal))
+            origins.Add(new AccessOrigin($"navmesh {key}", baseline.Nav.Map.TryGetValue(key, out var bp) ? Names[bp] : null,
+                                         combined.Nav.Map.TryGetValue(key, out var cp) ? Names[cp] : null));
+        return new AccessBaseline(baseline.Set.Name, baseline.Set.Plugins.Order().Select(p => Names[p]).ToList(), present, start, origins);
+    }
+
+    /// <summary>A view's units for the cell rule: each navmesh by content, each present solid by base, placement and shape
+    /// (<paramref name="shape"/> names the file a model path reads as in this view: its provider, or that it is unknown
+    /// here under the mesh rule), each present reference's base record by content.</summary>
+    public static Dictionary<(AccessUnitKind Kind, string Key), string> Units(View v, Func<string, string>? shape = null)
+    {
+        var u = new Dictionary<(AccessUnitKind, string), string>();
+        foreach (var (key, g) in v.Nav.Geo) u[(AccessUnitKind.WalkingGround, key)] = NavToken(g);
+        foreach (var r in v.Refs)
+        {
+            if (!r.Presence.Enabled || r.Ref.RecordType == "PlacedNpc") continue;
+            string k = r.Ref.FormKey.ToString();
+            if (r.Base is { Model: not null } || r.Ref.Primitive is not null)
+                u[(AccessUnitKind.Solid, k)] = FormattableString.Invariant($"{r.Ref.Base} {r.Ref.Position} {r.Ref.Rotation} {r.Ref.Scale:0.###} {r.Ref.Primitive} {r.Ref.CollisionLayerIndex} {(r.Base?.Model is { } m && shape is not null ? shape(m) : "")}");
+            if (r.Base is { } b) u[(AccessUnitKind.BaseRecord, b.Key.ToString())] = BaseToken(b);
+        }
+        return u;
+    }
+
+    static string BaseToken(AccessBaseRecord b) =>
+        $"{b.RecordType}|{b.EditorId}|{b.Model}|{b.MarkerFlag}|{b.Bounds}|" + string.Join(";", b.Markers.Select(m => $"{m.Index}:{m.Enabled}:{m.Animation}:{(int)m.Sides}:{(int)m.Disabled}"));
+
+    public static string NavToken(NavmeshGeometry g)
+    {
+        var sb = new StringBuilder();
+        foreach (var v in g.Vertices) sb.Append(FormattableString.Invariant($"{v.X:0.##},{v.Y:0.##},{v.Z:0.##};"));
+        foreach (var t in g.Triangles) sb.Append($"{t.A},{t.B},{t.C},{t.Flags},{t.EdgeLink01},{t.EdgeLink12},{t.EdgeLink20};");
+        foreach (var l in g.EdgeLinks ?? []) sb.Append($"{l.Mesh}:{l.TriangleIndex}:{l.Type};");
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16].ToLowerInvariant();
+    }
+
+    /// <summary>The scene inputs of a view: every reference with its base, presence and lock.</summary>
+    public IReadOnlyList<AccessSceneInputRef> SceneInputs(View v) =>
+        v.Refs.Select(r => new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock)).ToList();
+
+    /// <summary>What the scene reads of a model's bytes: every collision body's triangles on its layer (phantoms left out: they
+    /// stop nothing), the furniture entries (MeshAnchor), whether every solid body was read in full (NifGeometry), and the
+    /// sha-256 of the bytes. Null facts with the reason when NifGeometry cannot read the file.</summary>
+    public static AccessShapeRead ReadShape(string path, byte[]? bytes, string? provider)
+    {
+        if (bytes is null) return new AccessShapeRead(path, provider, null, null, "no file of this path is in the load order");
+        string sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var outcome = NifGeometry.Measure(bytes, includeTriangles: true);
+        if (outcome.Model is not { } m) return new AccessShapeRead(path, provider, sha, null, $"the model could not be read ({outcome.Error ?? outcome.FailureKind.ToString()})");
+        var tris = new List<AccessTriangle>();
+        if (m.CollisionSoup is { } soup && m.CollisionBodies is { } bodies)
+            foreach (var b in bodies)
+            {
+                if (!b.Solid) continue;
+                for (int k = b.IndexStart; k + 2 < b.IndexStart + b.IndexCount; k += 3)
+                    tris.Add(new AccessTriangle(soup.Vertices[soup.Indices[k]], soup.Vertices[soup.Indices[k + 1]], soup.Vertices[soup.Indices[k + 2]], b.Layer));
+            }
+        IReadOnlyList<FurnitureEntry> entries;
+        try { entries = MeshAnchor.FurnitureEntries(bytes); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return new AccessShapeRead(path, provider, sha, null, $"the furniture markers could not be read ({ex.Message})"); }
+        bool complete = m.CollisionBodies is null ? !m.HasCollision : m.CollisionComplete; // no collision at all is complete: nothing solid
+        return new AccessShapeRead(path, provider, sha, new AccessMeshFacts([], tris, entries, complete, provider ?? "unknown"), null);
+    }
+}

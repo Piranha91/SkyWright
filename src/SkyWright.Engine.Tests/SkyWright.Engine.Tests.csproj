@@ -41,4 +41,39 @@
     <Compile Include="..\..\_geometry-harness\_shared\MovedRefFixture.cs" Link="MovedRefFixture.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The access checks' order walk (stage S1), compiled from _geometry-harness/_shared as npcaccessprobe links it, with the
+         owners it calls: navedit's link set (NavEdit.UseVersionSet's border matcher) and the walk's own owners. -->
+    <ProjectReference Include="..\SkyWright.Core\SkyWright.Core.csproj" />
+    <ProjectReference Include="..\SkyWright.Patch\SkyWright.Patch.csproj" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessOrderRead.cs" Link="Harness\AccessOrderRead.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavViews.cs" Link="Harness\NavViews.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\BaseGamePlugins.cs" Link="Harness\BaseGamePlugins.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\HarnessTarget.cs" Link="Harness\HarnessTarget.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\CheckoutLayout.cs" Link="Harness\CheckoutLayout.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavGrid.cs" Link="Harness\NavGrid.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavEdit.cs" Link="Harness\NavEdit.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavMarker.cs" Link="Harness\NavMarker.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavBorderMatch.cs" Link="Harness\NavBorderMatch.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavRepair.cs" Link="Harness\NavRepair.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavRepairReadBack.cs" Link="Harness\NavRepairReadBack.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavRepairNavi.cs" Link="Harness\NavRepairNavi.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavIsland.cs" Link="Harness\NavIsland.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\NavCutFootprint.cs" Link="Harness\NavCutFootprint.cs" />
+    <Compile Include="..\..\_geometry-harness\navownprobe\NavRuleDefaults.cs" Link="Harness\NavRuleDefaults.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\DetectorModel.cs" Link="Harness\DetectorModel.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\ActorBand.cs" Link="Harness\ActorBand.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\CollisionLayers.cs" Link="Harness\CollisionLayers.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\HarnessOrderCli.cs" Link="Harness\HarnessOrderCli.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\Configuration.cs" Link="Harness\Configuration.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\OrderMasters.cs" Link="Harness\OrderMasters.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\SyntheticOrder.cs" Link="Harness\SyntheticOrder.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\OverlapIndex.cs" Link="Harness\OverlapIndex.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\EnableArms.cs" Link="Harness\EnableArms.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\EnablePopulation.cs" Link="Harness\EnablePopulation.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\PlacementHistory.cs" Link="Harness\PlacementHistory.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\DeletionHistory.cs" Link="Harness\DeletionHistory.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\StateArm.cs" Link="Harness\StateArm.cs" />
+  </ItemGroup>
+
 </Project>
