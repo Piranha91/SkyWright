@@ -195,9 +195,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
             foreach (var s in starts.Where(s => s.Only is null || s.Only == body)) set.UnionWith(ground.Reach(s.Samples, body, true, links, strips));
             return set;
         }
-        List<(AccessStart Start, HashSet<int> Reach)> Reached(AccessPass pass) =>
+        List<(AccessStart Start, IReadOnlySet<int> Reach)> Reached(AccessPass pass) =>
             starts.Where(s => s.Only is null || s.Only == pass).Select(s => (s.Start, ground.Reach(s.Samples, pass))).ToList();
-        var reach = new Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>>
+        var reach = new Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>>
         { [AccessPass.Strict] = Reached(AccessPass.Strict), [AccessPass.Generous] = Reached(AccessPass.Generous) };
         NpcStepResult One(AccessPass pass)
         {
@@ -329,7 +329,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// sit. When no allowed entry passes, the seat's four physical sides decide (plan 11.7): every side closed keeps the
     /// failure; a side open or narrowed earns nothing and leaves the use open.</summary>
     NpcStepResult Steps(AccessNpcGround g, IAccessArmView view, FormKey target, AccessSeatFacts seat, List<SeatApproach> stands, bool senseOpen,
-                        Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>> reach, AccessPass pass,
+                        Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>> reach, AccessPass pass,
                         Func<AccessPass, AccessPass?, bool?, HashSet<int>> reachWith)
     {
         bool strict = pass == AccessPass.Strict;
@@ -412,7 +412,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// <summary>How open one physical side of a seat is (plan 11.7): Open when a strict body reaches it, stands there and
     /// sweeps into the seat; Closed when nothing reaches the seat's edge on that side, even in the generous pass; Narrowed
     /// otherwise.</summary>
-    SeatSideOpening SideOpening(AccessNpcGround g, int seatRef, SeatApproach sd, Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>> reach)
+    SeatSideOpening SideOpening(AccessNpcGround g, int seatRef, SeatApproach sd, Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>> reach)
     {
         var nearS = Near(g, sd.Edge, BandOf(AccessPass.Strict), g.Body(AccessPass.Strict).StepUp);
         if (nearS.Any(k => reach[AccessPass.Strict].Any(r => r.Reach.Contains(k)))

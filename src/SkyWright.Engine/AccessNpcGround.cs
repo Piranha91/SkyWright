@@ -419,9 +419,20 @@ public sealed class AccessNpcGround
     /// <paramref name="unread"/> false the strict pass ignores unread shapes; <paramref name="links"/> joins triangles as
     /// another pass does and <paramref name="strips"/> turns strip crossing on or off (both used only to name what stopped a
     /// pass).</summary>
-    public HashSet<int> Reach(IEnumerable<int> from, AccessPass pass, bool unread = true, AccessPass? links = null, bool? strips = null)
+    public IReadOnlySet<int> Reach(IEnumerable<int> from, AccessPass pass, bool unread = true, AccessPass? links = null, bool? strips = null)
     {
         bool cross = strips ?? pass == AccessPass.Generous;
+        var starts = from.Distinct().Order().ToList();
+        // the uses of a room share their starts: each reach is walked once per ground
+        string key = $"{pass}|{unread}|{links}|{cross}|{string.Join(",", starts)}";
+        if (_reach.TryGetValue(key, out var hit)) return hit;
+        return _reach[key] = Walk(starts, pass, unread, links, cross);
+    }
+
+    readonly Dictionary<string, HashSet<int>> _reach = new(StringComparer.Ordinal);
+
+    HashSet<int> Walk(IReadOnlyList<int> from, AccessPass pass, bool unread, AccessPass? links, bool cross)
+    {
         var ok = Passable(pass, unread);
         var body = Body(pass);
         var seen = new HashSet<int>(); var q = new Queue<int>();
