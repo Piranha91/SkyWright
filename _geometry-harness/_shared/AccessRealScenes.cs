@@ -44,6 +44,9 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     /// arm, or why it was not built) and the seconds it took.</summary>
     public readonly List<(string Arm, string How, double Seconds)> Log = new();
 
+    /// <summary>The order the judged rooms are judged in (null: form key order); every arm's view lists them first, in it.</summary>
+    public IReadOnlyList<string>? JudgeOrder { get; init; }
+
     /// <summary>Where each arm's view reports a scene read and a room's uses being listed, as they happen (null: nowhere).</summary>
     public Action<string>? Progress { get; init; }
 
@@ -59,11 +62,11 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
 
     /// <summary>The source of an evaluation on disk: the two arms' lists are their candidate files'.</summary>
     public static AccessRealScenes ForEvaluation(AccessArmOrders orders, IAccessArmOpener opener, IReadOnlyList<PrimitiveMeasurement>? markers,
-                                                 IReadOnlySet<string>? judge, Action<string>? progress = null)
+                                                 IReadOnlySet<string>? judge, Action<string>? progress = null, IReadOnlyList<string>? order = null)
     {
         var p = CandidateFile.Read(orders.Previous.Candidate);
         var c = CandidateFile.Read(orders.Candidate.Candidate);
-        return new AccessRealScenes(orders, p.Plugins, p.Mods ?? [], c.Plugins, c.Mods ?? [], opener, markers, judge) { Progress = progress };
+        return new AccessRealScenes(orders, p.Plugins, p.Mods ?? [], c.Plugins, c.Mods ?? [], opener, markers, judge) { Progress = progress, JudgeOrder = order };
     }
 
     /// <summary>The selection record the engine reads (plan 10R.2), from the arm-orders file.</summary>
@@ -138,7 +141,7 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
 
     (AccessArmBuild, string) Opened(string arm, AccessOpenedArm a, string how)
     {
-        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, _judge)
+        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, _judge, JudgeOrder)
         { Progress = Progress is { } p ? line => p($"   [{arm}] {line}") : null };
         AccessMeshReader meshes = path => a.Shape(path).Facts;
         return (new AccessArmBuild(arm, [], a.Paths, meshes) { View = view }, how);
@@ -191,8 +194,10 @@ public sealed class AccessReadArmView : IAccessArmView
     /// <summary>The arm's own order walk this view reads.</summary>
     public AccessOrderRead Read => _read;
 
+    /// <param name="order">The order the judged rooms are listed in (form keys or editor ids; null: form key order): the
+    /// rooms it names come first in <see cref="Cells"/>, in its order, so the check judges them in that order.</param>
     public AccessReadArmView(AccessOrderRead read, AccessOrderRead.PluginSet set, AccessShapeSource shape, CollisionLayerTable layers,
-                             IReadOnlyList<PrimitiveMeasurement>? markers, IReadOnlySet<string>? judge)
+                             IReadOnlyList<PrimitiveMeasurement>? markers, IReadOnlySet<string>? judge, IReadOnlyList<string>? order = null)
     {
         // exterior references and enable facts are kept by their last sighting in the whole walk, so a view over part of a
         // walk would read the whole walk's doors outside: each arm is opened as its own order instead
@@ -200,7 +205,17 @@ public sealed class AccessReadArmView : IAccessArmView
             throw new ArgumentException($"An arm view reads its order walk whole, not the set '{set.Name}'; open the arm as its own load order.", nameof(set));
         _read = read; _set = set; _shape = shape; _judge = judge;
         _opts = new AccessSceneBuilder.Options(CollisionLayers.IsActorSolid, layers, markers);
-        Cells = read.Cells.Select(c => c.ToString()).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        var cells = read.Cells.Select(c => c.ToString()).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        if (order is not null)
+        {
+            // each room at the first place the list names it, by form key or editor id; the rest after, in form key order
+            var at = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < order.Count; i++) at.TryAdd(order[i], i);
+            int Place(string c) => Math.Min(at.GetValueOrDefault(c, int.MaxValue),
+                                            read.CellEditorId(FormKey.Factory(c)) is { } e ? at.GetValueOrDefault(e, int.MaxValue) : int.MaxValue);
+            cells = cells.OrderBy(Place).ToList();             // a stable sort: rooms at one place keep form key order
+        }
+        Cells = cells;
         _cellSet = Cells.ToHashSet(StringComparer.Ordinal);
     }
 

@@ -29,7 +29,7 @@ using SkyWright.RunLog;
 //   runs the NPC access check (NpcAccessCheck.Run) on the evaluation's arms named by FILE, each arm read from the instance on
 //   its own (AccessRealScenes), and writes npc-access.json (the result as saved) and npc-access.md (uses judged, outcomes,
 //   not-assessed by reason, the arms built, the rooms read, time per room and in total, peak memory) in --output.
-//   --cells    judge only the uses of these interior cells (editor ids or form keys); every other cell stays readable, so the
+//   --cells    judge only the uses of these interior cells (editor ids or form keys), in the order given; every other cell stays readable, so the
 //              walks through doors still follow into them
 //   --cells-file FILE  the same, from a list file (the first column of each line; # starts a comment), as --rooms-to-judge writes
 //   --calibration, --primitive-solidity  default: the build's shipped Data\access-calibration.json and Data\primitive-solidity.json
@@ -107,9 +107,11 @@ try
     IReadOnlyList<PrimitiveMeasurement>? table = null; string tableHash = "none";
     if (values.TryGetValue("--primitive-solidity", out var tablePath)) (table, tableHash) = PrimitiveSolidity.ReadFile(tablePath);
     if (values.ContainsKey("--cells") && values.ContainsKey("--cells-file")) throw new InvalidDataException("--cells and --cells-file name the rooms twice; give one of them.");
-    HashSet<string>? cells = values.TryGetValue("--cells", out var c)
-        ? c.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase)
-        : values.TryGetValue("--cells-file", out var cf) ? AccessJudgedRooms.ReadList(Path.GetFullPath(cf)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+    // the rooms in the order given: --check judges them in it
+    List<string>? cellOrder = values.TryGetValue("--cells", out var c)
+        ? c.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
+        : values.TryGetValue("--cells-file", out var cf) ? AccessJudgedRooms.ReadList(Path.GetFullPath(cf)).ToList() : null;
+    HashSet<string>? cells = cellOrder?.ToHashSet(StringComparer.OrdinalIgnoreCase);
     if (cells is { Count: 0 }) throw new InvalidDataException("The rooms file names no room; check that it is a list --rooms-to-judge wrote.");
     string reading = values.GetValueOrDefault("--reading") ?? (check && cells is not null ? "rooms" : "whole");
     if (reading is not ("whole" or "rooms")) throw new InvalidDataException($"--reading takes whole or rooms, not '{reading}'.");
@@ -144,7 +146,7 @@ try
         var sum = AccessNpcCheckRun.Run(new AccessNpcCheckRun.Input(Need("--arm-orders"), instance, profile, game, output,
                                                                     values.GetValueOrDefault("--calibration") ?? Path.Combine(data, AccessCalibration.FileName),
                                                                     values.GetValueOrDefault("--primitive-solidity") ?? Path.Combine(data, "primitive-solidity.json"), cells,
-                                                                    scope, inputsOnly),
+                                                                    scope, inputsOnly, cellOrder),
                                         Console.WriteLine);
         if (inputsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} uses listed; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "inputs.md")}"); return 0; }
         Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses judged ({string.Join(", ", sum.Outcomes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value:N0}"))}); "

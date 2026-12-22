@@ -13,8 +13,10 @@ public static class AccessNpcCheckRun
     /// <param name="Reading">How each arm's order is read: null, whole; otherwise for the named rooms (AccessOrderRead.RoomsScope).</param>
     /// <param name="InputsOnly">Write the judged rooms' inputs in the combined and the previous arm (AccessRoomsReading) and stop
     /// before the check: two readings of the same order are compared by these files.</param>
+    /// <param name="CellOrder">The order the named rooms are judged in, as the list gives them (null: form key order).</param>
     public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration,
-                               string MarkerTable, IReadOnlySet<string>? Cells, AccessOrderRead.RoomsScope? Reading = null, bool InputsOnly = false);
+                               string MarkerTable, IReadOnlySet<string>? Cells, AccessOrderRead.RoomsScope? Reading = null, bool InputsOnly = false,
+                               IReadOnlyList<string>? CellOrder = null);
 
     public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
                                  string Markdown);
@@ -27,7 +29,7 @@ public static class AccessNpcCheckRun
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
         var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log, input.Reading);
-        using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log);
+        using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log, input.CellOrder);
         var comb = source.Build(AccessArms.Combined, []);
         if (!comb.Built || comb.View is not AccessReadArmView view)
             throw new InvalidDataException($"The combined arm could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
@@ -67,7 +69,7 @@ public static class AccessNpcCheckRun
             }
             log($"   ground of {view.Place(cell)} (combined): {g.Samples.Count:N0} samples, built in {built:0.00} s; {Reach(AccessPass.Strict)}; {Reach(AccessPass.Generous)}");
         }
-        log($"   check: {source.Log.Count} arm(s) open; judging {(input.Cells is null ? "every interior cell" : string.Join(", ", view.Cells.Where(view.Judged).Select(view.Place)))}");
+        log($"   check: {source.Log.Count} arm(s) open; judging {(input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
         var checkClock = Stopwatch.StartNew();
         var result = NpcAccessCheck.Run(checkInput);
         var checkSeconds = checkClock.Elapsed.TotalSeconds;
@@ -84,7 +86,7 @@ public static class AccessNpcCheckRun
         md.AppendLine("# npcaccessprobe --check");
         md.AppendLine();
         md.AppendLine($"Arm orders: `{input.ArmOrders}`; profile `{input.Profile}`; calibration `{input.Calibration}`; marker table `{input.MarkerTable}` ({tableSha[..Math.Min(12, tableSha.Length)]}).");
-        md.AppendLine($"Rooms judged: {(input.Cells is null ? "every interior cell of the combined arm" : string.Join(", ", view.Cells.Where(view.Judged).Select(c => $"{view.Place(c)} ({c})")))}.");
+        md.AppendLine($"Rooms judged, in this order: {(input.Cells is null ? "every interior cell of the combined arm, in form key order" : string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}.");
         md.AppendLine("Times were taken beside other work on a shared machine and are provisional.");
         foreach (var line in sharedNames) md.AppendLine(line);
         md.AppendLine();

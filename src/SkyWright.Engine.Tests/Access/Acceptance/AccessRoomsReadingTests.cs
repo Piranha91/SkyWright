@@ -139,4 +139,34 @@ public class AccessRoomsReadingTests
         Assert.Equal(Named(whole), Named(named));
         Assert.Contains("Sitter", Named(named));
     }
+    /// <summary>Stage S3 part a, turn 4, item 3: the rooms are judged in the order the list gives them (form keys and editor ids
+    /// mixed), whatever that order; rooms the list does not name follow in form key order; no list keeps form key order.</summary>
+    [Fact]
+    public void Named_rooms_are_judged_in_the_order_given()
+    {
+        var (s, order, hall, side, far, _, _, _) = Build();
+        using var _s = s;
+        var mods = order.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(s.Order.Paths[p.Key], AccessFixture.Rel)).ToList();
+        s.Opened.Add(new Closer(mods));
+        var read = AccessOrderRead.Walk(mods, order.Select(p => p.FileName).ToList());
+        AccessReadArmView View(IReadOnlyList<string>? list) =>
+            new(read, read.Combined, path => new AccessShapeRead(path, null, null, null, "not read here"), CollisionLayerTable.Of(mods), null,
+                list?.ToHashSet(StringComparer.OrdinalIgnoreCase), list);
+        string H = hall.Cell.ToString(), S = side.Cell.ToString(), F = far.Cell.ToString();
+        foreach (var (list, judged) in new (string[], string[])[]
+                 {
+                     ([far.EditorId, H, side.EditorId], [F, H, S]),
+                     ([side.EditorId, far.EditorId, H], [S, F, H]),
+                     ([H, side.EditorId], [H, S]),
+                 })
+        {
+            var v = View(list);
+            Assert.Equal(judged, v.Cells.Where(v.Judged).ToArray());
+            // every room stays readable, the named ones first
+            Assert.Equal(judged, v.Cells.Take(judged.Length).ToArray());
+            Assert.Equal(read.Cells.Select(c => c.ToString()).Except(judged).OrderBy(c => c, StringComparer.Ordinal), v.Cells.Skip(judged.Length));
+        }
+        var all = View(null);
+        Assert.Equal(read.Cells.Select(c => c.ToString()).OrderBy(c => c, StringComparer.Ordinal), all.Cells);
+    }
 }
