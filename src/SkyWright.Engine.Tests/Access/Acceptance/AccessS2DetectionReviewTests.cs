@@ -67,7 +67,8 @@ static class Review
 /// <summary>Test calibrations with one row under the lab's rule. The rule binds only a shipped file, and only the rows its
 /// "earlierSourceRows" does not name (plan 13.25 (1)), so the test file is read as a shipped one that names every other row
 /// there; each other row that claims measured trials gets one count per stated end at that end's own value, which changes
-/// none of its ends.</summary>
+/// none of its ends. Plan 13.71 (3): Short is a test helper, not a calibration field; an open row it makes short still gives a
+/// verdict no end (pinned for every open threshold row by AccessLabRuleShortTests).</summary>
 static class LabRule
 {
     /// <summary>The test calibration with <paramref name="row"/> measured, strict end <paramref name="strict"/> passed 3 of 3
