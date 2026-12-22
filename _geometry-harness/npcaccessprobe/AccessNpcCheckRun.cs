@@ -37,6 +37,25 @@ public static class AccessNpcCheckRun
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
                                               ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default)
         { Arms = source.Selection, Scenes = source };
+        // before the check, each judged room's walking ground in the combined arm: its samples, the seconds to build it, and the
+        // seconds of one reach of each pass from all its starts, so a room the check spends long on can be told by its size
+        foreach (var cell in view.Cells.Where(view.Judged))
+        {
+            if (view.Scene(cell) is not { } scene) continue;
+            var gw = Stopwatch.StartNew();
+            var g = new AccessNpcGround(scene, calibration);
+            double built = gw.Elapsed.TotalSeconds;
+            var starts = view.Arrivals(cell).Select(a => a.Point)
+                .Concat(scene.Actors.Select(a => scene.Refs[a.Ref].Position).Select(p => new System.Numerics.Vector3(p.X, p.Y, p.Z))).ToList();
+            string Reach(AccessPass pass)
+            {
+                var from = starts.SelectMany(p => g.StartAt(p, pass)).Distinct().ToList();
+                gw.Restart();
+                int n = g.Reach(from, pass).Count;
+                return $"{pass} from {from.Count} start samples reaches {n:N0} in {gw.Elapsed.TotalSeconds:0.00} s";
+            }
+            log($"   ground of {view.Place(cell)} (combined): {g.Samples.Count:N0} samples, built in {built:0.00} s; {Reach(AccessPass.Strict)}; {Reach(AccessPass.Generous)}");
+        }
         log($"   check: {source.Log.Count} arm(s) open; judging {(input.Cells is null ? "every interior cell" : string.Join(", ", view.Cells.Where(view.Judged).Select(view.Place)))}");
         var checkClock = Stopwatch.StartNew();
         var result = NpcAccessCheck.Run(checkInput);
