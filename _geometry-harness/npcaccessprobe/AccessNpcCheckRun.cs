@@ -24,7 +24,7 @@ public static class AccessNpcCheckRun
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
         var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log);
-        using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells);
+        using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log);
         var comb = source.Build(AccessArms.Combined, []);
         if (!comb.Built || comb.View is not AccessReadArmView view)
             throw new InvalidDataException($"The combined arm could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");

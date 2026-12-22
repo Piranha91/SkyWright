@@ -44,6 +44,9 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     /// arm, or why it was not built) and the seconds it took.</summary>
     public readonly List<(string Arm, string How, double Seconds)> Log = new();
 
+    /// <summary>Where each arm's view reports a scene read and a room's uses being listed, as they happen (null: nowhere).</summary>
+    public Action<string>? Progress { get; init; }
+
     /// <param name="judge">The interior cells whose uses are judged (form keys or editor ids); null: every cell. Every cell
     /// stays readable, so a walk through doors still reaches rooms outside it.</param>
     public AccessRealScenes(AccessArmOrders orders, IReadOnlyList<string> prevPlugins, IReadOnlyList<string> prevMods,
@@ -56,11 +59,11 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
 
     /// <summary>The source of an evaluation on disk: the two arms' lists are their candidate files'.</summary>
     public static AccessRealScenes ForEvaluation(AccessArmOrders orders, IAccessArmOpener opener, IReadOnlyList<PrimitiveMeasurement>? markers,
-                                                 IReadOnlySet<string>? judge)
+                                                 IReadOnlySet<string>? judge, Action<string>? progress = null)
     {
         var p = CandidateFile.Read(orders.Previous.Candidate);
         var c = CandidateFile.Read(orders.Candidate.Candidate);
-        return new AccessRealScenes(orders, p.Plugins, p.Mods ?? [], c.Plugins, c.Mods ?? [], opener, markers, judge);
+        return new AccessRealScenes(orders, p.Plugins, p.Mods ?? [], c.Plugins, c.Mods ?? [], opener, markers, judge) { Progress = progress };
     }
 
     /// <summary>The selection record the engine reads (plan 10R.2), from the arm-orders file.</summary>
@@ -135,7 +138,8 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
 
     (AccessArmBuild, string) Opened(string arm, AccessOpenedArm a, string how)
     {
-        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, _judge);
+        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, _judge)
+        { Progress = Progress is { } p ? line => p($"   [{arm}] {line}") : null };
         AccessMeshReader meshes = path => a.Shape(path).Facts;
         return (new AccessArmBuild(arm, [], a.Paths, meshes) { View = view }, how);
     }
@@ -170,6 +174,7 @@ public sealed class AccessReadArmView : IAccessArmView
     public readonly Dictionary<string, double> SceneSeconds = new(StringComparer.Ordinal);
     public readonly List<(string Cell, int Uses, TimeSpan At)> UsesAsked = new();
     public readonly Stopwatch Clock = Stopwatch.StartNew();
+    public Action<string>? Progress { get; init; }
 
     public AccessReadArmView(AccessOrderRead read, AccessOrderRead.PluginSet set, AccessShapeSource shape, CollisionLayerTable layers,
                              IReadOnlyList<PrimitiveMeasurement>? markers, IReadOnlySet<string>? judge)
@@ -201,6 +206,7 @@ public sealed class AccessReadArmView : IAccessArmView
         var v = View(FormKey.Factory(cell));
         s = _scenes[cell] = AccessSceneBuilder.Build(v.Cell, v.Set.Name, _read.SceneInputs(v), v.Navmeshes, v.BorderMismatch, _shape, _opts);
         SceneSeconds[cell] = sw.Elapsed.TotalSeconds;
+        Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: read {Place(cell)} in {sw.Elapsed.TotalSeconds:0.00} s");
         return s;
     }
 
@@ -209,6 +215,7 @@ public sealed class AccessReadArmView : IAccessArmView
         if (!_cellSet.Contains(cell) || !Judged(cell)) return [];
         var uses = _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set)).Uses;
         UsesAsked.Add((cell, uses.Count, Clock.Elapsed));
+        Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: judging {uses.Count} uses in {Place(cell)}");
         return uses;
     }
 
