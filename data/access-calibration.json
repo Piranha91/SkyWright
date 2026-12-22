@@ -378,6 +378,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -406,6 +407,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -434,6 +436,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -462,6 +465,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -490,6 +494,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -518,6 +523,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -546,6 +552,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -574,6 +581,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -602,6 +610,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "V4H1",
@@ -630,6 +639,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "V4H1",
@@ -658,6 +668,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "V4H1",
@@ -686,6 +697,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "V4H1",
@@ -714,6 +726,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "V4H1",
@@ -742,6 +755,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "V4H1",
@@ -770,6 +784,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "V4H1",
@@ -798,6 +813,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "V4H1",
@@ -823,6 +839,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -840,6 +857,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
           "games": [
             {
               "game": "H1overhead",
@@ -3490,6 +3508,7 @@
           "denominator": 12,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3634,6 +3653,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3654,6 +3674,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3674,6 +3695,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3694,6 +3716,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3714,6 +3737,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3734,6 +3758,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3754,6 +3779,7 @@
           "denominator": 2,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3774,6 +3800,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3794,6 +3821,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3818,6 +3846,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3842,6 +3871,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -3866,6 +3896,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
+          "pace": "standing",
           "start": [
             96,
             128
@@ -4103,6 +4134,7 @@
           "denominator": 7,
           "scored": true,
           "technique": "running jump",
+          "pace": "run",
           "start": [
             464,
             464
@@ -4293,6 +4325,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump with the take-off near the face",
+          "pace": "run",
           "target": "tile ledge 104 u",
           "start": [
             464,
@@ -4322,6 +4355,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump with the take-off near the face",
+          "pace": "run",
           "target": "tile ledge 112 u",
           "start": [
             464,
@@ -4351,6 +4385,7 @@
           "denominator": 6,
           "scored": true,
           "technique": "running jump",
+          "pace": "run",
           "start": [
             464,
             464
@@ -4383,6 +4418,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump with the take-off near the face",
+          "pace": "run",
           "target": "tile ledge 120 u",
           "start": [
             464,
@@ -4412,6 +4448,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump with the take-off near the face",
+          "pace": "run",
           "target": "tile ledge 128 u",
           "start": [
             464,
@@ -4441,6 +4478,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump with the take-off near the face",
+          "pace": "run",
           "target": "tile ledge 136 u",
           "start": [
             464,
@@ -4470,6 +4508,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump with the take-off near the face",
+          "pace": "run",
           "target": "tile ledge 144 u",
           "start": [
             464,
@@ -4556,6 +4595,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump",
+          "pace": "run",
           "start": [
             374,
             374
@@ -4584,6 +4624,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump",
+          "pace": "run",
           "start": [
             294,
             294
@@ -4649,6 +4690,7 @@
           "denominator": 7,
           "scored": true,
           "technique": "running jump",
+          "pace": "run",
           "start": [
             700,
             700
@@ -4802,6 +4844,7 @@
           "denominator": 6,
           "scored": true,
           "technique": "running jump",
+          "pace": "run",
           "start": [
             700,
             700
@@ -5051,6 +5094,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "sprinted across with no jump",
+          "pace": "sprint",
           "start": [
             700,
             700
@@ -5075,6 +5119,7 @@
           "denominator": 8,
           "scored": true,
           "technique": "sprinted across with no jump",
+          "pace": "sprint",
           "start": [
             700,
             700
@@ -5208,6 +5253,7 @@
           "denominator": 3,
           "scored": true,
           "technique": "sprinted across with no jump",
+          "pace": "sprint",
           "start": [
             700,
             700
@@ -5228,6 +5274,7 @@
           "denominator": 3,
           "scored": true,
           "technique": "sprinted across with no jump",
+          "pace": "sprint",
           "start": [
             700,
             700
@@ -5288,6 +5335,7 @@
           "denominator": 7,
           "scored": true,
           "technique": "running jump onto a 64 u ledge under the ceiling",
+          "pace": "run",
           "start": [
             464,
             464
@@ -5324,6 +5372,7 @@
           "denominator": 7,
           "scored": true,
           "technique": "running jump onto a 64 u ledge under the ceiling",
+          "pace": "run",
           "start": [
             464,
             464
@@ -5414,6 +5463,7 @@
           "denominator": 5,
           "scored": true,
           "technique": "running jump from rest",
+          "pace": "run",
           "target": "closed box K096x, surface 99.3 u",
           "start": [
             464,
@@ -5443,6 +5493,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump from rest",
+          "pace": "run",
           "target": "closed box K096x, surface 99.3 u",
           "start": [
             374,
@@ -5472,6 +5523,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump from rest",
+          "pace": "run",
           "target": "closed box K096x, surface 99.3 u",
           "start": [
             294,
@@ -5501,6 +5553,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump from rest",
+          "pace": "run",
           "target": "tile ledge 112 u",
           "start": [
             464,
@@ -5702,6 +5755,7 @@
           "denominator": 5,
           "scored": true,
           "technique": "running jump from rest",
+          "pace": "run",
           "target": "gap G320, 320 u",
           "start": [
             700,
@@ -5735,6 +5789,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump from rest",
+          "pace": "run",
           "target": "gap G320, 320 u",
           "start": [
             370,
@@ -5764,6 +5819,7 @@
           "denominator": 4,
           "scored": true,
           "technique": "running jump from rest",
+          "pace": "run",
           "target": "gap G320, 320 u",
           "start": [
             200,

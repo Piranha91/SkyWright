@@ -1579,4 +1579,37 @@ public class AccessCalibrationTests
                          ["games"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["game"] = "c1", ["trials"] = 1 }),
                      }))));
     }
+    [Fact]
+    public void The_shipped_rows_carry_the_pace_their_lab_record_fixes_and_no_other()
+    {
+        // plan 13.61 (2): lab/CAL-PLAN.md (W alone is the run, Shift the walk, Alt the sprint) and the speed before take-off of
+        // every running and sprint jump (lab/RESULTS-c1.md, RESULTS-c2.md, "Run-ups"); every other technique: pace not recorded
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var paces = new Dictionary<string, AccessPace>(StringComparer.Ordinal)
+        {
+            ["the default walk to a chair at walking pace"] = AccessPace.Walk,
+            ["standing jump from rest (forward and jump pressed together)"] = AccessPace.Standing,
+            ["running jump"] = AccessPace.Run, ["running jump with the take-off near the face"] = AccessPace.Run,
+            ["running jump onto a 64 u ledge under the ceiling"] = AccessPace.Run, ["running jump from rest"] = AccessPace.Run,
+            ["sprinted across with no jump"] = AccessPace.Sprint,
+        };
+        foreach (var e in cal.Entries.Values)
+            foreach (var c in e.Counts.Where(c => c.Scope is not null))
+                Assert.True((paces.TryGetValue(c.Scope!.Technique, out var p) ? p : (AccessPace?)null) == c.Scope.Pace, $"'{e.Id}' count '{c.Class}' has the pace {c.Scope.Pace}");
+        // the sprint row: a walking use gets its ends open, a sprinting use gets them
+        string gwj = AccessBehaviours.PlayerGapWithoutJump;
+        var walking = cal.ForScope(gwj, new AccessScopeClaim(Pace: AccessPace.Walk));
+        Assert.Null(walking.Band.Strict);
+        Assert.Contains("its trials were at a sprint, and this use is at a walk.", walking.StrictHeldOpen, StringComparison.Ordinal);
+        Assert.Equal(cal.ForVerdict(gwj).Band, cal.ForScope(gwj, new AccessScopeClaim(Pace: AccessPace.Sprint)).Band);
+        // the running jump at a run keeps both strict entries; at a sprint neither holds
+        string run = AccessBehaviours.PlayerJumpRunningHeight;
+        Assert.Equal([99f, 112f], cal.ForScope(run, new AccessScopeClaim(Pace: AccessPace.Run)).StrictEntries.Select(x => x.Value!.Value));
+        Assert.Empty(cal.ForScope(run, new AccessScopeClaim(Pace: AccessPace.Sprint)).StrictEntries);
+        // a row whose pace the record does not fix reads "pace not recorded" for a use that needs one
+        Assert.Contains("pace not recorded", cal.ForScope(AccessBehaviours.PlayerStepUp, new AccessScopeClaim(Pace: AccessPace.Walk)).StrictHeldOpen, StringComparison.Ordinal);
+        // the NPC head room: its walk
+        Assert.Equal(136f, cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk)).Band.Strict);
+        Assert.Null(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Run)).Band.Strict);
+    }
 }
