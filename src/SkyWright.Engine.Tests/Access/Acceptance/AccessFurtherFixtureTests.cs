@@ -1,0 +1,408 @@
+using System.Numerics;
+using SkyWright.Engine;
+using SkyWright.TestKit;
+using Xunit;
+using static SkyWright.Engine.Tests.Access.Acceptance.Say;
+using Step = SkyWright.Engine.AccessStep;
+using Code = SkyWright.Engine.NotAssessedCode;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+// Plan section 5, "Further fixtures", with the test calibration unless a line says otherwise.
+
+public class AccessFurtherGeometryTests
+{
+    [Fact]
+    public void An_unread_bridge_over_a_pit_is_named_for_the_player()
+    {
+        // The hall's floor leaves out x 512..576 (a pit with nothing below). The master bridges it with a readable slab; a later
+        // plugin changes the bridge's base to a static whose model cannot be read.
+        var s = new Scene("Af1");
+        using var _s = s;
+        var hall = s.BuildHall(pitX: (512, 576));
+        var bridge = s.L(s.F.Master.Floor(hall, 512, 0, 576, Scene.HallY, 0, 8), "bridge");
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("NewBridge");
+        var rebased = p.Rebase(bridge, s.F.UnreadStatic("NewBridge", (new Vector3(-32, -256, -8), new Vector3(32, 256, 0))));
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0)
+                 .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(rebased)), ("target", s.Name(chair))))),
+                run, Show.Warnings | Show.PlayerUses);
+    }
+
+    // A full-height partition at x 544 with one doorway centred at y 256 + offset. The master's doorway is 128 wide; a later
+    // plugin sets one static in it whose model is two jambs leaving <width> units. The test calibration's NPC body radius is
+    // 22 (44 across) and the player's 20 (40 across).
+    [Theory]
+    [InlineData(48f, 0f)] [InlineData(48f, 5f)] [InlineData(48f, 11f)]
+    [InlineData(36f, 0f)] [InlineData(36f, 5f)] [InlineData(36f, 11f)]
+    public void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid(float width, float offset)
+    {
+        var s = new Scene("Af2");
+        using var _s = s;
+        float cy = 256 + offset;
+        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && MathF.Abs(y - cy) > 64);
+        s.F.Master.Wall(hall, new Vector2(544, 0), new Vector2(544, cy - 64));
+        s.F.Master.Wall(hall, new Vector2(544, cy + 64), new Vector2(544, Scene.HallY));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        float jamb = (128 - width) / 2;
+        var jambs = s.F.StaticOf($"Jambs{width:0}", new FixtureMesh(
+            [new FixtureBox(new(-8, -64, 0), new(8, -64 + jamb, 256), AccessFixture.Static),
+             new FixtureBox(new(-8, 64 - jamb, 0), new(8, 64, 256), AccessFixture.Static)], []));
+        var p = s.F.Plugin("Narrow");
+        s.L(p.Place(hall, jambs, new Vector3(544, cy, 0)), "jambs");
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var e = width > 44
+            ? new Expect().Warnings(0).Npc(1, (1, Ok(Step.Completion))).Player(1, (1, Ok(Step.Completion)))
+            : new Expect().Warnings(1).Finding($"finding OneUnit [jambs by {p.FileName}] npc 1 player 1")
+                          .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint))).Player(1, (1, Lost(Step.StanceReached)));
+        s.Check(e, run, Show.Warnings | Show.Uses);
+    }
+
+    [Theory]
+    [InlineData(0f)] [InlineData(5f)] [InlineData(11f)]
+    public void A_thin_partition_closes_the_hall_wherever_it_sits_on_the_grid(float offset)
+    {
+        var s = new Scene("Af3");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("Partition");
+        s.L(p.Wall(hall, new Vector2(544 + offset, 0), new Vector2(544 + offset, Scene.HallY), thickness: 2), "partition");
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(1).Finding($"finding OneUnit [partition by {p.FileName}] npc 1 player 1")
+                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint))).Player(1, (1, Lost(Step.StanceReached))), run, Show.Warnings | Show.Uses);
+    }
+
+    [Theory]
+    [InlineData(0f)] [InlineData(5f)] [InlineData(11f)]
+    public void A_narrow_diagonal_gap_wider_than_a_body_stays_open_wherever_it_sits_on_the_grid(float offset)
+    {
+        // A later plugin closes the hall with a partition at 45 degrees, from (288 + offset, 0) to (800 + offset, 512), in two
+        // pieces leaving a gap 48 wide (along the partition) at its middle; the navmesh is unchanged.
+        var s = new Scene("Af4");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("Diagonal");
+        var c = new Vector2(544 + offset, 256);
+        var d = Vector2.Normalize(new Vector2(1, 1));
+        s.L(p.Wall(hall, c - new Vector2(256, 256), c - d * 24), "south piece");
+        s.L(p.Wall(hall, c + d * 24, c + new Vector2(256, 256)), "north piece");
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Npc(1, (1, Ok(Step.Completion))).Player(1, (1, Ok(Step.Completion))), run, Show.Warnings | Show.Uses);
+    }
+
+    [Fact]
+    public void A_rotated_chairs_entry_is_turned_with_it()
+    {
+        // The master's chair is turned a quarter (yaw pi/2), so its one front entry is turned with it. A later plugin stands a
+        // wall 48 u from the chair on the turned front side only; an entry left unturned would face open floor.
+        var s = new Scene("Af5");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.L(s.F.Master.Place(hall, s.F.Chair(), new Vector3(800, 256, 0), MathF.PI / 2), "chair");
+        s.Focus(chair);
+        var front = Vector2.Transform(new Vector2(0, -1), Matrix3x2.CreateRotation(MathF.PI / 2));
+        var at = new Vector2(800, 256) + front * 48;
+        var side = new Vector2(-front.Y, front.X) * 64;
+        var p = s.F.Plugin("Wall");
+        s.L(p.Wall(hall, at - side, at + side), "wall");
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(1).Finding($"finding OneUnit [wall by {p.FileName}] npc 1 player 0")
+                 .Npc(1, (1, Lost(Step.BodyRoomAtEntry))), run, Show.Warnings | Show.NpcUses);
+    }
+
+    [Fact]
+    public void A_stair_ramp_inside_the_slope_band_carries_the_player()
+    {
+        // A platform 96 u high with a ramp of 30 degrees up its west side, both in the master; a later plugin adds a box
+        // elsewhere in the hall, so the hall is in question but the way up is unchanged.
+        var s = new Scene("Af6");
+        using var _s = s;
+        var hall = s.BuildHall();
+        s.F.Master.Solid(hall, new Vector3(896, 384, 0), new Vector3(256, 256, 96));
+        float run30 = 96 / MathF.Tan(MathF.PI / 6);
+        var ramp = s.F.StaticOf("Stairs", new FixtureMesh([], []) with
+        {
+            Triangles = [new FixtureTriangle(new(-run30, -64, 0), new(0, -64, 96), new(0, 64, 96), AccessFixture.Static),
+                         new FixtureTriangle(new(-run30, -64, 0), new(0, 64, 96), new(-run30, 64, 0), AccessFixture.Static)],
+        });
+        s.F.Master.Place(hall, ramp, new Vector3(768, 384, 0));
+        var chair = s.L(s.F.Master.Place(hall, s.F.Chair(), new Vector3(960, 440, 96), MathF.PI), "chair");
+        s.Focus(chair);
+        var p = s.F.Plugin("Box");
+        p.Solid(hall, new Vector3(200, 100, 0), new Vector3(32, 32, 32));
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, Ok(Step.Completion))), run, Show.Warnings | Show.PlayerUses);
+    }
+}
+
+public class AccessFurtherAttributionTests
+{
+    [Fact]
+    public void A_wall_in_two_pieces_meeting_the_NPCs_way_and_the_players_way_is_two_warnings()
+    {
+        // The divided hall. The master's navmesh crosses only the south opening, which has a 50 u step the player cannot climb
+        // (player step 40) and NPC walking ground ramps over (NPC step 64). So NPCs go south and the player goes north. One
+        // plugin closes both openings with one piece each.
+        var s = new Scene("Ag1");
+        using var _s = s;
+        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && y > 128);
+        s.F.Master.Wall(hall, new Vector2(544, 128), new Vector2(544, 384));
+        s.F.Master.Solid(hall, new Vector3(544, 64, 0), new Vector3(64, 128, 50));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("Walls");
+        DividedHall.South(s, p, hall, "south piece", 600);
+        DividedHall.North(s, p, hall, "north piece");
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(2)
+                 .Finding($"finding OneUnit [north piece by {p.FileName}] npc 0 player 1")
+                 .Finding($"finding OneUnit [south piece by {p.FileName}] npc 1 player 0")
+                 .Totals(2, 2, 1, 1), run, Show.Warnings | Show.Totals);
+    }
+
+    [Fact]
+    public void Adjacent_shutters_serving_separate_routes_are_two_warnings()
+    {
+        var s = new Scene("Ag2");
+        using var _s = s;
+        var hall = s.BuildHall();
+        foreach (var x in new[] { 704f, 832, 960 }) s.F.Master.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
+        var chairs = new[] { 768f, 896 }.Select((x, i) => s.L(s.F.Master.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
+        s.Focus(chairs);
+        var p = s.F.Plugin("Shutters");
+        s.L(p.Solid(hall, new Vector3(768, 392, 0), new Vector3(128, 8, 256)), "shutter A");
+        s.L(p.Solid(hall, new Vector3(896, 392, 0), new Vector3(128, 8, 256)), "shutter B");
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(2)
+                 .Finding($"finding OneUnit [shutter A by {p.FileName}] npc 1 player 1")
+                 .Finding($"finding OneUnit [shutter B by {p.FileName}] npc 1 player 1")
+                 .Totals(2, 4, 2, 2), run, Show.Warnings | Show.Totals);
+    }
+
+    [Fact]
+    public void Several_pieces_any_one_of_which_reopens_the_doorway_are_one_joint_warning()
+    {
+        // A partition at x 544 with one doorway 192 wide (y 160..352); a later plugin fills it with three boxes 64 wide; taking
+        // any one away leaves 64 u, wide enough for both bodies.
+        var s = new Scene("Ag3");
+        using var _s = s;
+        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && (y < 160 || y > 352));
+        s.F.Master.Wall(hall, new Vector2(544, 0), new Vector2(544, 160));
+        s.F.Master.Wall(hall, new Vector2(544, 352), new Vector2(544, Scene.HallY));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("Barricade");
+        for (int i = 0; i < 3; i++) s.L(p.Solid(hall, new Vector3(544, 192 + 64 * i, 0), new Vector3(32, 64, 256)), $"piece {i + 1}");
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(1)
+                 .Finding($"finding Alternatives [piece 1 by {p.FileName} | piece 2 by {p.FileName} | piece 3 by {p.FileName}] npc 1 player 1")
+                 .Totals(1, 2, 1, 1), run, Show.Warnings | Show.Totals);
+    }
+
+    [Fact]
+    public void A_pair_of_undos_that_works_though_neither_alone_does_is_two_warnings_that_also_need_each_other()
+    {
+        // The divided hall with its north opening closed by the master; two plugins each put a box in the south opening, one
+        // behind the other.
+        var (s, hall, _) = DividedHall.Build("Ag4");
+        using var _s = s;
+        DividedHall.North(s, s.F.Master, hall, "master box");
+        var a = s.F.Plugin("BoxA"); DividedHall.South(s, a, hall, "box A", 528);
+        var b = s.F.Plugin("BoxB"); DividedHall.South(s, b, hall, "box B", 600);
+        var run = s.Run(Cal.Test, [s.F.Master, a, b]);
+        s.Check(new Expect().Warnings(2)
+                 .Finding($"finding OneUnit [box A by {a.FileName}] npc 1 player 0" +
+                          $"\n  impact NPC-ACCESS|sit|chair01|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by box A + box B; also needs box B; listed under 2 changes")
+                 .Finding($"finding OneUnit [box B by {b.FileName}] npc 1 player 0" +
+                          $"\n  impact NPC-ACCESS|sit|chair01|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by box A + box B; also needs box A; listed under 2 changes")
+                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [box A + box B] Proved; needed: box A + box B")),
+                AccessFurtherAttributionTests.NpcOnly(s, run), Show.Warnings | Show.Impacts | Show.NpcUses | Show.Repairs);
+    }
+
+    /// <summary>The run with every player impact and use dropped, for a test that states the NPC side only.</summary>
+    internal static AccessRun NpcOnly(Scene s, AccessRun r) => r with
+    {
+        Player = r.Player with { Uses = [] },
+        Join = r.Join with { Warnings = r.Join.Warnings.Select(f => f with { Impacts = f.Impacts.Where(i => i.Use.Kind == AccessCheckKind.NpcAccess).ToList() }).ToList() },
+    };
+
+    [Fact]
+    public void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_listed_inside_one_mod_without_a_warning()
+    {
+        var s = new Scene("Ag5", masterName: "Skyrim");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("Walls");
+        s.L(p.Wall(hall, new Vector2(860, 512), new Vector2(1024, 348)), "wall");
+        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        s.Check(new Expect().Warnings(0)
+                 .Npc(1, (1, $"BlockedInsideOneMod at WalkingGroundAtUsePoint by {p.FileName}"))
+                 .Player(1, (1, $"BlockedInsideOneMod at StanceReached by {p.FileName}"))
+                 .Totals(0, 0, 0, 0, inside: 2), run);
+    }
+
+    [Fact]
+    public void A_vanilla_only_navmesh_fix_from_the_unofficial_patch_is_no_loss()
+    {
+        // Skyrim.esm's navmesh has a hole in the middle of the hall (x 448..576, y 192..320); the unofficial patch fills it.
+        var s = new Scene("Ag6", masterName: "Skyrim");
+        using var _s = s;
+        bool Hole(float x, float y) => x > 448 && x < 576 && y > 192 && y < 320;
+        var hall = s.BuildHall(omitNav: Hole);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var patch = s.F.Plugin("Unofficial Skyrim Special Edition Patch", master: true, s.F.Master);
+        patch.Navmesh(hall, s.HallNavWithDoor());
+        var run = s.Run(Cal.Test, [s.F.Master, patch]);
+        s.Check(new Expect().Warnings(0).Npc(1, (1, Ok(Step.Completion))).Totals(0, 0, 0, 0), run, Show.Warnings | Show.NpcUses | Show.Totals);
+    }
+}
+
+public class AccessFurtherActorsAndDoorsTests
+{
+    [Fact]
+    public void A_named_actor_outside_the_room_is_not_credited_by_another_actor_beside_the_chair()
+    {
+        // The guest stands in the Cellar, whose load door leads into the hall; the guest's package names the hall's chair. A
+        // second actor (no package) stands beside the chair. A later plugin blocks the cellar side of the door.
+        var s = new Scene("Ah1");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var cellar = s.L(s.F.Room("Cellar"));
+        var m = s.F.Master;
+        m.Floor(cellar, 0, 0, 512, 512);
+        var (hallSide, cellarSide) = m.LoadDoors(hall, new Vector3(1016, 128, 0), MathF.PI, new Vector3(960, 128, 0),
+                                                 cellar, new Vector3(256, 8, 0), MathF.PI / 2, new Vector3(256, 64, 0));
+        s.L(hallSide, "hall cellar door"); s.L(cellarSide, "cellar door");
+        m.Navmesh(cellar, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(256, 32), cellarSide.Key));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        var (guestNpc, packs) = s.F.Npc("Guest", chair);
+        var guest = s.L(m.Actor(cellar, guestNpc, new Vector3(256, 400, 0)), "guest");
+        var (otherNpc, _) = s.F.Npc("Other");
+        s.L(m.Actor(hall, otherNpc, new Vector3(960, 380, 0)), "other");
+        s.L(packs[0], "guest package");
+        s.Focus(chair);
+        var p = s.F.Plugin("Block");
+        s.L(p.Solid(cellar, new Vector3(256, 96, 0), new Vector3(512, 16, 256)), "block");
+        var run = s.Run(Cal.Test, [m, p]);
+        s.Check(new Expect().Warnings(1)
+                 .Finding($"finding OneUnit [block by {p.FileName}] npc 1 player 0" +
+                          $"\n  impact NPC-ACCESS|sit|chair01|guest|guest package: {Lost(Step.Start)}; repaired by block")
+                 .Totals(1, 1, 1, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+    }
+
+    [Fact]
+    public void Two_doors_that_lead_only_to_each_other_give_no_strict_start()
+    {
+        var s = new Scene("Ah2");
+        using var _s = s;
+        var a = s.BuildHall("RoomA", outsideDoor: false);
+        var b = s.L(s.F.Room("RoomB"));
+        var m = s.F.Master;
+        m.Floor(b, 0, 0, 512, 512);
+        m.Navmesh(b, NavShape.Grid(0, 0, 512, 512, 0, 64));
+        m.LoadDoors(a, new Vector3(8, 256, 0), 0, new Vector3(64, 256, 0), b, new Vector3(256, 8, 0), MathF.PI / 2, new Vector3(256, 64, 0));
+        var chair = s.Chairs(a, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("Box");
+        p.Solid(a, new Vector3(200, 100, 0), new Vector3(32, 32, 32));
+        var run = s.Run(Cal.Test, [m, p]);
+        s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.Start, Code.NoProvenRoot, ("place", a.EditorId)))), run, Show.Warnings | Show.PlayerUses);
+    }
+
+    [Fact]
+    public void A_door_blocking_a_chest_and_the_chest_blocking_the_door_are_two_distinct_rows()
+    {
+        // Two alcoves on the north wall: alcove 1 holds door A (an interior door), alcove 2 a chest. One plugin moves the
+        // chest into the mouth of alcove 1 (blocking door A); another moves door A, turned, into the mouth of alcove 2
+        // (blocking the chest). A sorted pair would give both rows one identity.
+        var s = new Scene("Ah3");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        foreach (var x in new[] { 704f, 832, 960 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
+        var door = s.L(m.Place(hall, s.F.InteriorDoorBase, new Vector3(768, 500, 0), MathF.PI), "door A");
+        var chest = s.L(m.Place(hall, s.F.ChestBase, new Vector3(896, 470, 0), MathF.PI), "chest");
+        s.Focus(door, chest);
+        var pc = s.F.Plugin("MoveChest"); pc.Move(chest, new Vector3(768, 392, 0));
+        var pd = s.F.Plugin("MoveDoor"); pd.Move(door, new Vector3(896, 392, 0), MathF.PI / 2);
+        var run = s.Run(Cal.Test, [m, pc, pd]);
+        s.Check(new Expect()
+                 .Row("PLAYER-ACCESS|open|chest|player|-|door A")
+                 .Row("PLAYER-ACCESS|open|door A|player|-|chest"), run, Show.Rows);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_door_lost_takes_the_room_behind_it_unless_the_room_has_a_second_entrance(bool secondEntrance)
+    {
+        // Hall -> Cellar through a load door pair at the hall's east wall; a chest in the cellar. A later plugin blocks the hall
+        // side of the door. With a second entrance the cellar also has its own door from outdoors.
+        var s = new Scene("Ah4");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var cellar = s.L(s.F.Room("Cellar"));
+        var m = s.F.Master;
+        m.Floor(cellar, 0, 0, 512, 512);
+        var (hallSide, cellarSide) = m.LoadDoors(hall, new Vector3(1016, 256, 0), MathF.PI, new Vector3(960, 256, 0),
+                                                 cellar, new Vector3(8, 256, 0), 0, new Vector3(64, 256, 0));
+        s.L(hallSide, "cellar door"); s.L(cellarSide, "cellar door back");
+        if (secondEntrance)
+        {
+            var (inside, outside) = m.LoadDoorOutside(cellar, new Vector3(504, 256, 0), MathF.PI, new Vector3(448, 256, 0),
+                                                      new Vector3(512, -512, 0), 0, new Vector3(512, -600, 0));
+            s.L(inside, "cellar outdoor door"); s.L(outside, "cellar outdoor door outside");
+        }
+        m.Navmesh(cellar, NavShape.Grid(0, 0, 512, 512, 0, 64));
+        var chest = s.L(m.Place(cellar, s.F.ChestBase, new Vector3(256, 470, 0), MathF.PI), "chest");
+        s.Focus(hallSide, chest);
+        var p = s.F.Plugin("Block");
+        s.L(p.Solid(hall, new Vector3(944, 256, 0), new Vector3(16, 256, 256)), "block");
+        var run = s.Run(Cal.Test, [m, p]);
+        var e = new Expect().Warnings(1);
+        if (secondEntrance)
+            e.Finding($"finding OneUnit [block by {p.FileName}] npc 0 player 1")
+             .Player(2, (1, Ok(Step.AimLine)), (1, Lost(Step.StanceReached)));
+        else
+            e.Finding($"finding OneUnit [block by {p.FileName}] npc 0 player 2")
+             .Player(2, (1, Lost(Step.Start)), (1, Lost(Step.StanceReached)));
+        s.Check(e, run, Show.Warnings | Show.PlayerUses);
+    }
+
+    [Fact]
+    public void A_subset_run_answers_only_the_cells_it_names()
+    {
+        // Two halls each with a chair closed off by its own plugin's wall; the run names only the second hall.
+        var s = new Scene("Ah5");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var second = s.L(s.F.Room("Second"));
+        var m = s.F.Master;
+        m.Floor(second, 0, 0, 512, 512);
+        var (hs, ss) = m.LoadDoors(hall, new Vector3(1016, 128, 0), MathF.PI, new Vector3(960, 128, 0), second, new Vector3(8, 256, 0), 0, new Vector3(64, 256, 0));
+        m.Navmesh(second, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), ss.Key));
+        var c1 = s.Chairs(hall, 1, 960, 960, 440)[0];
+        var c2 = s.L(m.Place(second, s.F.Chair(), new Vector3(448, 470, 0), MathF.PI), "chair02");
+        s.Focus(c1, c2);
+        var p = s.F.Plugin("Walls");
+        p.Wall(hall, new Vector2(860, 512), new Vector2(1024, 348));
+        s.L(p.Wall(second, new Vector2(380, 512), new Vector2(512, 380)), "second wall");
+        var input = s.Input(Cal.Test, [m, p]) with { Cells = new HashSet<string> { second.Cell.ToString() } };
+        var npc = NpcAccessCheck.Run(input);
+        var player = PlayerAccessCheck.Run(input);
+        var run = new AccessRun(npc, player, AccessCauses.Findings([npc, player]),
+                                AccessJoin.Join(Scene.Receipt(npc), Scene.Receipt(player), []));
+        s.Check(new Expect().Warnings(1).Finding($"finding OneUnit [second wall by {p.FileName}] npc 1 player 1")
+                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint))).Player(1, (1, Lost(Step.StanceReached))), run, Show.Warnings | Show.Uses);
+    }
+}

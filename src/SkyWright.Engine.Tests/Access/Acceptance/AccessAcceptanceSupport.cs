@@ -1,0 +1,324 @@
+using System.Numerics;
+using System.Text;
+using Mutagen.Bethesda.Plugins;
+using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Contracts;
+using SkyWright.TestKit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+// Support for the access acceptance tests (plan 2026-12-21 interaction access, sections 5 and 9). A test builds a scene with
+// the access fixture, runs both checks, AccessCauses and the join through their entry points, and compares a canonical
+// rendering of what came back with the rendering the plan's table states. One Assert.Equal per test, so a failure shows the
+// expected and the actual summary whole. In stage S0 every entry point is a stub, so every test here is red on that assertion.
+
+/// <summary>Which calibration file a run reads: the test file that declares the needed behaviours measured, or the shipped
+/// file as it stands today.</summary>
+public enum Cal { Test, Shipped }
+
+/// <summary>Which parts of a run the rendering shows.</summary>
+[Flags]
+public enum Show
+{
+    Warnings = 1, Impacts = 2, NpcUses = 4, PlayerUses = 8, Totals = 16, Rows = 32, BySetup = 64,
+    /// <summary>Each use's verified repairs, proved "needed" units and where its search stopped.</summary>
+    Repairs = 128,
+    /// <summary>Not-assessed lines show the code without the sentence (where the plan names no sentence).</summary>
+    CodesOnly = 256,
+    Uses = NpcUses | PlayerUses,
+    Default = Warnings | Uses | Totals,
+}
+
+/// <summary>One run of both checks, AccessCauses and the join.</summary>
+public sealed record AccessRun(AccessCheckResult Npc, AccessCheckResult Player, AccessFindings Findings, AccessJoinResult Join);
+
+/// <summary>A synthetic scene: the fixture, labels for its records (used in the rendering in place of FormKeys), and the
+/// standard hall most cases start from.</summary>
+public sealed class Scene : IDisposable
+{
+    public readonly AccessFixture F;
+    readonly Dictionary<string, string> _labels = new(StringComparer.OrdinalIgnoreCase);
+    FixtureOrder? _order;
+
+    readonly string _prefix;
+    public Scene(string prefix = "Ax", string? masterName = null) { _prefix = prefix; F = new AccessFixture(prefix, masterName); }
+
+    public FixtureRef L(FixtureRef r, string label) { _labels[r.Key.ToString()] = label; return r; }
+    public FormKey L(FormKey k, string label) { _labels[k.ToString()] = label; return k; }
+    /// <summary>Label a room's navmesh "navmesh &lt;name&gt;" and its cell "&lt;name&gt;" (the name without the fixture's prefix).</summary>
+    public FixtureRoom L(FixtureRoom room)
+    {
+        var name = room.EditorId.StartsWith(_prefix, StringComparison.Ordinal) ? room.EditorId[_prefix.Length..] : room.EditorId;
+        _labels[room.Navmesh.ToString()] = "navmesh " + name; _labels[room.Cell.ToString()] = name;
+        return room;
+    }
+
+    /// <summary>How the access sentences name a placed object: its base's editor id and its reference.</summary>
+    public string Name(FixtureRef r) => F.Name(r);
+
+    /// <summary>Replace every labelled FormKey in <paramref name="s"/> with its label.</summary>
+    public string Sub(string s)
+    {
+        foreach (var (k, v) in _labels.OrderByDescending(p => p.Key.Length)) s = s.Replace(k, v, StringComparison.OrdinalIgnoreCase);
+        return s;
+    }
+
+    public FixtureOrder Order => _order ??= F.Write();
+
+    readonly HashSet<string> _focus = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Render only the uses whose target is one of these (other uses of the cell, its doors among them, are left out).</summary>
+    public void Focus(params FixtureRef[] targets) { foreach (var t in targets) _focus.Add(t.Key.ToString()); }
+    public void Focus(IEnumerable<FixtureRef> targets) => Focus(targets.ToArray());
+
+    // ---- the standard hall --------------------------------------------------------------------------------------------
+    // Hall: x 0..1024, y 0..512, floor top at z 0, walls 256 high on four sides. Its only way in is a load door in the west
+    // wall from the fixture's exterior cell, whose ground (a slab 1024 x 1024 round the door) joins the edge of its window. The
+    // arrival inside is at (64, 256). The master's navmesh covers the hall in 64-unit squares; the door triangle is by the door.
+
+    public const float HallX = 1024, HallY = 512;
+
+    /// <summary>The standard hall; with <paramref name="pitX"/> its floor leaves out that band of x (a pit with nothing below).</summary>
+    public FixtureRoom BuildHall(string name = "Hall", Func<float, float, bool>? omitNav = null, (float From, float To)? pitX = null, bool outsideDoor = true)
+    {
+        var hall = L(F.Room(name));
+        var m = F.Master;
+        if (pitX is { } pit) { m.Floor(hall, 0, 0, pit.From, HallY); m.Floor(hall, pit.To, 0, HallX, HallY); }
+        else m.Floor(hall, 0, 0, HallX, HallY);
+        m.Wall(hall, new Vector2(0, 0), new Vector2(HallX, 0));
+        m.Wall(hall, new Vector2(HallX, 0), new Vector2(HallX, HallY));
+        m.Wall(hall, new Vector2(HallX, HallY), new Vector2(0, HallY));
+        m.Wall(hall, new Vector2(0, HallY), new Vector2(0, 0));
+        if (!outsideDoor) { m.Navmesh(hall, HallNav(omitNav)); return hall; }
+        var (inside, outside) = m.LoadDoorOutside(hall, new Vector3(8, 256, 0), 0, new Vector3(64, 256, 0),
+                                                  new Vector3(-512, 256, 0), MathF.PI, new Vector3(-600, 256, 0));
+        L(inside, "hall door"); L(outside, "outside door");
+        m.SolidOutside(new Vector3(-512, 256, -16), new Vector3(1024, 1024, 16));
+        HallDoor = inside;
+        m.Navmesh(hall, HallNav(omitNav).DoorAt(new Vector2(32, 256), inside.Key));
+        return hall;
+    }
+
+    public FixtureRef? HallDoor { get; private set; }
+
+    public static NavShape HallNav(Func<float, float, bool>? omit = null) => NavShape.Grid(0, 0, HallX, HallY, 0, 64, omit);
+
+    /// <summary>The navmesh as a later plugin states it, with the hall door's triangle kept.</summary>
+    public NavShape HallNavWithDoor(Func<float, float, bool>? omit = null) => HallNav(omit).DoorAt(new Vector2(32, 256), HallDoor!.Key);
+
+    /// <summary><paramref name="count"/> chairs of the master in a row along the north wall, east half, each facing south.</summary>
+    public List<FixtureRef> Chairs(FixtureRoom hall, int count = 20, float fromX = 640, float toX = 980, float y = 440, FormKey? chairBase = null)
+    {
+        var b = chairBase ?? F.Chair();
+        var list = new List<FixtureRef>();
+        int perRow = Math.Min(count, 10);
+        for (int i = 0; i < count; i++)
+        {
+            int row = i / perRow, col = i % perRow;
+            float x = perRow == 1 ? fromX : fromX + (toX - fromX) * col / (perRow - 1);
+            list.Add(L(F.Master.Place(hall, b, new Vector3(x, y - row * 96, 0), MathF.PI), $"chair{i + 1:00}"));
+        }
+        return list;
+    }
+
+    // ---- running -------------------------------------------------------------------------------------------------------
+
+    public static AccessCalibration Calibration(Cal cal, string testFile = "test-measured.json") => cal == Cal.Test
+        ? AccessCalibration.ReadFile(AccessCalibrationTests.TestPath(testFile), allowTest: true)
+        : AccessCalibration.ReadFile(AccessCalibrationTests.ShippedPath);
+
+    public static readonly ActiveSetup Ordinary = ActiveSetup.OrdinaryStated("named by the test");
+    public static ActiveSetup C1 => new(new MovementSetup("C1", ["C1Jumping.esp"]), SetupIdentification.Stated, "named by the test", []);
+    public static ActiveSetup NotIdentified => new(null, SetupIdentification.NotIdentified, "no jump mod could be matched in the profile", []);
+
+    public AccessCheckInput Input(Cal cal, IReadOnlyList<FixturePlugin> order, ActiveSetup? setup = null, AccessLimits? limits = null,
+                                  AccessCheckResult? baseResult = null, string testFile = "test-measured.json")
+    {
+        var (table, sha) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
+        return new AccessCheckInput(Order.Of([.. order]), Calibration(cal, testFile), Reader, table, sha, setup ?? Ordinary,
+                                    limits ?? AccessLimits.Default, null, baseResult);
+    }
+
+    public AccessMeshFacts? Reader(string path) => F.Lookup(path) is { } m
+        ? new AccessMeshFacts(m.Collision.Select(b => new AccessBox(b.Min, b.Max, b.Layer)).ToList(),
+                              m.Triangles.Select(t => new AccessTriangle(t.A, t.B, t.C, t.Layer)).ToList(),
+                              m.Entries.Select(e => new FurnitureEntry(e.Offset, e.Heading, e.Animation, e.EntryPoints)).ToList(),
+                              m.Complete, m.Provider)
+        : null;
+
+    public static AccessReceipt Receipt(AccessCheckResult r, AccessProgramState state = AccessProgramState.Ran, string setup = MovementSetup.OrdinaryName) =>
+        new(r.Kind, state, state == AccessProgramState.Ran ? r : null, "arm-a", "inputs-1", "baseline-1", setup, AccessConfigurationIdentity.CurrentModelVersion);
+
+    public AccessRun Run(Cal cal, IReadOnlyList<FixturePlugin> order, ActiveSetup? setup = null, AccessLimits? limits = null,
+                         IReadOnlyList<OtherCheckRow>? others = null, string testFile = "test-measured.json")
+    {
+        var input = Input(cal, order, setup, limits, testFile: testFile);
+        var npc = NpcAccessCheck.Run(input);
+        var player = PlayerAccessCheck.Run(input);
+        var findings = AccessCauses.Findings([npc, player]);
+        string setupName = (setup ?? Ordinary).Setup?.Name ?? "not identified";
+        var join = AccessJoin.Join(Receipt(npc, setup: setupName), Receipt(player, setup: setupName), others ?? []);
+        return new AccessRun(npc, player, findings, join);
+    }
+
+    // ---- rendering -----------------------------------------------------------------------------------------------------
+
+    public string Render(AccessRun r, Show show = Show.Default)
+    {
+        var sb = new StringBuilder();
+        var byId = r.Join.Warnings.ToDictionary(f => f.FindingId, Units);
+        if (show.HasFlag(Show.Warnings))
+        {
+            sb.Append("warnings: ").Append(r.Join.Totals.Warnings).Append('\n');
+            foreach (var line in r.Join.Warnings.Select(f => Finding(f, byId, show)).Order(StringComparer.Ordinal)) sb.Append(line);
+        }
+        if (show.HasFlag(Show.NpcUses)) Uses(sb, "npc", r.Npc, show);
+        if (show.HasFlag(Show.PlayerUses)) Uses(sb, "player", r.Player, show);
+        if (show.HasFlag(Show.Rows))
+            foreach (var row in r.Findings.Rows.Select(x => Sub(x.Identity)).Order(StringComparer.Ordinal)) sb.Append("row ").Append(row).Append('\n');
+        if (show.HasFlag(Show.Totals))
+        {
+            var t = r.Join.Totals;
+            sb.Append($"totals: warnings {t.Warnings}, lost uses {t.LostUses}, npc impacts {t.NpcImpacts}, player impacts {t.PlayerImpacts}, " +
+                      $"listed under several {t.ListedUnderSeveral}, inside one mod {t.InsideOneMod}\n");
+        }
+        return sb.ToString();
+    }
+
+    string Units(AccessFinding f) => string.Join(" | ", f.Units.Select(u => $"{Sub(u.FormKey)} by {u.Plugin}"));
+
+    string Finding(AccessFinding f, Dictionary<string, string> byId, Show show)
+    {
+        var sb = new StringBuilder();
+        int npc = f.Impacts.Count(i => i.Use.Kind == AccessCheckKind.NpcAccess), player = f.Impacts.Count - npc;
+        sb.Append($"finding {f.Shape} [{Units(f)}] npc {npc} player {player}");
+        if (f.HostedBy is not null) sb.Append(" hosted by ").Append(Sub(f.HostedBy));
+        foreach (var refId in f.RefersTo.Select(x => byId.TryGetValue(x, out var u) ? "[" + u + "]" : Sub(x)).Order(StringComparer.Ordinal))
+            sb.Append(" refers to ").Append(refId);
+        if (f.InsideOneMod is not null) sb.Append(" inside ").Append(f.InsideOneMod);
+        sb.Append('\n');
+        if (show.HasFlag(Show.Impacts))
+            foreach (var line in f.Impacts.Select(Impact).Order(StringComparer.Ordinal)) sb.Append(line);
+        return sb.ToString();
+    }
+
+    string Impact(AccessImpact i)
+    {
+        var sb = new StringBuilder($"  impact {Sub(AccessIdentity.Use(i.Use))}: {Outcome(i.Outcome)}; repaired by {Sub(i.RepairedBy)}");
+        if (i.AlsoNeeds.Count > 0) sb.Append("; also needs ").Append(string.Join(" + ", i.AlsoNeeds.Select(u => Sub(u.FormKey))));
+        if (i.ListedUnder > 1) sb.Append($"; listed under {i.ListedUnder} changes");
+        foreach (var s in i.BySetup) sb.Append("; ").Append(Outcome(s));
+        return sb.Append('\n').ToString();
+    }
+
+    void Uses(StringBuilder sb, string cls, AccessCheckResult r, Show show)
+    {
+        var uses = r.Uses.Where(u => _focus.Count == 0 || _focus.Contains(u.Use.Target)).ToList();
+        sb.Append(cls).Append(" uses: ").Append(uses.Count).Append('\n');
+        foreach (var g in uses.GroupBy(u => UseLine(u, show)).OrderBy(g => g.Key, StringComparer.Ordinal))
+            sb.Append("  ").Append(g.Count()).Append(" x ").Append(g.Key).Append('\n');
+    }
+
+    string UseLine(AccessUseResult u, Show show)
+    {
+        var s = Outcome(u.Outcome, show);
+        foreach (var n in u.Notes) s += $"; note \"{Sub(n)}\"";
+        if (show.HasFlag(Show.BySetup)) foreach (var b in u.BySetup) s += "; " + Outcome(b, show);
+        if (show.HasFlag(Show.Repairs))
+        {
+            s += "; repairs: " + (u.Repairs.Count == 0 ? "none" : string.Join(" or ", u.Repairs.Select(r => $"[{Sub(r.Combination)}] {r.Strength}").Order(StringComparer.Ordinal)));
+            s += "; needed: " + (u.Needed.Count == 0 ? "none" : string.Join(" + ", u.Needed.Select(n => Sub(n.Unit.FormKey)).Order(StringComparer.Ordinal)));
+            if (u.Search?.StoppedAt is { } stop) s += $"; search stopped: \"{Sub(stop)}\"";
+        }
+        return s;
+    }
+
+    public string Outcome(AccessOutcome o, Show show = Show.Default)
+    {
+        var s = $"{o.Kind} at {o.Step}";
+        if (o.Mod is not null) s += $" by {o.Mod}";
+        bool codes = show.HasFlag(Show.CodesOnly);
+        if (o.Reason is not null) s += codes ? $": {o.Reason.Code}" : $": {o.Reason.Code} \"{Sub(o.Reason.Sentence)}\"";
+        foreach (var a in o.AlsoWithheldBy) s += codes ? $"; also withheld: {a.Code}" : $"; also withheld: {a.Code} \"{Sub(a.Sentence)}\"";
+        if (o.Condition is not null) s += $" (if {o.Condition.Kind} {o.Condition.Subject}: {o.Condition.State})";
+        if (o.Note is not null) s += $" [{Sub(o.Note)}]";
+        return s;
+    }
+
+    /// <summary>A recheck: each earlier row's two statuses (grouped), then each earlier warning by its units.</summary>
+    public string RenderRecheck(AccessRun before, AccessRecheckResult rec, bool byIdentity = false)
+    {
+        var sb = new StringBuilder();
+        var units = before.Join.Warnings.ToDictionary(f => f.FindingId, Units);
+        sb.Append("rows: ").Append(rec.Rows.Count).Append('\n');
+        if (byIdentity)
+            foreach (var line in rec.Rows.Select(p => $"  {Sub(p.Key)}: cause {p.Value.Cause}, use {p.Value.Use}").Order(StringComparer.Ordinal)) sb.Append(line).Append('\n');
+        else
+            foreach (var g in rec.Rows.Values.GroupBy(v => $"cause {v.Cause}, use {v.Use}").OrderBy(g => g.Key, StringComparer.Ordinal))
+                sb.Append("  ").Append(g.Count()).Append(" x ").Append(g.Key).Append('\n');
+        foreach (var line in rec.Warnings.Select(w => $"warning [{(units.TryGetValue(w.FindingId, out var u) ? u : Sub(w.FindingId))}]: " +
+                                                      $"{(w.Cleared ? "cleared" : "not cleared")}, {w.UsesWorkAgain} work again, {w.UsesStillOut} still out, {w.UsesNotMeasured} not measured")
+                                          .Order(StringComparer.Ordinal))
+            sb.Append(line).Append('\n');
+        return sb.ToString();
+    }
+
+    /// <summary>The one assertion of an acceptance test: the expected rendering (labels substituted the same way) against the
+    /// run's.</summary>
+    public void Check(Expect expected, AccessRun run, Show show = Show.Default) =>
+        Xunit.Assert.Equal(Sub(expected.Render(show)), Render(run, show));
+
+    public void Dispose() => _order?.Dispose();
+}
+
+/// <summary>Builds the expected rendering line by line, in the rendering's order and form.</summary>
+public sealed class Expect
+{
+    readonly List<string> _warnings = new(), _rows = new();
+    readonly List<(int N, string Line)> _npc = new(), _player = new();
+    int _w; int[]? _totals; bool _npcShown, _playerShown; int _npcCount, _playerCount;
+
+    public Expect Warnings(int n) { _w = n; return this; }
+    /// <summary>A finding line (and, for Show.Impacts, its impact lines, each starting with two spaces).</summary>
+    public Expect Finding(string text) { _warnings.Add(text); return this; }
+    public Expect Npc(int total, params (int N, string Line)[] lines) { _npcShown = true; _npcCount = total; _npc.AddRange(lines); return this; }
+    public Expect Player(int total, params (int N, string Line)[] lines) { _playerShown = true; _playerCount = total; _player.AddRange(lines); return this; }
+    public Expect Row(string identity) { _rows.Add(identity); return this; }
+    public Expect Totals(int warnings, int lost, int npc, int player, int several = 0, int inside = 0) { _totals = [warnings, lost, npc, player, several, inside]; return this; }
+
+    public string Render(Show show = Show.Default)
+    {
+        var sb = new StringBuilder();
+        if (show.HasFlag(Show.Warnings))
+        {
+            sb.Append("warnings: ").Append(_w).Append('\n');
+            foreach (var w in _warnings.Order(StringComparer.Ordinal)) sb.Append(w.TrimEnd('\n')).Append('\n');
+        }
+        if (show.HasFlag(Show.NpcUses) && _npcShown) Uses(sb, "npc", _npcCount, _npc);
+        if (show.HasFlag(Show.PlayerUses) && _playerShown) Uses(sb, "player", _playerCount, _player);
+        if (show.HasFlag(Show.Rows)) foreach (var r in _rows.Order(StringComparer.Ordinal)) sb.Append("row ").Append(r).Append('\n');
+        if (show.HasFlag(Show.Totals) && _totals is { } t)
+            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]}, listed under several {t[4]}, inside one mod {t[5]}\n");
+        return sb.ToString();
+    }
+
+    static void Uses(StringBuilder sb, string cls, int total, List<(int N, string Line)> lines)
+    {
+        sb.Append(cls).Append(" uses: ").Append(total).Append('\n');
+        foreach (var (n, line) in lines.OrderBy(l => l.Line, StringComparer.Ordinal)) sb.Append("  ").Append(n).Append(" x ").Append(line).Append('\n');
+    }
+}
+
+/// <summary>Sentences and outcome words the expectations use, built from the fixed templates (never typed twice).</summary>
+public static class Say
+{
+    public static string NA(AccessStep step, NotAssessedCode code, params (string, string)[] values) =>
+        $"NotAssessed at {step}: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
+
+    public static string Also(NotAssessedCode code, params (string, string)[] values) =>
+        $"; also withheld: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
+
+    public static string NACode(AccessStep step, NotAssessedCode code) => $"NotAssessed at {step}: {code}";
+
+    public static string Lost(AccessStep step) => $"Lost at {step}";
+    public static string Ok(AccessStep step) => $"Accessible at {step}";
+}

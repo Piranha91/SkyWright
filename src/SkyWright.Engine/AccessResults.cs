@@ -1,0 +1,119 @@
+using System.Numerics;
+
+namespace SkyWright.Engine;
+
+// The shapes the access checks return, AccessCauses groups, the join puts together and a recheck answers (plan 2.7 to 2.10).
+// A check returns uses; AccessCauses alone turns assessed uses into findings (plan 2.9); the join alone counts warnings.
+
+/// <summary>A box of collision in model space and the collision layer it states (the layer's editor id, e.g. SKYL_STATIC).</summary>
+public sealed record AccessBox(Vector3 Min, Vector3 Max, string Layer);
+
+/// <summary>A collision triangle in model space and its layer.</summary>
+public sealed record AccessTriangle(Vector3 A, Vector3 B, Vector3 C, string Layer);
+
+/// <summary>What the scene reader learns from one model file: its collision boxes and triangles (empty when it has none), the
+/// furniture entries it declares, whether the collision was read in full, and who provides the file. Null from an
+/// <see cref="AccessMeshReader"/> means the model could not be read at all.</summary>
+public sealed record AccessMeshFacts(IReadOnlyList<AccessBox> Collision, IReadOnlyList<AccessTriangle> Triangles,
+                                     IReadOnlyList<FurnitureEntry> Entries, bool CollisionComplete, string Provider);
+
+/// <summary>Reads a model by its path (as a record names it). The probe passes the load order's winning files; a test passes
+/// synthetic facts.</summary>
+public delegate AccessMeshFacts? AccessMeshReader(string modelPath);
+
+/// <summary>The limits a check stops at; each limit reached is its own outcome naming the limit, never a loss.</summary>
+public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCell = 64, int MaxUndoSetSize = 3, int MaxFloorCellsPerCell = 200_000)
+{
+    public static readonly AccessLimits Default = new();
+}
+
+/// <summary>Everything one access check reads. <paramref name="LoadOrder"/>: the plugin paths of the combined order, in load
+/// order. <paramref name="Cells"/>: interior cell FormKeys to restrict to (null: every cell the orders differ in).
+/// <paramref name="Base"/>: an earlier result of the same check to answer per row (--base).</summary>
+public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCalibration Calibration, AccessMeshReader Meshes,
+                                      IReadOnlyList<PrimitiveMeasurement> MarkerTable, string MarkerTableSha256, ActiveSetup Setup,
+                                      AccessLimits Limits, IReadOnlySet<string>? Cells = null, AccessCheckResult? Base = null);
+
+/// <summary>One use's result in one check: the outcome under the active setup (or, when no setup is identified, the outcome
+/// that holds whatever the setup), the conditional outcomes per calibrated setup (a stable member of the row, never part of its
+/// identity), the verified repairs, the proved "needed" facts, the blame search's state, the evidence class ("named by a
+/// package", "furniture in a cell with placed actors", ...), the cell and any notes (a lost option, "listed under 2 changes").</summary>
+public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome Outcome, IReadOnlyList<AccessOutcome> BySetup,
+                                     IReadOnlyList<AccessRepair> Repairs, IReadOnlyList<NeededFact> Needed, RepairSearch? Search,
+                                     string EvidenceClass, IReadOnlyList<string> Notes);
+
+/// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
+public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDictionary<NotAssessedCode, int> NotAssessed,
+                                    IReadOnlyDictionary<string, int> SetAside);
+
+/// <summary>One access check's result. <paramref name="Implemented"/> is false only for the stage-S0 stubs.</summary>
+public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, AccessConfigurationIdentity? Configuration,
+                                       IReadOnlyList<AccessUseResult> Uses, IReadOnlyList<AccessCoverage> Coverage,
+                                       IReadOnlyList<AccessRow> BaseAnswers);
+
+/// <summary>How a finding is shaped (plan 2.9, 9.4).</summary>
+public enum FindingShape
+{
+    /// <summary>One unit that is in every verified repair of its impacts.</summary>
+    OneUnit,
+    /// <summary>Alternative repairs: either unit reopens the same way; named once.</summary>
+    Alternatives,
+    /// <summary>A record-level repair (one navmesh record holding unconnected edits) whose shared edge or cut is not proved:
+    /// "causes not separated", the impacts kept distinct.</summary>
+    RecordLevelCausesNotSeparated,
+}
+
+/// <summary>One lost use listed under a finding: the outcome, which tested combination repaired it, the other members it also
+/// needs (only where "needed" is proved), and how many findings list it (counted once in totals).</summary>
+public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string RepairedBy, IReadOnlyList<RepairUnit> AlsoNeeds, int ListedUnder)
+{
+    /// <summary>The use's conditional outcomes per calibrated setup ("reachable by a jump with C1").</summary>
+    public IReadOnlyList<AccessOutcome> BySetup { get; init; } = [];
+}
+
+/// <summary>One warning (plan 2.9): a unit or a set of alternatives with its impacts. <paramref name="RefersTo"/>: other finding
+/// ids it names (an independent needed repair; a cross-reference to another edit of the same navmesh record).
+/// <paramref name="HostedBy"/>: another check's row identity that hosts it (its saved proof names the same lost connection).
+/// <paramref name="InsideOneMod"/>: the plugin when every impact is blocked inside that one mod (counted, no warning).</summary>
+public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOnlyList<RepairUnit> Units, IReadOnlyList<AccessImpact> Impacts,
+                                   IReadOnlyList<string> RefersTo, string? HostedBy, string? InsideOneMod);
+
+/// <summary>One saved row: (lost use, cause), its identity written by <see cref="AccessIdentity.Row"/>, its finding, its
+/// outcome and, after --base or a recheck, its two statuses.</summary>
+public sealed record AccessRow(string Identity, AccessUse Use, string Cause, string? FindingId, AccessOutcome Outcome, RowStatus? Status);
+
+/// <summary>What AccessCauses returns for one or more check results: the findings and the rows they own.</summary>
+public sealed record AccessFindings(IReadOnlyList<AccessFinding> Findings, IReadOnlyList<AccessRow> Rows);
+
+/// <summary>How a program's receipt stood when the bundle was made.</summary>
+public enum AccessProgramState { Ran, Skipped, Stopped, Stale, Absent, Failed }
+
+/// <summary>One access program's receipt as the join reads it: state, result, and what both results must agree on before
+/// they are joined (plan 2.9 "The join").</summary>
+public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState State, AccessCheckResult? Result, string Arm,
+                                   string InputDigest, string Baseline, string Setup, string EvidenceVersion);
+
+/// <summary>Another check's row the join may attach a finding to: its check, identity, the lost connection its saved proof
+/// names (an edge, link or obstacle key; null when it names none), and the navmesh record it is about, if any.</summary>
+public sealed record OtherCheckRow(string CheckId, string Identity, string? LostConnection, string? NavmeshRecord);
+
+/// <summary>Totals of a join: warnings by distinct finding id, lost uses counted once, impacts per class, uses listed under
+/// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.</summary>
+public sealed record AccessTotals(int Warnings, int LostUses, int NpcImpacts, int PlayerImpacts, int ListedUnderSeveral, int InsideOneMod,
+                                  IReadOnlyDictionary<NotAssessedCode, int> NotAssessed);
+
+/// <summary>The join's output, written into the verified bundle. <paramref name="Verified"/> is true only when both programs
+/// ran and agree; otherwise <paramref name="View"/> labels the view as one check only and says why.</summary>
+public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<AccessFinding> Warnings, AccessTotals Totals,
+                                      IReadOnlyList<AccessUseResult> NotLost, IReadOnlyList<string> Refusals);
+
+/// <summary>One warning after a recheck: cleared only when every member's cause is measured cleared; its members' uses
+/// reported beside it.</summary>
+public sealed record WarningRecheck(string FindingId, bool Cleared, int UsesWorkAgain, int UsesStillOut, int UsesNotMeasured, string Words);
+
+/// <summary>A recheck: every earlier row's two statuses by identity, and every earlier warning.</summary>
+public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> Rows, IReadOnlyList<WarningRecheck> Warnings);
+
+/// <summary>How an older saved result reads when reopened (plan 2.10): distance evidence only, never rechecked by the access
+/// programs.</summary>
+public sealed record OlderResultLabel(bool DistanceEvidenceOnly, bool RecheckedByAccess, string Words);

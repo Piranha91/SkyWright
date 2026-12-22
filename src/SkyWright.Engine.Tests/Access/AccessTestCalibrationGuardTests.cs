@@ -36,7 +36,7 @@ public class AccessTestCalibrationGuardTests
     static string[] TestFiles() => Directory.GetFiles(AccessCalibrationTests.Fixture("access-calibration"), "*.json");
 
     /// <summary>The build this test runs from: the folder above it holding skywright-layout.json.</summary>
-    static string BuildData()
+    internal static string BuildData()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
             if (File.Exists(Path.Combine(d.FullName, "skywright-layout.json"))) return Path.Combine(d.FullName, "Data");

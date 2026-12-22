@@ -429,7 +429,8 @@ public sealed class AccessFixture
         WorldKey = BaseKey(); ExteriorCellKey = BaseKey();
         DoorBase = AddBase(new Door(BaseKey(), Rel) { EditorID = prefix + "LoadDoor", Model = new Model { File = Mesh("door", new FixtureMesh([new FixtureBox(new(-64, -8, 0), new(64, 8, 192), Static)], [])) } });
         InteriorDoorBase = AddBase(new Door(BaseKey(), Rel) { EditorID = prefix + "Door", Model = new Model { File = Mesh("innerdoor", new FixtureMesh([new FixtureBox(new(-48, -4, 0), new(48, 4, 160), Static)], [])) } });
-        CollisionMarker = AddBase(new Static(BaseKey(), Rel) { EditorID = prefix + "CollisionMarker" });
+        // CollisionMarker keeps the game's own FormKey (000021) when the master is Skyrim.esm, so the marker table's rows for it apply
+        CollisionMarker = AddBase(new Static(Master.Key.Name == "Skyrim" ? new FormKey(Master.Key, 0x21) : BaseKey(), Rel) { EditorID = prefix + "CollisionMarker" });
         ChestBase = AddBase(new Mutagen.Bethesda.Skyrim.Container(BaseKey(), Rel) { EditorID = prefix + "Chest", Model = new Model { File = Mesh("chest", new FixtureMesh([new FixtureBox(new(-40, -24, 0), new(40, 24, 48), Static)], [])) } });
         ItemBase = AddBase(new MiscItem(BaseKey(), Rel) { EditorID = prefix + "Bowl", Model = new Model { File = Mesh("bowl", new FixtureMesh([new FixtureBox(new(-8, -8, 0), new(8, 8, 6), Clutter)], [])) } });
     }
@@ -586,7 +587,10 @@ public sealed class AccessFixture
                 var path = Path.Combine(dir, p.FileName);
                 var closure = Closure(p).ToList();
                 var ms = closure.Select(k => opened[k]).ToArray();
-                p.Mod.BeginWrite.ToPath(path).WithLoadOrder(ms).WithExtraIncludedMasters(p.Masters.Select(m => m.Key).ToArray()).Write();
+                // the master may hold game FormKeys below 0x800 (CollisionMarker 000021 when it is Skyrim.esm), as occlprobe's
+                // self-tests write theirs
+                if (p.Masters.Count == 0) p.Mod.BeginWrite.ToPath(path).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).NoCheckIfLowerRangeDisallowed().Write();
+                else p.Mod.BeginWrite.ToPath(path).WithLoadOrder(ms).WithExtraIncludedMasters(p.Masters.Select(m => m.Key).ToArray()).Write();
                 opened[p.Key] = SkyrimMod.CreateFromBinaryOverlay(path, Rel);
                 written[p.Key] = path;
             }

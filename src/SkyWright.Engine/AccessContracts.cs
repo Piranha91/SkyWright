@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -149,6 +151,10 @@ public sealed record AccessCondition(AccessConditionKind Kind, string Subject, A
 public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotAssessedReason? Reason = null, string? Mod = null,
                                    AccessCondition? Condition = null, string? Note = null)
 {
+    /// <summary>Reasons that would also withhold a later step's verdict (plan 5 case 2: the cupboard chair is not assessed for
+    /// the gap and, beyond it, for the last stretch into the seat). Empty unless a later step is also open.</summary>
+    public IReadOnlyList<NotAssessedReason> AlsoWithheldBy { get; init; } = [];
+
     /// <summary>The outcome's problem, or null: a not-assessed outcome carries a reason and nothing else does.</summary>
     public string? Problem() =>
         Kind == AccessOutcomeKind.NotAssessed && Reason is null ? "a not-assessed outcome needs a reason from the fixed list"
@@ -321,4 +327,20 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, strin
             : null;
         return what is null ? null : $"These two access results cannot be compared because {what} between them; scan both load orders again with this version of SkyWright.";
     }
+}
+
+/// <summary>The keys a saved access proof and another check's row use to name the same lost connection (plan 2.9 "The join"
+/// (b)): the join attaches a finding to another check's row only when both name the same key. Written here once.</summary>
+public static class AccessConnections
+{
+    /// <summary>A navmesh edge, by its record and its two end points (rounded to the unit, the lesser end first).</summary>
+    public static string NavmeshEdge(string navmesh, Vector3 a, Vector3 b)
+    {
+        string P(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"{MathF.Round(v.X)},{MathF.Round(v.Y)},{MathF.Round(v.Z)}");
+        string pa = P(a), pb = P(b);
+        return string.CompareOrdinal(pa, pb) <= 0 ? $"navmesh-edge|{navmesh}|{pa}|{pb}" : $"navmesh-edge|{navmesh}|{pb}|{pa}";
+    }
+
+    /// <summary>An obstacle: a placed reference whose removal is the saved proof.</summary>
+    public static string Obstacle(string reference) => $"obstacle|{reference}";
 }
