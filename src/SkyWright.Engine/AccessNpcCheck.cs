@@ -17,7 +17,11 @@ public static class NpcAccessCheck
 
 /// <summary>How far one use got in one setup and one pass: the first step that failed (null: none), why the strict pass
 /// stopped there, and the starts that reached the use's walking ground.</summary>
-sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReason? Why, IReadOnlyList<AccessStart> ReachedFrom);
+sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReason? Why, IReadOnlyList<AccessStart> ReachedFrom)
+{
+    /// <summary>Notes on the use (plan 2.5 step 6): a lost entry with another still working.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
 
 /// <summary>A use measured in one setup: absent (the target or the named actor is not in it), or both passes.</summary>
 sealed record NpcUseMeasure(NoPreviousUseKind? Absent, NpcStepResult? Strict, NpcStepResult? Generous, string? Unbuilt = null);
@@ -73,6 +77,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         AccessUseResult Done(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
             Outcome = o, BySetup = [o], PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
+            Notes = o.Kind == AccessOutcomeKind.Accessible ? comb.Strict?.Notes ?? [] : [],
             Assessment = o.Kind switch
             {
                 AccessOutcomeKind.NotAssessed => AccessAssessment.Unassessed,
@@ -183,14 +188,17 @@ sealed class NpcAccessRun(AccessCheckInput input)
         }
 
         var stands = Stands(ground, seat, out var senseOpen);
+        List<(AccessStart Start, HashSet<int> Reach)> Reached(AccessPass pass) =>
+            starts.Where(s => s.Only is null || s.Only == pass).Select(s => (s.Start, ground.Reach(s.Samples, pass))).ToList();
+        var reach = new Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>>
+        { [AccessPass.Strict] = Reached(AccessPass.Strict), [AccessPass.Generous] = Reached(AccessPass.Generous) };
         NpcStepResult One(AccessPass pass)
         {
             var mine = starts.Where(s => s.Only is null || s.Only == pass).ToList();
             if (startWhy is not null) return new(AccessStep.Start, AccessStep.Start, startWhy, []);
             if (mine.All(s => s.Samples.Count == 0))
                 return new(AccessStep.Start, AccessStep.Start, pass == AccessPass.Strict ? StrictStartWhy(arm, view, c, ground) : null, []);
-            var reached = mine.Select(s => (s.Start, Reach: ground.Reach(s.Samples, pass))).ToList();
-            return Steps(ground, view, target, targetRef, stands, senseOpen, reached, pass);
+            return Steps(ground, view, target, seat, stands, senseOpen, reach, pass);
         }
         return new(null, One(AccessPass.Strict), One(AccessPass.Generous));
     }
@@ -231,15 +239,39 @@ sealed class NpcAccessRun(AccessCheckInput input)
 
     static Vector3 V(Vec3 v) => new(v.X, v.Y, v.Z);
 
-    /// <summary>Where a body stands to use each allowed entry side of the seat (plan 2.5 step 4): from the entry's marker out
-    /// along the side's direction until the strict body is clear of the seat's own collision.</summary>
-    List<(AccessSeatEntry Entry, string Side, Vector3 Stand, Vector3 Marker)> Stands(AccessNpcGround g, AccessSeatFacts seat, out bool senseOpen)
+    /// <summary>One way into a seat from one side: the side's word, whether a marker allows it, the point at the seat's own
+    /// edge, where a strict body stands clear of the seat, and the marker it sweeps to.</summary>
+    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker);
+
+    /// <summary>From <paramref name="from"/> out along <paramref name="dir"/>: the first point clear of the seat's own collision
+    /// (its edge), and the first where the strict body is clear of it (plan 2.5 step 4).</summary>
+    SeatApproach Approach(AccessNpcGround g, int seatRef, Vector3 from, Vector2 dir, string side, Vector3 marker, bool allowed)
+    {
+        var own = g.Scene.Collision.Triangles.Where(t => t.Owner == seatRef).ToList();
+        float radius = MathF.Max(g.Body(AccessPass.Strict).Radius, 1e-3f);
+        float floor = NearestGround(g, new Vector2(from.X, from.Y));
+        // beyond the seat's farthest corner plus the body's radius the body is clear of the seat
+        float far = own.Count == 0 ? 0 : own.Max(x => MathF.Max(Vector3.Distance(x.A, from), MathF.Max(Vector3.Distance(x.B, from), Vector3.Distance(x.C, from)))) + radius + 1;
+        Vector3? edge = null, stand = null;
+        for (float t = 0; t <= far && stand is null; t += 1)
+        {
+            var p = new Vector3(from.X + dir.X * t, from.Y + dir.Y * t, floor);
+            bool Meets(float r) => own.Any(x => AccessCollisionIndex.ColumnMeets(p.X, p.Y, r, floor + 1e-2f, floor + 1e5f, x));
+            if (edge is null && !Meets(1e-3f)) edge = p;
+            if (!Meets(radius)) stand = p;
+        }
+        var e = edge ?? from; var st = stand ?? e;
+        return new(side, allowed, e with { Z = NearestGround(g, new(e.X, e.Y)) }, st with { Z = NearestGround(g, new(st.X, st.Y)) }, marker);
+    }
+
+    /// <summary>Each allowed entry side of the seat (plan 2.5 step 4). A side other than an unturned front needs the declared
+    /// entry sense; while it is open that side is left out and <paramref name="senseOpen"/> says so.</summary>
+    List<SeatApproach> Stands(AccessNpcGround g, AccessSeatFacts seat, out bool senseOpen)
     {
         senseOpen = false;
-        var list = new List<(AccessSeatEntry, string, Vector3, Vector3)>();
+        var list = new List<SeatApproach>();
         var r = g.Scene.Refs[seat.Ref];
         string? sense = FurnitureEntrySides.Sense(_cal);
-        float radius = g.Body(AccessPass.Strict).Radius;
         foreach (var e in seat.Entries)
             foreach (var (flag, word) in SideNames)
             {
@@ -248,40 +280,56 @@ sealed class NpcAccessRun(AccessCheckInput input)
                 Vector2? d = flag == AccessEntrySides.Front && MathF.Abs(relative) < 1e-4f ? FurnitureEntrySides.Front(r.Rotation.Z)
                            : FurnitureEntrySides.ApproachFrom(sense, r.Rotation.Z, relative, flag.ToString());
                 if (d is not { } dir) { senseOpen = true; continue; }
-                var stand = new Vector3(e.Point.X, e.Point.Y, 0);
-                var own = g.Scene.Collision.Triangles.Where(t => t.Owner == seat.Ref).ToList();
-                float floor = NearestGround(g, new Vector2(e.Point.X, e.Point.Y));
-                // beyond the seat's farthest corner plus the body's radius the body is clear of the seat
-                float far = own.Count == 0 ? 0 : own.Max(x => MathF.Max(Vector3.Distance(x.A, e.Point), MathF.Max(Vector3.Distance(x.B, e.Point), Vector3.Distance(x.C, e.Point)))) + radius + 1;
-                for (float t = 0; t <= far; t += 1)
-                {
-                    var p = new Vector3(e.Point.X + dir.X * t, e.Point.Y + dir.Y * t, floor);
-                    if (!own.Any(x => AccessCollisionIndex.ColumnMeets(p.X, p.Y, MathF.Max(radius, 1e-3f), floor + 1e-2f, floor + 1e5f, x))) { stand = p; break; }
-                }
-                list.Add((e, word, stand with { Z = NearestGround(g, new Vector2(stand.X, stand.Y)) }, e.Point));
+                list.Add(Approach(g, seat.Ref, e.Point, dir, word, e.Point, true));
             }
         return list;
+    }
+
+    /// <summary>The seat's four physical sides (plan 11.7), from its own place, whatever its markers allow; null while the
+    /// entry sense is open (a side other than the front cannot be placed).</summary>
+    List<SeatApproach>? Sides(AccessNpcGround g, AccessSeatFacts seat)
+    {
+        var r = g.Scene.Refs[seat.Ref];
+        string? sense = FurnitureEntrySides.Sense(_cal);
+        if (sense is null || seat.Entries.Count == 0) return null;
+        var centre = V(r.Position);
+        return SideNames.Select(s => Approach(g, seat.Ref, centre, FurnitureEntrySides.ApproachFrom(sense, r.Rotation.Z, 0, s.Flag.ToString())!.Value,
+                                              s.Word, seat.Entries[0].Point, seat.Entries.Any(e => e.Allowed.HasFlag(s.Flag)))).ToList();
     }
 
     static readonly (AccessEntrySides Flag, string Word)[] SideNames =
         [(AccessEntrySides.Front, "front"), (AccessEntrySides.Left, "left"), (AccessEntrySides.Right, "right"), (AccessEntrySides.Behind, "back")];
 
+    /// <summary>The order in which a sentence names the side still open (plan 11.7).</summary>
+    static readonly string[] OpenSideOrder = ["left", "right", "back", "front"];
+
     static float NearestGround(AccessNpcGround g, Vector2 p) =>
         g.Samples.Count == 0 ? 0 : g.Samples.MinBy(s => Vector2.DistanceSquared(new(s.P.X, s.P.Y), p)).P.Z;
 
+    /// <summary>The samples of walking ground within <paramref name="band"/> of <paramref name="p"/> on its storey.</summary>
+    static List<int> Near(AccessNpcGround g, Vector3 p, float band, float window) =>
+        g.Samples.Select((s, k) => (s, k)).Where(x => Vector2.Distance(new(x.s.P.X, x.s.P.Y), new(p.X, p.Y)) <= band && MathF.Abs(x.s.P.Z - p.Z) <= window)
+                 .Select(x => x.k).ToList();
+
+    float BandOf(AccessPass pass)
+    {
+        var b = _cal.Band(AccessBehaviours.SeatEntryOffWalkingGround);
+        return (pass == AccessPass.Strict ? b.Strict : b.Generous) ?? (pass == AccessPass.Strict ? 0 : float.PositiveInfinity);
+    }
+
     /// <summary>The steps of a seat use in one pass (plan 2.5 step 4): walking ground within the entry band of an allowed
-    /// entry, body room there, the sweep into the seat, and completion where the calibration settles that NPCs sit.</summary>
-    NpcStepResult Steps(AccessNpcGround g, IAccessArmView view, FormKey target, int seatRef,
-                        List<(AccessSeatEntry Entry, string Side, Vector3 Stand, Vector3 Marker)> stands, bool senseOpen,
-                        List<(AccessStart Start, HashSet<int> Reach)> reached, AccessPass pass)
+    /// entry, body room where the body stands, the sweep into the seat, and completion where the calibration settles that NPCs
+    /// sit. When no allowed entry passes, the seat's four physical sides decide (plan 11.7): every side closed keeps the
+    /// failure; a side open or narrowed earns nothing and leaves the use open.</summary>
+    NpcStepResult Steps(AccessNpcGround g, IAccessArmView view, FormKey target, AccessSeatFacts seat, List<SeatApproach> stands, bool senseOpen,
+                        Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>> reach, AccessPass pass)
     {
         bool strict = pass == AccessPass.Strict;
+        int seatRef = seat.Ref;
         string targetName = view.Name(target);
-        var bandRow = _cal.Band(AccessBehaviours.SeatEntryOffWalkingGround);
-        float? band = strict ? bandRow.Strict : bandRow.Generous;
-        float bandValue = band ?? (strict ? 0 : float.PositiveInfinity);
         bool completion = _cal.IsSettled(AccessBehaviours.NpcSeatUse) && _cal.Entry(AccessBehaviours.NpcSeatUse).Answer == "yes";
         var last = completion ? AccessStep.Completion : AccessStep.SweepIntoSeat;
+        var reached = reach[pass];
 
         if (stands.Count == 0)
         {
@@ -291,42 +339,95 @@ sealed class NpcAccessRun(AccessCheckInput input)
 
         var from = new List<AccessStart>();
         int best = 0; // 1 walking ground, 2 body room, 3 swept in
-        (string Side, Vector3 Stand, Vector3 Marker, int Stopper)? sweepStop = null;
-        foreach (var (entry, side, stand, marker) in stands)
+        var blocked = new List<(SeatApproach A, int Stopper, int Got)>();
+        foreach (var a in stands)
         {
-            var near = g.Samples.Select((s, k) => (s, k)).Where(x => Vector2.Distance(new(x.s.P.X, x.s.P.Y), new(stand.X, stand.Y)) <= bandValue
-                                                                 && MathF.Abs(x.s.P.Z - stand.Z) <= g.Body(pass).StepUp).Select(x => x.k).ToList();
+            var near = Near(g, a.Edge, BandOf(pass), g.Body(pass).StepUp);
             var by = reached.Where(r => near.Any(r.Reach.Contains)).Select(r => r.Start).ToList();
             if (by.Count == 0) continue;
-            int got = 1;
-            if (!g.StoppersAt(stand, pass, seatRef).Any())
+            int got = 1, stop = g.StoppersAt(a.Stand, pass, seatRef).FirstOrDefault(-1);
+            if (stop < 0)
             {
                 got = 2;
-                var stop = strict ? g.StoppersOn(stand, new Vector3(marker.X, marker.Y, stand.Z), pass, seatRef).FirstOrDefault(-1) : -1;
+                stop = strict ? g.StoppersOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), pass, seatRef).FirstOrDefault(-1) : -1;
                 if (stop < 0) got = 3;
-                else sweepStop ??= (side, stand, marker, stop);
             }
+            if (got < 3) blocked.Add((a, stop, got));
             if (got > best) { best = got; from.Clear(); }
             if (got == best) from.AddRange(by);
         }
         var reachedFrom = from.Distinct().OrderBy(s => s.Kind).ThenBy(s => s.Subject, StringComparer.Ordinal).ToList();
-        if (best == 3) return new(null, last, null, reachedFrom);
+        if (best == 3)
+        {
+            // a lost front approach with another entry still working is a note on the use (plan 2.5 step 6, 11.7)
+            var works = stands.First(a => !blocked.Any(b => b.A == a) && Near(g, a.Edge, BandOf(pass), g.Body(pass).StepUp).Any(k => reached.Any(r => r.Reach.Contains(k))));
+            var notes = blocked.Where(b => b.A.Side == "front" && b.Stopper >= 0 && works.Side != "front")
+                               .Select(b => AccessSentences.SeatFrontBlockedSideOpen(view.Name(g.Scene.Refs[b.Stopper].Key), targetName, works.Side).Text).Take(1).ToList();
+            return new(null, last, null, reachedFrom) { Notes = notes };
+        }
         var failed = best switch { 0 => AccessStep.WalkingGroundAtUsePoint, 1 => AccessStep.BodyRoomAtEntry, _ => AccessStep.SweepIntoSeat };
+        var first = blocked.Where(b => b.Got == best && b.Stopper >= 0).Select(b => ((SeatApproach, int)?)(b.A, b.Stopper)).FirstOrDefault();
+
+        if (best >= 1 && first is { } fb)
+        {
+            // no allowed entry passes: the seat's physical sides decide whether the use can be lost at all
+            var sides = Sides(g, seat);
+            if (sides is null)
+                return strict ? new(failed, failed, NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", targetName), ("sides", SidesOf(g, seatRef))), reachedFrom)
+                              : new(null, last, null, reachedFrom);
+            var open = new Dictionary<string, SeatSideOpening>(StringComparer.Ordinal);
+            foreach (var sd in sides) open[sd.Side] = SideOpening(g, seatRef, sd, reach);
+            var verdict = AccessSeatSides.Of(open);
+            if (verdict != AccessSeatSides.Verdict.Lost)
+            {
+                if (!strict) return new(null, last, null, reachedFrom);
+                var obj = g.Scene.Refs[fb.Item2];
+                if (verdict == AccessSeatSides.Verdict.NotEnclosed)
+                    return new(failed, failed, NotAssessedReason.Of(NotAssessedCode.SeatOpenSideUnmeasured, ("object", view.Name(obj.Key)), ("mod", obj.Plugin),
+                               ("side", OpenSideOrder.First(w => open[w] == SeatSideOpening.Open)), ("target", targetName)), reachedFrom);
+                var narrow = sides.First(sd => open[sd.Side] == SeatSideOpening.Narrowed);
+                return new(failed, failed, NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured, ("object", view.Name(obj.Key)), ("mod", obj.Plugin),
+                           ("width", Num(2 * ClearRadius(g, seatRef, narrow))), ("side", narrow.Side), ("target", targetName)), reachedFrom);
+            }
+        }
         if (!strict) return new(failed, failed, null, reachedFrom);
         NotAssessedReason? reason = failed switch
         {
-            AccessStep.SweepIntoSeat when sweepStop is { } s => NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured,
-                ("object", view.Name(g.Scene.Refs[s.Stopper].Key)), ("mod", g.Scene.Refs[s.Stopper].Plugin),
-                ("width", Width(g, s.Stopper, s.Marker)), ("side", s.Side), ("target", targetName)),
-            _ => WalkWhy(g, view, stands, reached, band, targetName),
+            AccessStep.SweepIntoSeat when first is { } s => NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured,
+                ("object", view.Name(g.Scene.Refs[s.Item2].Key)), ("mod", g.Scene.Refs[s.Item2].Plugin),
+                ("width", Width(g, s.Item2, s.Item1.Marker)), ("side", s.Item1.Side), ("target", targetName)),
+            _ => WalkWhy(g, view, stands, seatRef, targetName),
         };
         return new(failed, failed, reason, reachedFrom);
     }
 
-    /// <summary>Why the strict pass did not reach a stand the generous pass may reach: an unread shape whose bounds stop it, or
-    /// the entry band left open; anything else is named by a later turn.</summary>
-    NotAssessedReason WalkWhy(AccessNpcGround g, IAccessArmView view, List<(AccessSeatEntry Entry, string Side, Vector3 Stand, Vector3 Marker)> stands,
-                              List<(AccessStart Start, HashSet<int> Reach)> reached, float? band, string targetName)
+    /// <summary>How open one physical side of a seat is (plan 11.7): Open when a strict body reaches it, stands there and
+    /// sweeps into the seat; Closed when nothing reaches the seat's edge on that side, even in the generous pass; Narrowed
+    /// otherwise.</summary>
+    SeatSideOpening SideOpening(AccessNpcGround g, int seatRef, SeatApproach sd, Dictionary<AccessPass, List<(AccessStart Start, HashSet<int> Reach)>> reach)
+    {
+        var nearS = Near(g, sd.Edge, BandOf(AccessPass.Strict), g.Body(AccessPass.Strict).StepUp);
+        if (nearS.Any(k => reach[AccessPass.Strict].Any(r => r.Reach.Contains(k)))
+            && !g.StoppersAt(sd.Stand, AccessPass.Strict, seatRef).Any()
+            && !g.StoppersOn(sd.Stand, new Vector3(sd.Marker.X, sd.Marker.Y, sd.Stand.Z), AccessPass.Strict, seatRef).Any())
+            return SeatSideOpening.Open;
+        var nearG = Near(g, sd.Edge, AccessNpcGround.Step, g.Body(AccessPass.Generous).StepUp);
+        return nearG.Any(k => reach[AccessPass.Generous].Any(r => r.Reach.Contains(k))) ? SeatSideOpening.Narrowed : SeatSideOpening.Closed;
+    }
+
+    /// <summary>The widest body radius, in whole units, that stands clear at a side's edge (half the opening there).</summary>
+    static float ClearRadius(AccessNpcGround g, int seatRef, SeatApproach sd)
+    {
+        float r = 0;
+        while (r < g.Body(AccessPass.Strict).Radius && !g.Scene.Collision.Column(sd.Edge.X, sd.Edge.Y, r + 1, sd.Edge.Z + 1e-2f, sd.Edge.Z + 1e5f)
+                                                         .Any(h => h.Owner != seatRef && g.Stops(h.Owner, AccessPass.Strict, sd.Edge.Z))) r += 1;
+        return r;
+    }
+
+    /// <summary>Why the strict pass did not reach an entry the generous pass may reach: an unread shape whose bounds stop it,
+    /// a wall on walking ground while the calibration leaves walls open, or the entry band left open; anything else is named by
+    /// a later turn.</summary>
+    NotAssessedReason WalkWhy(AccessNpcGround g, IAccessArmView view, List<SeatApproach> stands, int seatRef, string targetName)
     {
         foreach (var u in g.Scene.Unread)
         {
@@ -334,9 +435,15 @@ sealed class NpcAccessRun(AccessCheckInput input)
             var r = g.Scene.Refs[u.Ref];
             return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(r.Key)), ("file", u.What), ("why", u.Why), ("target", targetName));
         }
-        if (band is null)
+        if (!g.WallsStop)
+            foreach (var a in stands)
+                if (g.StoppersAt(a.Stand, AccessPass.Strict, seatRef, unread: false).Concat(g.StoppersAt(a.Edge, AccessPass.Strict, seatRef, unread: false))
+                     .FirstOrDefault(-1) is var w && w >= 0)
+                    return NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
+                                                ("width", Num(g.WalkingGroundSpan(w))), ("target", targetName));
+        if (_cal.Band(AccessBehaviours.SeatEntryOffWalkingGround).Strict is null)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, ("side", stands[0].Side), ("target", targetName),
-                                        ("distance", Num(Vector2.Distance(new(stands[0].Stand.X, stands[0].Stand.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))));
+                                        ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))));
         return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what narrows an NPC's way where only the strict pass is stopped"));
     }
 

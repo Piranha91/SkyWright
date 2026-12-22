@@ -106,6 +106,37 @@ public sealed class AccessNpcGround
         return !(neg && pos);
     }
 
+    /// <summary>Whether the calibration settles that a solid standing on intact walking ground stops an NPC
+    /// (npc.wall-on-walking-ground). While it is open the generous pass lets every solid stand aside (plan 2.4: unknowns
+    /// resolve for access) and the strict pass keeps them.</summary>
+    public bool WallsStop => _cal.IsSettled(AccessBehaviours.NpcWallOnWalkingGround) && _cal.Entry(AccessBehaviours.NpcWallOnWalkingGround).Answer == "yes";
+
+    /// <summary>Whether a point lies over an undeleted navmesh triangle (in plan).</summary>
+    public bool OnNavmesh(Vector2 p) => _stored.Values.Any(n => Inside(n, p.X, p.Y));
+
+    /// <summary>How many units of walking ground a solid stands across (the width a NpcWallUnmeasured reason states): its
+    /// footprint's centre line along its longer side, sampled every unit, counted where a navmesh triangle lies under it.</summary>
+    public int WalkingGroundSpan(int owner)
+    {
+        var pts = Scene.Collision.Triangles.Where(t => t.Owner == owner).SelectMany(t => new[] { t.A, t.B, t.C }).Select(v => new Vector2(v.X, v.Y)).Distinct().ToList();
+        if (pts.Count < 2) return 0;
+        // the footprint's smallest enclosing rectangle over the directions of its own edges
+        (Vector2 U, float Lo, float Hi, float Lo2, float Hi2)? best = null; float area = float.MaxValue;
+        foreach (var a in pts) foreach (var b in pts)
+        {
+            var d = b - a; if (d.LengthSquared() < 1e-6f) continue;
+            var u = Vector2.Normalize(d); var v = new Vector2(-u.Y, u.X);
+            float lo = pts.Min(p => Vector2.Dot(p, u)), hi = pts.Max(p => Vector2.Dot(p, u)), lo2 = pts.Min(p => Vector2.Dot(p, v)), hi2 = pts.Max(p => Vector2.Dot(p, v));
+            if ((hi - lo) * (hi2 - lo2) < area - 1e-3f) { area = (hi - lo) * (hi2 - lo2); best = (u, lo, hi, lo2, hi2); }
+        }
+        var (bu, blo, bhi, blo2, bhi2) = best!.Value;
+        var bv = new Vector2(-bu.Y, bu.X);
+        if (bhi2 - blo2 > bhi - blo) { (bu, bv) = (bv, -bu); (blo, bhi, blo2, bhi2) = (blo2, bhi2, -bhi, -blo); }
+        float mid = (blo2 + bhi2) / 2; int covered = 0;
+        for (float t = blo + 0.5f; t < bhi; t += 1) if (OnNavmesh(bu * t + bv * mid)) covered++;
+        return covered;
+    }
+
     public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass);
 
     /// <summary>Whether a reference's collision stops an NPC in this pass by its layers: a layer the calibration says blocks
@@ -113,6 +144,7 @@ public sealed class AccessNpcGround
     public bool LayerStops(int owner, AccessPass pass)
     {
         if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o)) return false;
+        if (pass == AccessPass.Generous && !WallsStop) return false;
         foreach (var layer in o.Layers)
         {
             var a = _cal.LayerEffect(layer, AccessActorField.Npc, AccessLayerEffect.BlocksBody);
