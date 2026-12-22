@@ -1537,4 +1537,46 @@ public class AccessCalibrationTests
         }
         Assert.Equal(new AccessSpan(464, 464), cal.ForVerdict(AccessBehaviours.PlayerJumpRunningHeight).StrictScope?.Start);
     }
+    /// <summary>The shipped file with every count of <paramref name="id"/> that states a technique given <paramref name="pace"/>
+    /// (null: the field removed).</summary>
+    static string WithPace(string id, string? pace) => ShippedWith(id, o =>
+    {
+        foreach (var c in o["counts"]!.AsArray().Select(n => n!.AsObject()).Where(c => c["technique"] is not null))
+            if (pace is null) c.Remove("pace"); else c["pace"] = pace;
+    });
+
+    [Fact]
+    public void A_scopes_pace_is_a_machine_field_and_an_end_at_another_pace_or_none_is_open_for_a_use_that_needs_one()
+    {
+        // plan 13.61 (2): walk, run, sprint, standing; the walk reads it
+        string id = AccessBehaviours.PlayerGapWithoutJump;
+        var sprint = AccessCalibration.Parse(Encoding.UTF8.GetBytes(WithPace(id, "sprint")), "pace.json");
+        var settled = sprint.ForVerdict(id);
+        Assert.NotNull(settled.Band.Strict);
+        Assert.Equal(AccessPace.Sprint, settled.StrictScope?.Pace);
+        // a use at the trials' pace, or one that needs no pace, reads the settled band
+        Assert.Equal(settled.Band, sprint.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Sprint)).Band);
+        Assert.Equal(settled.Band, sprint.ForScope(id, new AccessScopeClaim()).Band);
+        // a walking use gets both ends open, each with one sentence
+        var walking = sprint.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk));
+        Assert.True(new AccessBand(null, false, null, false) == walking.Band, $"a walking use reads {walking.Band}");
+        Assert.Equal($"The strict end {settled.Band.Strict} u of 'player.gap-without-jump' is open for this use: its trials were at a sprint, and this use is at a walk.", walking.StrictHeldOpen);
+        Assert.Equal(((AccessTrialScope?)null, (AccessTrialScope?)null), (walking.GenerousScope, walking.StrictScope));
+        // a row whose pace was not recorded: open for any use that needs a pace
+        var none = AccessCalibration.Parse(Encoding.UTF8.GetBytes(WithPace(id, null)), "nopace.json");
+        Assert.Null(none.ForVerdict(id).StrictScope?.Pace);
+        var running = none.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
+        Assert.Null(running.Band.Strict);
+        Assert.Equal($"The strict end {settled.Band.Strict} u of 'player.gap-without-jump' is open for this use: pace not recorded for its trials, and this use is at a run.", running.StrictHeldOpen);
+        Assert.Equal(settled.Band, none.ForScope(id, new AccessScopeClaim()).Band);
+        // an unknown pace, or a pace without a technique, is refused in one sentence
+        Assert.Equal(Because("the behaviour 'player.gap-without-jump' states the pace 'jog', which is not one of walk, run, sprint, standing"),
+                     Refused(WithPace(id, "jog")));
+        Assert.Equal(Because("the count 'pace test' of 'player.gap-without-jump' gives a pace without the technique its trials used"),
+                     Refused(ShippedWith(id, o => o["counts"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
+                     {
+                         ["class"] = "pace test", ["numerator"] = 1, ["denominator"] = 1, ["scored"] = true, ["pace"] = "walk",
+                         ["games"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["game"] = "c1", ["trials"] = 1 }),
+                     }))));
+    }
 }

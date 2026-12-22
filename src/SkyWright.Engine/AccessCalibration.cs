@@ -116,7 +116,15 @@ public sealed record AccessSpan(float Low, float High);
 /// is never a take-off) and the take-off distance (where the jump left the ground, only where it was recorded), each before
 /// the face or edge. A distance the trials had no use for, or did not measure, is null. A
 /// verdict may credit an end only inside the scope that settled it.</summary>
-public sealed record AccessTrialScope(string Technique, string? Target, AccessSpan? Start, AccessSpan? TakeOff);
+public sealed record AccessTrialScope(string Technique, string? Target, AccessSpan? Start, AccessSpan? TakeOff)
+{
+    /// <summary>The pace of the count's trials ("pace" in the file; plan 13.61 (2)); null where the lab record does not fix
+    /// it ("pace not recorded"), and then a caller that needs a pace gets the row's ends open.</summary>
+    public AccessPace? Pace { get; init; }
+}
+
+/// <summary>How the actor moved in a count's trials, as a machine field: a walk, a run, a sprint, or from standing still.</summary>
+public enum AccessPace { Walk, Run, Sprint, Standing }
 
 /// <summary>One more strict end of a row ("moreStrict" in the file), beside the row's own (plan 13.57): it rests on its own
 /// count, is settled by the lab's rule on that count alone, and carries the scope of that count's trials. A caller's scope
@@ -159,8 +167,9 @@ public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, stri
 
 /// <summary>The scope a detector states for one use: the body of the NPC it judges, the collision layer of the body it judges,
 /// the conditions it has established for the use (names from <see cref="AccessScopeConditions"/>), and the distance in u from the
-/// eye to the target for the use; null where it states none.</summary>
-public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null, float? EyeDistance = null);
+/// eye to the target for the use, and the pace the use needs (an end whose trials ran at another pace, or whose pace was not
+/// recorded, is open for it); null where it states none.</summary>
+public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null, float? EyeDistance = null, AccessPace? Pace = null);
 
 /// <summary>The conditions a row's trials had that a detector must establish for a use before it reads the row's ends: one
 /// name each, the same in the file and in code (plan 13.45 (1), 13.47).</summary>
@@ -299,11 +308,35 @@ public sealed class AccessCalibration
     public AccessVerdictBand ForScope(string id, AccessScopeClaim claim)
     {
         var e = Entry(id);
-        if (e.AppliesTo is null) return e.Verdict;
-        string? outside = OutsideScope(id, e.AppliesTo, claim);
-        if (outside is not null) return HeldForScope(outside, e.MoreStrict);
-        return e.AppliesTo.Actors.Count == 0 ? e.ScopedVerdict : e.BodyVerdicts.First(b => b.Actor.Matches(claim.Actor!)).Verdict;
+        var v = e.AppliesTo is null ? e.Verdict
+            : OutsideScope(id, e.AppliesTo, claim) is { } outside ? HeldForScope(outside, e.MoreStrict)
+            : e.AppliesTo.Actors.Count == 0 ? e.ScopedVerdict : e.BodyVerdicts.First(b => b.Actor.Matches(claim.Actor!)).Verdict;
+        return claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace) : v;
     }
+
+    /// <summary>The band for a use that needs <paramref name="pace"/> (plan 13.61 (2)): each end whose trials ran at that pace
+    /// stays; an end whose trials ran at another pace, or whose pace was not recorded, is open with one plain sentence.</summary>
+    static AccessVerdictBand AtPace(string id, string unit, AccessVerdictBand v, AccessPace pace)
+    {
+        string? Why(string side, float end, AccessTrialScope? s) => s?.Pace == pace ? null
+            : $"The {side} end {Num(end)} {unit} of '{id}' is open for this use: "
+              + (s?.Pace is { } tp ? $"its trials were {PaceWords(tp)}" : "pace not recorded for its trials") + $", and this use is {PaceWords(pace)}.";
+        string? gw = v.Band.Generous is { } g ? Why("generous", g, v.GenerousScope) : null;
+        string? sw = v.Band.Strict is { } st ? Why("strict", st, v.StrictScope) : null;
+        var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, m.Scope) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
+        return v with
+        {
+            Band = new AccessBand(gw is null ? v.Band.Generous : null, gw is null && v.Band.GenerousInclusive, sw is null ? v.Band.Strict : null, sw is null && v.Band.StrictInclusive),
+            GenerousHeldOpen = gw ?? v.GenerousHeldOpen, StrictHeldOpen = sw ?? v.StrictHeldOpen,
+            GenerousScope = gw is null ? v.GenerousScope : null, StrictScope = sw is null ? v.StrictScope : null,
+            MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more,
+        };
+    }
+
+    static string PaceWords(AccessPace p) => p switch
+    {
+        AccessPace.Walk => "at a walk", AccessPace.Run => "at a run", AccessPace.Sprint => "at a sprint", _ => "from standing still",
+    };
 
     /// <summary>Null when <paramref name="claim"/> matches the row's scope, else the one plain sentence that says what it does
     /// not match; a null claim states nothing.</summary>
@@ -570,9 +603,12 @@ public sealed class AccessCalibration
             string target = Str(c, "target", source, optional: true);
             var start = Span(c, "start", $"the count '{cls}' of '{id}'", source);
             var takeOff = Span(c, "takeOff", $"the count '{cls}' of '{id}'", source);
+            var pace = EnumField(c, "pace", id, source, Paces);
+            if (technique.Length == 0 && pace is not null)
+                throw Refuse(source, $"the count '{cls}' of '{id}' gives a pace without the technique its trials used");
             if (technique.Length == 0 && (target.Length > 0 || start is not null || takeOff is not null))
                 throw Refuse(source, $"the count '{cls}' of '{id}' gives distances without the technique its trials used");
-            var trialScope = technique.Length > 0 ? new AccessTrialScope(technique, target.Length > 0 ? target : null, start, takeOff) : null;
+            var trialScope = technique.Length > 0 ? new AccessTrialScope(technique, target.Length > 0 ? target : null, start, takeOff) { Pace = pace } : null;
             AccessActorScope? countBody = null;
             if (c.TryGetProperty("actor", out var cb) && cb.ValueKind != JsonValueKind.Null)
             {
@@ -721,6 +757,7 @@ public sealed class AccessCalibration
 
     static readonly Dictionary<string, AccessNpcBodyKind> Bodies = new() { ["adult"] = AccessNpcBodyKind.Adult, ["child"] = AccessNpcBodyKind.Child, ["creature"] = AccessNpcBodyKind.Creature };
     static readonly Dictionary<string, AccessUnderside> Undersides = new() { ["flat"] = AccessUnderside.Flat, ["round"] = AccessUnderside.Round };
+    static readonly Dictionary<string, AccessPace> Paces = new() { ["walk"] = AccessPace.Walk, ["run"] = AccessPace.Run, ["sprint"] = AccessPace.Sprint, ["standing"] = AccessPace.Standing };
     static readonly Dictionary<string, AccessGait> Gaits = new() { ["walk"] = AccessGait.Walk, ["run"] = AccessGait.Run, ["fight"] = AccessGait.Fight };
 
     /// <summary>What a row's ends were measured on ("appliesTo"), or null when it states none. Only a threshold that is not a
