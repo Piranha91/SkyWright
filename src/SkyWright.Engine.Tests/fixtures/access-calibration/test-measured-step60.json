@@ -256,6 +256,26 @@
       "answer": "clockwise-heading,actor-sides"
     },
     {
+      "id": "seat.side-opening",
+      "row": "Seat side opening: a side left open between closed and fully open (plan 11.6, 11.7)",
+      "quantity": "the narrowest opening on one side of a seat through which a sitter still sits down",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Declared open for case 2c: no opening between closed and fully open is declared measured.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-21",
+      "owner": "test",
+      "test": "none",
+      "withholds": "seat uses whose only side left open is narrowed"
+    },
+    {
       "id": "npc.navcut-box",
       "row": "Navcut box: planning or physics (B-13)",
       "quantity": "whether a navcut box stops NPCs by planning or by its body",

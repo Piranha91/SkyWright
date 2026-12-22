@@ -357,6 +357,26 @@
       "withholds": "uses that depend on a side entry"
     },
     {
+      "id": "seat.side-opening",
+      "row": "Seat side opening: a side left open between closed and fully open (plan 11.6, 11.7)",
+      "quantity": "the narrowest opening on one side of a seat through which a sitter still sits down",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Two layouts were measured at one chair that allows entry from the front only. With a 100 by 34 unit box in front and its left side fully open, the player sat down from the left and the NPC's sitting animation moved through the box. Enclosed on every side by a 370 by 370 unit box, four approaches gave the player no prompt and the NPC had not sat down after 30 seconds. No opening between the two was tried, and nothing is claimed for other chair models.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-21",
+      "owner": "Claude lab phase D",
+      "test": "blocker ladder: one side of the chair left open at widths between closed and fully open",
+      "withholds": "seat uses whose only side left open is narrowed"
+    },
+    {
       "id": "npc.navcut-box",
       "row": "Navcut box: planning or physics (B-13)",
       "quantity": "whether a navcut box stops NPCs by planning or by its body",

@@ -539,6 +539,25 @@ public static class AccessSentences
         $"{target} is enclosed on every side by {closedBy}.",
         "At the one chair tested in the lab, enclosed by a 370 by 370 unit box, four approaches gave the player no prompt and the NPC had not sat down after 30 seconds.");
 
+    /// <summary>Plan 10R.6: a proved "needed" for a plugin change in a world where a mesh file that differs between the two
+    /// load orders could not be put back to the previous arm's file. The unit is needed among plugin changes only; what is open
+    /// is whether it would still be needed with the earlier file. Refuses a mesh file as the needed unit and anything but mesh
+    /// files as the ones kept.</summary>
+    public static AccessSentence NeededAmongPluginChanges(RepairUnit unit, IReadOnlyList<RepairUnit> meshesKept)
+    {
+        if (unit.Kind == RepairUnitKind.MeshFile) throw new ArgumentException("needed among plugin changes is said of a plugin change, not of a mesh file");
+        if (meshesKept.Count == 0) throw new ArgumentException("needed among plugin changes needs the mesh files that could not be put back");
+        if (meshesKept.Any(m => m.Kind != RepairUnitKind.MeshFile)) throw new ArgumentException("only mesh files are kept in a needed-among-plugin-changes world");
+        string name = unit.Label ?? throw new ArgumentException("needed among plugin changes names the plugin change by its label");
+        bool one = meshesKept.Count == 1;
+        var labels = meshesKept.Select(m => m.Label).ToList();
+        string files = one ? labels[0] : string.Join(", ", labels.Take(labels.Count - 1)) + " and " + labels[^1];
+        return new(
+            $"{name} is needed among plugin changes: with every other plugin change undone and this one kept, the use stays out of reach.",
+            $"{files} {(one ? "differs" : "differ")} between the two load orders and could not be put back to the earlier {(one ? "file" : "files")}, " +
+            $"so whether {name} is still needed with the earlier {(one ? "file" : "files")} depends on {(one ? "that file's" : "those files'")} shape.");
+    }
+
     /// <summary>Plan 2.10: an older saved result of another kind, reopened beside the access checks.</summary>
     public static readonly AccessSentence OlderDistanceOnly = new(
         "This result was saved by a check that measured distances between objects only.",

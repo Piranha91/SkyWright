@@ -30,6 +30,7 @@ public static class AccessBehaviours
     public const string SeatLastStretch = "seat.last-stretch";
     public const string SeatEntryOffWalkingGround = "seat.entry-off-walking-ground";
     public const string SeatEntrySideSense = "seat.entry-side-sense";
+    public const string SeatSideOpening = "seat.side-opening";
     public const string NpcNavcutBox = "npc.navcut-box";
     public const string NpcClosedDoor = "npc.closed-door";
     public const string WarpNotAccess = "rule.warp-not-access";
@@ -67,7 +68,7 @@ public static class AccessBehaviours
     public static readonly IReadOnlyList<string> All =
     [
         NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
-        SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
+        SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerJumpStandingHeight,
         PlayerJumpRunningHeight, PlayerJumpGap, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength, PlayerPickLineStops,
         PlayerLoadDoorLanding, LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
