@@ -650,7 +650,7 @@
       "generousInclusive": false,
       "strict": 27,
       "strictInclusive": true,
-      "known": "Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each).",
+      "known": "Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each). Game c1 (plan 13.42 (7)): closed mesh boxes of 36 and 40 u were climbed some of the time from a straight approach (36 u: 2 of 8 scored; 40 u: 4 of 6 scored; four more ended behind the box, unscored), the convex boxes were refused 9 of 9 each, and the 28 u tile from the 464 u run is mixed (c1s 1 of 1, c1 1 of 3). Mixed rungs settle nothing and stay inside the band.",
       "counts": [
         {
           "class": "closed box, nominal 16 u, stood 19.4 u up (b4; standing start and 464 u run-up)",
@@ -1392,6 +1392,161 @@
               "trials": 2
             }
           ]
+        },
+        {
+          "class": "closed box K032m (mesh), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ]
+        },
+        {
+          "class": "closed box K036m (mesh), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 2, refused 6; 1 more ended on the floor behind the box, unscored",
+          "numerator": 2,
+          "denominator": 8,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 8
+            }
+          ]
+        },
+        {
+          "class": "closed box K040m (mesh), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 4, refused 2; 3 more ended on the floor behind the box, unscored",
+          "numerator": 4,
+          "denominator": 6,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 6
+            }
+          ]
+        },
+        {
+          "class": "closed box K032v (convex), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ]
+        },
+        {
+          "class": "closed box K036v (convex), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ]
+        },
+        {
+          "class": "closed box K040v (convex), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ]
+        },
+        {
+          "class": "the six closed boxes from 20 degrees oblique, 100 u out (c1 18): every trial ended beside the box past its face, unscored",
+          "numerator": 0,
+          "denominator": 18,
+          "scored": false,
+          "technique": "walked at it 20 degrees oblique",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 18
+            }
+          ]
+        },
+        {
+          "class": "tile ledge K028a from a standing start, traced (c1 3)",
+          "at": [
+            28
+          ],
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true,
+          "technique": "walked up from a standing start",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "tile ledge K028a from the 464 u run-up (c1s 1, c1 3, traced): climbed 1 of 1 in c1s, 1 of 3 in c1",
+          "at": [
+            28
+          ],
+          "numerator": 2,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked up from a run-up",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1s",
+              "trials": 1
+            },
+            {
+              "game": "c1",
+              "trials": 3
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1405,7 +1560,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -1681,15 +1837,15 @@
       "generousInclusive": false,
       "strict": 144,
       "strictInclusive": true,
-      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists.",
+      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists. Game c1, walking through standing: 144 u passed 6 of 6 (9 of 9 over b1a, b2 and c1, settled), 140 u refused 6 of 6 (0 of 11 over b2, b4 and c1), 142 u passed once and was refused once (mixed, one game), 148 u passed 4 of 4 (one game).",
       "counts": [
         {
-          "class": "ceiling 140 u, standing (b2 2, b4 3)",
+          "class": "ceiling 140 u, standing (b2 2, b4 3, c1 6)",
           "at": [
             140
           ],
           "numerator": 0,
-          "denominator": 5,
+          "denominator": 11,
           "scored": true,
           "technique": "walked through standing",
           "games": [
@@ -1700,6 +1856,10 @@
             {
               "game": "b4",
               "trials": 3
+            },
+            {
+              "game": "c1",
+              "trials": 6
             }
           ]
         },
@@ -1856,6 +2016,38 @@
             {
               "game": "b6b",
               "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "ceiling 142 u, standing (c1 2): passed once (P3H142#c1), refused once (P3H142#c2)",
+          "at": [
+            142
+          ],
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked through standing",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "ceiling 148 u, standing (c1 4)",
+          "at": [
+            148
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked through standing",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 4
             }
           ]
         }
@@ -3586,9 +3778,9 @@
       "status": "band",
       "generous": 160,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Sprinting (516 u/s, the fastest gait) off a 96 u top with no jump, the player crossed and stood on the far top at 64, 96 and 128 u and fell short at every gap from 160 to 512 u, one attempt each. With single attempts no width is certain to be crossed, so the strict end stays open; the widths 128-160 u are settled by 3 sprints at each of 128, 144 and 160 u. Running and walking were not tried; they are slower than a sprint.",
+      "strict": 152,
+      "strictInclusive": true,
+      "known": "Sprinting (516 u/s, the fastest gait) off a 96 u top with no jump, the player crossed and stood on the far top at 64, 96 and 128 u and fell short at every gap from 160 to 512 u, one attempt each. Those single attempts set no strict end; game c1 repeated the widths from 128 to 160 u. Running and walking were not tried; they are slower than a sprint. Game c1: sprinting with no jump crossed and stood on the far side 3 of 3 at 128, 136, 144 and 152 u, and fell into the 160 u gap 5 of 5. The strict end is the widest gap every trial crossed, 152 u, in one game; 128 u holds 4 of 4 over b3 and c1. Under the lab's rule the 152 u end is open for verdicts until a second game repeats it.",
       "counts": [
         {
           "class": "sprint, no jump, gap 64 u",
@@ -3621,17 +3813,22 @@
           ]
         },
         {
-          "class": "sprint, no jump, gap 128 u",
+          "class": "sprint, no jump, gap 128 u (b3 1, c1 3)",
           "at": [
             128
           ],
-          "numerator": 1,
-          "denominator": 1,
+          "numerator": 4,
+          "denominator": 4,
           "scored": true,
+          "technique": "sprinted across with no jump",
           "games": [
             {
               "game": "b3",
               "trials": 1
+            },
+            {
+              "game": "c1",
+              "trials": 3
             }
           ]
         },
@@ -3757,6 +3954,54 @@
             {
               "game": "b3",
               "trials": 1
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 136 u (c1 3)",
+          "at": [
+            136
+          ],
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true,
+          "technique": "sprinted across with no jump",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 144 u (c1 3)",
+          "at": [
+            144
+          ],
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true,
+          "technique": "sprinted across with no jump",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 152 u (c1 3)",
+          "at": [
+            152
+          ],
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true,
+          "technique": "sprinted across with no jump",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 3
             }
           ]
         }
@@ -4113,7 +4358,7 @@
       "generousInclusive": false,
       "strict": 560,
       "strictInclusive": true,
-      "known": "Walking off a tile platform onto the floor, health read 1 s after landing with health regeneration off: no loss from 128 u to 560 u; at 600 u no loss 3 of 4 (the fourth, a fall of 600.1 u, lost 0.03); a loss every time from 640 u. The loss is absolute (the same points at base health 1000 and 10000) and follows the game settings fJumpFallHeightMin 600, fJumpFallHeightMult 0.1 and fJumpFallHeightExponent 1.45 with a factor 0.35 at Adept (within 2 points at every scored drop), so a 100-health player dies from about 840 u at Adept. Novice lost 0.50 times Adept at 800 and 1024 u. Where the loss starts follows fJumpFallHeightMin, which mods change; Legendary was not measured because setting the difficulty in a running game did not take effect (losses stayed at Novice's), and it is settled by drops at 800 and 1024 u with Legendary set in the profile before launch.",
+      "known": "Walking off a tile platform onto the floor, health read 1 s after landing with health regeneration off: no loss from 128 u to 560 u; at 600 u no loss 3 of 4 (the fourth, a fall of 600.1 u, lost 0.03); a loss every time from 640 u. The loss is absolute (the same points at base health 1000 and 10000) and follows the game settings fJumpFallHeightMin 600, fJumpFallHeightMult 0.1 and fJumpFallHeightExponent 1.45 with a factor 0.35 at Adept (within 2 points at every scored drop), so a 100-health player dies from about 840 u at Adept. Novice lost 0.50 times Adept at 800 and 1024 u. Where the loss starts follows fJumpFallHeightMin, which mods change; Legendary was not measured because setting the difficulty in a running game did not take effect (losses stayed at Novice's), and it is settled by drops at 800 and 1024 u with Legendary set in the profile before launch. Difficulty (plan 13.42 (5)): the game applies the live difficulty's multiplier to a fall, and every fall measured fits the Adept figure times the multiplier, never more than the Adept figure. Measured multipliers: 0.25 (c1), 0.5 (Novice, b6b), 1.0 (Adept, b4) and 3.0 (Legendary, c1). Not measured: 0.75 (Apprentice), 1.5 (Expert) and 2.0 (Master). No end of this row is settled from these readings.",
       "counts": [
         {
           "class": "drop 560 u (b2 1, b4 3)",
@@ -4379,6 +4624,58 @@
               "trials": 4
             }
           ]
+        },
+        {
+          "class": "drop 800 u at Legendary, fDiffMultHPToPCL 3.0 (c1 2): lost 76.34 and 76.35, the Adept figure",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "fell from that height above the floor",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 1024 u at Legendary, fDiffMultHPToPCL 3.0 (c1 2): lost 230.59 and 227.93",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "fell from that height above the floor",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 800 u at Legendary with the Adept multiplier fDiffMultHPToPCN set to 0.25 (c1 2): lost 76.33 and 76.34, no effect",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "fell from that height above the floor",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 800 u at Legendary with fDiffMultHPToPCL set to 0.25 (c1 2): lost 19.09 and 19.09, a quarter of the Adept figure",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "fell from that height above the floor",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
         }
       ],
       "evidence": [
@@ -4387,7 +4684,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/driver/fall_fit.py",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
