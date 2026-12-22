@@ -228,6 +228,22 @@ public class AccessCalibrationTests
     }
 
     [Fact]
+    public void A_standing_jump_with_no_measured_failing_height_has_no_upper_end_and_never_takes_the_running_jumps()
+    {
+        // plan 13.16 (1): no standing jump from enough room was run above 64 u (RESULTS-tables.md, P5 and "Standing jump onto
+        // L064 from a distance"), so the row has a strict end and no generous end of its own
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        Assert.Null(cal.GenerousEnd(AccessBehaviours.PlayerJumpStandingHeight));
+        Assert.Equal(64f, cal.StrictEnd(AccessBehaviours.PlayerJumpStandingHeight));
+        Assert.Equal(120f, cal.GenerousEnd(AccessBehaviours.PlayerJumpRunningHeight));
+        Assert.Null(cal.ForSetup(AccessBehaviours.PlayerJumpStandingHeight, MovementSetup.OrdinaryName)!.Band.Generous);
+        Assert.Contains("never takes the running jump's", cal.Entry(AccessBehaviours.PlayerJumpStandingHeight).Known, StringComparison.Ordinal);
+        // a row's end is only ever its own: an open end reads as open, whatever another row holds
+        foreach (var id in AccessBehaviours.All)
+            Assert.Equal(cal.Entry(id).Band, cal.Band(id));
+    }
+
+    [Fact]
     public void The_jump_headroom_and_the_gap_without_a_jump_are_calibrated_per_setup()
     {
         // plan 13.13 (4): both depend on the movement setup, like the other jump rows

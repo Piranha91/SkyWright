@@ -1184,7 +1184,7 @@
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. The highest ledge a standing jump lands on from enough room was not run above 64 u; it is settled by standing jumps from 96-128 u back onto 72-112 u ledges and boxes.",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. From enough room (96-128 u back) no standing jump was run onto a ledge above 64 u, so no height is measured at which a standing jump fails: the row has no generous end of its own, and it never takes the running jump's (player.jump.running-height, generous 120) or any other row's in its place. A use that turns on a standing jump above 64 u has no verdict until the lab runs standing jumps from a long start onto 72-112 u ledges and boxes to find the failing height (plan 13.16 (1)).",
       "counts": [
         {
           "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b)",
