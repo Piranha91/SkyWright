@@ -351,6 +351,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [What does an app scan list as a lighting clash (the lighting check behind the registry's environment.lighting row)?](#tool-lightprobe) — `lightprobe`
 - [What does each candidate mod touch, which edit kinds does it and its key patches make, and which assets does it override?](#tool-modcensus.run) — `modcensus.run`
 - [What does each edited plane hide, by owner, in each rendered view of a plane-patch group?](#tool-planeassess.score) — `planeassess.score`
+- [What does the NPC access check say about each NPC use of an evaluation's arms, and what does it cost per room?](#tool-npcaccessprobe) — `npcaccessprobe`
 - [What does the game do when this block's switch flips run under one lock?](#tool-switchflip.batch) — `switchflip.batch`
 - [What does the geometry around a subject look like when every eye-level camera is refused?](#tool-shotplan.fallback) — `shotplan.fallback`
 - [What does the geometry detector report on the vanilla calibration population?](#tool-navprobe) — `navprobe`
@@ -5184,25 +5185,33 @@ Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprob
 
 **Which interior cells would the player and NPC access checks measure on this load order, with which uses, baselines and shapes?**
 
+**What does the NPC access check say about each NPC use of an evaluation's arms, and what does it cost per room?**
+
 Before a reach run: count the cells whose combined order differs from a use's baseline, the uses and exclusions, and the shapes that could not be read; with --arm-orders, count the same between an evaluation's own two arms, with the measured set, previous states, candidates per cell and locks the blame budget needs. It measures no reach and gives no verdict.
 
 Inputs: Explicit mod instance, profile, game and output folder; optionally a candidate load order and the measured marker table, or an arm-orders file naming an evaluation's previous and candidate arms.
 
-Outputs: census.json and census.md in the output folder: differing cells by unit kind, uses by kind and evidence class, exclusions by reason, baselines that qualify structurally, unread shapes by reason, shapes by collision layer, providers outside a baseline, and time and memory per cell.; With --arm-orders: arm-census.json and arm-census.md: cells differing between the arms, the measured set by reason, uses by class and by previous state, targets the evaluated mods place or move, candidates per cell for the previous arm and the synthesised arms, model files differing, locks, time and peak memory.
+Outputs: census.json and census.md in the output folder: differing cells by unit kind, uses by kind and evidence class, exclusions by reason, baselines that qualify structurally, unread shapes by reason, shapes by collision layer, providers outside a baseline, and time and memory per cell.; With --arm-orders: arm-census.json and arm-census.md: cells differing between the arms, the measured set by reason, uses by class and by previous state, targets the evaluated mods place or move, candidates per cell for the previous arm and the synthesised arms, model files differing, locks, time and peak memory.; With --check: npc-access.json (the NPC check's result as saved) and npc-access.md (uses judged, outcomes, not assessed by reason, the arms built, the rooms read, time per room and in total, peak memory).
 
 Limit: A census only: no route, reach or access verdict is measured. Which way a furniture marker's heading points in game is assumed, not measured.
+
+Limit: --check builds no setup with changes undone yet, so no cause is isolated: such measurements are reported as not built, with that reason.
 
 Source: [src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs](../src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs) — `public class AccessOrderReadTests`
 
 Source: [src/SkyWright.Engine.Tests/Access/AccessArmsTests.cs](../src/SkyWright.Engine.Tests/Access/AccessArmsTests.cs) — `public class AccessArmsTests`
 
+Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs) — `public class AccessRealScenesTests`
+
 
 Modifiers (do not select a separate mode):
 
 - `--arm-orders` — With --census: an arm-orders file naming the evaluation's previous and candidate arms and the selection; compares those two arms instead of --order.
+- `--calibration` — With --check: the access calibration file; default the build's shipped Data\access-calibration.json.
 - `--candidates` — With --write-arm-orders: the run's candidates folder holding candidate-00-baseline.json and candidate-01.json, read only.
 - `--cells` — Only these interior cells (editor ids or FormKeys, comma-separated).
 - `--census` — Walk the order (or, with --arm-orders, both arms) and write the census.
+- `--check` — Run the NPC access check on the arms an --arm-orders file names and write npc-access.json and npc-access.md.
 - `--entry` — With --write-arm-orders: the evaluation entry's entry.json, read only.
 - `--game` — Skyrim game folder, read only.
 - `--help` — Show supported options.
