@@ -224,6 +224,14 @@ public sealed class Scene : IDisposable
     public float? HeightFactor(Mutagen.Bethesda.Plugins.FormKey? npc) =>
         npc is { } k && HeightFactors.TryGetValue(k, out var f) ? f : DefaultHeightFactor;
 
+    /// <summary>An NPC base's race height, own height setting and body kind as a use's actor list gives them, where the test
+    /// sets them; otherwise a Nord adult (race height 1.03) at own height 1.0, and unread (both null) where
+    /// <see cref="HeightFactors"/> says the height could not be read.</summary>
+    public readonly Dictionary<Mutagen.Bethesda.Plugins.FormKey, (float Race, float Own, AccessNpcBodyKind Body)> Bodies = new();
+
+    /// <summary>A change the test makes to every use the scene source gives (to stand in for what a reader would fill).</summary>
+    public Func<AccessCandidateUse, AccessCandidateUse>? UseHook;
+
     /// <summary>Model files that only some arms carry (plan 10R.6): a loose file of a mod with no plugin, selected as a mod of
     /// its own, or a file only an archive plugin provides. An arm reads one when it holds <c>Provider</c> (a mod name or a
     /// plugin file name); a provider listed later wins.</summary>

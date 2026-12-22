@@ -53,7 +53,27 @@ public sealed class FixtureArmView : IAccessArmView
 
     /// <summary>The cell's uses as the order reader gives them: a named use's origin is its package's form key (plan 13.18).</summary>
     public IReadOnlyList<AccessCandidateUse> Uses(string cell) =>
-        Cells.Contains(cell) ? _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_read.Combined)).Uses : [];
+        Cells.Contains(cell) ? _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_read.Combined)).Uses
+                                    .Select(u => u with { Actors = ActorsOf(u) }).Select(u => _scene.UseHook?.Invoke(u) ?? u).ToList() : [];
+
+    /// <summary>The NPCs a use speaks for, filled by hand as the reader will fill them (plan 13.70 (3)): a named use its actor
+    /// (named for it); a use by the room's NPCs every NPC placed and enabled in the use's room. Door visitors are not listed.</summary>
+    List<AccessUseActor> ActorsOf(AccessCandidateUse u)
+    {
+        if (!AccessActors.IsToken(u.Use.ActorOrClass))
+            return FormKey.TryFactory(u.Use.ActorOrClass, out var a) && _read.LastOf(a) is { Interior: true } l && View(l.Cell).Of(a) is { } v
+                ? [Actor(v, AccessActorTie.Named)] : [];
+        return View(FormKey.Factory(u.Cell)).Refs.Where(r => r.Ref.RecordType == "PlacedNpc" && r.Presence.Enabled).Select(r => Actor(r, AccessActorTie.Placed)).ToList();
+    }
+
+    AccessUseActor Actor(AccessOrderRead.ViewRef r, AccessActorTie tie)
+    {
+        var npc = r.Ref.Base;
+        bool unread = _scene.HeightFactor(npc) is null;
+        var (race, own, body) = npc is { } k && _scene.Bodies.TryGetValue(k, out var b) ? b : (SkyWright.Engine.Tests.Access.Acceptance.Scene.DefaultHeightFactor, 1f, AccessNpcBodyKind.Adult);
+        return new AccessUseActor(r.Ref.FormKey, Name(r.Ref.FormKey), unread ? null : race, unread ? null : own, r.Ref.Scale, tie)
+        { Body = body, NotReadWhy = unread ? "the test scene leaves its height unread" : null };
+    }
 
     public IReadOnlyList<AccessArrival> Arrivals(string cell)
     {

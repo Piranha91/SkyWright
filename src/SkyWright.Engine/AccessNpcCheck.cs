@@ -212,8 +212,13 @@ sealed class NpcAccessRun(AccessCheckInput input)
         double seconds = Options.Budget?.TotalSeconds ?? _clock.Elapsed.TotalSeconds;
         var why = NotAssessedReason.Of(NotAssessedCode.RunBudgetReached, ("seconds", Num((float)seconds)), ("place", view.Place(c.Cell)), ("target", target));
         var o = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why);
-        return new AccessUseResult(c.Use, c.Cell, o, [o], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed };
+        return Whom(new AccessUseResult(c.Use, c.Cell, o, [o], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed }, c);
     }
+
+    /// <summary>Whom a use's verdict speaks for (plan 13.70 (3), (4)): the NPCs its input lists, and the creatures and mannequins
+    /// it did not judge.</summary>
+    static AccessUseResult Whom(AccessUseResult r, AccessCandidateUse c) =>
+        r with { SpeaksFor = c.Actors?.Count, CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged };
 
     static AccessCheckResult Empty(string why) =>
         new(AccessCheckKind.NpcAccess, true, null, [], [new AccessCoverage(why, 0, new Dictionary<NotAssessedCode, int>(), new Dictionary<string, int>())], []);
@@ -224,7 +229,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     {
         var use = c.Use;
         var comb = Measure(AccessArms.Combined, c);
-        var basic = new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName };
+        var basic = Whom(new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName }, c);
         AccessUseResult Done(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
             Outcome = o, BySetup = [o], PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],

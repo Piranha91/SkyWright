@@ -57,6 +57,32 @@ public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTarget
     /// <summary>For a named use, the readable name of what names it (the package's editor id, or the quest alias and package),
     /// shown to the modder; never part of the identity (plan 13.18).</summary>
     public string? OriginName { get; init; }
+
+    /// <summary>The NPCs the records tie to this use, whom its verdict speaks for (plan 13.70 (3), 13.71 (4)): for a named use
+    /// its actor; for a use by the room's NPCs the NPCs placed in the room and any NPC a record names for the use. Visitors who
+    /// come through a door and whom no record names are never listed. Null: the reader gave no list, so no NPC's height is
+    /// known for the use.</summary>
+    public IReadOnlyList<AccessUseActor>? Actors { get; init; }
+
+    /// <summary>Creatures placed in the use's room, not among the actors an NPC use speaks for and not judged (plan 13.70 (4)).</summary>
+    public int CreaturesNotJudged { get; init; }
+
+    /// <summary>Mannequins placed in the use's room, not among the actors an NPC use speaks for and not judged (plan 13.70 (4)).</summary>
+    public int MannequinsNotJudged { get; init; }
+}
+
+/// <summary>How the records tie an NPC to a use (plan 13.70 (3)): placed in the use's room, or named for the use by a record
+/// (its owner, a package's target, a quest alias).</summary>
+public enum AccessActorTie { Placed, Named }
+
+/// <summary>One NPC a use's verdict speaks for (plan 13.71 (4)): its placed reference, its name, its race's height, its own
+/// height setting and its placed reference's scale, each on its own and never multiplied into one figure (a calibration row
+/// matches a measured body part by part), how the records tie it to the use, and its body kind. A height the reader could
+/// not read is null, and <see cref="NotReadWhy"/> says why in one sentence.</summary>
+public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeight, float? OwnHeight, float PlacedScale, AccessActorTie Tie)
+{
+    public AccessNpcBodyKind Body { get; init; } = AccessNpcBodyKind.Adult;
+    public string? NotReadWhy { get; init; }
 }
 
 /// <summary>Why a candidate is out (plan 2.2 "Out, with reason").</summary>
