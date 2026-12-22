@@ -392,9 +392,45 @@ public class AccessS2DetectionReviewTests
         // gap's reason, never reached by crossing a gap the lab has not settled.
         var (s, hall, chairs, strip) = StrandedHall.Build();
         using var _s = s;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]) with { Calibration = ShortGapEnds() });
+        var cal = ShortGapEnds();
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]) with { Calibration = cal });
         Assert.Equal(Expected("npc", [.. chairs.Select(c => Block(LossBeforeMod.Npc.Replace("chair01", s.Sub(c.Key.ToString())), "outcome NotAssessed at WalkingGroundAtUsePoint: NpcGapUnmeasured"))]),
                      Uses(s, r, Part.Outcome | Part.Codes));
+        // turn 6 ruling 1: the reason carries the calibration's own held-open sentences as a field, word for word
+        Assert.All(r.Uses.Where(u => s.InFocus(u.Use.Target)), u => Assert.Equal(Held(cal, AccessBehaviours.NpcWalkingGroundGap), u.Outcome.Reason!.Parts.GetValueOrDefault("held")));
+    }
+
+    /// <summary>The calibration's own sentences for the ends of <paramref name="row"/> it holds open, strict first, as a reason
+    /// carries them.</summary>
+    static string Held(AccessCalibration cal, string row)
+    {
+        var v = cal.ForVerdict(row);
+        Assert.NotNull(v.StrictHeldOpen);
+        Assert.NotNull(v.GenerousHeldOpen);
+        return v.StrictHeldOpen + " " + v.GenerousHeldOpen;
+    }
+
+    [Fact]
+    public void Point15_an_entry_band_end_the_lab_has_not_settled_leaves_the_chair_open_not_reached()
+    {
+        // The guest stands in the hall with nothing between it and the chair. With the entry band settled (the test file's 32 u)
+        // the chair is reached; with the band's ends measured (32 u walked, 48 u refused) but each resting on one game, no verdict
+        // may use them, and the chair is open with the entry band's reason, carrying the calibration's held-open sentences.
+        var s = new Scene("S2p15e");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var rug = Review.Rug(s, hall);
+        bool Named(AccessUseResult u) => u.Use.OriginOrPackage is not null;
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Uses(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug])), Part.Outcome | Part.Codes, Named));
+        var cal = LabRule.Short(AccessBehaviours.SeatEntryOffWalkingGround, 32, 48);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug]) with { Calibration = cal });
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: EntryBandUnmeasured")),
+                     Uses(s, r, Part.Outcome | Part.Codes, Named));
+        Assert.Equal(Held(cal, AccessBehaviours.SeatEntryOffWalkingGround), r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!.Parts.GetValueOrDefault("held"));
     }
 
     // ---- plan 13.23 (1): a door whose far side is outdoors or cannot be read is an open way, never a silent skip --------

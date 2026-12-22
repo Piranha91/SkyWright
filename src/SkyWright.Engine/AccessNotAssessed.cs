@@ -97,6 +97,7 @@ public sealed record NotAssessedReason
         }
         var want = Placeholders(code);
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
+        if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
         if (!want.SetEquals(dict.Keys))
             throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
         return new NotAssessedReason(code, dict);
@@ -144,6 +145,19 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = "In the lab NPCs followed a navmesh strip {passed} units wide and not one {refused} units wide; {width} lies between them.",
         [NotAssessedCode.EntryBandUnmeasured] = "In the lab NPCs walked {passed} units off their navmesh to sit down and not {refused}; {distance} lies between them.",
     };
+
+    /// <summary>The part a reason about a measured quantity carries when the calibration holds an end of its row open because
+    /// the lab's rule has not settled it (plan 13.19 (3), turn 6 ruling 1): the calibration's own sentences for those ends,
+    /// strict first, word for word. It is a field for the app to word (stage S4), not part of the reason's two sentences.</summary>
+    public const string HeldPart = "held";
+
+    /// <summary>The <see cref="HeldPart"/> of a reason about <paramref name="row"/>, as <see cref="Of"/> takes it: empty when no
+    /// end of the row is held open.</summary>
+    public static (string Name, string Value)[] HeldOpen(AccessVerdictBand row)
+    {
+        var said = new[] { row.StrictHeldOpen, row.GenerousHeldOpen }.OfType<string>().ToList();
+        return said.Count == 0 ? [] : [(HeldPart, string.Join(" ", said))];
+    }
 
     /// <summary>The two bracket values of a calibration row, as <see cref="Of"/> takes them: {passed} is the band's strict end
     /// (the value the lab saw succeed) and {refused} its generous end (the value the lab saw fail). Empty while either end is

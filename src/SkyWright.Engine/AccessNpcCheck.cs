@@ -548,7 +548,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         var walking = reachWith(AccessPass.Generous, null, null, false);
         if (!AtUse(walking, AccessPass.Generous) && AtUse(crossing, AccessPass.Generous)
             && g.GapsCrossed(walking, crossing, AccessPass.Generous).DefaultIfEmpty(-1).Min() is var gap && gap >= 0)
-            return NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", targetName), ("width", Num(gap)), ("place", place));
+            return NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, [("target", targetName), ("width", Num(gap)), ("place", place), .. Held(AccessBehaviours.NpcWalkingGroundGap)]);
         if (!g.WallsStop)
         {
             NotAssessedReason Wall(int w) => NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)),
@@ -563,10 +563,14 @@ sealed class NpcAccessRun(AccessCheckInput input)
                 return Wall(across);
         }
         if (_cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null)
-            return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, ("side", stands[0].Side), ("target", targetName),
-                                        ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))));
+            return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName),
+                                        ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))),
+                                        .. Held(AccessBehaviours.SeatEntryOffWalkingGround)]);
         return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what narrows an NPC's way where only the strict pass is stopped"));
     }
+
+    /// <summary>The calibration's own sentences for the ends of <paramref name="row"/> it holds open (turn 6 ruling 1).</summary>
+    (string Name, string Value)[] Held(string row) => NotAssessedReason.HeldOpen(_cal.ForVerdict(row));
 
     static string SidesOf(AccessNpcGround g, int seatRef) =>
         string.Join(", ", g.Scene.Seats.First(s => s.Ref == seatRef).Entries.Select(e => e.Allowed.ToString()).Distinct());
