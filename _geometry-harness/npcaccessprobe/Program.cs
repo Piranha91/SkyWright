@@ -37,6 +37,10 @@ using SkyWright.RunLog;
 //              walking ground during the walk and any other room's when the check first asks for it, and keeps of the outdoors
 //              only load doors and placed actors (AccessOrderRead.RoomsScope); whole reads everything. With --census --arm-orders,
 //              rooms keeps the outdoors whole (the outdoor windows read it) and whole is the default
+//   --heartbeat SECONDS  how often the check's heartbeat line is written (default 10); the heartbeat and each use's progress are
+//              written as timestamped lines while the check runs, flushed at once, and the check's search counters as one JSON
+//              object per line ("counter reach", "counter room-read-beyond", "counter evidence-seconds") when it ends
+//   --budget SECONDS  stop the check then, keep every use judged so far, leave the rest open (RunBudgetReached), print the counters
 //   --inputs-only  write inputs.txt (each judged room's inputs in the combined and the previous arm, AccessRoomsReading) and
 //              inputs.md (time and memory) instead of running the check, so two readings can be compared
 //   An undo set (the cause search) is not built in this version: such a measurement is said to be not built, with that reason.
@@ -60,7 +64,7 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 {
     Console.WriteLine("npcaccessprobe --census [--order FILE | --arm-orders FILE] --instance DIR --profile NAME --game DIR --output DIR [--primitive-solidity FILE] [--cells A,B]");
     Console.WriteLine("    with --arm-orders: [--motion-cache DIR | --no-motion-cache] [--whole-synthetic-arms] [--reading whole|rooms]");
-    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--reading whole|rooms] [--inputs-only]");
+    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--reading whole|rooms] [--inputs-only] [--heartbeat SECONDS] [--budget SECONDS]");
     Console.WriteLine("npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]");
     Console.WriteLine("npcaccessprobe --open-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
@@ -82,7 +86,7 @@ try
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag == "--inputs-only") { inputsOnly = true; continue; }
         if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--order" or "--primitive-solidity" or "--cells"
-                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan" or "--reading")
+                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan" or "--reading" or "--heartbeat" or "--budget")
             || i + 1 >= args.Length || args[i + 1].StartsWith("--") || !values.TryAdd(flag, args[++i]))
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
@@ -137,6 +141,10 @@ try
         return 0;
     }
 
+    double? Seconds(string key) => !values.TryGetValue(key, out var v) ? null
+        : double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s
+        : throw new InvalidDataException($"{key} takes a number of seconds above 0, not '{v}'.");
+    if (!check && (values.ContainsKey("--heartbeat") || values.ContainsKey("--budget"))) throw new InvalidDataException("--heartbeat and --budget go with --check; leave them out of this run.");
     if (check)
     {
         if (values.ContainsKey("--order"))
@@ -146,7 +154,8 @@ try
         var sum = AccessNpcCheckRun.Run(new AccessNpcCheckRun.Input(Need("--arm-orders"), instance, profile, game, output,
                                                                     values.GetValueOrDefault("--calibration") ?? Path.Combine(data, AccessCalibration.FileName),
                                                                     values.GetValueOrDefault("--primitive-solidity") ?? Path.Combine(data, "primitive-solidity.json"), cells,
-                                                                    scope, inputsOnly, cellOrder),
+                                                                    scope, inputsOnly, cellOrder)
+                                        { HeartbeatInterval = TimeSpan.FromSeconds(Seconds("--heartbeat") ?? 10), Budget = Seconds("--budget") is { } b ? TimeSpan.FromSeconds(b) : null },
                                         Console.WriteLine);
         if (inputsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} uses listed; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "inputs.md")}"); return 0; }
         Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses judged ({string.Join(", ", sum.Outcomes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value:N0}"))}); "

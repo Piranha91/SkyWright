@@ -16,7 +16,15 @@ public static class AccessNpcCheckRun
     /// <param name="CellOrder">The order the named rooms are judged in, as the list gives them (null: form key order).</param>
     public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration,
                                string MarkerTable, IReadOnlySet<string>? Cells, AccessOrderRead.RoomsScope? Reading = null, bool InputsOnly = false,
-                               IReadOnlyList<string>? CellOrder = null);
+                               IReadOnlyList<string>? CellOrder = null)
+    {
+        /// <summary>How often the check's heartbeat line is written (plan 13.71 (1)).</summary>
+        public TimeSpan HeartbeatInterval { get; init; } = TimeSpan.FromSeconds(10);
+        /// <summary>When the check stops, keeping every use judged so far (null: no budget).</summary>
+        public TimeSpan? Budget { get; init; }
+        /// <summary>Where the heartbeat, progress and counter lines go, each flushed as written (null: standard output).</summary>
+        public TextWriter? Lines { get; init; }
+    }
 
     public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
                                  string Markdown);
@@ -47,9 +55,13 @@ public static class AccessNpcCheckRun
             }
         }
         if (input.InputsOnly) return Inputs(input, orders, source, comb, total, log);
+        // only the rooms asked for are read and judged (the NPC check's AccessCheckInput.Cells); a way through any other room is
+        // "not scanned", naming it
+        var asked = input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal);
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
-                                              ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default)
+                                              ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default, asked)
         { Arms = source.Selection, Scenes = source };
+        var lines = new AccessCheckLines(input.Lines ?? Console.Out);
         // before the check, each judged room's walking ground in the combined arm: its samples, the seconds to build it, and the
         // seconds of one reach of each pass from all its starts, so a room the check spends long on can be told by its size
         foreach (var cell in view.Cells.Where(view.Judged))
@@ -71,7 +83,8 @@ public static class AccessNpcCheckRun
         }
         log($"   check: {source.Log.Count} arm(s) open; judging {(input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
         var checkClock = Stopwatch.StartNew();
-        var result = NpcAccessCheck.Run(checkInput);
+        var result = NpcAccessCheck.Run(checkInput, lines.Options(input.HeartbeatInterval, input.Budget));
+        lines.Counters(result.SearchWork, result.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
         var checkSeconds = checkClock.Elapsed.TotalSeconds;
         var checkEnd = view.Clock.Elapsed;
         File.WriteAllText(Path.Combine(input.Output, "npc-access.json"), AccessJson.Write(result));
