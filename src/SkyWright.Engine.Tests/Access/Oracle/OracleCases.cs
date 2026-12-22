@@ -13,6 +13,7 @@ namespace SkyWright.Engine.Tests.Access.Oracle;
 static class OracleCase
 {
     static readonly AccessCalibration Cal = AccessCalibration.ReadFile(AccessCalibrationTests.TestPath(), allowTest: true);
+    public static AccessCalibration Calibration => Cal;
 
     static float Value(string id) => Cal.Band(id).Strict ?? throw new InvalidOperationException($"the test calibration leaves {id} open");
 
@@ -90,4 +91,37 @@ static class OracleCase
         }
         return best;
     }
+
+    /// <summary>The four sides of a seat by the engine's entry flags, and the word a sentence uses for each.</summary>
+    public static readonly (string Flag, string Word)[] SideNames = [("Front", "front"), ("Left", "left"), ("Right", "right"), ("Behind", "back")];
+
+    /// <summary>The floods a side reading needs, made once per scene and actor: the body of <paramref name="radius"/> and a
+    /// point (radius 1) that ignores the seat itself, both from <paramref name="arrival"/> inside <paramref name="bounds"/>.</summary>
+    public static (BodyReach Body, BodyReach Point) Floods(OracleScene o, FixtureRoom room, Vector2 arrival, float radius, (float, float, float, float) bounds) =>
+        (o.Reach(room, arrival, radius, bounds: bounds), o.Reach(room, arrival, 1, bounds: bounds));
+
+    /// <summary>How open each side of the seat is, physically, whatever its entry flags allow (plan 11.7): Open when a body of
+    /// <paramref name="radius"/> stands on that side (4 u clear of the seat) and moves from there to the seat's marker without
+    /// touching anything; Closed when no point from the arrival comes within 4 u of that side's face (an object flush against
+    /// it, or the seat inside a solid); Narrowed otherwise (an opening a point gets through and the body does not).</summary>
+    public static Dictionary<string, SeatSideOpening> Sides(OracleScene o, FixtureRoom room, FixtureRef seat, (BodyReach Body, BodyReach Point) floods, float radius)
+    {
+        var st = o.Seat(seat);
+        var c = XY(st.Position);
+        var marker = XY(st.Marker(st.Entries[0]));
+        var sides = new Dictionary<string, SeatSideOpening>(StringComparer.Ordinal);
+        foreach (var (flag, word) in SideNames)
+        {
+            var d = FurnitureEntrySides.ApproachFrom(Sense, st.Rotation.Z, 0, flag)!.Value;
+            var across = new Vector2(-d.Y, d.X);
+            var stand = c + d * (24 + radius + 4);
+            if (floods.Body.ReachedNear(stand, 4) && SweepClear(o, room, stand, marker, radius, seat.Key)) { sides[word] = SeatSideOpening.Open; continue; }
+            bool touched = false;
+            for (float t = -20; t <= 20 && !touched; t += 4) touched = floods.Point.ReachedNear(c + d * 28 + across * t, 3);
+            sides[word] = touched ? SeatSideOpening.Narrowed : SeatSideOpening.Closed;
+        }
+        return sides;
+    }
+
+    public static string Show(Dictionary<string, SeatSideOpening> sides) => string.Join(", ", sides.Select(p => $"{p.Key} {p.Value}"));
 }

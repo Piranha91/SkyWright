@@ -119,7 +119,7 @@ public class AccessFurtherGeometryTests
     }
 
     /// <summary>The scene of Af5: a chair turned a quarter (yaw pi/2) and a later plugin's wall 48 u in front of it.</summary>
-    internal static (Scene S, FixtureRoom Hall, FixtureRef Chair, FixturePlugin WallPlugin) BuildRotatedChair()
+    internal static (Scene S, FixtureRoom Hall, FixtureRef Chair, FixturePlugin WallPlugin, FixtureRef Wall) BuildRotatedChair()
     {
         var s = new Scene("Af5");
         var hall = s.BuildHall();
@@ -130,20 +130,21 @@ public class AccessFurtherGeometryTests
         var at = new Vector2(800, 256) + front * 48;
         var side = new Vector2(-front.Y, front.X) * 64;
         var p = s.F.Plugin("Wall");
-        s.L(p.Wall(hall, at - side, at + side), "wall");
-        return (s, hall, chair, p);
+        var wall = s.L(p.Wall(hall, at - side, at + side), "wall");
+        return (s, hall, chair, p, wall);
     }
 
     [Fact]
     public void A_rotated_chairs_entry_is_turned_with_it()
     {
         // The master's chair is turned a quarter (yaw pi/2), so its one front entry is turned with it. A later plugin stands a
-        // wall 48 u from the chair on the turned front side only; an entry left unturned would face open floor.
-        var (s, _, _, p) = BuildRotatedChair();
+        // wall 48 u from the chair on the turned front side only; an entry left unturned would face open floor. Plan 11.7: its
+        // sides stay physically open, so the use is possible, and the seat note says the turned front is the side blocked.
+        var (s, _, chair, p, wall) = BuildRotatedChair();
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(1).Finding($"finding OneUnit [wall by {p.FileName}] npc 1 player 0")
-                 .Npc(1, (1, Lost(Step.BodyRoomAtEntry))), run, Show.Warnings | Show.NpcUses);
+        s.Check(new Expect().Warnings(0)
+                 .Npc(1, (1, Ok(Step.Completion) + Note(AccessSentences.SeatFrontBlockedSideOpen(s.Name(wall), s.Name(chair), "left")))), run, Show.Warnings | Show.NpcUses);
     }
 
     [Fact]

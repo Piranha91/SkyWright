@@ -394,6 +394,9 @@ public static class Say
     public static string NACode(AccessStep step, NotAssessedCode code) => $"NotAssessed at {step}: {code}";
 
     public static string Lost(AccessStep step) => $"Lost at {step}";
+
+    /// <summary>A note on a use, as the rendering prints one: a seat sentence of plan 11.6 among them.</summary>
+    public static string Note(AccessSentence s) => $"; note \"{s.Text}\"";
     public static string Ok(AccessStep step) => $"Accessible at {step}";
 }
 

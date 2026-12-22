@@ -129,6 +129,14 @@ public class AccessSceneOracleTests
         Assert.False(combined.ReachedNear(stands.Single(x => x.Flag == "Front").Stand, 12));
         var l = stands.Single(x => x.Flag == "Left");
         Assert.True(combined.ReachedNear(l.Stand, 4) && OracleCase.SweepClear(combinedScene, hall, l.Stand, l.Marker, NpcRadius, chair.Key));
+        // plan 11.7: front blocked, left physically open, so the seat decision is possible whatever the flags allow
+        foreach (var r in new[] { NpcRadius, PlayerRadius })
+        {
+            var sides = OracleCase.Sides(combinedScene, hall, chair, OracleCase.Floods(combinedScene, hall, Arrival, r, (0, 0, 1024, 512)), r);
+            Assert.NotEqual(SeatSideOpening.Open, sides["front"]);
+            Assert.Equal(SeatSideOpening.Open, sides["left"]);
+            Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(sides));
+        }
     }
 
     static readonly Vector2 West = new(256, 256);
@@ -167,7 +175,7 @@ public class AccessSceneOracleTests
     [Fact]
     public void Af5_the_wall_stands_on_the_turned_chairs_front_after_a_valid_approach_and_its_back_is_open()
     {
-        var (s, hall, chair, p) = AccessFurtherGeometryTests.BuildRotatedChair();
+        var (s, hall, chair, p, _) = AccessFurtherGeometryTests.BuildRotatedChair();
         using var _s = s;
         var c = new Vector2(chair.Position.X, chair.Position.Y);
         var baseline = OracleScene.Read(s.F, s.Order, s.F.Master);
@@ -187,6 +195,14 @@ public class AccessSceneOracleTests
         var side = new Vector2(-front.Y, front.X);
         Assert.True(reach.ReachedNear(c + side * (24 + NpcRadius + 4), 4) || reach.ReachedNear(c - side * (24 + NpcRadius + 4), 4));
         Assert.False(OracleCase.SeatUsable(combined, hall, reach, chair, NpcRadius));
+        // plan 11.7: the flagged front is blocked and the left is physically open, so the seat decision is possible
+        foreach (var r in new[] { NpcRadius, PlayerRadius })
+        {
+            var sides = OracleCase.Sides(combined, hall, chair, OracleCase.Floods(combined, hall, Arrival, r, (0, 0, 1024, 512)), r);
+            Assert.NotEqual(SeatSideOpening.Open, sides["front"]);
+            Assert.Equal(SeatSideOpening.Open, sides["left"]);
+            Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(sides));
+        }
     }
 
     [Fact]

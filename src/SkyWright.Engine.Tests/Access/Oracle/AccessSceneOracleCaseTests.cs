@@ -60,30 +60,122 @@ public class AccessChairRowOracleTests
     }
 
     [Fact]
-    public void Case_2_the_cupboard_closes_exactly_chair07_and_restoring_the_route_leaves_exactly_one_lost_use()
+    public void Case_2_the_cupboard_closes_only_chair07s_front_and_every_chair_keeps_a_side_open_before_and_after_the_repair()
     {
         var (s, hall, chairs, strip, cupboard, box) = AccessCase2CupboardTests.Build();
         var fix = StrandedHall.Restore(s, hall, strip);
         using var _s = s;
+        var baseline = OracleScene.Read(s.F, s.Order, s.F.Master);
         var combined = OracleScene.Read(s.F, s.Order, s.F.Master, strip, cupboard);
         var restored = OracleScene.Read(s.F, s.Order, s.F.Master, strip, cupboard, fix);
         var cupboardBox = combined.Of(box).Single();
         foreach (var c in chairs) Assert.False(OracleScene.Overlap(cupboardBox, combined.Of(c).Single()));
-        foreach (var o in new[] { combined, restored })
+        foreach (var (o, arm) in new[] { (baseline, "baseline"), (combined, "combined"), (restored, "restored") })
+            foreach (var r in new[] { NpcRadius, PlayerRadius })
+            {
+                var floods = Floods(o, hall, Arrival, r, Bounds);
+                foreach (var c in chairs)
+                {
+                    var sides = Sides(o, hall, c, floods, r);
+                    // plan 11.7 through its one owner: a side physically open makes the use possible
+                    Assert.True(AccessSeatSides.Of(sides) == AccessSeatSides.Verdict.Possible, $"{arm}, radius {r}, {s.Sub(c.Key.ToString())}: {Show(sides)}");
+                    bool blocked = c == chairs[6] && arm != "baseline";
+                    Assert.Equal(!blocked, sides["front"] == SeatSideOpening.Open);
+                    if (blocked) Assert.Equal(SeatSideOpening.Open, sides["left"]);
+                }
+                // the flagged (front) approach of chair07 alone is lost to the cupboard
+                var reach = o.Reach(hall, Arrival, r, bounds: Bounds, support: true);
+                Assert.Equal(arm == "baseline" ? Array.Empty<FixtureRef>() : new[] { chairs[6] }, chairs.Where(c => !SeatUsable(o, hall, reach, c, r)).ToArray());
+            }
+        // the walking ground: cut to all 20 in the combined order, joined to all 20 after the repair
+        var cn = combined.Navmesh(hall); var rn = restored.Navmesh(hall);
+        foreach (var c in chairs)
         {
-            var reach = o.Reach(hall, Arrival, NpcRadius, bounds: Bounds, support: true);
-            var unusable = chairs.Where(c => !SeatUsable(o, hall, reach, c, NpcRadius)).ToList();
-            Assert.Equal(new[] { chairs[6] }, unusable);
+            var stand = Stands(restored, c, NpcRadius).Single().Stand;
+            Assert.False(cn.Connected(cn.At(Arrival), cn.At(stand)));
+            Assert.True(rn.Connected(rn.At(Arrival), rn.At(stand)));
         }
-        // after the restoration the walking ground joins every chair again: the only lost use is chair07's
-        var rn = restored.Navmesh(hall);
-        var restoredReach = restored.Reach(hall, Arrival, NpcRadius, bounds: Bounds, support: true);
-        var lost = chairs.Where(c => !(rn.Connected(rn.At(Arrival), rn.At(Stands(restored, c, NpcRadius).Single().Stand))
-                                       && SeatUsable(restored, hall, restoredReach, c, NpcRadius))).ToList();
-        Assert.Equal(new[] { chairs[6] }, lost);
         // the player still has a line to chair07 past the cupboard
         var playerReach = combined.Reach(hall, Arrival, PlayerRadius, bounds: Bounds, support: true);
         Assert.NotNull(combined.ClearLine(hall, playerReach, chairs[6], Pick));
+    }
+}
+
+/// <summary>Cases 2b and 2c: chair20 enclosed on every side, and chair20 with one side narrowed to 24 u; the other 19 chairs
+/// untouched.</summary>
+public class AccessSeatSideOracleTests
+{
+    static readonly (float, float, float, float) Bounds = (0, 0, AccessCase2bAnd2cSeatTests.HallX, Scene.ChairHallY);
+
+    [Fact]
+    public void Case_2b_every_side_of_chair20_is_closed_by_the_enclosure_and_open_without_it_and_the_other_chairs_keep_theirs()
+    {
+        var (s, hall, chairs, p, box) = AccessCase2bAnd2cSeatTests.BuildEnclosed();
+        var undo = s.F.Plugin("Undo", s.F.Master, p);
+        undo.Remove(box);
+        using var _s = s;
+        var baseline = OracleScene.Read(s.F, s.Order, s.F.Master);
+        var combined = OracleScene.Read(s.F, s.Order, s.F.Master, p);
+        var undone = OracleScene.Read(s.F, s.Order, s.F.Master, p, undo);
+        var enclosure = combined.Of(box).Single();
+        Assert.Equal(370f, enclosure.Max.X - enclosure.Min.X, 0.01f);
+        Assert.Equal(370f, enclosure.Max.Y - enclosure.Min.Y, 0.01f);
+        Assert.True(enclosure.Contains(new Vector3(XY(chairs[19].Position), 20)));
+        foreach (var c in chairs.Take(19)) Assert.False(OracleScene.Overlap(enclosure, combined.Of(c).Single()));
+        Assert.Empty(undone.Of(box));
+        foreach (var (o, arm) in new[] { (baseline, "baseline"), (combined, "combined"), (undone, "undone") })
+            foreach (var r in new[] { NpcRadius, PlayerRadius })
+            {
+                var floods = Floods(o, hall, Arrival, r, Bounds);
+                foreach (var c in chairs)
+                {
+                    var sides = Sides(o, hall, c, floods, r);
+                    bool enclosed = c == chairs[19] && arm == "combined";
+                    Assert.True(enclosed ? sides.Values.All(v => v == SeatSideOpening.Closed) : sides.Values.All(v => v == SeatSideOpening.Open),
+                                $"{arm}, radius {r}, {s.Sub(c.Key.ToString())}: {Show(sides)}");
+                    Assert.Equal(enclosed ? AccessSeatSides.Verdict.Lost : AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(sides));
+                }
+            }
+        // the player: no stance within the pick length of chair20 inside the enclosure; within reach without it
+        Assert.False(StanceWithinReach(combined, combined.Reach(hall, Arrival, PlayerRadius, bounds: Bounds), chairs[19]));
+        Assert.True(StanceWithinReach(undone, undone.Reach(hall, Arrival, PlayerRadius, bounds: Bounds), chairs[19]));
+    }
+
+    [Fact]
+    public void Case_2c_chair20_keeps_only_a_24_unit_slot_on_its_left_which_neither_body_enters_and_the_player_still_sees_it()
+    {
+        var (s, hall, chairs, p, left) = AccessCase2bAnd2cSeatTests.BuildNarrowed();
+        using var _s = s;
+        var baseline = OracleScene.Read(s.F, s.Order, s.F.Master);
+        var combined = OracleScene.Read(s.F, s.Order, s.F.Master, p);
+        var c = XY(chairs[19].Position);
+        // the slot: open from the chair's left face (x + 24) to the left piece (x + 48), the pieces flush on the other sides
+        for (float x = 24.5f; x < 48; x += 1) Assert.Empty(combined.Inside(hall, new Vector3(c.X + x, c.Y, 100)));
+        Assert.Contains(combined.Of(left).Single(), combined.Inside(hall, new Vector3(c.X + 48.5f, c.Y, 100)));
+        foreach (var d in new[] { new Vector2(0, -24.5f), new Vector2(0, 24.5f), new Vector2(-24.5f, 0) })
+            Assert.NotEmpty(combined.Inside(hall, new Vector3(c + d, 20)).Where(b => b.Ref != chairs[19].Key));
+        var pieces = combined.In(hall).Where(b => b.Ref != chairs[19].Key && Vector2.Distance(XY(b.Position), c) < 80).ToList();
+        Assert.Equal(4, pieces.Count);
+        foreach (var b in pieces) foreach (var x in chairs) Assert.False(OracleScene.Overlap(b, combined.Of(x).Single()));
+        foreach (var r in new[] { NpcRadius, PlayerRadius })
+        {
+            var floods = Floods(combined, hall, Arrival, r, Bounds);
+            var sides = Sides(combined, hall, chairs[19], floods, r);
+            Assert.Equal(SeatSideOpening.Narrowed, sides["left"]);
+            Assert.Equal(SeatSideOpening.Closed, sides["front"]);
+            Assert.Equal(SeatSideOpening.Closed, sides["right"]);
+            Assert.Equal(SeatSideOpening.Closed, sides["back"]);
+            Assert.Equal(AccessSeatSides.Verdict.InBetween, AccessSeatSides.Of(sides));
+            Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(Sides(baseline, hall, chairs[19], Floods(baseline, hall, Arrival, r, Bounds), r)));
+            foreach (var other in chairs.Take(19)) Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(Sides(combined, hall, other, floods, r)));
+        }
+        // 24 u is narrower than either body and wider than nothing: between the lab's two layouts, and the test file leaves it open
+        Assert.True(24 < 2 * PlayerRadius && 24 < 2 * NpcRadius);
+        Assert.False(Calibration.IsSettled(AccessBehaviours.SeatSideOpening));
+        // the player stands within reach and has a line to the chair through the slot's mouth, so only the sitting is open
+        var player = combined.Reach(hall, Arrival, PlayerRadius, bounds: Bounds);
+        Assert.True(StanceWithinReach(combined, player, chairs[19]));
+        Assert.NotNull(combined.ClearLine(hall, player, chairs[19], Pick, stanceStep: 4));
     }
 }
 
