@@ -525,6 +525,9 @@ public class AccessCalibrationTests
         var bare = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
             CountAt("corridor 44 u", 0, 4, 22), CountAt("corridor 48 u", 3, 3, 24)))), "bare.json");
         Assert.Equal((22f, 24f), (bare.GenerousEnd(AccessBehaviours.PlayerBodyRadius)!.Value, bare.StrictEnd(AccessBehaviours.PlayerBodyRadius)!.Value));
+        // the file says so
+        string about = System.Text.Json.JsonDocument.Parse(File.ReadAllText(ShippedPath)).RootElement.GetProperty("about").GetString()!;
+        Assert.Contains("Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule.", about, StringComparison.Ordinal);
     }
 
     [Fact]
