@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "test",
-  "about": "TEST FILE, never shipped: test-measured.json with one band changed (npc.step-up 64 to 60), for the stale-result case. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is as in the shipped file: open, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file.",
+  "about": "TEST FILE, never shipped: test-measured.json with one band changed (npc.step-up 64 to 60), for the stale-result case. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file.",
   "behaviours": [
     {
       "id": "npc.step-up",
@@ -126,46 +126,46 @@
     {
       "id": "npc.head-room",
       "row": "NPC head room",
-      "quantity": "the height of a solid's underside above a walking humanoid NPC's feet, as a fraction of the NPC's standing height (128 u times its race's height, its own height setting and its placed scale), at or above which it walks under",
+      "quantity": "the height of a solid's flat underside above a walking humanoid NPC's feet, in u, at or above which it walks under; the ends hold only for the NPC body the trials measured (appliesTo)",
       "type": "threshold",
       "favours": "lower",
-      "unit": "times standing height",
+      "unit": "u",
       "status": "open",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Open: neither end is measured. The strict end is the lowest fraction walked under every time; the generous end is the highest fraction refused every time. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03 (132 u nominal; 128 x 1.03 = 131.84 u), one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The record gives the heights from the navmesh, which floated 10.0 u over the collision floor at that station (its addendum Q24), so each underside stood about 10 u higher above the feet: each observation's low is the navmesh height and its high the height above the feet, both over 131.84 u. One walker and one attempt per rung in one game settle neither end under the lab's rule (plan 13.20). The expectation that an NPC walks under a solid whose underside is higher than its own standing height is provisional: it is what the two highest rungs of the lab's overhead ladder test, it settles nothing and no rule may use it.",
+      "known": "Open in this test file. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20).",
       "counts": [],
       "observations": [
         {
           "context": "overhead ladder, Ratway hall: beam underside 100 u above the navmesh (110 u above the feet), stopped 17 u short (0 of 1 walked under)",
-          "low": 0.7585,
-          "high": 0.8343,
+          "low": 100,
+          "high": 110,
           "numerator": 0,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 120 u above the navmesh (130 u above the feet), steered aside and passed under (1 of 1)",
-          "low": 0.9102,
-          "high": 0.986,
+          "low": 120,
+          "high": 130,
           "numerator": 1,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 140 u above the navmesh (150 u above the feet), passed under without reacting (1 of 1)",
-          "low": 1.0619,
-          "high": 1.1377,
+          "low": 140,
+          "high": 150,
           "numerator": 1,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 160 u above the navmesh (170 u above the feet), passed under without reacting (1 of 1)",
-          "low": 1.2136,
-          "high": 1.2894,
+          "low": 160,
+          "high": 170,
           "numerator": 1,
           "denominator": 1,
           "scored": true
@@ -178,7 +178,7 @@
       "date": "2026-12-22",
       "owner": "the NPC lab lane",
       "test": "an overhead ladder in the NPC route game, undersides from 96 to 160 u above the feet, two rungs of it above standing height (plan 13.38 (2))",
-      "withholds": "NPC ways under a solid lower than the NPC's standing height"
+      "withholds": "NPC ways under a solid whose underside is lower than the strict end"
     },
     {
       "id": "npc.walking-ground-gap",
@@ -678,6 +678,28 @@
       "withholds": "a use the player reaches only by a running jump"
     },
     {
+      "id": "player.jump.gap-run-up",
+      "row": "Player running jump across a gap: run-up",
+      "quantity": "the start distance before a gap's edge, from rest on a level clear strip along the jump's heading, from which the lab's running jumps crossed a level gap up to the gap row's strict end",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the ledge's run-up row is: no test case credits a running jump.",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.36 (1))"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the run-up lengths of the lab's running-jump trials, from the records of games B1 to B4, c1 and c2",
+      "withholds": "a use the player reaches only by a running jump"
+    },
+    {
       "id": "player.jump.setups",
       "row": "The same per jump-mod setup",
       "quantity": "the jump limits with each jump-mod setup",
@@ -784,6 +806,28 @@
       "owner": "Claude lab",
       "test": "slits of 1 and 2 u, vertical and horizontal, 4 reads each",
       "withholds": "loss by a blocked line through an opening narrower than 3 u"
+    },
+    {
+      "id": "player.pick-side-reach",
+      "row": "Player crosshair: side reach on animated-static bodies",
+      "quantity": "the side reach R of the crosshair: on a body of the animated-static collision layer, the crosshair also takes a target whose collision lies within R plus the body's own Havok radius of the aim line, measured sideways only (flat-ended), cut at the pick length and at the first other reference on the line",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file: no test case credits the crosshair's side reach.",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.45, 13.47)"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the vertical scans of games c2s and c2; the layer comparison and the blocked-side comparison (plan 13.47 (1), (5))",
+      "withholds": "a use whose pick turns on the crosshair taking a target off the thin aim ray"
     },
     {
       "id": "player.prompt-needs-collision",
