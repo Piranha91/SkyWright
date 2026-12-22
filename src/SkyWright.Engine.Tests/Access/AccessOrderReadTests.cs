@@ -237,7 +237,8 @@ public class AccessOrderReadTests
         Assert.Equal(AccessActions.Sit, One(free, AccessCheckKind.PlayerAccess, AccessActors.Player).Use.Action);
         var byJarl = One(named, AccessCheckKind.NpcAccess, actor.Key.ToString());
         Assert.Equal(AccessEvidenceClass.NamedByPackageOrAlias, byJarl.Evidence);
-        Assert.Equal("PoJarlUse0", byJarl.Use.OriginOrPackage); _ = packs;
+        Assert.Equal(packs[0].ToString(), byJarl.Use.OriginOrPackage);
+        Assert.Equal("PoJarlUse0", byJarl.OriginName);
         Assert.Equal(room.Cell.ToString(), byJarl.ActorPlace);
         Assert.Equal(AccessEvidenceClass.NamedByPackageOrAlias, One(named, AccessCheckKind.NpcAccess, AccessActors.NpcsInRoom).Evidence);
         Assert.Equal(AccessActions.Open, One(chest, AccessCheckKind.PlayerAccess, AccessActors.Player).Use.Action);
