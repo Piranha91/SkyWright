@@ -134,7 +134,9 @@ public class AccessContractTests
         // plan 11.6, a seat in between: the opening's width and side, and what the lab saw
         Assert.Equal("Cupboard (000B02:AxC.esp) from AxC.esp leaves only a 30-unit opening on the left of chair07. " +
                      "Whether a sitter can use an opening that narrow depends on how the game places the sitter; at the one chair tested in the lab, " +
-                     "the player sat down from the left past a 100 by 34 unit box in front of it, and nobody sat down inside a 370 by 370 unit box enclosing it.",
+                     "which allows entry from the front only, with a 100 by 34 unit box in front of it the player was offered no use from in front, " +
+                     "aimed from the west side and sat down, and the NPC began its entry about 104 units in front and moved through the box as it sat down; " +
+                     "inside a 370 by 370 unit box enclosing it the player was offered no use on four approaches and the NPC had not sat down after 30 seconds.",
             NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured, ("object", "Cupboard (000B02:AxC.esp)"), ("mod", "AxC.esp"), ("width", "30"),
                                  ("side", "left"), ("target", "chair07")).Sentence);
     }
@@ -142,15 +144,23 @@ public class AccessContractTests
     [Fact]
     public void The_seat_and_older_result_sentences_follow_the_rule()
     {
-        // plan 11.6: front blocked with a side open is possible (a note); every side closed is a loss with its evidence
+        // plan 11.6 and 11.7: front blocked with a side open names the open space and claims nothing else (a note); every side
+        // closed is a loss with its evidence
         var open = AccessSentences.SeatFrontBlockedSideOpen("Cupboard (000B02:AxC.esp)", "chair07", "left");
-        Assert.Equal("Cupboard (000B02:AxC.esp) stands in front of chair07, and its left is still open. " +
-                     "A sitter can still come in from that side: at the one chair tested in the lab, which allows entry from the front only, " +
-                     "the player sat down from the left past a 100 by 34 unit box in front of it, and the NPC's sitting animation moved through the box.", open.Text);
+        Assert.Equal("Cupboard (000B02:AxC.esp) stands in front of chair07; the space on its left is still open. " +
+                     "That open space shows only that the seat is not enclosed, not which side a sitter uses: at the one chair tested in the lab, " +
+                     "which allows entry from the front only, with a 100 by 34 unit box in front of it the player was offered no use from in front, " +
+                     "aimed from the west side and sat down, and the NPC began its entry about 104 units in front and moved through the box as it sat down; " +
+                     "with both side entries allowed and the same box, the player sat down from the west and the NPC came in from the east.", open.Text);
+        var sit = NotAssessedReason.Of(NotAssessedCode.SeatOpenSideUnmeasured, ("object", "Cupboard (000B02:AxC.esp)"), ("mod", "AxC.esp"), ("side", "left"), ("target", "chair07"));
+        Assert.Equal("Cupboard (000B02:AxC.esp) from AxC.esp stands in front of chair07, across the entry its markers allow; the space on its left is still open. " +
+                     "Whether a sitter still sits down there depends on how the game places the sitter; at the one chair tested in the lab, " +
+                     "which allows entry from the front only, with a 100 by 34 unit box in front of it the player was offered no use from in front, " +
+                     "aimed from the west side and sat down, and the NPC began its entry about 104 units in front and moved through the box as it sat down.", sit.Sentence);
         var closed = AccessSentences.SeatEverySideClosed("chair07", "Cupboard (000B02:AxC.esp) and Wall (000B03:AxC.esp)");
         Assert.Equal("chair07 is enclosed on every side by Cupboard (000B02:AxC.esp) and Wall (000B03:AxC.esp). " +
                      "At the one chair tested in the lab, enclosed by a 370 by 370 unit box, four approaches gave the player no prompt and the NPC had not sat down after 30 seconds.", closed.Text);
-        foreach (var s in new[] { open, closed, AccessSentences.OlderDistanceOnly }) Assert.Null(AccessWording.Problem(s));
+        foreach (var s in new[] { open, closed, sit.Words, AccessSentences.OlderDistanceOnly }) Assert.Null(AccessWording.Problem(s));
     }
 
     [Fact]

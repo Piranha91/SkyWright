@@ -100,16 +100,16 @@ public class AccessItemETests
     }
 
     [Fact]
-    public void E7_a_blocked_flagged_side_with_another_side_open_is_possible_and_only_a_physical_enclosure_is_a_loss()
+    public void E7_a_blocked_flagged_side_with_another_side_open_is_not_enclosed_and_only_a_physical_enclosure_is_a_loss()
     {
-        // a front-only chair with its front blocked and its left open (the 100 by 34 box layout)
-        Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(new Dictionary<string, SeatSideOpening>
-            { ["front"] = SeatSideOpening.Closed, ["left"] = SeatSideOpening.Open, ["right"] = SeatSideOpening.Closed }));
+        // a front-only chair with its front blocked and its left open (the 100 by 34 box layout): not enclosed, which earns no step
+        Assert.Equal(AccessSeatSides.Verdict.NotEnclosed, AccessSeatSides.Of(new Dictionary<string, SeatSideOpening>
+            { ["front"] = SeatSideOpening.Closed, ["back"] = SeatSideOpening.Closed, ["left"] = SeatSideOpening.Open, ["right"] = SeatSideOpening.Closed }));
         // every side physically enclosed (the 370 by 370 box layout), whatever the flags allow
         Assert.Equal(AccessSeatSides.Verdict.Lost, AccessSeatSides.Of(new Dictionary<string, SeatSideOpening>
             { ["front"] = SeatSideOpening.Closed, ["left"] = SeatSideOpening.Closed, ["right"] = SeatSideOpening.Closed, ["back"] = SeatSideOpening.Closed }));
         Assert.Equal(AccessSeatSides.Verdict.InBetween, AccessSeatSides.Of(new Dictionary<string, SeatSideOpening>
-            { ["front"] = SeatSideOpening.Closed, ["left"] = SeatSideOpening.Narrowed }));
+            { ["front"] = SeatSideOpening.Closed, ["back"] = SeatSideOpening.Closed, ["left"] = SeatSideOpening.Narrowed, ["right"] = SeatSideOpening.Closed }));
         var open = AccessSentences.SeatFrontBlockedSideOpen("the box", "chair A", "left");
         var closed = AccessSentences.SeatEverySideClosed("chair A", "the box");
         Assert.Contains("100 by 34 unit box", open.StillOpen);

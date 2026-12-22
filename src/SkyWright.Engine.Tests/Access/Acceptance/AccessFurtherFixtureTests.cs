@@ -138,13 +138,16 @@ public class AccessFurtherGeometryTests
     public void A_rotated_chairs_entry_is_turned_with_it()
     {
         // The master's chair is turned a quarter (yaw pi/2), so its one front entry is turned with it. A later plugin stands a
-        // wall 48 u from the chair on the turned front side only; an entry left unturned would face open floor. Plan 11.7: its
-        // sides stay physically open, so the use is possible, and the seat note says the turned front is the side blocked.
+        // wall 48 u from the chair on the turned front side only, within the last stretch the test file declares (64 u); an
+        // entry left unturned would face open floor and the use would pass. Plan 11.7: its sides stay physically open, so the
+        // chair is not enclosed, but its only entry is blocked and the open side alone earns no sit: the use is not assessed at
+        // the body room at the entry, naming the space still open on its left.
         var (s, _, chair, p, wall) = BuildRotatedChair();
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect().Warnings(0)
-                 .Npc(1, (1, Ok(Step.Completion) + Note(AccessSentences.SeatFrontBlockedSideOpen(s.Name(wall), s.Name(chair), "left")))), run, Show.Warnings | Show.NpcUses);
+                 .Npc(1, (1, NA(Step.BodyRoomAtEntry, Code.SeatOpenSideUnmeasured, ("object", s.Name(wall)), ("mod", p.FileName), ("side", "left"), ("target", s.Name(chair))))),
+                 run, Show.Warnings | Show.NpcUses);
     }
 
     [Fact]

@@ -133,10 +133,14 @@ public class AccessCase1bRemovedLinkTests
 
 public class AccessCase2CupboardTests
 {
-    /// <summary>Case 2: a cupboard 96 x 40 x 180 stands 12 u in front of chair07 (the second chair of the second row), closing
-    /// its only flagged (front) entry. Its left, right and back stay physically open (96 u to each neighbour, 128 u behind), so
-    /// by plan 11.7 (<see cref="AccessSeatSides.Of"/>) the use stays possible for both actors and carries the seat note naming
-    /// its left as the side still open (the first open side in the order left, right, back).</summary>
+    /// <summary>Case 2: a cupboard 96 x 40 x 180 (a fixture's size, not the lab's 100 x 34 box) stands 12 u in front of chair07
+    /// (the second chair of the second row), closing its only flagged (front) entry within the last stretch the test file
+    /// declares (seat.last-stretch, 64 u). Its left, right and back stay physically open (96 u to each neighbour, 128 u behind),
+    /// so by plan 11.7 (<see cref="AccessSeatSides.Of"/>) the chair is not enclosed and nothing is lost to the cupboard. The open
+    /// side alone earns no sit: neither actor's use of chair07 is accessible past the cupboard; it is not assessed with
+    /// <see cref="NotAssessedCode.SeatOpenSideUnmeasured"/>, naming its left as the space still open (the first open side in the
+    /// order left, right, back), at the NPC's body room at the entry and at the player's completion (its stance and aim line
+    /// pass in their own right; the oracle shows both).</summary>
     internal static (Scene S, FixtureRoom Hall, List<FixtureRef> Chairs, FixturePlugin Strip, FixturePlugin Cupboard, FixtureRef Box) Build()
     {
         var (s, hall, chairs, strip) = StrandedHall.Build();
@@ -146,7 +150,8 @@ public class AccessCase2CupboardTests
         return (s, hall, chairs, strip, cupboardPlugin, box);
     }
 
-    static string SideOpen(Scene s, FixtureRef box, FixtureRef chair) => Note(AccessSentences.SeatFrontBlockedSideOpen(s.Name(box), s.Name(chair), "left"));
+    static string SitOpen(Scene s, FixturePlugin cupboard, FixtureRef box, FixtureRef chair, AccessStep step) =>
+        NA(step, Code.SeatOpenSideUnmeasured, ("object", s.Name(box)), ("mod", cupboard.FileName), ("side", "left"), ("target", s.Name(chair)));
 
     [Theory]
     [InlineData(Cal.Test)]
@@ -164,7 +169,7 @@ public class AccessCase2CupboardTests
             s.Check(new Expect().Warnings(1)
                      .Finding(route)
                      .Npc(20, (20, Lost(Step.WalkingGroundAtUsePoint)))
-                     .Player(20, (19, Ok(Step.Completion)), (1, Ok(Step.Completion) + SideOpen(s, box, chairs[6])))
+                     .Player(20, (19, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.Completion)))
                      .Totals(1, 20, 20, 0), run, Show.Warnings | Show.Impacts | Show.NpcUses | Show.PlayerUses | Show.Totals);
         }
         else
@@ -174,19 +179,19 @@ public class AccessCase2CupboardTests
     }
 
     [Fact]
-    public void With_the_route_restored_both_actors_use_chair07_from_its_open_side()
+    public void With_the_route_restored_chair07s_sit_past_the_cupboard_is_not_settled_for_either_actor()
     {
         var (s, hall, chairs, strip, cupboard, box) = Build();
         var fix = StrandedHall.Restore(s, hall, strip);
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, strip, cupboard, fix]);
         s.Check(new Expect().Warnings(0)
-                 .Npc(20, (19, Ok(Step.Completion)), (1, Ok(Step.Completion) + SideOpen(s, box, chairs[6])))
-                 .Player(20, (19, Ok(Step.Completion)), (1, Ok(Step.Completion) + SideOpen(s, box, chairs[6]))), run, Show.Warnings | Show.Uses);
+                 .Npc(20, (19, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.BodyRoomAtEntry)))
+                 .Player(20, (19, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.Completion))), run, Show.Warnings | Show.Uses);
     }
 
     [Fact]
-    public void Restoring_the_route_clears_all_20_and_the_cupboard_holds_no_row()
+    public void Restoring_the_route_clears_it_for_all_20_and_chair07_past_the_cupboard_is_not_measured_as_working_again()
     {
         var (s, hall, _, strip, cupboard, _) = Build();
         using var _s = s;
@@ -194,7 +199,9 @@ public class AccessCase2CupboardTests
         var before = s.Run(Cal.Test, [s.F.Master, strip, cupboard]);
         var after = s.Input(Cal.Test, [s.F.Master, strip, cupboard, fix]);
         var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after));
-        Assert.Equal($"rows: 20\n  20 x cause Cleared, use WorksAgain\nwarning [navmesh Hall by {strip.FileName}]: cleared, 20 work again, 0 still out, 0 not measured\n",
+        // the cupboard holds no row of its own; the open side beside it earns chair07 no "works again"
+        Assert.Equal($"rows: 20\n  1 x cause Cleared, use NotMeasured\n  19 x cause Cleared, use WorksAgain\n" +
+                     $"warning [navmesh Hall by {strip.FileName}]: cleared, 19 work again, 0 still out, 1 not measured\n",
                      s.RenderRecheck(before, rec));
     }
 }

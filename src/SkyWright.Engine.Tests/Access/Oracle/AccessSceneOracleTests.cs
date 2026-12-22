@@ -99,6 +99,8 @@ public class AccessSceneOracleTests
         Assert.Equal("Front", flag);
         Assert.True(Vector2.Dot(front, new Vector2(0, -1)) > 0.999f, $"the chair faces {front}, not south");
         Assert.False(OracleScene.Overlap(combined.Of(wall).Single(), combined.Of(chair).Single()));
+        // the shipped row's width: the corner wall stands across 317 u of walking ground (its own length, 316.8)
+        Assert.Equal(317, OracleCase.WalkingGroundSpan(combined, hall, wall));
         foreach (var r in new[] { NpcRadius, PlayerRadius })
         {
             Assert.True(OracleCase.SeatUsable(baseline, hall, baseline.Reach(hall, Arrival, r), chair, r));
@@ -114,7 +116,7 @@ public class AccessSceneOracleTests
     [Fact]
     public void Case_3b_the_short_wall_closes_the_front_and_leaves_the_declared_left_side_open()
     {
-        var (s, chair, plugin, _) = AccessCase3OneWallTests.Build(sideEntry: true);
+        var (s, chair, plugin, wall) = AccessCase3OneWallTests.Build(sideEntry: true);
         using var _s = s;
         var hall = chair.Room!;
         var baselineScene = OracleScene.Read(s.F, s.Order, s.F.Master);
@@ -129,13 +131,16 @@ public class AccessSceneOracleTests
         Assert.False(combined.ReachedNear(stands.Single(x => x.Flag == "Front").Stand, 12));
         var l = stands.Single(x => x.Flag == "Left");
         Assert.True(combined.ReachedNear(l.Stand, 4) && OracleCase.SweepClear(combinedScene, hall, l.Stand, l.Marker, NpcRadius, chair.Key));
-        // plan 11.7: front blocked, left physically open, so the seat decision is possible whatever the flags allow
+        // the shipped row's width is 3b's own: the short wall stands across 80 u of walking ground, not case 3's 317
+        Assert.Equal(80, OracleCase.WalkingGroundSpan(combinedScene, hall, wall));
+        // plan 11.7: front blocked, left physically open: not enclosed, which earns nothing; the use passes because the left
+        // is an allowed entry whose stance, body room and sweep pass in their own right (asserted above)
         foreach (var r in new[] { NpcRadius, PlayerRadius })
         {
             var sides = OracleCase.Sides(combinedScene, hall, chair, OracleCase.Floods(combinedScene, hall, Arrival, r, (0, 0, 1024, 512)), r);
             Assert.NotEqual(SeatSideOpening.Open, sides["front"]);
             Assert.Equal(SeatSideOpening.Open, sides["left"]);
-            Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(sides));
+            Assert.Equal(AccessSeatSides.Verdict.NotEnclosed, AccessSeatSides.Of(sides));
         }
     }
 
@@ -195,13 +200,14 @@ public class AccessSceneOracleTests
         var side = new Vector2(-front.Y, front.X);
         Assert.True(reach.ReachedNear(c + side * (24 + NpcRadius + 4), 4) || reach.ReachedNear(c - side * (24 + NpcRadius + 4), 4));
         Assert.False(OracleCase.SeatUsable(combined, hall, reach, chair, NpcRadius));
-        // plan 11.7: the flagged front is blocked and the left is physically open, so the seat decision is possible
+        // plan 11.7: the flagged front is blocked and the left is physically open: not enclosed, which earns no sit; the only
+        // entry's body room is lost (above), so the use is not assessed
         foreach (var r in new[] { NpcRadius, PlayerRadius })
         {
             var sides = OracleCase.Sides(combined, hall, chair, OracleCase.Floods(combined, hall, Arrival, r, (0, 0, 1024, 512)), r);
             Assert.NotEqual(SeatSideOpening.Open, sides["front"]);
             Assert.Equal(SeatSideOpening.Open, sides["left"]);
-            Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(sides));
+            Assert.Equal(AccessSeatSides.Verdict.NotEnclosed, AccessSeatSides.Of(sides));
         }
     }
 

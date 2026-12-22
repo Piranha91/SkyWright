@@ -77,8 +77,8 @@ public class AccessChairRowOracleTests
                 foreach (var c in chairs)
                 {
                     var sides = Sides(o, hall, c, floods, r);
-                    // plan 11.7 through its one owner: a side physically open makes the use possible
-                    Assert.True(AccessSeatSides.Of(sides) == AccessSeatSides.Verdict.Possible, $"{arm}, radius {r}, {s.Sub(c.Key.ToString())}: {Show(sides)}");
+                    // plan 11.7 through its one owner: a side physically open means the seat is not enclosed (and earns nothing)
+                    Assert.True(AccessSeatSides.Of(sides) == AccessSeatSides.Verdict.NotEnclosed, $"{arm}, radius {r}, {s.Sub(c.Key.ToString())}: {Show(sides)}");
                     bool blocked = c == chairs[6] && arm != "baseline";
                     Assert.Equal(!blocked, sides["front"] == SeatSideOpening.Open);
                     if (blocked) Assert.Equal(SeatSideOpening.Open, sides["left"]);
@@ -98,6 +98,14 @@ public class AccessChairRowOracleTests
         // the player still has a line to chair07 past the cupboard
         var playerReach = combined.Reach(hall, Arrival, PlayerRadius, bounds: Bounds, support: true);
         Assert.NotNull(combined.ClearLine(hall, playerReach, chairs[6], Pick));
+        // part 5: after the repair the player's stance and line pass in their own right, the NPC's way to chair07 is joined,
+        // and what stays open is the sit: the cupboard stands within the last stretch the test file declares in front of the
+        // only entry (seat.last-stretch), and the open left is an entry no marker allows
+        Assert.NotNull(restored.ClearLine(hall, restored.Reach(hall, Arrival, PlayerRadius, bounds: Bounds, support: true), chairs[6], Pick));
+        var (flag, _, marker) = Assert.Single(Stands(restored, chairs[6], NpcRadius));
+        Assert.Equal("Front", flag);
+        float stretch = Calibration.Band(AccessBehaviours.SeatLastStretch).Strict!.Value;
+        Assert.True(restored.Of(box).Single().FootprintDistance(new Vector3(marker, 20)) <= stretch, "the cupboard stands beyond the last stretch of chair07's entry");
     }
 }
 
@@ -133,7 +141,7 @@ public class AccessSeatSideOracleTests
                     bool enclosed = c == chairs[19] && arm == "combined";
                     Assert.True(enclosed ? sides.Values.All(v => v == SeatSideOpening.Closed) : sides.Values.All(v => v == SeatSideOpening.Open),
                                 $"{arm}, radius {r}, {s.Sub(c.Key.ToString())}: {Show(sides)}");
-                    Assert.Equal(enclosed ? AccessSeatSides.Verdict.Lost : AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(sides));
+                    Assert.Equal(enclosed ? AccessSeatSides.Verdict.Lost : AccessSeatSides.Verdict.NotEnclosed, AccessSeatSides.Of(sides));
                 }
             }
         // the player: no stance within the pick length of chair20 inside the enclosure; within reach without it
@@ -166,8 +174,8 @@ public class AccessSeatSideOracleTests
             Assert.Equal(SeatSideOpening.Closed, sides["right"]);
             Assert.Equal(SeatSideOpening.Closed, sides["back"]);
             Assert.Equal(AccessSeatSides.Verdict.InBetween, AccessSeatSides.Of(sides));
-            Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(Sides(baseline, hall, chairs[19], Floods(baseline, hall, Arrival, r, Bounds), r)));
-            foreach (var other in chairs.Take(19)) Assert.Equal(AccessSeatSides.Verdict.Possible, AccessSeatSides.Of(Sides(combined, hall, other, floods, r)));
+            Assert.Equal(AccessSeatSides.Verdict.NotEnclosed, AccessSeatSides.Of(Sides(baseline, hall, chairs[19], Floods(baseline, hall, Arrival, r, Bounds), r)));
+            foreach (var other in chairs.Take(19)) Assert.Equal(AccessSeatSides.Verdict.NotEnclosed, AccessSeatSides.Of(Sides(combined, hall, other, floods, r)));
         }
         // 24 u is narrower than either body and wider than nothing: between the lab's two layouts, and the test file leaves it open
         Assert.True(24 < 2 * PlayerRadius && 24 < 2 * NpcRadius);

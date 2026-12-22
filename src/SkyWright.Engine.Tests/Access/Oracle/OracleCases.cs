@@ -123,5 +123,19 @@ static class OracleCase
         return sides;
     }
 
+    /// <summary>How many units of walking ground a wall stands across: its centre line, sampled every unit along its long
+    /// side, counted where an undeleted navmesh triangle lies under it (the width a NpcWallUnmeasured reason states).</summary>
+    public static int WalkingGroundSpan(OracleScene o, FixtureRoom room, FixtureRef wall)
+    {
+        var b = o.Of(wall).Single();
+        var nav = o.Navmesh(room);
+        bool alongX = b.Max.X - b.Min.X >= b.Max.Y - b.Min.Y;
+        float lo = alongX ? b.Min.X : b.Min.Y, hi = alongX ? b.Max.X : b.Max.Y, mid = alongX ? (b.Min.Y + b.Max.Y) / 2 : (b.Min.X + b.Max.X) / 2;
+        int covered = 0;
+        for (float t = lo + 0.5f / b.Scale; t < hi; t += 1 / b.Scale)
+            if (nav.At(XY(b.ToWorld(alongX ? new Vector3(t, mid, b.Min.Z) : new Vector3(mid, t, b.Min.Z)))) >= 0) covered++;
+        return covered;
+    }
+
     public static string Show(Dictionary<string, SeatSideOpening> sides) => string.Join(", ", sides.Select(p => $"{p.Key} {p.Value}"));
 }

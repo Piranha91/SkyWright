@@ -54,6 +54,10 @@ public enum NotAssessedCode
     BaselineNotMeasured,
     OutdoorTarget,
     EntrySideSenseUnmeasured,
+    /// <summary>The entry a seat's markers allow is blocked in its last stretch and another side of the seat is physically
+    /// open (plan 11.6, 11.7): the open side removes the claim of total enclosure and proves nothing else, so the sit stays
+    /// open until the calibration row seat.side-opening settles it.</summary>
+    SeatOpenSideUnmeasured,
     /// <summary>A reason read from an earlier saved file that does not hold the values this version states (plan 11.1): what
     /// the earlier scan recorded, and what it saved no value for. It never stands for a result the earlier scan did not save.</summary>
     EarlierScanWithoutValues,
@@ -189,6 +193,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.BaselineNotMeasured] = ("that the setup with {mod} and its masters alone could not be built", "name of the use", "whether that use was within reach before"),
         [NotAssessedCode.OutdoorTarget] = ("a use outdoors", "name or place", "which use it was"),
         [NotAssessedCode.EntrySideSenseUnmeasured] = ("the entry sides of {target}", "list of sides", "which sides a sitter can come in from"),
+        [NotAssessedCode.SeatOpenSideUnmeasured] = ("{object} in front of {target}", "side left open", "where the space round the seat is still open"),
     };
 
     static readonly IReadOnlyDictionary<string, string> EarlierDefaults = new Dictionary<string, string>
@@ -263,6 +268,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.BaselineNotMeasured] = ["mod", "why"],
         [NotAssessedCode.OutdoorTarget] = ["target", "place"],
         [NotAssessedCode.EntrySideSenseUnmeasured] = ["target", "sides"],
+        [NotAssessedCode.SeatOpenSideUnmeasured] = ["object", "mod", "side", "target"],
         [NotAssessedCode.EarlierScanWithoutValues] = ["recorded"],
         [NotAssessedCode.NotImplemented] = ["part"],
     };
@@ -310,7 +316,7 @@ public sealed record NotAssessedReason
             "Whether an NPC walks that far off its navmesh to sit down depends on the game's pathfinding."),
         [NotAssessedCode.LastStretchUnmeasured] = (
             "{object} from {mod} leaves only a {width}-unit opening on the {side} of {target}.",
-            "Whether a sitter can use an opening that narrow depends on how the game places the sitter; at the one chair tested in the lab, the player sat down from the left past a 100 by 34 unit box in front of it, and nobody sat down inside a 370 by 370 unit box enclosing it."),
+            "Whether a sitter can use an opening that narrow depends on how the game places the sitter; " + AccessSentences.LabFrontBox + "; " + AccessSentences.LabEnclosure + "."),
         [NotAssessedCode.NavcutUnresolved] = (
             "{object} from {mod} is a navcut box {width} units across on the navmesh to {target}.",
             "Whether NPCs going about their own routines are turned away by it or only stopped by its body depends on how the game treats a navcut box."),
@@ -389,6 +395,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.EntrySideSenseUnmeasured] = (
             "{target} lets a sitter in from the sides its entry flags name ({sides}).",
             "Whether those are the sides the game uses depends on which side of the seat the game reads each flag as."),
+        [NotAssessedCode.SeatOpenSideUnmeasured] = (
+            "{object} from {mod} stands in front of {target}, across the entry its markers allow; the space on its {side} is still open.",
+            "Whether a sitter still sits down there depends on how the game places the sitter; " + AccessSentences.LabFrontBox + "."),
         [NotAssessedCode.EarlierScanWithoutValues] = (
             "The earlier scan recorded {recorded}.",
             "It saved no {missing}, so it cannot show {question}."),
@@ -414,7 +423,7 @@ public static class NotAssessedOrder
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,
-        NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured,
+        NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
         NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.EarlierScanWithoutValues, NotAssessedCode.NotImplemented,
     ];
@@ -502,36 +511,66 @@ public static class AccessWording
     }
 }
 
-/// <summary>The other sentences a modder reads about access results, each in the two parts of plan 11.1 (what this scan
-/// established, then what is open or what the lab saw), made only here.</summary>
 /// <summary>How open one side of a seat is, measured round the seat's own shape.</summary>
 public enum SeatSideOpening { Open, Narrowed, Closed }
 
-/// <summary>The seat decision of plan 11.6 as the lab measured it: the entry flags do not decide it, the physical sides do.
-/// A side physically open makes the use possible even when the side the flags allow is blocked; every side physically closed
-/// is a loss; anything else (a narrowed side and none open) is <see cref="NotAssessedCode.LastStretchUnmeasured"/>.</summary>
+/// <summary>The enclosure part of the seat decision of plan 11.6 and 11.7, as the lab measured it: the entry flags do not
+/// decide it, the four physical sides do. It needs an observation of each of the four sides (front, back, left, right), the
+/// sides the seat's markers do not allow included, and refuses anything else. Every side closed is a loss (the lab's
+/// enclosure). A side physically open only removes the claim of total enclosure (<see cref="Verdict.NotEnclosed"/>): it proves
+/// no way to that side, no prompt for the player and no sit, so it never earns a step, an accessible verdict or a use that
+/// works again; those come from the remaining steps passing in their own right. A narrowed side and none open is
+/// <see cref="Verdict.InBetween"/> (<see cref="NotAssessedCode.LastStretchUnmeasured"/>).</summary>
 public static class AccessSeatSides
 {
-    public enum Verdict { Possible, Lost, InBetween }
+    public enum Verdict { NotEnclosed, Lost, InBetween }
+
+    /// <summary>The four physical sides of a seat, by the word a sentence uses for each.</summary>
+    public static readonly IReadOnlyList<string> Sides = ["front", "back", "left", "right"];
 
     public static Verdict Of(IReadOnlyDictionary<string, SeatSideOpening> sides)
     {
-        if (sides.Count == 0) throw new ArgumentException("a seat decision needs the seat's sides");
-        if (sides.Values.Any(v => !Enum.IsDefined(v))) throw new ArgumentException("a seat side has an opening that does not exist");
-        return sides.Values.Any(v => v == SeatSideOpening.Open) ? Verdict.Possible
+        ArgumentNullException.ThrowIfNull(sides);
+        if (sides.Keys.FirstOrDefault(k => !Sides.Contains(k)) is { } odd)
+            throw new ArgumentException($"A seat has no side called \"{odd}\"; its sides are front, back, left and right.");
+        var missing = Sides.Where(k => !sides.ContainsKey(k)).ToList();
+        if (missing.Count > 0)
+            throw new ArgumentException($"An enclosure is declared only from an observation of all four sides of a seat, and its {Join(missing)} {(missing.Count == 1 ? "was" : "were")} not observed.");
+        if (sides.Values.Any(v => !Enum.IsDefined(v))) throw new ArgumentException("A seat side has an opening that does not exist.");
+        return sides.Values.Any(v => v == SeatSideOpening.Open) ? Verdict.NotEnclosed
              : sides.Values.All(v => v == SeatSideOpening.Closed) ? Verdict.Lost : Verdict.InBetween;
     }
+
+    static string Join(IReadOnlyList<string> words) => words.Count == 1 ? words[0] : string.Join(", ", words.Take(words.Count - 1)) + " and " + words[^1];
 }
 
+/// <summary>The other sentences a modder reads about access results, each in the two parts of plan 11.1 (what this scan
+/// established, then what is open or what the lab saw), made only here.</summary>
 public static class AccessSentences
 {
-    /// <summary>Plan 11.6 as measured: a side a sitter would use is blocked (the side its entry flags allow, the front of a
-    /// front-only chair among them) and another side is physically open. The use counts as possible; this is the note. The lab
-    /// citation names the one layout measured, with its sizes, and claims no threshold and nothing about other chair models.</summary>
+    /// <summary>What the lab saw at its one front-only chair with a box in front (layout F, games useF1 and useF2b), stated
+    /// once for every sentence that cites it: the lab's own box, not a fixture's.</summary>
+    public const string LabFrontBox =
+        "at the one chair tested in the lab, which allows entry from the front only, with a 100 by 34 unit box in front of it " +
+        "the player was offered no use from in front, aimed from the west side and sat down, and the NPC began its entry about 104 units in front " +
+        "and moved through the box as it sat down";
+
+    /// <summary>What the lab saw at the same chair shape allowing both side entries, with the same box (layout S, games useS1
+    /// and useS2b).</summary>
+    public const string LabSideEntries =
+        "with both side entries allowed and the same box, the player sat down from the west and the NPC came in from the east";
+
+    /// <summary>What the lab saw with the chair enclosed on every side.</summary>
+    public const string LabEnclosure =
+        "inside a 370 by 370 unit box enclosing it the player was offered no use on four approaches and the NPC had not sat down after 30 seconds";
+
+    /// <summary>The note of plan 11.7 on a use whose remaining steps pass in their own right: an object stands in front of the
+    /// seat and a side is physically open. It names the open space and claims nothing else: no way to that side, no prompt and
+    /// no sit. A use whose only support is this open space is not accessible; it carries
+    /// <see cref="NotAssessedCode.SeatOpenSideUnmeasured"/> instead.</summary>
     public static AccessSentence SeatFrontBlockedSideOpen(string obj, string target, string side) => new(
-        $"{obj} stands in front of {target}, and its {side} is still open.",
-        "A sitter can still come in from that side: at the one chair tested in the lab, which allows entry from the front only, " +
-        "the player sat down from the left past a 100 by 34 unit box in front of it, and the NPC's sitting animation moved through the box.");
+        $"{obj} stands in front of {target}; the space on its {side} is still open.",
+        $"That open space shows only that the seat is not enclosed, not which side a sitter uses: {LabFrontBox}; {LabSideEntries}.");
 
     /// <summary>Plan 11.6 as measured: every side of the seat physically enclosed, whatever its entry flags say. A loss, with
     /// the one layout the lab measured.</summary>
