@@ -1,0 +1,71 @@
+namespace SkyWright.Engine;
+
+// Contract surfaces stage S2's red cases need (plan sections 12.7, 13.1 to 13.7): what a use's two comparisons, its starts, its
+// walk dependencies, a reuse decision, an assessment outcome, an identity coverage comparison and a mesh comparison look like.
+// Shapes only: the checks fill them in stage S2. The function at the end is a stub in the manner of AccessEntryPoints.
+
+/// <summary>Which of the two observations of plan 13.1 a comparison is: the literal one (the previous setup against the
+/// combined one) or the viable-version one (a version of the use that an evaluated mod supplies, in the setup that supplies
+/// it, against the combined one).</summary>
+public enum AccessComparisonKind { Literal, ViableVersion }
+
+/// <summary>What one comparison showed: a loss, no loss, a comparison left open (with its reason), or no previous use.</summary>
+public enum AccessComparisonVerdict { Loss, NoLoss, Open, NoPreviousUse }
+
+/// <summary>The three outcomes of "no previous use" (plan 10R.11), kept apart: the use's own inputs (its actor, start or
+/// package) are not in the earlier setup; the target is not in it; or the version was measured and failed in its own
+/// setup.</summary>
+public enum NoPreviousUseKind { MissingInputs, MissingTarget, MeasuredFailure }
+
+/// <summary>One saved observation of a use with its direction (plan 13.1): from <paramref name="From"/> (an
+/// <see cref="AccessPreviousState.Key"/>) to <paramref name="To"/> (an arm id, the candidate arm), what it showed, which
+/// outcome of "no previous use" when that is the verdict, the step it failed at, and why it stayed open.</summary>
+public sealed record AccessComparison(AccessComparisonKind Kind, string From, string To, AccessComparisonVerdict Verdict,
+                                      NoPreviousUseKind? NoPreviousUse = null, AccessStep? Step = null, NotAssessedReason? Open = null);
+
+/// <summary>How a start enters a room (plan 13.3): an NPC arriving through a load door, an actor placed in the cell, or a
+/// named actor's own place.</summary>
+public enum AccessStartKind { DoorArrival, PlacedActor, NamedActor }
+
+/// <summary>One start of a reach search: its kind and the reference it stands for (the door or the actor).</summary>
+public sealed record AccessStart(AccessStartKind Kind, string Subject);
+
+/// <summary>What a named use depends on in one setup (plan 13.4), as the check saves it: the actor, every cell and door on its
+/// walks, the outdoor squares it crosses ("world:x,y") and each walk that could not be followed. It mirrors the harness's
+/// AccessNamedDependency, which the engine cannot reference.</summary>
+public sealed record AccessWalkDependency(string Setup, string Actor, IReadOnlyList<string> Cells, IReadOnlyList<string> Doors,
+                                          IReadOnlyList<string> OutdoorSquares, IReadOnlyList<string> Withheld);
+
+/// <summary>The kinds of input a saved result's reuse key holds (plan 12.7 (7), 12.9 (4)).</summary>
+public enum AccessReuseInputKind { UnitAccessContent, RecordToken, UseInput, Calibration, ModelVersion, MovementSetup }
+
+/// <summary>Whether a cell's saved answer was reused, and when it was refused, which kind of input changed and where
+/// (<paramref name="Changed"/>: the cell or the setting that differs).</summary>
+public sealed record AccessReuseDecision(string Cell, bool Reused, AccessReuseInputKind? RefusedFor = null, string? Changed = null);
+
+/// <summary>What the stage S2 counts of plan 13.2 hold for one check run: the earlier setups ((i) and (ii)) it built and the
+/// cause searches it ran.</summary>
+public sealed record AccessWork(int EarlierSetupsBuilt, int CauseSearches);
+
+/// <summary>The three outcomes of plan 13.7, kept apart: not assessed, assessed with the same result in both setups, assessed
+/// with a change.</summary>
+public enum AccessAssessment { Unassessed, Unchanged, Changed }
+
+/// <summary>Coverage by identity for one setup (plan 13.7): the inventory's keys missing from the saved results, saved keys
+/// the inventory does not hold, and keys saved more than once.</summary>
+public sealed record AccessIdentityCoverageResult(string Setup, IReadOnlyList<string> Missing, IReadOnlyList<string> Unexpected,
+                                                  IReadOnlyList<string> Duplicates);
+
+/// <summary>What the mesh comparison of plan 12.7 decided for one file that differs between the arms: identical access content
+/// (no unit), collision changed only away from any way or use (screened out, its numbers kept), or passed on to the checks.</summary>
+public enum AccessMeshVerdict { NoAccessChange, AwayFromAnyWayOrUse, PassedOn }
+
+/// <summary>One mesh file compared between the arms: the file, the mod that replaces it, the verdict and its numbers.</summary>
+public sealed record AccessMeshComparison(string File, string Mod, AccessMeshVerdict Verdict, string Numbers);
+
+/// <summary>Plan 13.7's comparison of keys. STATUS: stub (stage S2 implements it).</summary>
+public static class AccessIdentityCoverage
+{
+    public static AccessIdentityCoverageResult Compare(string setup, IReadOnlyList<string> inventory, IReadOnlyList<string> saved) =>
+        new(setup, [], [], []);
+}

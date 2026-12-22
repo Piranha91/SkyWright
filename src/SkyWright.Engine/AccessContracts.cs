@@ -927,12 +927,21 @@ public sealed record NeededFact(string UseKey, string Setup, AccessStep ClaimedS
 
 /// <summary>Where the blame search for one use stopped (plan 2.8, 11.2): complete, or, after its own continuation with the larger
 /// budget, the reason in two parts (<see cref="NotAssessedCode.BlameSearchLimit"/>), and any undo it could not perform.</summary>
-public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedReason? StoppedAt, IReadOnlyList<NotAssessedReason> UntestedUndos);
+public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedReason? StoppedAt, IReadOnlyList<NotAssessedReason> UntestedUndos)
+{
+    /// <summary>When the budget ended before the cause was isolated (plan 13.5): among how many changes; the loss stands.</summary>
+    public int? NotIsolatedAmong { get; init; }
+}
 
 /// <summary>The two statuses a row keeps apart after --base or a recheck (plan 2.10).</summary>
 public enum CauseStatus { StillBlocks, Cleared, NotMeasured, Reclassified }
 public enum UseStatus { WorksAgain, StillOutOfReach, NotMeasured }
-public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy = null);
+public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy = null)
+{
+    /// <summary>The use's last failing step as the earlier result saved it, kept beside a use that is not measured now
+    /// (plan 13.6).</summary>
+    public AccessStep? LastFailingStep { get; init; }
+}
 
 /// <summary>A movement setup (plan 2.6 step 3): "ordinary" or a calibrated jump-mod setup, with the mods it stands for.</summary>
 public sealed record MovementSetup(string Name, IReadOnlyList<string> Mods)

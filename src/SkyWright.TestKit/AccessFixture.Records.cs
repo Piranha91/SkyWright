@@ -75,6 +75,10 @@ public sealed partial class AccessFixture
     };
 
     /// <summary>An idle marker base (no model: an idle marker is a point an NPC stands at).</summary>
+    /// <summary>A plugin's override of a static base with another model: a base record change shared by every placed copy.</summary>
+    public void OverrideStatic(FixturePlugin plugin, FormKey staticBase, string meshName, FixtureMesh mesh) =>
+        plugin.Mod.Statics.Add(new Static(staticBase, Rel) { EditorID = _edids[staticBase], Model = new Model { File = Mesh(meshName.ToLowerInvariant(), mesh) } });
+
     public FormKey IdleMarker(string name = "IdleMarker")
     {
         var r = new IdleMarker(BaseKey(), Rel) { EditorID = _prefix + name };

@@ -6,7 +6,12 @@ namespace SkyWright.Engine;
 // A check returns uses; AccessCauses alone turns assessed uses into findings (plan 2.9); the join alone counts warnings.
 
 /// <summary>A box of collision in model space and the collision layer it states (the layer's editor id, e.g. SKYL_STATIC).</summary>
-public sealed record AccessBox(Vector3 Min, Vector3 Max, string Layer);
+public sealed record AccessBox(Vector3 Min, Vector3 Max, string Layer)
+{
+    /// <summary>The rest of the shape's collision filter word beyond its layer (plan 12.9 (7)); null when the reader does not
+    /// read it.</summary>
+    public uint? Filter { get; init; }
+}
 
 /// <summary>A collision triangle in model space and its layer.</summary>
 public sealed record AccessTriangle(Vector3 A, Vector3 B, Vector3 C, string Layer);
@@ -52,6 +57,16 @@ public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCal
 
     /// <summary>The scene source the check builds each arm and undo set from (plan 10R.7).</summary>
     public IAccessSceneSource? Scenes { get; init; }
+
+    /// <summary>An earlier result of the same check whose per-cell answers may be reused under the key of plan 12.9 (4).</summary>
+    public AccessCheckResult? Saved { get; init; }
+
+    /// <summary>The model and rule version this run measures with (part of the reuse key).</summary>
+    public string ModelVersion { get; init; } = AccessConfigurationIdentity.CurrentModelVersion;
+
+    /// <summary>Run the cause search without narrowing it to the use's route (plan 13.5: the narrowed search is compared
+    /// against this one).</summary>
+    public bool UnfilteredCauseSearch { get; init; }
 }
 
 /// <summary>One use's result in one check: the outcome under the active setup (or, when no setup is identified, the outcome
@@ -69,6 +84,18 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
 
     /// <summary>The previous state the use was decided against (plan 10R.4): the previous arm, (i) with its mods, or (ii).</summary>
     public AccessPreviousState? PreviousState { get; init; }
+
+    /// <summary>The two observations of plan 13.1, each with its direction.</summary>
+    public IReadOnlyList<AccessComparison> Comparisons { get; init; } = [];
+
+    /// <summary>The starts the verdict came from (plan 13.3): every start that reached the use.</summary>
+    public IReadOnlyList<AccessStart> ReachedFrom { get; init; } = [];
+
+    /// <summary>A named use's walk dependencies, per setup (plan 13.4).</summary>
+    public IReadOnlyList<AccessWalkDependency> DependsOn { get; init; } = [];
+
+    /// <summary>Unassessed, assessed and unchanged, or assessed with a change (plan 13.7).</summary>
+    public AccessAssessment? Assessment { get; init; }
 }
 
 /// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
@@ -82,6 +109,15 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
 {
     /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
     public IReadOnlyList<AccessMeasurement> Measurements { get; init; } = [];
+
+    /// <summary>Earlier setups built and cause searches run (plan 13.2).</summary>
+    public AccessWork Work { get; init; } = new(0, 0);
+
+    /// <summary>Per measured cell, whether a saved answer was reused (plan 12.9 (4)).</summary>
+    public IReadOnlyList<AccessReuseDecision> Reuse { get; init; } = [];
+
+    /// <summary>Every mesh file that differs between the arms and what its comparison decided (plan 12.7).</summary>
+    public IReadOnlyList<AccessMeshComparison> MeshComparisons { get; init; } = [];
 }
 
 /// <summary>How a finding is shaped (plan 2.9, 9.4).</summary>

@@ -21,7 +21,11 @@ namespace SkyWright.TestKit;
 // +x); a wall's yaw is derived from its two ends through the engine's own inverse (FixturePlugin.YawAlong).
 
 /// <summary>One collision box of a synthetic model, in model space, on a collision layer (its editor id).</summary>
-public sealed record FixtureBox(Vector3 Min, Vector3 Max, string Layer);
+public sealed record FixtureBox(Vector3 Min, Vector3 Max, string Layer)
+{
+    /// <summary>The rest of the collision filter word beyond the layer (null: not stated).</summary>
+    public uint? Filter { get; init; }
+}
 
 /// <summary>One furniture entry of a synthetic model: the marker's offset in model space, its heading (radians), its animation
 /// type and the entry sides it allows ("Front", "Left", "Right", "Behind", "Up", comma-separated).</summary>

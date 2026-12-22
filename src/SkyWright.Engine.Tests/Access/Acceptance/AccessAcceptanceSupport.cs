@@ -71,6 +71,8 @@ public sealed class Scene : IDisposable
     /// <summary>Render only the uses whose target is one of these (other uses of the cell, its doors among them, are left out).</summary>
     public void Focus(params FixtureRef[] targets) { foreach (var t in targets) _focus.Add(t.Key.ToString()); }
     public void Focus(IEnumerable<FixtureRef> targets) => Focus(targets.ToArray());
+    /// <summary>Whether a use's target is rendered (no focus: every target).</summary>
+    public bool InFocus(string target) => _focus.Count == 0 || _focus.Contains(target);
 
     // ---- the standard hall --------------------------------------------------------------------------------------------
     // Hall: x 0..1024, y 0..512 (the chair hall of cases 1 and 2: x 0..1792, y 0..1024), floor top at z 0, walls 256 high on
@@ -202,14 +204,37 @@ public sealed class Scene : IDisposable
     }
 
     /// <summary>The mods a fixture run evaluates: every plugin of the order but the fixture's master, an in-place selection.</summary>
-    public IReadOnlyList<FixturePlugin> Selected(IReadOnlyList<FixturePlugin> order) => order.Where(p => p.Key != F.Master.Key).ToList();
+    public IReadOnlyList<FixturePlugin> Selected(IReadOnlyList<FixturePlugin> order) => order.Where(p => p.Key != F.Master.Key && !NotSelected.Contains(p)).ToList();
+
+    /// <summary>Plugins of the order that are enabled but not selected (they stay in <c>without-selection</c>).</summary>
+    public readonly HashSet<FixturePlugin> NotSelected = new();
+
+    /// <summary>Model files that only some arms carry (plan 10R.6): a loose file of a mod with no plugin, selected as a mod of
+    /// its own, or a file only an archive plugin provides. An arm reads one when it holds <c>Provider</c> (a mod name or a
+    /// plugin file name); a provider listed later wins.</summary>
+    public readonly List<(string Path, FixtureMesh Mesh, string Provider)> ArmMeshes = new();
+
+    /// <summary>Mods with no plugin, selected by name (their loose files are in <see cref="ArmMeshes"/>).</summary>
+    public readonly List<string> LooseMods = new();
 
     /// <summary>The selection record of a fixture run (plan 10R.2): an in-place entry, one mod per selected plugin.</summary>
     public AccessArmSelection Selection(IReadOnlyList<FixturePlugin> order) =>
-        AccessArmSelection.InPlace([.. Selected(order).Select(p => new AccessSelectedMod(p.FileName, [p.FileName], []))]);
+        AccessArmSelection.InPlace([.. Selected(order).Select(p => new AccessSelectedMod(p.FileName, [p.FileName], [])),
+                                    .. LooseMods.Select(m => new AccessSelectedMod(m, [], [m]))]);
 
-    public AccessMeshFacts? Reader(string path) => F.Lookup(path) is { } m
-        ? new AccessMeshFacts(m.Collision.Select(b => new AccessBox(b.Min, b.Max, b.Layer)).ToList(),
+    public AccessMeshFacts? Reader(string path) => ReaderFor(null)(path);
+
+    /// <summary>The mesh reader of an arm that holds <paramref name="providers"/> (null: every provider, the combined arm).</summary>
+    public AccessMeshReader ReaderFor(IReadOnlySet<string>? providers) => path =>
+    {
+        var p = path.Replace('/', '\\');
+        if (p.StartsWith("meshes\\", StringComparison.OrdinalIgnoreCase)) p = p["meshes\\".Length..];
+        var arm = ArmMeshes.LastOrDefault(a => string.Equals(a.Path, p, StringComparison.OrdinalIgnoreCase) && (providers is null || providers.Contains(a.Provider)));
+        return Facts(arm.Mesh ?? F.Lookup(path));
+    };
+
+    static AccessMeshFacts? Facts(FixtureMesh? fm) => fm is { } m
+        ? new AccessMeshFacts(m.Collision.Select(b => new AccessBox(b.Min, b.Max, b.Layer) { Filter = b.Filter }).ToList(),
                               m.Triangles.Select(t => new AccessTriangle(t.A, t.B, t.C, t.Layer)).ToList(),
                               m.Entries.Select(e => new FurnitureEntry(e.Offset, e.Heading, e.Animation, e.EntryPoints)).ToList(),
                               m.Complete, m.Provider)
@@ -405,12 +430,26 @@ public static class Say
 /// undo set is answered with the reason it was not built; the blame search (stage S2) extends this with the harness's undo.</summary>
 public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin> order, IReadOnlyList<FixturePlugin> selected) : IAccessSceneSource
 {
+    /// <summary>Every build asked of this source, in order: the arm and the size of its undo set (plan 13.2's counts).</summary>
+    public readonly List<(string Arm, int Undone)> Builds = new();
+
     public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
     {
+        Builds.Add((arm, undo.Count));
         var plugins = Plugins(arm);
         if (plugins is null) return new(arm, undo, [], null, $"the test scene has no setup named '{arm}'");
         if (undo.Count > 0) return new(arm, undo, [], null, $"the test scene cannot write its plugins with {string.Join(" and ", undo.Select(u => u.Label ?? u.Cause))} undone");
-        return new(arm, [], scene.Order.Of([.. plugins]), scene.Reader);
+        return new(arm, [], scene.Order.Of([.. plugins]), scene.ReaderFor(Providers(arm, plugins)));
+    }
+
+    /// <summary>The providers an arm holds: its plugins' file names and the loose mods it carries.</summary>
+    IReadOnlySet<string> Providers(string arm, IReadOnlyList<FixturePlugin> plugins)
+    {
+        var set = new HashSet<string>(plugins.Select(p => p.FileName), StringComparer.OrdinalIgnoreCase);
+        var prev = AccessPreviousState.Parse(arm);
+        foreach (var m in scene.LooseMods)
+            if (arm == AccessArms.Combined || prev is { Kind: not AccessPreviousKind.Arm } && prev.Mods.Contains(m, StringComparer.OrdinalIgnoreCase)) set.Add(m);
+        return set;
     }
 
     IReadOnlyList<FixturePlugin>? Plugins(string arm)
@@ -420,12 +459,14 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
         if (arm == AccessArms.WithoutSelection || arm == AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key) return without;
         if (AccessPreviousState.Parse(arm) is not { } prev) return null;
         var named = selected.Where(p => prev.Mods.Contains(p.FileName, StringComparer.OrdinalIgnoreCase)).ToList();
-        if (named.Count != prev.Mods.Count) return null;
+        int loose = prev.Mods.Count(m => scene.LooseMods.Contains(m, StringComparer.OrdinalIgnoreCase));
+        if (named.Count + loose != prev.Mods.Count) return null;
+        if (named.Count == 0) return prev.Kind == AccessPreviousKind.ModsOwnArm ? without : order.Where(p => p.Key == scene.F.Master.Key).ToList();
         if (prev.Kind == AccessPreviousKind.ModsOwnArm) return order.Where(p => without.Contains(p) || named.Contains(p)).ToList();
         // (ii): the mod and the closure of its masters, in load order
         var closure = new HashSet<FixturePlugin>();
         void Add(FixturePlugin p) { if (closure.Add(p)) foreach (var m in p.Masters) Add(m); }
-        Add(named[0]);
+        foreach (var n in named) Add(n);
         return order.Where(closure.Contains).ToList();
     }
 }
