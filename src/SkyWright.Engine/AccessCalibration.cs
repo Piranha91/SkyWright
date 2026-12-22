@@ -161,15 +161,16 @@ public sealed record AccessActorScope(AccessNpcBodyKind Body, float RaceHeight, 
 /// <summary>What a row's ends were measured on ("appliesTo" in the file): the NPC bodies its trials measured (each an exact
 /// body with its own counts; empty when the row states none; plan 13.67 (2), 13.69), the collision
 /// layer of the bodies its trials measured, the conditions every trial had (names from <see cref="AccessScopeConditions"/>), and
-/// the range of eye distances its trials looked from ("eyeDistance", u from the eye to the target), or null where it states none.
+/// the range of eye distances its trials looked from ("eyeDistance", u from the eye to the target), and the range of ledge
+/// heights its jumps landed on ("ledgeHeight", u above the take-off floor; plan 13.72 B), each null where it states none.
 /// A row with one gives its ends only to a caller whose stated scope matches every part (<see cref="AccessCalibration.ForScope"/>).</summary>
-public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, string? Layer, IReadOnlyList<string> Conditions, AccessSpan? EyeDistance = null);
+public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, string? Layer, IReadOnlyList<string> Conditions, AccessSpan? EyeDistance = null, AccessSpan? LedgeHeight = null);
 
 /// <summary>The scope a detector states for one use: the body of the NPC it judges, the collision layer of the body it judges,
 /// the conditions it has established for the use (names from <see cref="AccessScopeConditions"/>), and the distance in u from the
 /// eye to the target for the use, and the pace the use needs (an end whose trials ran at another pace, or whose pace was not
-/// recorded, is open for it); null where it states none.</summary>
-public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null, float? EyeDistance = null, AccessPace? Pace = null);
+/// recorded, is open for it), and the height of the ledge the jump lands on; null where it states none.</summary>
+public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null, float? EyeDistance = null, AccessPace? Pace = null, float? LedgeHeight = null);
 
 /// <summary>The conditions a row's trials had that a detector must establish for a use before it reads the row's ends: one
 /// name each, the same in the file and in code (plan 13.45 (1), 13.47).</summary>
@@ -355,6 +356,12 @@ public sealed class AccessCalibration
         if (scope.EyeDistance is { } eye && (claim?.EyeDistance is not { } d || !float.IsFinite(d) || d < eye.Low || d > eye.High))
             return $"The ends of '{id}' hold only for an eye {Num(eye.Low)} to {Num(eye.High)} u from the target, the distances its trials looked from; "
                    + $"{(claim?.EyeDistance is { } x && float.IsFinite(x) ? $"this use looks from {Num(x)} u" : "no eye distance was stated for this use")}, so neither end is settled for it.";
+        if (scope.LedgeHeight is { } ledge && (claim?.LedgeHeight is not { } h || !float.IsFinite(h) || h < ledge.Low || h > ledge.High))
+            return $"The ends of '{id}' hold only for a jump onto a ledge {(ledge.Low == ledge.High ? Num(ledge.Low) : $"{Num(ledge.Low)} to {Num(ledge.High)}")} u high, the ledges its trials jumped onto; "
+                   + (claim?.LedgeHeight is { } y && float.IsFinite(y)
+                       ? y > ledge.High ? $"this use's ledge is {Num(y)} u, and jumps onto a ledge this high were not measured under a roof"
+                                        : $"this use's ledge is {Num(y)} u, lower than any its trials jumped onto"
+                       : "no ledge height was stated for this use") + ", so neither end is settled for it.";
         return null;
     }
 
@@ -793,8 +800,9 @@ public sealed class AccessCalibration
             conditions.AddRange(cs.EnumerateArray().Select(c => c.GetString()!).Distinct(StringComparer.Ordinal));
         }
         var eye = Span(a, "eyeDistance", $"the scope of trials of '{id}'", source);
-        if (actors.Count == 0 && layer.Length == 0 && conditions.Count == 0 && eye is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
-        return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye);
+        var ledge = Span(a, "ledgeHeight", $"the scope of trials of '{id}'", source);
+        if (actors.Count == 0 && layer.Length == 0 && conditions.Count == 0 && eye is null && ledge is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
+        return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye, ledge);
     }
 
     /// <summary>One NPC body as the file gives it: its kind, race height, own height setting, placed scale, underside and gait.</summary>

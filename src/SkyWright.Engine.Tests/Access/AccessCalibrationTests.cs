@@ -1612,4 +1612,36 @@ public class AccessCalibrationTests
         Assert.Equal(136f, cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk)).Band.Strict);
         Assert.Null(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Run)).Band.Strict);
     }
+    static readonly AccessScopeClaim OnLedge64 = new(LedgeHeight: 64);
+    /// <summary>The band a detector reads for <paramref name="id"/> in the shipped file at the trials' own scope: the ceiling's
+    /// jump onto a 64 u ledge (plan 13.72 B), every other row as it reads for verdicts.</summary>
+    static AccessVerdictBand AtTrialScope(AccessCalibration cal, string id) =>
+        id == AccessBehaviours.PlayerJumpCeiling ? cal.ForScope(id, OnLedge64) : cal.ForVerdict(id);
+
+    [Fact]
+    public void A_rows_ledge_height_is_a_field_of_its_scope_and_a_jump_onto_another_ledge_reads_it_open()
+    {
+        // plan 13.72 B: a row whose trials jumped onto ledges 48 to 64 u high gives its ends only for a ledge in that span
+        string id = AccessBehaviours.PlayerJumpCeiling;
+        var cal = ReadOrFail(ShippedWith(id, o =>
+            o["appliesTo"] = new System.Text.Json.Nodes.JsonObject { ["ledgeHeight"] = new System.Text.Json.Nodes.JsonArray(48, 64) }));
+        Assert.Equal(new AccessSpan(48, 64), cal.Entry(id).AppliesTo?.LedgeHeight);
+        var band = new AccessBand(192, false, 224, true);
+        Assert.Equal(band, cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 64)).Band);
+        Assert.Equal(band, cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 48)).Band);
+        var higher = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 112));
+        Assert.Equal(new AccessBand(null, false, null, false), higher.Band);
+        Assert.Equal("The ends of 'player.jump.ceiling' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
+                     + "this use's ledge is 112 u, and jumps onto a ledge this high were not measured under a roof, so neither end is settled for it.", higher.StrictHeldOpen);
+        Assert.Equal(higher.StrictHeldOpen, higher.GenerousHeldOpen);
+        Assert.Equal("The ends of 'player.jump.ceiling' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
+                     + "this use's ledge is 32 u, lower than any its trials jumped onto, so neither end is settled for it.",
+                     cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 32)).StrictHeldOpen);
+        Assert.Equal("The ends of 'player.jump.ceiling' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
+                     + "no ledge height was stated for this use, so neither end is settled for it.", cal.ForScope(id, new AccessScopeClaim()).StrictHeldOpen);
+        Assert.Null(cal.ForVerdict(id).Band.Strict);
+        // a ledge height given as something other than a low and a high is refused
+        Assert.Equal(Because("the scope of trials of 'player.jump.ceiling' gives its ledgeHeight distance as something other than a low and a high number of u, low first and neither negative"),
+                     Refused(ShippedWith(id, o => o["appliesTo"] = new System.Text.Json.Nodes.JsonObject { ["ledgeHeight"] = new System.Text.Json.Nodes.JsonArray(64, 48) })));
+    }
 }
