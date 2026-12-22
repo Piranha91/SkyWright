@@ -657,6 +657,30 @@ public class AccessS2DetectionReviewTests
         Assert.Equal("12", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["width"]);
     }
 
+    [Fact]
+    public void Point18_a_guest_a_mod_moves_outdoors_is_open_at_its_start_not_lost()
+    {
+        // Plan 13.28 (3), turn 7 ruling 5 (a): before the selection the guest stands in the hall and walks to the chair. Out, a
+        // selected plugin, moves the guest's placement outdoors, where this scan does not follow it: the use is open at its
+        // start with that reason, never a measured loss against the hall that worked before.
+        var s = new Scene("S2p18a");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var (npc, packs) = s.F.Npc("Guest", chair);
+        var guest = s.L(m.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        s.L(packs[0], "guest task");
+        var rug = Review.Rug(s, hall);
+        var outPlugin = s.F.Plugin("Out");
+        outPlugin.MoveActorOutside(guest, new Vector3(-700, 256, 0));
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Review.Named(s, [m, rug], Part.Outcome | Part.Codes));
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: OriginNotFollowed")),
+                     Review.Named(s, [m, outPlugin, rug], Part.Outcome | Part.Codes));
+    }
+
     // ---- turn 7 ruling 1 (plan 13.30 (5)): a sentence a modder reads says "navmesh", never "walking ground" -------------
 
     [Fact]

@@ -234,7 +234,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
         NpcStepResult One(AccessPass pass)
         {
             var mine = starts.Where(s => s.Only is null || s.Only == pass).ToList();
-            if (startWhy is not null) return new(AccessStep.Start, AccessStep.Start, startWhy, []);
+            // plan 13.28 (3): an actor whose start is outdoors, where this scan does not follow it, leaves the generous pass
+            // open: never a measured loss against an interior that worked before
+            if (startWhy is not null) return pass == AccessPass.Generous ? new(null, AccessStep.Start, null, []) : new(AccessStep.Start, AccessStep.Start, startWhy, []);
             var r = mine.All(s => s.Samples.Count == 0)
                 ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : StrictStartWhy(arm, view, c, ground), [])
                 : Steps(ground, view, target, seat, stands, senseOpen, reach, pass, ReachWith);
