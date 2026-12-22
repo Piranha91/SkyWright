@@ -172,6 +172,12 @@ public enum AccessConditionKind
     AssumedRoot,
 }
 
+/// <summary>How the player's established way to a use moves where it is hardest (plan 2.6 step 2, 9.2): walking (steps
+/// within the step band on continuous support), or a jump within a movement setup's limits. Stated on a player outcome that
+/// establishes stance or beyond; null where no way was established. A gap that a walk was not measured to cross is never
+/// counted as walked.</summary>
+public enum AccessMove { Walk, Jump }
+
 /// <summary>Whether the condition was settled for this run: the active setup is the named one, the setup is another one, or
 /// nothing tells (the active setup was not identified; a root is assumed, never asserted).</summary>
 public enum AccessConditionState { Active, NotActive, NotIdentified, Assumed }
@@ -198,6 +204,9 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// <summary>Reasons that would also withhold the verdict, in <see cref="NotAssessedOrder"/>'s order (plan 5 case 2: the
     /// cupboard chair is not assessed for the gap and, beyond it, for the last stretch into the seat).</summary>
     public IReadOnlyList<NotAssessedReason> AlsoWithheldBy { get; init; } = [];
+
+    /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
+    public AccessMove? Move { get; init; }
 
     /// <summary>The outcome's problem, or null: a not-assessed outcome carries a reason and nothing else does; no condition's
     /// subject appears twice.</summary>
