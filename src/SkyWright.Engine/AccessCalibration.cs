@@ -144,9 +144,9 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     public string? Answer { get; init; }
     public string? Scope { get; init; }
     public IReadOnlyList<AccessObservation> Observations { get; init; } = [];
-    /// <summary>Whether any count of the entry names the lab games it ran in; an entry whose counts name none follows an
-    /// earlier source record and is exempt from the lab's rule.</summary>
-    public bool FromLabGames => Counts.Any(c => c.Games.Count > 0);
+    /// <summary>Whether the entry's ends rest on this lab's games and follow the lab's rule: a shipped threshold with an end
+    /// that the file's "earlierSourceRows" does not name. Decided by that named source, never by the counts (plan 13.25 (1)).</summary>
+    public bool UnderLabRule { get; init; }
     /// <summary>The band as the detectors read it: a measured end the lab's rule has not settled is open, with its reason.</summary>
     public AccessVerdictBand Verdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
 }
@@ -244,10 +244,20 @@ public sealed class AccessCalibration
             if (purpose == "test" && !allowTest)
                 throw new AccessCalibrationException($"The access calibration file {Path.GetFileName(source)} is a test file, which a scan never uses; restore {FileName} from a fresh build of SkyWright.");
             if (!root.TryGetProperty("behaviours", out var list) || list.ValueKind != JsonValueKind.Array) throw Refuse(source, "it has no list of behaviours");
+            // the rows that follow an earlier source record and are exempt from the lab's rule, by name (plan 13.25 (1)); a
+            // shipped file must list them, so that no edit of a row's counts can move it into or out of the rule
+            var earlier = new HashSet<string>(StringComparer.Ordinal);
+            if (root.TryGetProperty("earlierSourceRows", out var es) && es.ValueKind != JsonValueKind.Null)
+            {
+                if (es.ValueKind != JsonValueKind.Array || es.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String || !AccessBehaviours.All.Contains(x.GetString()!)))
+                    throw Refuse(source, "its list of rows that follow earlier source records names something other than known behaviours");
+                earlier.UnionWith(es.EnumerateArray().Select(x => x.GetString()!));
+            }
+            else if (purpose == "shipped") throw Refuse(source, "it does not list the rows that follow earlier source records");
             var entries = new Dictionary<string, AccessCalibrationEntry>(StringComparer.Ordinal);
             foreach (var el in list.EnumerateArray())
             {
-                var e = Entry(el, source, purpose);
+                var e = Entry(el, source, purpose, earlier);
                 int at = e.Id.IndexOf('@');
                 bool known = at < 0 ? AccessBehaviours.All.Contains(e.Id)
                     : AccessBehaviours.PerSetup.Contains(e.Id[..at]) && at < e.Id.Length - 1 && e.Id[(at + 1)..] != MovementSetup.OrdinaryName;
@@ -302,7 +312,7 @@ public sealed class AccessCalibration
     static readonly Dictionary<string, AccessActorField> Actors = new() { ["npc"] = AccessActorField.Npc, ["player"] = AccessActorField.Player, ["both"] = AccessActorField.Both };
     static readonly Dictionary<string, AccessLayerEffect> Effects = new() { ["blocks-body"] = AccessLayerEffect.BlocksBody, ["supports"] = AccessLayerEffect.Supports, ["stops-aim"] = AccessLayerEffect.StopsAim };
 
-    static AccessCalibrationEntry Entry(JsonElement el, string source, string purpose)
+    static AccessCalibrationEntry Entry(JsonElement el, string source, string purpose, IReadOnlySet<string> earlier)
     {
         if (el.ValueKind != JsonValueKind.Object) throw Refuse(source, "a behaviour is not a JSON object");
         string id = Str(el, "id", source);
@@ -429,8 +439,14 @@ public sealed class AccessCalibration
         // twice counts once), every one passed for the strict end and every one failed for the generous end. A count pooled
         // over several values never settles an end. An entry whose counts name no games follows an earlier source record
         // and is exempt.
+        // Which rows the rule binds is decided by the file's named list of earlier source records, never by whether the
+        // counts carry games (plan 13.25 (1)): a lab row that lost its games is refused here, not exempted, because a refusal
+        // cannot be read past while an end held open on missing data would look like an ordinary short end.
+        bool underLabRule = purpose == "shipped" && type == AccessEntryType.Threshold && anyEnd && !earlier.Contains(id.Split('@')[0]);
+        if (underLabRule && counts.FirstOrDefault(k => k.Games.Count == 0) is { } bare)
+            throw Refuse(source, $"the count '{bare.Class}' of '{id}' names no games, and every count of a row that rests on this lab's games must name them");
         string? gHeld = null, sHeld = null;
-        if (type == AccessEntryType.Threshold && counts.Any(k => k.Games.Count > 0))
+        if (underLabRule)
         {
             bool higher = favours == AccessFavours.Higher;
             if (s is { } sEnd)
@@ -459,7 +475,7 @@ public sealed class AccessCalibration
                                           Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source))
         {
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
-            Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict,
+            Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict, UnderLabRule = underLabRule,
         };
     }
 

@@ -292,10 +292,10 @@ public class AccessCalibrationTests
         string unscored = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
             Unscored(CountAt("corridor 48 u", 4, 4, 24)), CountAt("corridor 44 u", 0, 4, 22)));
         Assert.Equal(Because("the strict end 24 of 'player.body-radius' rests on no scored count at that value in which every one of at least two trials did what its quantity names"), Refused(unscored));
-        // two passes in two trials do
+        // two passes in two trials set the measured end (the lab's rule then holds it open for verdicts: two attempts, plan 13.19)
         string two = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
-            CountAt("corridor 48 u", 2, 2, 24), CountAt("corridor 44 u", 0, 4, 22)));
-        Assert.Equal(24f, AccessCalibration.Parse(Encoding.UTF8.GetBytes(two), "two.json").StrictEnd(AccessBehaviours.PlayerBodyRadius));
+            InGames(CountAt("corridor 48 u", 2, 2, 24), ("b1a", 1), ("b2", 1)), InGames(CountAt("corridor 44 u", 0, 4, 22), ("b1a", 1), ("b2", 3))));
+        Assert.Equal(24f, AccessCalibration.Parse(Encoding.UTF8.GetBytes(two), "two.json").Band(AccessBehaviours.PlayerBodyRadius).Strict);
         // a band with its strict end open needs no such count (the gap crossed without a jump: single attempts only)
         var gap = AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.PlayerGapWithoutJump);
         Assert.Null(gap.Band.Strict);
@@ -344,8 +344,8 @@ public class AccessCalibrationTests
                      Refused(spans));
         // the count at the end's own value sets it; a value a fraction past it in the strict direction rounds to it
         string own = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
-            CountAt("corridor 44 u", 0, 4, 22), CountAt("corridor 47.4 u", 2, 2, 23.7f)));
-        Assert.Equal(24f, AccessCalibration.Parse(Encoding.UTF8.GetBytes(own), "own.json").StrictEnd(AccessBehaviours.PlayerBodyRadius));
+            InGames(CountAt("corridor 44 u", 0, 4, 22), ("b1a", 1), ("b2", 3)), InGames(CountAt("corridor 47.4 u", 2, 2, 23.7f), ("b1a", 1), ("b2", 1))));
+        Assert.Equal(24f, AccessCalibration.Parse(Encoding.UTF8.GetBytes(own), "own.json").Band(AccessBehaviours.PlayerBodyRadius).Strict);
     }
 
     [Fact]
@@ -518,16 +518,51 @@ public class AccessCalibrationTests
         var cal = AccessCalibration.ReadFile(ShippedPath);
         foreach (var id in new[] { AccessBehaviours.NpcStepUp, AccessBehaviours.NpcFloatWall, AccessBehaviours.NpcNarrowing, AccessBehaviours.PlayerSlopeTerrain })
         {
-            Assert.False(cal.Entry(id).FromLabGames);
+            Assert.False(cal.Entry(id).UnderLabRule);
             Assert.Equal(new AccessVerdictBand(cal.Band(id), null, null), cal.ForVerdict(id));
         }
-        // the same counts without games: the body radius reads as before the rule
-        var bare = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
-            CountAt("corridor 44 u", 0, 4, 22), CountAt("corridor 48 u", 3, 3, 24)))), "bare.json");
-        Assert.Equal((22f, 24f), (bare.GenerousEnd(AccessBehaviours.PlayerBodyRadius)!.Value, bare.StrictEnd(AccessBehaviours.PlayerBodyRadius)!.Value));
+        Assert.True(cal.Entry(AccessBehaviours.PlayerBodyRadius).UnderLabRule);
+        // a lab row whose counts lose their games is not exempt: it is refused (plan 13.25 (1); before, it read as before the rule)
+        string bare = ShippedWith(AccessBehaviours.PlayerBodyRadius, o => o["counts"] = new System.Text.Json.Nodes.JsonArray(
+            CountAt("corridor 44 u", 0, 4, 22), CountAt("corridor 48 u", 3, 3, 24)));
+        Assert.Equal(Because("the count 'corridor 44 u' of 'player.body-radius' names no games, and every count of a row that rests on this lab's games must name them"), Refused(bare));
+        // a shipped file must name its earlier source records
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(ShippedPath))!.AsObject();
+        doc.Remove("earlierSourceRows");
+        Assert.Equal(Because("it does not list the rows that follow earlier source records"), Refused(doc.ToJsonString()));
         // the file says so
         string about = System.Text.Json.JsonDocument.Parse(File.ReadAllText(ShippedPath)).RootElement.GetProperty("about").GetString()!;
         Assert.Contains("Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule.", about, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_lab_row_stripped_of_its_games_is_refused_and_never_exempt()
+    {
+        // plan 13.25 (1): exemption follows the row's named source, never a missing game tag
+        string stripped = ShippedWith(AccessBehaviours.PlayerJumpRunningHeight, o =>
+        {
+            foreach (var c in o["counts"]!.AsArray().Select(n => n!.AsObject())) c.Remove("games");
+        });
+        Assert.Equal(Because("the count 'closed box, surface 67.5 u' of 'player.jump.running-height' names no games, and every count of a row that rests on this lab's games must name them"),
+                     Refused(stripped));
+        // one count without its games is enough
+        string one = ShippedWith(AccessBehaviours.PlayerJumpRunningHeight, o =>
+            o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "tile ledge 120 u").Remove("games"));
+        Assert.Equal(Because("the count 'tile ledge 120 u' of 'player.jump.running-height' names no games, and every count of a row that rests on this lab's games must name them"),
+                     Refused(one));
+    }
+
+    [Fact]
+    public void An_exempt_row_stays_exempt_when_its_counts_are_given_games()
+    {
+        // the mirror: games written onto an earlier source record's counts do not make it a lab row
+        var cal = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(AccessBehaviours.NpcStepUp, o =>
+        {
+            foreach (var c in o["counts"]!.AsArray().Select(n => n!.AsObject()))
+                InGames(c, ("b9", (int)c["denominator"]!));
+        })), "mirror.json");
+        Assert.Equal(new AccessVerdictBand(cal.Band(AccessBehaviours.NpcStepUp), null, null), cal.ForVerdict(AccessBehaviours.NpcStepUp));
+        Assert.Equal(new AccessBand(76, false, 64, true), cal.Band(AccessBehaviours.NpcStepUp));
     }
 
     [Fact]
