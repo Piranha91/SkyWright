@@ -21,10 +21,23 @@ public sealed record AccessMeshFacts(IReadOnlyList<AccessBox> Collision, IReadOn
 /// synthetic facts.</summary>
 public delegate AccessMeshFacts? AccessMeshReader(string modelPath);
 
-/// <summary>The limits a check stops at; each limit reached is its own outcome naming the limit, never a loss.</summary>
-public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCell = 64, int MaxUndoSetSize = 3, int MaxFloorCellsPerCell = 200_000)
+/// <summary>The limits a check stops at; each limit reached is its own outcome naming what was followed, never a loss. A
+/// search that reaches its first budget is continued by the probe itself, inside the same run, for that cell alone with the
+/// larger budget (<see cref="ContinuedDoorFollowDepth"/>, <see cref="ContinuedMeasurementsPerCell"/>); only when that also
+/// stops does a reason remain (plan 11.2), and no reason tells the modder to scan anything.</summary>
+public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCell = 64, int MaxUndoSetSize = AccessRepair.MaxUnits, int MaxFloorCellsPerCell = 200_000,
+                                  int ContinuedDoorFollowDepth = 8, int ContinuedMeasurementsPerCell = 512)
 {
     public static readonly AccessLimits Default = new();
+
+    /// <summary>The limits' problem, or null: the search may not try sets larger than a repair proof accepts, and each
+    /// continuation must allow more than the first search it continues.</summary>
+    public string? Problem() =>
+        MaxUndoSetSize < 1 || MaxUndoSetSize > AccessRepair.MaxUnits ? $"The blame search's largest undo set must be 1 to {AccessRepair.MaxUnits}, not {MaxUndoSetSize}."
+        : DoorFollowDepth < 1 || MeasurementsPerCell < 1 ? "The searches' first budgets must each allow at least one step."
+        : ContinuedDoorFollowDepth <= DoorFollowDepth ? $"The continued search of a cell must follow more doors than the first ({DoorFollowDepth}), not {ContinuedDoorFollowDepth}."
+        : ContinuedMeasurementsPerCell <= MeasurementsPerCell ? $"The continued blame search of a cell must allow more measurements than the first ({MeasurementsPerCell}), not {ContinuedMeasurementsPerCell}."
+        : null;
 }
 
 /// <summary>Everything one access check reads. <paramref name="LoadOrder"/>: the plugin paths of the combined order, in load
@@ -32,15 +45,31 @@ public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCe
 /// <paramref name="Base"/>: an earlier result of the same check to answer per row (--base).</summary>
 public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCalibration Calibration, AccessMeshReader Meshes,
                                       IReadOnlyList<PrimitiveMeasurement> MarkerTable, string MarkerTableSha256, ActiveSetup Setup,
-                                      AccessLimits Limits, IReadOnlySet<string>? Cells = null, AccessCheckResult? Base = null);
+                                      AccessLimits Limits, IReadOnlySet<string>? Cells = null, AccessCheckResult? Base = null)
+{
+    /// <summary>The arms compared and the selection record (plan 10R.2, the <c>--arm-orders</c> file).</summary>
+    public AccessArmSelection? Arms { get; init; }
+
+    /// <summary>The scene source the check builds each arm and undo set from (plan 10R.7).</summary>
+    public IAccessSceneSource? Scenes { get; init; }
+}
 
 /// <summary>One use's result in one check: the outcome under the active setup (or, when no setup is identified, the outcome
 /// that holds whatever the setup), the conditional outcomes per calibrated setup (a stable member of the row, never part of its
 /// identity), the verified repairs, the proved "needed" facts, the blame search's state, the evidence class ("named by a
-/// package", "furniture in a cell with placed actors", ...), the cell and any notes (a lost option, "listed under 2 changes").</summary>
+/// package", "furniture in a cell with placed actors", ...), the cell and any notes (a lost option, "listed under 2 changes").
+/// Every proof refers to measurements of the check result's <see cref="AccessCheckResult.Measurements"/> by id.</summary>
 public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome Outcome, IReadOnlyList<AccessOutcome> BySetup,
                                      IReadOnlyList<AccessRepair> Repairs, IReadOnlyList<NeededFact> Needed, RepairSearch? Search,
-                                     string EvidenceClass, IReadOnlyList<string> Notes);
+                                     string EvidenceClass, IReadOnlyList<string> Notes)
+{
+    /// <summary>Combinations that restored the use without a proof that they are the smallest change: "worked together",
+    /// never a repair and never a reason to call a unit needed.</summary>
+    public IReadOnlyList<AccessWorkedTogether> WorkedTogether { get; init; } = [];
+
+    /// <summary>The previous state the use was decided against (plan 10R.4): the previous arm, (i) with its mods, or (ii).</summary>
+    public AccessPreviousState? PreviousState { get; init; }
+}
 
 /// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
 public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDictionary<NotAssessedCode, int> NotAssessed,
@@ -49,7 +78,11 @@ public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDict
 /// <summary>One access check's result. <paramref name="Implemented"/> is false only for the stage-S0 stubs.</summary>
 public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, AccessConfigurationIdentity? Configuration,
                                        IReadOnlyList<AccessUseResult> Uses, IReadOnlyList<AccessCoverage> Coverage,
-                                       IReadOnlyList<AccessRow> BaseAnswers);
+                                       IReadOnlyList<AccessRow> BaseAnswers)
+{
+    /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
+    public IReadOnlyList<AccessMeasurement> Measurements { get; init; } = [];
+}
 
 /// <summary>How a finding is shaped (plan 2.9, 9.4).</summary>
 public enum FindingShape
@@ -80,7 +113,11 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
 
 /// <summary>One saved row: (lost use, cause), its identity written by <see cref="AccessIdentity.Row"/>, its finding, its
 /// outcome and, after --base or a recheck, its two statuses.</summary>
-public sealed record AccessRow(string Identity, AccessUse Use, string Cause, string? FindingId, AccessOutcome Outcome, RowStatus? Status);
+public sealed record AccessRow(string Identity, AccessUse Use, string Cause, string? FindingId, AccessOutcome Outcome, RowStatus? Status)
+{
+    /// <summary>The previous state the row was decided against (plan 10R.4), stored with the row.</summary>
+    public AccessPreviousState? PreviousState { get; init; }
+}
 
 /// <summary>What AccessCauses returns for one or more check results: the findings and the rows they own.</summary>
 public sealed record AccessFindings(IReadOnlyList<AccessFinding> Findings, IReadOnlyList<AccessRow> Rows);
@@ -91,11 +128,31 @@ public enum AccessProgramState { Ran, Skipped, Stopped, Stale, Absent, Failed }
 /// <summary>One access program's receipt as the join reads it: state, result, and what both results must agree on before
 /// they are joined (plan 2.9 "The join").</summary>
 public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState State, AccessCheckResult? Result, string Arm,
-                                   string InputDigest, string Baseline, string Setup, string EvidenceVersion);
+                                   string InputDigest, string Baseline, string Setup, string EvidenceVersion)
+{
+    /// <summary>The arms compared and the selection record the program ran with (plan 10R.4: the join compares arm ids and the
+    /// selection record).</summary>
+    public AccessArmSelection? Arms { get; init; }
+
+    /// <summary>Why the NPC and player receipts cannot be joined, in two parts, or null when they agree on the candidate arm,
+    /// the arms and selection, the inputs, the previous state, the movement setup and the evidence version.</summary>
+    public static AccessSentence? Disagreement(AccessReceipt npc, AccessReceipt player)
+    {
+        string? what = npc.Arm != player.Arm ? $"The NPC check measured {AccessArmSelection.Words(npc.Arm)} and the player check {AccessArmSelection.Words(player.Arm)}"
+            : AccessArmSelection.Difference(npc.Arms, player.Arms, "the NPC check", "the player check") is { } arms ? arms
+            : npc.InputDigest != player.InputDigest ? "The NPC check and the player check read other plugins or files"
+            : npc.Baseline != player.Baseline ? "The NPC check and the player check compared against other previous load orders"
+            : npc.Setup != player.Setup ? $"The NPC check ran with the movement setup {npc.Setup} and the player check with {player.Setup}"
+            : npc.EvidenceVersion != player.EvidenceVersion ? $"The NPC check and the player check were made by two versions of the access checks ({npc.EvidenceVersion} and {player.EvidenceVersion})"
+            : null;
+        return what is null ? null : new(what + ".", AccessConfigurationIdentity.SideBySideOpen);
+    }
+}
 
 /// <summary>Another check's row the join may attach a finding to: its check, identity, the lost connection its saved proof
-/// names (an edge, link or obstacle key; null when it names none), and the navmesh record it is about, if any.</summary>
-public sealed record OtherCheckRow(string CheckId, string Identity, string? LostConnection, string? NavmeshRecord);
+/// names (null when it names none; it hosts only when <see cref="AccessConnections.Resolve"/> finds exactly one), and the
+/// navmesh record it is about, if any.</summary>
+public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnection? LostConnection, string? NavmeshRecord);
 
 /// <summary>Totals of a join: warnings by distinct finding id, lost uses counted once, impacts per class, uses listed under
 /// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.</summary>

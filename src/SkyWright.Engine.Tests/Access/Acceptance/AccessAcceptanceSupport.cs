@@ -25,6 +25,8 @@ public enum Show
     Repairs = 128,
     /// <summary>Not-assessed lines show the code without the sentence (where the plan names no sentence).</summary>
     CodesOnly = 256,
+    /// <summary>A player outcome's move (walk or jump) where it states one.</summary>
+    Moves = 512,
     Uses = NpcUses | PlayerUses,
     Default = Warnings | Uses | Totals,
 }
@@ -71,53 +73,104 @@ public sealed class Scene : IDisposable
     public void Focus(IEnumerable<FixtureRef> targets) => Focus(targets.ToArray());
 
     // ---- the standard hall --------------------------------------------------------------------------------------------
-    // Hall: x 0..1024, y 0..512, floor top at z 0, walls 256 high on four sides. Its only way in is a load door in the west
-    // wall from the fixture's exterior cell, whose ground (a slab 1024 x 1024 round the door) joins the edge of its window. The
-    // arrival inside is at (64, 256). The master's navmesh covers the hall in 64-unit squares; the door triangle is by the door.
+    // Hall: x 0..1024, y 0..512 (the chair hall of cases 1 and 2: x 0..1792, y 0..1024), floor top at z 0, walls 256 high on
+    // four sides. Its only way in is a load door in the west wall at y 256 from the fixture's exterior cell, whose ground (a
+    // slab 1024 x 1024 round the door) joins the edge of its window. The arrival inside is at (64, 256). The master's navmesh
+    // covers the hall in 64-unit squares; the door triangle is by the door.
 
     public const float HallX = 1024, HallY = 512;
+    /// <summary>The chair hall of cases 1 and 2: wide enough for 20 chairs with clear rows and room round each.</summary>
+    public const float ChairHallX = 1792, ChairHallY = 1024;
+
+    /// <summary>The size of the hall this scene built (<see cref="HallX"/> by <see cref="HallY"/> unless it is the chair hall).</summary>
+    public float Width { get; private set; } = HallX;
+    public float Depth { get; private set; } = HallY;
+
+    /// <summary>The chair hall (<see cref="ChairHallX"/> by <see cref="ChairHallY"/>) for the 20 default chairs.</summary>
+    public FixtureRoom BuildChairHall(string name = "Hall", Func<float, float, bool>? omitNav = null) =>
+        BuildHall(name, omitNav, width: ChairHallX, depth: ChairHallY);
 
     /// <summary>The standard hall; with <paramref name="pitX"/> its floor leaves out that band of x (a pit with nothing below).</summary>
-    public FixtureRoom BuildHall(string name = "Hall", Func<float, float, bool>? omitNav = null, (float From, float To)? pitX = null, bool outsideDoor = true)
+    public FixtureRoom BuildHall(string name = "Hall", Func<float, float, bool>? omitNav = null, (float From, float To)? pitX = null, bool outsideDoor = true,
+                                 float width = HallX, float depth = HallY, Action<NavShape>? addNav = null)
     {
+        Width = width; Depth = depth;
         var hall = L(F.Room(name));
         var m = F.Master;
-        if (pitX is { } pit) { m.Floor(hall, 0, 0, pit.From, HallY); m.Floor(hall, pit.To, 0, HallX, HallY); }
-        else m.Floor(hall, 0, 0, HallX, HallY);
-        m.Wall(hall, new Vector2(0, 0), new Vector2(HallX, 0));
-        m.Wall(hall, new Vector2(HallX, 0), new Vector2(HallX, HallY));
-        m.Wall(hall, new Vector2(HallX, HallY), new Vector2(0, HallY));
-        m.Wall(hall, new Vector2(0, HallY), new Vector2(0, 0));
-        if (!outsideDoor) { m.Navmesh(hall, HallNav(omitNav)); return hall; }
-        var (inside, outside) = m.LoadDoorOutside(hall, new Vector3(8, 256, 0), 0, new Vector3(64, 256, 0),
-                                                  new Vector3(-512, 256, 0), MathF.PI, new Vector3(-600, 256, 0));
+        if (pitX is { } pit) { m.Floor(hall, 0, 0, pit.From, depth); m.Floor(hall, pit.To, 0, width, depth); }
+        else m.Floor(hall, 0, 0, width, depth);
+        m.Wall(hall, new Vector2(0, 0), new Vector2(width, 0));
+        m.Wall(hall, new Vector2(width, 0), new Vector2(width, depth));
+        m.Wall(hall, new Vector2(width, depth), new Vector2(0, depth));
+        m.Wall(hall, new Vector2(0, depth), new Vector2(0, 0));
+        var nav = HallNav(omitNav, width, depth);
+        addNav?.Invoke(nav);
+        if (!outsideDoor) { m.Navmesh(hall, nav); return hall; }
+        var (inside, outside) = m.LoadDoorOutside(hall, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0),
+                                                  new Vector3(-512, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(-600, 256, 0));
         L(inside, "hall door"); L(outside, "outside door");
         m.SolidOutside(new Vector3(-512, 256, -16), new Vector3(1024, 1024, 16));
         HallDoor = inside;
-        m.Navmesh(hall, HallNav(omitNav).DoorAt(new Vector2(32, 256), inside.Key));
+        m.Navmesh(hall, nav.DoorAt(new Vector2(32, 256), inside.Key));
         return hall;
     }
 
     public FixtureRef? HallDoor { get; private set; }
 
-    public static NavShape HallNav(Func<float, float, bool>? omit = null) => NavShape.Grid(0, 0, HallX, HallY, 0, 64, omit);
+    /// <summary>The record yaw that turns a model's +y axis (a door's or an actor's front) onto <paramref name="direction"/>:
+    /// stated as a matrix and turned into the record's angles by the engine's own inverse (SpatialOverlap.RefrAngles), as
+    /// <see cref="FixturePlugin.YawAlong"/> does for +x. A load door faces into its room, so its 128 u width lies along the
+    /// wall, and the player arriving through it faces into the room too.</summary>
+    public static float FacingYaw(Vector2 direction) =>
+        SpatialOverlap.RefrAngles(Matrix4x4.CreateRotationZ(MathF.Atan2(direction.Y, direction.X) - MathF.PI / 2)).Z;
+
+    /// <summary>The wall a later plugin stands across the hall's north-east corner, from (800, 512) to (1024, 288): it closes
+    /// the corner off cleanly, 28 u clear of a chair at (960, 440).</summary>
+    public static readonly (Vector2 From, Vector2 To) CornerWall = (new Vector2(800, 512), new Vector2(1024, 288));
+
+    /// <summary>Add one square of walking ground from x0..x1, y0..y1, its west edge at <paramref name="zWest"/> and its east
+    /// edge at <paramref name="zEast"/> (a ramp when they differ), split as <see cref="NavShape.Grid"/> splits its squares, so
+    /// it links to the grid's squares where their edges meet.</summary>
+    public static void Square(NavShape nav, float x0, float y0, float x1, float y1, float zWest, float zEast)
+    {
+        Vector3 a = new(x0, y0, zWest), b = new(x1, y0, zEast), c = new(x1, y1, zEast), d = new(x0, y1, zWest);
+        nav.Triangles.Add((a, b, c, false));
+        nav.Triangles.Add((a, c, d, false));
+    }
+
+    public static NavShape HallNav(Func<float, float, bool>? omit = null, float width = HallX, float depth = HallY) =>
+        NavShape.Grid(0, 0, width, depth, 0, 64, omit);
+
+    /// <summary>The two triangles of <paramref name="shape"/> that share the edge from <paramref name="a"/> to <paramref name="b"/>
+    /// (by their index in the shape as written), for naming a lost edge.</summary>
+    public static (int From, int To) TrianglesAcross(NavShape shape, Vector3 a, Vector3 b)
+    {
+        static bool Has(Vector3 p, (Vector3 A, Vector3 B, Vector3 C, bool Deleted) t) => t.A == p || t.B == p || t.C == p;
+        var hits = Enumerable.Range(0, shape.Triangles.Count).Where(i => Has(a, shape.Triangles[i]) && Has(b, shape.Triangles[i])).ToList();
+        if (hits.Count != 2) throw new InvalidOperationException($"the fixture's navmesh has {hits.Count} triangles on the edge {a} to {b}, not 2");
+        return (hits[0], hits[1]);
+    }
 
     /// <summary>The navmesh as a later plugin states it, with the hall door's triangle kept.</summary>
-    public NavShape HallNavWithDoor(Func<float, float, bool>? omit = null) => HallNav(omit).DoorAt(new Vector2(32, 256), HallDoor!.Key);
+    public NavShape HallNavWithDoor(Func<float, float, bool>? omit = null) => HallNav(omit, Width, Depth).DoorAt(new Vector2(32, 256), HallDoor!.Key);
 
-    /// <summary>Column and row spacing of the chairs: a chair is 48 x 48, so 92 leaves 44 u between neighbours (an NPC of the
-    /// test calibration's radius 22) and 120 leaves 72 u in front of each row.</summary>
-    public const float ChairColumnSpacing = 92, ChairRowSpacing = 120;
+    /// <summary>Column and row spacing of the chairs: a chair is 48 x 48, so 144 leaves 96 u between neighbours (more than twice
+    /// the 44 u an NPC of the test calibration's radius 22 needs) and 176 leaves 128 u in front of each row, so a body standing
+    /// at one chair's front (26 to 70 u from its edge) is clear of the row behind and a 40 u cupboard in front of one chair
+    /// leaves a 76 u lane past it.</summary>
+    public const float ChairColumnSpacing = 144, ChairRowSpacing = 176;
 
     /// <summary><paramref name="count"/> chairs of the master in rows of five from (<paramref name="fromX"/>, <paramref name="y"/>)
-    /// eastwards, each further row <see cref="ChairRowSpacing"/> to the south, each chair facing south. The default 20 fill the
-    /// hall east of x 584 (x 608..976, y 468..108); <paramref name="toX"/> is kept for the one-chair calls and must not be
-    /// passed below the last column.</summary>
-    public List<FixtureRef> Chairs(FixtureRoom hall, int count = 20, float fromX = 608, float toX = 976, float y = 468, FormKey? chairBase = null)
+    /// eastwards, each further row <see cref="ChairRowSpacing"/> to the south, each chair facing south. The default 20 stand in
+    /// the chair hall (<see cref="BuildChairHall"/>) east of x 1064 (x 1088..1664, y 880..352); <paramref name="toX"/> is kept
+    /// for the one-chair calls and must not be passed below the last column.</summary>
+    public List<FixtureRef> Chairs(FixtureRoom hall, int count = 20, float fromX = 1088, float toX = 1664, float y = 880, FormKey? chairBase = null)
     {
         var b = chairBase ?? F.Chair();
         var list = new List<FixtureRef>();
         int perRow = Math.Min(count, 5);
+        if (count > 1 && fromX + (perRow - 1) * ChairColumnSpacing + 24 > Width - 64)
+            throw new ArgumentException($"{count} chairs from x {fromX} need the chair hall (BuildChairHall), not a hall {Width} wide");
         if (count > 1 && fromX + (perRow - 1) * ChairColumnSpacing > toX + 0.01f)
             throw new ArgumentException($"{count} chairs in rows of {perRow} from x {fromX} do not fit before x {toX}");
         for (int i = 0; i < count; i++)
@@ -142,9 +195,18 @@ public sealed class Scene : IDisposable
                                   AccessCheckResult? baseResult = null, string testFile = "test-measured.json")
     {
         var (table, sha) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
+        var selected = Selected(order);
         return new AccessCheckInput(Order.Of([.. order]), Calibration(cal, testFile), Reader, table, sha, setup ?? Ordinary,
-                                    limits ?? AccessLimits.Default, null, baseResult);
+                                    limits ?? AccessLimits.Default, null, baseResult)
+        { Arms = Selection(order), Scenes = new FixtureSceneSource(this, order, selected) };
     }
+
+    /// <summary>The mods a fixture run evaluates: every plugin of the order but the fixture's master, an in-place selection.</summary>
+    public IReadOnlyList<FixturePlugin> Selected(IReadOnlyList<FixturePlugin> order) => order.Where(p => p.Key != F.Master.Key).ToList();
+
+    /// <summary>The selection record of a fixture run (plan 10R.2): an in-place entry, one mod per selected plugin.</summary>
+    public AccessArmSelection Selection(IReadOnlyList<FixturePlugin> order) =>
+        AccessArmSelection.InPlace([.. Selected(order).Select(p => new AccessSelectedMod(p.FileName, [p.FileName], []))]);
 
     public AccessMeshFacts? Reader(string path) => F.Lookup(path) is { } m
         ? new AccessMeshFacts(m.Collision.Select(b => new AccessBox(b.Min, b.Max, b.Layer)).ToList(),
@@ -153,8 +215,10 @@ public sealed class Scene : IDisposable
                               m.Complete, m.Provider)
         : null;
 
-    public static AccessReceipt Receipt(AccessCheckResult r, AccessProgramState state = AccessProgramState.Ran, string setup = MovementSetup.OrdinaryName) =>
-        new(r.Kind, state, state == AccessProgramState.Ran ? r : null, "arm-a", "inputs-1", "baseline-1", setup, AccessConfigurationIdentity.CurrentModelVersion);
+    public static AccessReceipt Receipt(AccessCheckResult r, AccessProgramState state = AccessProgramState.Ran, string setup = MovementSetup.OrdinaryName,
+                                        AccessArmSelection? arms = null) =>
+        new(r.Kind, state, state == AccessProgramState.Ran ? r : null, AccessArms.Combined, "inputs-1", AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key,
+            setup, AccessConfigurationIdentity.CurrentModelVersion) { Arms = arms };
 
     public AccessRun Run(Cal cal, IReadOnlyList<FixturePlugin> order, ActiveSetup? setup = null, AccessLimits? limits = null,
                          IReadOnlyList<OtherCheckRow>? others = null, string testFile = "test-measured.json")
@@ -164,7 +228,8 @@ public sealed class Scene : IDisposable
         var player = PlayerAccessCheck.Run(input);
         var findings = AccessCauses.Findings([npc, player]);
         string setupName = (setup ?? Ordinary).Setup?.Name ?? "not identified";
-        var join = AccessJoin.Join(Receipt(npc, setup: setupName), Receipt(player, setup: setupName), others ?? []);
+        var arms = Selection(order);
+        var join = AccessJoin.Join(Receipt(npc, setup: setupName, arms: arms), Receipt(player, setup: setupName, arms: arms), others ?? []);
         return new AccessRun(npc, player, findings, join);
     }
 
@@ -187,7 +252,7 @@ public sealed class Scene : IDisposable
         {
             var t = r.Join.Totals;
             sb.Append($"totals: warnings {t.Warnings}, lost uses {t.LostUses}, npc impacts {t.NpcImpacts}, player impacts {t.PlayerImpacts}, " +
-                      $"listed under several {t.ListedUnderSeveral}, inside one mod {t.InsideOneMod}\n");
+                      $"listed under several {t.ListedUnderSeveral}, with its masters alone {t.InsideOneMod}\n");
         }
         return sb.ToString();
     }
@@ -202,7 +267,7 @@ public sealed class Scene : IDisposable
         if (f.HostedBy is not null) sb.Append(" hosted by ").Append(Sub(f.HostedBy));
         foreach (var refId in f.RefersTo.Select(x => byId.TryGetValue(x, out var u) ? "[" + u + "]" : Sub(x)).Order(StringComparer.Ordinal))
             sb.Append(" refers to ").Append(refId);
-        if (f.InsideOneMod is not null) sb.Append(" inside ").Append(f.InsideOneMod);
+        if (f.InsideOneMod is not null) sb.Append(" with its masters alone ").Append(f.InsideOneMod);
         sb.Append('\n');
         if (show.HasFlag(Show.Impacts))
             foreach (var line in f.Impacts.Select(Impact).Order(StringComparer.Ordinal)) sb.Append(line);
@@ -235,7 +300,7 @@ public sealed class Scene : IDisposable
         {
             s += "; repairs: " + (u.Repairs.Count == 0 ? "none" : string.Join(" or ", u.Repairs.Select(r => $"[{Sub(r.Combination)}] {r.Strength}").Order(StringComparer.Ordinal)));
             s += "; needed: " + (u.Needed.Count == 0 ? "none" : string.Join(" + ", u.Needed.Select(n => Sub(n.Unit.FormKey)).Order(StringComparer.Ordinal)));
-            if (u.Search?.StoppedAt is { } stop) s += $"; search stopped: \"{Sub(stop)}\"";
+            if (u.Search?.StoppedAt is { } stop) s += $"; search stopped: \"{Sub(stop.Sentence)}\"";
         }
         return s;
     }
@@ -246,9 +311,10 @@ public sealed class Scene : IDisposable
         if (o.Mod is not null) s += $" by {o.Mod}";
         bool codes = show.HasFlag(Show.CodesOnly);
         if (o.Reason is not null) s += codes ? $": {o.Reason.Code}" : $": {o.Reason.Code} \"{Sub(o.Reason.Sentence)}\"";
-        foreach (var a in o.AlsoWithheldBy) s += codes ? $"; also withheld: {a.Code}" : $"; also withheld: {a.Code} \"{Sub(a.Sentence)}\"";
-        if (o.Condition is not null) s += $" (if {o.Condition.Kind} {o.Condition.Subject}: {o.Condition.State})";
+        foreach (var a in o.AlsoWithheldBy) s += codes ? $"; also withheld: {a.Reason.Code}" : $"; also withheld: {a.Reason.Code} \"{Sub(a.Reason.Sentence)}\"";
+        foreach (var c in o.Conditions) s += $" (if {c.Kind} {c.Subject}: {c.State})";
         if (o.Note is not null) s += $" [{Sub(o.Note)}]";
+        if (show.HasFlag(Show.Moves) && o.Move is { } move) s += $"; move {move}";
         return s;
     }
 
@@ -305,7 +371,7 @@ public sealed class Expect
         if (show.HasFlag(Show.PlayerUses) && _playerShown) Uses(sb, "player", _playerCount, _player);
         if (show.HasFlag(Show.Rows)) foreach (var r in _rows.Order(StringComparer.Ordinal)) sb.Append("row ").Append(r).Append('\n');
         if (show.HasFlag(Show.Totals) && _totals is { } t)
-            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]}, listed under several {t[4]}, inside one mod {t[5]}\n");
+            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]}, listed under several {t[4]}, with its masters alone {t[5]}\n");
         return sb.ToString();
     }
 
@@ -328,5 +394,38 @@ public static class Say
     public static string NACode(AccessStep step, NotAssessedCode code) => $"NotAssessed at {step}: {code}";
 
     public static string Lost(AccessStep step) => $"Lost at {step}";
+
+    /// <summary>A note on a use, as the rendering prints one: a seat sentence of plan 11.6 among them.</summary>
+    public static string Note(AccessSentence s) => $"; note \"{s.Text}\"";
     public static string Ok(AccessStep step) => $"Accessible at {step}";
+}
+
+/// <summary>The fixtures' scene source (plan 10R.7): each arm of an in-place entry, and (i) and (ii), as the fixture's own
+/// plugins in load order, with the fixture's mesh reader. The fixture plugins cannot yet be written with a unit undone, so an
+/// undo set is answered with the reason it was not built; the blame search (stage S2) extends this with the harness's undo.</summary>
+public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin> order, IReadOnlyList<FixturePlugin> selected) : IAccessSceneSource
+{
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
+    {
+        var plugins = Plugins(arm);
+        if (plugins is null) return new(arm, undo, [], null, $"the test scene has no setup named '{arm}'");
+        if (undo.Count > 0) return new(arm, undo, [], null, $"the test scene cannot write its plugins with {string.Join(" and ", undo.Select(u => u.Label ?? u.Cause))} undone");
+        return new(arm, [], scene.Order.Of([.. plugins]), scene.Reader);
+    }
+
+    IReadOnlyList<FixturePlugin>? Plugins(string arm)
+    {
+        var without = order.Where(p => !selected.Contains(p)).ToList();
+        if (arm == AccessArms.Combined) return order;
+        if (arm == AccessArms.WithoutSelection || arm == AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key) return without;
+        if (AccessPreviousState.Parse(arm) is not { } prev) return null;
+        var named = selected.Where(p => prev.Mods.Contains(p.FileName, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (named.Count != prev.Mods.Count) return null;
+        if (prev.Kind == AccessPreviousKind.ModsOwnArm) return order.Where(p => without.Contains(p) || named.Contains(p)).ToList();
+        // (ii): the mod and the closure of its masters, in load order
+        var closure = new HashSet<FixturePlugin>();
+        void Add(FixturePlugin p) { if (closure.Add(p)) foreach (var m in p.Masters) Add(m); }
+        Add(named[0]);
+        return order.Where(closure.Contains).ToList();
+    }
 }

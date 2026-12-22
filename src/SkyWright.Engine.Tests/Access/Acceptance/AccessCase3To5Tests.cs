@@ -12,22 +12,27 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 
 public class AccessCase3OneWallTests
 {
-    // One chair in the hall's north-east corner, facing south. A later plugin adds one wall across the corner (from (860, 512)
-    // to (1024, 348)), closing the chair off from the rest of the hall for NPCs and the player alike; the navmesh is unchanged.
-    static (Scene S, FixtureRef Chair, FixturePlugin WallPlugin, FixtureRef Wall) Build(bool sideEntry)
+    // One chair in the hall's north-east corner, facing south. A later plugin adds one wall across the corner (Scene.CornerWall,
+    // from (800, 512) to (1024, 288)), closing the chair off from the rest of the hall for NPCs and the player alike; the navmesh
+    // is unchanged. The player can still stand within reach of the chair on the hall side of the wall, so what the player
+    // loses is the line from the eye to the chair (AimLine), not every stance (the oracle tests show both).
+    internal const float SideChairX = 900;
+
+    internal static (Scene S, FixtureRef Chair, FixturePlugin WallPlugin, FixtureRef Wall) Build(bool sideEntry)
     {
         var s = new Scene("Ac3");
         var hall = s.BuildHall();
-        var chairBase = sideEntry
-            ? s.F.Chair("SideChair", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front"),
-                                      new FixtureEntry(new Vector3(-2, 0, 34), -MathF.PI / 2, "Sit", "Left")])
-            : s.F.Chair();
-        var chair = s.Chairs(hall, 1, 960, 960, 440, chairBase)[0];
+        // the side-entry chair has one entry marker allowing Front and Left at heading 0; which world side Left names is the
+        // calibration's declared sense (seat.entry-side-sense), so the verdicts of 3b read it, and the test files declare the
+        // seated actor's left: east for a chair facing south
+        var chairBase = sideEntry ? s.F.Chair("SideChair", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front, Left")]) : s.F.Chair();
+        float x = sideEntry ? SideChairX : 960;
+        var chair = s.Chairs(hall, 1, x, x, 440, chairBase)[0];
         var plugin = s.F.Plugin("Wall");
         // with a side entry the wall is short and stands only in front of the chair: the left approach survives
         var wall = sideEntry
-            ? s.L(plugin.Wall(hall, new Vector2(920, 392), new Vector2(1024, 392)), "wall")
-            : s.L(plugin.Wall(hall, new Vector2(860, 512), new Vector2(1024, 348)), "wall");
+            ? s.L(plugin.Wall(hall, new Vector2(SideChairX - 40, 392), new Vector2(SideChairX + 40, 392)), "wall")
+            : s.L(plugin.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
         s.Focus(chair);
         return (s, chair, plugin, wall);
     }
@@ -37,18 +42,18 @@ public class AccessCase3OneWallTests
     [InlineData(Cal.Shipped)]
     public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged(Cal cal)
     {
-        var (s, _, plugin, wall) = Build(sideEntry: false);
+        var (s, chair, plugin, wall) = Build(sideEntry: false);
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
             s.Check(new Expect().Warnings(1)
                      .Finding($"finding OneUnit [wall by {plugin.FileName}] npc 1 player 1")
                      .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
-                     .Player(1, (1, Lost(Step.StanceReached)))
+                     .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 2, 1, 1), run);
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall))))), run, Show.Warnings | Show.NpcUses);
+                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("width", "317"), ("target", s.Name(chair))))), run, Show.Warnings | Show.NpcUses);
     }
 
     [Theory]
@@ -56,53 +61,77 @@ public class AccessCase3OneWallTests
     [InlineData(Cal.Shipped)]
     public void With_a_surviving_side_entry_the_lost_front_approach_is_a_note(Cal cal)
     {
-        var (s, _, plugin, wall) = Build(sideEntry: true);
+        // Plan 11.7: the short wall (80 u long, 16 thick) closes the front only. The chair's left is an entry its marker allows
+        // and stays physically open, so the NPC's use passes by its own steps through that entry (the way to the left stance,
+        // the body room there and the sweep into the seat; the oracle shows each); the note only names the open space. In the
+        // shipped file the side entry's sense is open, so the front approach stands and the wall across 80 u of its walking
+        // ground withholds it.
+        var (s, chair, plugin, wall) = Build(sideEntry: true);
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
             s.Check(new Expect().Warnings(0)
-                     .Npc(1, (1, "PreservedWithLostOption at Completion [lost the front approach]"))
+                     .Npc(1, (1, Ok(Step.Completion) + Note(AccessSentences.SeatFrontBlockedSideOpen(s.Name(wall), s.Name(chair), "left"))))
                      .Totals(0, 0, 0, 0), run, Show.Warnings | Show.NpcUses | Show.Totals);
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall))))), run, Show.Warnings | Show.NpcUses);
+                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("width", "80"), ("target", s.Name(chair))))), run, Show.Warnings | Show.NpcUses);
     }
 }
 
 public class AccessCase4BarrierTests
 {
-    // The master is Skyrim.esm so the collision marker keeps its game FormKey and the marker table settles it (solid to the
-    // player, not to NPCs). A later plugin puts a marker box 4 u thick and 256 high across the chair's front, from x 900 to
-    // 1020 at y 400: the player can stand in front of it, but every line from the eye to the chair meets it. NPCs walk the
-    // unchanged navmesh through it and sit.
-    static (Scene S, FixtureRef Chair, FixturePlugin Plugin, FixtureRef Barrier) Build()
+    // Case 4 as a pure aim case (Codex's S0 review item 3; the S1 lane's fault 7). The chair (960, 440, facing south) stands
+    // in a pocket in the hall's north-east corner, x 872..1016, y 360..504. The master walls the pocket's west side (x 856..872,
+    // y 344..384) and gives NPCs a way in of their own: a corridor along the north wall (y 384..504) from x 640, whose mouth is
+    // a step 60 u high (x 640..704). NPC walking ground ramps over it (the test calibration's npc.step-up is 64); the player can
+    // neither step (40) nor jump (48 standing, 56 running) onto it. A later plugin adds a screen, a SKYL_STATIC wall 16 thick
+    // and 256 high, across the pocket's south side (y 344..360, x 864 to the east wall): the player still stands within reach
+    // (92 u from the chair) but every line from the eye to the chair meets the screen; NPCs come round by the corridor and sit
+    // by the front entry. Nothing passes through anything: the screen stops bodies and the line, each by its own declared row
+    // (layers.static.blocks-npc-body, layers.static.blocks-player-body, layers.static.stops-aim). The oracle tests prove the
+    // NPC's other way, the player's stance and that no line reaches the chair.
+    internal static (Scene S, FixtureRef Chair, FixturePlugin Plugin, FixtureRef Screen, FixtureRef Step) Build()
     {
-        var s = new Scene("Ac4", masterName: "Skyrim");
-        var hall = s.BuildHall();
+        var s = new Scene("Ac4");
+        // the corridor's squares over the step (x 576..768, y 384..512) are a ramp up, the step's top and a ramp down
+        var hall = s.BuildHall(omitNav: (x, y) => y > 384 && x > 576 && x < 768, addNav: nav =>
+        {
+            foreach (var (y0, y1) in new[] { (384f, 448f), (448f, 512f) })
+            {
+                Scene.Square(nav, 576, y0, 640, y1, 0, 60);
+                Scene.Square(nav, 640, y0, 704, y1, 60, 60);
+                Scene.Square(nav, 704, y0, 768, y1, 60, 0);
+            }
+        });
+        var m = s.F.Master;
+        s.L(m.Solid(hall, new Vector3(864, 364, 0), new Vector3(16, 40, 256)), "pocket wall");
+        s.L(m.Solid(hall, new Vector3(752, 376, 0), new Vector3(224, 16, 256)), "corridor wall");
+        var step = s.L(m.Solid(hall, new Vector3(672, 448, 0), new Vector3(64, 128, 60)), "step");
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
-        var plugin = s.F.Plugin("Barrier");
-        var barrier = s.L(plugin.Marker(hall, s.F.CollisionMarker, new Vector3(960, 400, 128), new Vector3(120, 4, 256)), "barrier");
+        var plugin = s.F.Plugin("Screen");
+        var screen = s.L(plugin.Solid(hall, new Vector3(944, 352, 0), new Vector3(160, 16, 256)), "screen");
         s.Focus(chair);
-        return (s, chair, plugin, barrier);
+        return (s, chair, plugin, screen, step);
     }
 
     [Theory]
     [InlineData(Cal.Test)]
     [InlineData(Cal.Shipped)]
-    public void A_barrier_stops_the_players_line_while_NPCs_sit(Cal cal)
+    public void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit(Cal cal)
     {
-        var (s, chair, plugin, barrier) = Build();
+        var (s, chair, plugin, screen, _) = Build();
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
             s.Check(new Expect().Warnings(1)
-                     .Finding($"finding OneUnit [barrier by {plugin.FileName}] npc 0 player 1")
+                     .Finding($"finding OneUnit [screen by {plugin.FileName}] npc 0 player 1")
                      .Npc(1, (1, Ok(Step.Completion)))
                      .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 1, 0, 1), run);
         else
             s.Check(new Expect().Warnings(0)
-                     .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(barrier)), ("target", s.Name(chair))))),
+                     .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(screen)), ("mod", plugin.FileName), ("target", s.Name(chair))))),
                     run, Show.Warnings | Show.PlayerUses);
     }
 }
@@ -157,11 +186,11 @@ public class AccessCase5LedgeJumpTests
     [Fact]
     public void With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning()
     {
-        var (s, _, plugin, _) = Build();
+        var (s, chair, plugin, _) = Build();
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, plugin], Scene.NotIdentified);
         s.Check(new Expect().Warnings(0)
-                 .Player(1, (1, NA(Step.StanceReached, Code.SetupNotIdentified) +
+                 .Player(1, (1, NA(Step.StanceReached, Code.SetupNotIdentified, ("target", s.Name(chair)), ("mods", "none")) +
                                 "; Lost at StanceReached (if MovementSetup ordinary: NotIdentified)" +
                                 "; Accessible at Completion (if MovementSetup C1: NotIdentified)"))
                  .Totals(0, 0, 0, 0), run, Show.Warnings | Show.PlayerUses | Show.BySetup | Show.Totals);
@@ -174,7 +203,7 @@ public class AccessCase5LedgeJumpTests
         using var _s = s;
         var run = s.Run(Cal.Shipped, [s.F.Master, plugin], Scene.Ordinary);
         s.Check(new Expect().Warnings(0)
-                 .Player(1, (1, NA(Step.StanceReached, Code.JumpLimitsUnmeasured, ("place", hall.EditorId), ("target", s.Name(chair))))),
+                 .Player(1, (1, NA(Step.StanceReached, Code.JumpLimitsUnmeasured, ("place", hall.EditorId), ("target", s.Name(chair)), ("height", "130")))),
                 run, Show.Warnings | Show.PlayerUses);
     }
 }
