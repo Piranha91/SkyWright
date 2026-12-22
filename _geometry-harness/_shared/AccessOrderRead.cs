@@ -46,6 +46,12 @@ public sealed class AccessOrderRead
     readonly Dictionary<FormKey, List<(int P, string? EditorId, IReadOnlyList<FormKey> Targets)>> _packages = new();
     readonly Dictionary<(FormKey Quest, uint Alias), List<(int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages)>> _aliases = new();
     readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior)>> _doorLast = new();
+    // what a placed actor's height is read from (plan 13.55 (3)): every plugin's version of each NPC's traits, race heights
+    // and levelled NPC lists, so a subset of the plugins reads its own winners
+    readonly Dictionary<FormKey, List<(int P, NpcTraits N)>> _npcTraits = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted)>> _races = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId)>> _leveledNpcs = new();
+    sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted);
     static void Note<K, V>(Dictionary<K, List<V>> d, K k, V v) where K : notnull { if (!d.TryGetValue(k, out var l)) d[k] = l = new(1); l.Add(v); }
     static bool Last<V>(List<V>? versions, Func<V, int> plugin, PluginSet? set, out V v)
     {
@@ -163,7 +169,14 @@ public sealed class AccessOrderRead
             else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) _otherBases.Add(rec.FormKey);
             switch (rec)
             {
-                case INpcGetter npc: Note(_npcPackages, npc.FormKey, (p, (IReadOnlyList<FormKey>)npc.Packages.Select(k => k.FormKey).ToList())); break;
+                case INpcGetter npc:
+                    Note(_npcPackages, npc.FormKey, (p, (IReadOnlyList<FormKey>)npc.Packages.Select(k => k.FormKey).ToList()));
+                    Note(_npcTraits, npc.FormKey, (p, new NpcTraits(npc.EditorID, npc.Race.FormKey, npc.Template.FormKeyNullable is { IsNull: false } t ? t : null,
+                        npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Traits), npc.Configuration.Flags.HasFlag(NpcConfiguration.Flag.Female),
+                        npc.Height, npc.IsDeleted)));
+                    break;
+                case IRaceGetter race: Note(_races, race.FormKey, (p, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted)); break;
+                case ILeveledNpcGetter list: Note(_leveledNpcs, list.FormKey, (p, list.EditorID)); break;
                 case IPackageGetter pk:
                     Note(_packages, pk.FormKey, (p, pk.EditorID, (IReadOnlyList<FormKey>)pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
                         .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList()));
@@ -628,9 +641,54 @@ public sealed class AccessOrderRead
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16].ToLowerInvariant();
     }
 
-    /// <summary>The scene inputs of a view: every reference with its base, presence and lock.</summary>
+    /// <summary>The scene inputs of a view: every reference with its base, presence and lock, and each placed actor's heights
+    /// (<see cref="ActorHeightOf"/>).</summary>
     public IReadOnlyList<AccessSceneInputRef> SceneInputs(View v) =>
-        v.Refs.Select(r => new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock)).ToList();
+        v.Refs.Select(r =>
+        {
+            var input = new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock);
+            if (r.Ref.RecordType != "PlacedNpc") return input;
+            var h = ActorHeightOf(r.Ref, v.Set);
+            return input with { ActorHeight = h, ActorHeightFactor = h.Factor };
+        }).ToList();
+
+    /// <summary>A placed actor's heights in <paramref name="set"/>'s winning records (plan 13.55 (3)): the race's height for the
+    /// NPC's sex and the NPC record's own height, each named by its record and plugin; where the NPC record's template flags say
+    /// it takes its traits (race, sex, height) from its template, the template's, followed to the NPC that states them. The
+    /// placed reference's scale is kept apart. A levelled list on the way (the game picks the NPC when it loads), a template
+    /// that names nothing or no plugin defines, a circle of templates, and a race no plugin defines or whose height is not a
+    /// positive number leave the heights not read, with the reason.</summary>
+    public AccessActorHeight ActorHeightOf(PlacedRef actor, PluginSet set)
+    {
+        AccessActorHeight NotRead(string why) => new(null, null, null, null, actor.Scale, why);
+        string NpcName(FormKey k) => Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var v) && v.N.EditorId is { } e ? $"{e} ({k})" : k.ToString();
+        if (actor.Base is not { } start) return NotRead($"The actor {actor.FormKey} names no NPC record, so its height is not read.");
+        var seen = new List<FormKey>();
+        var k = start;
+        while (true)
+        {
+            if (seen.Contains(k)) return NotRead($"The templates of the NPC {NpcName(start)} lead back to {NpcName(k)} in a circle, so its height is not read.");
+            seen.Add(k);
+            if (Last(_leveledNpcs.GetValueOrDefault(k), x => x.P, set, out var list))
+                return NotRead($"The NPC {NpcName(start)} takes its race and height from the levelled list {list.EditorId ?? k.ToString()} ({k}), and the game picks the NPC from that list when it loads, so its height is not read.");
+            if (!Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var n) || n.N.Deleted)
+                return NotRead(k == start ? $"No plugin of this load order defines the NPC {k} that the actor {actor.FormKey} places, so its height is not read."
+                                          : $"The NPC {NpcName(start)} takes its race and height from the template {k}, which no plugin of this load order defines, so its height is not read.");
+            if (n.N.TemplateTraits)
+            {
+                if (n.N.Template is not { } t) return NotRead($"The NPC {NpcName(k)} takes its race and height from a template but names none, so its height is not read.");
+                k = t; continue;
+            }
+            string npc = $"{n.N.EditorId ?? k.ToString()} ({k}) from {Names[n.P]}";
+            if (!Last(_races.GetValueOrDefault(n.N.Race), x => x.P, set, out var race) || race.Deleted)
+                return NotRead($"No plugin of this load order defines the race {n.N.Race} of the NPC {npc}, so its height is not read.");
+            float rh = n.N.Female ? race.Female : race.Male;
+            string raceName = $"{race.EditorId ?? n.N.Race.ToString()} ({n.N.Race}) from {Names[race.P]}, {(n.N.Female ? "female" : "male")} height";
+            if (!(rh > 0 && float.IsFinite(rh))) return NotRead($"The race {raceName} is {rh.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so the height of the NPC {npc} is not read.");
+            if (!(n.N.Height > 0 && float.IsFinite(n.N.Height))) return NotRead($"The NPC {npc} has the height {n.N.Height.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so its height is not read.");
+            return new AccessActorHeight(rh, raceName, n.N.Height, npc, actor.Scale, null);
+        }
+    }
 
     /// <summary>What the scene reads of a model's bytes: every collision body's triangles on its layer (phantoms left out: they
     /// stop nothing), the furniture entries (MeshAnchor), whether every solid body was read in full (NifGeometry), and the

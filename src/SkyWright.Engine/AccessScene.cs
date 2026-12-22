@@ -51,6 +51,20 @@ public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBas
     /// <summary>For a placed actor: its race's height times its own height setting, before its placed scale (null: either
     /// could not be read, or the reference is not an actor).</summary>
     public float? ActorHeightFactor { get; init; }
+
+    /// <summary>For a placed actor: its heights as the load order gives them, each with its source, or why they were not read
+    /// (null: the reference is not an actor, or the caller did not read heights).</summary>
+    public AccessActorHeight? ActorHeight { get; init; }
+}
+
+/// <summary>A placed actor's height as the load order gives it: the race's height for the NPC's sex and the NPC record's own
+/// height setting, each with the record it was read from (plugin and record), and the placed reference's scale on its own,
+/// never multiplied into <see cref="Factor"/>. Where the reader cannot tell (a levelled actor, a template it cannot follow, a
+/// race or NPC no plugin defines), <see cref="NotReadWhy"/> says why in one sentence and both heights are null.</summary>
+public sealed record AccessActorHeight(float? RaceHeight, string? RaceSource, float? OwnHeight, string? OwnSource, float PlacedScale, string? NotReadWhy)
+{
+    /// <summary>The race's height times the own height setting, before the placed scale (null: not read).</summary>
+    public float? Factor => NotReadWhy is null && RaceHeight is { } r && OwnHeight is { } o ? r * o : null;
 }
 
 /// <summary>What reading one model file gave: the path, the mod or archive providing it, the content hash of the bytes read
@@ -95,6 +109,9 @@ public sealed record AccessActorFacts(int Ref, FormKey? Npc)
     /// <summary>The actor's standing height in units (plan 13.38 (2)): 128 times its race's height, its own height setting and
     /// its placed scale; null when any of them could not be read.</summary>
     public float? StandingHeight { get; init; }
+
+    /// <summary>The actor's heights as the reader gave them, each part on its own with its source (null: not given).</summary>
+    public AccessActorHeight? Height { get; init; }
 }
 
 /// <summary>One navmesh record of the view as it will be walked (links already matched by the caller), with its plugin.</summary>
@@ -182,7 +199,7 @@ public static class AccessSceneBuilder
                 }
             }
             else if (role == AccessRefRole.Actor)
-                actors.Add(new AccessActorFacts(idx, r.Base) { StandingHeight = input.ActorHeightFactor is { } f ? AccessNpcBody.StandingUnit * f * r.Scale : null });
+                actors.Add(new AccessActorFacts(idx, r.Base) { StandingHeight = input.ActorHeightFactor is { } f ? AccessNpcBody.StandingUnit * f * r.Scale : null, Height = input.ActorHeight });
             else if (b is not null && Bodied.Contains(b.RecordType))
             {
                 if (b.Model is null) state = AccessShapeState.NoModel;
