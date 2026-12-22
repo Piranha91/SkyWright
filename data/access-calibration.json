@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "shipped",
-  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. A unit of 'times standing height' is a fraction of the NPC's own standing height: 128 u times its race's height, its own height setting and its placed scale. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end.",
+  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts. A row may say what its ends were measured on in 'appliesTo': the NPC body ('actor': body adult, child or creature; raceHeight, ownHeight and placedScale, all applied when the NPC loads; underside flat or round; gait walk, run or fight), the collision 'layer' of the target, and 'conditions' every trial had. Such a row gives its ends only to a detector that states its own scope and matches every one of them (ForScope); any other caller reads the row as open, with the reason.",
   "earlierSourceRows": [
     "npc.step-up",
     "npc.narrowing",
@@ -329,59 +329,295 @@
     {
       "id": "npc.head-room",
       "row": "NPC head room",
-      "quantity": "the height of a solid's underside above a walking humanoid NPC's feet, as a fraction of the NPC's standing height (128 u times its race's height, its own height setting and its placed scale), at or above which it walks under",
+      "quantity": "the height of a solid's flat underside above a walking humanoid NPC's feet, in u, at or above which it walks under; the ends hold only for the NPC body the trials measured (appliesTo)",
       "type": "threshold",
       "favours": "lower",
-      "unit": "times standing height",
-      "status": "open",
-      "generous": null,
+      "unit": "u",
+      "status": "band",
+      "appliesTo": {
+        "actor": {
+          "body": "adult",
+          "raceHeight": 1.03,
+          "ownHeight": 1.0,
+          "placedScale": 1.0,
+          "underside": "flat",
+          "gait": "walk"
+        }
+      },
+      "generous": 128,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Open: neither end is measured. The strict end is the lowest fraction walked under every time; the generous end is the highest fraction refused every time. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03 (132 u nominal; 128 x 1.03 = 131.84 u), one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The record gives the heights from the navmesh, which floated 10.0 u over the collision floor at that station (its addendum Q24), so each underside stood about 10 u higher above the feet: each observation's low is the navmesh height and its high the height above the feet, both over 131.84 u. One walker and one attempt per rung in one game settle neither end under the lab's rule (plan 13.20). The expectation that an NPC walks under a solid whose underside is higher than its own standing height is provisional: it is what the two highest rungs of the lab's overhead ladder test, it settles nothing and no rule may use it.",
-      "counts": [],
+      "strict": 136,
+      "strictInclusive": true,
+      "known": "Both ends are settled under the lab's rule for one NPC body only, the one the overhead ladder measured: an adult Nord of race height 1.03 with its own height setting 1.0 and no placed scale (load-time scale 1.03, standing height 131.84 u), walking to a chair at walking pace (its default walk), under a flat box-beam underside, feet, floor and navmesh level (games H1overhead and H2overhead, 4 attempts per rung over the two, one outcome per rung). The generous end, 128 u, is the highest underside it never walked under (96 to 128 u, 0 of 4 each: it stopped 22 to 23 u short of the beam face, 11 u short at 128 u, and the game moved it about 100 u in one frame after 15 to 34 s, which counts as not walked under). The strict end, 136 u, is the lowest underside it walked under every time (136, 144 and 160 u, 4 of 4 each). Controls: no beam, walked through 4 of 4; a wall to the floor, stopped 23 u short and moved by the game 2 of 2 (one per game; a control signature below the row rule); 24 of 24 beam heights read back 0.0 u off the manifest; outfits read clothed on every sample; the lab restored after both games. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and any other load-time scale; a detector gets the ends only by stating the NPC's body (ForScope) and only when it is this one, and any other NPC is not settled, with the reason that its body was not measured (plan 13.48 (4): carrying the ends to other bodies waits for the own-height game). An NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3) walked under 145.6, 166.4 and 187.2 u, 4 of 4 each over the two games: these are observations, never ends. Its top lies below 145.6 u and is not placed; a top growing in proportion to scale (171 u) is ruled out, a smaller growth is not, so the top is not called unchanged (plan 13.49 (1)). Run-time SetScale on an NPC has not been measured. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20).",
+      "counts": [
+        {
+          "class": "flat beam underside 96 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            96
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 104 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            104
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 112 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            112
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 120 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            120
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 128 u above the feet (H1overhead 2, H2overhead 2): stopped short, then moved by the game",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 136 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "at": [
+            136
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 144 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "at": [
+            144
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "flat beam underside 160 u above the feet (H1overhead 2, H2overhead 2): walked under",
+          "at": [
+            160
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "no beam (control), lane PDHCtl (H1overhead 2, H2overhead 2): walked through",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 2
+            },
+            {
+              "game": "H2overhead",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "wall to the floor (control), lane PDHWall (H1overhead 1, H2overhead 1): stopped 23 u short, moved by the game at about 22 s, never walked through",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "the default walk to a chair at walking pace",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 1
+            },
+            {
+              "game": "H2overhead",
+              "trials": 1
+            }
+          ]
+        }
+      ],
       "observations": [
         {
+          "context": "an NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3; lane PDHS112): walked under a flat underside 145.6 u above the feet, 4 of 4 (H1overhead 2, H2overhead 2)",
+          "low": 145.6,
+          "high": 145.6,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "an NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3; lane PDHS128): walked under a flat underside 166.4 u above the feet, 4 of 4 (H1overhead 2, H2overhead 2)",
+          "low": 166.4,
+          "high": 166.4,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "an NPC whose placed reference carries scale 1.3 in the plugin (applied at load; GetScale read 1.339 = race height 1.03 x 1.3; lane PDHS144): walked under a flat underside 187.2 u above the feet, 4 of 4 (H1overhead 2, H2overhead 2)",
+          "low": 187.2,
+          "high": 187.2,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
           "context": "overhead ladder, Ratway hall: beam underside 100 u above the navmesh (110 u above the feet), stopped 17 u short (0 of 1 walked under)",
-          "low": 0.7585,
-          "high": 0.8343,
+          "low": 100,
+          "high": 110,
           "numerator": 0,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 120 u above the navmesh (130 u above the feet), steered aside and passed under (1 of 1)",
-          "low": 0.9102,
-          "high": 0.986,
+          "low": 120,
+          "high": 130,
           "numerator": 1,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 140 u above the navmesh (150 u above the feet), passed under without reacting (1 of 1)",
-          "low": 1.0619,
-          "high": 1.1377,
+          "low": 140,
+          "high": 150,
           "numerator": 1,
           "denominator": 1,
           "scored": true
         },
         {
           "context": "overhead ladder, Ratway hall: beam underside 160 u above the navmesh (170 u above the feet), passed under without reacting (1 of 1)",
-          "low": 1.2136,
-          "high": 1.2894,
+          "low": 160,
+          "high": 170,
           "numerator": 1,
           "denominator": 1,
           "scored": true
         }
       ],
       "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/OVERHEAD-TOTALS-H1H2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/OVERHEAD-TOTALS-H1H2.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-H1overhead.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-H2overhead.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/H1overhead/restoration.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/H2overhead/restoration.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.44, 13.48, 13.49)",
         "research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02",
         "research record ROUTE-CUT-RULE-2026-09-02"
       ],
       "date": "2026-12-22",
       "owner": "the NPC lab lane",
-      "test": "an overhead ladder in the NPC route game, undersides from 96 to 160 u above the feet, two rungs of it above standing height (plan 13.38 (2))",
-      "withholds": "NPC ways under a solid lower than the NPC's standing height"
+      "test": "the own-height game (H3overheadN) and the next build's rows: own height 1.3 and placed scale 1.3 at 120 to 144 u, own height 0.9 at 104 to 128 u (plan 13.49 (3))",
+      "withholds": "NPC ways under a solid whose underside is lower than the strict end, and every way under a solid for an NPC body the ladder did not measure"
     },
     {
       "id": "npc.walking-ground-gap",
@@ -650,7 +886,7 @@
       "generousInclusive": false,
       "strict": 27,
       "strictInclusive": true,
-      "known": "Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each).",
+      "known": "Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each). Game c1 (plan 13.42 (7)): closed mesh boxes of 36 and 40 u were climbed some of the time from a straight approach (36 u: 2 of 8 scored; 40 u: 4 of 6 scored; four more ended behind the box, unscored), the convex boxes were refused 9 of 9 each, and the 28 u tile from the 464 u run is mixed (c1s 1 of 1, c1 1 of 3). Mixed rungs settle nothing and stay inside the band.",
       "counts": [
         {
           "class": "closed box, nominal 16 u, stood 19.4 u up (b4; standing start and 464 u run-up)",
@@ -683,17 +919,26 @@
           ]
         },
         {
-          "class": "closed box, nominal 24 u, stood 27.3 u up (b4; standing start and 464 u run-up)",
+          "class": "closed box K024x, nominal 24 u, stood 27.3 u up (b4 6, c1 4; standing start 64 u from the face and 464 u run-up)",
           "at": [
             27.3
           ],
-          "numerator": 6,
-          "denominator": 6,
+          "numerator": 10,
+          "denominator": 10,
           "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
           "games": [
             {
               "game": "b4",
               "trials": 6
+            },
+            {
+              "game": "c1",
+              "trials": 4
             }
           ]
         },
@@ -924,6 +1169,11 @@
           "numerator": 0,
           "denominator": 23,
           "scored": true,
+          "technique": "walked at it from row K's starts: standing 64 u from the face, run-ups of 200 and 464 u, and 20 degrees oblique",
+          "start": [
+            64,
+            464
+          ],
           "games": [
             {
               "game": "b3",
@@ -1378,6 +1628,161 @@
               "trials": 2
             }
           ]
+        },
+        {
+          "class": "closed box K032m (mesh), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ]
+        },
+        {
+          "class": "closed box K036m (mesh), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 2, refused 6; 1 more ended on the floor behind the box, unscored",
+          "numerator": 2,
+          "denominator": 8,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 8
+            }
+          ]
+        },
+        {
+          "class": "closed box K040m (mesh), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 4, refused 2; 3 more ended on the floor behind the box, unscored",
+          "numerator": 4,
+          "denominator": 6,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 6
+            }
+          ]
+        },
+        {
+          "class": "closed box K032v (convex), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ]
+        },
+        {
+          "class": "closed box K036v (convex), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ]
+        },
+        {
+          "class": "closed box K040v (convex), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ]
+        },
+        {
+          "class": "the six closed boxes from 20 degrees oblique, 100 u out (c1 18): every trial ended beside the box past its face, unscored",
+          "numerator": 0,
+          "denominator": 18,
+          "scored": false,
+          "technique": "walked at it 20 degrees oblique",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 18
+            }
+          ]
+        },
+        {
+          "class": "tile ledge K028a from a standing start, traced (c1 3)",
+          "at": [
+            28
+          ],
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true,
+          "technique": "walked up from a standing start",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "tile ledge K028a from the 464 u run-up (c1s 1, c1 3, traced): climbed 1 of 1 in c1s, 1 of 3 in c1",
+          "at": [
+            28
+          ],
+          "numerator": 2,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked up from a run-up",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1s",
+              "trials": 1
+            },
+            {
+              "game": "c1",
+              "trials": 3
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1390,7 +1795,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -1419,6 +1826,7 @@
           "numerator": 0,
           "denominator": 4,
           "scored": true,
+          "technique": "walked through the corridor",
           "games": [
             {
               "game": "b1a",
@@ -1438,6 +1846,7 @@
           "numerator": 4,
           "denominator": 4,
           "scored": true,
+          "technique": "walked through the corridor",
           "games": [
             {
               "game": "b1a",
@@ -1664,16 +2073,17 @@
       "generousInclusive": false,
       "strict": 144,
       "strictInclusive": true,
-      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists.",
+      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists. Game c1, walking through standing: 144 u passed 6 of 6 (9 of 9 over b1a, b2 and c1, settled), 140 u refused 6 of 6 (0 of 11 over b2, b4 and c1), 142 u passed once and was refused once (mixed, one game), 148 u passed 4 of 4 (one game).",
       "counts": [
         {
-          "class": "ceiling 140 u, standing (b2 2, b4 3)",
+          "class": "ceiling 140 u, standing (b2 2, b4 3, c1 6)",
           "at": [
             140
           ],
           "numerator": 0,
-          "denominator": 5,
+          "denominator": 11,
           "scored": true,
+          "technique": "walked through standing",
           "games": [
             {
               "game": "b2",
@@ -1682,17 +2092,22 @@
             {
               "game": "b4",
               "trials": 3
+            },
+            {
+              "game": "c1",
+              "trials": 6
             }
           ]
         },
         {
-          "class": "ceiling 144 u, standing (b1a 1, b2 2)",
+          "class": "ceiling 144 u, standing (b1a 1, b2 2, c1 6)",
           "at": [
             144
           ],
-          "numerator": 3,
-          "denominator": 3,
+          "numerator": 9,
+          "denominator": 9,
           "scored": true,
+          "technique": "walked through standing",
           "games": [
             {
               "game": "b1a",
@@ -1701,6 +2116,10 @@
             {
               "game": "b2",
               "trials": 2
+            },
+            {
+              "game": "c1",
+              "trials": 6
             }
           ]
         },
@@ -1712,6 +2131,7 @@
           "numerator": 0,
           "denominator": 5,
           "scored": true,
+          "technique": "walked through sneaking",
           "games": [
             {
               "game": "b2",
@@ -1731,6 +2151,7 @@
           "numerator": 3,
           "denominator": 3,
           "scored": true,
+          "technique": "walked through sneaking",
           "games": [
             {
               "game": "b1a",
@@ -1833,6 +2254,38 @@
               "trials": 2
             }
           ]
+        },
+        {
+          "class": "ceiling 142 u, standing (c1 2): passed once (P3H142#c1), refused once (P3H142#c2)",
+          "at": [
+            142
+          ],
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked through standing",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "ceiling 148 u, standing (c1 4)",
+          "at": [
+            148
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked through standing",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 4
+            }
+          ]
         }
       ],
       "evidence": [
@@ -1841,7 +2294,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -1911,6 +2365,7 @@
           "numerator": 4,
           "denominator": 4,
           "scored": true,
+          "technique": "walked up the ramp",
           "games": [
             {
               "game": "b1a",
@@ -1930,6 +2385,7 @@
           "numerator": 0,
           "denominator": 6,
           "scored": true,
+          "technique": "walked up the ramp",
           "games": [
             {
               "game": "b2",
@@ -2204,13 +2660,14 @@
       "known": "Placed on the mid-rise of a one-tile ramp (open mesh sheets on SKYL_STATIC) with no input, the player stayed on 46 degrees (3.6 s, 3.6 s and 10 s, then walked up onto the landing) and was moved to the ramp's foot within 35 ms of placement on 47 degrees and every steeper ramp tried; it is not a slide. Released from a walk on the mid-rise, it stood on 20-46 degrees (one each). A ramp of a closed solid was not run; whether the limit moves with the construction is settled by a closed box ramp at 46 and 47 degrees.",
       "counts": [
         {
-          "class": "tile ramp 46 degrees, placed (b2 2, b4 1)",
+          "class": "tile ramp 46 degrees, placed (b2 2, b4 1, c1 2)",
           "at": [
             46
           ],
-          "numerator": 3,
-          "denominator": 3,
+          "numerator": 5,
+          "denominator": 5,
           "scored": true,
+          "technique": "placed on the mid-rise of the ramp and released",
           "games": [
             {
               "game": "b2",
@@ -2219,17 +2676,22 @@
             {
               "game": "b4",
               "trials": 1
+            },
+            {
+              "game": "c1",
+              "trials": 2
             }
           ]
         },
         {
-          "class": "tile ramp 47 degrees, placed (b2 2, b4 1)",
+          "class": "tile ramp 47 degrees, placed (b2 2, b4 1, c1 2)",
           "at": [
             47
           ],
           "numerator": 0,
-          "denominator": 3,
+          "denominator": 5,
           "scored": true,
+          "technique": "placed on the mid-rise of the ramp and released",
           "games": [
             {
               "game": "b2",
@@ -2238,6 +2700,10 @@
             {
               "game": "b4",
               "trials": 1
+            },
+            {
+              "game": "c1",
+              "trials": 2
             }
           ]
         },
@@ -2426,7 +2892,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P4 ramp stand; P4p; P4q)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -2445,20 +2912,33 @@
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. From enough room (96-128 u back) no standing jump was run onto a ledge above 64 u, so no height is measured at which a standing jump fails: the row has no generous end of its own, and it never takes the running jump's (player.jump.running-height, generous 120) or any other row's in its place. A use that turns on a standing jump above 64 u has no verdict until the lab runs standing jumps from a long start onto 72-112 u ledges and boxes to find the failing height (plan 13.16 (1)).",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. From enough room (96-128 u back) no standing jump was run onto a ledge above 64 u, so no height is measured at which a standing jump fails: the row has no generous end of its own, and it never takes the running jump's (player.jump.running-height, generous 120) or any other row's in its place. A use that turns on a standing jump above 64 u has no verdict until the lab runs standing jumps from a long start onto 72-112 u ledges and boxes to find the failing height (plan 13.16 (1)). Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), so no failing height is found and the generous end stays open: a standing jump reached 112 u with no failing height found. Taking off 96 to 128 u before the face is the scope of the strict end (its count's takeOff).",
       "counts": [
         {
-          "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b)",
+          "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4)",
           "at": [
             64
           ],
-          "numerator": 6,
-          "denominator": 6,
+          "numerator": 10,
+          "denominator": 10,
           "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
           "games": [
             {
               "game": "b6b",
               "trials": 6
+            },
+            {
+              "game": "c1",
+              "trials": 4
             }
           ]
         },
@@ -2577,6 +3057,198 @@
               "trials": 1
             }
           ]
+        },
+        {
+          "class": "onto a 68 u tile ledge from 96 u and 128 u back (c1: y96 and y128 landed)",
+          "at": [
+            68
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 72 u tile ledge from 96 u and 128 u back (c1: y96 and y128 landed)",
+          "at": [
+            72
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 76 u tile ledge from 96 u and 128 u back (c1: y128 landed, y96 missed)",
+          "at": [
+            76
+          ],
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 80 u tile ledge from 96 u and 128 u back (c1: y96 and y128 landed)",
+          "at": [
+            80
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 88 u tile ledge from 96 u and 128 u back (c1: y128 landed, y96 missed)",
+          "at": [
+            88
+          ],
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 96 u tile ledge from 96 u and 128 u back (c1: y128 landed, y96 missed)",
+          "at": [
+            96
+          ],
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 104 u tile ledge from 96 u and 128 u back (c1: y96 and y128 landed)",
+          "at": [
+            104
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 112 u tile ledge from 96 u and 128 u back (c1: y96 twice and y128 twice, all landed)",
+          "at": [
+            112
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 4
+            }
+          ]
         }
       ],
       "evidence": [
@@ -2584,7 +3256,10 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P5; Standing jump onto L064 from a distance; Jump rise)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -2603,7 +3278,8 @@
       "generousInclusive": false,
       "strict": 99,
       "strictInclusive": true,
-      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored).",
+      "generousKeptOpen": "It is kept open although 0 of 4 running jumps landed on the 120 u tile ledge (b4 2, c1 2): every one took off 201.8 to 213.6 u before the face, while a standing jump from 96 or 128 u before the face landed on 104 u 2 of 2 and on 112 u 4 of 4 (c1) with no failing height found, so 120 u is where one technique failed and not the highest ledge a jump reaches (plan 13.42 (2)).",
+      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored). Game c1 added 2 of 2 onto the 99.3 u box (5 of 5 over b6b and c1, settled) and 0 of 2 onto the 120 u tile ledge (0 of 4 over b4 and c1). Every running jump of the lab started 464 u before the face and took off about 200 to 214 u before it (the driver's take-off rule); a running jump taking off nearer the face was never tried. The generous end is kept open (generousKeptOpen): the lab extends the standing ladder to 120-144 u from 96 and 128 u and tries running jumps taking off 96 to 128 u before the face (plan 13.42 (2), (8)).",
       "counts": [
         {
           "class": "closed box, surface 67.5 u",
@@ -2678,17 +3354,30 @@
           ]
         },
         {
-          "class": "closed box, surface 99.3 u (b6b)",
+          "class": "closed box K096x, surface 99.3 u (b6b 3, c1 2)",
           "at": [
             99.3
           ],
-          "numerator": 3,
-          "denominator": 3,
+          "numerator": 5,
+          "denominator": 5,
           "scored": true,
+          "technique": "running jump",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            201.7,
+            213.6
+          ],
           "games": [
             {
               "game": "b6b",
               "trials": 3
+            },
+            {
+              "game": "c1",
+              "trials": 2
             }
           ]
         },
@@ -2851,16 +3540,29 @@
           ]
         },
         {
-          "class": "tile ledge 120 u",
+          "class": "tile ledge 120 u (b4 2, c1 2)",
           "at": [
             120
           ],
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 4,
           "scored": true,
+          "technique": "running jump",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            201.8,
+            213.6
+          ],
           "games": [
             {
               "game": "b4",
+              "trials": 2
+            },
+            {
+              "game": "c1",
               "trials": 2
             }
           ]
@@ -2930,7 +3632,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -2952,13 +3656,22 @@
       "known": "A running jump between two 96 u high tops crossed and landed on every gap from 96 to 320 u (320 u: 3 of 3 over 2 games; the others once each) and never on 384 or 512 u. With W held, a jump from the edge with no run-up reaches run speed and landed at 64-320 u (once each). No jump starts while the player is sprinting: with IsSprinting true the rise was 0 in 9 of 9, with it false the rise was 74 u in 9 of 9; letting go of Alt does not end a sprint, tapping it again does. So every crossing that needs a jump is made at run speed, and B1b-B4's 17 sprint jumps (no rise) are explained. A crossing without a jump is player.gap-without-jump.",
       "counts": [
         {
-          "class": "gap 320 u (b3 1, b4 2)",
+          "class": "gap 320 u (b3 1, b4 2, c1 2)",
           "at": [
             320
           ],
-          "numerator": 3,
-          "denominator": 3,
+          "numerator": 5,
+          "denominator": 5,
           "scored": true,
+          "technique": "running jump",
+          "start": [
+            700,
+            700
+          ],
+          "takeOff": [
+            32.8,
+            38.5
+          ],
           "games": [
             {
               "game": "b3",
@@ -2966,6 +3679,10 @@
             },
             {
               "game": "b4",
+              "trials": 2
+            },
+            {
+              "game": "c1",
               "trials": 2
             }
           ]
@@ -3088,16 +3805,29 @@
           ]
         },
         {
-          "class": "gap 384 u (b4 2; one b3 attempt unscored)",
+          "class": "gap 384 u (b4 2, c1 2; one b3 attempt unscored)",
           "at": [
             384
           ],
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 4,
           "scored": true,
+          "technique": "running jump",
+          "start": [
+            700,
+            700
+          ],
+          "takeOff": [
+            31.3,
+            36.6
+          ],
           "games": [
             {
               "game": "b4",
+              "trials": 2
+            },
+            {
+              "game": "c1",
               "trials": 2
             }
           ]
@@ -3265,7 +3995,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -3282,9 +4014,9 @@
       "status": "band",
       "generous": 160,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Sprinting (516 u/s, the fastest gait) off a 96 u top with no jump, the player crossed and stood on the far top at 64, 96 and 128 u and fell short at every gap from 160 to 512 u, one attempt each. With single attempts no width is certain to be crossed, so the strict end stays open; the widths 128-160 u are settled by 3 sprints at each of 128, 144 and 160 u. Running and walking were not tried; they are slower than a sprint.",
+      "strict": 128,
+      "strictInclusive": true,
+      "known": "Sprinting (516 u/s, the fastest gait) off a 96 u top with no jump, the player crossed and stood on the far top at 64, 96 and 128 u and fell short at every gap from 160 to 512 u, one attempt each (b3). Game c1 repeated the widths from 128 to 160 u: crossed and stood 3 of 3 at 128, 136, 144 and 152 u, and fell into the 160 u gap 5 of 5. Every sprint started 700 u before the edge. The strict end is 128 u, crossed 4 of 4 over b3 and c1 (plan 13.52 (1)); 136 and 144 u (3 of 3, c1 alone) stay counts and 152 u (3 of 3, c1 alone) is an observation until a second game repeats it. The generous end is 160 u, 0 of 6 over b3 and c1. Both ends speak for a sprint from 700 u before the edge; running and walking were not tried. This row does not clear a seam for a walking player: the seam ladder is still owed (plan 13.50 (1)).",
       "counts": [
         {
           "class": "sprint, no jump, gap 64 u",
@@ -3317,32 +4049,50 @@
           ]
         },
         {
-          "class": "sprint, no jump, gap 128 u",
+          "class": "sprint, no jump, gap 128 u (b3 1, c1 3)",
           "at": [
             128
           ],
-          "numerator": 1,
-          "denominator": 1,
+          "numerator": 4,
+          "denominator": 4,
           "scored": true,
+          "technique": "sprinted across with no jump",
+          "start": [
+            700,
+            700
+          ],
           "games": [
             {
               "game": "b3",
               "trials": 1
+            },
+            {
+              "game": "c1",
+              "trials": 3
             }
           ]
         },
         {
-          "class": "sprint, no jump, gap 160 u",
+          "class": "sprint, no jump, gap 160 u (b3 1, c1 5)",
           "at": [
             160
           ],
           "numerator": 0,
-          "denominator": 1,
+          "denominator": 6,
           "scored": true,
+          "technique": "sprinted across with no jump",
+          "start": [
+            700,
+            700
+          ],
           "games": [
             {
               "game": "b3",
               "trials": 1
+            },
+            {
+              "game": "c1",
+              "trials": 5
             }
           ]
         },
@@ -3450,6 +4200,56 @@
               "trials": 1
             }
           ]
+        },
+        {
+          "class": "sprint, no jump, gap 136 u (c1 3)",
+          "at": [
+            136
+          ],
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true,
+          "technique": "sprinted across with no jump",
+          "start": [
+            700,
+            700
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "sprint, no jump, gap 144 u (c1 3)",
+          "at": [
+            144
+          ],
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true,
+          "technique": "sprinted across with no jump",
+          "start": [
+            700,
+            700
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 3
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "sprint, no jump, gap 152 u: crossed and stood 3 of 3, all in game c1 (P6eSprG152#1-#3, started 700 u before the edge); an observation until a second game repeats it (plan 13.52 (1))",
+          "low": 152,
+          "high": 152,
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
         }
       ],
       "evidence": [
@@ -3457,11 +4257,13 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P6e)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "sprints without a jump at 128, 144 and 160 u, 3 each",
+      "test": "sprints without a jump at 136, 144 and 152 u in a second game",
       "withholds": "player routes across a floor gap 128-160 u wide without a jump"
     },
     {
@@ -3479,13 +4281,22 @@
       "known": "A running jump onto a 64 u tile ledge, under a tile ceiling over the 512 u of approach before its face: landed with the ceiling 224 u up every time and never with it 192 or 160 u up. The standing jumps under the same ceilings did not land, as standing jumps from 64 u in front of a 64 u ledge never do (player.jump.standing-height), so they decide nothing here. The 192-224 u interval was not divided; it is settled by ceilings at 200, 208 and 216 u, 3 each.",
       "counts": [
         {
-          "class": "ceiling 224 u, running (b3 1, b4 2)",
+          "class": "ceiling 224 u, running (b3 1, b4 2, c1 2)",
           "at": [
             224
           ],
-          "numerator": 3,
-          "denominator": 3,
+          "numerator": 5,
+          "denominator": 5,
           "scored": true,
+          "technique": "running jump onto a 64 u ledge under the ceiling",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            142.0,
+            148.3
+          ],
           "games": [
             {
               "game": "b3",
@@ -3494,17 +4305,30 @@
             {
               "game": "b4",
               "trials": 2
+            },
+            {
+              "game": "c1",
+              "trials": 2
             }
           ]
         },
         {
-          "class": "ceiling 192 u, running (b3 1, b4 2)",
+          "class": "ceiling 192 u, running (b3 1, b4 2, c1 2)",
           "at": [
             192
           ],
           "numerator": 0,
-          "denominator": 3,
+          "denominator": 5,
           "scored": true,
+          "technique": "running jump onto a 64 u ledge under the ceiling",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            139.5,
+            145.7
+          ],
           "games": [
             {
               "game": "b3",
@@ -3512,6 +4336,10 @@
             },
             {
               "game": "b4",
+              "trials": 2
+            },
+            {
+              "game": "c1",
               "trials": 2
             }
           ]
@@ -3540,7 +4368,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Jumps)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (Jump onto a 64 ledge under a ceiling)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -3549,24 +4379,196 @@
     },
     {
       "id": "player.jump.run-up",
-      "row": "Player running jump: run-up",
-      "quantity": "the shortest straight run-up from which the lab's running jumps at the stated limits were made",
+      "row": "Player running jump onto a ledge: run-up",
+      "quantity": "the start distance before a ledge's face, from rest on a level clear strip along the jump's heading, from which the lab's running jumps landed on a ledge up to the running-height row's strict end",
       "type": "threshold",
       "favours": "lower",
       "unit": "u",
-      "status": "open",
+      "status": "band",
       "generous": null,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Open: neither end is measured. The lab's records of the running-jump games are being read for the run-up lengths their trials used (games B1 to B4, c1 and c2; game c1 is running now and its hand-back lists them). While the row is open the strict pass credits standing-jump limits only, and a use reached only by a running jump is not settled; the generous pass asks for no run-up (plan 13.36 (1)).",
-      "counts": [],
+      "strict": 464,
+      "strictInclusive": true,
+      "known": "A family's strict run-up is its measured start distance (plan 13.43 (1)): every landing of the family counted at the stated limit started from rest 464 u before the face on a level, clear strip along the jump's heading and took off 201.7 to 213.6 u before it (the driver's own take-off rule). A longer clear strip is credited only because a point on it permits the same start from rest at that distance; more space, or a matching speed alone, never passes a different take-off. Only this one start distance was ever used, so nothing shorter is measured: the generous end is open until shorter starts and nearer take-offs are tried (planned for c2s and c2). Each landing's run-up (start to take-off) is kept as an observation; run speed was reached within 6 to 12 u of the start and held at 364 to 406 u/s over the 0.35 s before take-off in the c1 trials checked, which describes the trials and credits nothing by itself.",
+      "counts": [
+        {
+          "class": "running jump onto closed box K096x (surface 99.3 u): every landing started 464 u before the face (b6b 3, c1 2)",
+          "at": [
+            464
+          ],
+          "numerator": 5,
+          "denominator": 5,
+          "scored": true,
+          "technique": "running jump from rest",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            201.7,
+            213.6
+          ],
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 3
+            },
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "PJboxK096x#1 (b6b): run-up 252.4 u, take-off 211.6 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 252.4,
+          "high": 252.4,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PJboxK096x#2 (b6b): run-up 257.2 u, take-off 206.8 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 257.2,
+          "high": 257.2,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PJboxK096x#3 (b6b): run-up 251.1 u, take-off 212.9 u before the face, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 251.1,
+          "high": 251.1,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PJboxK096x#E11 (c1): run-up 250.4 u, take-off 213.6 u before the face, 364 u/s over the 0.35 s before take-off, landed",
+          "low": 250.4,
+          "high": 250.4,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "PJboxK096x#E12 (c1): run-up 262.3 u, take-off 201.7 u before the face, 369 u/s over the 0.35 s before take-off, landed",
+          "low": 262.3,
+          "high": 262.3,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
       "evidence": [
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.36 (1))"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (Run-ups of every running and sprint jump)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md (6. Run-ups)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.42 (4), 13.43 (1))"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
-      "test": "the run-up lengths of the lab's running-jump trials, from the records of games B1 to B4, c1 and c2",
+      "test": "running jumps onto the 96 u box from shorter starts and with take-offs 96 to 128 u before the face, at least 4 attempts over 2 fresh games each (plan 13.42 (8))",
+      "withholds": "a use the player reaches only by a running jump"
+    },
+    {
+      "id": "player.jump.gap-run-up",
+      "row": "Player running jump across a gap: run-up",
+      "quantity": "the start distance before a gap's edge, from rest on a level clear strip along the jump's heading, from which the lab's running jumps crossed a level gap up to the gap row's strict end",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "band",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": 700,
+      "strictInclusive": true,
+      "known": "A family's strict run-up is its measured start distance (plan 13.43 (1)): every landing of the family counted at the stated limit started from rest 700 u before the edge on a level, clear strip along the jump's heading and took off 32.8 to 38.5 u before it (the driver's own take-off rule). A longer clear strip is credited only because a point on it permits the same start from rest at that distance; more space, or a matching speed alone, never passes a different take-off. Only this one start distance was ever used, so nothing shorter is measured: the generous end is open until shorter starts and nearer take-offs are tried (planned for c2s and c2). Each landing's run-up (start to take-off) is kept as an observation; run speed was reached within 6 to 12 u of the start and held at 364 to 406 u/s over the 0.35 s before take-off in the c1 trials checked, which describes the trials and credits nothing by itself.",
+      "counts": [
+        {
+          "class": "running jump across gap G320: every landing started 700 u before the edge (b3 1, b4 2, c1 2)",
+          "at": [
+            700
+          ],
+          "numerator": 5,
+          "denominator": 5,
+          "scored": true,
+          "technique": "running jump from rest",
+          "start": [
+            700,
+            700
+          ],
+          "takeOff": [
+            32.8,
+            38.5
+          ],
+          "games": [
+            {
+              "game": "b3",
+              "trials": 1
+            },
+            {
+              "game": "b4",
+              "trials": 2
+            },
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "P6G320 (b3): run-up 665.8 u, take-off 34.2 u before the edge, 371 u/s over the 0.35 s before take-off, landed",
+          "low": 665.8,
+          "high": 665.8,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6G320#1 (b4): run-up 666.0 u, take-off 34.0 u before the edge, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 666.0,
+          "high": 666.0,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6G320#2 (b4): run-up 661.5 u, take-off 38.5 u before the edge, 371 u/s over the 0.35 s before take-off, landed",
+          "low": 661.5,
+          "high": 661.5,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6G320#E11 (c1): run-up 667.2 u, take-off 32.8 u before the edge, 374 u/s over the 0.35 s before take-off, landed",
+          "low": 667.2,
+          "high": 667.2,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "context": "P6G320#E12 (c1): run-up 664.2 u, take-off 35.8 u before the edge, 370 u/s over the 0.35 s before take-off, landed",
+          "low": 664.2,
+          "high": 664.2,
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (Run-ups of every running and sprint jump)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md (6. Run-ups)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.42 (4), 13.43 (1))"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "running jumps across the 320 u gap from shorter starts, at least 4 attempts over 2 fresh games each (plan 13.42 (8))",
       "withholds": "a use the player reaches only by a running jump"
     },
     {
@@ -3602,7 +4604,7 @@
       "generousInclusive": false,
       "strict": 560,
       "strictInclusive": true,
-      "known": "Walking off a tile platform onto the floor, health read 1 s after landing with health regeneration off: no loss from 128 u to 560 u; at 600 u no loss 3 of 4 (the fourth, a fall of 600.1 u, lost 0.03); a loss every time from 640 u. The loss is absolute (the same points at base health 1000 and 10000) and follows the game settings fJumpFallHeightMin 600, fJumpFallHeightMult 0.1 and fJumpFallHeightExponent 1.45 with a factor 0.35 at Adept (within 2 points at every scored drop), so a 100-health player dies from about 840 u at Adept. Novice lost 0.50 times Adept at 800 and 1024 u. Where the loss starts follows fJumpFallHeightMin, which mods change; Legendary was not measured because setting the difficulty in a running game did not take effect (losses stayed at Novice's), and it is settled by drops at 800 and 1024 u with Legendary set in the profile before launch.",
+      "known": "Walking off a tile platform onto the floor, health read 1 s after landing with health regeneration off: no loss from 128 u to 560 u; at 600 u no loss 3 of 4 (the fourth, a fall of 600.1 u, lost 0.03); a loss every time from 640 u. The loss is absolute (the same points at base health 1000 and 10000) and follows the game settings fJumpFallHeightMin 600, fJumpFallHeightMult 0.1 and fJumpFallHeightExponent 1.45 with a factor 0.35 at Adept (within 2 points at every scored drop), so a 100-health player dies from about 840 u at Adept. Novice lost 0.50 times Adept at 800 and 1024 u. Where the loss starts follows fJumpFallHeightMin, which mods change; Legendary was not measured because setting the difficulty in a running game did not take effect (losses stayed at Novice's), and it is settled by drops at 800 and 1024 u with Legendary set in the profile before launch. Difficulty (plan 13.42 (5)): the game applies the live difficulty's multiplier to a fall, and every fall measured fits the Adept figure times the multiplier, never more than the Adept figure. Measured multipliers: 0.25 (c1), 0.5 (Novice, b6b), 1.0 (Adept, b4) and 3.0 (Legendary, c1). Not measured: 0.75 (Apprentice), 1.5 (Expert) and 2.0 (Master). No end of this row is settled from these readings.",
       "counts": [
         {
           "class": "drop 560 u (b2 1, b4 3)",
@@ -3612,6 +4614,7 @@
           "numerator": 4,
           "denominator": 4,
           "scored": true,
+          "technique": "fell from that height above the floor",
           "games": [
             {
               "game": "b2",
@@ -3650,6 +4653,7 @@
           "numerator": 0,
           "denominator": 4,
           "scored": true,
+          "technique": "fell from that height above the floor",
           "games": [
             {
               "game": "b2",
@@ -3866,6 +4870,58 @@
               "trials": 4
             }
           ]
+        },
+        {
+          "class": "drop 800 u at Legendary, fDiffMultHPToPCL 3.0 (c1 2): lost 76.34 and 76.35, the Adept figure",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "fell from that height above the floor",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 1024 u at Legendary, fDiffMultHPToPCL 3.0 (c1 2): lost 230.59 and 227.93",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "fell from that height above the floor",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 800 u at Legendary with the Adept multiplier fDiffMultHPToPCN set to 0.25 (c1 2): lost 76.33 and 76.34, no effect",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "fell from that height above the floor",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "drop 800 u at Legendary with fDiffMultHPToPCL set to 0.25 (c1 2): lost 19.09 and 19.09, a quarter of the Adept figure",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "fell from that height above the floor",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
         }
       ],
       "evidence": [
@@ -3874,7 +4930,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/driver/fall_fit.py",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -3942,32 +5000,44 @@
           ]
         },
         {
-          "class": "chair, first person standing: no prompt at 182.5 u, fine passes (b5)",
+          "class": "chair, first person standing: no prompt at 182.5 u, fine passes (b5 4), the same ray repeated (c1 2)",
           "at": [
             182.544
           ],
           "numerator": 0,
-          "denominator": 4,
+          "denominator": 6,
           "scored": true,
+          "technique": "first person, standing, aimed at the box centre",
+          "target": "the chair",
           "games": [
             {
               "game": "b5",
               "trials": 4
+            },
+            {
+              "game": "c1",
+              "trials": 2
             }
           ]
         },
         {
-          "class": "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5)",
+          "class": "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5 4), the same ray repeated (c1 2)",
           "at": [
             173.662
           ],
-          "numerator": 4,
-          "denominator": 4,
+          "numerator": 6,
+          "denominator": 6,
           "scored": true,
+          "technique": "first person, sneaking, aimed at the box centre",
+          "target": "the chair",
           "games": [
             {
               "game": "b5",
               "trials": 4
+            },
+            {
+              "game": "c1",
+              "trials": 2
             }
           ]
         },
@@ -4104,7 +5174,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A1.3",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Reach; Reach attribution)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Reach)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md"
       ],
       "date": "2026-12-22",
       "owner": "Claude lab",
@@ -4243,22 +5315,66 @@
       "status": "band",
       "generous": 0,
       "generousInclusive": false,
-      "strict": 3,
+      "strict": 1,
       "strictInclusive": true,
-      "known": "Two wood-tile panels in front of a chest, level aim through the slit at the face centre, first person standing: a slit of 3, 5 or 8 u, vertical or horizontal, showed the prompt every time; closed panels (0 u) never did; the station with no panels always did. Slits under 3 u were not built, so whether any opening narrower than 3 u lets the line through is open and settled by slits of 1 and 2 u.",
+      "known": "Two wood-tile panels in front of a chest, level aim through the slit at the face centre, first person standing: a slit of 3, 5 or 8 u, vertical or horizontal, showed the prompt every time; closed panels (0 u) never did; the station with no panels always did. Slits under 3 u were not built, so whether any opening narrower than 3 u lets the line through is open and settled by slits of 1 and 2 u. Games c1s and c1 (plan 13.42 (3)): through a 1 u slit the prompt showed at 16 of 16 looks over the two fresh games, vertical and horizontal (c1s 8, c1 8); 2 u 8 of 8 in c1; 3 u 24 of 24 over b5 and c1; the closed panels stopped 24 of 24 over b5 and c1. The strict end is 1 u, scoped to the view and target of its trials (first person standing, the chest behind panels SV01 and SH01) until the offline replay of the crosshair scan against the real shapes reports (plan 13.43 (3)). No slit narrower than 1 u was built, so whether a line passes an opening under 1 u is not measured.",
       "counts": [
         {
-          "class": "slit 3 u, vertical and horizontal (b5)",
+          "class": "slit 1 u, vertical and horizontal (c1s 8, c1 8)",
           "at": [
-            3
+            1
+          ],
+          "numerator": 16,
+          "denominator": 16,
+          "scored": true,
+          "technique": "first person standing, four looks per read",
+          "target": "the chest behind panels SV01 and SH01 (1 u slits); panels SV03 and SH03 (3 u) showed it at every look too",
+          "games": [
+            {
+              "game": "c1s",
+              "trials": 8
+            },
+            {
+              "game": "c1",
+              "trials": 8
+            }
+          ]
+        },
+        {
+          "class": "slit 2 u, vertical and horizontal (c1 8)",
+          "at": [
+            2
           ],
           "numerator": 8,
           "denominator": 8,
           "scored": true,
+          "technique": "first person standing, four looks per read",
+          "target": "the chest behind panels SV02 and SH02",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 8
+            }
+          ]
+        },
+        {
+          "class": "slit 3 u, vertical and horizontal (b5 8, c1 16)",
+          "at": [
+            3
+          ],
+          "numerator": 24,
+          "denominator": 24,
+          "scored": true,
+          "technique": "first person standing, four looks per read",
+          "target": "the chest behind panels SV03 and SH03",
           "games": [
             {
               "game": "b5",
               "trials": 8
+            },
+            {
+              "game": "c1",
+              "trials": 16
             }
           ]
         },
@@ -4293,17 +5409,23 @@
           ]
         },
         {
-          "class": "closed panels, 0 u, vertical and horizontal (b5)",
+          "class": "closed panels, 0 u, vertical and horizontal (b5 8, c1 16)",
           "at": [
             0
           ],
           "numerator": 0,
-          "denominator": 8,
+          "denominator": 24,
           "scored": true,
+          "technique": "first person standing, four looks per read",
+          "target": "the chest behind the closed panels SV00 and SH00",
           "games": [
             {
               "game": "b5",
               "trials": 8
+            },
+            {
+              "game": "c1",
+              "trials": 16
             }
           ]
         },
@@ -4323,12 +5445,162 @@
       "evidence": [
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Aim line through a slit)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Aim line)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1s"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
       "test": "slits of 1 and 2 u, vertical and horizontal, 4 reads each",
       "withholds": "loss by a blocked line through an opening narrower than 3 u"
+    },
+    {
+      "id": "player.pick-side-reach",
+      "row": "Player crosshair: side reach on animated-static bodies",
+      "quantity": "the side reach R of the crosshair: on a body of the animated-static collision layer, the crosshair also takes a target whose collision lies within R plus the body's own Havok radius of the aim line, measured sideways only (flat-ended), cut at the pick length and at the first other reference on the line",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "band",
+      "appliesTo": {
+        "layer": "SKYL_ANIMSTATIC",
+        "conditions": [
+          "target in view at the distance of its trials",
+          "stretch between the aim line and the body unobstructed"
+        ]
+      },
+      "generous": 17.3,
+      "generousInclusive": false,
+      "strict": 16.0,
+      "strictInclusive": true,
+      "known": "On a body of the animated-static collision layer (SKYL_ANIMSTATIC) the crosshair also takes a target whose collision lies within a side reach R of the aim line plus the body's own Havok radius: sideways only, flat-ended, cut at the pick length and at the first other reference on the line. On a static body (SKYL_STATIC) the crosshair is a thin ray with no side reach (the map panel: 193 of 193 c1 looks with the thin ray alone; a side reach there gave 42 extra looks). Other layers were not sampled, so the row says nothing for them. Strict end 16.0 u: the game's own pick radius setting (fActivatePickRadius reads 16.0); every fitted R lies above it, and at R 16.0 the rule credits no look the game did not name (chest 135 of 135, door 192 of 192). Generous end 17.3 u = 16.58 (the largest fitted R, the door's) + 0.32 (the eye-position error: the camera, used as the eye, lies up to 0.32 u from the commanded eye) + 0.4 (the bracket error, the larger of the report's 0.3 to 0.4 u at 70 to 100 u) = 17.30 u, not rounded down (plan 13.47 (3)); no named look of either target lies beyond it. The chest and the door are fitted apart: chest R 16.33 to 16.39 on 187 of 187 looks, door R 16.42 to 16.58 on 226 of 226; the brackets are disjoint, so no common exact fit is claimed (plan 13.47 (2)). The lever (198 of 201 at R 16.45 with the handle turned 45 degrees; its rest pose is not established) is an observation, not an end. Game b5's reach looks (69 of 69 on each, at R 16.5) were not fitted and agree. The fit rests on one fresh game: the crosshair scans were made in game c1 alone (lab/RESULTS-c1.md, 'Crosshair scan'; lab/scan-shapes/REPORT.md, from runs/c1/log.jsonl); b5's looks test the rule at R 16.5 only and are not looks at either end. So the settled view holds both ends open until the vertical scans of games c2s and c2 are in (plan 13.20). Scope: the animated-static layer; the target in the view and at the distance of its trials (eye 76 to 157 u); the stretch between the aim line and the body unobstructed. Whether a static wall in that stretch cuts the reach is not measured (a lab test is being built, plan 13.47 (5)); a detector gets the ends only by stating that layer and both conditions (ForScope).",
+      "counts": [
+        {
+          "class": "RChest: c1 looks the rule credits at R 16.0, every one named by the game (143 named, 8 missed within one bracket of an edge, none credited that the game did not name)",
+          "at": [
+            16.0
+          ],
+          "numerator": 135,
+          "denominator": 135,
+          "scored": true,
+          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
+          "target": "RChest (Chest01.nif, closed): lid box and base box on the animated-static layer, Havok radius 3.0 and 7.0 u; eye 100.7 to 157.1 u from the scanned edges",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 135
+            }
+          ]
+        },
+        {
+          "class": "RDoor: c1 looks the rule credits at R 16.0, every one named by the game (204 named, 12 missed: 4 real, 8 within one bracket of an edge; none credited that the game did not name)",
+          "at": [
+            16.0
+          ],
+          "numerator": 192,
+          "denominator": 192,
+          "scored": true,
+          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
+          "target": "RDoor (NorDoorSm01.nif, closed): two panel boxes on the animated-static layer, Havok radius 5.41 and 4.63 u; eye 76.3 to 101.6 u from the scanned edges",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 192
+            }
+          ]
+        },
+        {
+          "class": "RChest: named c1 looks taken from beyond R 17.3 plus the body's radius off the thin ray: none of 143 (every named look lies within R 16.33)",
+          "at": [
+            17.3
+          ],
+          "numerator": 0,
+          "denominator": 143,
+          "scored": true,
+          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
+          "target": "RChest (Chest01.nif, closed): lid box and base box on the animated-static layer, Havok radius 3.0 and 7.0 u; eye 100.7 to 157.1 u from the scanned edges",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 143
+            }
+          ]
+        },
+        {
+          "class": "RDoor: named c1 looks taken from beyond R 17.3 plus the body's radius off the thin ray: none of 204 (every named look lies within R 16.42)",
+          "at": [
+            17.3
+          ],
+          "numerator": 0,
+          "denominator": 204,
+          "scored": true,
+          "technique": "first person standing, crosshair scan along two horizontal lines and one vertical line from two stations 40 u apart",
+          "target": "RDoor (NorDoorSm01.nif, closed): two panel boxes on the animated-static layer, Havok radius 5.41 and 4.63 u; eye 76.3 to 101.6 u from the scanned edges",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 204
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "RChest, closed: every one of the 187 c1 looks agrees with the rule for R from 16.33 to 16.39 (farthest named 16.326, nearest unnamed 16.392); the chest's own fit",
+          "low": 16.33,
+          "high": 16.39,
+          "numerator": 187,
+          "denominator": 187,
+          "scored": true
+        },
+        {
+          "context": "RDoor, closed: every one of the 226 c1 looks agrees with the rule for R from 16.42 to 16.58 (farthest named 16.422, nearest unnamed 16.578); the door's own fit, disjoint from the chest's, so no common exact fit is claimed",
+          "low": 16.42,
+          "high": 16.58,
+          "numerator": 226,
+          "denominator": 226,
+          "scored": true
+        },
+        {
+          "context": "RLever, handle turned 45 degrees (the scan's best pose; its rest pose is not established): 198 of 201 c1 looks agree at R 16.45 (3 missed within one bracket of an edge); an observation, not an end",
+          "low": 16.45,
+          "high": 16.45,
+          "numerator": 198,
+          "denominator": 201,
+          "scored": true
+        },
+        {
+          "context": "RChest, game b5: 69 of 69 first-person reach looks (standing and sneaking; a set the rule was not fitted to) agree at R 16.5",
+          "low": 16.5,
+          "high": 16.5,
+          "numerator": 69,
+          "denominator": 69,
+          "scored": true
+        },
+        {
+          "context": "RDoor, game b5: 69 of 69 first-person reach looks (standing and sneaking; a set the rule was not fitted to) agree at R 16.5",
+          "low": 16.5,
+          "high": 16.5,
+          "numerator": 69,
+          "denominator": 69,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/scan-shapes/REPORT.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/scan-shapes/model-thinbare-cyl.out",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/scan-shapes/b5check-thinbare-cyl.out",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (Crosshair scan)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.45, 13.47)",
+        "generous end: 16.58 + 0.32 + 0.4 = 17.30 u (largest fitted R, the door's; eye-position error; bracket error, the larger figure)",
+        "settling: the scans rest on game c1 alone; both ends stay open for verdicts until the vertical scans of games c2s and c2 are in"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the vertical scans of games c2s and c2; the layer comparison and the blocked-side comparison (plan 13.47 (1), (5))",
+      "withholds": "a use whose pick turns on the crosshair taking a target off the thin aim ray"
     },
     {
       "id": "player.prompt-needs-collision",
