@@ -58,10 +58,55 @@ public static class AccessSavedResults
         string text = JsonSerializer.Serialize(new JsonObject { ["sha256"] = AccessSavedKey.Of(body), ["body"] = body }, Options);
         string folder = FolderOf(dir, room.Room);
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, key + ".json"), tmp = path + ".tmp";
-        File.WriteAllText(tmp, text, new UTF8Encoding(false));
-        File.Move(tmp, path, overwrite: true);
+        // each writer its own temporary file in the room's folder, put in place in one step: a reader sees the old file or the new
+        // one, never part of one; of two writers of one key the last to finish wins, and both write a valid result for the key
+        string path = Path.Combine(folder, key + ".json"), tmp = Path.Combine(folder, $"{key}.json.{Environment.ProcessId}-{Guid.NewGuid():N}{TempSuffix}");
+        try
+        {
+            File.WriteAllText(tmp, text, new UTF8Encoding(false));
+            for (int tries = 0; ; tries++)
+                try { File.Move(tmp, path, overwrite: true); break; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && tries < 40) { Thread.Sleep(5 + tries * 5); }
+        }
+        finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
         return path;
+    }
+
+    /// <summary>The end of a writer's temporary file name; reads never look at such files.</summary>
+    public const string TempSuffix = ".saving";
+
+    /// <summary>Remove the temporary files a stopped writer left in the room's folder: only files named as <see cref="Save"/> names
+    /// them (a 64-digit key, ".json.", a process id, "-", 32 hex digits, <see cref="TempSuffix"/>) whose process is not running
+    /// and that were last written before this process started. Nothing else is touched. Returns how many were removed.</summary>
+    public static int CleanStale(string dir, string room)
+    {
+        string folder = FolderOf(dir, room);
+        int n = 0;
+        try
+        {
+            if (!Directory.Exists(folder)) return 0;
+            DateTime started;
+            using (var me = System.Diagnostics.Process.GetCurrentProcess()) started = me.StartTime.ToUniversalTime();
+            foreach (var f in Directory.GetFiles(folder, "*" + TempSuffix))
+            {
+                var m = StaleName.Match(Path.GetFileName(f));
+                if (!m.Success || !int.TryParse(m.Groups[1].Value, out int pid) || Running(pid) || File.GetLastWriteTimeUtc(f) >= started) continue;
+                try { File.Delete(f); n++; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return n;
+    }
+
+    static readonly System.Text.RegularExpressions.Regex StaleName = new(@"^[0-9a-f]{64}\.json\.(\d+)-[0-9a-f]{32}\.saving$");
+
+    static bool Running(int pid)
+    {
+        if (pid == Environment.ProcessId) return true;
+        try { using var p = System.Diagnostics.Process.GetProcessById(pid); return !p.HasExited; }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return true; }
     }
 
     /// <summary>The saved result of <paramref name="room"/> for <paramref name="key"/>: a hit only when a file of that key
@@ -75,9 +120,7 @@ public static class AccessSavedResults
         if (!File.Exists(path))
         {
             // which parts changed since the room's latest readable saved result
-            var latest = Directory.Exists(folder)
-                ? Directory.GetFiles(folder, "*.json").Select(f => (f, t: File.GetLastWriteTimeUtc(f))).OrderByDescending(x => x.t).Select(x => Read(x.f, out _)).FirstOrDefault(r => r is not null)
-                : null;
+            var latest = Latest(folder);
             if (latest is null) return new(null, null);
             var changed = key.Parts.Where(p => !latest.Parts.TryGetValue(p.Key, out var v) || v != p.Value).Select(p => p.Key)
                 .Concat(latest.Parts.Keys.Where(k => !key.Parts.ContainsKey(k))).Distinct().Order(StringComparer.Ordinal).ToList();
@@ -92,13 +135,37 @@ public static class AccessSavedResults
         return new(saved, null);
     }
 
+    /// <summary>The part names of the room's most recently written readable saved result (null: none), so a caller can compute
+    /// the parts that result named beyond the ones every lookup computes (a setup the check built only when it needed it).</summary>
+    public static IReadOnlyCollection<string>? LatestParts(string dir, string room)
+    {
+        return Latest(FolderOf(dir, room))?.Parts.Keys.ToList();
+    }
+
+    /// <summary>The most recently written readable saved result in a room's folder (null: none, or the folder cannot be listed).</summary>
+    static AccessSavedRoom? Latest(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder)) return null;
+            return Directory.GetFiles(folder, "*.json").Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                .Select(f => (f, t: File.GetLastWriteTimeUtc(f))).OrderByDescending(x => x.t).Select(x => Read(x.f, out _)).FirstOrDefault(r => r is not null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>A saved file as written, or null with what is wrong with it.</summary>
     static AccessSavedRoom? Read(string path, out string damage)
     {
         damage = "";
         try
         {
-            var outer = JsonNode.Parse(File.ReadAllText(path))?.AsObject();
+            string raw;
+            // read so that a writer may replace the file meanwhile (the reader keeps the version it opened)
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var sr = new StreamReader(fs, new UTF8Encoding(false)))
+                raw = sr.ReadToEnd();
+            var outer = JsonNode.Parse(raw)?.AsObject();
             string? sha = outer?["sha256"]?.GetValue<string>(), body = outer?["body"]?.GetValue<string>();
             if (sha is null || body is null) { damage = "its file is cut short or not a saved result"; return null; }
             if (AccessSavedKey.Of(body) != sha) { damage = "its file does not match its own checksum"; return null; }
@@ -112,6 +179,11 @@ public static class AccessSavedResults
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException or FormatException or KeyNotFoundException)
         {
             damage = "its file is cut short or not a saved result";
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            damage = $"its file could not be read: {ex.Message.TrimEnd('.')}";
             return null;
         }
     }
