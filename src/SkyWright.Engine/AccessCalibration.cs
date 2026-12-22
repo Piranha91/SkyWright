@@ -40,14 +40,21 @@ public static class AccessBehaviours
     public const string PlayerBodyHeight = "player.body-height";
     public const string PlayerSlopeTerrain = "player.slope-terrain";
     public const string PlayerSlopeMesh = "player.slope-mesh";
+    public const string PlayerSlopeMeshStand = "player.slope-mesh-stand";
     public const string PlayerJumpStandingHeight = "player.jump.standing-height";
     public const string PlayerJumpRunningHeight = "player.jump.running-height";
     public const string PlayerJumpGap = "player.jump.gap";
+    public const string PlayerGapWithoutJump = "player.gap-without-jump";
+    public const string PlayerJumpCeiling = "player.jump.ceiling";
     public const string PlayerJumpSetups = "player.jump.setups";
     public const string PlayerDropNoDamage = "player.drop-no-damage";
     public const string PlayerPickLength = "player.pick-length";
     public const string PlayerPickLineStops = "player.pick-line-stops";
+    public const string PlayerAimLineSlit = "player.aim-line-slit";
+    public const string PlayerPromptNeedsCollision = "player.prompt-needs-collision";
     public const string PlayerLoadDoorLanding = "player.load-door-landing";
+    public const string PlayerLockKeyOnly = "player.lock.key-only";
+    public const string PlayerLockPickable = "player.lock.pickable";
     public const string LayerStaticBlocksNpcBody = "layers.static.blocks-npc-body";
     public const string LayerStaticSupportsNpc = "layers.static.supports-npc";
     public const string LayerStaticBlocksPlayerBody = "layers.static.blocks-player-body";
@@ -69,9 +76,10 @@ public static class AccessBehaviours
     [
         NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
-        PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerJumpStandingHeight,
-        PlayerJumpRunningHeight, PlayerJumpGap, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength, PlayerPickLineStops,
-        PlayerLoadDoorLanding, LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
+        PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
+        PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerJumpCeiling, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
+        PlayerPickLineStops, PlayerAimLineSlit, PlayerPromptNeedsCollision, PlayerLoadDoorLanding, PlayerLockKeyOnly, PlayerLockPickable,
+        LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
         LayerStaticStopsAim, LayersOther,
     ];
 }

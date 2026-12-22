@@ -496,13 +496,133 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not measured.",
-      "counts": [],
-      "evidence": [],
+      "known": "Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each).",
+      "counts": [
+        {
+          "class": "closed box primitive on L_STATIC, nominal 16-24 u, the player stood 19.4-27.3 u up (b3, b4; standing start and 464 u run-up)",
+          "numerator": 18,
+          "denominator": 18,
+          "scored": true
+        },
+        {
+          "class": "closed box, nominal 28 u, stood 31.2 u up (b3, b4)",
+          "numerator": 5,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "closed box, nominal 32 u, surface 35.2 u (b3, b4; all four approaches)",
+          "numerator": 2,
+          "denominator": 12,
+          "scored": true
+        },
+        {
+          "class": "closed box, nominal 36 and 40 u, surface 3.2-3.5 u above nominal (b3, b4)",
+          "numerator": 0,
+          "denominator": 18,
+          "scored": true
+        },
+        {
+          "class": "closed box, nominal 40 u, standing start, traced per frame (b6)",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge (two horizontal sheets, open vertical face sheet), 20 u, row K (b3, b4)",
+          "numerator": 22,
+          "denominator": 22,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, 24 u, row K",
+          "numerator": 24,
+          "denominator": 24,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, 28 u, row K (standing 6/6, 200 u run-up 5/6, 464 u run-up 1/6, 20 degrees oblique 2/6)",
+          "numerator": 14,
+          "denominator": 24,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, 32 u, row K plus 3 traced (b3, b4, b6)",
+          "numerator": 0,
+          "denominator": 26,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, 36 u, row K plus 3 traced (b3, b4, b6)",
+          "numerator": 10,
+          "denominator": 23,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, 40 u, row K plus 3 traced (b3, b4, b6)",
+          "numerator": 22,
+          "denominator": 22,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, 44 u, row K",
+          "numerator": 2,
+          "denominator": 21,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, 48 u, row K",
+          "numerator": 0,
+          "denominator": 23,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, standing start: 24 u (b2; one b1a attempt unscored)",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, standing start: 32 u and 48 u (b1a, b2)",
+          "numerator": 0,
+          "denominator": 8,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, standing start: 40 u (b1a, b2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "open-sheet tile ledge, L lanes, 52-192 u, standing and running, one or two each",
+          "numerator": 0,
+          "denominator": 38,
+          "scored": true
+        },
+        {
+          "class": "player scale 0.95 and 1.08, one each: box 28 climbed, box 32 refused, tile 32 refused, tile 36 and 40 climbed, tile 44 refused (b6b)",
+          "numerator": 6,
+          "denominator": 12,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (2a-2d, 2c-bis)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-step.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P1 step; Step table (row K))",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b6-trace.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P1",
-      "withholds": "player route over a rise"
+      "test": "a closed compressed-mesh box against the open-sheet ledge at 32, 36 and 40 u; foot-node traces at tile 28, standing against 464 u run-up, 3 each",
+      "withholds": "player route over a rise above 27 u on a closed solid, and above 24 u on an open-sheet ledge"
     },
     {
       "id": "player.body-radius",
@@ -511,18 +631,85 @@
       "type": "threshold",
       "favours": "lower",
       "unit": "u",
-      "status": "open",
-      "generous": null,
+      "status": "band",
+      "generous": 22,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Not measured.",
-      "counts": [],
-      "evidence": [],
+      "strict": 24,
+      "strictInclusive": true,
+      "known": "Corridors between two flat wood-tile walls (open mesh sheets on SKYL_STATIC), walked straight through: 44 u wide refused every time and 48 u passed every time, so the body is wider than 44 and fits 48; the 44-48 interval was not divided further. Player scale 0.95 and 1.08 gave the same result (one attempt each). Against a closed box primitive the body was held 26.9-27.1 u short of the nominal face; if the primitive's shell is as thick on its sides as on its top (3.2-3.5 u), that is 23.4-23.9 u from its collision. A corridor between closed solids was not run, so whether it needs more than 48 u depends on the shell of the solid and is settled by box and closed-mesh corridors at 44, 48 and 52 u.",
+      "counts": [
+        {
+          "class": "corridor 44 u, tile walls (b1a 1, b2 3)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "corridor 48 u, tile walls (b1a 1, b2 3)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "corridor 24 u control (b1a 2, b2 2)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "corridor 24, 36, 40 u ladder, one each",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "corridor 52-64 u and 96 u, one each",
+          "numerator": 5,
+          "denominator": 5,
+          "scored": true
+        },
+        {
+          "class": "corridor 72 u (b2; one b1a attempt unscored)",
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "player scale 0.95 and 1.08: corridor 48 u (b6b)",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "class": "player scale 0.95 and 1.08: corridor 44 u (b6b)",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Walking limits; Movement items from B6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P2 corridor; Player scale)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b6-trace.md (box 40)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P2",
-      "withholds": "player route through gaps"
+      "test": "corridors between closed box primitives and closed mesh walls at 44, 48 and 52 u, 4 each over 2 games",
+      "withholds": "player routes through openings 44-48 u wide",
+      "observations": [
+        {
+          "context": "B6 traces: root held short of a closed box primitive's nominal face at 40 u, standing start",
+          "low": 26.9,
+          "high": 27.1,
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
+        }
+      ]
     },
     {
       "id": "player.body-height",
@@ -531,18 +718,80 @@
       "type": "threshold",
       "favours": "lower",
       "unit": "u",
-      "status": "open",
-      "generous": null,
+      "status": "band",
+      "generous": 140,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Not measured.",
-      "counts": [],
-      "evidence": [],
+      "strict": 144,
+      "strictInclusive": true,
+      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists.",
+      "counts": [
+        {
+          "class": "ceiling 140 u, standing (b2 2, b4 3)",
+          "numerator": 0,
+          "denominator": 5,
+          "scored": true
+        },
+        {
+          "class": "ceiling 144 u, standing (b1a 1, b2 2)",
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "ceiling 140 u, sneaking (b2 2, b4 3)",
+          "numerator": 0,
+          "denominator": 5,
+          "scored": true
+        },
+        {
+          "class": "ceiling 144 u, sneaking (b1a 1, b2 2)",
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "ceiling 136 u, standing and sneaking (b1a, b2)",
+          "numerator": 0,
+          "denominator": 8,
+          "scored": true
+        },
+        {
+          "class": "ceiling 64 u control, standing (b1a 2, b2 2)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "ceiling 160 and 192 u, standing and sneaking, one each",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "player scale 0.95 and 1.08: ceiling 144 u (b6b)",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "class": "player scale 0.95 and 1.08: ceiling 140 u (b6b)",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Walking limits; Movement items from B6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P3 ceiling; P3b; Player scale)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P3",
-      "withholds": "player route under low ceilings"
+      "test": "ceiling 144 u, standing, one more scored attempt in a third game; 141-143 u to divide the interval",
+      "withholds": "player routes under ceilings 140-144 u high"
     },
     {
       "id": "player.slope-terrain",
@@ -591,13 +840,109 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not measured.",
-      "counts": [],
-      "evidence": [],
+      "known": "Walking up a ramp made of one wood tile (open mesh sheets on SKYL_STATIC), W held from the foot: 46 degrees reached the landing every time and 47 and 48 degrees never; single attempts reached it at 20-44 and failed at 50-70 degrees. Repeated jumps did not carry the player up 47-60 degrees (one attempt each). Placed on the mid-rise with no input, the player stayed on 46 degrees and was moved to the ramp's foot within 35 ms at 47 degrees and steeper (player.slope-mesh-stand). A ramp of a closed solid was not run; whether the limit moves with the construction, as the step did, is settled by a closed box ramp at 46 and 47 degrees.",
+      "counts": [
+        {
+          "class": "tile ramp 46 degrees, walked up (b1a 1, b2 3)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "tile ramp 47 degrees (b2 3, b4 3)",
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "tile ramp 48 degrees (b1a 1, b2 2, b4 3)",
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "tile ramps 20, 30, 36, 40, 42, 44 degrees, one each",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "tile ramps 50, 53, 60, 70 degrees, one each",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "tile ramps 47-60 degrees, space tapped every 0.6 s for 10 s, reached the landing (b1b)",
+          "numerator": 0,
+          "denominator": 5,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Correction to B2; Walking limits)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P4 ramp climb; P4b)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b1b-tables.md (P4b)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P4",
-      "withholds": "player route over slopes on meshes and stairs"
+      "test": "a closed box ramp at 46 and 47 degrees; repeated jumps on 47 and 48 degrees, 3 each",
+      "withholds": "player route up mesh and stair slopes between 46 and 47 degrees"
+    },
+    {
+      "id": "player.slope-mesh-stand",
+      "row": "Player slope on meshes and stair helpers",
+      "quantity": "the steepest mesh ramp the player stays standing on (placed there; standing only, not climbing)",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "degrees",
+      "status": "band",
+      "generous": 47,
+      "generousInclusive": false,
+      "strict": 46,
+      "strictInclusive": true,
+      "known": "Placed on the mid-rise of a one-tile ramp (open mesh sheets on SKYL_STATIC) with no input, the player stayed on 46 degrees (3.6 s, 3.6 s and 10 s, then walked up onto the landing) and was moved to the ramp's foot within 35 ms of placement on 47 degrees and every steeper ramp tried; it is not a slide. Released from a walk on the mid-rise, it stood on 20-46 degrees (one each). A ramp of a closed solid was not run; whether the limit moves with the construction is settled by a closed box ramp at 46 and 47 degrees.",
+      "counts": [
+        {
+          "class": "tile ramp 46 degrees, placed (b2 2, b4 1)",
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "tile ramp 47 degrees, placed (b2 2, b4 1)",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "tile ramps 48, 50, 53, 60, 70 degrees, placed (b2 2 each, b4 1 each)",
+          "numerator": 0,
+          "denominator": 15,
+          "scored": true
+        },
+        {
+          "class": "tile ramps 20, 30, 36, 40, 42, 44, 46 degrees, released mid-rise, stood 2 s",
+          "numerator": 7,
+          "denominator": 7,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Correction to B2; Walking limits)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P4 ramp stand; P4p; P4q)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4"
+      ],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "a closed box ramp at 46 and 47 degrees, placed, 4 each over 2 games",
+      "withholds": "player floor cells on mesh slopes between 46 and 47 degrees"
     },
     {
       "id": "player.jump.standing-height",
@@ -611,13 +956,50 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not measured; no jump was performed in any trial.",
-      "counts": [],
-      "evidence": [],
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. The highest ledge a standing jump lands on from enough room was not run above 64 u; it is settled by standing jumps from 96-128 u back onto 72-112 u ledges and boxes.",
+      "counts": [
+        {
+          "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b)",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "onto a 64 u tile ledge from 32 u back (b6b)",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "from 64 u in front of the face: 64, 68, 76, 80 u tile ledges (b3 1 each, b4 2 each)",
+          "numerator": 0,
+          "denominator": 12,
+          "scored": true
+        },
+        {
+          "class": "from 64 u in front of the face: 72 u tile ledge (b3 1, b4 2)",
+          "numerator": 1,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "from 64 u in front of the face: 88 and 96 u, one each",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Jumps; Movement items from B6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P5; Standing jump onto L064 from a distance; Jump rise)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P5",
-      "withholds": "routes by a jump"
+      "test": "standing jumps from 96-128 u back onto 72-112 u tile ledges and closed boxes, 3 each",
+      "withholds": "routes by a standing jump"
     },
     {
       "id": "player.jump.running-height",
@@ -631,13 +1013,70 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not measured.",
-      "counts": [],
-      "evidence": [],
+      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored).",
+      "counts": [
+        {
+          "class": "closed box, surface 67.5, 75.5, 83.5 u (b6 1 each, b6b 3 each)",
+          "numerator": 12,
+          "denominator": 12,
+          "scored": true
+        },
+        {
+          "class": "closed box, surface 91.5 and 99.3 u (b6b)",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "closed box, surface 107.5 and 115.5 u (b6b)",
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "tile ledge 68-96 u, one each (b3)",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true
+        },
+        {
+          "class": "tile ledge 104 u (b3 1, b4 2)",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "tile ledge 112 u (b3 1, b4 2)",
+          "numerator": 1,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "tile ledge 120-144 u, two each (b4)",
+          "numerator": 0,
+          "denominator": 8,
+          "scored": true
+        },
+        {
+          "class": "after landing, walked to the chair and sat (b3, b4; one more unscored on movement)",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Jumps; Movement items from B6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P6a; Running jump onto a box ledge; Action after landing)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b6.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P5",
-      "withholds": "routes by a jump"
+      "test": "running jumps onto closed boxes at 100-107 u and onto open-sheet ledges at 104-120 u, 3 each",
+      "withholds": "routes by a running jump"
     },
     {
       "id": "player.jump.gap",
@@ -651,13 +1090,147 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not measured.",
-      "counts": [],
-      "evidence": [],
+      "known": "A running jump between two 96 u high tops crossed and landed on every gap from 96 to 320 u (320 u: 3 of 3 over 2 games; the others once each) and never on 384 or 512 u. With W held, a jump from the edge with no run-up reaches run speed and landed at 64-320 u (once each). No jump starts while the player is sprinting: with IsSprinting true the rise was 0 in 9 of 9, with it false the rise was 74 u in 9 of 9; letting go of Alt does not end a sprint, tapping it again does. So every crossing that needs a jump is made at run speed, and B1b-B4's 17 sprint jumps (no rise) are explained. A crossing without a jump is player.gap-without-jump.",
+      "counts": [
+        {
+          "class": "gap 320 u (b3 1, b4 2)",
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "gaps 96-288 u, one each, one of them rising 32 u",
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true
+        },
+        {
+          "class": "gap 384 u (b4 2; one b3 attempt unscored)",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "class": "gap 512 u (b4 2; one b3 attempt unscored)",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "class": "from the edge, W held, no run-up, 64-320 u, one each",
+          "numerator": 9,
+          "denominator": 9,
+          "scored": true
+        },
+        {
+          "class": "jump with IsSprinting true: rose (b6 3, b6b 6)",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true
+        },
+        {
+          "class": "jump with IsSprinting false: rose 74 u (b6 3, b6b 6)",
+          "numerator": 9,
+          "denominator": 9,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Jumps; Movement items from B6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P6b/c; P6s; P6d)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b6.md (Jump while sprinting)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P6",
-      "withholds": "routes by a jump"
+      "test": "running jumps across 336, 352 and 368 u gaps, 3 each",
+      "withholds": "routes by a jump across a gap"
+    },
+    {
+      "id": "player.gap-without-jump",
+      "row": "Player gap in the floor crossed without a jump (PlayerGapWalkUnmeasured)",
+      "quantity": "the widest level gap between two floors the player crosses at a sprint, without jumping",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "band",
+      "generous": 160,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Sprinting (516 u/s, the fastest gait) off a 96 u top with no jump, the player crossed and stood on the far top at 64, 96 and 128 u and fell short at every gap from 160 to 512 u, one attempt each. With single attempts no width is certain to be crossed, so the strict end stays open; the widths 128-160 u are settled by 3 sprints at each of 128, 144 and 160 u. Running and walking were not tried; they are slower than a sprint.",
+      "counts": [
+        {
+          "class": "sprint, no jump, gaps 64, 96, 128 u, one each",
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "sprint, no jump, gaps 160-512 u, one each",
+          "numerator": 0,
+          "denominator": 8,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Jumps)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P6e)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4"
+      ],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "sprints without a jump at 128, 144 and 160 u, 3 each",
+      "withholds": "player routes across a floor gap 128-160 u wide without a jump"
+    },
+    {
+      "id": "player.jump.ceiling",
+      "row": "Player jump, ordinary game (B-12)",
+      "quantity": "the head room above the approach, from the floor, that a running jump onto a 64 u ledge needs",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "band",
+      "generous": 192,
+      "generousInclusive": false,
+      "strict": 224,
+      "strictInclusive": true,
+      "known": "A running jump onto a 64 u tile ledge, under a tile ceiling over the 512 u of approach before its face: landed with the ceiling 224 u up every time and never with it 192 or 160 u up. The standing jumps under the same ceilings did not land, as standing jumps from 64 u in front of a 64 u ledge never do (player.jump.standing-height), so they decide nothing here. The 192-224 u interval was not divided; it is settled by ceilings at 200, 208 and 216 u, 3 each.",
+      "counts": [
+        {
+          "class": "ceiling 224 u, running (b3 1, b4 2)",
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "ceiling 192 u, running (b3 1, b4 2)",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true
+        },
+        {
+          "class": "ceiling 160 u, running (b3 1, b4 2)",
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Jumps)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (Jump onto a 64 ledge under a ceiling)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4"
+      ],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "ceilings at 200, 208 and 216 u over the approach, 3 running jumps each",
+      "withholds": "routes by a jump under a ceiling 192-224 u high"
     },
     {
       "id": "player.jump.setups",
@@ -670,9 +1243,11 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "No setup is calibrated. Better Jumping NG 1.9.4 is first in the lab's order.",
+      "known": "No setup is calibrated: the B games ran the ordinary game only. Better Jumping NG 1.9.4 is first in the lab's order (phase C); the ordinary game's settings read beside the jumps are fJumpHeightMin 76 and the fall settings of player.drop-no-damage.",
       "counts": [],
-      "evidence": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/CAL-PLAN.md (16)"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
       "test": "phase C",
@@ -685,18 +1260,68 @@
       "type": "threshold",
       "favours": "higher",
       "unit": "u",
-      "status": "open",
-      "generous": null,
+      "status": "band",
+      "generous": 640,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "Not measured (a game setting; mods change it).",
-      "counts": [],
-      "evidence": [],
+      "strict": 560,
+      "strictInclusive": true,
+      "known": "Walking off a tile platform onto the floor, health read 1 s after landing with health regeneration off: no loss from 128 u to 560 u; at 600 u no loss 3 of 4 (the fourth, a fall of 600.1 u, lost 0.03); a loss every time from 640 u. The loss is absolute (the same points at base health 1000 and 10000) and follows the game settings fJumpFallHeightMin 600, fJumpFallHeightMult 0.1 and fJumpFallHeightExponent 1.45 with a factor 0.35 at Adept (within 2 points at every scored drop), so a 100-health player dies from about 840 u at Adept. Novice lost 0.50 times Adept at 800 and 1024 u. Where the loss starts follows fJumpFallHeightMin, which mods change; Legendary was not measured because setting the difficulty in a running game did not take effect (losses stayed at Novice's), and it is settled by drops at 800 and 1024 u with Legendary set in the profile before launch.",
+      "counts": [
+        {
+          "class": "drop 560 u (b2 1, b4 3)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "drop 600 u (b2 1 lost 0.03 at 600.1 u, b4 3)",
+          "numerator": 3,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "drop 640 u (b2 1, b4 3)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "drops 128, 256, 384, 448, 512 u, one each (b2)",
+          "numerator": 5,
+          "denominator": 5,
+          "scored": true
+        },
+        {
+          "class": "drops 704-1024 u (b2 3, b4 11)",
+          "numerator": 0,
+          "denominator": 14,
+          "scored": true
+        },
+        {
+          "class": "drops 800 and 1024 u at base health 1000 (b4)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "drops 800 and 1024 u at Novice (b6b; one attempt unscored)",
+          "numerator": 0,
+          "denominator": 7,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Drops (P7); Movement items from B6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P7 drop)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/driver/fall_fit.py",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P7",
-      "withholds": "strict-pass drops"
+      "test": "Legendary set in the profile before launch, drops at 800 and 1024 u",
+      "withholds": "strict-pass drops between 560 and 640 u"
     },
     {
       "id": "player.pick-length",
@@ -710,15 +1335,61 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "The game setting iActivatePickLength read 150 live. The Sit prompt was offered on every walk with the eye 46.6-61.25 u from the chair's bounding box: a distance to a box, not the ray's length and not a pick of another target. No strict pick length is stated until the lab measures it.",
-      "counts": [],
+      "known": "The game setting iActivatePickLength read 150 live. The Sit prompt was offered on every walk with the eye 46.6-61.25 u from the chair's bounding box: a distance to a box, not the ray's length and not a pick of another target. No strict pick length is stated until the lab measures it. B5 (lab, INI fActivatePickLength:Interface read 180.0): the prompt appears when the aim ray from the first-person eye (120.5 u above the feet standing, 86.43 sneaking) reaches the target's collision within fActivatePickLength. Halving it to 90 moved the chest's edge from 180-200 to 60-80 u feet to origin; setting iActivatePickLength to 300 did not move it. Fine passes in 6 u steps put the edge, feet to origin, at chest 178/184, door 184/190, chair 138/144 and lever 90/96 standing in first person (4 of 4 passes each), and at 2-6 u further in third person: the edge follows the eye, not the camera. The distance from the eye to where the ray enters the collision is what the setting bounds; the results summary gives 180.3/184.0 for the chest, but no table holds that figure, so no strict length is stated here until the edge is recomputed from runs/b5/log.jsonl against the chest's collision.",
+      "counts": [
+        {
+          "class": "chest, first person standing: prompt at 178 u feet to origin, gone at 184 u (fine passes, b5)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "door, first person standing: prompt at 184 u, gone at 190 u (b5)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "chair, first person standing: prompt at 138 u, gone at 144 u (b5)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "lever, first person standing: prompt at 90 u, gone at 96 u (b5)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "controls well inside and well outside each band, two per view, 17 views: shown inside and hidden outside (b5)",
+          "numerator": 34,
+          "denominator": 34,
+          "scored": true
+        },
+        {
+          "class": "fActivatePickLength halved to 90: chest edge moved to 60-80 u (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "iActivatePickLength set to 300: chest edge stayed at 180-200 u (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
       "evidence": [
         "C:/hc-runs/2026-12-19-audit-finish/groundFinal/walks.json",
-        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A1.3"
+        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A1.3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Reach; Reach attribution)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Reach)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
       ],
       "date": "2026-12-20",
       "owner": "Claude lab",
-      "test": "P8",
+      "test": "recompute the eye-to-collision edge for chest, door, chair and lever from runs/b5/log.jsonl with each target's collision",
       "withholds": "stances beyond the near range",
       "observations": [
         {
@@ -750,23 +1421,156 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "One real wall of wood and stone removed the Sit prompt with the eye 112 u from the chair's box; the element that stopped the line was not isolated.",
+      "known": "One real wall of wood and stone removed the Sit prompt with the eye 112 u from the chair's box; the element that stopped the line was not isolated. B5: the line is a straight ray from the eye. A low wall 75 u in front of the eye between it and a chest at eye height let the prompt through at 96 u from both eyes, at 112 u only from the standing eye, and at 128 u from neither, matching the straight eye-to-target line over the wall's top. Two closed wood-tile panels stopped it every time; a slit of 3, 5 or 8 u, vertical or horizontal, let it through every time (player.aim-line-slit). An 8 u screen of each collision layer, one read each, stopped it on 19 layers and not on 36 (layers.other, layers.static.stops-aim). Which kinds stop the line is answered per layer by those rows; this row keeps the real-wall observation.",
       "counts": [
         {
           "class": "Dengeir's Hall, both mods, near route: no prompt at 112 u",
           "numerator": 2,
           "denominator": 2,
           "scored": true
+        },
+        {
+          "class": "low wall 128 u between eye and chest, standing and sneaking: line stopped (b5)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "low wall 112 u: stopped for the sneaking eye 86.43 u (b5)",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "class": "low wall 112 u: stopped for the standing eye 120.5 u (b5)",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "class": "low wall 96 u, standing and sneaking: stopped (b5)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "no wall, before and after: stopped (b5)",
+          "numerator": 0,
+          "denominator": 8,
+          "scored": true
+        },
+        {
+          "class": "two closed tile panels (0 u slit), vertical and horizontal: stopped (b5)",
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true
         }
       ],
       "evidence": [
         "C:/hc-runs/2026-12-19-audit-finish/groundFinal/walks.json",
-        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A1.2"
+        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A1.2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Aim line through a slit; Low wall)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Aim line)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
       ],
       "date": "2026-12-20",
       "owner": "Claude lab",
-      "test": "P9",
+      "test": "P9 per object kind (real walls by layer and construction)",
       "withholds": "loss by a blocked line"
+    },
+    {
+      "id": "player.aim-line-slit",
+      "row": "What stops the pick line (B-1)",
+      "quantity": "the narrowest straight slit through which the aim line from the eye reaches a target behind it",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "band",
+      "generous": 0,
+      "generousInclusive": false,
+      "strict": 3,
+      "strictInclusive": true,
+      "known": "Two wood-tile panels in front of a chest, level aim through the slit at the face centre, first person standing: a slit of 3, 5 or 8 u, vertical or horizontal, showed the prompt every time; closed panels (0 u) never did; the station with no panels always did. Slits under 3 u were not built, so whether any opening narrower than 3 u lets the line through is open and settled by slits of 1 and 2 u.",
+      "counts": [
+        {
+          "class": "slit 3 u, vertical and horizontal (b5)",
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true
+        },
+        {
+          "class": "slit 5 u and 8 u, vertical and horizontal (b5)",
+          "numerator": 16,
+          "denominator": 16,
+          "scored": true
+        },
+        {
+          "class": "closed panels, 0 u, vertical and horizontal (b5)",
+          "numerator": 0,
+          "denominator": 8,
+          "scored": true
+        },
+        {
+          "class": "no panels control (b5)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Aim line through a slit)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Aim line)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
+      ],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "slits of 1 and 2 u, vertical and horizontal, 4 reads each",
+      "withholds": "loss by a blocked line through an opening narrower than 3 u"
+    },
+    {
+      "id": "player.prompt-needs-collision",
+      "row": "Pick length and what it is measured between (B-2)",
+      "quantity": "whether an activator with no collision of its own shows no prompt at any distance",
+      "type": "category",
+      "unit": null,
+      "status": "measured",
+      "answer": "yes",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "CWMap02, a named activator whose mesh has no collision bodies, standing at eye height: no prompt at any of 16 distances from 340 down to 40 u in B5, nor in the pilot (260 down to 154.9 u); the same map built with collision showed the prompt out to 176-182 u eye to aim point. Only activators were tried; other kinds of object without collision (items, containers, furniture) were not, and whether they behave the same is settled by one of each without collision.",
+      "counts": [
+        {
+          "class": "activator without collision, 16 distances 340-40 u (b5): no prompt",
+          "numerator": 16,
+          "denominator": 16,
+          "scored": true
+        },
+        {
+          "class": "the same, pilot2, 260-154.9 u (unscored): no prompt",
+          "numerator": 8,
+          "denominator": 8,
+          "scored": false
+        },
+        {
+          "class": "the same map built with collision, first person standing, fine passes (b5): no prompt inside its band",
+          "numerator": 0,
+          "denominator": 5,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Reach (RMapN, RMapC))",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Reach)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/inspect/nocoll-ACTI.txt",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/pilot2"
+      ],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "an item, a container and a seat without collision, approached as P8",
+      "withholds": "a use whose target has no collision (pick shape none)"
     },
     {
       "id": "player.load-door-landing",
@@ -779,10 +1583,34 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "At the unpatched Clockwork exterior the player arrived 260.55 u below the stored arrival and stayed there in every game; with Clockwork alone 1.62 u, with the patch 0.40 u. No general rule.",
+      "known": "At the unpatched Clockwork exterior the player arrived 260.55 u below the stored arrival and stayed there in every game; with Clockwork alone 1.62 u, with the patch 0.40 u. No general rule. B6 (one game, 4 arrivals each, through a real load door): an arrival point 12 u above a 48 u platform's front edge put the player exactly there on the top (z 48.4); a point inside the platform's face plane 24 u up put the player on the floor 25 u in front of the face; a point inside a closed 256 u box put the player on the floor behind the box, away from the door; a point inside a hollow tile block left the player 5.6-13.1 u below the floor, oscillating inside the shell. An arrival above one floor lands on it; which way the game pushes an arrival out of a solid depends on the shape (in front for the face plane, behind for the box) and is settled by arrival points offset inside a box toward the door and away from it.",
       "counts": [
         {
           "class": "unpatched Clockwork exterior, arrival 260.55 u below the marker",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "arrival 12 u above a platform's edge: on the top at the arrival point (b6b)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "arrival inside the platform's face plane: on the floor 25 u in front of the face (b6b)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "arrival inside a closed box: on the floor behind the box (b6b)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "arrival inside an open-sheet shell: 5.6-13.1 u below the floor (b6b)",
           "numerator": 4,
           "denominator": 4,
           "scored": true
@@ -790,12 +1618,101 @@
       ],
       "evidence": [
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Terminus-result.md",
-        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A3.12"
+        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A3.12",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b6.md (Door arrival)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Movement items from B6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
       ],
       "date": "2026-12-20",
       "owner": "Claude lab",
-      "test": "P10",
+      "test": "arrival points inside a box offset toward the door and away from it, 4 each over 2 games",
       "withholds": "starts not directly on one surface"
+    },
+    {
+      "id": "player.lock.key-only",
+      "row": "Interior door, locked or needing a key, player (plan 2.4)",
+      "quantity": "whether a lock that requires a key stops a player who does not carry the key",
+      "type": "category",
+      "unit": null,
+      "status": "measured",
+      "answer": "yes",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "An iron door locked 'Requires Key': activating it opened no menu and the door stayed locked, with and without lockpicks; with the key held it unlocked and opened. Two rounds in one game. Whether the key can be reached in the load order is not part of this row.",
+      "counts": [
+        {
+          "class": "requires key, lockpicks held, no key (b5): door stayed locked",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "class": "requires key, no lockpicks, no key (b5): door stayed locked",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "class": "requires key, key held (b5): door stayed locked",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Locked doors)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Locked doors)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
+      ],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "requires-key door with and without the key, 2 more rounds in a second game",
+      "withholds": "player uses behind a key-only door"
+    },
+    {
+      "id": "player.lock.pickable",
+      "row": "Interior door, locked or needing a key, player (plan 2.4)",
+      "quantity": "whether a lock below 'requires key' offers the lock-picking menu to a player carrying lockpicks, at every level",
+      "type": "category",
+      "unit": null,
+      "status": "measured",
+      "answer": "yes",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Iron doors locked Novice, Apprentice, Adept, Expert and Master: with lockpicks, activating opened the Lockpicking menu at every level; without lockpicks no menu opened and the door stayed locked; an unlocked door opened with no menu. The prompt read 'Unlock', the name and the level. No lock minigame was played: whether the player gets through a given level depends on the Lockpicking skill and the minigame, which the menu does not settle.",
+      "counts": [
+        {
+          "class": "Novice to Master, lockpicks held (b5): Lockpicking menu opened",
+          "numerator": 10,
+          "denominator": 10,
+          "scored": true
+        },
+        {
+          "class": "Novice to Master, no lockpicks (b5): Lockpicking menu opened",
+          "numerator": 0,
+          "denominator": 10,
+          "scored": true
+        },
+        {
+          "class": "unlocked door, with and without lockpicks (b5): Lockpicking menu opened",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Locked doors)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Locked doors)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
+      ],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "picking a lock at each level with the minigame played at a fixed skill",
+      "withholds": "player uses behind a locked door that needs picking"
     },
     {
       "id": "layers.static.blocks-npc-body",
@@ -865,12 +1782,45 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "No record isolates the layer for the player: the Dengeir's Hall walks stopped at a real wall of wood and stone, whose layer was not read.",
-      "counts": [],
-      "evidence": [],
+      "known": "The wood tile's collision is a compressed mesh on SKYL_STATIC. Walls of it stopped the player in every corridor 44 u wide or less, and its undersides stopped the standing player under every ceiling 140 u or lower; an 8 u L_STATIC primitive screen stopped the body in its one read. Open sheets let the body closer than closed solids (player.step-up), but neither was passed through.",
+      "counts": [
+        {
+          "class": "tile walls, corridor 24 u control (b1a 2, b2 2): body stopped",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "tile walls, corridor 44 u (b1a 1, b2 3): body stopped",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "class": "tile underside, ceiling 140 u standing (b2 2, b4 3): body stopped",
+          "numerator": 5,
+          "denominator": 5,
+          "scored": true
+        },
+        {
+          "class": "8 u L_STATIC primitive screen, walked at for 1.2 s (b5): body stopped",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P2 corridor; P3 ceiling)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Screens by collision layer)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/inspect/tilesoup.txt",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P2 with a SKYL_STATIC wall",
+      "test": "P2 with a SKYL_STATIC wall (done: tile walls); an SKYL_STATIC wall of a placed static mesh other than the tile",
       "withholds": "player loss by a static solid"
     },
     {
@@ -887,12 +1837,46 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "No record isolates the layer for the player.",
-      "counts": [],
-      "evidence": [],
+      "known": "The player stood and walked on SKYL_STATIC collision in every trial: the floor, ledges and platforms are the wood tile's compressed mesh on SKYL_STATIC, and the box rungs are L_STATIC primitives.",
+      "counts": [
+        {
+          "class": "tile ledge tops 20-24 u, row K, held 2 s (b3, b4)",
+          "numerator": 46,
+          "denominator": 46,
+          "scored": true
+        },
+        {
+          "class": "closed L_STATIC box tops 19.4-27.3 u, held 2 s (b3, b4)",
+          "numerator": 18,
+          "denominator": 18,
+          "scored": true
+        },
+        {
+          "class": "flat run on the tile floor, CTL (b1a-b6b)",
+          "numerator": 13,
+          "denominator": 13,
+          "scored": true
+        },
+        {
+          "class": "running jumps onto L_STATIC box tops 67.5-99.3 u, held 2 s (b6, b6b)",
+          "numerator": 18,
+          "denominator": 18,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-step.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (control: flat run; Running jump onto a box ledge)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/inspect/tilesoup.txt",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P1 floor control on a SKYL_STATIC slab",
+      "test": "P1 floor control on a SKYL_STATIC slab (done)",
       "withholds": "player routes over static floors"
     },
     {
@@ -909,12 +1893,35 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "One real wall of wood and stone removed the Sit prompt at 112 u (2 of 2); the element and its layer were not isolated.",
-      "counts": [],
-      "evidence": [],
+      "known": "One real wall of wood and stone removed the Sit prompt at 112 u (2 of 2); the element and its layer were not isolated. B5: closed wood-tile panels (SKYL_STATIC compressed mesh) stopped the line 8 of 8 while the same panels with a 3 u slit let it through; an 8 u L_STATIC primitive screen hid the prompt in its one read.",
+      "counts": [
+        {
+          "class": "two closed tile panels between eye and chest (b5): line stopped",
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true
+        },
+        {
+          "class": "8 u L_STATIC primitive screen (b5): prompt hidden",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "Dengeir's Hall real wall, layer not read: prompt hidden at 112 u",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Aim line through a slit; Screens by collision layer)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
+        "C:/hc-runs/2026-12-19-audit-finish/groundFinal/walks.json"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "P9",
+      "test": "P9 (done for the tile panels and the primitive screen)",
       "withholds": "loss by a blocked line"
     },
     {
@@ -928,12 +1935,293 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not measured.",
-      "counts": [],
-      "evidence": [],
+      "known": "B5 put one 8 u, 256 x 256 placed box primitive of each collision layer between the player and a chest, one at a time (one read each, controls with no screen passing at the start, after layers 15 and 31 and at the end). Stopped the prompt and the body: STATIC, ANIMSTATIC, TRANSPARENT, CLUTTER, WEAPON, PROJECTILE, TREES, PROPS, TERRAIN, TRAP, GROUND, TRANSPARENT_SMALL_ANIM, CHARCONTROLLER, BIPED_NO_CC. The prompt only (the body walked through): BIPED, NONCOLLIDABLE, PORTAL, DEBRIS_SMALL, DEADBIP. The body only: UNIDENTIFIED, SPELL, WATER, TRIGGER, CLOUDTRAP, DEBRIS_LARGE, ACOUSTIC_SPACE, ACTORZONE, GASTRAP, TRANSPARENT_SMALL, INVISIBLE_WALL, STAIRHELPER, COLLISIONBOX, CONEPROJECTILE, CAMERA, ITEMPICKER, CUSTOMPICK2, SPELLEXPLOSION, DROPPINGPICK, LIVING_AND_DEAD_ACTORS, TRAP_TRIGGER. Neither: PROJECTILEZONE, SHELLCASING, WARD, AVOIDBOX, CAMERASPHERE, DOORDETECTION, LOS, PATHINGPICK, CUSTOMPICK1, DEADACTORZONE, TRIGGER_FALLINGTRAP, NAVCUT, CRITTER, SPELLTRIGGER, DETECTION. The counts list the layers met in the S1 census. Each is one read of a placed primitive; whether a mesh's own collision on the same layer behaves the same, and whether the player stands on each layer, is settled by a mesh screen and a mesh floor per census layer, 4 reads over 2 games.",
+      "counts": [
+        {
+          "class": "SKYL_ANIMSTATIC: 8 u L_ANIMSTATIC primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_ANIMSTATIC: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_CLUTTER: 8 u L_CLUTTER primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_CLUTTER: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_WEAPON: 8 u L_WEAPON primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_WEAPON: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_PROPS: 8 u L_PROPS primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_PROPS: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_NONCOLLIDABLE: 8 u L_NONCOLLIDABLE primitive screen, body stopped (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_NONCOLLIDABLE: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_UNIDENTIFIED: 8 u L_UNIDENTIFIED primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_UNIDENTIFIED: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRANSPARENT: 8 u L_TRANSPARENT primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRANSPARENT: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRAP: 8 u L_TRAP primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRAP: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_DEBRIS_LARGE: 8 u L_DEBRIS_LARGE primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_DEBRIS_LARGE: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_PROJECTILE: 8 u L_PROJECTILE primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_PROJECTILE: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TREES: 8 u L_TREES primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TREES: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TERRAIN: 8 u L_TERRAIN primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TERRAIN: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRANSPARENT_SMALL_ANIM: 8 u L_TRANSPARENT_SMALL_ANIM primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRANSPARENT_SMALL_ANIM: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRIGGER: 8 u L_TRIGGER primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRIGGER: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_DEBRIS_SMALL: 8 u L_DEBRIS_SMALL primitive screen, body stopped (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_DEBRIS_SMALL: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_WATER: 8 u L_WATER primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_WATER: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRANSPARENT_SMALL: 8 u L_TRANSPARENT_SMALL primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_TRANSPARENT_SMALL: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_GASTRAP: 8 u L_GASTRAP primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_GASTRAP: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_ACTORZONE: 8 u L_ACTORZONE primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_ACTORZONE: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_WARD: 8 u L_WARD primitive screen, body stopped (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_WARD: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_STAIRHELPER: 8 u L_STAIRHELPER primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_STAIRHELPER: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_INVISIBLE_WALL: 8 u L_INVISIBLE_WALL primitive screen, body stopped (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_INVISIBLE_WALL: the same screen, prompt hidden (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_BIPED: 8 u L_BIPED primitive screen, body stopped (b5)",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true
+        },
+        {
+          "class": "SKYL_BIPED: the same screen, prompt hidden (b5)",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Screens by collision layer)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Screens by collision layer)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5"
+      ],
       "date": "2026-12-21",
       "owner": "Claude lab",
-      "test": "S1 census, then the lab for the layers that decide verdicts",
+      "test": "a static mesh with collision on each census layer as a screen (body and aim) and as a floor, 4 reads over 2 games",
       "withholds": "shapes on unlisted layers"
     }
   ]
