@@ -606,5 +606,14 @@ public sealed class AccessNpcGround
         return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri) && Clear(at, x.s.P, pass)).Select(x => x.k).ToList();
     }
 
+    /// <summary>The samples of the triangles the navmesh's door table puts before <paramref name="door"/>: where an NPC comes
+    /// through it on this side when the far side does not say (no record of the far room could be read).</summary>
+    public IReadOnlyList<int> BeforeDoor(FormKey door)
+    {
+        var tris = Scene.Navmeshes.SelectMany(n => (n.Geometry.DoorTriangles ?? []).Where(d => d.Door == door)
+                                                  .Select(d => new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor))).ToHashSet();
+        return Enumerable.Range(0, _samples.Count).Where(k => tris.Contains(_samples[k].Tri)).ToList();
+    }
+
     bool Clear(Vector3 a, Vector3 b, AccessPass pass) => !StoppersOn(a, b, pass).Any();
 }

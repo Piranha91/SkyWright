@@ -323,29 +323,53 @@ sealed class NpcAccessRun(AccessCheckInput input)
         }
         return (arrived.TryGetValue(targetCell, out var at) ? at.Order().ToList() : [], stopped);
 
-        // plan 13.30 (2): a room that could not be read may hold doors nobody knows of, so the unread rooms are taken as possibly
-        // joined to each other and to nothing else unknown; a door between a read and an unread room is known from its read
-        // side. When an unread room has a door from outdoors, the way outdoors counts if that room is the target's, or if a
-        // known door of an unread room comes out at a place of a read room the walk did not reach, from which the use is
-        // reached; the reason names that unread room. Otherwise an unread room with a door from outdoors opens nothing.
+        // plan 13.32 (2), which corrects 13.30 (2): a room whose geometry could not be read but whose records were keeps the
+        // doors its records name, and they are followed like any other door: when such a room has a door from outdoors, the
+        // way outdoors counts if it is the target's room, or if one of its doors (or of the unread rooms its doors lead into)
+        // comes out at a place of a read room the walk did not reach, from which the use is reached. A room of which no record
+        // could be read (not among the cells) has undecided connectivity: a known door of a read room into it that comes out
+        // at such a place leaves the way open. Unread rooms are never taken as joined to each other. Each names the unread room.
         NotAssessedReason? ThroughUnread()
         {
-            var unreadOut = view.Cells.Where(c => Ground(arm, c) is null && view.Arrivals(c).Any(a => a.FromCell is null)).ToList();
-            if (unreadOut.Count == 0) return null;
-            if (unreadOut.Contains(targetCell))
-                return NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(view.Arrivals(targetCell).First(a => a.FromCell is null).Door)),
-                                            ("place", view.Place(targetCell)), ("target", targetName));
+            NotAssessedReason Unread(FormKey door, string u) => NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(door)), ("place", view.Place(u)), ("target", targetName));
+            foreach (var u in view.Cells.Where(c => Ground(arm, c) is null && view.Arrivals(c).Any(a => a.FromCell is null)))
+            {
+                if (u == targetCell) return Unread(view.Arrivals(u).First(a => a.FromCell is null).Door, u);
+                // the unread rooms this one's own doors lead into, by the arrivals their records name
+                var through = new HashSet<string>(StringComparer.Ordinal) { u };
+                for (bool grew = true; grew;)
+                {
+                    grew = false;
+                    foreach (var c in view.Cells.Where(c => Ground(arm, c) is null && !through.Contains(c)).ToList())
+                        if (view.Arrivals(c).Any(a => a.FromCell is { } f && through.Contains(f))) grew |= through.Add(c);
+                }
+                if (Onward(c => through.Contains(c)) is { } door) return Unread(door, u);
+            }
+            foreach (var c in view.Cells)
+            {
+                if (Ground(arm, c) is not { } g) continue;
+                foreach (var d in g.Scene.LoadDoors)
+                    if (view.CellOf(d.OtherDoor) is { } u && !view.Cells.Contains(u) && Onward(x => x == u, d) is { } door) return Unread(door, u);
+            }
+            return null;
+        }
+
+        // a door of a read room whose far side is a room <paramref name="from"/> accepts, coming out at a place the walk did not
+        // reach from which the use is reached (only door <paramref name="only"/> when given)
+        FormKey? Onward(Func<string, bool> from, AccessLoadDoorFacts? only = null)
+        {
             foreach (var c in view.Cells)
             {
                 if (Ground(arm, c) is not { } g) continue;
                 foreach (var d in g.Scene.LoadDoors)
                 {
-                    if (view.CellOf(d.OtherDoor) is not { } u || Ground(arm, u) is not null) continue;
+                    if (only is not null && !ReferenceEquals(d, only)) continue;
+                    if (view.CellOf(d.OtherDoor) is not { } u || !from(u)) continue;
                     var door = g.Scene.Refs[d.Ref].Key;
-                    var point = view.Arrivals(c).FirstOrDefault(x => x.Door == door) is { } inward ? inward.Point : V(g.Scene.Refs[d.Ref].Position);
-                    var from = g.StartAt(point, pass);
-                    if (from.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true) && LeadsToTarget(c, from))
-                        return NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(door)), ("place", view.Place(u)), ("target", targetName));
+                    // where the door brings an NPC out on this side; when the far room's records say nothing, the triangles the
+                    // door table puts before the door
+                    var start = view.Arrivals(c).FirstOrDefault(x => x.Door == door) is { } inward ? g.StartAt(inward.Point, pass) : g.BeforeDoor(door);
+                    if (start.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true) && LeadsToTarget(c, start)) return door;
                 }
             }
             return null;

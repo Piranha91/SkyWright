@@ -568,27 +568,37 @@ public class AccessS2DetectionReviewTests
     }
 
     [Theory]
-    [InlineData(true, false, "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")]
-    [InlineData(true, true, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
-    [InlineData(false, true, "outcome Lost at WalkingGroundAtUsePoint")]
-    public void Ruling7_3_an_unread_room_with_a_door_from_outdoors_counts_only_by_a_known_door_on_to_the_use(bool intoHall, bool hidden, string outcome)
+    [InlineData(true, "read", "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")]
+    [InlineData(true, "geometry", "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
+    [InlineData(false, "geometry", "outcome Lost at WalkingGroundAtUsePoint")]
+    [InlineData(true, "shed", "outcome Lost at WalkingGroundAtUsePoint")]
+    [InlineData(true, "nothing", "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
+    public void Ruling7_3_an_unread_room_with_a_door_from_outdoors_counts_only_by_a_known_door_on_to_the_use(bool intoHall, string hide, string outcome)
     {
+        // Plan 13.32 (2), which corrects turn 7 ruling 3: "geometry", Store's geometry is unread and its records are read, so
+        // its doors are followed like any other: on into the hall by the chair the way is open naming Store, into Inn the loss
+        // stays. "shed": Store has no door from outdoors, and Shed, another room whose geometry is unread, has one; unread rooms
+        // are not taken as joined, so the loss stays. "nothing": no record of Store could be read, so where it connects is
+        // undecided; its door into the hall by the chair, known from the hall's side, leaves the way open naming Store.
         // Turn 7 ruling 3 (plan 13.30 (2)): the wall case (the guest by the hall's door from outdoors, Wall across the hall at
         // x 300 between it and the chair). Store, a room with its own door from outdoors, has a door that comes out either in
         // the hall's east part by the chair, or in Inn, a room with no other door. Read, the Store way into the hall is the
         // outdoor way. Unread, Store may hold doors nobody knows of, but it connects only to other unread rooms and through the
         // doors known from the read side: by the hall's door the way is open and names Store; by Inn's door it leads nowhere
         // near the chair and the loss stays.
-        var s = new Scene("S2t7r3" + (intoHall ? "h" : "i") + (hidden ? "u" : "r"));
+        var s = new Scene("S2t7r3" + (intoHall ? "h" : "i") + hide);
         using var _s = s;
         var hall = s.BuildHall();
         var m = s.F.Master;
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
         s.Focus(chair);
         var store = Room(s, "Store", 256, 256);
-        var o = m.LoadDoorOutside(store, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0),
+        var outsideRoom = hide == "shed" ? Room(s, "Shed", 256, 256) : store;
+        var o = m.LoadDoorOutside(outsideRoom, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0),
                                   new Vector3(6000, 3000, 0), Review.Facing(0, -1), new Vector3(6000, 2940, 0));
-        var storeNav = NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), o.Inside.Key);
+        var storeNav = NavShape.Grid(0, 0, 256, 256, 0, 64);
+        if (hide == "shed") m.Navmesh(outsideRoom, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), o.Inside.Key));
+        else storeNav.DoorAt(new Vector2(32, 128), o.Inside.Key);
         if (intoHall)
         {
             var d = m.LoadDoors(store, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
@@ -610,9 +620,12 @@ public class AccessS2DetectionReviewTests
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
         var input = s.Input(Cal.Test, [m, wall, rug]);
-        var r = NpcAccessCheck.Run(hidden ? input with { Scenes = new HideScene(input.Scenes!, store.Cell.ToString()) } : input);
+        var r = NpcAccessCheck.Run(hide == "read" ? input : input with
+        {
+            Scenes = new HideScene(input.Scenes!, store.Cell.ToString(), nothing: hide == "nothing", also: hide == "shed" ? outsideRoom.Cell.ToString() : null),
+        });
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
-        if (intoHall && hidden)
+        if (outcome.EndsWith("DoorSceneUnread", StringComparison.Ordinal))
             Assert.Contains("Store", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["place"]);
     }
 
@@ -666,21 +679,25 @@ public class AccessS2DetectionReviewTests
 
     // ---- plan 13.23 (1): a door whose far side is outdoors or cannot be read is an open way, never a silent skip --------
 
-    /// <summary>A scene source that leaves one cell's scene unread in every setup (its far side cannot be read).</summary>
-    sealed class HideScene(IAccessSceneSource inner, string cell) : IAccessSceneSource
+    /// <summary>A scene source that leaves cells' scenes unread in every setup (their far side cannot be read): by default only
+    /// their geometry, so their records (the cell and its doors, with where each comes out) are still known; with
+    /// <paramref name="nothing"/>, no record of them either: they are not among the cells, no arrival into or out of them is
+    /// known, and a door of a read room still names them as where it leads (plan 13.32 (2)).</summary>
+    sealed class HideScene(IAccessSceneSource inner, string cell, bool nothing = false, string? also = null) : IAccessSceneSource
     {
         public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
         {
             var b = inner.Build(arm, undo);
-            return b.View is null ? b : b with { View = new View(b.View, cell) };
+            return b.View is null ? b : b with { View = new View(b.View, [cell, .. also is null ? [] : new[] { also }], nothing) };
         }
 
-        sealed class View(IAccessArmView v, string hidden) : IAccessArmView
+        sealed class View(IAccessArmView v, string[] hidden, bool nothing) : IAccessArmView
         {
-            public IReadOnlyList<string> Cells => v.Cells;
-            public AccessScene? Scene(string cell) => cell == hidden ? null : v.Scene(cell);
-            public IReadOnlyList<AccessCandidateUse> Uses(string cell) => cell == hidden ? [] : v.Uses(cell);
-            public IReadOnlyList<AccessArrival> Arrivals(string cell) => v.Arrivals(cell);
+            public IReadOnlyList<string> Cells => nothing ? [.. v.Cells.Where(c => !hidden.Contains(c))] : v.Cells;
+            public AccessScene? Scene(string cell) => hidden.Contains(cell) ? null : v.Scene(cell);
+            public IReadOnlyList<AccessCandidateUse> Uses(string cell) => hidden.Contains(cell) ? [] : v.Uses(cell);
+            public IReadOnlyList<AccessArrival> Arrivals(string cell) =>
+                !nothing ? v.Arrivals(cell) : hidden.Contains(cell) ? [] : [.. v.Arrivals(cell).Where(a => a.FromCell is null || !hidden.Contains(a.FromCell))];
             public string? CellOf(Mutagen.Bethesda.Plugins.FormKey reference) => v.CellOf(reference);
             public string Name(Mutagen.Bethesda.Plugins.FormKey reference) => v.Name(reference);
             public string Place(string cell) => v.Place(cell);
