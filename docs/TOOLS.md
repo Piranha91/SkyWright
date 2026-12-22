@@ -5211,6 +5211,7 @@ Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRoomsReadingTests.cs
 Modifiers (do not select a separate mode):
 
 - `--arm-orders` — With --census: an arm-orders file naming the evaluation's previous and candidate arms and the selection; compares those two arms instead of --order.
+- `--budget` — With --check: seconds after which the check stops and prints what it did so far; uses not reached are not assessed.
 - `--calibration` — With --check: the access calibration file; default the build's shipped Data\access-calibration.json.
 - `--candidates` — With --write-arm-orders: the run's candidates folder holding candidate-00-baseline.json and candidate-01.json, read only.
 - `--cells` — Only these interior cells (editor ids or FormKeys, comma-separated).
@@ -5219,8 +5220,9 @@ Modifiers (do not select a separate mode):
 - `--check` — Run the NPC access check on the arms an --arm-orders file names and write npc-access.json and npc-access.md.
 - `--entry` — With --write-arm-orders: the evaluation entry's entry.json, read only.
 - `--game` — Skyrim game folder, read only.
+- `--heartbeat` — With --check: seconds between the check's heartbeat lines (default 10).
 - `--help` — Show supported options.
-- `--inputs-only` — With --check: write inputs.txt (each judged room's inputs in the combined and the previous arm) and inputs.md (time and memory) instead of running the check, so two readings can be compared.
+- `--inputs-only` — With --check: write inputs.txt (each judged room's inputs in every setup the check builds without an undo set: the combined, the previous and each selected mod on its own) and inputs.md (time and memory) instead of running the check, so two readings can be compared.
 - `--instance` — Mod Organizer instance folder, read only.
 - `--motion-cache` — With --arm-orders: the folder where each model file's access content (collision, layers, furniture markers) is kept by its hash and the engine build; default SKYWRIGHT_MOTION_CACHE_DIR or the local application data folder.
 - `--no-motion-cache` — With --arm-orders: keep no model access content on disk.
@@ -5232,6 +5234,7 @@ Modifiers (do not select a separate mode):
 - `--reading` — With --check or --census --arm-orders: whole reads each arm's order whole; rooms (the default for --check with named rooms) reads the named rooms' walking ground during the walk and any other room's when first asked, and keeps of the outdoors only load doors and placed actors (the census keeps the outdoors whole).
 - `--rooms-to-judge` — Write rooms-to-judge.tsv and rooms-to-judge.md: the rooms the evaluation's scan measured, every room behind their load doors up to the NPC check's door depth in either arm, each named actor's own room for a use in a listed room, and the uses in each.
 - `--scan` — With --rooms-to-judge: the evaluation's route-cut output for the candidate; default beside its candidates folder.
+- `--setups` — With --check: separate (the default) reads each setup's plugins for that setup; shared reads each plugin file once in the run and replays it in every setup's own order.
 - `--whole-synthetic-arms` — With --arm-orders: resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk (for timing the two).
 - `--write-arm-orders` — Write an arm-orders file from an evaluation run on disk (with --entry, --candidates, --instance and --output).
 
