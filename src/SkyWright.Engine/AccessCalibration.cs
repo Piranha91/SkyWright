@@ -351,6 +351,8 @@ public sealed class AccessCalibration
         string scope = Str(el, "scope", source, optional: true);
         var (g, gi) = End(el, "generous", id, source);
         var (s, si) = End(el, "strict", id, source);
+        // an end kept open against its counts (plan 13.42 (2)): one plain sentence that says why, which the settled view shows
+        string? gKept = Kept(el, "generous", g, unit, id, source), sKept = Kept(el, "strict", s, unit, id, source);
         bool anyEnd = g is not null || s is not null;
 
         // the unit fits the type
@@ -491,6 +493,8 @@ public sealed class AccessCalibration
                 if (by is { Scope: null })
                     throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its {side} end and does not state the technique its trials used");
         }
+        if (gKept is not null) (gHeld, gBy) = (gKept, null);
+        if (sKept is not null) (sHeld, sBy) = (sKept, null);
         // a model row is never two settled physical ends (plan 13.41 (3)): the settled view holds both ends open, and the one
         // rule it names reads its value through the scoped accessor (ModelValue) alone
         string? modelHeld = status == "model"
@@ -545,6 +549,17 @@ public sealed class AccessCalibration
     }
 
     static string Words(int n) => n switch { 1 => "one", 2 => "two", 3 => "three", 4 => "four", 5 => "five", 6 => "six", 7 => "seven", 8 => "eight", 9 => "nine", _ => n.ToString(CultureInfo.InvariantCulture) };
+
+    /// <summary>The sentence that keeps an end open against its counts ("generousKeptOpen", "strictKeptOpen"), or null; a
+    /// field without a sentence, or one that keeps open an end the row does not state, is refused.</summary>
+    static string? Kept(JsonElement el, string side, float? end, string unit, string id, string source)
+    {
+        if (!el.TryGetProperty(side + "KeptOpen", out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(v.GetString()))
+            throw Refuse(source, $"the behaviour '{id}' keeps its {side} end open without one plain sentence that says why");
+        if (end is null) throw Refuse(source, $"the behaviour '{id}' keeps its {side} end open but states no {side} end");
+        return $"The {side} end {Num(end.Value)} {unit} of '{id}' is open for verdicts. " + v.GetString()!.Trim();
+    }
 
     static AccessSpan? Span(JsonElement c, string name, string what, string source)
     {

@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "shipped",
-  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. A unit of 'times standing height' is a fraction of the NPC's own standing height: 128 u times its race's height, its own height setting and its placed scale. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope.",
+  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. A unit of 'times standing height' is a fraction of the NPC's own standing height: 128 u times its race's height, its own height setting and its placed scale. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts.",
   "earlierSourceRows": [
     "npc.step-up",
     "npc.narrowing",
@@ -2484,7 +2484,7 @@
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. From enough room (96-128 u back) no standing jump was run onto a ledge above 64 u, so no height is measured at which a standing jump fails: the row has no generous end of its own, and it never takes the running jump's (player.jump.running-height, generous 120) or any other row's in its place. A use that turns on a standing jump above 64 u has no verdict until the lab runs standing jumps from a long start onto 72-112 u ledges and boxes to find the failing height (plan 13.16 (1)).",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. From enough room (96-128 u back) no standing jump was run onto a ledge above 64 u, so no height is measured at which a standing jump fails: the row has no generous end of its own, and it never takes the running jump's (player.jump.running-height, generous 120) or any other row's in its place. A use that turns on a standing jump above 64 u has no verdict until the lab runs standing jumps from a long start onto 72-112 u ledges and boxes to find the failing height (plan 13.16 (1)). Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), so no failing height is found and the generous end stays open: a standing jump reached 112 u with no failing height found. Taking off 96 to 128 u before the face is the scope of the strict end (its count's takeOff).",
       "counts": [
         {
           "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4)",
@@ -2629,6 +2629,198 @@
               "trials": 1
             }
           ]
+        },
+        {
+          "class": "onto a 68 u tile ledge from 96 u and 128 u back (c1: y96 and y128 landed)",
+          "at": [
+            68
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 72 u tile ledge from 96 u and 128 u back (c1: y96 and y128 landed)",
+          "at": [
+            72
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 76 u tile ledge from 96 u and 128 u back (c1: y128 landed, y96 missed)",
+          "at": [
+            76
+          ],
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 80 u tile ledge from 96 u and 128 u back (c1: y96 and y128 landed)",
+          "at": [
+            80
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 88 u tile ledge from 96 u and 128 u back (c1: y128 landed, y96 missed)",
+          "at": [
+            88
+          ],
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 96 u tile ledge from 96 u and 128 u back (c1: y128 landed, y96 missed)",
+          "at": [
+            96
+          ],
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 104 u tile ledge from 96 u and 128 u back (c1: y96 and y128 landed)",
+          "at": [
+            104
+          ],
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "onto a 112 u tile ledge from 96 u and 128 u back (c1: y96 twice and y128 twice, all landed)",
+          "at": [
+            112
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest (forward and jump pressed together)",
+          "start": [
+            96,
+            128
+          ],
+          "takeOff": [
+            96,
+            128
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 4
+            }
+          ]
         }
       ],
       "evidence": [
@@ -2638,7 +2830,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -2657,7 +2850,8 @@
       "generousInclusive": false,
       "strict": 99,
       "strictInclusive": true,
-      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored).",
+      "generousKeptOpen": "It is kept open although 0 of 4 running jumps landed on the 120 u tile ledge (b4 2, c1 2): every one took off 201.8 to 213.6 u before the face, while a standing jump from 96 or 128 u before the face landed on 104 u 2 of 2 and on 112 u 4 of 4 (c1) with no failing height found, so 120 u is where one technique failed and not the highest ledge a jump reaches (plan 13.42 (2)).",
+      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored). Game c1 added 2 of 2 onto the 99.3 u box (5 of 5 over b6b and c1, settled) and 0 of 2 onto the 120 u tile ledge (0 of 4 over b4 and c1). Every running jump of the lab started 464 u before the face and took off about 200 to 214 u before it (the driver's take-off rule); a running jump taking off nearer the face was never tried. The generous end is kept open (generousKeptOpen): the lab extends the standing ladder to 120-144 u from 96 and 128 u and tries running jumps taking off 96 to 128 u before the face (plan 13.42 (2), (8)).",
       "counts": [
         {
           "class": "closed box, surface 67.5 u",
@@ -2918,16 +3112,29 @@
           ]
         },
         {
-          "class": "tile ledge 120 u",
+          "class": "tile ledge 120 u (b4 2, c1 2)",
           "at": [
             120
           ],
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 4,
           "scored": true,
+          "technique": "running jump",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            201.8,
+            213.6
+          ],
           "games": [
             {
               "game": "b4",
+              "trials": 2
+            },
+            {
+              "game": "c1",
               "trials": 2
             }
           ]

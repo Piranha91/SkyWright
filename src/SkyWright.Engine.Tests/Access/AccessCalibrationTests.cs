@@ -509,8 +509,13 @@ public class AccessCalibrationTests
         Assert.Null(v.Band.Strict);
         Assert.Equal("The strict end 24 u of 'player.body-radius' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.",
                      v.StrictHeldOpen);
-        // in the shipped file the running jump's generous 120 u rests on 0 of 2 at 120 u alone, not on the 0 of 8 at 120-144 u
-        var running = AccessCalibration.ReadFile(ShippedPath).ForVerdict(AccessBehaviours.PlayerJumpRunningHeight);
+        // the running jump's generous 120 u before game c1: 0 of 2 at 120 u alone, not the 0 of 8 at 120-144 u
+        var running = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(AccessBehaviours.PlayerJumpRunningHeight, o =>
+        {
+            o.Remove("generousKeptOpen");
+            var c = o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "tile ledge 120 u (b4 2, c1 2)");
+            c["denominator"] = 2; c["games"]!.AsArray().RemoveAt(1);
+        })), "before-c1.json").ForVerdict(AccessBehaviours.PlayerJumpRunningHeight);
         Assert.Equal("The generous end 120 u of 'player.jump.running-height' is open for verdicts: it rests on 2 attempts in one game, every one failed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game.",
                      running.GenerousHeldOpen);
     }
@@ -550,8 +555,8 @@ public class AccessCalibrationTests
                      Refused(stripped));
         // one count without its games is enough
         string one = ShippedWith(AccessBehaviours.PlayerJumpRunningHeight, o =>
-            o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "tile ledge 120 u").Remove("games"));
-        Assert.Equal(Because("the count 'tile ledge 120 u' of 'player.jump.running-height' names no games, and every count of a row that rests on this lab's games must name them"),
+            o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "tile ledge 120 u (b4 2, c1 2)").Remove("games"));
+        Assert.Equal(Because("the count 'tile ledge 120 u (b4 2, c1 2)' of 'player.jump.running-height' names no games, and every count of a row that rests on this lab's games must name them"),
                      Refused(one));
     }
 
@@ -573,7 +578,7 @@ public class AccessCalibrationTests
     {
         // plan 13.19 (6): the measured values stay pinned in The_player_rows_hold_the_lab_figures; here each end reads as a
         // verdict may use it. After game c1 (plan 13.42 (1)) every short end of impl/Scal/SHORT-ENDS.md is settled but the
-        // running jump's generous 120 u, which holds 0 of 2 at 120 u in b4 alone.
+        // running jump's generous 120 u, which is kept open against its 0 of 4 (plan 13.42 (2)).
         var cal = AccessCalibration.ReadFile(ShippedPath);
         var expected = new Dictionary<string, AccessBand>
         {
@@ -818,6 +823,52 @@ public class AccessCalibrationTests
         string reversed = ShippedWith(AccessBehaviours.PlayerJumpGap, o =>
             o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "gap 320 u (b3 1, b4 2, c1 2)")["takeOff"] = new System.Text.Json.Nodes.JsonArray(40, 30));
         Assert.Equal(Because("the count 'gap 320 u (b3 1, b4 2, c1 2)' of 'player.jump.gap' gives its takeOff distance as something other than a low and a high number of u, low first and neither negative"), Refused(reversed));
+    }
+
+    [Fact]
+    public void The_running_jumps_generous_end_is_kept_open_against_its_counts_with_the_reason_shown()
+    {
+        // plan 13.42 (2): 0 of 4 at 120 u over b4 and c1 meets the lab's rule, worked out here from the count itself
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.PlayerJumpRunningHeight);
+        var k = e.Counts.Single(c => c.Class == "tile ledge 120 u (b4 2, c1 2)");
+        Assert.Equal((0, 4, 2), (k.Numerator, k.Games.Sum(g => g.Trials), k.Games.Select(g => g.Game).Distinct().Count()));
+        Assert.Equal(new AccessSpan(201.8f, 213.6f), k.Scope!.TakeOff);
+        // yet the end is kept open, with the row's own sentence, and the measured 120 u stays in the file
+        Assert.Equal(120f, e.Band.Generous);
+        var v = cal.ForVerdict(AccessBehaviours.PlayerJumpRunningHeight);
+        Assert.Null(v.Band.Generous);
+        Assert.Null(v.GenerousScope);
+        Assert.Equal("The generous end 120 u of 'player.jump.running-height' is open for verdicts. It is kept open although 0 of 4 running jumps landed on the 120 u tile ledge (b4 2, c1 2): every one took off 201.8 to 213.6 u before the face, while a standing jump from 96 or 128 u before the face landed on 104 u 2 of 2 and on 112 u 4 of 4 (c1) with no failing height found, so 120 u is where one technique failed and not the highest ledge a jump reaches (plan 13.42 (2)).",
+                     v.GenerousHeldOpen);
+        // the strict end is untouched by it
+        Assert.Equal((99f, (string?)null), (v.Band.Strict!.Value, v.StrictHeldOpen));
+        // the reason is required: a field without a sentence, or for an end the row does not state, is refused
+        Assert.Equal(Because("the behaviour 'player.jump.running-height' keeps its generous end open without one plain sentence that says why"),
+                     Refused(ShippedWith(AccessBehaviours.PlayerJumpRunningHeight, o => o["generousKeptOpen"] = " ")));
+        Assert.Equal(Because("the behaviour 'player.jump.standing-height' keeps its generous end open but states no generous end"),
+                     Refused(ShippedWith(AccessBehaviours.PlayerJumpStandingHeight, o => o["generousKeptOpen"] = "No failing height was found.")));
+        // without the field the rule settles 120 u from the same counts: only the field keeps it open
+        var plain = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(AccessBehaviours.PlayerJumpRunningHeight, o => o.Remove("generousKeptOpen"))), "plain.json");
+        Assert.Equal(120f, plain.GenerousEnd(AccessBehaviours.PlayerJumpRunningHeight));
+        // and no other row's end is kept open: the rule is not weakened elsewhere
+        Assert.Equal([AccessBehaviours.PlayerJumpRunningHeight], cal.Entries.Values.Where(x => x.Verdict.GenerousHeldOpen?.Contains("kept open") == true
+                                                                                              || x.Verdict.StrictHeldOpen?.Contains("kept open") == true).Select(x => x.Id));
+    }
+
+    [Fact]
+    public void The_standing_jump_has_no_generous_end_and_its_ladder_is_kept_with_the_take_offs()
+    {
+        // plan 13.42 (2): from 96 or 128 u before the face every rung of c1's ladder up to 112 u was landed at least once
+        var e = AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.PlayerJumpStandingHeight);
+        Assert.Null(e.Band.Generous);
+        var ladder = e.Counts.Where(c => c.Games.Any(g => g.Game == "c1") && c.At.Count == 1 && c.At[0] > 64).ToList();
+        Assert.Equal([68f, 72, 76, 80, 88, 96, 104, 112], ladder.Select(c => c.At[0]));
+        Assert.All(ladder, c => Assert.True(c.Numerator > 0, $"'{c.Class}' has no landing"));
+        Assert.All(ladder, c => Assert.Equal(new AccessSpan(96, 128), c.Scope!.TakeOff));
+        var top = ladder.Single(c => c.At[0] == 112);
+        Assert.Equal((4, 4), (top.Numerator, top.Denominator));
+        Assert.Contains("a standing jump reached 112 u with no failing height found", e.Known, StringComparison.Ordinal);
     }
 
     [Fact]
