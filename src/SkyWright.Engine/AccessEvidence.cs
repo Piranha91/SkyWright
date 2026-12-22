@@ -47,6 +47,43 @@ public sealed record AccessReuseDecision(string Cell, bool Reused, AccessReuseIn
 /// cause searches it ran.</summary>
 public sealed record AccessWork(int EarlierSetupsBuilt, int CauseSearches);
 
+/// <summary>The reach searches of one pass in one room of one setup (plan 13.51, 13.54 (1)): <paramref name="Requests"/> reaches
+/// asked for (a reach already walked for the same starts and rules is served again without a walk), <paramref name="Reaches"/>
+/// walked, <paramref name="StartSets"/> distinct sets of start samples among those walked, <paramref name="MovesTested"/> directed
+/// moves tested while walking (a step to a neighbouring sample, or the strip crossings or gap crossings out of one sample, each
+/// counted once), <paramref name="MovesRepeated"/> of those a test of a move already tested under the same rules in an earlier
+/// walk of the same room, <paramref name="UsesServed"/> distinct uses whose measurement asked for a reach here, and
+/// <paramref name="Seconds"/> spent walking.</summary>
+public sealed record AccessReachWork(string Setup, string Cell, AccessPass Pass, int Requests, int Reaches, int StartSets, int MovesTested,
+                                     int MovesRepeated, int UsesServed, double Seconds)
+{
+    public double UsesPerReach => Reaches == 0 ? 0 : (double)UsesServed / Reaches;
+    public double SecondsPerReach => Reaches == 0 ? 0 : Seconds / Reaches;
+}
+
+/// <summary>The NPC check's progress as it goes (coordinator, turn 10): <paramref name="UsesDone"/> of <paramref name="UsesTotal"/>
+/// uses finished (judged, or left open at the run's budget), the room in progress and the use; <paramref name="Judged"/> false
+/// before the use is measured and when it was left open at the budget.</summary>
+public sealed record AccessCheckProgress(int UsesDone, int UsesTotal, string Cell, string Use, bool Judged);
+
+/// <summary>The NPC check's heartbeat (coordinator, turn 10): sent at a fixed interval while the check runs, whatever step it is
+/// in, so a long step is never silent: the step (<c>building a setup</c>, <c>reading a room</c>, <c>measuring a use</c>,
+/// <c>reach</c>, <c>way outdoors</c>, <c>naming why</c>), its setup, room and use, and the
+/// counts so far: samples taken from reach queues, moves tested, rooms read, seconds since the check began.</summary>
+public sealed record AccessCheckHeartbeat(string Step, string Setup, string Cell, string Use, long SamplesExpanded, long MovesTested, int RoomsRead, double Seconds);
+
+/// <summary>A room whose scene a setup's check read although the run did not ask for it (not among
+/// <see cref="AccessCheckInput.Cells"/>).</summary>
+public sealed record AccessRoomRead(string Setup, string Cell);
+
+/// <summary>The search work of one check run (plan 13.51 (4), 13.54 (1)): the reaches per setup, room and pass, the rooms read
+/// beyond those asked for, and the seconds spent naming why a pass stopped (the evidence a finding states, apart from the
+/// reaches that decide it; the reaches walked to name a reason are counted in both).</summary>
+public sealed record AccessSearchWork(IReadOnlyList<AccessReachWork> Reaches, IReadOnlyList<AccessRoomRead> RoomsReadBeyond, double EvidenceSeconds)
+{
+    public static readonly AccessSearchWork None = new([], [], 0);
+}
+
 /// <summary>The three outcomes of plan 13.7, kept apart: not assessed, assessed with the same result in both setups, assessed
 /// with a change.</summary>
 public enum AccessAssessment { Unassessed, Unchanged, Changed }

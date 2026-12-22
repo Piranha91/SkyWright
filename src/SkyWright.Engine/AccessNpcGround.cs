@@ -67,6 +67,48 @@ public readonly record struct AccessRunPart(int Owner, float Underside, float To
 /// stops the body by the body's rule, the objects it names when it does, and each object's part.</summary>
 public sealed record AccessBodyRun(float Underside, float Top, bool Stops, IReadOnlyList<int> Named, IReadOnlyList<AccessRunPart> Parts);
 
+/// <summary>The search work of one pass on one ground (plan 13.51, 13.54 (1)): reaches asked for and walked, the distinct
+/// sets of start samples walked, the directed moves tested and how many of them repeat a test made in an earlier walk under the
+/// same rules, and the seconds spent walking.</summary>
+public sealed class AccessNpcPassWork
+{
+    /// <summary>The move tested as the strip crossings out of a sample, and as its gap crossings (each counted as one move).</summary>
+    public const int StripMoves = -1, GapMoves = -2;
+
+    public int Requests { get; internal set; }
+    public int Reaches { get; internal set; }
+    public int MovesTested { get; internal set; }
+    public int MovesRepeated { get; internal set; }
+    public long SamplesExpanded { get; internal set; }
+    public double Seconds { get; internal set; }
+    public HashSet<string> StartSets { get; } = new(StringComparer.Ordinal);
+    readonly HashSet<(string, int, int)> _tested = new();
+
+    internal void Tested(string rules, int from, int to)
+    {
+        MovesTested++;
+        if (!_tested.Add((rules, from, to))) MovesRepeated++;
+    }
+}
+
+/// <summary>The outgoing moves of the samples of one scene under one calibration, each sample's worked out once, on demand, and
+/// kept for every ground of that scene (brief S2 turn 10 item (2), plan 13.54 (1)): a reach then walks saved moves. The rejected
+/// moves (the step, the links, the body, gap and narrow-strip tests) are worked out with them and leave no move. The scene fixes
+/// the navmesh, the solids and each door's state (a load door is passed, never a wall in the way); the calibration fixes the
+/// layer effects and the gap row. A store belongs to one scene and one calibration.</summary>
+public sealed class AccessNpcMoveStore(AccessScene scene, AccessCalibration calibration)
+{
+    public AccessScene Scene { get; } = scene;
+    public AccessCalibration Calibration { get; } = calibration;
+    internal readonly Dictionary<AccessNpcMoveRules, int[]?[]> Moves = new();
+}
+
+/// <summary>Everything besides the scene and the calibration that changes what a move may do, the key of the saved moves: the
+/// body of the pass (the actor's movement profile: the pass, the path-line radius, the step, the floating-wall end and the
+/// head-room top, from the calibration's ends and the actor's standing height), whether unread shapes stop it, the links it
+/// may cross (the permissions: stored links only, or any link), and whether it crosses strips of thin walking ground and gaps.</summary>
+internal readonly record struct AccessNpcMoveRules(AccessNpcBody Body, bool Unread, AccessPass Links, bool Strips, bool Gaps);
+
 /// <summary>One sample of walking ground: its raster square, its point on the navmesh and the triangle it lies in.</summary>
 public readonly record struct AccessGroundSample(int I, int J, Vector3 P, NavGraph.TriRef Tri);
 
@@ -79,6 +121,8 @@ public sealed class AccessNpcGround
 
     public AccessScene Scene { get; }
     public IReadOnlyList<AccessGroundSample> Samples => _samples;
+    /// <summary>How many times every sample's footing was tested for a pass (one table per pass and unread rule).</summary>
+    internal int PassableBuilt { get; private set; }
     readonly List<AccessGroundSample> _samples = new();
     readonly Dictionary<(int, int), List<int>> _at = new();
     readonly float _minX, _minY, _maxX, _maxY;
@@ -88,13 +132,21 @@ public sealed class AccessNpcGround
     readonly Dictionary<AccessPass, AccessNpcBody> _body = new();
     readonly Dictionary<(AccessPass, bool), bool[]> _passable = new();
     readonly HashSet<int> _portals;
+    readonly AccessNpcMoveStore _moves;
+
+    /// <summary>Whether reaches walk the saved moves (true) or test every move again in each walk (false: the reference the
+    /// saved moves are proved equal to).</summary>
+    public bool SavedMoves { get; init; } = true;
 
     /// <summary>The standing height of the NPC this ground's bodies are for, in units (null: it could not be read).</summary>
     public float? StandingHeight { get; }
 
-    public AccessNpcGround(AccessScene scene, AccessCalibration cal, float? standingHeight = null)
+    public AccessNpcGround(AccessScene scene, AccessCalibration cal, float? standingHeight = null, AccessNpcMoveStore? moves = null)
     {
+        if (moves is not null && (!ReferenceEquals(moves.Scene, scene) || !ReferenceEquals(moves.Calibration, cal)))
+            throw new ArgumentException("The saved NPC moves belong to another room or calibration; this is a fault in SkyWright, please report it.", nameof(moves));
         Scene = scene; _cal = cal; StandingHeight = standingHeight;
+        _moves = moves ?? new AccessNpcMoveStore(scene, cal);
         var navs = scene.Navmeshes.Where(n => !n.Geometry.Deleted).ToDictionary(n => n.Geometry.FormKey, n => n.Geometry);
         _stored = NavGraph.Build(navs, NavGraph.LinkPolicy.Default).Nodes;
         _all = NavGraph.Build(navs, NavGraph.LinkPolicy.AllLinks).Nodes;
@@ -395,7 +447,7 @@ public sealed class AccessNpcGround
             {
                 if (inside.Contains(n)) continue;
                 var s = _samples[k]; var t = _samples[n];
-                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp || (!Joined(s.Tri, t.Tri, AccessPass.Strict) && !Joined(t.Tri, s.Tri, AccessPass.Strict))) continue;
+                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp || !MayMove(s.Tri, t.Tri, AccessPass.Strict)) continue;
                 if (UnreadAt(t.P, body.Radius).Any()) continue;
                 if (HeadRoom(StrictRunsOn(s.P, t.P, except)) is { } h
                     && (best is null || h.Height < best.Value.Height || h.Height == best.Value.Height && h.Owner < best.Value.Owner)) best = h;
@@ -432,10 +484,19 @@ public sealed class AccessNpcGround
     bool[] Passable(AccessPass pass, bool unread)
     {
         if (_passable.TryGetValue((pass, unread), out var p)) return p;
+        PassableBuilt++;
         p = new bool[_samples.Count];
         for (int k = 0; k < p.Length; k++) p[k] = !StoppersAt(_samples[k].P, pass, null, unread).Any();
         return _passable[(pass, unread)] = p;
     }
+
+    /// <summary>The one direction rule: whether a body may move from triangle <paramref name="from"/> to <paramref name="to"/>
+    /// under <paramref name="pass"/>'s links. Strict: only along a link <paramref name="from"/> stores to <paramref name="to"/>; a
+    /// one-way link (a ledge down) is never taken backwards, so a reverse move earns no strict credit. Generous: joined either
+    /// way, since the generous pass asks only whether the move is physically possible (a shared edge with no stored link already
+    /// counts there); the lab's flat walk across a missing link refutes an automatic loss and gives no strict credit.</summary>
+    public bool MayMove(NavGraph.TriRef from, NavGraph.TriRef to, AccessPass pass) =>
+        Joined(from, to, pass) || pass == AccessPass.Generous && Joined(to, from, pass);
 
     /// <summary>Whether two triangles are joined for this pass (plan 2.4): the same triangle, or a link the record stores (the
     /// strict pass); any link, ledge links included, or a shared edge with no stored link (the generous pass).</summary>
@@ -613,7 +674,7 @@ public sealed class AccessNpcGround
             {
                 if (inside.Contains(n)) continue;
                 var s = _samples[k]; var t = _samples[n];
-                if (MathF.Abs(t.P.Z - s.P.Z) > Body(pass).StepUp || (!Joined(s.Tri, t.Tri, pass) && !Joined(t.Tri, s.Tri, pass))) continue;
+                if (MathF.Abs(t.P.Z - s.P.Z) > Body(pass).StepUp || !MayMove(s.Tri, t.Tri, pass)) continue;
                 foreach (var o in StoppersAt(t.P, pass, except, unread: false).Concat(StoppersOn(s.P, t.P, pass, except, unread: false)).Distinct())
                     count[o] = count.GetValueOrDefault(o) + 1;
             }
@@ -630,8 +691,8 @@ public sealed class AccessNpcGround
         var ok = Passable(pass, true);
         foreach (var k in inside.Order())
             foreach (var n in Neighbours(k))
-                if (!inside.Contains(n) && ok[n] && !Joined(_samples[k].Tri, _samples[n].Tri, AccessPass.Strict) && !Joined(_samples[n].Tri, _samples[k].Tri, AccessPass.Strict)
-                    && (Joined(_samples[k].Tri, _samples[n].Tri, AccessPass.Generous) || Joined(_samples[n].Tri, _samples[k].Tri, AccessPass.Generous)))
+                if (!inside.Contains(n) && ok[n] && !MayMove(_samples[k].Tri, _samples[n].Tri, AccessPass.Strict)
+                    && MayMove(_samples[k].Tri, _samples[n].Tri, AccessPass.Generous))
                     return (k, n);
         return null;
     }
@@ -669,9 +730,36 @@ public sealed class AccessNpcGround
         bool cross = strips ?? pass == AccessPass.Generous;
         var starts = from.Distinct().Order().ToList();
         // the uses of a room share their starts: each reach is walked once per ground
-        string key = $"{pass}|{unread}|{links}|{cross}|{gaps}|{string.Join(",", starts)}";
+        string set = string.Join(",", starts);
+        string key = $"{pass}|{unread}|{links}|{cross}|{gaps}|{set}";
+        var w = _work[pass];
+        w.Requests++;
+        Requested?.Invoke(pass);
         if (_reach.TryGetValue(key, out var hit)) return hit;
-        return _reach[key] = Walk(starts, pass, unread, links, cross, gaps);
+        w.Reaches++;
+        w.StartSets.Add(set);
+        // a reach with no start reaches nothing and costs nothing: no sample's footing is tested for it
+        if (starts.Count == 0) return _reach[key] = new HashSet<int>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var walked = Walk(starts, pass, unread, links, cross, gaps);
+        w.Seconds += clock.Elapsed.TotalSeconds;
+        return _reach[key] = walked;
+    }
+
+    /// <summary>The search work of each pass on this ground (plan 13.51, 13.54 (1)).</summary>
+    public IReadOnlyDictionary<AccessPass, AccessNpcPassWork> Work => _work;
+    readonly Dictionary<AccessPass, AccessNpcPassWork> _work = new() { [AccessPass.Strict] = new(), [AccessPass.Generous] = new() };
+
+    /// <summary>Called with the pass each time a reach is asked for (the check counts the uses a reach serves).</summary>
+    public Action<AccessPass>? Requested { get; set; }
+
+    /// <summary>Asked at every sample a reach takes from its queue: true stops the reach (the run's budget is reached).</summary>
+    public Func<bool>? Interrupt { get; set; }
+
+    void Check(AccessPass pass)
+    {
+        _work[pass].SamplesExpanded++;
+        if (Interrupt?.Invoke() == true) throw new NpcBudgetStop();
     }
 
     /// <summary>Whether a gap in the walking ground of <paramref name="width"/> units over an intact floor is crossed in this
@@ -735,28 +823,89 @@ public sealed class AccessNpcGround
 
     HashSet<int> Walk(IReadOnlyList<int> from, AccessPass pass, bool unread, AccessPass? links, bool cross, bool gaps)
     {
+        if (!SavedMoves) return WalkTestingEachMove(from, pass, unread, links, cross, gaps);
+        var ok = Passable(pass, unread);
+        var rules = new AccessNpcMoveRules(Body(pass), unread, links ?? pass, cross, gaps);
+        var saved = _moves.Moves.TryGetValue(rules, out var m) ? m : _moves.Moves[rules] = new int[]?[_samples.Count];
+        var seen = new HashSet<int>(); var q = new Queue<int>();
+        foreach (var f in from) if (ok[f] && seen.Add(f)) q.Enqueue(f);
+        while (q.Count > 0)
+        {
+            int k = q.Dequeue();
+            Check(pass);
+            foreach (var n in saved[k] ??= MovesOf(k, rules, ok))
+                if (seen.Add(n)) q.Enqueue(n);
+        }
+        return seen;
+    }
+
+    /// <summary>The samples a body moves to from sample <paramref name="k"/> in one step under <paramref name="rules"/>: each
+    /// neighbouring sample it may stand on within the step, on a joined triangle, with nothing stopping it on the way; then the
+    /// samples across a strip of thin walking ground and across a gap, when the rules cross them. Every test is counted.</summary>
+    int[] MovesOf(int k, AccessNpcMoveRules rules, bool[] ok)
+    {
+        var pass = rules.Body.Pass;
+        var work = _work[pass];
+        string counted = $"{rules.Unread}|{rules.Links}|{rules.Strips}|{rules.Gaps}";
+        var s = _samples[k];
+        var to = new List<int>();
+        foreach (var n in Neighbours(k))
+        {
+            if (!ok[n]) continue;
+            work.Tested(counted, k, n);
+            var t = _samples[n];
+            if (MathF.Abs(t.P.Z - s.P.Z) > rules.Body.StepUp) continue;
+            if (!MayMove(s.Tri, t.Tri, rules.Links)) continue;
+            if (StoppersOn(s.P, t.P, pass, null, rules.Unread).Any()) continue;
+            to.Add(n);
+        }
+        if (rules.Strips)
+        {
+            work.Tested(counted, k, AccessNpcPassWork.StripMoves);
+            foreach (var (n, _) in Bridged(k, pass, rules.Unread, ok)) to.Add(n);
+        }
+        if (rules.Gaps)
+        {
+            work.Tested(counted, k, AccessNpcPassWork.GapMoves);
+            foreach (var (n, _) in Gaps(k, pass, rules.Unread)) to.Add(n);
+        }
+        return to.Distinct().ToArray();
+    }
+
+    HashSet<int> WalkTestingEachMove(IReadOnlyList<int> from, AccessPass pass, bool unread, AccessPass? links, bool cross, bool gaps)
+    {
         var ok = Passable(pass, unread);
         var body = Body(pass);
+        var work = _work[pass];
+        string rules = $"{unread}|{links}|{cross}|{gaps}";
         var seen = new HashSet<int>(); var q = new Queue<int>();
         foreach (var f in from) if (ok[f] && seen.Add(f)) q.Enqueue(f);
         while (q.Count > 0)
         {
             int k = q.Dequeue(); var s = _samples[k];
+            Check(pass);
             foreach (var n in Neighbours(k))
             {
                 if (seen.Contains(n) || !ok[n]) continue;
+                work.Tested(rules, k, n);
                 var t = _samples[n];
                 if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp) continue;
-                if (!Joined(s.Tri, t.Tri, links ?? pass) && !Joined(t.Tri, s.Tri, links ?? pass)) continue;
+                if (!MayMove(s.Tri, t.Tri, links ?? pass)) continue;
                 if (StoppersOn(s.P, t.P, pass, null, unread).Any()) continue;
                 seen.Add(n); q.Enqueue(n);
             }
             if (cross)
+            {
+                work.Tested(rules, k, AccessNpcPassWork.StripMoves);
                 foreach (var (n, _) in Bridged(k, pass, unread, ok))
                     if (seen.Add(n)) q.Enqueue(n);
+            }
             if (gaps)
+            {
+                work.Tested(rules, k, AccessNpcPassWork.GapMoves);
                 foreach (var (n, _) in Gaps(k, pass, unread))
                     if (seen.Add(n)) q.Enqueue(n);
+            }
         }
         return seen;
     }
