@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using HarnessShared;
+using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 
 // npcaccessprobe --check (stage S3 part a): the NPC access check (NpcAccessCheck.Run) on an evaluation's own arms, read from
@@ -113,6 +114,15 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| the check itself (s) | {N(checkSeconds)} |");
         md.AppendLine($"| whole run (s) | {N(total.Elapsed.TotalSeconds)} |");
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
+        md.AppendLine();
+        md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
+        md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
+        md.AppendLine("| room | target | NPCs | not judged (creatures, mannequins) | not read |\n|---|---|---|---|---|");
+        foreach (var cell in view.Cells.Where(view.Judged))
+            foreach (var u in view.Listed.GetValueOrDefault(cell) ?? [])
+                if (u.SpeaksFor is { } sf)
+                    md.AppendLine($"| {view.Place(cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} | {sf.Npcs.Count()}: {string.Join(", ", sf.Npcs.Select(a => $"{a.Name} ({a.Tie})"))} | "
+                                  + $"{string.Join(", ", sf.NotJudged.Select(a => $"{a.Name} ({a.Kind})"))} | {string.Join(" ", sf.NotRead.Select(a => a.NotReadWhy))} |");
         md.AppendLine();
         md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
         foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");

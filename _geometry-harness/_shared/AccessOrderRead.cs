@@ -41,7 +41,7 @@ public sealed class AccessOrderRead
     // the inputs of named uses keep every plugin's version (in order), so a subset of the plugins (a synthesised arm read
     // from this walk) sees its own winners: placed actors (Removed: that plugin deletes it or places it as something else),
     // NPC package lists, package targets, quest aliases, and the last sighting of each load door
-    readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior, FormKey? Npc, bool Removed)>> _actors = new();
+    readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior, PlacedRef? R, bool Removed)>> _actors = new();
     readonly Dictionary<FormKey, List<(int P, IReadOnlyList<FormKey> Packages)>> _npcPackages = new();
     readonly Dictionary<FormKey, List<(int P, string? EditorId, IReadOnlyList<FormKey> Targets)>> _packages = new();
     readonly Dictionary<(FormKey Quest, uint Alias), List<(int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages)>> _aliases = new();
@@ -49,7 +49,12 @@ public sealed class AccessOrderRead
     // what a placed actor's height is read from (plan 13.55 (3)): every plugin's version of each NPC's traits, race heights
     // and levelled NPC lists, so a subset of the plugins reads its own winners
     readonly Dictionary<FormKey, List<(int P, NpcTraits N)>> _npcTraits = new();
-    readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted)>> _races = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords)>> _races = new();
+    // whom a use by the room's NPCs speaks for (plan 13.70 (3), (4)): each plugin's owner of each placed object (XOWN), the
+    // factions by editor id, and the keywords named ActorTypeNPC (a humanoid's race carries one; stateprobe's humanoid rule)
+    readonly Dictionary<(int P, FormKey Ref), FormKey> _owners = new();
+    readonly Dictionary<FormKey, string?> _factions = new();
+    readonly HashSet<FormKey> _actorTypeNpc = new();
     readonly Dictionary<FormKey, List<(int P, string? EditorId)>> _leveledNpcs = new();
     sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted);
     static void Note<K, V>(Dictionary<K, List<V>> d, K k, V v) where K : notnull { if (!d.TryGetValue(k, out var l)) d[k] = l = new(1); l.Add(v); }
@@ -155,6 +160,7 @@ public sealed class AccessOrderRead
 
     void NoteLock(int p, IPlacedObjectGetter r)
     {
+        if (r.Owner.FormKeyNullable is { IsNull: false } owner) _owners[(p, r.FormKey)] = owner;
         if (r.Lock is not { } lk) return;
         var rec = Lock(lk);
         _locks[(p, r.FormKey)] = rec;
@@ -175,7 +181,12 @@ public sealed class AccessOrderRead
                         npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Traits), npc.Configuration.Flags.HasFlag(NpcConfiguration.Flag.Female),
                         npc.Height, npc.IsDeleted)));
                     break;
-                case IRaceGetter race: Note(_races, race.FormKey, (p, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted)); break;
+                case IRaceGetter race:
+                    Note(_races, race.FormKey, (p, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
+                                                (IReadOnlyList<FormKey>)(race.Keywords?.Select(k => k.FormKey).ToList() ?? [])));
+                    break;
+                case IFactionGetter fac: _factions[fac.FormKey] = fac.EditorID ?? _factions.GetValueOrDefault(fac.FormKey); break;
+                case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): _actorTypeNpc.Add(kw.FormKey); break;
                 case ILeveledNpcGetter list: Note(_leveledNpcs, list.FormKey, (p, list.EditorID)); break;
                 case IPackageGetter pk:
                     Note(_packages, pk.FormKey, (p, pk.EditorID, (IReadOnlyList<FormKey>)pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
@@ -195,11 +206,11 @@ public sealed class AccessOrderRead
         foreach (var r in cp.Refs)
         {
             _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
-            if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r.Base, r.Deleted));
-            else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true));
+            if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r, r.Deleted));
+            else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true));
             if (r.Teleport is not null || _doorLast.ContainsKey(r.FormKey)) Note(_doorLast, r.FormKey, (p, cp.Cell, cp.Interior));
         }
-        if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true)); }
+        if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true)); }
         if (!cp.Interior)
         {
             if (wholeExterior)
@@ -430,7 +441,7 @@ public sealed class AccessOrderRead
     {
         var actors = new Dictionary<FormKey, (FormKey Cell, bool Interior, FormKey? Npc)>();
         foreach (var (k, l) in _actors)
-            if (Last(l, x => x.P, set, out var v) && !v.Removed) actors[k] = (v.Cell, v.Interior, v.Npc);
+            if (Last(l, x => x.P, set, out var v) && !v.Removed) actors[k] = (v.Cell, v.Interior, v.R?.Base);
         IReadOnlyList<FormKey>? PackagesOf(FormKey npc) => Last(_npcPackages.GetValueOrDefault(npc), x => x.P, set, out var v) ? v.Packages : null;
         (string? EditorId, IReadOnlyList<FormKey> Targets)? Package(FormKey k) => Last(_packages.GetValueOrDefault(k), x => x.P, set, out var v) ? (v.EditorId, v.Targets) : null;
         var named = new Dictionary<FormKey, List<(FormKey?, string, FormKey?, bool, FormKey?)>>();
@@ -541,7 +552,8 @@ public sealed class AccessOrderRead
                 else
                 {
                     uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.NpcsInRoom), cell, kind,
-                                                    why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev));
+                                                    why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev)
+                             { SpeaksFor = SpeaksFor(combined, v, names) });
                     foreach (var n in names ?? [])
                         if (n.Actor is { } a)
                             uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Package?.ToString()), cell, kind,
@@ -660,33 +672,125 @@ public sealed class AccessOrderRead
     /// positive number leave the heights not read, with the reason.</summary>
     public AccessActorHeight ActorHeightOf(PlacedRef actor, PluginSet set)
     {
-        AccessActorHeight NotRead(string why) => new(null, null, null, null, actor.Scale, why);
-        string NpcName(FormKey k) => Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var v) && v.N.EditorId is { } e ? $"{e} ({k})" : k.ToString();
-        if (actor.Base is not { } start) return NotRead($"The actor {actor.FormKey} names no NPC record, so its height is not read.");
+        var (n, np, k, why) = TraitsOf(actor, set);
+        if (why is not null) return new(null, null, null, null, actor.Scale, why + ", so its height is not read.");
+        string npc = $"{n!.EditorId ?? k.ToString()} ({k}) from {Names[np]}";
+        if (!Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) || race.Deleted)
+            return new(null, null, null, null, actor.Scale, $"No plugin of this load order defines the race {n.Race} of the NPC {npc}, so its height is not read.");
+        float rh = n.Female ? race.Female : race.Male;
+        string raceName = $"{race.EditorId ?? n.Race.ToString()} ({n.Race}) from {Names[race.P]}, {(n.Female ? "female" : "male")} height";
+        if (!(rh > 0 && float.IsFinite(rh))) return new(null, null, null, null, actor.Scale, $"The race {raceName} is {rh.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so the height of the NPC {npc} is not read.");
+        if (!(n.Height > 0 && float.IsFinite(n.Height))) return new(null, null, null, null, actor.Scale, $"The NPC {npc} has the height {n.Height.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so its height is not read.");
+        return new AccessActorHeight(rh, raceName, n.Height, npc, actor.Scale, null);
+    }
+
+    string NpcName(FormKey k, PluginSet set) => Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var v) && v.N.EditorId is { } e ? $"{e} ({k})" : k.ToString();
+
+    /// <summary>The NPC record that states a placed actor's traits (race, sex, height) in <paramref name="set"/>'s winning
+    /// records: its own, or where its template flags say it takes its traits from its template, the template's, followed to the
+    /// NPC that states them. Why (the start of one sentence) when a levelled list is on the way, a template names nothing or no
+    /// plugin defines it, or the templates go in a circle.</summary>
+    (NpcTraits? N, int P, FormKey Key, string? Why) TraitsOf(PlacedRef actor, PluginSet set)
+    {
+        if (actor.Base is not { } start) return (null, -1, FormKey.Null, $"The actor {actor.FormKey} names no NPC record");
         var seen = new List<FormKey>();
         var k = start;
         while (true)
         {
-            if (seen.Contains(k)) return NotRead($"The templates of the NPC {NpcName(start)} lead back to {NpcName(k)} in a circle, so its height is not read.");
+            if (seen.Contains(k)) return (null, -1, k, $"The templates of the NPC {NpcName(start, set)} lead back to {NpcName(k, set)} in a circle");
             seen.Add(k);
             if (Last(_leveledNpcs.GetValueOrDefault(k), x => x.P, set, out var list))
-                return NotRead($"The NPC {NpcName(start)} takes its race and height from the levelled list {list.EditorId ?? k.ToString()} ({k}), and the game picks the NPC from that list when it loads, so its height is not read.");
+                return (null, -1, k, $"The NPC {NpcName(start, set)} takes its race and height from the levelled list {list.EditorId ?? k.ToString()} ({k}), and the game picks the NPC from that list when it loads");
             if (!Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var n) || n.N.Deleted)
-                return NotRead(k == start ? $"No plugin of this load order defines the NPC {k} that the actor {actor.FormKey} places, so its height is not read."
-                                          : $"The NPC {NpcName(start)} takes its race and height from the template {k}, which no plugin of this load order defines, so its height is not read.");
+                return (null, -1, k, k == start ? $"No plugin of this load order defines the NPC {k} that the actor {actor.FormKey} places"
+                                                : $"The NPC {NpcName(start, set)} takes its race and height from the template {k}, which no plugin of this load order defines");
             if (n.N.TemplateTraits)
             {
-                if (n.N.Template is not { } t) return NotRead($"The NPC {NpcName(k)} takes its race and height from a template but names none, so its height is not read.");
+                if (n.N.Template is not { } t) return (null, -1, k, $"The NPC {NpcName(k, set)} takes its race and height from a template but names none");
                 k = t; continue;
             }
-            string npc = $"{n.N.EditorId ?? k.ToString()} ({k}) from {Names[n.P]}";
-            if (!Last(_races.GetValueOrDefault(n.N.Race), x => x.P, set, out var race) || race.Deleted)
-                return NotRead($"No plugin of this load order defines the race {n.N.Race} of the NPC {npc}, so its height is not read.");
-            float rh = n.N.Female ? race.Female : race.Male;
-            string raceName = $"{race.EditorId ?? n.N.Race.ToString()} ({n.N.Race}) from {Names[race.P]}, {(n.N.Female ? "female" : "male")} height";
-            if (!(rh > 0 && float.IsFinite(rh))) return NotRead($"The race {raceName} is {rh.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so the height of the NPC {npc} is not read.");
-            if (!(n.N.Height > 0 && float.IsFinite(n.N.Height))) return NotRead($"The NPC {npc} has the height {n.N.Height.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so its height is not read.");
-            return new AccessActorHeight(rh, raceName, n.N.Height, npc, actor.Scale, null);
+            return (n.N, n.P, k, null);
+        }
+    }
+
+    /// <summary>What kind of actor a placed actor is, from its race in <paramref name="set"/>'s winning records (plan 13.70 (4)):
+    /// a mannequin when the race is ManakinRace (the race Skyrim.esm gives its mannequins), a creature when the race carries no
+    /// keyword named ActorTypeNPC (stateprobe's humanoid rule: a humanoid's race carries one), else an NPC. Not read, with one
+    /// sentence, when the traits cannot be followed or no plugin defines the race.</summary>
+    public (AccessSpokenForKind Kind, string? Why) KindOf(PlacedRef actor, PluginSet set)
+    {
+        const string end = ", so whether it is an NPC, a creature or a mannequin is not read.";
+        var (n, np, k, why) = TraitsOf(actor, set);
+        if (why is not null) return (AccessSpokenForKind.NotRead, why + end);
+        if (!Last(_races.GetValueOrDefault(n!.Race), x => x.P, set, out var race) || race.Deleted)
+            return (AccessSpokenForKind.NotRead, $"No plugin of this load order defines the race {n.Race} of the NPC {n.EditorId ?? k.ToString()} ({k}) from {Names[np]}{end}");
+        if (string.Equals(race.EditorId, "ManakinRace", StringComparison.OrdinalIgnoreCase)) return (AccessSpokenForKind.Mannequin, null);
+        return (race.Keywords.Any(_actorTypeNpc.Contains) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
+    }
+
+    /// <summary>Whom a use by the room's NPCs of <paramref name="target"/> speaks for in <paramref name="view"/> (plan 13.70 (3),
+    /// (4)): the actors placed in the room and there when it loads, the actors of the NPC that owns the target (its own owner
+    /// record), and every actor a package or quest alias names for it (<paramref name="names"/>), each read from its own
+    /// records wherever it is placed, with its kind and heights. A faction owner, an owner no plugin defines and an actor whose
+    /// presence rests on an enable chain not read to the end are listed as not read, each with one sentence.</summary>
+    public AccessSpeaksFor SpeaksFor(View view, ViewRef target, IEnumerable<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>? names)
+    {
+        var set = view.Set;
+        var found = new SortedDictionary<string, (PlacedRef? R, List<string> Ties, string? Why, string? Name)>(StringComparer.Ordinal);
+        void Tie(string key, PlacedRef? r, string tie, string? why = null, string? name = null)
+        {
+            if (!found.TryGetValue(key, out var e)) found[key] = e = (r, new List<string>(), why, name);
+            if (!e.Ties.Contains(tie)) e.Ties.Add(tie);
+        }
+        foreach (var a in view.Refs.Where(r => r.Ref.RecordType == "PlacedNpc"))
+        {
+            if (!a.Presence.Resolved)
+                Tie(a.Ref.FormKey.ToString(), a.Ref, "placed in the room",
+                    $"Whether {(a.Ref.Base is { } b ? NpcName(b, set) : a.Ref.FormKey.ToString())} ({a.Ref.FormKey}) is in the room when it loads rests on an enable chain not read to the end, so whether this use speaks for it is not read.");
+            else if (a.Presence.Enabled) Tie(a.Ref.FormKey.ToString(), a.Ref, "placed in the room");
+        }
+        var placed = PlacedActors(set);
+        string targetName = $"{target.Base?.EditorId ?? target.Ref.FormKey.ToString()} ({target.Ref.FormKey})";
+        if (_owners.TryGetValue((target.P, target.Ref.FormKey), out var owner))
+        {
+            if (Last(_npcTraits.GetValueOrDefault(owner), x => x.P, set, out _))
+                foreach (var r in placed.Values.Where(r => r.Base == owner)) Tie(r.FormKey.ToString(), r, "owner of the target");
+            else if (_factions.TryGetValue(owner, out var fe))
+                Tie("faction " + owner, null, "owner of the target",
+                    $"{targetName} is owned by the faction {fe ?? owner.ToString()} ({owner}), whose members the reader does not list, so whom this use speaks for among them is not read.",
+                    $"the faction {fe ?? owner.ToString()} ({owner})");
+            else
+                Tie("owner " + owner, null, "owner of the target",
+                    $"{targetName} is owned by {owner}, which no plugin of this load order defines as an NPC or a faction, so whom this use speaks for as its owner is not read.",
+                    $"the owner {owner}");
+        }
+        foreach (var n in names ?? [])
+            if (n.Actor is { } act && placed.TryGetValue(act, out var r)) Tie(act.ToString(), r, n.Origin);
+        var list = new List<AccessSpokenFor>();
+        foreach (var (key, (r, ties, why, label)) in found)
+        {
+            string tie = string.Join("; ", ties);
+            if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null)); continue; }
+            string name = r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString();
+            var (kind, kwhy) = KindOf(r, set);
+            if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);
+            list.Add(new AccessSpokenFor(key, name, tie, kind, kwhy, ActorHeightOf(r, set)));
+        }
+        return new AccessSpeaksFor(list);
+    }
+
+    readonly Dictionary<string, Dictionary<FormKey, PlacedRef>> _placedBySet = new(StringComparer.Ordinal);
+
+    /// <summary>Every placed actor's winning record in <paramref name="set"/> (wherever it stands; removed ones left out).</summary>
+    Dictionary<FormKey, PlacedRef> PlacedActors(PluginSet set)
+    {
+        lock (_placedBySet)
+        {
+            if (_placedBySet.TryGetValue(set.Key, out var d)) return d;
+            d = new();
+            foreach (var (k, l) in _actors)
+                if (Last(l, x => x.P, set, out var v) && !v.Removed && v.R is { } r) d[k] = r;
+            return _placedBySet[set.Key] = d;
         }
     }
 

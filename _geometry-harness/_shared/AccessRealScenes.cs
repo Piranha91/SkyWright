@@ -176,6 +176,8 @@ public sealed class AccessReadArmView : IAccessArmView
     /// cell's uses once, then assesses them, so the time to the next ask is the time spent on that cell).</summary>
     public readonly Dictionary<string, double> SceneSeconds = new(StringComparer.Ordinal);
     public readonly List<(string Cell, int Uses, TimeSpan At)> UsesAsked = new();
+    /// <summary>The uses listed for each judged cell, as the check was given them (whom each use by the room's NPCs speaks for).</summary>
+    public readonly Dictionary<string, IReadOnlyList<AccessCandidateUse>> Listed = new(StringComparer.Ordinal);
     /// <summary>Rooms in <see cref="Cells"/> whose scene could not be built (their scene is null), with why.</summary>
     public readonly Dictionary<string, string> SceneFailures = new(StringComparer.Ordinal);
 
@@ -261,6 +263,7 @@ public sealed class AccessReadArmView : IAccessArmView
         if (!_cellSet.Contains(cell) || !Judged(cell)) return [];
         var uses = _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set)).Uses;
         UsesAsked.Add((cell, uses.Count, Clock.Elapsed));
+        Listed[cell] = uses;
         Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: judging {uses.Count} uses in {Place(cell)}");
         return uses;
     }
