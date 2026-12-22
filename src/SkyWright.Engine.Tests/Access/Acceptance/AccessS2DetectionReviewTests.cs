@@ -681,6 +681,34 @@ public class AccessS2DetectionReviewTests
                      Review.Named(s, [m, outPlugin, rug], Part.Outcome | Part.Codes));
     }
 
+    [Fact]
+    public void Point18_a_door_that_brings_the_guest_out_off_the_navmesh_is_an_open_way_not_lost()
+    {
+        // Plan 13.28 (3), turn 7 ruling 5 (b): Home's door brings the guest into the hall at (960, 128), by the chair. Trim, a
+        // selected plugin, cuts the hall's navmesh back round that arrival (x 896.., y ..192) and keeps the chair's ground. The
+        // door now brings an NPC out where there is no navmesh; what the game does then is the lab's question, so the way is
+        // open with that reason, never a dropped arrival and a loss.
+        var s = new Scene("S2p18b");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = Room(s, "Home", 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var d = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                            hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        m.Navmesh(home, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), d.Here.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
+        Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
+        var trim = s.F.Plugin("Trim");
+        trim.Navmesh(hall, s.HallNavWithDoor((x, y) => x >= 896 && y < 192));
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
+                     Review.Named(s, [m, rug], Part.Outcome | Part.Codes));
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NpcDoorArrivalOffNavmesh")),
+                     Review.Named(s, [m, trim, rug], Part.Outcome | Part.Codes));
+    }
+
     // ---- turn 7 ruling 1 (plan 13.30 (5)): a sentence a modder reads says "navmesh", never "walking ground" -------------
 
     [Fact]

@@ -269,6 +269,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
         var unread = new List<(FormKey Door, string Cell)>();
         var outdoors = new List<(FormKey Door, string Cell)>();
+        var offNavmesh = new List<(FormKey Door, string Cell)>();
         void Arrive(string cell, IReadOnlyList<int> samples, int depth)
         {
             (arrived.TryGetValue(cell, out var a) ? a : arrived[cell] = new HashSet<int>()).UnionWith(samples);
@@ -298,7 +299,8 @@ sealed class NpcAccessRun(AccessCheckInput input)
                 if (there is null) { outdoors.Add((door, cell)); continue; }
                 if (gt is null) { unread.Add((door, there)); continue; }
                 var arrival = gt.StartAt(V(d.Arrival), pass);
-                if (arrival.Count == 0) continue;
+                // plan 13.28 (3), 13.30 (4): a door that brings an NPC out where there is no navmesh is an open way, never dropped
+                if (arrival.Count == 0) { offNavmesh.Add((door, there)); continue; }
                 if (depth + 1 > input.Limits.DoorFollowDepth) beyond.Add((there, arrival));
                 else Arrive(there, arrival, depth + 1);
             }
@@ -309,6 +311,10 @@ sealed class NpcAccessRun(AccessCheckInput input)
                                    ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)), ("target", targetName));
         if (stopped is null && unread.Count > 0)
             stopped = NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(unread[0].Door)), ("place", view.Place(unread[0].Cell)), ("target", targetName));
+        // it counts where the landing is in the target's room, or in a room whose ground leads on to the use
+        if (stopped is null && offNavmesh.FirstOrDefault(o => o.Cell == targetCell
+                || LeadsToTarget(o.Cell, Enumerable.Range(0, Ground(arm, o.Cell)!.Samples.Count).ToList())) is { Cell: not null } land)
+            stopped = NotAssessedReason.Of(NotAssessedCode.NpcDoorArrivalOffNavmesh, ("object", view.Name(land.Door)), ("place", view.Place(land.Cell)), ("target", targetName));
         // outdoors leads somewhere new only through another door from outdoors whose arrival no walk here reached, and from
         // which a place the target is used from that no walk here reached can be walked to (plan 13.28 (1), 13.30 (1)): a room
         // elsewhere with a door from outdoors and no way on to the target, or a part of the target's room walled off from the
