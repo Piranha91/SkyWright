@@ -67,6 +67,29 @@ public readonly record struct AccessRunPart(int Owner, float Underside, float To
 /// stops the body by the body's rule, the objects it names when it does, and each object's part.</summary>
 public sealed record AccessBodyRun(float Underside, float Top, bool Stops, IReadOnlyList<int> Named, IReadOnlyList<AccessRunPart> Parts);
 
+/// <summary>The search work of one pass on one ground (plan 13.51, 13.54 (1)): reaches asked for and walked, the distinct
+/// sets of start samples walked, the directed moves tested and how many of them repeat a test made in an earlier walk under the
+/// same rules, and the seconds spent walking.</summary>
+public sealed class AccessNpcPassWork
+{
+    /// <summary>The move tested as the strip crossings out of a sample, and as its gap crossings (each counted as one move).</summary>
+    public const int StripMoves = -1, GapMoves = -2;
+
+    public int Requests { get; internal set; }
+    public int Reaches { get; internal set; }
+    public int MovesTested { get; internal set; }
+    public int MovesRepeated { get; internal set; }
+    public double Seconds { get; internal set; }
+    public HashSet<string> StartSets { get; } = new(StringComparer.Ordinal);
+    readonly HashSet<(string, int, int)> _tested = new();
+
+    internal void Tested(string rules, int from, int to)
+    {
+        MovesTested++;
+        if (!_tested.Add((rules, from, to))) MovesRepeated++;
+    }
+}
+
 /// <summary>One sample of walking ground: its raster square, its point on the navmesh and the triangle it lies in.</summary>
 public readonly record struct AccessGroundSample(int I, int J, Vector3 P, NavGraph.TriRef Tri);
 
@@ -669,10 +692,26 @@ public sealed class AccessNpcGround
         bool cross = strips ?? pass == AccessPass.Generous;
         var starts = from.Distinct().Order().ToList();
         // the uses of a room share their starts: each reach is walked once per ground
-        string key = $"{pass}|{unread}|{links}|{cross}|{gaps}|{string.Join(",", starts)}";
+        string set = string.Join(",", starts);
+        string key = $"{pass}|{unread}|{links}|{cross}|{gaps}|{set}";
+        var w = _work[pass];
+        w.Requests++;
+        Requested?.Invoke(pass);
         if (_reach.TryGetValue(key, out var hit)) return hit;
-        return _reach[key] = Walk(starts, pass, unread, links, cross, gaps);
+        w.Reaches++;
+        w.StartSets.Add(set);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var walked = Walk(starts, pass, unread, links, cross, gaps);
+        w.Seconds += clock.Elapsed.TotalSeconds;
+        return _reach[key] = walked;
     }
+
+    /// <summary>The search work of each pass on this ground (plan 13.51, 13.54 (1)).</summary>
+    public IReadOnlyDictionary<AccessPass, AccessNpcPassWork> Work => _work;
+    readonly Dictionary<AccessPass, AccessNpcPassWork> _work = new() { [AccessPass.Strict] = new(), [AccessPass.Generous] = new() };
+
+    /// <summary>Called with the pass each time a reach is asked for (the check counts the uses a reach serves).</summary>
+    public Action<AccessPass>? Requested { get; set; }
 
     /// <summary>Whether a gap in the walking ground of <paramref name="width"/> units over an intact floor is crossed in this
     /// pass (npc.walking-ground-gap): while the row is open the strict pass crosses none and the generous pass any.</summary>
@@ -737,6 +776,8 @@ public sealed class AccessNpcGround
     {
         var ok = Passable(pass, unread);
         var body = Body(pass);
+        var work = _work[pass];
+        string rules = $"{unread}|{links}|{cross}|{gaps}";
         var seen = new HashSet<int>(); var q = new Queue<int>();
         foreach (var f in from) if (ok[f] && seen.Add(f)) q.Enqueue(f);
         while (q.Count > 0)
@@ -745,6 +786,7 @@ public sealed class AccessNpcGround
             foreach (var n in Neighbours(k))
             {
                 if (seen.Contains(n) || !ok[n]) continue;
+                work.Tested(rules, k, n);
                 var t = _samples[n];
                 if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp) continue;
                 if (!Joined(s.Tri, t.Tri, links ?? pass) && !Joined(t.Tri, s.Tri, links ?? pass)) continue;
@@ -752,11 +794,17 @@ public sealed class AccessNpcGround
                 seen.Add(n); q.Enqueue(n);
             }
             if (cross)
+            {
+                work.Tested(rules, k, AccessNpcPassWork.StripMoves);
                 foreach (var (n, _) in Bridged(k, pass, unread, ok))
                     if (seen.Add(n)) q.Enqueue(n);
+            }
             if (gaps)
+            {
+                work.Tested(rules, k, AccessNpcPassWork.GapMoves);
                 foreach (var (n, _) in Gaps(k, pass, unread))
                     if (seen.Add(n)) q.Enqueue(n);
+            }
         }
         return seen;
     }

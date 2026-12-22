@@ -47,6 +47,32 @@ public sealed record AccessReuseDecision(string Cell, bool Reused, AccessReuseIn
 /// cause searches it ran.</summary>
 public sealed record AccessWork(int EarlierSetupsBuilt, int CauseSearches);
 
+/// <summary>The reach searches of one pass in one room of one setup (plan 13.51, 13.54 (1)): <paramref name="Requests"/> reaches
+/// asked for (a reach already walked for the same starts and rules is served again without a walk), <paramref name="Reaches"/>
+/// walked, <paramref name="StartSets"/> distinct sets of start samples among those walked, <paramref name="MovesTested"/> directed
+/// moves tested while walking (a step to a neighbouring sample, or the strip crossings or gap crossings out of one sample, each
+/// counted once), <paramref name="MovesRepeated"/> of those a test of a move already tested under the same rules in an earlier
+/// walk of the same room, <paramref name="UsesServed"/> distinct uses whose measurement asked for a reach here, and
+/// <paramref name="Seconds"/> spent walking.</summary>
+public sealed record AccessReachWork(string Setup, string Cell, AccessPass Pass, int Requests, int Reaches, int StartSets, int MovesTested,
+                                     int MovesRepeated, int UsesServed, double Seconds)
+{
+    public double UsesPerReach => Reaches == 0 ? 0 : (double)UsesServed / Reaches;
+    public double SecondsPerReach => Reaches == 0 ? 0 : Seconds / Reaches;
+}
+
+/// <summary>A room whose scene a setup's check read although the run did not ask for it (not among
+/// <see cref="AccessCheckInput.Cells"/>).</summary>
+public sealed record AccessRoomRead(string Setup, string Cell);
+
+/// <summary>The search work of one check run (plan 13.51 (4), 13.54 (1)): the reaches per setup, room and pass, the rooms read
+/// beyond those asked for, and the seconds spent naming why a pass stopped (the evidence a finding states, apart from the
+/// reaches that decide it; the reaches walked to name a reason are counted in both).</summary>
+public sealed record AccessSearchWork(IReadOnlyList<AccessReachWork> Reaches, IReadOnlyList<AccessRoomRead> RoomsReadBeyond, double EvidenceSeconds)
+{
+    public static readonly AccessSearchWork None = new([], [], 0);
+}
+
 /// <summary>The three outcomes of plan 13.7, kept apart: not assessed, assessed with the same result in both setups, assessed
 /// with a change.</summary>
 public enum AccessAssessment { Unassessed, Unchanged, Changed }

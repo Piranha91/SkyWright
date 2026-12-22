@@ -51,7 +51,38 @@ sealed class NpcAccessRun(AccessCheckInput input)
     {
         if (_grounds.TryGetValue((arm, cell, height), out var g)) return g;
         var scene = Arm(arm).View?.Scene(cell);
-        return _grounds[(arm, cell, height)] = scene is null ? null : new AccessNpcGround(scene, _cal, height);
+        if (input.Cells is { } asked && !asked.Contains(cell)) _readBeyond.Add(new AccessRoomRead(arm, cell));
+        g = scene is null ? null : new AccessNpcGround(scene, _cal, height);
+        if (g is not null) g.Requested = pass => (_served.TryGetValue((arm, cell, pass), out var s) ? s : _served[(arm, cell, pass)] = new(StringComparer.Ordinal)).Add(_serving);
+        return _grounds[(arm, cell, height)] = g;
+    }
+
+    // ---- the search counters (plan 13.51, 13.54 (1)) ------------------------------------------------------------------------
+    readonly Dictionary<(string Arm, string Cell, AccessPass Pass), HashSet<string>> _served = new();
+    readonly List<AccessRoomRead> _readBeyond = new();
+    string _serving = "";
+    double _evidence;
+
+    /// <summary>The time spent naming why a pass stopped, added to the evidence counter.</summary>
+    T Evidence<T>(Func<T> name)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { return name(); } finally { _evidence += clock.Elapsed.TotalSeconds; }
+    }
+
+    AccessSearchWork SearchWork()
+    {
+        var rows = new List<AccessReachWork>();
+        foreach (var room in _grounds.Where(g => g.Value is not null).GroupBy(g => (g.Key.Item1, g.Key.Item2)).OrderBy(g => g.Key.Item1, StringComparer.Ordinal).ThenBy(g => g.Key.Item2, StringComparer.Ordinal))
+            foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
+            {
+                var w = room.Select(g => g.Value!.Work[pass]).ToList();
+                if (w.Sum(x => x.Requests) == 0) continue;
+                rows.Add(new AccessReachWork(room.Key.Item1, room.Key.Item2, pass, w.Sum(x => x.Requests), w.Sum(x => x.Reaches),
+                                             w.SelectMany(x => x.StartSets).Distinct(StringComparer.Ordinal).Count(), w.Sum(x => x.MovesTested), w.Sum(x => x.MovesRepeated),
+                                             _served.GetValueOrDefault((room.Key.Item1, room.Key.Item2, pass))?.Count ?? 0, w.Sum(x => x.Seconds)));
+            }
+        return new AccessSearchWork(rows, _readBeyond.Distinct().ToList(), _evidence);
     }
 
     public AccessCheckResult Run()
@@ -64,10 +95,13 @@ sealed class NpcAccessRun(AccessCheckInput input)
         var uses = new List<AccessUseResult>();
         foreach (var cell in comb.View.Cells)
             foreach (var c in comb.View.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess))
+            {
+                _serving = c.Use.ToString();
                 uses.Add(Assess(c));
+            }
         var na = uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", uses.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
-        return new AccessCheckResult(AccessCheckKind.NpcAccess, true, null, uses, [coverage], []) { Work = new AccessWork(_built, 0) };
+        return new AccessCheckResult(AccessCheckKind.NpcAccess, true, null, uses, [coverage], []) { Work = new AccessWork(_built, 0), SearchWork = SearchWork() };
     }
 
     static AccessCheckResult Empty(string why) =>
@@ -212,7 +246,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
                 // over the actor on intact walking ground are three different results
                 if (Ground(arm, actorCell, h) is { } home && home.Scene.Refs.FirstOrDefault(r => r.Key == actor) is { } placed
                     && home.StartAt(V(placed.Position), AccessPass.Strict).Count == 0)
-                    offGround = StartCovered(home, view, actor, V(placed.Position), actorCell, view.Name(target));
+                    offGround = Evidence(() => StartCovered(home, view, actor, V(placed.Position), actorCell, view.Name(target)));
                 foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
                 {
                     var (samples, stopped) = Follow(arm, view, actor, actorCell, cell!, view.Name(target), pass, UsePoint(ground, stands, pass), h);
@@ -253,7 +287,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             // open: never a measured loss against an interior that worked before
             if (startWhy is not null) return pass == AccessPass.Generous ? new(null, AccessStep.Start, null, []) : new(AccessStep.Start, AccessStep.Start, startWhy, []);
             var r = mine.All(s => s.Samples.Count == 0)
-                ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : StrictStartWhy(view, ground, cell!, target, use), [])
+                ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : Evidence(() => StrictStartWhy(view, ground, cell!, target, use)), [])
                 : Steps(ground, view, target, seat, stands, senseOpen, reach, pass, ReachWith, actorWord);
             // plan 13.21 (1): a walk the depth budget stopped leaves a failed use open in both passes, whatever arrivals the
             // search found (a sealed pocket among them): the generous pass may still get there, and the strict pass says why
@@ -706,7 +740,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             AccessStep.SweepIntoSeat when first is { } s => NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured,
                 ("object", view.Name(g.Scene.Refs[s.Item2].Key)), ("mod", g.Scene.Refs[s.Item2].Plugin),
                 ("width", Width(g, s.Item2, s.Item1.Marker)), ("side", s.Item1.Side), ("target", targetName)),
-            _ => WalkWhy(g, view, stands, seatRef, targetName, reachWith, actor),
+            _ => Evidence(() => WalkWhy(g, view, stands, seatRef, targetName, reachWith, actor)),
         };
         return new(failed, failed, reason, reachedFrom);
     }

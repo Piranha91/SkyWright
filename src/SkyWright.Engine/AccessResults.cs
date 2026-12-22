@@ -117,6 +117,9 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// <summary>Earlier setups built and cause searches run (plan 13.2).</summary>
     public AccessWork Work { get; init; } = new(0, 0);
 
+    /// <summary>The check's search counters (plan 13.51, 13.54 (1)): what a timing row prints beside the seconds.</summary>
+    public AccessSearchWork SearchWork { get; init; } = AccessSearchWork.None;
+
     /// <summary>Per measured cell, whether a saved answer was reused (plan 12.9 (4)).</summary>
     public IReadOnlyList<AccessReuseDecision> Reuse { get; init; } = [];
 
