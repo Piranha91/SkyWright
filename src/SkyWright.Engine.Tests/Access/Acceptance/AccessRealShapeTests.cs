@@ -93,8 +93,8 @@ public static class RealShapes
     public static readonly Vector3 At = new(152, 136, 0);
 
     /// <summary>The walking ground of <paramref name="room"/> as the NPC check reads it: the combined setup of the master alone,
-    /// for an NPC standing <paramref name="height"/> units tall (null: its height could not be read).</summary>
-    public static AccessNpcGround Ground(Scene s, FixtureRoom room, AccessCalibration? cal = null, float? height = null)
+    /// for NPCs the head-room band <paramref name="height"/> speaks for (null: open for them).</summary>
+    public static AccessNpcGround Ground(Scene s, FixtureRoom room, AccessCalibration? cal = null, AccessBand? height = null)
     {
         var order = new[] { s.F.Master };
         var view = new FixtureSceneSource(s, order, []).Build(AccessArms.Combined, []).View!;

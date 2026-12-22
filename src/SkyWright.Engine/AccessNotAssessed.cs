@@ -202,6 +202,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcGapUnmeasured] = "In the lab NPCs walked across a navmesh break of {passed} units and stopped at one of {refused}; {width} lies between them.",
         [NotAssessedCode.NpcStepUnmeasured] = "In the lab NPCs walked up a step of {passed} units and were stopped by one of {refused}; {height} lies between them.",
         [NotAssessedCode.NpcFloatWallUnmeasured] = "In the lab NPCs got past an object floating {passed} units over their navmesh and not one floating {refused} units over it; {height} lies between them.",
+        [NotAssessedCode.NpcHeadRoomUnmeasured] = "In the lab NPCs walked under an object {passed} units above their feet and not under one {refused} units above them; {height} lies between them.",
         [NotAssessedCode.NpcNarrowingUnmeasured] = "In the lab NPCs got through a gap of {passed} units and not through one of {refused}; {width} lies between them.",
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = "In the lab NPCs followed a navmesh strip {passed} units wide and not one {refused} units wide; {width} lies between them.",
         [NotAssessedCode.EntryBandUnmeasured] = "In the lab NPCs walked {passed} units off their navmesh to sit down and not {refused}; {distance} lies between them.",
@@ -216,7 +217,8 @@ public sealed record NotAssessedReason
     /// end of the row is held open.</summary>
     public static (string Name, string Value)[] HeldOpen(AccessVerdictBand row)
     {
-        var said = new[] { row.StrictHeldOpen, row.GenerousHeldOpen }.OfType<string>().ToList();
+        // one sentence that holds both ends open (a row whose scope leaves this use out) is said once
+        var said = new[] { row.StrictHeldOpen, row.GenerousHeldOpen }.OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         return said.Count == 0 ? [] : [(HeldPart, string.Join(" ", said))];
     }
 

@@ -18,9 +18,9 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
     /// scale (plan 13.38 (2)).</summary>
     public const float StandingUnit = 128;
 
-    /// <summary>The body of one pass for an NPC <paramref name="standingHeight"/> units tall (null: its height could not be
-    /// read).</summary>
-    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass, float? standingHeight = null)
+    /// <summary>The body of one pass for NPCs the head-room row's ends <paramref name="headRoom"/> speak for (from
+    /// <see cref="HeadRoomSpeaksFor"/>; null: they speak for no NPC the use is for, so its head room is open).</summary>
+    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass, AccessBand? headRoom = null)
     {
         bool strict = pass == AccessPass.Strict;
         var step = cal.ForVerdict(AccessBehaviours.NpcStepUp).Band;
@@ -32,20 +32,37 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // height (an NPC at scale 1.3 walked under what stopped the standard one). Where the pass's end is open, or the ends do
         // not speak for this NPC, the strict body has no top (every solid over the way stops it) and the generous body ignores
         // anything whose underside floats above the step it gets up
-        var head = cal.ForVerdict(AccessBehaviours.NpcHeadRoom).Band;
-        float? end = strict ? head.Strict : head.Generous;
-        bool known = end is not null && HeadRoomSpeaksFor(standingHeight);
+        float? end = strict ? headRoom?.Strict : headRoom?.Generous;
+        bool known = end is not null;
         float top = known ? end!.Value : strict ? float.PositiveInfinity : stepUp;
-        bool under = !known || (strict ? head.StrictInclusive : head.GenerousInclusive);
+        bool under = !known || (strict ? headRoom!.StrictInclusive : headRoom!.GenerousInclusive);
         float radius = strict ? cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, StrictPathLineRule) ?? 0 : 0;
         return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under);
     }
 
-    /// <summary>Whether the head-room row's ends speak for an NPC <paramref name="standingHeight"/> units tall. THE ONE PLACE
-    /// THE ROW'S SCOPE IS TESTED: the row will carry a scope (which actors its ends speak for), and an actor outside it is not
-    /// settled; until that field exists the ends apply to every actor whose height was read. An actor whose height could not
-    /// be read is outside every scope.</summary>
-    public static bool HeadRoomSpeaksFor(float? standingHeight) => standingHeight is not null;
+    /// <summary>What the head-room row says for a use whose verdict speaks for <paramref name="actors"/> (plan 13.55 (1), 13.71
+    /// (4)). THE ONE PLACE THE ROW'S SCOPE IS TESTED: each NPC's body is claimed through the calibration's
+    /// <see cref="AccessCalibration.ForScope"/>, with its race's height, its own height setting and its placed scale apart (never
+    /// one product), a walking NPC under a flat underside; the ends apply only when every listed NPC's height was read and every
+    /// one is in the row's scope. Otherwise the band is open, with the first NPC they do not speak for and the reason's code: its
+    /// height could not be read, or its body is not the one measured (the band then carries the calibration's sentence). No list
+    /// (the reader gave none) is a height not read; an empty list (only visitors no record names) leaves the head room open.</summary>
+    public static AccessHeadRoomScope HeadRoomSpeaksFor(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors)
+    {
+        const string id = AccessBehaviours.NpcHeadRoom;
+        var open = new AccessVerdictBand(new AccessBand(null, false, null, false), null, null);
+        if (actors is null) return new(open, null, NotAssessedCode.NpcHeightUnread);
+        if (actors.Count == 0) return new(open, null, NotAssessedCode.NpcHeadRoomUnmeasured);
+        AccessVerdictBand? band = null;
+        foreach (var a in actors)
+        {
+            if (a.RaceHeight is not { } race || a.OwnHeight is not { } own) return new(open, a, NotAssessedCode.NpcHeightUnread);
+            var body = new AccessActorScope(a.Body, race, own, a.PlacedScale, AccessUnderside.Flat, AccessGait.Walk);
+            band = cal.ForScope(id, new AccessScopeClaim(body));
+            if (cal.Entry(id).AppliesTo?.Actor is { } measured && !measured.Matches(body)) return new(band, a, NotAssessedCode.NpcHeadRoomUnmeasured);
+        }
+        return new(band!, null, null);
+    }
 
     /// <summary>The one rule the path-line model radius may be used by (its row's scope).</summary>
     public const string StrictPathLineRule = "strict path-line test";
@@ -59,6 +76,11 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
     public bool Stops(float underside, float top, float feet) =>
         top > feet && !WalksUnder(underside - feet) && (top - feet > StepUp || underside - feet > FloatWall);
 }
+
+/// <summary>What the head-room row says for one use (<see cref="AccessNpcBody.HeadRoomSpeaksFor"/>): the band its ends give,
+/// and where they do not speak for every NPC the use is for, the first such NPC (null: none, or no NPC listed) and the code of
+/// the reason.</summary>
+public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor? Outside, NotAssessedCode? Code);
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
 public readonly record struct AccessRunPart(int Owner, float Underside, float Top);
@@ -138,14 +160,14 @@ public sealed class AccessNpcGround
     /// saved moves are proved equal to).</summary>
     public bool SavedMoves { get; init; } = true;
 
-    /// <summary>The standing height of the NPC this ground's bodies are for, in units (null: it could not be read).</summary>
-    public float? StandingHeight { get; }
+    /// <summary>The head-room row's band for the NPCs this ground's bodies are for (null: open, it speaks for none of them).</summary>
+    public AccessBand? HeadRoomBand { get; }
 
-    public AccessNpcGround(AccessScene scene, AccessCalibration cal, float? standingHeight = null, AccessNpcMoveStore? moves = null)
+    public AccessNpcGround(AccessScene scene, AccessCalibration cal, AccessBand? headRoom = null, AccessNpcMoveStore? moves = null)
     {
         if (moves is not null && (!ReferenceEquals(moves.Scene, scene) || !ReferenceEquals(moves.Calibration, cal)))
             throw new ArgumentException("The saved NPC moves belong to another room or calibration; this is a fault in SkyWright, please report it.", nameof(moves));
-        Scene = scene; _cal = cal; StandingHeight = standingHeight;
+        Scene = scene; _cal = cal; HeadRoomBand = headRoom;
         _moves = moves ?? new AccessNpcMoveStore(scene, cal);
         var navs = scene.Navmeshes.Where(n => !n.Geometry.Deleted).ToDictionary(n => n.Geometry.FormKey, n => n.Geometry);
         _stored = NavGraph.Build(navs, NavGraph.LinkPolicy.Default).Nodes;
@@ -224,7 +246,7 @@ public sealed class AccessNpcGround
         return covered;
     }
 
-    public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass, StandingHeight);
+    public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass, HeadRoomBand);
 
     /// <summary>Whether a reference's collision stops an NPC in this pass by its layers: a layer the calibration says blocks
     /// the body does in both passes; an open one only in the strict pass.</summary>

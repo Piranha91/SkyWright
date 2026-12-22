@@ -62,7 +62,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
 {
     readonly AccessCalibration _cal = input.Calibration;
     readonly Dictionary<string, AccessArmBuild> _arms = new(StringComparer.Ordinal);
-    readonly Dictionary<(string, string, float?), AccessNpcGround?> _grounds = new();
+    readonly Dictionary<(string, string, AccessBand?), AccessNpcGround?> _grounds = new();
     readonly Dictionary<(string, string), AccessNpcMoveStore> _moves = new();
 
     /// <summary>Whether the grounds walk saved moves (see <see cref="NpcAccessCheck.Run(AccessCheckInput, bool)"/>).</summary>
@@ -119,9 +119,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
         return _arms[key] = b;
     }
 
-    /// <summary>The walking ground of a room in a setup, for an NPC <paramref name="height"/> units tall (null: its height
-    /// could not be read, or the use names no one NPC).</summary>
-    AccessNpcGround? Ground(string arm, string cell, float? height = null)
+    /// <summary>The walking ground of a room in a setup, for NPCs the head-room band <paramref name="height"/> speaks for
+    /// (null: open for them).</summary>
+    AccessNpcGround? Ground(string arm, string cell, AccessBand? height = null)
     {
         if (_grounds.TryGetValue((arm, cell, height), out var g)) return g;
         // brief S2 turn 10 item (3): a room the run did not ask for is never read; a way through it stays open, naming it
@@ -319,15 +319,12 @@ sealed class NpcAccessRun(AccessCheckInput input)
         var use = c.Use;
         if (!FormKey.TryFactory(use.Target, out var target)) return new(NoPreviousUseKind.MissingTarget, null, null);
         string? cell = view.CellOf(target);
-        // plan 13.39 (2): the body is the named actor's own, by its standing height; a use by any NPC of the room names no one
-        // height, so its strict body has no top where a solid is over the way
-        float? h = null;
+        // plan 13.39 (2), 13.71 (4): the body's top is the head-room row's, read for the NPCs the use speaks for; where it does
+        // not speak for every one of them the strict body has no top where a solid is over the way
+        _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, c.Actors);
+        AccessBand? h = _head.Code is null ? _head.Band.Band : null;
         string actorWord = "an NPC";
-        if (!AccessActors.IsToken(use.ActorOrClass) && FormKey.TryFactory(use.ActorOrClass, out var named))
-        {
-            actorWord = view.Name(named);
-            if (view.CellOf(named) is { } nc && view.Scene(nc) is { } ns && ns.Actors.FirstOrDefault(a => ns.Refs[a.Ref].Key == named) is { } af) h = af.StandingHeight;
-        }
+        if (!AccessActors.IsToken(use.ActorOrClass) && FormKey.TryFactory(use.ActorOrClass, out var named)) actorWord = view.Name(named);
         var ground = cell is null ? null : Ground(arm, cell, h);
         int targetRef = ground?.Scene.Refs.FirstOrDefault(r => r.Key == target)?.Index ?? -1;
         if (ground is null || targetRef < 0) return new(NoPreviousUseKind.MissingTarget, null, null);
@@ -423,7 +420,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
     /// arrival beyond the depth limit would have reached a place no arrival within it reached, whatever else was found (plan
     /// 13.21 (1)).</summary>
     (IReadOnlyList<int> Samples, NotAssessedReason? Stopped) Follow(string arm, IAccessArmView view, FormKey actor, string actorCell, string targetCell, string targetName, AccessPass pass,
-                                                                    IReadOnlySet<int>? usePoint, float? h)
+                                                                    IReadOnlySet<int>? usePoint, AccessBand? h)
     {
         var g0 = Ground(arm, actorCell, h);
         var r0 = g0?.Scene.Refs.FirstOrDefault(r => r.Key == actor);
@@ -966,9 +963,15 @@ sealed class NpcAccessRun(AccessCheckInput input)
     NotAssessedReason HeadRoomWhy(AccessNpcGround g, IAccessArmView view, (int Owner, float Height) at, string actor, string target)
     {
         var o = g.Scene.Refs[at.Owner];
-        var code = _cal.ForVerdict(AccessBehaviours.NpcHeadRoom).Band.Strict is not null && !AccessNpcBody.HeadRoomSpeaksFor(g.StandingHeight) ? NotAssessedCode.NpcHeightUnread : NotAssessedCode.NpcHeadRoomUnmeasured;
-        return NotAssessedReason.Of(code, ("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", Num(at.Height)), ("actor", actor), ("target", target));
+        // plan 13.55 (1): the reason names the NPC the row does not speak for, and carries the calibration's sentences
+        var code = _head.Code ?? NotAssessedCode.NpcHeadRoomUnmeasured;
+        string who = _head.Outside?.Name ?? actor;
+        return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", Num(at.Height)), ("actor", who), ("target", target),
+                                           .. NotAssessedReason.HeldOpen(_head.Band)]);
     }
+
+    /// <summary>What the head-room row says for the use being measured (set at the start of each measurement).</summary>
+    AccessHeadRoomScope _head = new(new AccessVerdictBand(new AccessBand(null, false, null, false), null, null), null, NotAssessedCode.NpcHeightUnread);
 
     /// <summary>The calibration's own sentences for the ends of <paramref name="row"/> it holds open (turn 6 ruling 1).</summary>
     (string Name, string Value)[] Held(string row) => NotAssessedReason.HeldOpen(_cal.ForVerdict(row));
