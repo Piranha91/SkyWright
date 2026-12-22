@@ -433,6 +433,30 @@ public class AccessS2DetectionReviewTests
         Assert.Equal(Held(cal, AccessBehaviours.SeatEntryOffWalkingGround), r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!.Parts.GetValueOrDefault("held"));
     }
 
+    [Fact]
+    public void Ruling3_a_hall_whose_back_door_from_outdoors_arrives_beyond_a_wall_is_open_by_the_outdoor_way_not_lost()
+    {
+        // Turn 6 ruling 3: "somewhere the walk did not reach" is a place, not a room. The guest stands in the hall's west part,
+        // by the hall's own door from outdoors; Wall, a selected plugin, stands a wall across the hall at x 300; the hall's back
+        // door from outdoors arrives in the east part by the chair. The walk reached the hall, but not that arrival: the way
+        // round outdoors is open, not lost.
+        var s = new Scene("S2t6r3");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var back = m.LoadDoorOutside(hall, new Vector3(1016, 256, 0), Review.Facing(-1, 0), new Vector3(900, 256, 0),
+                                     new Vector3(4000, 3000, 0), Review.Facing(0, -1), new Vector3(4000, 2940, 0));
+        Review.HallNav(s, hall, (new Vector2(992, 256), back.Inside));
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
+        var rug = Review.Rug(s, hall);
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")),
+                     Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
+    }
+
     // ---- plan 13.23 (1): a door whose far side is outdoors or cannot be read is an open way, never a silent skip --------
 
     /// <summary>A scene source that leaves one cell's scene unread in every setup (its far side cannot be read).</summary>
