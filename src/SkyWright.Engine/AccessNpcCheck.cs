@@ -314,14 +314,42 @@ sealed class NpcAccessRun(AccessCheckInput input)
         if (stopped is null && outdoors.Count > 0)
         {
             var exits = outdoors.Select(o => o.Door).ToHashSet();
-            bool elsewhere = view.Cells.Any(c => view.Arrivals(c).Any(a => a.FromCell is null && !exits.Contains(a.Door)
-                && (Ground(arm, c) is not { } ga ? c == targetCell
-                    : ga.StartAt(a.Point, pass) is var from && from.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true)
-                      && LeadsToTarget(c, from))));
+            bool elsewhere = view.Cells.Any(c => Ground(arm, c) is { } ga && view.Arrivals(c).Any(a => a.FromCell is null && !exits.Contains(a.Door)
+                && ga.StartAt(a.Point, pass) is var from && from.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true)
+                && LeadsToTarget(c, from)));
             if (elsewhere)
                 stopped = NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("place", view.Place(outdoors[0].Cell)), ("object", view.Name(outdoors[0].Door)), ("target", targetName));
+            else stopped = ThroughUnread();
         }
         return (arrived.TryGetValue(targetCell, out var at) ? at.Order().ToList() : [], stopped);
+
+        // plan 13.30 (2): a room that could not be read may hold doors nobody knows of, so the unread rooms are taken as possibly
+        // joined to each other and to nothing else unknown; a door between a read and an unread room is known from its read
+        // side. When an unread room has a door from outdoors, the way outdoors counts if that room is the target's, or if a
+        // known door of an unread room comes out at a place of a read room the walk did not reach, from which the use is
+        // reached; the reason names that unread room. Otherwise an unread room with a door from outdoors opens nothing.
+        NotAssessedReason? ThroughUnread()
+        {
+            var unreadOut = view.Cells.Where(c => Ground(arm, c) is null && view.Arrivals(c).Any(a => a.FromCell is null)).ToList();
+            if (unreadOut.Count == 0) return null;
+            if (unreadOut.Contains(targetCell))
+                return NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(view.Arrivals(targetCell).First(a => a.FromCell is null).Door)),
+                                            ("place", view.Place(targetCell)), ("target", targetName));
+            foreach (var c in view.Cells)
+            {
+                if (Ground(arm, c) is not { } g) continue;
+                foreach (var d in g.Scene.LoadDoors)
+                {
+                    if (view.CellOf(d.OtherDoor) is not { } u || Ground(arm, u) is not null) continue;
+                    var door = g.Scene.Refs[d.Ref].Key;
+                    var point = view.Arrivals(c).FirstOrDefault(x => x.Door == door) is { } inward ? inward.Point : V(g.Scene.Refs[d.Ref].Position);
+                    var from = g.StartAt(point, pass);
+                    if (from.Any(x => reached.GetValueOrDefault(c)?.Contains(x) != true) && LeadsToTarget(c, from))
+                        return NotAssessedReason.Of(NotAssessedCode.DoorSceneUnread, ("object", view.Name(door)), ("place", view.Place(u)), ("target", targetName));
+                }
+            }
+            return null;
+        }
 
         // whether a walk of this pass from samples of a room, through load doors within the depth limit, gets to a place the
         // target is used from (<paramref name="usePoint"/>; null: any ground in the target's room) that the walk from the actor

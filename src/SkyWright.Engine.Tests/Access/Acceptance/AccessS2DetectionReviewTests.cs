@@ -567,6 +567,55 @@ public class AccessS2DetectionReviewTests
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
+    [Theory]
+    [InlineData(true, false, "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")]
+    [InlineData(true, true, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
+    [InlineData(false, true, "outcome Lost at WalkingGroundAtUsePoint")]
+    public void Ruling7_3_an_unread_room_with_a_door_from_outdoors_counts_only_by_a_known_door_on_to_the_use(bool intoHall, bool hidden, string outcome)
+    {
+        // Turn 7 ruling 3 (plan 13.30 (2)): the wall case (the guest by the hall's door from outdoors, Wall across the hall at
+        // x 300 between it and the chair). Store, a room with its own door from outdoors, has a door that comes out either in
+        // the hall's east part by the chair, or in Inn, a room with no other door. Read, the Store way into the hall is the
+        // outdoor way. Unread, Store may hold doors nobody knows of, but it connects only to other unread rooms and through the
+        // doors known from the read side: by the hall's door the way is open and names Store; by Inn's door it leads nowhere
+        // near the chair and the loss stays.
+        var s = new Scene("S2t7r3" + (intoHall ? "h" : "i") + (hidden ? "u" : "r"));
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var store = Room(s, "Store", 256, 256);
+        var o = m.LoadDoorOutside(store, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0),
+                                  new Vector3(6000, 3000, 0), Review.Facing(0, -1), new Vector3(6000, 2940, 0));
+        var storeNav = NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), o.Inside.Key);
+        if (intoHall)
+        {
+            var d = m.LoadDoors(store, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                                hall, new Vector3(1016, 256, 0), Review.Facing(-1, 0), new Vector3(900, 256, 0));
+            Review.HallNav(s, hall, (new Vector2(992, 256), d.There));
+            storeNav.DoorAt(new Vector2(224, 128), d.Here.Key);
+        }
+        else
+        {
+            var inn = Room(s, "Inn", 512, 512);
+            var d = m.LoadDoors(store, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0),
+                                inn, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0));
+            m.Navmesh(inn, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), d.There.Key));
+            storeNav.DoorAt(new Vector2(224, 128), d.Here.Key);
+        }
+        m.Navmesh(store, storeNav);
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
+        var rug = Review.Rug(s, hall);
+        var input = s.Input(Cal.Test, [m, wall, rug]);
+        var r = NpcAccessCheck.Run(hidden ? input with { Scenes = new HideScene(input.Scenes!, store.Cell.ToString()) } : input);
+        Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
+        if (intoHall && hidden)
+            Assert.Contains("Store", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["place"]);
+    }
+
     // ---- turn 7 ruling 1 (plan 13.30 (5)): a sentence a modder reads says "navmesh", never "walking ground" -------------
 
     [Fact]
