@@ -331,6 +331,17 @@ public sealed partial class FixturePlugin
         return r with { Position = to, Yaw = yaw ?? r.Yaw };
     }
 
+    /// <summary>Override a placed actor (made by any plugin) so that it stands in the fixture's exterior cell at
+    /// <paramref name="to"/>.</summary>
+    public FixtureRef MoveActorOutside(FixtureRef r, Vector3 to)
+    {
+        if (!r.IsActor) throw new InvalidOperationException("the fixture moves placed actors outdoors only");
+        var o = new PlacedNpc(r.Key, AccessFixture.Rel) { Placement = new Placement { Position = P(to), Rotation = new P3Float(0, 0, r.Yaw) } };
+        o.Base.SetTo(r.Base);
+        Exterior().Persistent.Add(o);
+        return r with { Room = null, Position = to };
+    }
+
     /// <summary>Override a placed object with a different base (the same placement).</summary>
     public FixtureRef Rebase(FixtureRef r, FormKey newBase)
     {

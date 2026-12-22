@@ -551,9 +551,34 @@ public sealed class AccessNpcGround
     /// <summary>The samples a start at <paramref name="p"/> stands on in one pass (plan 13.17 (2): starts are local): those
     /// of the navmesh triangle under it (nearest in height) with a clear line from <paramref name="p"/>. Off every triangle
     /// the strict pass has no start; the generous pass takes the samples within one raster square, again by a clear line.</summary>
-    /// <summary>Whether a stored navmesh triangle lies under <paramref name="p"/> near its height (walking ground underfoot).</summary>
-    public bool GroundUnder(Vector3 p) =>
-        _samples.Any(s => _stored.TryGetValue(s.Tri, out var n) && Inside(n, p.X, p.Y) && MathF.Abs(s.P.Z - p.Z) <= Step * 4);
+    /// <summary>Whether a stored navmesh triangle lies under <paramref name="p"/> near its height (walking ground underfoot),
+    /// whether or not the raster put a sample in it (turn 7 ruling 4: a strip narrower than a raster square is still navmesh).</summary>
+    public bool GroundUnder(Vector3 p) => TriangleUnder(p) is not null;
+
+    /// <summary>The stored navmesh triangle under <paramref name="p"/> nearest its height, within four raster squares; null: none.</summary>
+    public NavGraph.TriRef? TriangleUnder(Vector3 p)
+    {
+        NavGraph.TriRef? best = null; float bd = float.MaxValue;
+        foreach (var (t, n) in _stored)
+        {
+            if (!Inside(n, p.X, p.Y)) continue;
+            float d = MathF.Abs((RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), p.X, p.Y) ?? n.Centroid.Z) - p.Z);
+            if (d <= Step * 4 && d < bd) { bd = d; best = t; }
+        }
+        return best;
+    }
+
+    /// <summary>The raster samples of one stored triangle.</summary>
+    public IEnumerable<int> SamplesOf(NavGraph.TriRef t) => Enumerable.Range(0, _samples.Count).Where(k => _samples[k].Tri == t);
+
+    /// <summary>How wide a stored triangle is at its narrowest: its least height over a side.</summary>
+    public float NarrowestAcross(NavGraph.TriRef t)
+    {
+        var n = _stored[t];
+        float area2 = Vector3.Cross(n.B - n.A, n.C - n.A).Length();
+        float side = MathF.Max(Vector3.Distance(n.A, n.B), MathF.Max(Vector3.Distance(n.B, n.C), Vector3.Distance(n.C, n.A)));
+        return side <= 0 ? 0 : area2 / side;
+    }
 
     public IReadOnlyList<int> StartAt(Vector3 p, AccessPass pass)
     {
@@ -579,6 +604,15 @@ public sealed class AccessNpcGround
             foreach (var d in n.Geometry.DoorTriangles ?? [])
                 if (d.Door == door) tris.Add(new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor));
         return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri) && Clear(at, x.s.P, pass)).Select(x => x.k).ToList();
+    }
+
+    /// <summary>The samples of the triangles the navmesh's door table puts before <paramref name="door"/>: where an NPC comes
+    /// through it on this side when the far side does not say (no record of the far room could be read).</summary>
+    public IReadOnlyList<int> BeforeDoor(FormKey door)
+    {
+        var tris = Scene.Navmeshes.SelectMany(n => (n.Geometry.DoorTriangles ?? []).Where(d => d.Door == door)
+                                                  .Select(d => new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor))).ToHashSet();
+        return Enumerable.Range(0, _samples.Count).Where(k => tris.Contains(_samples[k].Tri)).ToList();
     }
 
     bool Clear(Vector3 a, Vector3 b, AccessPass pass) => !StoppersOn(a, b, pass).Any();
