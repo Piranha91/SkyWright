@@ -357,6 +357,15 @@ public sealed class AccessCalibration
         // a shipped row that claims measured trials must carry them
         if (purpose == "shipped" && status is "measured" or "band" or "model" && counts.Count == 0)
             throw Refuse(source, $"the shipped behaviour '{id}' claims measured trials but gives no counts");
+        // a shipped threshold's ends rest on scored counts: the strict end on one in which every one of at least two trials did
+        // what the quantity names (a single trial never sets it), the generous end on one in which none did
+        if (purpose == "shipped" && type == AccessEntryType.Threshold && status is "measured" or "band")
+        {
+            if (s is not null && !counts.Any(k => k.Scored && k.Denominator >= 2 && k.Numerator == k.Denominator))
+                throw Refuse(source, $"the strict end of '{id}' rests on no scored count in which every one of at least two trials did what its quantity names");
+            if (g is not null && !counts.Any(k => k.Scored && k.Numerator == 0))
+                throw Refuse(source, $"the generous end of '{id}' rests on no scored count in which every trial failed");
+        }
 
         var evidence = new List<string>();
         if (!el.TryGetProperty("evidence", out var ev) || ev.ValueKind != JsonValueKind.Array) throw Refuse(source, $"the behaviour '{id}' has no list of evidence");
