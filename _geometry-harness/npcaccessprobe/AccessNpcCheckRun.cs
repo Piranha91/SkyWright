@@ -25,6 +25,9 @@ public static class AccessNpcCheckRun
         public TimeSpan? Budget { get; init; }
         /// <summary>Where the heartbeat, progress and counter lines go, each flushed as written (null: standard output).</summary>
         public TextWriter? Lines { get; init; }
+        /// <summary>Read each plugin file once in the run and replay it in every setup's own order (plan 13.70 (1)); false: each
+        /// setup reads its plugins itself.</summary>
+        public bool SharedReads { get; init; }
     }
 
     public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
@@ -37,7 +40,8 @@ public static class AccessNpcCheckRun
         var calibration = AccessCalibration.ReadFile(input.Calibration);
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
-        var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log, input.Reading);
+        using var shared = input.SharedReads ? new AccessPluginReads() : null;
+        var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log, input.Reading, shared);
         using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log, input.CellOrder);
         var comb = source.Build(AccessArms.Combined, []);
         if (!comb.Built || comb.View is not AccessReadArmView view)
@@ -179,13 +183,17 @@ public static class AccessNpcCheckRun
         return new Summary(result.Uses.Count, outcomes, na, total.Elapsed.TotalSeconds, peak, md.ToString());
     }
 
-    /// <summary>--inputs-only: the judged rooms' inputs in the combined and the previous arm, one line each (inputs.txt), and how
-    /// long each arm took to open and the peak working set (inputs.md); the check is not run.</summary>
+    /// <summary>--inputs-only: the judged rooms' inputs in every setup the check builds without an undo set (the combined arm,
+    /// the previous arm, and (i) of each selected mod on its own), one line each (inputs.txt), and how long each arm took to open
+    /// and the peak working set (inputs.md); the check is not run. A setup of several selected mods together, which the check
+    /// builds when one target's winning records come from more than one of them, is not written.</summary>
     static Summary Inputs(Input input, AccessArmOrders orders, AccessRealScenes source, AccessArmBuild comb, Stopwatch total, Action<string> log)
     {
         var lines = new List<string>();
         int uses = 0;
-        foreach (var (arm, b) in new[] { (AccessArms.Combined, comb), (orders.Previous.Arm, source.Build(orders.Previous.Arm, [])) })
+        var setups = new List<string> { AccessArms.Combined, orders.Previous.Arm };
+        setups.AddRange(orders.Selection.Select(m => AccessPreviousState.ModsOwnArm(m.Mod).Key));
+        foreach (var (arm, b) in setups.Select(a => (a, source.Build(a, []))))
         {
             if (b.View is not AccessReadArmView v) { lines.Add($"{arm} not built: {b.Failure}"); continue; }
             foreach (var cell in v.Cells.Where(v.Judged))
@@ -197,7 +205,7 @@ public static class AccessNpcCheckRun
         string N(double s) => s.ToString("0.0", CultureInfo.InvariantCulture);
         var md = new StringBuilder();
         md.AppendLine("# npcaccessprobe --check --inputs-only\n");
-        md.AppendLine($"Arm orders: `{input.ArmOrders}`; reading: {(input.Reading is null ? "whole" : $"named rooms ({input.Reading.Rooms.Count})")}. "
+        md.AppendLine($"Arm orders: `{input.ArmOrders}`; reading: {(input.Reading is null ? "whole" : $"named rooms ({input.Reading.Rooms.Count})")}; setups {(input.SharedReads ? "shared (each plugin file read once)" : "separate")}. "
                       + "Times were taken beside other work on a shared machine and are provisional.\n");
         md.AppendLine("| arm | answered | s |\n|---|---|---|");
         foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");

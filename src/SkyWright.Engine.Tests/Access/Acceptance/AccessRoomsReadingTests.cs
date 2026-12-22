@@ -88,6 +88,50 @@ public class AccessRoomsReadingTests
         return cell;
     }
 
+    /// <summary>Plan 13.70 (1): each plugin file read once and replayed in every setup's own order gives each setup the same
+    /// inputs as the setup reading its plugins itself: the full order, an earlier setup without one plugin, and the same plugins
+    /// in another order, for the whole reading and the named rooms' reading; another file under a plugin's name is read, not
+    /// assumed to be the same.</summary>
+    [Fact]
+    public void Each_setup_replaying_shared_plugin_reads_gets_the_same_inputs_as_reading_its_plugins_itself()
+    {
+        var (s, order, hall, side, far, _, _, _) = Build();
+        using var _s = s;
+        var (m, later, outdoors) = (order[0], order[1], order[2]);
+        var rooms = new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { hall.Cell.ToString(), side.EditorId });
+        using var reads = new AccessPluginReads();
+        int setups = 0;
+        foreach (var scope in new[] { null, rooms })
+            foreach (var o in new[] { order, new[] { m, later }, new[] { m, outdoors, later } })
+            {
+                var (alone, aloneRead) = Open(s, o, scope);
+                var names = o.Select(p => p.FileName).ToList();
+                var paths = o.Select(p => s.Order.Paths[p.Key]).ToList();
+                var sharedRead = AccessOrderRead.Walk(names, scope, p => reads.Extract(paths[p], names[p], scope));
+                var shared = new AccessReadArmView(sharedRead, sharedRead.Combined, path => new AccessShapeRead(path, null, null, null, "not read here"),
+                                                   CollisionLayerTable.Of(o.Select(p => reads.Open(s.Order.Paths[p.Key])).ToList()), null, null);
+                foreach (var room in new[] { hall, side, far })
+                    Assert.Equal(AccessRoomsReading.Text(AccessRoomsReading.Digest(alone, room.Cell.ToString())),
+                                 AccessRoomsReading.Text(AccessRoomsReading.Digest(shared, room.Cell.ToString())));
+                Assert.Equal(aloneRead.ExteriorRefs.OrderBy(x => x.Key.ToString()).Select(x => (x.Key, x.Value.P, x.Value.R)),
+                             sharedRead.ExteriorRefs.OrderBy(x => x.Key.ToString()).Select(x => (x.Key, x.Value.P, x.Value.R)));
+                setups++;
+            }
+        // three plugin files read once per reading; every other ask reused
+        Assert.Equal(6, setups);
+        Assert.Equal(6, reads.Reads);
+        Assert.Equal(16 - 6, reads.Reuses);
+        // another file under the same plugin name is read for itself
+        string copy = Path.Combine(Path.GetDirectoryName(s.Order.Paths[later.Key])!, "copy", later.FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(s.Order.Paths[later.Key], copy);
+        reads.Extract(copy, later.FileName, null);
+        Assert.Equal(7, reads.Reads);
+        // an extraction read for another plugin or reading is refused
+        var ex = Assert.Throws<ArgumentException>(() => AccessOrderRead.Walk([m.FileName], rooms, _ => reads.Extract(s.Order.Paths[m.Key], m.FileName, null)));
+        Assert.Contains("read for another reading", ex.Message);
+    }
+
     [Fact]
     public void The_named_rooms_reading_gives_each_room_the_same_check_inputs_as_the_whole_reading_and_keeps_less()
     {
