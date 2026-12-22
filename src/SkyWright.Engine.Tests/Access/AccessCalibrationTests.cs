@@ -1260,4 +1260,25 @@ public class AccessCalibrationTests
         Assert.Empty(e.Counts.Where(c => c.Games.Any(g => g.Game is "c2s" or "c2")));
         Assert.Equal(new AccessBand(640, false, 560, true), cal.ForVerdict(AccessBehaviours.PlayerDropNoDamage).Band);
     }
+    [Fact]
+    public void Game_c2s_attempts_after_its_race_block_are_marked_observations_and_change_no_count()
+    {
+        // plan 13.57 (1), (2): the 46 attempts after the race block count neither for nor against any value
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var stand = cal.Entry(AccessBehaviours.PlayerJumpStandingHeight);
+        var height = cal.Entry(AccessBehaviours.PlayerBodyHeight);
+        static bool Marked(AccessObservation o) => o.Context.StartsWith("changed player state: game c2, after its race block", StringComparison.Ordinal);
+        Assert.Equal([112f, 64, 68, 72, 76, 80, 88, 96, 104], stand.Observations.Where(Marked).Select(o => o.Low));
+        Assert.Equal([(142f, 1, 2), (148f, 2, 2)], height.Observations.Where(Marked).Select(o => (o.Low, o.Numerator, o.Denominator)));
+        Assert.Equal(14, cal.Entries.Values.SelectMany(x => x.Observations).Where(Marked).Sum(o => o.Denominator));
+        Assert.All(stand.Observations.Where(Marked), o => Assert.Contains("0.1 to 3.2 u forward of the placed spot", o.Context, StringComparison.Ordinal));
+        // and they change no count: 112 u standing and the 142 and 148 u ceilings stay c1's, and no count of either row names c2
+        Assert.Equal((4, 4, "c1"), stand.Counts.Where(c => c.At.SequenceEqual([112f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
+        Assert.Equal((4, 4, "c1"), height.Counts.Where(c => c.At.SequenceEqual([148f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
+        Assert.Equal((1, 2, "c1"), height.Counts.Where(c => c.At.SequenceEqual([142f])).Select(c => (c.Numerator, c.Denominator, string.Join(",", c.Games.Select(g => g.Game)))).Single());
+        Assert.Empty(stand.Counts.Where(c => c.Games.Any(g => g.Game == "c2") && c.At.Any(v => v <= 112)).Select(c => c.Class));
+        Assert.Empty(height.Counts.Where(c => c.Games.Any(g => g.Game == "c2")).Select(c => c.Class));
+        Assert.Equal(new AccessBand(140, false, 144, true), cal.ForVerdict(AccessBehaviours.PlayerBodyHeight).Band);
+        Assert.Contains("no row of this file counts the 60 u step", stand.Known, StringComparison.Ordinal);
+    }
 }
