@@ -5205,6 +5205,8 @@ Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs](
 
 Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessJudgedRoomsTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessJudgedRoomsTests.cs) — `public class AccessJudgedRoomsTests`
 
+Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRoomsReadingTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessRoomsReadingTests.cs) — `public class AccessRoomsReadingTests`
+
 
 Modifiers (do not select a separate mode):
 
@@ -5218,6 +5220,7 @@ Modifiers (do not select a separate mode):
 - `--entry` — With --write-arm-orders: the evaluation entry's entry.json, read only.
 - `--game` — Skyrim game folder, read only.
 - `--help` — Show supported options.
+- `--inputs-only` — With --check: write inputs.txt (each judged room's inputs in the combined and the previous arm) and inputs.md (time and memory) instead of running the check, so two readings can be compared.
 - `--instance` — Mod Organizer instance folder, read only.
 - `--motion-cache` — With --arm-orders: the folder where each model file's access content (collision, layers, furniture markers) is kept by its hash and the engine build; default SKYWRIGHT_MOTION_CACHE_DIR or the local application data folder.
 - `--no-motion-cache` — With --arm-orders: keep no model access content on disk.
@@ -5226,6 +5229,7 @@ Modifiers (do not select a separate mode):
 - `--output` — Work folder for census.json and census.md; must be outside the instance and game.
 - `--primitive-solidity` — The measured marker table; without it every box marker is counted as unsettled.
 - `--profile` — Profile name in that instance, read only.
+- `--reading` — With --check or --census --arm-orders: whole reads each arm's order whole; rooms (the default for --check with named rooms) reads the named rooms' walking ground during the walk and any other room's when first asked, and keeps of the outdoors only load doors and placed actors (the census keeps the outdoors whole).
 - `--rooms-to-judge` — Write rooms-to-judge.tsv and rooms-to-judge.md: the rooms the evaluation's scan measured, every room behind their load doors up to the NPC check's door depth in either arm, each named actor's own room for a use in a listed room, and the uses in each.
 - `--scan` — With --rooms-to-judge: the evaluation's route-cut output for the candidate; default beside its candidates folder.
 - `--whole-synthetic-arms` — With --arm-orders: resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk (for timing the two).
