@@ -176,7 +176,7 @@ public class AccessSpeaksForTests
         Assert.Contains("levelled list SgBandits", A(bandit).NotReadWhy);
         Assert.Equal((1, 1), (room.CreaturesNotJudged, room.MannequinsNotJudged));
         // a use named for one actor speaks for that actor alone, wherever it is placed
-        var named = Assert.Single(uses.Single(u => u.Use.ActorOrClass == cat.Key.ToString()).Actors!);
+        var named = Assert.Single(uses.Single(u => u.Use.ActorOrClass == cat.Key.ToString()).Actors ?? []);
         Assert.Equal((cat.Key, 1.03f, AccessActorTie.Named), (named.Actor, named.RaceHeight!.Value, named.Tie));
     }
 }
