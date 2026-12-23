@@ -2623,7 +2623,7 @@
       "generousInclusive": false,
       "strict": 144,
       "strictInclusive": true,
-      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists. Game c1, walking through standing: 144 u passed 6 of 6 (9 of 9 over b1a, b2 and c1, settled), 140 u refused 6 of 6 (0 of 11 over b2, b4 and c1), 142 u passed once and was refused once (mixed, one game), 148 u passed 4 of 4 (one game). Game c2's head-room walks ran after its race block and are set apart as changed player state (plan 13.57): they stay observations and count neither for nor against any value, so 148 u stays at c1's 4 of 4 in one game and 142 u at c1's 1 of 2. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
+      "known": "Under a ceiling made of the wood tile's underside (exact height), walked straight through: 140 u refused every scored time and 144 u passed every scored time, standing and sneaking alike (sneaking lowers the eye to 86.43 u, not the head room). 144 u has 3 scored passes over 2 games, one short of the lab's four-attempt rule, and no failure. Player scale 0.95 and 1.08 gave the same result (one attempt each). Crouch is sneaking here; no lower stance exists. Game c1, walking through standing: 144 u passed 6 of 6 (9 of 9 over b1a, b2 and c1, settled), 140 u refused 6 of 6 (0 of 11 over b2, b4 and c1), 142 u passed once and was refused once (mixed, one game), 148 u passed 4 of 4 (one game). Game c2's head-room walks ran after its race block and are set apart as changed player state (plan 13.57): they stay observations and count neither for nor against any value, so 148 u stays at c1's 4 of 4 in one game and 142 u at c1's 1 of 2. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Games c3 and c3c (plan 13.88): 148 u passed 2 of 2 in each, so 148 u stands at 8 of 8 over c1, c3 and c3c; 142 u passed 2 of 2 in each, so over all games it passed 5 of 6, a frequency that settles nothing.",
       "counts": [
         {
           "class": "ceiling 140 u, standing (b2 2, b4 3, c1 6)",
@@ -2810,34 +2810,50 @@
           ]
         },
         {
-          "class": "ceiling 142 u, standing (c1 2): passed once (P3H142#c1), refused once (P3H142#c2)",
+          "class": "ceiling 142 u, standing: passed 5 of 6 over all games, a frequency and never one outcome (c1: passed once, P3H142#c1, refused once, P3H142#c2; c3 re-scored after the game with the corrected control (plan 13.73, 13.74): passed 2 of 2; c3c: passed 2 of 2)",
           "at": [
             142
           ],
-          "numerator": 1,
-          "denominator": 2,
+          "numerator": 5,
+          "denominator": 6,
           "scored": true,
           "technique": "walked through standing",
           "games": [
             {
               "game": "c1",
               "trials": 2
+            },
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
             }
           ]
         },
         {
-          "class": "ceiling 148 u, standing (c1 4)",
+          "class": "ceiling 148 u, standing (c1 4, c3 re-scored after the game with the corrected control (plan 13.73, 13.74) 2, c3c 2)",
           "at": [
             148
           ],
-          "numerator": 4,
-          "denominator": 4,
+          "numerator": 8,
+          "denominator": 8,
           "scored": true,
           "technique": "walked through standing",
           "games": [
             {
               "game": "c1",
               "trials": 4
+            },
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
             }
           ]
         }
@@ -2871,7 +2887,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md (Head room)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md (6. What the instrument got wrong)",
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -3497,7 +3515,7 @@
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way.",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Games c3 and c3c (plan 13.88) each landed the 112 u ledge from placed 96 and 128 u, once each: 112 u now stands at 8 of 8 over c1, c3 and c3c, settled at its own value. The row's strict end stays 64 u: from a placed start 96 u before the face the 88 and 96 u ledges were refused 0 of 5 each, so 112 u lends no end to the heights below it; it holds for the 112 u ledge and those starts only.",
       "counts": [
         {
           "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4, c2 2)",
@@ -3792,12 +3810,12 @@
           ]
         },
         {
-          "class": "onto a 112 u tile ledge from 96 u and 128 u back (c1: y96 twice and y128 twice, all landed)",
+          "class": "onto a 112 u tile ledge from 96 u and 128 u back (c1: y96 twice and y128 twice; c3 re-scored after the game with the corrected control (plan 13.73, 13.74): y96 and y128 once each; c3c: y96 and y128 once each; all landed)",
           "at": [
             112
           ],
-          "numerator": 4,
-          "denominator": 4,
+          "numerator": 8,
+          "denominator": 8,
           "scored": true,
           "technique": "standing jump from rest (forward and jump pressed together)",
           "pace": "standing",
@@ -3809,6 +3827,14 @@
             {
               "game": "c1",
               "trials": 4
+            },
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
             }
           ]
         },
@@ -4026,7 +4052,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/driver/extract_c2.out (P5e)"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/driver/extract_c2.out (P5e)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -5313,6 +5341,564 @@
       "withholds": "player routes across a floor gap 128-160 u wide without a jump"
     },
     {
+      "id": "player.floor-seam",
+      "row": "Player gap between floor pieces crossed at a walk or a run without a jump",
+      "quantity": "the widest level gap between two floor pieces the player crosses at a walk or a run, without jumping",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "band",
+      "generous": 383.998,
+      "generousInclusive": false,
+      "strict": 31.998,
+      "strictInclusive": true,
+      "known": "Walked and ran straight across level seams between two pieces of the Solitude floor kit (SMDEFloSol04, the floor of Addvar's House), tops 192 u above a catch floor, with no jump key, 2 attempts per gap and pace in each of two fresh games, c3 and c3c (lab/RESULTS-c3c.md, 'Seam ladder'). Every gap from 0.098 to 31.998 u, and the no-gap control, was crossed 4 of 4 at a walk and 4 of 4 at a run; the 383.998 u gap was fallen into 4 of 4 at each pace. So the strict end 31.998 u and the generous end 383.998 u are each settled at a walk and at a run, each pace on its own counts (plan 13.88). Between 32 and 384 u nothing was measured, and no other pace (sneaking, sprinting) was tried: a use at another pace reads both ends open, and a gap inside the interval is not settled. The gaps are read back from the fixture: the distance between the two pieces' collision boxes as parsed from the mesh. The seam trials use no jump, so the state control of the jump families never applied to them, and c3's seam attempts count as scored (plan 13.73 (2)). A walk dips into the wider gaps and still crosses (the observations); a run dips at most 1.55 u. The kit sheet's collision triangles carry a radius of 0.35 u as read from the mesh (lab/HANDBACK-PREP-C3.md, 'Seam rungs 0.1 and 0.5 u'; plan 13.65 (2)): a recorded fact of this fixture, not a settled engine value. By it the 0.1 and 0.5 u seams are closed between the radius-grown sheets and the 1 u seam is open by 0.30 u; all three were crossed with no dip, so these trials do not tell whether the gap a walk must read is the one between the pieces or between the grown sheets. Only one kit and level seams were tried: a seam with a height step, or between different pieces, is not measured.",
+      "counts": [
+        {
+          "class": "walk, no jump, no-gap control (gap -0.002 u) (c3 2, c3c 2): crossed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 0.098 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.098
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 0.498 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.498
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 0.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 1.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            1.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 3.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            3.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 7.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            7.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 15.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            15.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 23.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            23.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 31.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            31.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "walk, no jump, seam 383.998 u (c3 2, c3c 2): dropped 4 of 4",
+          "at": [
+            383.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight across the seam with no jump key (W with Left Shift)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, no-gap control (gap -0.002 u) (c3 2, c3c 2): crossed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 0.098 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.098
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 0.498 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.498
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 0.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            0.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 1.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            1.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 3.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            3.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 7.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            7.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 15.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            15.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 23.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            23.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 31.998 u (c3 2, c3c 2): crossed 4 of 4",
+          "at": [
+            31.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "run, no jump, seam 383.998 u (c3 2, c3c 2): dropped 4 of 4",
+          "at": [
+            383.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight across the seam with no jump key (W alone)",
+          "target": "a level seam between two Solitude floor-kit pieces (SMDEFloSol04), tops 192 u above a catch floor",
+          "pace": "run",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "walk, seam 7.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 0.85 u below the tops before crossing (least z 191.496 against 192.346 standing on the tops): an observation, not an end",
+          "low": 7.998,
+          "high": 7.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "walk, seam 15.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 6.95 u below the tops before crossing (least z 185.393 against 192.346 standing on the tops): an observation, not an end",
+          "low": 15.998,
+          "high": 15.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "walk, seam 23.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 14.74 u below the tops before crossing (least z 177.606 against 192.346 standing on the tops): an observation, not an end",
+          "low": 23.998,
+          "high": 23.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "walk, seam 31.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 23.23 u below the tops before crossing (least z 169.12 against 192.346 standing on the tops): an observation, not an end",
+          "low": 31.998,
+          "high": 31.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "run, seam 23.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 1.27 u below the tops before crossing (least z 191.076 against 192.346 standing on the tops): an observation, not an end",
+          "low": 23.998,
+          "high": 23.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "run, seam 31.998 u: crossed 4 of 4 (c3 2, c3c 2); the feet dipped to 1.55 u below the tops before crossing (least z 190.792 against 192.346 standing on the tops): an observation, not an end",
+          "low": 31.998,
+          "high": 31.998,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (Seam ladder)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3.md (Seam ladder)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C3.md (2. Seam ladder)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C3C-2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-PREP-C3.md (Seam rungs 0.1 and 0.5 u)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.50 (1), 13.65 (2), 13.73, 13.88)"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "gaps between 32 and 384 u at a walk and at a run; sneaking and sprinting across the same seams; a seam with a height step or between different kit pieces",
+      "withholds": "a walk or run across a gap between floor pieces wider than 32 u, and a gap crossed at another pace"
+    },
+    {
       "id": "player.jump.ceiling",
       "row": "Player jump, ordinary game (B-12)",
       "quantity": "the head room above the approach, from the floor, that a running jump onto a 64 u ledge needs",
@@ -5439,6 +6025,598 @@
       "owner": "Claude lab",
       "test": "ceilings at 200, 208 and 216 u over the approach, 3 running jumps each",
       "withholds": "routes by a jump under a ceiling 192-224 u high"
+    },
+    {
+      "id": "player.jump.step-landing",
+      "row": "Player jump onto a 60 u step: the depth of the top it ends on",
+      "quantity": "the shallowest top of a 60 u step on which a jump onto it ends standing",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "band",
+      "generous": 47.991,
+      "generousInclusive": false,
+      "generousKeptOpen": "The running count at 47.991 u is 'not landed' 4 of 4, every one off the far side, and where each attempt ended is being re-read from the samples (plan 13.91): a 'not landed' can be a jump that reached the top and left it over the far side, so it gives no end of the kind 'the player cannot get onto this top'.",
+      "strict": 64,
+      "strictInclusive": true,
+      "known": "Jumps onto a 60 u step whose top is 48, 64, 80 or 128 u deep (open-sheet tile, no roof; lane T060dNNN: step 60 u high, top NNN u deep, and T060d064cNNN: the 64 u top under a roof NNN u up, read from lab/runs/c3c/manifest.json), standing from a placed start 112 u before the face and running from 464 u, W held until the player stood level on the top, 2 attempts each in games c3 and c3c (lab/RESULTS-c3c.md, the two-game table; c3's attempts are counted re-scored after the game with the corrected control, because c3c passed the corrected controls and agrees at each counted end, plan 13.74). Standing: the 64, 80 and 128 u tops were landed on 4 of 4, so the strict end 64 u is settled for a standing jump from 112 u onto a 60 u step; the 48 u top was landed 1 of 4 (c3 once, c3c never), so the games disagree and the row has no generous end for a standing jump. Running: the 48 u top was not landed 4 of 4, and the 64, 80 and 128 u tops 1 of 4 each, the two games disagreeing at each. The frozen scorer's own readings ('where' and 'released on top' per attempt; plan 13.91) show that a 'not landed' can be a jump that reached the top and left it over the far side, so no 'not landed' count here gives an end of the kind 'the player cannot get onto this top': the generous end 47.991 u is held open while where each attempt ended is being re-read from the samples (plan 13.91). Each count's 'not landed' attempts are of one kind (off the far side, or short of the face), never added together. The roofed lanes (each a 64 u top, roof 224, 208, 192 or 176 u above the floor) are counts with no depth value, so they give this row no end: standing landed 4 of 4 under 224 and 208 u and 0 of 4 under 192 and 176 u (short of the face); running 0 of 4 under 224 u (off the far side), 4 of 4 under 208 u and 0 of 4 under 192 and 176 u (short of the face). The lanes T060d064c224 and T060d064c208 are the same build (lab/runs/c3c/manifest.json: tops, faces and roof plates equal, shifted 384 u along x), apart from the roof 16 u lower and one thing under the run-up: the c208 lane's line runs along the joint of two floor pieces (Floor22x11/x12 and Floor23x11/x12, 0.141 u apart at x 16895.855 to 16895.996), the c224 lane's lies inside one piece; every sample of every run stayed on its lane's line. In the records the running feet rose to 65.3 u in all six c208 runs (c1, c3 and c3c), 142.7 u under the roof, and to 73.5 to 74.0 u in c3 and c3c's c224 runs, as high as in the unroofed lanes (67.9 to 74.1 u); c1's two c224 runs, with W released by time, rose to 68.1 and 70.0 u and landed. Until that difference is understood neither roof lends an end to any other roof height: a jump onto a 60 u step under a roof is not settled at any height (player.jump.ceiling holds only for a 64 u ledge). The ends hold only for a 60 u step (appliesTo.ledgeHeight), the starts and the W release of the counts.",
+      "appliesTo": {
+        "ledgeHeight": [
+          60,
+          60
+        ]
+      },
+      "counts": [
+        {
+          "class": "standing jump onto a 60 u step, top 47.991 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), landed; c3c: not landed (off the far side), not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "at": [
+            47.991
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 47.991 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 0 of 4; not landed 4 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "at": [
+            47.991
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            109.1,
+            126.7
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "at": [
+            63.988
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: landed, not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "at": [
+            63.988
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            108.5,
+            123.5
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 79.985 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "at": [
+            79.985
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 79.985 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "at": [
+            79.985
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            114.6,
+            126.9
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 127.977 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "at": [
+            127.977
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 127.977 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: landed, not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing; c3c P60T060d128R464#4 reads as recorded: \"not landed, where off the far side, released on top True\"",
+          "at": [
+            127.977
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            108.3,
+            126.2
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 224 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 224 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 0 of 4; not landed 4 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            112.4,
+            128.8
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 208 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 208 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            109.6,
+            126.6
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 192 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 192 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            112.6,
+            131.4
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 176 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 176 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "takeOff": [
+            112.3,
+            125.2
+          ],
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d048, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 47.991,
+          "high": 47.991,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d048, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
+          "low": 47.991,
+          "high": 47.991,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d080, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
+          "low": 79.985,
+          "high": 79.985,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d080, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 79.985,
+          "high": 79.985,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d128, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 127.977,
+          "high": 127.977,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d128, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 127.977,
+          "high": 127.977,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c224, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c224, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c208, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c208, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c192, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c192, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c176, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c176, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table; step readings)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (The 60 u step)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C3C-2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.16 (2), 13.57, 13.73 to 13.75, 13.88, 13.91)"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the re-read from the samples of where each attempt ended (plan 13.91); the 48 u top standing in a third game; roofs between 208 and 224 u over the step, with the run-up off any floor joint",
+      "withholds": "a route that needs a jump onto a 60 u step whose top is shallower than 64 u, any running jump onto a 60 u step, and any jump onto a 60 u step under a roof"
     },
     {
       "id": "player.jump.run-up",
@@ -6900,7 +8078,7 @@
       "generousInclusive": false,
       "strict": 16.0,
       "strictInclusive": true,
-      "known": "On a body of the animated-static collision layer (SKYL_ANIMSTATIC) the crosshair also takes a target whose collision lies within a side reach R of the aim line plus the body's own Havok radius: sideways only, flat-ended, cut at the pick length and at the first other reference on the line. On a static body (SKYL_STATIC) the crosshair is a thin ray with no side reach (the map panel: 193 of 193 c1 looks with the thin ray alone; a side reach there gave 42 extra looks). Other layers were not sampled, so the row says nothing for them. Strict end 16.0 u: the game's own pick radius setting (fActivatePickRadius reads 16.0); every fitted R lies above it, and at R 16.0 the rule credits no look the game did not name (chest 135 of 135, door 192 of 192). Generous end 17.3 u = 16.58 (the largest fitted R, the door's) + 0.32 (the eye-position error: the camera, used as the eye, lies up to 0.32 u from the commanded eye) + 0.4 (the bracket error, the larger of the report's 0.3 to 0.4 u at 70 to 100 u) = 17.30 u, not rounded down (plan 13.47 (3)); no named look of either target lies beyond it. That derivation answers where the named looks end, not whether a look aimed outside the end is taken: the c1 looks aimed outside 17.3 u are, per target and distance, the chest 0 of 3 at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 7 at 20 to 25, 0 of 9 at 25 to 35 and 0 of 4 at 35 to 60 u, and the door none at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 2 at 20 to 25 and 0 of 6 at 25 to 35 u (the observations); no count pools them, and the generous end rests on the chest's three nearest (0 of 3, 17.35 to 17.84 u). The chest and the door are fitted apart: chest R 16.33 to 16.39 on 187 of 187 looks, door R 16.42 to 16.58 on 226 of 226; the brackets are disjoint, so no common exact fit is claimed (plan 13.47 (2)). The lever (198 of 201 at R 16.45 with the handle turned 45 degrees; its rest pose is not established) is an observation, not an end. Game b5's reach looks (69 of 69 on each, at R 16.5) were not fitted and agree. The fit rests on one fresh game: the crosshair scans were made in game c1 alone (lab/RESULTS-c1.md, 'Crosshair scan'; lab/scan-shapes/REPORT.md, from runs/c1/log.jsonl); b5's looks test the rule at R 16.5 only and are not looks at either end. So the settled view holds both ends open (plan 13.20). The vertical scans of games c2s and c2 are in and do not settle them: their frozen scoring (lab/driver/score_c2add.py) places each target's top and bottom edge on its centre line, and the two games agree to 0.01 u (door bottom 13.5 u and top 13.6 u in front of the collision box's front face, the top 16.0 u below the box top; chest bottom 20.0 u in front of the box front at the floor; chest top 11.3 u behind the back face, 16.1 u above the top; the map panel control 0.81 and 0.82 u outside its box). Edge points are not looks scored by the side-reach rule: neither game's looks have been replayed through the scan-shapes rule at R 16.0 and R 17.3 by target, so no count at either end names c2s or c2. What is missing for each end is a second game's count at that value: the c2s or c2 looks the rule credits at R 16.0, every one named by the game, and for the generous end, looks aimed 17.3 to 18.0 u to the side of each target (past its Havok radius), none taken, at least four per target over at least two games: c1 gives the chest three such looks and the door none. Whether the c2s and c2 looks add any outside 17.3 u is not known until those games' looks (lab/runs/c2s and lab/runs/c2, log.jsonl) are replayed through the frozen scan-shapes model (lab/scan-shapes). Scope: the animated-static layer; the target in the view and at the distance of its trials (eyeDistance 76.3 to 157.1 u, a machine field: the chest's own trials looked from 100.7 to 157.1 u, the door's from 76.3 to 101.6 u); the stretch between the aim line and the body unobstructed. Whether a static wall in that stretch cuts the reach is not measured (a lab test is being built, plan 13.47 (5)); a detector gets the ends only by stating that layer, both conditions and an eye distance inside that range (ForScope); a use that states no eye distance, or one outside it, gets the row open with the reason.",
+      "known": "On a body of the animated-static collision layer (SKYL_ANIMSTATIC) the crosshair also takes a target whose collision lies within a side reach R of the aim line plus the body's own Havok radius: sideways only, flat-ended, cut at the pick length and at the first other reference on the line. On a static body (SKYL_STATIC) the crosshair is a thin ray with no side reach (the map panel: 193 of 193 c1 looks with the thin ray alone; a side reach there gave 42 extra looks). Other layers were not sampled, so the row says nothing for them. Strict end 16.0 u: the game's own pick radius setting (fActivatePickRadius reads 16.0); every fitted R lies above it, and at R 16.0 the rule credits no look the game did not name (chest 135 of 135, door 192 of 192). Generous end 17.3 u = 16.58 (the largest fitted R, the door's) + 0.32 (the eye-position error: the camera, used as the eye, lies up to 0.32 u from the commanded eye) + 0.4 (the bracket error, the larger of the report's 0.3 to 0.4 u at 70 to 100 u) = 17.30 u, not rounded down (plan 13.47 (3)); no named look of either target lies beyond it. That derivation answers where the named looks end, not whether a look aimed outside the end is taken: the c1 looks aimed outside 17.3 u are, per target and distance, the chest 0 of 3 at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 7 at 20 to 25, 0 of 9 at 25 to 35 and 0 of 4 at 35 to 60 u, and the door none at 17.3 to 18.0 u, 0 of 6 at 18 to 20, 0 of 2 at 20 to 25 and 0 of 6 at 25 to 35 u (the observations); no count pools them, and the generous end rests on the chest's three nearest (0 of 3, 17.35 to 17.84 u). The chest and the door are fitted apart: chest R 16.33 to 16.39 on 187 of 187 looks, door R 16.42 to 16.58 on 226 of 226; the brackets are disjoint, so no common exact fit is claimed (plan 13.47 (2)). The lever (198 of 201 at R 16.45 with the handle turned 45 degrees; its rest pose is not established) is an observation, not an end. Game b5's reach looks (69 of 69 on each, at R 16.5) were not fitted and agree. The fit rests on one fresh game: the crosshair scans were made in game c1 alone (lab/RESULTS-c1.md, 'Crosshair scan'; lab/scan-shapes/REPORT.md, from runs/c1/log.jsonl); b5's looks test the rule at R 16.5 only and are not looks at either end. So the settled view holds both ends open (plan 13.20). The vertical scans of games c2s and c2 are in and do not settle them: their frozen scoring (lab/driver/score_c2add.py) places each target's top and bottom edge on its centre line, and the two games agree to 0.01 u (door bottom 13.5 u and top 13.6 u in front of the collision box's front face, the top 16.0 u below the box top; chest bottom 20.0 u in front of the box front at the floor; chest top 11.3 u behind the back face, 16.1 u above the top; the map panel control 0.81 and 0.82 u outside its box). Edge points are not looks scored by the side-reach rule: neither game's looks have been replayed through the scan-shapes rule at R 16.0 and R 17.3 by target, so no count at either end names c2s or c2. What is missing for each end is a second game's count at that value: the c2s or c2 looks the rule credits at R 16.0, every one named by the game, and for the generous end, looks aimed 17.3 to 18.0 u to the side of each target (past its Havok radius), none taken, at least four per target over at least two games: c1 gives the chest three such looks and the door none. Whether the c2s and c2 looks add any outside 17.3 u is not known until those games' looks (lab/runs/c2s and lab/runs/c2, log.jsonl) are replayed through the frozen scan-shapes model (lab/scan-shapes). Scope: the animated-static layer; the target in the view and at the distance of its trials (eyeDistance 76.3 to 157.1 u, a machine field: the chest's own trials looked from 100.7 to 157.1 u, the door's from 76.3 to 101.6 u); the stretch between the aim line and the body unobstructed. Whether a static wall in that stretch cuts the reach is not measured (a lab test is being built, plan 13.47 (5)); a detector gets the ends only by stating that layer, both conditions and an eye distance inside that range (ForScope); a use that states no eye distance, or one outside it, gets the row open with the reason. The blocked side (item 8 of games c3 and c3c, plan 13.88; both games valid, their direct and outer controls passing): a 2 u static blocker standing between the aim line and the chest did not cut the side reach at aims 10 to 18 u beside the chest's box side (4 of 4 at each, as without it), and at 22 u the chest was named in no phase. The aims are measured from the chest's collision box side, not as the R of this row, so these are counts with no value of R and move no end. The condition 'stretch between the aim line and the body unobstructed' stays: one blocker shape and one chest were tried. Item 7 (layer copies) gives no row: no copy was named at its centre in either game, so the construction failed and nothing about the layers follows.",
       "counts": [
         {
           "class": "RChest: c1 looks the rule credits at R 16.0, every one named by the game (143 named, 8 missed within one bracket of an edge, none credited that the game did not name)",
@@ -6951,6 +8129,142 @@
             {
               "game": "c1",
               "trials": 3
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 10 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 12 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 14 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 16 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 18 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 2
+            },
+            {
+              "game": "c3c",
+              "trials": 2
+            }
+          ]
+        },
+        {
+          "class": "blocked side BS, aim 22 u beside the chest's box side: named 0 of 12 over the three phases (c3 6, c3c 6): no side reach here",
+          "numerator": 0,
+          "denominator": 12,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 6
+            },
+            {
+              "game": "c3c",
+              "trials": 6
+            }
+          ]
+        },
+        {
+          "class": "blocked side, direct control BSd (chest centred on the aim line): named 8 of 8 (c3 4, c3c 4)",
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 4
+            },
+            {
+              "game": "c3c",
+              "trials": 4
+            }
+          ]
+        },
+        {
+          "class": "blocked side, outer control BSo (chest side 60 u from the aim line): named 0 of 24 (c3 12, c3c 12)",
+          "numerator": 0,
+          "denominator": 24,
+          "scored": true,
+          "technique": "first person standing, a fixed level aim line beside the chest RChest on an 80 u pedestal, its front hidden behind a slit panel; aims d u beside the side face of the chest's collision box, in three phases: the 2 u blocker between them disabled, enabled, disabled again",
+          "games": [
+            {
+              "game": "c3",
+              "trials": 12
+            },
+            {
+              "game": "c3c",
+              "trials": 12
             }
           ]
         }
@@ -7074,7 +8388,9 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2s-add.md (Vertical scan)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md (Vertical scan)",
         "settling: the scans rest on game c1 alone; the vertical scans of c2s and c2 give edge points, not looks scored at R 16.0 or R 17.3, so both ends stay open until those games' looks are replayed through the scan-shapes rule",
-        "exposures outside the candidate generous end: impl/Scal/t9/exposures9.py over lab/scan-shapes/looks.json (game c1) with the frozen scoring (model.py --thin-bare --cyl), per target and distance band in impl/Scal/t9/exposures9.json; the lever is left out (its rest pose is not established) and the map panel is static (no side reach)"
+        "exposures outside the candidate generous end: impl/Scal/t9/exposures9.py over lab/scan-shapes/looks.json (game c1) with the frozen scoring (model.py --thin-bare --cyl), per target and distance band in impl/Scal/t9/exposures9.json; the lever is left out (its rest pose is not established) and the map panel is static (no side reach)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (item 8)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-PREP-C3.md (Item 8)"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
