@@ -68,7 +68,9 @@ public class AccessJoinTests
     {
         var (n, p) = Wall1();
         foreach (var j in new[] { AccessJoin.Join(p, n, []), AccessJoin.Join(n, n, []), AccessJoin.Join(p, p, []),
-                                  AccessJoin.Join(n with { Result = p.Result }, p, []), AccessJoin.Join(n, p with { Result = null }, []) })
+                                  AccessJoin.Join(n with { Result = p.Result }, p, []), AccessJoin.Join(n, p with { Result = null }, []),
+                                  AccessJoin.Join(p with { State = AccessProgramState.Absent, Result = null }, p, []),
+                                  AccessJoin.Join(n, n with { State = AccessProgramState.Skipped, Result = null }, []) })
             Assert.Equal("verified False; one check only False; warnings 0; npc 0; player 0; lost 0; refusals 1", Summary(j));
     }
 
