@@ -66,9 +66,19 @@ internal static class Decisions
         return x.Keys.Union(y.Keys).Where(k => !x.TryGetValue(k, out var u) || !y.TryGetValue(k, out var v) || u != v).OrderBy(k => k, StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>An access warning's decision holds its interactions' conditions, not a row's words or objects, so the row
+    /// comparisons below would always read it as unchanged: they refuse it (<see cref="AccessWarningDecisions.StandingOf(DecisionStore, string, string, AccessWarningRow)"/> compares it).</summary>
+    internal const string AccessDecisionRefused = "This decision is about an interaction under an access warning, which is compared with that interaction and not with a clash row; open the warning to see whether the decision still applies.";
+
+    static void RefuseAccess(Decision stored)
+    {
+        if (AccessRows.IsAccessCheck(stored.CheckId)) throw new InvalidOperationException(AccessDecisionRefused);
+    }
+
     /// <summary>Does the stored decision still apply to this row as read now?</summary>
     internal static DecisionMatch Compare(Decision stored, RowState row, IReadOnlyList<ObjectState> now, string serverBuild)
     {
+        RefuseAccess(stored);
         var why = new List<string>();
         var notes = new List<string>();
         if (!string.Equals(stored.Row.Physical, row.Physical, StringComparison.OrdinalIgnoreCase) || stored.Row.Summary != row.Summary)
@@ -102,10 +112,13 @@ internal static class Decisions
 
     /// <summary>The detector-row half alone (no scene, no server): reconsider when the row reads differently now, else
     /// applies with the objects not compared.</summary>
-    internal static DecisionMatch CompareRow(Decision stored, RowState row) =>
-        !string.Equals(stored.Row.Physical, row.Physical, StringComparison.OrdinalIgnoreCase) || stored.Row.Summary != row.Summary
+    internal static DecisionMatch CompareRow(Decision stored, RowState row)
+    {
+        RefuseAccess(stored);
+        return !string.Equals(stored.Row.Physical, row.Physical, StringComparison.OrdinalIgnoreCase) || stored.Row.Summary != row.Summary
             ? new(Standing.Reconsider, $"reconsider: the detector reads the row differently now ({stored.Row.Physical ?? "unmeasured"}: \"{stored.Row.Summary}\" became {row.Physical ?? "unmeasured"}: \"{row.Summary}\").")
             : new(Standing.Applies, "applies on its detector row; its objects are not compared until its cell is open.");
+    }
 
     /// <summary>The list order with decisions: reconsider, undecided, unsure, real problem, then intentional; the
     /// order within each group is kept.</summary>

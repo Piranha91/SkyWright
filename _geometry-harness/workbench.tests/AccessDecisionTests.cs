@@ -159,6 +159,19 @@ public sealed class AccessDecisionTests : IDisposable
     }
 
     [Fact]
+    public void The_ordinary_row_comparison_refuses_an_access_decision_in_one_sentence()
+    {
+        AccessWarningDecisions.Decide(Store(), I, P, W(WallForBoth(), Wall), "intentional", "", When);
+        foreach (var d in Store().All)
+        {
+            var whole = Assert.Throws<InvalidOperationException>(() => Decisions.Compare(d, new RowState(null, "", ""), [], ""));
+            var row = Assert.Throws<InvalidOperationException>(() => Decisions.CompareRow(d, new RowState(null, "", "")));
+            Assert.Equal((Decisions.AccessDecisionRefused, Decisions.AccessDecisionRefused), (whole.Message, row.Message));
+            Assert.Single(Decisions.AccessDecisionRefused, c => c == '.');
+        }
+    }
+
+    [Fact]
     public void An_older_decision_store_reads_unchanged()
     {
         Directory.CreateDirectory(_dir);
