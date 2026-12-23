@@ -69,6 +69,46 @@ public class AccessBundleTests
         Assert.Contains("does not exist", v.Reason);
     }
 
+    static AccessView WithRecheck(string recheck)
+    {
+        using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessSaved.Both()));
+        File.WriteAllText(Path.Combine(f.Dir, AccessRows.RecheckRel), recheck);
+        return AccessSaved.Open(f).Access!;
+    }
+
+    [Fact]
+    public void A_recheck_beside_the_joined_file_gives_every_earlier_interaction_its_state_and_sentence()
+    {
+        var saved = AccessSaved.Recheck();
+        var r = WithRecheck(AccessJoinFile.WriteRecheck(saved)).Recheck;
+        Assert.NotNull(r);
+        Assert.Equal(saved.Recheck.Members, r.Members);
+        Assert.Equal(saved.Recheck.Warnings, r.Warnings);
+        Assert.Contains(r.Members, m => m.State == AccessMemberState.ClearAgain);
+        Assert.Contains(r.Members, m => m.State == AccessMemberState.StillBlocked);
+        Assert.Contains(r.Members, m => m.State == AccessMemberState.NotMeasured);
+        Assert.Null(AccessRows.Of(AccessSaved.Both()).Recheck);
+    }
+
+    [Fact]
+    public void The_five_recheck_states_stay_apart()
+    {
+        var members = Enum.GetValues<AccessMemberState>().Select(s => new AccessMemberRecheck("row-" + s, s, "sentence of " + s)).ToList();
+        Assert.Equal(5, members.Count);
+        var hand = AccessSaved.Recheck();
+        hand = hand with { Recheck = hand.Recheck with { Members = members } };
+        var read = WithRecheck(AccessJoinFile.WriteRecheck(hand)).Recheck;
+        Assert.NotNull(read);
+        Assert.Equal(members, read.Members);
+    }
+
+    [Fact]
+    public void A_recheck_that_cannot_be_read_refuses_the_bundle_in_one_sentence()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => WithRecheck("{}"));
+        Assert.Contains(AccessRows.RecheckRel, ex.Message);
+    }
+
     [Fact]
     public void A_scan_that_planned_neither_check_has_no_access_view()
     {

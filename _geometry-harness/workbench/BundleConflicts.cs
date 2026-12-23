@@ -656,7 +656,7 @@ internal sealed class BundleConflicts
         var accessFile = Path.Combine(dir, AccessRows.FileRel.Replace('/', Path.DirectorySeparatorChar));
         bool accessPlanned = File.Exists(accessFile)
             || Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json").Any(f => AccessRows.IsAccessCheck(Path.GetFileNameWithoutExtension(f).Split("__")[0]));
-        var access = accessPlanned ? AccessRows.Read(accessFile) : null;
+        var access = accessPlanned ? AccessRows.ReadBundle(dir) : null;
         var contacts = new Dictionary<string, CoverageLine?>(StringComparer.OrdinalIgnoreCase);
         var surfaces = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var findings = new List<FindingRow>(lightCounted);

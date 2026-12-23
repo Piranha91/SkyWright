@@ -108,6 +108,10 @@ internal sealed record AccessView(AccessBanner Banner, AccessCountKind CountKind
     /// file gives none (a refused join, whose <see cref="CheckViews"/> have theirs).</summary>
     public AccessViewWords? Words { get; init; }
 
+    /// <summary>The recheck of an earlier scan's warnings saved beside this result, as the engine answered it: every earlier
+    /// warning and interaction with its state and sentence; null when the scan was no recheck.</summary>
+    public AccessRecheckResult? Recheck { get; init; }
+
     /// <summary>The interactions not settled, grouped by the one reason each group shares, as the joined file groups them.</summary>
     public IReadOnlyList<AccessNotSettledGroup> NotSettled { get; init; } = [];
 
@@ -126,6 +130,9 @@ internal static class AccessRows
 
     /// <summary>The joined file's place in a bundle (runcontrol's access join step writes it).</summary>
     internal const string FileRel = "enrichment/access-join/access-join.json";
+
+    /// <summary>The recheck beside it, there only when the scan was given an earlier joined file to answer.</summary>
+    internal const string RecheckRel = "enrichment/access-join/access-recheck.json";
 
     internal static bool IsAccessCheck(string? checkId) =>
         string.Equals(checkId, NpcCheckId, StringComparison.OrdinalIgnoreCase) || string.Equals(checkId, PlayerCheckId, StringComparison.OrdinalIgnoreCase);
@@ -147,6 +154,17 @@ internal static class AccessRows
         var read = AccessJoinFile.ReadFile(path);
         if (read.Saved is { } saved) return AccessJoinFile.TotalsDisagreement(saved) is { } wrong ? Unreadable(wrong) : Of(saved);
         return File.Exists(path) ? Unreadable(read.Refusal!) : Missing(read.Refusal!);
+    }
+
+    /// <summary>A bundle's access view: its joined file, with the recheck beside it when there is one.</summary>
+    internal static AccessView ReadBundle(string dir)
+    {
+        static string At(string dir, string rel) => Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
+        var view = Read(At(dir, FileRel));
+        if (!File.Exists(At(dir, RecheckRel))) return view;
+        if (AccessJoinFile.ReadRecheck(File.ReadAllText(At(dir, RecheckRel))) is not { } saved)
+            throw new InvalidOperationException($"the bundle's answer to an earlier scan's access warnings ({RecheckRel}) is not readable by this SkyWright; make the bundle again to write it.");
+        return view with { Recheck = saved.Recheck };
     }
 
     /// <summary>A saved join: its result, and the checks not in it with why, from the file's own receipts.</summary>

@@ -48,6 +48,10 @@ static class AccessSaved
                                                                    NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, PlayerSkipped), []);
     public static AccessJoinSaved OtherInputs() => AccessJoinStep.Make(NpcFile, PlayerFile with { InputDigest = "inputs-2" }, []);
 
+    /// <summary>The engine's recheck of <see cref="Both"/>: chair 1 clear again, chair 2 not measured, chair 3 still blocked.</summary>
+    public static AccessRecheckSaved Recheck() => AccessJoinStep.Recheck(AccessJoinFile.Write(Both()), File(AccessCheckKind.NpcAccess, NpcResultWithoutTheWall()),
+        File(AccessCheckKind.PlayerAccess, new ResultBuilder(AccessCheckKind.PlayerAccess, Config()).Accessible(Player("000A01")).Build())).Saved!;
+
     /// <summary>The findings fixture's bundle with both access checks' receipts and <paramref name="text"/> as its joined file
     /// (null: none was written).</summary>
     public static FindingsBundle Bundle(string? text, bool npcRan = true, bool playerRan = true)
