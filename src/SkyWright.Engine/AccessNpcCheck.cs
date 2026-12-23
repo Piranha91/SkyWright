@@ -202,7 +202,49 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         }
         var na = uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", uses.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
-        return new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements() };
+        return new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], input.Base is { } earlier ? Answers(earlier, uses) : []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements() };
+    }
+
+    /// <summary>Every row of an earlier result answered by this run (plan 13.110 ruling 2, <see cref="AccessCheckInput.Base"/>): the
+    /// cause still blocks (it is in a proved repair of the use now, or the same loss still has no isolated cause); it no longer
+    /// blocks (the use works, or gets past the step it was lost at and the cause alone had repaired it); it is no longer present
+    /// (the reference the mod added is not placed any more); or it could not be assessed, with the reason. An absent row is
+    /// never read as a repair.</summary>
+    IReadOnlyList<AccessRow> Answers(AccessCheckResult earlier, IReadOnlyList<AccessUseResult> uses)
+    {
+        var rows = AccessCauses.Findings([earlier]).Rows.Where(r => r.Use.Kind == AccessCheckKind.NpcAccess).ToList();
+        // the mods compared are what a recheck changes (a fix added to them), so they alone never refuse it
+        var refused = earlier.Configuration is { } was ? AccessConfigurationIdentity.RefuseComparison(was with { Arms = null }, Identity() with { Arms = null })?.Text
+            : "The earlier result does not name the configuration it ran on.";
+        var now = uses.GroupBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var units = earlier.Uses.SelectMany(u => u.Repairs).SelectMany(r => r.Units).GroupBy(u => u.Cause, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        return rows.Select(r => r with { Status = Status(r) }).ToList();
+
+        RowStatus Status(AccessRow row)
+        {
+            RowStatus Open(string? why, UseStatus use = UseStatus.NotMeasured) => new(CauseStatus.NotMeasured, use, why) { LastFailingStep = row.Outcome.Step };
+            if (refused is not null) return Open(refused);
+            if (!now.TryGetValue(AccessIdentity.Use(row.Use), out var u)) return Open("This run does not hold the use: its target or its NPC is no longer placed, or its room was not scanned.");
+            var o = u.Outcome;
+            if (o.Kind == AccessOutcomeKind.Accessible) return new(CauseStatus.Cleared, UseStatus.WorksAgain);
+            bool settled = o.Kind != AccessOutcomeKind.NotAssessed;
+            var use = settled ? UseStatus.StillOutOfReach : UseStatus.NotMeasured;
+            string why = settled ? $"it now stops at {o.Step}" : o.Reason?.Sentence ?? "it was not settled";
+            RowStatus As(CauseStatus s) => new(s, use, why) { LastFailingStep = settled ? o.Step : row.Outcome.Step };
+            var proved = u.Repairs.Where(x => x.Strength == RepairStrength.Proved).ToList();
+            if (row.Cause == AccessIdentity.UnknownCause)
+                return !settled ? Open(why) : proved.Count > 0 ? As(CauseStatus.Reclassified) : As(CauseStatus.StillBlocks);
+            if (proved.Any(x => x.Units.Any(y => y.Cause == row.Cause))) return As(CauseStatus.StillBlocks);
+            if (units.TryGetValue(row.Cause, out var unit) && Gone(unit, u.Cell)) return As(CauseStatus.Cleared);
+            if (settled && row.OtherUnits.Count == 0 && AccessSteps.Index(AccessKinds.ClassOf(row.Use.Kind), o.Step) > AccessSteps.Index(AccessKinds.ClassOf(row.Use.Kind), row.Outcome.Step)) return As(CauseStatus.Cleared);
+            return Open(why, use);
+        }
+
+        // measured absence: the reference the mod had added is not in the room the combined setup's records give it (the use's
+        // own room where they give none), and that room was read
+        bool Gone(RepairUnit unit, string cell) =>
+            unit is { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved } && FormKey.TryFactory(unit.FormKey, out var k)
+            && Arm(AccessArms.Combined).View is { } view && Ground(AccessArms.Combined, view.CellOf(k) ?? cell)?.Scene is { } scene && scene.Refs.All(r => r.Key != k);
     }
 
     /// <summary>The run's configuration identity (plan 2.10, brief S2 turn 13 item 1), made once from the run's own inputs: the
@@ -224,7 +266,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         double seconds = Options.Budget?.TotalSeconds ?? _clock.Elapsed.TotalSeconds;
         var why = NotAssessedReason.Of(NotAssessedCode.RunBudgetReached, ("seconds", Num((float)seconds)), ("place", view.Place(c.Cell)), ("target", target));
         var o = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why);
-        return Whom(new AccessUseResult(c.Use, c.Cell, o, [o], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed }, c);
+        return Whom(new AccessUseResult(c.Use, c.Cell, o, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed }, c);
     }
 
     /// <summary>Whom a use's verdict speaks for (plan 13.70 (3), (4)): the NPCs its input lists, and the creatures and mannequins
@@ -469,6 +511,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         { [AccessPass.Strict] = Reached(AccessPass.Strict), [AccessPass.Generous] = Reached(AccessPass.Generous) };
         _reachOf[(arm, c.Use.ToString())] = (ground, reach.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value.SelectMany(x => x.Reach).ToHashSet()));
         _useAt[(arm, c.Use.ToString())] = UseAt(AccessPass.Strict) ?? new HashSet<int>();
+        // a load door's row also speaks for the way back of the NPCs who come in through it (plan 13.111 ruling 2)
+        var back = point?.Kind == AccessTargetKind.LoadDoor && AccessActors.IsToken(use.ActorOrClass) && !point.NoPlaceInDoorTriangle
+            ? WayBack(ground, view, cell!, target, point) : null;
         NpcStepResult One(AccessPass pass)
         {
             var mine = starts.Where(s => s.Only is null || s.Only == pass).ToList();
@@ -494,6 +539,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 : Steps(ground, view, target, seat!, stands, senseOpen, reach, pass, ReachWith, actorWord);
             // plan 13.21 (1): a walk the depth budget stopped leaves a failed use open in both passes, whatever arrivals the
             // search found (a sealed pocket among them): the generous pass may still get there, and the strict pass says why
+            // a way back that is gone is what the row says wherever the strict pass speaks; a loss is still the generous pass's
+            if (pass == AccessPass.Strict && back?.Why is { } gone) return r with { Failed = AccessStep.WalkingGroundAtUsePoint, Why = gone };
             if (r.Failed is null) return r;
             if (offGround is not null) return pass == AccessPass.Generous ? r with { Failed = null } : r with { Why = offGround };
             if (pass == AccessPass.Generous) return followStopped.ContainsKey(AccessPass.Generous) ? r with { Failed = null } : r;
@@ -519,9 +566,6 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (g0 is null || r0 is null) return ([], null);
         var arrived = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         var reached = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
-        // a load door's row also speaks for the way back of the NPCs who come in through it (plan 13.111 ruling 2)
-        var back = point?.Kind == AccessTargetKind.LoadDoor && AccessActors.IsToken(use.ActorOrClass) && !point.NoPlaceInDoorTriangle
-            ? WayBack(ground, view, cell!, target, point) : null;
         var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
         var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
         var unread = new List<(FormKey Door, string Cell)>();
@@ -539,8 +583,6 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var known = reached.TryGetValue(cell, out var k) ? k : reached[cell] = new HashSet<int>();
             if (samples.All(known.Contains)) continue;
             var g = Ground(arm, cell, h)!;
-            // a way back that is gone is what the row says wherever the strict pass speaks; a loss is still the generous pass's
-            if (pass == AccessPass.Strict && back?.Why is { } gone) return r with { Failed = AccessStep.WalkingGroundAtUsePoint, Why = gone };
             var fresh = g.Reach(samples, pass).Where(x => !known.Contains(x)).ToHashSet();
             known.UnionWith(fresh);
             foreach (var d in g.Scene.LoadDoors)
@@ -762,6 +804,13 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                                     ("start", start), ("target", targetName));
     }
 
+    /// <summary>Why an NPC who comes through <paramref name="door"/> has no start where it brings the NPC out, the same results as a
+    /// named actor's own start (reviewer point 20): off every triangle, under a shape that could not be read, inside a solid
+    /// (or under one too low) on intact navmesh, or on navmesh too narrow for a sample.</summary>
+    NotAssessedReason ArrivalWhy(IAccessArmView view, AccessNpcGround g, FormKey door, Vector3 at, string cell, string targetName) => !g.GroundUnder(at)
+        ? NotAssessedReason.Of(NotAssessedCode.NpcDoorArrivalOffNavmesh, ("object", view.Name(door)), ("place", view.Place(cell)), ("target", targetName))
+        : StartCovered(g, view, "an NPC coming through " + view.Name(door), null, at, view.Place(cell), targetName);
+
     /// <summary>Why the strict pass found no start in the target's room (plan 13.28 (2), 13.38 (3)): for a named actor, what
     /// stands where it starts, else the open way its walk stopped at; for the room's NPCs, what stands at the first start in
     /// order (the doors' arrivals, then the actors placed in the room): no navmesh there (a door's arrival: the door brings an
@@ -830,55 +879,6 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         return new(kind, targetRef, at, strict, generous, Near(g, at, AccessNpcGround.Step, g.Body(AccessPass.Strict).StepUp), on);
     }
 
-    /// <summary>The steps of a walk to a place in one pass: the walking ground at the place reached from a start, and at an idle
-    /// marker room for the body there. The strict pass says why it stopped, as for a seat.</summary>
-    NpcStepResult PointSteps(AccessNpcGround g, IAccessArmView view, FormKey target, NpcPoint point,
-                             Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>> reach, AccessPass pass,
-                             Func<AccessPass, AccessPass?, bool?, bool, HashSet<int>> reachWith, string actor)
-    {
-        if (point.NoPlaceInDoorTriangle)
-        {
-            if (pass != AccessPass.Strict) return new(null, point.Last, null, []);
-            return new(AccessStep.WalkingGroundAtUsePoint, AccessStep.Start,
-                       NotAssessedReason.Of(NotAssessedCode.NpcDoorTriangleNoPlace, ("target", view.Name(target)), ("place", view.Place(g.Scene.Cell.ToString()))), []);
-        }
-        var up = point.Of(pass);
-        var by = reach[pass].Where(r => up.Any(r.Reach.Contains)).Select(r => r.Start).Distinct().OrderBy(s => s.Kind).ThenBy(s => s.Subject, StringComparer.Ordinal).ToList();
-        if (by.Count > 0) return new(null, point.Last, null, by);
-        // at a marker whose own walking ground is reached and on which the body finds no room, the body room is what fails
-        bool atGround = reach[pass].Any(r => point.Near.Any(r.Reach.Contains));
-        var failed = point.Kind == AccessTargetKind.IdleMarker && point.OnNavmesh && up.Count == 0 && atGround ? AccessStep.BodyRoomAtEntry : AccessStep.WalkingGroundAtUsePoint;
-        if (pass != AccessPass.Strict) return new(failed, failed, null, []);
-        string targetName = view.Name(target);
-        var place = new SeatApproach("front", true, point.At, point.At, point.At);
-        // the door's own triangle reached but no place from which the door itself is: what stands between them is named
-        var why = up.Count > 0 || point.Kind == AccessTargetKind.LoadDoor && atGround ? Evidence(() => WalkWhy(g, view, [place], point.Ref, targetName, reachWith, actor, seat: false))
-            : !point.OnNavmesh ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", targetName), ("place", view.Place(g.Scene.Cell.ToString())))
-            : Evidence(() => StartCovered(g, view, "an NPC at " + targetName, target, point.At, view.Place(g.Scene.Cell.ToString()), targetName));
-    /// <summary>Why an NPC who comes through <paramref name="door"/> has no start where it brings the NPC out, the same results as a
-    /// named actor's own start (reviewer point 20): off every triangle, under a shape that could not be read, inside a solid
-    /// (or under one too low) on intact navmesh, or on navmesh too narrow for a sample.</summary>
-    NotAssessedReason ArrivalWhy(IAccessArmView view, AccessNpcGround g, FormKey door, Vector3 at, string cell, string targetName) => !g.GroundUnder(at)
-        ? NotAssessedReason.Of(NotAssessedCode.NpcDoorArrivalOffNavmesh, ("object", view.Name(door)), ("place", view.Place(cell)), ("target", targetName))
-        : StartCovered(g, view, "an NPC coming through " + view.Name(door), null, at, view.Place(cell), targetName);
-
-        return new(failed, failed, why, []);
-    }
-
-    /// <summary>One way into a seat from one side: the side's word, whether a marker allows it, the point at the seat's own
-    /// edge, where a strict body stands clear of the seat, and the marker it sweeps to.</summary>
-    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker);
-
-    /// <summary>From <paramref name="from"/> out along <paramref name="dir"/>: the first point clear of the seat's own collision
-    /// (its edge), and the first where the strict body is clear of it (plan 2.5 step 4).</summary>
-    SeatApproach Approach(AccessNpcGround g, int seatRef, Vector3 from, Vector2 dir, string side, Vector3 marker, bool allowed)
-    {
-        var own = g.Scene.Collision.Triangles.Where(t => t.Owner == seatRef).ToList();
-        float radius = MathF.Max(g.Body(AccessPass.Strict).Radius, 1e-3f);
-        float floor = NearestGround(g, new Vector2(from.X, from.Y));
-        // beyond the seat's farthest corner plus the body's radius the body is clear of the seat
-        float far = own.Count == 0 ? 0 : own.Max(x => MathF.Max(Vector3.Distance(x.A, from), MathF.Max(Vector3.Distance(x.B, from), Vector3.Distance(x.C, from)))) + radius + 1;
-        Vector3? edge = null, stand = null;
     /// <summary>The way back to a load door for the NPCs who come in through it: null where the door gives them no place to
     /// stand; <c>Why</c> null when they get back from every place they reach.</summary>
     sealed record NpcWayBack(NotAssessedReason? Why);
@@ -912,6 +912,48 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         return _wayBack[(g, door)] = new(null);
     }
 
+    /// <summary>The steps of a walk to a place in one pass: the walking ground at the place reached from a start, and at an idle
+    /// marker room for the body there. The strict pass says why it stopped, as for a seat.</summary>
+    NpcStepResult PointSteps(AccessNpcGround g, IAccessArmView view, FormKey target, NpcPoint point,
+                             Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>> reach, AccessPass pass,
+                             Func<AccessPass, AccessPass?, bool?, bool, HashSet<int>> reachWith, string actor)
+    {
+        if (point.NoPlaceInDoorTriangle)
+        {
+            if (pass != AccessPass.Strict) return new(null, point.Last, null, []);
+            return new(AccessStep.WalkingGroundAtUsePoint, AccessStep.Start,
+                       NotAssessedReason.Of(NotAssessedCode.NpcDoorTriangleNoPlace, ("target", view.Name(target)), ("place", view.Place(g.Scene.Cell.ToString()))), []);
+        }
+        var up = point.Of(pass);
+        var by = reach[pass].Where(r => up.Any(r.Reach.Contains)).Select(r => r.Start).Distinct().OrderBy(s => s.Kind).ThenBy(s => s.Subject, StringComparer.Ordinal).ToList();
+        if (by.Count > 0) return new(null, point.Last, null, by);
+        // at a marker whose own walking ground is reached and on which the body finds no room, the body room is what fails
+        bool atGround = reach[pass].Any(r => point.Near.Any(r.Reach.Contains));
+        var failed = point.Kind == AccessTargetKind.IdleMarker && point.OnNavmesh && up.Count == 0 && atGround ? AccessStep.BodyRoomAtEntry : AccessStep.WalkingGroundAtUsePoint;
+        if (pass != AccessPass.Strict) return new(failed, failed, null, []);
+        string targetName = view.Name(target);
+        var place = new SeatApproach("front", true, point.At, point.At, point.At);
+        // the door's own triangle reached but no place from which the door itself is: what stands between them is named
+        var why = up.Count > 0 || point.Kind == AccessTargetKind.LoadDoor && atGround ? Evidence(() => WalkWhy(g, view, [place], point.Ref, targetName, reachWith, actor, seat: false))
+            : !point.OnNavmesh ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", targetName), ("place", view.Place(g.Scene.Cell.ToString())))
+            : Evidence(() => StartCovered(g, view, "an NPC at " + targetName, target, point.At, view.Place(g.Scene.Cell.ToString()), targetName));
+        return new(failed, failed, why, []);
+    }
+
+    /// <summary>One way into a seat from one side: the side's word, whether a marker allows it, the point at the seat's own
+    /// edge, where a strict body stands clear of the seat, and the marker it sweeps to.</summary>
+    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker);
+
+    /// <summary>From <paramref name="from"/> out along <paramref name="dir"/>: the first point clear of the seat's own collision
+    /// (its edge), and the first where the strict body is clear of it (plan 2.5 step 4).</summary>
+    SeatApproach Approach(AccessNpcGround g, int seatRef, Vector3 from, Vector2 dir, string side, Vector3 marker, bool allowed)
+    {
+        var own = g.Scene.Collision.Triangles.Where(t => t.Owner == seatRef).ToList();
+        float radius = MathF.Max(g.Body(AccessPass.Strict).Radius, 1e-3f);
+        float floor = NearestGround(g, new Vector2(from.X, from.Y));
+        // beyond the seat's farthest corner plus the body's radius the body is clear of the seat
+        float far = own.Count == 0 ? 0 : own.Max(x => MathF.Max(Vector3.Distance(x.A, from), MathF.Max(Vector3.Distance(x.B, from), Vector3.Distance(x.C, from)))) + radius + 1;
+        Vector3? edge = null, stand = null;
         for (float t = 0; t <= far && stand is null; t += 1)
         {
             var p = new Vector3(from.X + dir.X * t, from.Y + dir.Y * t, floor);
@@ -970,6 +1012,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         g.Samples.Select((s, k) => (s, k)).Where(x => Vector2.Distance(new(x.s.P.X, x.s.P.Y), new(p.X, p.Y)) <= band && MathF.Abs(x.s.P.Z - p.Z) <= window)
                  .Select(x => x.k).ToList();
 
+    /// <summary>The walking ground nearest to <paramref name="p"/>: the samples no more than one raster square farther from it
+    /// than the nearest one.</summary>
+    static List<int> Nearest(AccessNpcGround g, Vector3 p) => g.Samples.Count == 0 ? []
+        : g.Samples.Min(s => Vector3.Distance(s.P, p)) + AccessNpcGround.Step is var far ? Enumerable.Range(0, g.Samples.Count).Where(k => Vector3.Distance(g.Samples[k].P, p) <= far).ToList() : [];
+
     float BandOf(AccessPass pass)
     {
         var b = _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band;
@@ -1012,9 +1059,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         foreach (var a in stands)
         {
             var near = Near(g, a.Edge, BandOf(pass), g.Body(pass).StepUp);
-            var by = reached.Where(r => near.Any(r.Reach.Contains)).Select(r => r.Start).ToList();
-            if (by.Count == 0) continue;
             int got = 1, stop = g.StoppersAt(a.Stand, pass, seatRef).FirstOrDefault(-1);
+            var by = reached.Where(r => near.Any(k => r.Reach.Contains(k) && (stop >= 0 || OnThisSide(g, k, a, pass, seatRef)))).Select(r => r.Start).ToList();
+            if (by.Count == 0) continue;
             if (stop < 0)
             {
                 got = 2;
@@ -1070,6 +1117,13 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         return new(failed, failed, reason, reachedFrom);
     }
 
+    /// <summary>Whether walking ground within the entry band is on the seat's side of anything between them (Codex 18:22 (c)): the
+    /// strict pass needs a clear way for the body from it to where the body stands at the entry, since a band wider than the
+    /// body reaches past a wall beside the seat. The generous pass takes any ground in the band: how an NPC crosses the stretch
+    /// off its walking ground is not measured, so it never claims a loss on it.</summary>
+    static bool OnThisSide(AccessNpcGround g, int sample, SeatApproach a, AccessPass pass, int seatRef) =>
+        pass == AccessPass.Generous || g.Clear(g.Samples[sample].P, a.Stand, pass, seatRef);
+
     /// <summary>How open one physical side of a seat is (plan 11.7): Open when a strict body reaches it, stands there and
     /// sweeps into the seat; Closed when nothing reaches the seat's edge on that side, even in the generous pass; Narrowed
     /// otherwise.</summary>
@@ -1098,16 +1152,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     NotAssessedReason WalkWhy(AccessNpcGround g, IAccessArmView view, List<SeatApproach> stands, int seatRef, string targetName,
                               Func<AccessPass, AccessPass?, bool?, bool, HashSet<int>> reachWith, string actor, bool seat = true)
     {
-    /// <summary>The walking ground nearest to <paramref name="p"/>: the samples no more than one raster square farther from it
-    /// than the nearest one.</summary>
-    static List<int> Nearest(AccessNpcGround g, Vector3 p) => g.Samples.Count == 0 ? []
-        : g.Samples.Min(s => Vector3.Distance(s.P, p)) + AccessNpcGround.Step is var far ? Enumerable.Range(0, g.Samples.Count).Where(k => Vector3.Distance(g.Samples[k].P, p) <= far).ToList() : [];
-
         // whether a reach comes within one raster square of an allowed entry's edge (the use point reached at all)
         bool AtUse(HashSet<int> r, AccessPass pass) => stands.Any(a => Near(g, a.Edge, AccessNpcGround.Step, g.Body(pass).StepUp).Any(r.Contains));
         string place = view.Place(g.Scene.Cell.ToString());
-            var by = reached.Where(r => near.Any(k => r.Reach.Contains(k) && (stop >= 0 || OnThisSide(g, k, a, pass, seatRef)))).Select(r => r.Start).ToList();
-            if (by.Count == 0) continue;
         foreach (var u in g.Scene.Unread)
         {
             if (u.KnownBounds is null) continue;
@@ -1163,13 +1210,6 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (g.StoppersAt(a.Stand, AccessPass.Strict, seatRef, unread: false).Concat(g.StoppersAt(a.Edge, AccessPass.Strict, seatRef, unread: false))
                      .FirstOrDefault(-1) is var w && w >= 0)
                     return Wall(w);
-    /// <summary>Whether walking ground within the entry band is on the seat's side of anything between them (Codex 18:22 (c)): the
-    /// strict pass needs a clear way for the body from it to where the body stands at the entry, since a band wider than the
-    /// body reaches past a wall beside the seat. The generous pass takes any ground in the band: how an NPC crosses the stretch
-    /// off its walking ground is not measured, so it never claims a loss on it.</summary>
-    static bool OnThisSide(AccessNpcGround g, int sample, SeatApproach a, AccessPass pass, int seatRef) =>
-        pass == AccessPass.Generous || g.Clear(g.Samples[sample].P, a.Stand, pass, seatRef);
-
             // a solid across the route: the one standing most often on the edge of the strict reach
             if (g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).FirstOrDefault(-1) is var across && across >= 0)
                 return Wall(across);

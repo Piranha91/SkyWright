@@ -179,4 +179,38 @@ public class AccessS2RulingsTests
         Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (NpcWayBackOneWay Ar8Chair (chair01))", Line(s, r, west));
         Assert.Equal("Accessible", Line(s, r, east));
     }
+
+    // ---- item 5: the rows of an earlier result -------------------------------------------------------------------------------
+
+    [Fact]
+    public void An_earlier_results_rows_are_answered_still_blocks_no_longer_present_and_not_assessed_with_the_reason()
+    {
+        // Four alcoves along the north wall, each closed by its own plugin's box. Fix removes box A, leaves boxes B
+        // and D, and replaces box C by a crate whose model cannot be read, in the same alcove mouth.
+        var s = new Scene("Ar9");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        foreach (var x in new[] { 448f, 576, 704, 832, 960 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
+        var chairs = new[] { 512f, 640, 768, 896 }.Select((x, i) => s.L(m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
+        var plugins = new List<FixturePlugin>(); var boxes = new List<FixtureRef>();
+        for (int i = 0; i < 4; i++)
+        {
+            var p = s.F.Plugin("Box" + (char)('A' + i));
+            boxes.Add(s.L(p.Solid(hall, new Vector3(chairs[i].Position.X, 392, 0), new Vector3(128, 16, 256)), "box" + (char)('A' + i)));
+            plugins.Add(p);
+        }
+        var fix = s.F.Plugin("Fix", [m, .. plugins]);
+        fix.Remove(boxes[0]); fix.Remove(boxes[2]);
+        var crate = s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256)));
+        s.L(fix.Place(hall, crate, new Vector3(896 - 128, 392, 0)), "crate");
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins]));
+        Assert.Empty(before.BaseAnswers);
+        var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins, fix], baseResult: before));
+        string Say(FixtureRef chair) => string.Join(" / ", after.BaseAnswers.Where(a => a.Use.Target == chair.Key.ToString()).Select(a => s.Sub($"{a.Cause}: {a.Status!.Cause}, {a.Status.Use}{(a.Status.UseWhy is null ? "" : ", with a reason")}")));
+        Assert.Equal("boxA: Cleared, WorksAgain", Say(chairs[0]));
+        Assert.Equal("boxB: StillBlocks, StillOutOfReach, with a reason", Say(chairs[1]));
+        Assert.Equal("boxC: Cleared, NotMeasured, with a reason", Say(chairs[2]));
+        Assert.Equal("boxD: StillBlocks, StillOutOfReach, with a reason", Say(chairs[3]));
+    }
 }
