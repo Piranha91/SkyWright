@@ -165,6 +165,43 @@ public class AccessCountsTests
     }
 
     [Fact]
+    public void A_check_that_did_not_run_has_no_number_and_its_line_says_why()
+    {
+        var v = AccessRows.Of(AccessSaved.NpcOnly());
+        var lines = AccessTally.PerCheck(v);
+        Assert.Equal([new AccessCheckLine(AccessCheckKind.NpcAccess, 3, null), new AccessCheckLine(AccessCheckKind.PlayerAccess, null, AccessSaved.PlayerSkipped)], lines);
+        var checks = new[] { new CheckStatus(AccessRows.NpcCheckId, "ran", null, null), new CheckStatus(AccessRows.PlayerCheckId, "ran", null, null) };
+        var (per, total) = Launcher.ClashCounts(checks, null, v);
+        Assert.Equal(3, per[AccessRows.NpcCheckId]);
+        Assert.False(per.ContainsKey(AccessRows.PlayerCheckId));                 // not a line reading "0"
+        Assert.Equal(3, total);                                                  // the one check's findings are in the total
+        Assert.Contains("the player check is not in this view", AccessTally.CountWords(v));   // and are said to be that check's
+        // a result with no count has no number on either line, and says why
+        Assert.All(AccessTally.PerCheck(AccessRows.Missing("no joined file")), l => Assert.True(l.Warnings is null && l.NoNumber == "no joined file"));
+    }
+
+    [Theory]
+    [InlineData("both", true, true), InlineData("npc", true, false), InlineData("refused", true, true), InlineData("missing", true, true)]
+    public void An_access_checks_line_in_the_results_prints_the_joined_files_words_never_nothing_found(string what, bool npcRan, bool playerRan)
+    {
+        var saved = what switch { "both" => AccessSaved.Both(), "npc" => AccessSaved.NpcOnly(), "refused" => AccessSaved.OtherInputs(), _ => null };
+        using var f = AccessSaved.Bundle(saved is null ? null : AccessJoinFile.Write(saved), npcRan, playerRan);
+        var b = AccessSaved.Open(f).In(ReportMode.LoadOrder);
+        var npc = b.Checks.Single(c => c.CheckId == AccessRows.NpcCheckId);
+        string line = CheckStatusWords.Short(npc);
+        Assert.DoesNotContain("nothing", line);
+        Assert.Equal(line, CheckStatusWords.Rows(npc));
+        string expected = what switch
+        {
+            "both" or "npc" => saved!.Join.Words!.Warnings,
+            "refused" => saved!.Join.View + " " + saved.Join.CheckViews[0].Words!.Warnings,
+            _ => b.Access!.Reason,
+        };
+        Assert.Equal(expected, line);
+        Assert.Equal(playerRan ? "ran" : "rejected", b.Checks.Single(c => c.CheckId == AccessRows.PlayerCheckId).State);
+    }
+
+    [Fact]
     public void The_counts_are_the_same_whichever_order_the_two_checks_results_come_in()
     {
         var a = C(TwoChairs(playerFirst: false));

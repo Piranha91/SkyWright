@@ -13,6 +13,13 @@ internal sealed record AccessFilteredView(IReadOnlyList<AccessFilteredWarning> W
     internal string? CountWords => Counts is { } c ? AccessWords.Counts(c) : null;
 }
 
+/// <summary>One access check's own line: the listed warnings with at least one of its interactions, or, when its results are
+/// not in the view or the view has no count, no number (never a zero) and the sentence that says why.</summary>
+internal sealed record AccessCheckLine(AccessCheckKind Kind, int? Warnings, string? NoNumber)
+{
+    internal string CheckId => AccessRows.CheckOf(Kind);
+}
+
 /// <summary>The access counts, asked of the engine (<see cref="AccessCounting"/>, the only code that counts access warnings and
 /// interactions: plan 13.129 ruling 2) for the whole view, one warning or a filtered part. Nothing is counted here. A
 /// refused, missing or unreadable result, or one with neither check in it, has no count (null), never a zero.</summary>
@@ -43,13 +50,26 @@ internal static class AccessTally
         return new(shown, AccessCounting.Of(r, In));
     }
 
-    /// <summary>Per access check id, the listed warnings with at least one interaction of that check; empty when the view has no count.</summary>
-    internal static IReadOnlyDictionary<string, int> PerCheck(AccessView v)
+    /// <summary>Each access check's line, NPC first. A warning with NPC and player interactions is on both lines; the engine's
+    /// <see cref="AccessCounts.WithBoth"/> says how many are, so the lines and the total agree.</summary>
+    internal static IReadOnlyList<AccessCheckLine> PerCheck(AccessView v)
     {
-        var per = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        if (Of(v) is not { } c) return per;
-        per[AccessRows.NpcCheckId] = c.WithNpc ?? 0;
-        per[AccessRows.PlayerCheckId] = c.WithPlayer ?? 0;
-        return per;
+        var c = Of(v);
+        AccessCheckLine Line(AccessCheckKind k, int? n) => new(k, n, n is not null ? null : v.NotInView.FirstOrDefault(x => x.Kind == k)?.Why ?? v.Reason);
+        return [Line(AccessCheckKind.NpcAccess, c?.WithNpc), Line(AccessCheckKind.PlayerAccess, c?.WithPlayer)];
+    }
+
+    /// <summary>The engine's count sentence of the view, or null when it has no count.</summary>
+    internal static string? CountWords(AccessView v) => Of(v) is { } c ? AccessWords.Counts(c) : null;
+
+    /// <summary>What an access check's own line in the results says, in the joined file's words: the view's count (which says
+    /// how many warnings are on both lines and names a check that is not in it), or why there is none. For a refused join,
+    /// the refusal and then that check's own count.</summary>
+    internal static string LineWords(AccessView v, AccessCheckKind k)
+    {
+        var line = PerCheck(v).Single(l => l.Kind == k);
+        if (line.Warnings is not null) return CountWords(v)!;
+        var own = v.CheckViews.FirstOrDefault(x => x.Source?.Checks.Contains(k) == true);
+        return own is not null && CountWords(own) is { } said ? line.NoNumber + " " + said : line.NoNumber!;
     }
 }

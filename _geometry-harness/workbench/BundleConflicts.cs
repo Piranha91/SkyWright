@@ -70,6 +70,9 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     internal IReadOnlyList<string> Lines { get; init; } = Array.Empty<string>();
     /// <summary>The receipt's own execution status (the scan's reason, as the ledger writes it); "" when it states none.</summary>
     internal string Execution { get; init; } = "";
+    /// <summary>For an access check that ran: its line in the joined file's own words (<see cref="AccessTally.LineWords"/>),
+    /// printed in place of a count of rows, which it has none of.</summary>
+    internal string? Said { get; init; }
     /// <summary>Of <see cref="Rows"/>, the rows that are the checked mod's own issues (listed only under "Everything"; 0 in
     /// the default choice). <see cref="Rows"/> less these are its conflicts with the load order.</summary>
     internal int Own { get; init; }
@@ -167,7 +170,7 @@ internal static class CheckStatusWords
         return [note.Length > 0 ? message + " " + note : message];
     }
 
-    internal static string Rows(CheckStatus c) => Punctuate(c, (c.Before is { } b
+    internal static string Rows(CheckStatus c) => c.Said ?? Punctuate(c, (c.Before is { } b
         ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
         : $"{c.Rows} row(s)") + (c.OwnShown > 0 ? $", {c.OwnShown} of them in the mod itself" : "") + (c.Own > c.OwnShown ? $"; {c.Own - c.OwnShown} {(c.OwnShown > 0 ? "more " : "")}in the mod itself (not listed)" : "") + (c.UnsortedListed && c.Unsorted > 0 ? $", {c.Unsorted} of them not sorted" : "")
         + string.Concat(c.Lines.Select(l => "; " + l)) + (c.ComparedNothing ? "; " + (c.ComparedNothingWhy ?? CheckCoverage.NothingComparedWhy) : ""));
@@ -179,6 +182,7 @@ internal static class CheckStatusWords
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
     internal static string Short(CheckStatus c, int held = 0)
     {
+        if (c.Said is { } said) return said;
         if (c.State == "rejected" && c.CheckId == DoorWords.CheckId && c.Lines.Count == 1) return c.Lines[0];
         var summary = Punctuate(c, Counts(c, held));
         if (c.CheckId != StrandedWords.CheckId || c.NotTested == 0 || c.NotTestedWhy is not { Length: > 0 } why)
@@ -788,7 +792,9 @@ internal sealed class BundleConflicts
             }
             if (AccessRows.IsAccessCheck(check))
             {
-                checks.Add(new CheckStatus(check, state, null, state == "ran" ? null : why) { Execution = exec });   // its count is the joined file's (Access)
+                // its count and its words are the joined file's (Access), never a number of rows
+                var kind = check == AccessRows.NpcCheckId ? SkyWright.Engine.AccessCheckKind.NpcAccess : SkyWright.Engine.AccessCheckKind.PlayerAccess;
+                checks.Add(new CheckStatus(check, state, null, state == "ran" ? null : why) { Execution = exec, Said = state == "ran" && access is not null ? AccessTally.LineWords(access, kind) : null });
                 continue;
             }
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, showBefore ? before : null)

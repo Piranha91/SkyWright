@@ -1711,9 +1711,8 @@ internal sealed class Launcher : IAsyncDisposable
         int total = per.Values.Sum();
         if (access is not null && AccessTally.Of(access) is { } counts)
         {
-            var lines = AccessTally.PerCheck(access);
-            foreach (var c in ran.Where(c => AccessRows.IsAccessCheck(c.CheckId)))
-                per[c.CheckId] = lines.GetValueOrDefault(c.CheckId);
+            foreach (var line in AccessTally.PerCheck(access))
+                if (line.Warnings is { } n) per[line.CheckId] = n;
             total += counts.Warnings;
         }
         return (per, total);
