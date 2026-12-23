@@ -167,10 +167,13 @@ internal static class AccessRows
         return view with { Recheck = saved.Recheck };
     }
 
-    /// <summary>A saved join: its result, and the checks not in it with why, from the file's own receipts.</summary>
+    /// <summary>A saved join: its result, and the checks not in it with why, from the file's own receipts. A check the file
+    /// holds no receipt of is not in the view either, and the view's own sentence says so.</summary>
     internal static AccessView Of(AccessJoinSaved saved) => Of(saved.Join) with
     {
-        NotInView = saved.Receipts.Where(x => x.State != AccessProgramState.Ran).Select(x => new AccessAbsentCheck(x.Kind, x.State, x.Why)).ToList(),
+        NotInView = saved.Receipts.Where(x => x.State != AccessProgramState.Ran).Select(x => new AccessAbsentCheck(x.Kind, x.State, x.Why))
+            .Concat(new[] { AccessCheckKind.NpcAccess, AccessCheckKind.PlayerAccess }.Where(k => saved.Receipts.All(x => x.Kind != k))
+                    .Select(k => new AccessAbsentCheck(k, AccessProgramState.Absent, null))).ToList(),
     };
 
     internal static AccessView Of(AccessJoinResult r)

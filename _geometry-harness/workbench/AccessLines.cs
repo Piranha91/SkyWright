@@ -43,7 +43,9 @@ internal static class AccessLines
     static void View(AccessView v, IReadOnlySet<string> expanded, Func<AccessWarningRow, string?> decided, List<AccessLine> lines)
     {
         void Say(string? text) { if (text is { Length: > 0 }) lines.Add(new(AccessLineKind.View, text)); }
-        Say(v.Reason);
+        // a view of one check is the ordinary case: the one sentence that names the other check and why it is not there opens
+        // it, and the view's longer sentence (which speaks of what the other check might add) only when there is no such one
+        if (v.Banner != AccessBanner.OneCheckOnly || !v.NotInView.Any(x => x.Why is { Length: > 0 })) Say(v.Reason);
         foreach (var x in v.NotInView) Say(x.Why);
         Say(AccessTally.CountWords(v));
         foreach (var w in v.Warnings.Concat(v.HostedUnder.OrderBy(h => h.Key, StringComparer.Ordinal).SelectMany(h => h.Value))) Warning(w, expanded, decided, lines);
