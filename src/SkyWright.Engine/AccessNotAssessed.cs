@@ -740,6 +740,9 @@ public static class AccessSentences
         "and moved through the box as it sat down";
 
     /// <summary>What the lab saw at the same chair shape allowing both side entries, with the same box (layout S, games useS1
+    /// <summary>The pace an NPC access result speaks for, said once per result (plan 13.111 ruling 4).</summary>
+    public const string NpcPace = "These results are for NPCs at a walk; nothing is said here for an NPC that runs.";
+
     /// and useS2b).</summary>
     public const string LabSideEntries =
         "with both side entries allowed and the same box, the player sat down from the west and the NPC came in from the east";

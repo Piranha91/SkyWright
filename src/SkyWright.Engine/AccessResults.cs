@@ -124,6 +124,10 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
     public IReadOnlyList<AccessMeasurement> Measurements { get; init; } = [];
 
+    /// <summary>The pace the whole result speaks for, in one sentence, said once (plan 13.111 ruling 4); a single use repeats it
+    /// only where head room decided it. Null: the result makes no claim about pace.</summary>
+    public string? PaceClaim { get; init; }
+
     /// <summary>Earlier setups built and cause searches run (plan 13.2).</summary>
     public AccessWork Work { get; init; } = new(0, 0);
 

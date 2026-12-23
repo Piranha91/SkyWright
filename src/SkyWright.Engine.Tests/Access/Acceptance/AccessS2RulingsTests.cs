@@ -90,4 +90,32 @@ public class AccessS2RulingsTests
         Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p]) with { Calibration = cal }), chair));
         Assert.Equal("Accessible", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]) with { Calibration = cal }), chair));
     }
+
+    // ---- item 3 (3), (4) ----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Two_NPCs_whose_head_room_ends_differ_share_the_higher_certain_end_and_the_lower_possible_end()
+    {
+        static AccessVerdictBand B(float? generous, bool gi, float? strict, bool si) => new(new AccessBand(generous, gi, strict, si), null, null);
+        static string Say(AccessVerdictBand v) => $"{v.Band.Generous?.ToString() ?? "open"} {v.Band.GenerousInclusive}, {v.Band.Strict?.ToString() ?? "open"} {v.Band.StrictInclusive}";
+        var low = B(96, false, 136, true); var tall = B(120, true, 150, false);
+        Assert.Equal("96 False, 150 False", Say(AccessNpcBody.Both(low, tall)));
+        Assert.Equal("96 False, 150 False", Say(AccessNpcBody.Both(tall, low)));
+        // at one value, the certain end keeps the side that excludes it and the possible end the side that includes it
+        Assert.Equal("96 True, 136 False", Say(AccessNpcBody.Both(low, B(96, true, 136, false))));
+        Assert.Equal("open False, open False", Say(AccessNpcBody.Both(low, B(null, false, null, false))));
+    }
+
+    [Fact]
+    public void An_NPC_result_says_the_pace_it_speaks_for_once()
+    {
+        var s = new Scene("Ar5");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chairs = s.Chairs(hall, 3, 640, 960, 440);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]));
+        Assert.Equal("These results are for NPCs at a walk; nothing is said here for an NPC that runs.", r.PaceClaim);
+        Assert.All(r.Uses, u => Assert.DoesNotContain("at a walk", string.Join(" ", u.Notes) + u.Outcome.Reason?.Sentence));
+        Assert.True(chairs.Count == 3 && r.Uses.Count >= 3);
+    }
 }

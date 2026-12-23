@@ -71,18 +71,19 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
             band = band is null ? mine : Both(band, mine);
         }
         return new(band!, null, null);
+    }
 
-        // the ends that hold for every NPC listed: the highest strict end (an end open for one is open), the lowest generous end
-        static AccessVerdictBand Both(AccessVerdictBand x, AccessVerdictBand y)
-        {
-            var (a, b) = (x.Band, y.Band);
-            (float?, bool) strict = a.Strict is null || b.Strict is null ? (null, false)
-                : a.Strict > b.Strict || a.Strict == b.Strict && !a.StrictInclusive ? (a.Strict, a.StrictInclusive) : (b.Strict, b.StrictInclusive);
-            (float?, bool) generous = a.Generous is null || b.Generous is null ? (null, false)
-                : a.Generous < b.Generous || a.Generous == b.Generous && a.GenerousInclusive ? (a.Generous, a.GenerousInclusive) : (b.Generous, b.GenerousInclusive);
-            return new AccessVerdictBand(new AccessBand(generous.Item1, generous.Item2, strict.Item1, strict.Item2),
-                                         x.GenerousHeldOpen ?? y.GenerousHeldOpen, x.StrictHeldOpen ?? y.StrictHeldOpen);
-        }
+    /// <summary>The ends that hold for both of two NPCs' bodies: the highest strict end, the lowest generous end, and an end open
+    /// for one is open for both.</summary>
+    internal static AccessVerdictBand Both(AccessVerdictBand x, AccessVerdictBand y)
+    {
+        var (a, b) = (x.Band, y.Band);
+        (float?, bool) strict = a.Strict is null || b.Strict is null ? (null, false)
+            : a.Strict > b.Strict || a.Strict == b.Strict && !a.StrictInclusive ? (a.Strict, a.StrictInclusive) : (b.Strict, b.StrictInclusive);
+        (float?, bool) generous = a.Generous is null || b.Generous is null ? (null, false)
+            : a.Generous < b.Generous || a.Generous == b.Generous && a.GenerousInclusive ? (a.Generous, a.GenerousInclusive) : (b.Generous, b.GenerousInclusive);
+        return new AccessVerdictBand(new AccessBand(generous.Item1, generous.Item2, strict.Item1, strict.Item2),
+                                     x.GenerousHeldOpen ?? y.GenerousHeldOpen, x.StrictHeldOpen ?? y.StrictHeldOpen);
     }
 
     /// <summary>The one rule the path-line model radius may be used by (its row's scope).</summary>
