@@ -370,12 +370,12 @@ public class AccessSavedRunTests
         var first = Go(f, order, store);
         var parts = AccessSavedResults.LatestParts(store, f.HallKey)!;
         Assert.Contains(parts, p => p.StartsWith("inputs i:", StringComparison.Ordinal) && p.Contains("strip", StringComparison.OrdinalIgnoreCase) && p.Contains("skin", StringComparison.OrdinalIgnoreCase));
-        string part = Assert.Single(parts, p => p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(parts, p => p.StartsWith("model ", StringComparison.Ordinal) && !p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
         var again = Go(f, order, store);
         Assert.All(again.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
         var run = Go(f, order, store, changed: m => m.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
         Assert.False(run.Of(f.HallKey).Reused, "the hall was reused after a model only its on-demand setup places changed");
+        string part = Assert.Single(parts, p => p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(parts, p => p.StartsWith("model ", StringComparison.Ordinal) && !p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(part, run.Of(f.HallKey).Why);
         Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
