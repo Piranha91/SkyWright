@@ -104,6 +104,38 @@ public class AccessSavedStoreCasesTests
         Assert.Equal([key.Digest + ".json"], Directory.GetFiles(AccessSavedResults.FolderOf(d.Path, Room)).Select(Path.GetFileName).ToArray());
     }
 
+    /// <summary>A reader looking for a key while its first result is being put in place finds nothing or the result; it is never
+    /// told that the result was made with another key (the file can appear between the reader's two looks at the folder).</summary>
+    [Fact]
+    public void A_result_saved_while_it_is_looked_for_is_found_or_missing_and_never_called_another_keys()
+    {
+        var key = new AccessSavedKey(Parts());
+        var told = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        for (int round = 0; round < 400; round++)
+        {
+            using var d = new Dir();
+            using var saved = new ManualResetEventSlim();
+            using var ready = new CountdownEvent(3);
+            var readers = Enumerable.Range(0, 3).Select(_ => Task.Factory.StartNew(() =>
+            {
+                ready.Signal();
+                bool last;
+                do
+                {
+                    last = saved.IsSet;
+                    var f = AccessSavedResults.Find(d.Path, Room, Place, key);
+                    if (f.Why is not null) told.Enqueue(f.Why);
+                    if (last && f.Hit is null) told.Enqueue("the result was not found after it was saved");
+                } while (!last);
+            }, TaskCreationOptions.LongRunning)).ToArray();
+            ready.Wait();
+            AccessSavedResults.Save(d.Path, Saved("[]"));
+            saved.Set();
+            Task.WaitAll(readers);
+        }
+        Assert.True(told.IsEmpty, string.Join("\n", told.Distinct().Take(5)));
+    }
+
     [Fact]
     public void Temporary_files_are_ignored_by_reads_and_only_the_stores_own_stale_ones_are_removed()
     {

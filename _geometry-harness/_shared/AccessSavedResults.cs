@@ -90,7 +90,9 @@ public static class AccessSavedResults
             if (latest is null) return new(null, null);
             var changed = key.Parts.Where(p => !latest.Parts.TryGetValue(p.Key, out var v) || v != p.Value).Select(p => p.Key)
                 .Concat(latest.Parts.Keys.Where(k => !key.Parts.ContainsKey(k))).Distinct().Order(StringComparer.Ordinal).ToList();
-            return new(null, $"The saved result of {name} was made with another {string.Join(", ", changed)}, so the room is judged afresh.");
+            // nothing changed: the result of this very key was put in place between the two looks at the folder, so it is read below
+            if (changed.Count > 0)
+                return new(null, $"The saved result of {name} was made with another {string.Join(", ", changed)}, so the room is judged afresh.");
         }
         var saved = Read(path, out var damage);
         if (saved is null) return new(null, $"The saved result of {name} could not be used ({damage}); the room is judged afresh.");
