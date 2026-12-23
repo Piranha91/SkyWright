@@ -601,7 +601,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (gt is null) { unread.Add((door, there)); continue; }
                 var arrival = gt.StartAt(V(d.Arrival), pass);
                 // plan 13.28 (3), 13.30 (4): a door that brings an NPC out where no body starts is an open way, never dropped
-                if (arrival.Count == 0) { noStart.Add((door, there, V(d.Arrival))); continue; }
+                // Where only the generous pass finds a place (one inside the solid that covers the arrival, whose sides the line
+                // to it never crosses), the way is open too: what it reaches from there counts, what it does not is no loss.
+                if (arrival.Count == 0 || pass == AccessPass.Generous && gt.StartAt(V(d.Arrival), AccessPass.Strict).Count == 0)
+                    noStart.Add((door, there, V(d.Arrival)));
+                if (arrival.Count == 0) continue;
                 if (depth + 1 > input.Limits.DoorFollowDepth) beyond.Add((there, arrival));
                 else Arrive(there, arrival, depth + 1);
             }
