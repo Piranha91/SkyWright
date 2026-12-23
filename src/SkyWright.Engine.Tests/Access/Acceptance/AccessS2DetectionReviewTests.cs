@@ -845,6 +845,70 @@ public class AccessS2DetectionReviewTests
                      Review.Named(s, [m, trim, rug], Part.Outcome | Part.Codes));
     }
 
+    [Theory]
+    [InlineData(false, "outcome NotAssessed at Start: NpcStartObstructed")]
+    [InlineData(true, "outcome Lost at Start")]
+    public void Point21_a_covered_door_from_outdoors_stays_an_open_way_only_where_its_ground_leads_to_the_use(bool wall, string outcome)
+    {
+        // The guest's Home has one door, outdoors; the hall has one too, and the guest comes to its chair that way. A selected
+        // plugin stands a crate where the hall's door brings an NPC in: what the game does there is open. With a wall between
+        // that door and the chair as well, the door leads nowhere near the chair and opens nothing.
+        var s = new Scene("S2p21" + (wall ? "w" : "o"));
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = Room(s, "Home", 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        // Home's second door leads into the hall by the chair, so the use worked before; the plugin walls the guest off from that door
+        var d = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                            hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        var o = m.LoadDoorOutside(home, new Vector3(504, 256, 0), Review.Facing(-1, 0), new Vector3(448, 256, 0),
+                                  new Vector3(5000, 3000, 0), Review.Facing(0, -1), new Vector3(5000, 2940, 0));
+        m.Navmesh(home, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), d.Here.Key).DoorAt(new Vector2(480, 256), o.Inside.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
+        Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
+        var p = s.F.Plugin("Change");
+        p.Wall(home, new Vector2(128, 0), new Vector2(128, 512));
+        p.Solid(hall, new Vector3(64, 256, 0), new Vector3(64, 64, 64));
+        if (wall) p.Wall(hall, new Vector2(300, 0), new Vector2(300, 512));
+        Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Review.Named(s, [m, p], Part.Outcome | Part.Codes));
+    }
+
+    [Theory]
+    [InlineData("solid", "NpcStartObstructed")]
+    [InlineData("unread", "ShapeUnread")]
+    [InlineData("narrow", "NpcStartOnNarrowNavmesh")]
+    [InlineData("off", "NpcDoorArrivalOffNavmesh")]
+    public void Point20_a_door_arrival_with_no_start_says_which_of_the_four_results_it_is(string what, string code)
+    {
+        // Point 18's rooms: Home's door brings the guest into the hall at (960, 128). A selected plugin stands a crate there, or
+        // one whose model cannot be read, or leaves a sliver of navmesh there too narrow for a sample, or none.
+        var s = new Scene("S2p20" + what);
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = Room(s, "Home", 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var d = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                            hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        m.Navmesh(home, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), d.Here.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
+        Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
+        var p = s.F.Plugin("Change");
+        if (what == "solid") p.Solid(hall, new Vector3(960, 128, 0), new Vector3(96, 96, 128));
+        else if (what == "unread") p.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-48, -48, 0), new Vector3(48, 48, 64))), new Vector3(960, 128, 0));
+        else
+        {
+            var nav = s.HallNavWithDoor((x, y) => x >= 896 && y < 192);
+            if (what == "narrow") nav.Triangles.Add((new Vector3(955, 126, 0), new Vector3(965, 126, 0), new Vector3(960, 131, 0), false));
+            p.Navmesh(hall, nav);
+        }
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: " + code)),
+                     Review.Named(s, [m, p], Part.Outcome | Part.Codes));
+    }
+
     // ---- turn 7 ruling 1 (plan 13.30 (5)): a sentence a modder reads says "navmesh", never "walking ground" -------------
 
     [Fact]
