@@ -1190,9 +1190,9 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     }
 }
 
-/// <summary>The kind of a lost connection: a navmesh edge between two triangles, or an obstacle (a placed reference) on a
-/// transition.</summary>
-public enum AccessConnectionKind { NavmeshEdge, Obstacle }
+/// <summary>The kind of a lost connection: a navmesh edge between two triangles of one navmesh, an obstacle (a placed
+/// reference) on a transition, or a link one navmesh stores to a triangle of another.</summary>
+public enum AccessConnectionKind { NavmeshEdge, Obstacle, NavmeshLink }
 
 /// <summary>A move from one face to the next that a lost connection breaks: the space it lies in (a navmesh record's FormKey,
 /// or the player grid of a cell, "player-grid:&lt;cell&gt;"), the face it leaves and the face it enters (a triangle index or
@@ -1212,11 +1212,13 @@ public sealed record AccessConnection(AccessConnectionKind Kind, string Record, 
     {
         get
         {
-            var sb = new StringBuilder(Kind == AccessConnectionKind.NavmeshEdge ? "navmesh-edge" : "obstacle");
+            var sb = new StringBuilder(Kind switch { AccessConnectionKind.NavmeshEdge => "navmesh-edge", AccessConnectionKind.NavmeshLink => "navmesh-link", _ => "obstacle" });
             void F(string v) => sb.Append('|').Append(v.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(v);
             string from = Transition.From, to = Transition.To;
             if (!Transition.Directed && string.CompareOrdinal(from, to) > 0) (from, to) = (to, from);
-            F(Record); F(Transition.Space); F(from); F(to); F(Transition.Directed ? "directed" : "both");
+            // a plugin name in a link is one name in any letter case, as the navmesh check reads it
+            string Of(string record) => Kind == AccessConnectionKind.NavmeshLink ? record.ToLowerInvariant() : record;
+            F(Of(Record)); F(Of(Transition.Space)); F(from); F(to); F(Transition.Directed ? "directed" : "both");
             if (A is { } a && B is { } b)
             {
                 string pa = P(a), pb = P(b);
@@ -1240,14 +1242,21 @@ public sealed record AccessConnection(AccessConnectionKind Kind, string Record, 
         : Kind == AccessConnectionKind.NavmeshEdge && (A is null || B is null) ? "A lost navmesh edge needs its two end points."
         : Kind == AccessConnectionKind.NavmeshEdge && (!Finite(A!.Value) || !Finite(B!.Value)) ? "A lost navmesh edge has an end point that is not a finite number."
         : Kind == AccessConnectionKind.NavmeshEdge && A == B ? "A lost navmesh edge has its two end points at one place, so it is no edge."
+        : Kind == AccessConnectionKind.NavmeshLink && (A is not null || B is not null || !Transition.Directed) ? "A navmesh link is named by its two navmeshes and the triangles it joins, from the navmesh that stores it."
         : Kind == AccessConnectionKind.Obstacle && (A is not null || B is not null) ? "An obstacle is named by its reference and transition, not by points."
         : null;
 
     /// <summary>Whether <paramref name="other"/> names this same connection: the same kind, record and space; the same faces
-    /// (in either order unless both are directed, then in the same order); for an edge, the same two end points exactly.</summary>
+    /// (in either order unless both are directed, then in the same order); for an edge, the same two end points exactly; for a
+    /// link, the same triangle it leads to and, where both name it, the same triangle it leaves.</summary>
     public bool Same(AccessConnection other)
     {
-        if (Kind != other.Kind || Record != other.Record || Transition.Space != other.Transition.Space) return false;
+        if (Kind != other.Kind) return false;
+        if (Kind == AccessConnectionKind.NavmeshLink)
+            return string.Equals(Record, other.Record, StringComparison.OrdinalIgnoreCase) && string.Equals(Transition.Space, other.Transition.Space, StringComparison.OrdinalIgnoreCase)
+                && Transition.To == other.Transition.To
+                && (Transition.From == other.Transition.From || Transition.From == AccessConnections.TriangleNotNamed || other.Transition.From == AccessConnections.TriangleNotNamed);
+        if (Record != other.Record || Transition.Space != other.Transition.Space) return false;
         if (Transition.Directed != other.Transition.Directed) return false;
         bool sameWay = Transition.From == other.Transition.From && Transition.To == other.Transition.To;
         bool otherWay = Transition.From == other.Transition.To && Transition.To == other.Transition.From;
@@ -1264,6 +1273,16 @@ public static class AccessConnections
     public static AccessConnection NavmeshEdge(string navmesh, int fromTriangle, int toTriangle, Vector3 a, Vector3 b, bool directed = false) =>
         new(AccessConnectionKind.NavmeshEdge, navmesh, new AccessTransition(navmesh,
             fromTriangle.ToString(CultureInfo.InvariantCulture), toTriangle.ToString(CultureInfo.InvariantCulture), directed), a, b);
+
+    /// <summary>Stands for the triangle a link leaves where the check that reports it saved none.</summary>
+    public const string TriangleNotNamed = "not named";
+
+    /// <summary>The key of a broken link from <paramref name="navmesh"/> to <paramref name="triangle"/> of <paramref name="target"/>,
+    /// as the load order with the clash stores it: the parts by which the navmesh check names one broken link.
+    /// <paramref name="fromTriangle"/>: the triangle of <paramref name="navmesh"/> that holds it, or null where it is not saved.</summary>
+    public static AccessConnection NavmeshLink(string navmesh, string target, int triangle, int? fromTriangle = null) =>
+        new(AccessConnectionKind.NavmeshLink, navmesh, new AccessTransition(target,
+            fromTriangle?.ToString(CultureInfo.InvariantCulture) ?? TriangleNotNamed, triangle.ToString(CultureInfo.InvariantCulture), true));
 
     /// <summary>The key of an obstacle: the placed reference and the transition it blocks.</summary>
     public static AccessConnection Obstacle(string reference, AccessTransition blocks) => new(AccessConnectionKind.Obstacle, reference, blocks);

@@ -142,9 +142,9 @@ public static class AccessJoinFile
         foreach (var v in saved.Join.CheckViews)
             if (TotalsDisagreement(saved with { Join = v, CombinedWarnings = null }) is { } inView) return inView;
         var j = saved.Join;
-        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled], j.KeepsAccess);
+        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled], j.KeepsAccess, j.Checks);
         var got = j.Totals;
-        string? Diff(string what, object a, object b) => Equals(a, b) ? null : $"The joined file counts {a} {what} and its rows give {b}.";
+        string? Diff(string what, object? a, object? b) => Equals(a, b) ? null : $"The joined file counts {a ?? "no number of"} {what} and its rows give {b ?? "none"}.";
         string Counts(IReadOnlyDictionary<NotAssessedCode, int> d) => string.Join(", ", d.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"));
         string? Twice(string what, IEnumerable<string> ids) =>
             ids.GroupBy(x => x, AccessIdentity.Same).FirstOrDefault(g => g.Count() > 1) is { } g ? $"The joined file lists the {what} {g.Key} {g.Count()} times." : null;
@@ -171,7 +171,10 @@ public static class AccessJoinFile
 /// <see cref="AccessRecheck"/>. Nothing here groups, counts or answers a row on its own.</summary>
 public static class AccessJoinStep
 {
-    public const string NoOtherRows = "No other check's rows were offered to host these warnings: SkyWright's other checks do not yet record the lost connection a row is about, so no warning here is hosted by another check's row and none is hidden.";
+    public const string NoOtherRows = "No other check's warnings were compared with these, so none here is counted under another check's warning.";
+
+    public static string OtherRowsCompared(int n) =>
+        $"{n} {(n == 1 ? "warning" : "warnings")} of the navmesh check {(n == 1 ? "was" : "were")} compared with these; a warning here is counted under one of them only when both name the same broken connection and the same navmesh edit repairs it.";
 
     static string Name(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? "NPC check" : "player check";
 
@@ -210,7 +213,9 @@ public static class AccessJoinStep
         return (receipt, summary);
     }
 
-    public static AccessJoinSaved Make(AccessCheckFile npc, AccessCheckFile player, IReadOnlyList<OtherCheckRow> otherRows, AccessNames? names = null)
+    /// <summary>The saved join of the two results and the other checks' rows. <paramref name="noOtherRows"/>: one sentence saying why
+    /// there are none, when there are none.</summary>
+    public static AccessJoinSaved Make(AccessCheckFile npc, AccessCheckFile player, IReadOnlyList<OtherCheckRow> otherRows, AccessNames? names = null, string? noOtherRows = null)
     {
         var (n, ns) = Receipt(npc);
         var (p, ps) = Receipt(player);
@@ -218,8 +223,7 @@ public static class AccessJoinStep
         return new AccessJoinSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.JoinKind, join, [ns, ps],
                                    join.Verified ? join.Totals.Warnings - join.Totals.HostedElsewhere : null, join.Verified ? AccessJoinFile.Verified : join.CheckViews.Count > 0 ? AccessJoinFile.RefusedLabel
                                    : n.State != AccessProgramState.Ran && p.State != AccessProgramState.Ran ? AccessJoinFile.NoResultLabel : AccessJoinFile.OneCheck,
-                                   otherRows.Count == 0 ? NoOtherRows
-                                   : $"{otherRows.Count} rows of other checks were offered to host these warnings; a row that names a warning's lost connection is named on it.");
+                                   otherRows.Count == 0 ? noOtherRows ?? NoOtherRows : OtherRowsCompared(otherRows.Count));
     }
 
     /// <summary>A recheck of an earlier saved join against the checks' later results (plan 2.10): every earlier row and warning

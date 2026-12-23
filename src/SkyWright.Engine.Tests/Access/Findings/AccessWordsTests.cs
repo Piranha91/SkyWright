@@ -11,7 +11,6 @@ public class AccessWordsTests
 {
     static readonly RepairUnit Hall = Nav("000D01"), Wall = Ref("000B01", "Walls.esp"), Cupboard = Ref("000B07", "Cupboard.esp"),
                                BoxA = Ref("000B02", "BoxA.esp"), BoxB = Ref("000B03", "BoxB.esp");
-    const string Moved = "In SkyWright's test game, Skyrim itself moved NPCs past a wall, a low beam or a narrow gap that had stopped them, and they then sat down; whether it does so here depends on the game.";
     const string ThroughTheBox = "At the one chair tested in SkyWright's test game, an NPC sat down through a box standing in front of it; whether one does so here depends on the game.";
 
     public static readonly AccessNames Names = new(new Dictionary<string, AccessNamed>
@@ -43,7 +42,6 @@ public class AccessWordsTests
         var i1 = Impact(j, Npc("000A01"));
         Assert.Equal(("Noble Chair", "Dengeir's Hall", "NPCs", "NPCs' walk to Noble Chair in Dengeir's Hall is blocked.", "The approach is clear again once you undo Narrow Halls' navmesh edit."),
                      (i1.Target, i1.Place, i1.Who, i1.Now, i1.Repair));
-        // the game was seen to move nobody across a cut navmesh, so nothing is said of it
         Assert.Empty(i1.Notes);
         // with no shared broken connection shown, the warning says it lists them under the whole edit
         var apart = Join(Npcs().Lost(Npc("000A01"), R(Hall)).Lost(Npc("000A02"), R(Hall)));
@@ -52,15 +50,32 @@ public class AccessWordsTests
     }
 
     [Fact]
-    public void An_object_in_the_way_says_what_the_game_was_seen_to_do_with_stopped_npcs_and_only_for_npcs()
+    public void A_walk_an_object_stops_is_blocked_and_nothing_is_said_of_the_game_moving_an_npc_past_it()
     {
         var j = Join(Npcs().Lost(Npc("000A01"), R(Wall)), Players().Lost(Player("000A01"), R(Wall)));
         Assert.Equal("ShackWall01 added by More Walls blocks the walk to 1 NPC interaction and blocks 1 player interaction.", Words(j, Wall).Title);
         Assert.Equal("The approach is clear again once you remove ShackWall01 added by More Walls.", Words(j, Wall).Repair);
-        Assert.Equal([Moved], Impact(j, Npc("000A01")).Notes);
+        var npc = Impact(j, Npc("000A01"));
+        Assert.Equal("NPCs' walk to Noble Chair in Dengeir's Hall is blocked.", npc.Now);
+        Assert.Empty(npc.Notes);
         var player = Impact(j, Player("000A01"));
         Assert.Equal("There is nowhere left to stand within the player's reach of Noble Chair in Dengeir's Hall.", player.Now);
         Assert.Empty(player.Notes);
+    }
+
+    [Fact]
+    public void A_walk_cut_by_a_narrow_strip_is_blocked_whatever_clears_it_and_says_nothing_of_a_move_by_the_game()
+    {
+        // the strip is a cut in the navmesh; beside it the same walk stopped by an object, by both, and with no change singled out
+        foreach (var npc in new[] { Npcs().Lost(Npc("000A01"), R(Hall)), Npcs().Lost(Npc("000A01"), R(Wall)), Npcs().Lost(Npc("000A01"), new Rep([Hall, Wall])), Npcs().Lost(Npc("000A01")) })
+        {
+            var j = Join(npc);
+            var words = j.Warnings.SelectMany(w => w.Impacts).Select(i => i.Words!).Concat(j.Rows.Select(r => r.Words).OfType<AccessImpactWords>()).ToList();
+            Assert.NotEmpty(words);
+            Assert.All(words, w => Assert.Equal("NPCs' walk to Noble Chair in Dengeir's Hall is blocked.", w.Now));
+            Assert.All(Visible(j), t => Assert.DoesNotContain("moved", t, StringComparison.Ordinal));
+            Assert.All(Visible(j), t => Assert.DoesNotContain("test game", t, StringComparison.Ordinal));
+        }
     }
 
     [Theory]
@@ -149,8 +164,8 @@ public class AccessWordsTests
     [Fact]
     public void A_warning_counted_under_another_checks_row_names_that_row()
     {
-        var npc = Npcs().Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)]));
-        var j = Join(npc, null, null, new OtherCheckRow("route", "route-1", Edge(1, 2), null) { Title = "The way across the hall is cut." });
+        var npc = Npcs().Lost(Npc("000A01"), new Rep([Wall], Restores: [Blocks(Wall)]));
+        var j = Join(npc, null, null, new OtherCheckRow("route", "route-1", Blocks(Wall), null) { Title = "The way across the hall is cut." });
         Assert.Contains("Counted under another check's warning about the same broken connection: The way across the hall is cut.", Assert.Single(j.Warnings).Words!.Notes);
     }
 

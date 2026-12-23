@@ -198,6 +198,13 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// connection is common to every impact.</summary>
     public IReadOnlyList<AccessConnection> LostConnections { get; init; } = [];
 
+    /// <summary>The title of the row that hosts this finding, as its check shows it, so the interactions can be listed under it.</summary>
+    public string? HostTitle { get; init; }
+
+    /// <summary>Other checks' rows about the same navmesh that could not be compared with this finding, each with its reason:
+    /// whether they are the same problem is open, so none of them hosts it.</summary>
+    public IReadOnlyList<AccessNotCompared> NotCompared { get; init; } = [];
+
     /// <summary>Identities of other checks' rows that are leads and name this finding's lost connection: hosted under it
     /// (plan 2.9 "The join" (b): a lead is hosted by the proven finding and never hosts it).</summary>
     public IReadOnlyList<string> Hosts { get; init; } = [];
@@ -215,6 +222,10 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// <summary>What a modder reads of the warning, written by <see cref="AccessWords"/> in the join.</summary>
     public AccessWarningWords? Words { get; init; }
 }
+
+/// <summary>Another check's row that could not be compared with a finding: its identity, its title and why, as the end of
+/// "because ...".</summary>
+public sealed record AccessNotCompared(string Row, string? Title, string Why);
 
 /// <summary>A repair that reopens only some of a warning's uses (plan 13.35 (6)): its units and the use keys
 /// (<see cref="AccessIdentity.Use"/>) it reopens.</summary>
@@ -286,19 +297,27 @@ public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnec
 
     /// <summary>The row's own title as its check shows it, so a warning counted under it can name it.</summary>
     public string? Title { get; init; }
+
+    /// <summary>For a broken link: the navmesh it leads to, which a repair of the row may edit instead of
+    /// <see cref="NavmeshRecord"/>, the navmesh that stores the link.</summary>
+    public string? LinkedNavmesh { get; init; }
+
+    /// <summary>Why the row cannot be compared with a lost connection, as the end of "because ..."; null when it can.</summary>
+    public string? NotComparable { get; init; }
 }
 
 /// <summary>Totals of a join: warnings by distinct finding id, lost uses counted once, impacts per class, uses listed under
-/// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.</summary>
-public sealed record AccessTotals(int Warnings, int LostUses, int NpcImpacts, int PlayerImpacts, int ListedUnderSeveral, int InsideOneMod,
+/// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.
+/// A number of a check whose result is not in the view is null, never 0.</summary>
+public sealed record AccessTotals(int Warnings, int LostUses, int? NpcImpacts, int? PlayerImpacts, int ListedUnderSeveral, int InsideOneMod,
                                   IReadOnlyDictionary<NotAssessedCode, int> NotAssessed)
 {
     /// <summary>NPC and player uses that keep access (plan 2.10, 13.116 ruling 3).</summary>
-    public int NpcAccessible { get; init; }
-    public int PlayerAccessible { get; init; }
+    public int? NpcAccessible { get; init; }
+    public int? PlayerAccessible { get; init; }
 
-    /// <summary>Findings hosted by another check's row (plan 2.9 (b)): counted by their host, so they are not in
-    /// <see cref="Warnings"/> (plan 13.116 ruling 3).</summary>
+    /// <summary>Findings hosted by another check's row (plan 2.9 (b)): counted by their host. They are among
+    /// <see cref="Warnings"/>, so the warnings of this view's own are the difference (plan 13.116 ruling 3).</summary>
     public int HostedElsewhere { get; init; }
 }
 

@@ -23,6 +23,10 @@ sealed class ResultBuilder
     public static AccessConnection Edge(int from, int to, string navmesh = "000D01:Strip.esp") =>
         AccessConnections.NavmeshEdge(navmesh, from, to, new Vector3(512, from * 64, 0), new Vector3(512, from * 64 + 64, 0));
 
+    /// <summary>The connection a placed object blocks.</summary>
+    public static AccessConnection Blocks(RepairUnit wall) =>
+        AccessConnections.Obstacle(wall.FormKey, new AccessTransition("000D01:Strip.esp", "1", "2", false));
+
     public static AccessOutcome LostAt(AccessStep step) => new(AccessOutcomeKind.Lost, step);
 
     /// <summary>A repair to build: its units (in the order the search undid them), whether it is only likely, which units are

@@ -19,8 +19,9 @@ public sealed record AccessViewWords(string Warnings, string KeepAccess, string 
 public sealed record AccessNotSettledGroup(AccessCheckKind Kind, NotAssessedCode Code, string Shared, AccessSentence Words, IReadOnlyList<string> Uses);
 
 /// <summary>The only code that writes the modder's sentences about access warnings (plan 13.116 rulings 1 and 2, 13.117): the
-/// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked;
-/// that an object can never be used is said nowhere, because the game was seen to move stopped NPCs past an obstacle.</summary>
+/// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked,
+/// whatever the game may do with an NPC it stops: that an object can never be used is said nowhere, and neither is that the
+/// game moves a stopped NPC on, because which obstacles it does that at was measured for a few only.</summary>
 public sealed class AccessWords
 {
     /// <summary>At most this many objects are named in one sentence; more are counted.</summary>
@@ -123,12 +124,10 @@ public sealed class AccessWords
     static bool Solid(RepairUnit u) => u.Undo is UndoKind.ReferenceRemoved or UndoKind.ReferencePutBack or UndoKind.EnableParentRestored
                                                  or UndoKind.BaseRecordBackToBaseline or UndoKind.MeshFileFromPreviousArm;
 
-    /// <summary>What the game was seen to do with an NPC stopped by such an obstacle (plan 13.44 (5), 13.140), or null: said only
-    /// where solid objects alone block the way and the navmesh is whole. The obstacles that were tested are named, because no other shape was.</summary>
+    /// <summary>What the game was seen to do with an NPC at a seat a solid object covers (plan 13.44 (5), 13.140), or null: said only
+    /// where solid objects alone block the way and the navmesh is whole. The one chair tested is named, because no other was.</summary>
     static string? SeenInGame(AccessUse use, AccessStep step, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs) =>
         use.Kind != AccessCheckKind.NpcAccess || repairs.Count == 0 || !repairs.All(r => r.All(Solid)) ? null
-        : step == AccessStep.WalkingGroundAtUsePoint
-            ? "In SkyWright's test game, Skyrim itself moved NPCs past a wall, a low beam or a narrow gap that had stopped them, and they then sat down; whether it does so here depends on the game."
         : step is AccessStep.BodyRoomAtEntry or AccessStep.SweepIntoSeat
             ? "At the one chair tested in SkyWright's test game, an NPC sat down through a box standing in front of it; whether one does so here depends on the game."
         : null;
@@ -198,7 +197,7 @@ public sealed class AccessWords
                        .Select(g => g.Count() == 1 ? g.Key : $"{g.Key} ({g.Count()} interactions)").ToList());
     }
 
-    public AccessWarningWords Warning(AccessFinding f, IReadOnlyList<AccessFinding> all, IReadOnlyList<OtherCheckRow> otherRows)
+    public AccessWarningWords Warning(AccessFinding f, IReadOnlyList<AccessFinding> all)
     {
         bool joint = f.Shape == FindingShape.Alternatives;
         string change = And(f.Units.Select(Change).ToList());
@@ -230,8 +229,10 @@ public sealed class AccessWords
         }
         foreach (var o in f.RefersTo.Select(id => all.FirstOrDefault(x => x.FindingId == id)).OfType<AccessFinding>())
             notes.Add($"Some of these interactions are also listed under {And(o.Units.Select(Change).ToList())}.");
-        if (f.HostedBy is { } host)
-            notes.Add(otherRows.FirstOrDefault(r => r.Identity == host)?.Title is { Length: > 0 } hostTitle
+        foreach (var same in f.NotCompared.GroupBy(o => o.Why, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+            notes.Add($"Whether this is the same problem as {(same.Count() > 1 ? $"{same.Count()} other checks' warnings" : same.First().Title is { Length: > 0 } t ? $"another check's warning ({t.TrimEnd('.')})" : "another check's warning")} about this navmesh is still open, because {same.Key}.");
+        if (f.HostedBy is not null)
+            notes.Add(f.HostTitle is { Length: > 0 } hostTitle
                 ? $"Counted under another check's warning about the same broken connection: {hostTitle.TrimEnd('.')}."
                 : "Counted under another check's warning about the same broken connection.");
         return new(title, Cap(change), repair, notes);
@@ -245,7 +246,7 @@ public sealed class AccessWords
     {
         string text = $"{N(c.Warnings, "warning")} {(c.Warnings == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}";
         if (c.Warnings + c.HostedElsewhere == 0) text = "No warning lists an interaction";
-        if (c.HostedElsewhere > 0) text = $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
+        if (c.HostedElsewhere > 0) text = c.Warnings == 0 ? $"{N(c.HostedElsewhere, "warning")} counted under other checks {(c.HostedElsewhere == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}" : $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
         text += c switch
         {
             { Npc: not null, Player: not null, Interactions: 0 } => ".",
@@ -265,8 +266,8 @@ public sealed class AccessWords
     public static AccessViewWords View(AccessJoinResult j)
     {
         var parts = new List<string>();
-        if (j.Checks.Contains(AccessCheckKind.NpcAccess)) parts.Add(N(j.Totals.NpcAccessible, "NPC interaction"));
-        if (j.Checks.Contains(AccessCheckKind.PlayerAccess)) parts.Add(N(j.Totals.PlayerAccessible, "player interaction"));
+        if (j.Totals.NpcAccessible is { } npc) parts.Add(N(npc, "NPC interaction"));
+        if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
                    parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}.",
