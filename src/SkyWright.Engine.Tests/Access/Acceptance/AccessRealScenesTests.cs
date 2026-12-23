@@ -113,6 +113,44 @@ public partial class AccessRealScenesTests
         Assert.Equal(opener.Opened.Distinct().Count(), opener.Opened.Count);
     }
 
+    /// <summary>A use listed in the combined setup is measured in the earlier one too: there it speaks for the NPCs as the earlier
+    /// setup has them (their race's height, their own height, their scale), whether the room's NPCs use it or it is named for one.</summary>
+    [Fact]
+    public void Each_setup_gives_a_use_its_own_npcs_bodies()
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var m = s.F.Master.Mod;
+        var human = new Keyword(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" };
+        Race Of(string name, float height)
+        {
+            var race = new Race(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = name, Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(height, height), Keywords = [new FormLink<IKeywordGetter>(human.FormKey)] };
+            m.Races.Add(race); return race;
+        }
+        m.Keywords.Add(human);
+        Race small = Of("SmallRace", 0.95f), tall = Of("TallRace", 1.08f);
+        var (npc, _) = s.F.Npc("Sitter", chairs[1]);
+        m.Npcs.Single(n => n.FormKey == npc).Race.SetTo(small.FormKey); m.Npcs.Single(n => n.FormKey == npc).Height = 1;
+        var sitter = s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0));
+        var grow = s.F.Plugin("Grow");
+        var edited = (Npc)m.Npcs.Single(n => n.FormKey == npc).DeepCopy(); edited.Height = 1.1f; edited.Race.SetTo(tall.FormKey); grow.Mod.Npcs.Add(edited);
+        grow.Rescale(sitter, 1.2f);
+        var (_, _, source, _) = Inputs(s, [s.F.Master, grow, strip]);
+        var comb = source.Build(AccessArms.Combined, []).View!; var prev = source.Build(AccessArms.WithoutSelection, []).View!;
+        var uses = comb.Uses(hall.Cell.ToString()).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList();
+        static string Say(IEnumerable<AccessUseActor>? l) => l is null ? "not known" : string.Join("; ", l.Select(a => FormattableString.Invariant($"{a.Actor} race {a.RaceHeight} own {a.OwnHeight} scale {a.PlacedScale}")));
+        // the use's own list is the combined setup's, and the combined view says the same of every use
+        Assert.Contains(uses, u => u.Use.ActorOrClass == AccessActors.NpcsInRoom); Assert.Contains(uses, u => u.Use.ActorOrClass == sitter.Key.ToString());
+        foreach (var u in uses)
+        {
+            Assert.Equal(u.Actors, comb.ActorsOf(u));
+            Assert.Equal($"{sitter.Key} race 1.08 own 1.1 scale 1.2", Say(u.Actors));
+            Assert.Equal($"{sitter.Key} race 0.95 own 1 scale 1", Say(prev.ActorsOf(u)));
+        }
+        // a target the earlier setup does not have has no NPCs there
+        Assert.Null(prev.ActorsOf(uses[0] with { Use = uses[0].Use with { Target = "000ABC:NotInstalled.esm" } }));
+    }
+
     [Fact]
     public void Judging_one_room_lists_only_its_uses_and_still_reads_the_others()
     {

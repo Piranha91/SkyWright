@@ -719,7 +719,7 @@ public sealed partial class AccessOrderRead
                                                     why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev)
                              {
                                  SpeaksFor = whom,
-                                 Actors = whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(a => a.ForCheck()).ToList(),
+                                 Actors = ForCheck(whom),
                                  CreaturesNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Creature),
                                  MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),
                              });
@@ -907,6 +907,49 @@ public sealed partial class AccessOrderRead
         bool child = n is not null && Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
         return new AccessSpokenFor(r.FormKey.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, kind, kwhy, ActorHeightOf(r, set))
         { TiedBy = by, Body = kind == AccessSpokenForKind.Creature ? AccessNpcBodyKind.Creature : child ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult };
+    }
+
+    /// <summary>The actors of <paramref name="whom"/> a verdict speaks for: its NPCs, and those not read.</summary>
+    static IReadOnlyList<AccessUseActor> ForCheck(AccessSpeaksFor whom) =>
+        whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(a => a.ForCheck()).ToList();
+
+    /// <summary>The actors <paramref name="use"/> speaks for in this order, read as <see cref="Population"/> reads them for a use it
+    /// lists itself; <paramref name="view"/> is the room its target stands in here (null: the target is not in it).</summary>
+    public IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use, View view,
+        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named)
+    {
+        if (use.Use.Kind != AccessCheckKind.NpcAccess || !FormKey.TryFactory(use.Use.Target, out var target) || view.Of(target) is not { } at) return null;
+        if (use.Use.ActorOrClass == AccessActors.NpcsInRoom) return ForCheck(SpeaksFor(view, at, named.GetValueOrDefault(target)));
+        return FormKey.TryFactory(use.Use.ActorOrClass, out var actor) ? [NamedActor(actor, use.OriginName ?? "the use", view.Set)] : null;
+    }
+
+    /// <summary>The rooms whose uses speak for an NPC that has another body here than in <paramref name="other"/> (its race's or its own
+    /// height, its scale, a child or an adult, an NPC or not): the room it stands in, and the rooms of what its NPC owns. An actor
+    /// only one of the two orders places is no change of a body.</summary>
+    public IReadOnlySet<FormKey> RoomsWhereBodiesDiffer(AccessOrderRead other)
+    {
+        var res = new HashSet<FormKey>(); var npcs = new HashSet<FormKey>();
+        var theirs = other.PlacedActors(other.Combined);
+        foreach (var (k, r) in PlacedActors(Combined))
+        {
+            if (!theirs.TryGetValue(k, out var t)) continue;
+            var (a, b0) = (Body(r), other.Body(t));
+            if (a == b0 || NotJudged(a.Item1) && NotJudged(b0.Item1)) continue;
+            if (LastOf(k) is { Interior: true } l && PresenceOf(k) is var e && (e.Enabled || !e.Resolved)) res.Add(l.Cell);
+            if (r.Base is { } b) npcs.Add(b);
+        }
+        foreach (var ((p, reference), owner) in _owners)
+            if (npcs.Contains(owner) && LastOf(reference) is { Interior: true } l && l.P == p) res.Add(l.Cell);
+        return res;
+
+        static bool NotJudged(AccessSpokenForKind kind) => kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin;
+    }
+
+    /// <summary>A placed actor's body as a use's verdict takes it: its kind, its race's and its own height, its scale.</summary>
+    (AccessSpokenForKind, AccessNpcBodyKind, float?, float?, float, bool) Body(PlacedRef r)
+    {
+        var a = Spoken(r, "", AccessActorTie.Placed, Combined); var c = a.ForCheck();
+        return (a.Kind, c.Body, c.RaceHeight, c.OwnHeight, c.PlacedScale, c.NotReadWhy is null);
     }
 
     /// <summary>The one actor a named use speaks for, wherever it is placed.</summary>

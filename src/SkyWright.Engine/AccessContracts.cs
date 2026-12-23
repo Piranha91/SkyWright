@@ -628,6 +628,12 @@ public interface IAccessArmView
     /// <summary>The plugin whose version of a reference wins in this arm, also when that version removes it (plan 2.8: the
     /// plugin a removal is undone in); null when the view does not know.</summary>
     string? WinnerPlugin(FormKey reference) => null;
+
+    /// <summary>The NPCs <paramref name="use"/> speaks for as this arm has them: who is tied to its target here, each with the race,
+    /// the heights and the scale this arm's records give it. A use listed in one arm and measured in another is measured there with
+    /// that arm's bodies (its own <see cref="AccessCandidateUse.Actors"/> are those of the arm that listed it). Null when the view does
+    /// not know, or the target is not in a room of this arm.</summary>
+    IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use) => null;
 }
 
 /// <summary>One load-door arrival into a cell: the door of that cell, where the arrival puts an actor, and the far door's cell

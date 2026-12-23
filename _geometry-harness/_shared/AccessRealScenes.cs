@@ -396,6 +396,10 @@ public sealed class AccessReadArmView : IAccessArmView
         return uses;
     }
 
+    public IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use) =>
+        FormKey.TryFactory(use.Use.Target, out var target) && _read.LastOf(target) is { Interior: true } l
+            ? _read.ActorsOf(use, View(l.Cell), _named ??= _read.NamedTargets(_set)) : null;
+
     public IReadOnlyList<AccessArrival> Arrivals(string cell)
     {
         if (_arrivals is null)

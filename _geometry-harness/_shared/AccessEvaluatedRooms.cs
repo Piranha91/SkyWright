@@ -127,6 +127,8 @@ public sealed record AccessEvaluatedRooms
         var ways = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
         var npc = new Dictionary<string, AccessNpcRoomReason>(StringComparer.Ordinal);
         foreach (var c in changed) npc[c] = differing.ContainsKey(c) ? AccessNpcRoomReason.Differs : AccessNpcRoomReason.ArrivalsDiffer;
+        // an NPC with another body than before is measured differently in the room it uses, and changes no walk of another NPC through it
+        foreach (var c in b.RoomsWhereBodiesDiffer(a)) npc[c.ToString()] = AccessNpcRoomReason.Differs;
         foreach (var g in paths.GroupBy(p => p.TargetCell, StringComparer.Ordinal))
         {
             var on = new HashSet<string>(StringComparer.Ordinal);
