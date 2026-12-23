@@ -247,7 +247,7 @@ public sealed class AccessWords
     {
         string text = $"{N(c.Warnings, "warning")} {(c.Warnings == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}";
         if (c.Warnings + c.HostedElsewhere == 0) text = "No warning lists an interaction";
-        if (c.HostedElsewhere > 0) text = $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
+        if (c.HostedElsewhere > 0) text = c.Warnings == 0 ? $"{N(c.HostedElsewhere, "warning")} counted under other checks {(c.HostedElsewhere == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}" : $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
         text += c switch
         {
             { Npc: not null, Player: not null, Interactions: 0 } => ".",
@@ -267,8 +267,8 @@ public sealed class AccessWords
     public static AccessViewWords View(AccessJoinResult j)
     {
         var parts = new List<string>();
-        if (j.Checks.Contains(AccessCheckKind.NpcAccess)) parts.Add(N(j.Totals.NpcAccessible, "NPC interaction"));
-        if (j.Checks.Contains(AccessCheckKind.PlayerAccess)) parts.Add(N(j.Totals.PlayerAccessible, "player interaction"));
+        if (j.Totals.NpcAccessible is { } npc) parts.Add(N(npc, "NPC interaction"));
+        if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
                    parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}.",

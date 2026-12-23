@@ -52,7 +52,7 @@ public static class AccessJoin
 
     static string StateWords(AccessProgramState s) => s switch
     {
-        AccessProgramState.Skipped => "was skipped",
+        AccessProgramState.Skipped => "did not run",
         AccessProgramState.Stopped => "was stopped before it finished",
         AccessProgramState.Stale => "holds a result saved for other inputs",
         AccessProgramState.Absent => "left no result",
@@ -76,7 +76,7 @@ public static class AccessJoin
     }
 
     static AccessJoinResult Refused(AccessSentence why) =>
-        new(false, why.Text, [], Totals([], [], [], []), [], [why.Text]);
+        new(false, why.Text, [], Totals([], [], [], [], []), [], [why.Text]);
 
     static AccessJoinResult Build(bool verified, string view, IReadOnlyList<AccessCheckResult> results, IReadOnlyList<OtherCheckRow> otherRows, AccessNames names)
     {
@@ -95,14 +95,15 @@ public static class AccessJoin
         warnings = warnings.Select(f => f with { Words = words.Warning(f, warnings), Impacts = f.Impacts.Select(i => i with { Words = words.Impact(i) }).ToList() }).ToList();
         var byUse = uses.DistinctBy(u => AccessIdentity.Use(u.Use)).ToDictionary(u => AccessIdentity.Use(u.Use));
         var rows = grouped.Rows.Select(r => r.FindingId is null ? r with { Words = words.Unattributed(byUse[AccessIdentity.Use(r.Use)]) } : r).ToList();
-        var joined = new AccessJoinResult(verified, view, warnings, Totals(warnings, rows, uses, keeps), notLost, [])
+        var checks = results.Select(r => r.Kind).Distinct().Order().ToList();
+        var joined = new AccessJoinResult(verified, view, warnings, Totals(warnings, rows, uses, keeps, checks), notLost, [])
         {
             Rows = rows,
             NotSettled = notSettled,
             NotSettledGroups = AccessWords.NotSettled(notSettled, names),
             NotLostWords = notLost.Select(u => (u, words.NotLost(u))).Where(x => x.Item2 is not null).Select(x => new AccessUseWords(AccessIdentity.Use(x.u.Use), x.Item2!)).ToList(),
             KeepsAccess = keeps,
-            Checks = results.Select(r => r.Kind).Distinct().Order().ToList(),
+            Checks = checks,
             NpcCoverage = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Coverage ?? [],
             PlayerCoverage = results.FirstOrDefault(r => r.Kind == AccessCheckKind.PlayerAccess)?.Coverage ?? [],
             NpcConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Configuration,
@@ -172,20 +173,23 @@ public static class AccessJoin
     /// <summary>The totals of a view: warnings by distinct finding id, lost uses from the rows, impacts per class, uses listed
     /// under several, and from <paramref name="uses"/> those blocked inside one mod and those not assessed by code. The saved
     /// file's check (<see cref="AccessJoinFile.TotalsDisagreement"/>) recomputes them here, from the warnings, rows and uses
-    /// not lost it holds; <paramref name="keeps"/> are the use keys that keep access. Warnings and interactions are counted by
+    /// not lost it holds; <paramref name="keeps"/> are the use keys that keep access; a check not among
+    /// <paramref name="checks"/> gets no number. Warnings and interactions are counted by
     /// <see cref="AccessCounting"/>.</summary>
-    internal static AccessTotals Totals(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows, IReadOnlyList<AccessUseResult> uses, IReadOnlyList<string> keeps)
+    internal static AccessTotals Totals(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows, IReadOnlyList<AccessUseResult> uses, IReadOnlyList<string> keeps,
+                                        IReadOnlyList<AccessCheckKind> checks)
     {
         var t = AccessCounting.Tally(warnings, (_, _) => true);
-        int Keeps(AccessCheckKind k) => keeps.Where(u => u.StartsWith(AccessKinds.Of(k) + "|", StringComparison.Ordinal)).Distinct(AccessIdentity.Same).Count();
+        int? Of(AccessCheckKind k, int n) => checks.Contains(k) ? n : null;
+        int? Keeps(AccessCheckKind k) => Of(k, keeps.Where(u => u.StartsWith(AccessKinds.Of(k) + "|", StringComparison.Ordinal)).Distinct(AccessIdentity.Same).Count());
         var notAssessed = new SortedDictionary<NotAssessedCode, int>();
         foreach (var u in uses)
             if (u.Outcome.Kind == AccessOutcomeKind.NotAssessed && u.Outcome.Reason is { } r) notAssessed[r.Code] = notAssessed.GetValueOrDefault(r.Code) + 1;
         return new AccessTotals(
             Warnings: t.Warnings + t.Hosted,
             LostUses: AccessCounting.Distinct(rows.Select(r => r.Use)),
-            NpcImpacts: t.Npc,
-            PlayerImpacts: t.Player,
+            NpcImpacts: Of(AccessCheckKind.NpcAccess, t.Npc),
+            PlayerImpacts: Of(AccessCheckKind.PlayerAccess, t.Player),
             ListedUnderSeveral: t.Several,
             InsideOneMod: uses.Count(AccessCauses.InsideOneMod),
             NotAssessed: notAssessed)

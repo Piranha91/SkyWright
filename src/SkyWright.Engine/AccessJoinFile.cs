@@ -142,9 +142,9 @@ public static class AccessJoinFile
         foreach (var v in saved.Join.CheckViews)
             if (TotalsDisagreement(saved with { Join = v, CombinedWarnings = null }) is { } inView) return inView;
         var j = saved.Join;
-        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled], j.KeepsAccess);
+        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled], j.KeepsAccess, j.Checks);
         var got = j.Totals;
-        string? Diff(string what, object a, object b) => Equals(a, b) ? null : $"The joined file counts {a} {what} and its rows give {b}.";
+        string? Diff(string what, object? a, object? b) => Equals(a, b) ? null : $"The joined file counts {a ?? "no number of"} {what} and its rows give {b ?? "none"}.";
         string Counts(IReadOnlyDictionary<NotAssessedCode, int> d) => string.Join(", ", d.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"));
         string? Twice(string what, IEnumerable<string> ids) =>
             ids.GroupBy(x => x, AccessIdentity.Same).FirstOrDefault(g => g.Count() > 1) is { } g ? $"The joined file lists the {what} {g.Key} {g.Count()} times." : null;

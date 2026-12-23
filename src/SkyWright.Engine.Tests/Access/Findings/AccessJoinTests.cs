@@ -15,7 +15,7 @@ public class AccessJoinTests
 
     static string Summary(AccessJoinResult j) =>
         $"verified {j.Verified}; one check only {j.View.Contains(AccessJoin.OneCheckOnly, StringComparison.Ordinal)}; warnings {j.Warnings.Count}; " +
-        $"npc {j.Totals.NpcImpacts}; player {j.Totals.PlayerImpacts}; lost {j.Totals.LostUses}; refusals {j.Refusals.Count}";
+        $"npc {j.Totals.NpcImpacts?.ToString() ?? "none"}; player {j.Totals.PlayerImpacts?.ToString() ?? "none"}; lost {j.Totals.LostUses}; refusals {j.Refusals.Count}";
 
     [Fact]
     public void Two_receipts_that_ran_and_agree_give_one_warning_with_npc_and_player_impacts_and_a_combined_count()
@@ -34,10 +34,10 @@ public class AccessJoinTests
     public void A_program_that_did_not_run_cleanly_leaves_the_others_impacts_in_a_view_of_one_check_only(AccessProgramState state)
     {
         var (n, p) = OneCut();
-        Assert.Equal("verified False; one check only True; warnings 1; npc 0; player 1; lost 1; refusals 0", Summary(AccessJoin.Join(n with { State = state }, p, [])));
-        Assert.Equal("verified False; one check only True; warnings 1; npc 1; player 0; lost 1; refusals 0", Summary(AccessJoin.Join(n, p with { State = state }, [])));
+        Assert.Equal("verified False; one check only True; warnings 1; npc none; player 1; lost 1; refusals 0", Summary(AccessJoin.Join(n with { State = state }, p, [])));
+        Assert.Equal("verified False; one check only True; warnings 1; npc 1; player none; lost 1; refusals 0", Summary(AccessJoin.Join(n, p with { State = state }, [])));
         // with the other result absent altogether
-        Assert.Equal("verified False; one check only True; warnings 1; npc 1; player 0; lost 1; refusals 0",
+        Assert.Equal("verified False; one check only True; warnings 1; npc 1; player none; lost 1; refusals 0",
                      Summary(AccessJoin.Join(n, p with { State = state, Result = null }, [])));
         Assert.Contains("player check", AccessJoin.Join(n, p with { State = state }, []).View);
     }
@@ -57,7 +57,7 @@ public class AccessJoinTests
         };
         foreach (var j in new[] { AccessJoin.Join(Change(n), p, []), AccessJoin.Join(n, Change(p), []) })
         {
-            Assert.Equal("verified False; one check only False; warnings 0; npc 0; player 0; lost 0; refusals 1", Summary(j));
+            Assert.Equal("verified False; one check only False; warnings 0; npc none; player none; lost 0; refusals 1", Summary(j));
             Assert.EndsWith(AccessConfigurationIdentity.SideBySideOpen, Assert.Single(j.Refusals));
             Assert.Equal(Assert.Single(j.Refusals), j.View);
         }
@@ -71,7 +71,7 @@ public class AccessJoinTests
                                   AccessJoin.Join(n with { Result = p.Result }, p, []), AccessJoin.Join(n, p with { Result = null }, []),
                                   AccessJoin.Join(p with { State = AccessProgramState.Absent, Result = null }, p, []),
                                   AccessJoin.Join(n, n with { State = AccessProgramState.Skipped, Result = null }, []) })
-            Assert.Equal("verified False; one check only False; warnings 0; npc 0; player 0; lost 0; refusals 1", Summary(j));
+            Assert.Equal("verified False; one check only False; warnings 0; npc none; player none; lost 0; refusals 1", Summary(j));
     }
 
     [Fact]

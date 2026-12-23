@@ -189,7 +189,7 @@ internal static class SelfTestAccessJoin
                     ?? Require(s!.Join.View.Contains(AccessJoin.OneCheckOnly, StringComparison.Ordinal), "the view is not labelled one check only")
                     ?? Require(s.Receipts[1].State == state, $"the player check reads {s.Receipts[1].State}, expected {state}")
                     ?? Require(s.Receipts[1].Why is string w && w.EndsWith('.') && !w.Contains('\n'), "no sentence says why the player check is not in the view")
-                    ?? Require(s.Join.Totals.PlayerImpacts == 0 && s.Join.Rows.Count == 1, "the player's uses are in the view");
+                    ?? Require(s.Join.Totals.PlayerImpacts == null && s.Join.Totals.PlayerAccessible == null && s.Join.Rows.Count == 1, "the player's uses, or a number of them, are in the view");
             });
 
         test("access join A3: a result file that is not an access result is stated as failed, never read as no loss", () =>
@@ -223,7 +223,9 @@ internal static class SelfTestAccessJoin
             AccessJoinBundle.Step(b.D, null);
             var s = AccessJoinFile.Read(b.Joined).Saved;
             return Expect(b, "one-check", true)
-                ?? Require(s!.Receipts[1].State == AccessProgramState.Skipped && (s.Receipts[1].Why ?? "").Contains("not planned", StringComparison.Ordinal), "the player check is not stated as not planned");
+                ?? Require(s!.Receipts[1].State == AccessProgramState.Skipped && (s.Receipts[1].Why ?? "").Contains("not planned", StringComparison.Ordinal), "the player check is not stated as not planned")
+                ?? Require(Ev.Eq(b.Status!.Get("sentence"), "The joined access file holds the NPC check's results only: 0 warning(s) of its own and 0 counted under other checks' warnings, over 1 blocked interaction(s). "
+                                                           + "The player check was not planned in this run, so its uses are not in this view."), "the statement says: " + Ev.Str(b.Status!.Get("sentence")));
         });
 
         test("access join A7: a result file changed after its receipt is stated as stale and its uses are not read", () =>

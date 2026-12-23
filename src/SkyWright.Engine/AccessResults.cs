@@ -307,16 +307,17 @@ public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnec
 }
 
 /// <summary>Totals of a join: warnings by distinct finding id, lost uses counted once, impacts per class, uses listed under
-/// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.</summary>
-public sealed record AccessTotals(int Warnings, int LostUses, int NpcImpacts, int PlayerImpacts, int ListedUnderSeveral, int InsideOneMod,
+/// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.
+/// A number of a check whose result is not in the view is null, never 0.</summary>
+public sealed record AccessTotals(int Warnings, int LostUses, int? NpcImpacts, int? PlayerImpacts, int ListedUnderSeveral, int InsideOneMod,
                                   IReadOnlyDictionary<NotAssessedCode, int> NotAssessed)
 {
     /// <summary>NPC and player uses that keep access (plan 2.10, 13.116 ruling 3).</summary>
-    public int NpcAccessible { get; init; }
-    public int PlayerAccessible { get; init; }
+    public int? NpcAccessible { get; init; }
+    public int? PlayerAccessible { get; init; }
 
-    /// <summary>Findings hosted by another check's row (plan 2.9 (b)): counted by their host, so they are not in
-    /// <see cref="Warnings"/> (plan 13.116 ruling 3).</summary>
+    /// <summary>Findings hosted by another check's row (plan 2.9 (b)): counted by their host. They are among
+    /// <see cref="Warnings"/>, so the warnings of this view's own are the difference (plan 13.116 ruling 3).</summary>
     public int HostedElsewhere { get; init; }
 }
 

@@ -226,7 +226,7 @@ public class AccessJoinFileTests
         {
             t with { Warnings = t.Warnings + 1 }, t with { LostUses = t.LostUses - 1 }, t with { NpcImpacts = 0 }, t with { PlayerImpacts = 5 },
             t with { ListedUnderSeveral = 9 }, t with { InsideOneMod = 1 }, t with { NotAssessed = new Dictionary<NotAssessedCode, int>() },
-            t with { HostedElsewhere = 1 }, t with { NpcAccessible = -1 },
+            t with { HostedElsewhere = 1 }, t with { NpcAccessible = -1 }, t with { PlayerImpacts = null }, t with { PlayerAccessible = null },
         };
         foreach (var x in bad)
             Assert.NotNull(AccessJoinFile.TotalsDisagreement(saved with { Join = saved.Join with { Totals = x } }));
@@ -283,8 +283,8 @@ public class AccessJoinFileTests
             Assert.Equal(why, s.Receipts[1 - ran].Why);
             Assert.Equal(AccessProgramState.Ran, s.Receipts[ran].State);
         }
-        Assert.Equal((0, 1), (npcOut.Join.Totals.NpcImpacts, npcOut.Join.Totals.PlayerImpacts));
-        Assert.Equal((3, 0), (playerOut.Join.Totals.NpcImpacts, playerOut.Join.Totals.PlayerImpacts));
+        Assert.Equal((null, 1), (npcOut.Join.Totals.NpcImpacts, npcOut.Join.Totals.PlayerImpacts));
+        Assert.Equal((3, null), (playerOut.Join.Totals.NpcImpacts, playerOut.Join.Totals.PlayerImpacts));
         Assert.Null(AccessJoinFile.TotalsDisagreement(npcOut));
         Assert.Null(AccessJoinFile.TotalsDisagreement(playerOut));
     }
@@ -301,7 +301,7 @@ public class AccessJoinFileTests
         Assert.Equal(AccessProgramState.Failed, broken.Receipts[0].State);
         Assert.Equal("The NPC check's result file evidence/npc/npc-access.json could not be read as an access result, so its uses are not in this view.", broken.Receipts[0].Why);
         Assert.Null(broken.CombinedWarnings);
-        Assert.Equal(0, broken.Join.Totals.NpcImpacts);
+        Assert.Null(broken.Join.Totals.NpcImpacts);
 
         var neither = AccessJoinStep.Make(NpcFile(null, AccessProgramState.Skipped) with { Why = "a" }, PlayerFile(null, AccessProgramState.Absent) with { Why = "b" }, []);
         Assert.Empty(neither.Join.Warnings);
