@@ -12,13 +12,6 @@ public static class PlayerAccessCheck
     public static AccessCheckResult Run(AccessCheckInput input) => AccessStub.Result(AccessCheckKind.PlayerAccess);
 }
 
-/// <summary>The only code that turns assessed uses into findings (plan 2.9): each probe calls it for its own uses, the join
-/// for both.</summary>
-public static class AccessCauses
-{
-    public static AccessFindings Findings(IReadOnlyList<AccessCheckResult> results) => new([], []);
-}
-
 /// <summary>The bundle-time join (plan 2.9 "The join"): NPC and player impacts of one repair under one warning, hosting by
 /// another check's row only with evidence of the same lost connection, and the only source of warning totals.</summary>
 public static class AccessJoin
