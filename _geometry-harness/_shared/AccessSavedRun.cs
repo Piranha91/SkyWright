@@ -136,7 +136,7 @@ public sealed class AccessSavedRun
 
     /// <summary>The model files the room's placed references name in <paramref name="v"/>, as the scene builder asks for them.</summary>
     static IEnumerable<string> ModelsOf(AccessReadArmView v, string room) =>
-        v.Read.ViewOf(FormKey.Factory(room), v.Read.Combined, matchLinks: false).Refs.Select(r => r.Base?.Model).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
+        v.Read.ViewOf(FormKey.Factory(room), v.Read.Combined, only: r => r.Base is not null).Refs.Select(r => r.Base?.Model).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
 
     static Dictionary<string, List<string>> Joined(List<string> rooms, List<AccessReadArmView> views)
     {

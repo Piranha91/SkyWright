@@ -19,6 +19,9 @@
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <Compile Include="..\_shared\AccessOrderRead.cs" Link="AccessOrderRead.cs" />
     <Compile Include="..\_shared\AccessArms.cs" Link="AccessArms.cs" />
+    <Compile Include="..\_shared\AccessArmDifferences.cs" Link="AccessArmDifferences.cs" />
+    <Compile Include="..\_shared\AccessEvaluatedRooms.cs" Link="AccessEvaluatedRooms.cs" />
+    <Compile Include="..\_shared\AccessRoomScreen.cs" Link="AccessRoomScreen.cs" />
     <Compile Include="..\_shared\AccessArmOpen.cs" Link="AccessArmOpen.cs" />
     <Compile Include="..\_shared\AccessRealScenes.cs" Link="AccessRealScenes.cs" />
     <Compile Include="..\_shared\AccessJudgedRooms.cs" Link="AccessJudgedRooms.cs" />

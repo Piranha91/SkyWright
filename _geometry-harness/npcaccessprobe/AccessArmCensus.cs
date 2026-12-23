@@ -23,113 +23,6 @@ public static class AccessArmCensus
     static Arm Open(string id, string candidatePath, Input input, Layout lay, Action<string> log) =>
         AccessArmOpen.Open(id, candidatePath, input.Profile, input.Game, lay, log, input.Reading);
 
-    /// <summary>Each model of one arm against another: its file's content id and its access content (AccessMeshContent), read
-    /// once per source file and kept on disk by the file's hash and the engine build (MotionDiskCache), so a file is read for
-    /// its collision and markers once ever. <see cref="Clock"/> holds the time spent reading and comparing model files.</summary>
-    sealed class ModelCompare(Arm a, Arm b, MotionDiskCache? disk)
-    {
-        public readonly Stopwatch Clock = new();
-        static readonly AccessMeshContent NoFile = new(true, "", false, "no file", "", "", null, null, null);
-        readonly Dictionary<string, (string Byte, AccessMeshContent C)> _bySource = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, ((string Byte, AccessMeshContent C) A, (string Byte, AccessMeshContent C) B)> _models = new(StringComparer.OrdinalIgnoreCase);
-        (string Byte, AccessMeshContent C) ReadSource(string model, PlacementSource? src)
-        {
-            if (src is null) return ("none", NoFile);
-            string key = AccessArmCompare.Identity(src);
-            if (_bySource.TryGetValue(key, out var hit)) return hit;
-            var (bytes, err) = AssetResolver.ReadPlacementSource(src);
-            if (bytes is null) return _bySource[key] = ("unreadable:" + key, new AccessMeshContent(false, $"{key}|the file could not be read ({err})", true, "", "", "", null, null, null));
-            string sha = "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
-            AccessMeshContent Compute() => AccessArmCompare.ContentOf(AccessOrderRead.ReadShape(model, bytes, src.ProviderName));
-            var c = disk is null ? Compute() : disk.GetOrCompute("npcaccessprobe.mesh-access-content", bytes, new { schema = 1 }, null, _ => Compute(), _ => true);
-            return _bySource[key] = (sha, c);
-        }
-        readonly Dictionary<string, (PlacementSource? A, PlacementSource? B, bool Same)> _src = new(StringComparer.OrdinalIgnoreCase);
-        /// <summary>The two arms' sources of a model and whether they are the same file (then nothing needs reading to compare).</summary>
-        (PlacementSource? A, PlacementSource? B, bool Same) Sources(string model)
-        {
-            if (_src.TryGetValue(model, out var hit)) return hit;
-            PlacementSource? sa = a.Source(model), sb = b.Source(model);
-            bool same = sa is null && sb is null || sa is not null && sb is not null
-                        && string.Equals(AccessArmCompare.Identity(sa), AccessArmCompare.Identity(sb), StringComparison.OrdinalIgnoreCase);
-            return _src[model] = (sa, sb, same);
-        }
-        /// <summary>Whether both arms read the same file for this model (no read needed).</summary>
-        public bool Same(string model) => Sources(model).Same;
-        ((string Byte, AccessMeshContent C) A, (string Byte, AccessMeshContent C) B) Get(string model)
-        {
-            if (_models.TryGetValue(model, out var hit)) return hit;
-            Clock.Start();
-            try
-            {
-                var (sa, sb, same) = Sources(model);
-                if (same)
-                {
-                    var one = ReadSource(model, sa); one.Byte = "same:" + (sa is null ? "none" : AccessArmCompare.Identity(sa));
-                    return _models[model] = (one, one);
-                }
-                return _models[model] = (ReadSource(model, sa), ReadSource(model, sb));
-            }
-            finally { Clock.Stop(); }
-        }
-        static string SameId(PlacementSource? s) => "same:" + (s is null ? "none" : AccessArmCompare.Identity(s));
-        /// <summary>The file content ids (the "file bytes" rule).</summary>
-        public (string A, string B) Ids(string model)
-        {
-            var (sa, _, same) = Sources(model);
-            if (same) return (SameId(sa), SameId(sa));
-            var g = Get(model); return (g.A.Byte, g.B.Byte);
-        }
-        public AccessMeshContent Content(string model, bool sideB) { var g = Get(model); return sideB ? g.B.C : g.A.C; }
-        /// <summary>The access content ids (collision, layers and markers): the rule the census measures by.</summary>
-        public (string A, string B) AccessIds(string model)
-        {
-            var (sa, _, same) = Sources(model);
-            if (same) return (SameId(sa), SameId(sa));
-            var g = Get(model); return g.A.Byte == g.B.Byte ? (g.A.Byte, g.B.Byte) : (g.A.C.Id, g.B.C.Id);
-        }
-        /// <summary>The collision ids (markers left out).</summary>
-        public (string A, string B) CollisionIds(string model)
-        {
-            var (sa, _, same) = Sources(model);
-            if (same) return (SameId(sa), SameId(sa));
-            var g = Get(model); return g.A.Byte == g.B.Byte ? (g.A.Byte, g.B.Byte) : (g.A.C.CollisionId, g.B.C.CollisionId);
-        }
-        public AccessMeshOutcome Outcome(string model) => Same(model) ? AccessMeshOutcome.Identical : Get(model) is var g && g.A.Byte == g.B.Byte ? AccessMeshOutcome.Identical : AccessArmCompare.Outcome(g.A.C, g.B.C);
-        public IEnumerable<string> Differing => _src.Where(p => !p.Value.Same).Select(p => p.Key).Where(m => Ids(m).A != Ids(m).B).ToList();
-        public IEnumerable<string> DifferingCollision => _src.Where(p => !p.Value.Same).Select(p => p.Key).Where(m => CollisionIds(m).A != CollisionIds(m).B).ToList();
-        public IEnumerable<string> DifferingAccess => _src.Where(p => !p.Value.Same).Select(p => p.Key).Where(m => AccessIds(m).A != AccessIds(m).B).ToList();
-        public int Count => _src.Count;
-        /// <summary>Model files actually read for their content (the rest were the same file in both arms and needed no read).</summary>
-        public int Read => _bySource.Count;
-        /// <summary>The model's collision in one arm: whether it has any (an unread model counts as having some), its id and extent.</summary>
-        public (bool Solid, string Collision, float? Extent) Shape(string model, bool sideB)
-        {
-            var c = Content(model, sideB);
-            return (!c.Read || c.Solid, c.CollisionId, c.Extent);
-        }
-        /// <summary>Whether a reference matters to access in one arm (AccessArmCompare.Relevant, with this arm's model collision);
-        /// a reference either arm names for a use always does.</summary>
-        public bool Relevant(AccessOrderRead.ViewRef r, bool sideB, IReadOnlySet<FormKey> named) =>
-            named.Contains(r.Ref.FormKey) || AccessArmCompare.Relevant(r.Ref, r.Base, m => Shape(m, sideB).Solid);
-        /// <summary><see cref="Relevant(AccessOrderRead.ViewRef, bool, IReadOnlySet{FormKey})"/>, except that a reference the
-        /// other arm's view holds unchanged (the same record, lock and base, and its model the same file) is taken in without
-        /// reading its model: it gives the same units in both arms, so it can differ in neither.</summary>
-        public bool Relevant(AccessOrderRead.ViewRef r, bool sideB, IReadOnlySet<FormKey> named, AccessOrderRead.View other)
-        {
-            if (other.Of(r.Ref.FormKey) is { } o && o.Presence.Enabled == r.Presence.Enabled
-                && AccessArmCompare.RefToken(o.Ref, o.Lock) == AccessArmCompare.RefToken(r.Ref, r.Lock)
-                && (o.Base is null) == (r.Base is null) && (r.Base is null || AccessArmCompare.BaseToken(o.Base!) == AccessArmCompare.BaseToken(r.Base))
-                && (r.Base?.Model is not { } m || Same(m)))
-                return true;
-            return Relevant(r, sideB, named);
-        }
-        /// <summary>How far a reference reaches in one arm.</summary>
-        public float Reach(AccessOrderRead.ViewRef r, bool sideB) =>
-            AccessArmCompare.Reach(r.Ref, r.Base, r.Base?.Model is { } m ? Shape(m, sideB).Extent : null);
-        public string? ProviderB(string model) => b.Source(model) is { } s ? s.OwningMod ?? s.ProviderName : null;
-    }
-
     public sealed class Stats
     {
         public int Cells { get; set; }
@@ -260,10 +153,9 @@ public static class AccessArmCensus
         using var cand = Open(o.Candidate.Arm, o.Candidate.Candidate, input, lay, log);
         rep.Seconds["reading the two arms (resolve, open, walk)"] = t.Elapsed.TotalSeconds; t.Restart();
         rep.PluginsPerArm[prev.Id] = prev.Names.Count; rep.PluginsPerArm[cand.Id] = cand.Names.Count;
-        var cmp = new ModelCompare(prev, cand, input.Disk);
+        var diffs = new AccessArmDifferences(prev.Side, cand.Side, input.Disk);
+        var cmp = diffs.Models;
         string? ModOf(string plugin) => o.ModOfPlugin(plugin);
-        // a reference either arm names for a use is a unit in both
-        var namedKeys = prev.Named.Keys.Concat(cand.Named.Keys).ToHashSet();
         var useClock = new Stopwatch();
 
         // ---- 10R.3 item 1: interiors that differ, by content (records, the access content of model files, actors, use inputs)
@@ -295,9 +187,7 @@ public static class AccessArmCensus
             var p = vPrev[k] = prev.Read.ViewOf(cell, prev.Read.Combined, matchLinks: false);
             var c = vCand[k] = cand.Read.ViewOf(cell, cand.Read.Combined, matchLinks: false);
             if (input.Cells is not null && !input.Cells.Contains(k) && !(cand.Read.CellEditorId(cell) is { } e && input.Cells.Contains(e))) continue;
-            IReadOnlyList<AccessDifferingUnit> Rule(Func<string, (string A, string B)> ids, bool useInputs) =>
-                AccessArmCompare.Settle(AccessCellRule.Differing(AccessArmCompare.Units(p, m => ids(m).A, r => cmp.Relevant(r, false, namedKeys, c), useInputs ? prev.UseInputs : null),
-                                                                 AccessArmCompare.Units(c, m => ids(m).B, r => cmp.Relevant(r, true, namedKeys, p), useInputs ? cand.UseInputs : null)), p, c);
+            IReadOnlyList<AccessDifferingUnit> Rule(Func<string, (string A, string B)> ids, bool useInputs) => diffs.Differing(p, c, ids, useInputs);
             // the census measures by access content (collision, layers, markers) and use inputs; the two other rules are counted
             var d = Rule(cmp.AccessIds, true);
             if (Rule(cmp.Ids, true).Count > 0) Add(rep.CellsDifferingByRule, "file bytes (and use inputs)");
@@ -330,7 +220,7 @@ public static class AccessArmCensus
         var windowSquares = new HashSet<(FormKey World, int X, int Y)>();
         foreach (var e in edges.Where(e => e.From == AccessDoorEdge.Outside && e.World is not null))
             windowSquares.UnionWith(AccessMeasuredSet.Window(e.World!.Value, e.Grid!.Value, input.WindowRadius));
-        var squareUnits = ExteriorDiff(prev, cand, cmp, windowSquares, out var terrainSquares);
+        var squareUnits = diffs.Outdoors(windowSquares, out var terrainSquares);
         rep.WindowSquaresTerrainDiffering = terrainSquares;
         rep.ExteriorSquaresInWindows = windowSquares.Count; rep.ExteriorSquaresDiffering = squareUnits.Count;
         rep.Seconds["exterior compare"] = t.Elapsed.TotalSeconds; t.Restart();
@@ -518,13 +408,14 @@ public static class AccessArmCensus
 
         // ---- the synthesised arms, for counting only (10R.1, 10R.10): built once per distinct list --------------------------
         string armsDir = Path.Combine(input.Output, "synthesised-arms"); Directory.CreateDirectory(armsDir);
-        int InCell(ModelCompare mc, Arm x, string cell)
+        int InCell(AccessModelCompare mc, Arm x, string cell)
         {
             var fk = FormKey.Factory(cell);
             var xv = x.Read.ViewOf(fk, x.View, matchLinks: false);
             var keys = x.Named.Keys.Concat(cand.Named.Keys).ToHashSet();
-            return AccessArmCompare.Settle(AccessCellRule.Differing(AccessArmCompare.Units(xv, m => mc.AccessIds(m).A, r => mc.Relevant(r, false, keys, vCand[cell]), x.UseInputs),
-                                                                    AccessArmCompare.Units(vCand[cell], m => mc.AccessIds(m).B, r => mc.Relevant(r, true, keys, xv), cand.UseInputs)), xv, vCand[cell]).Count;
+            var byX = xv.Refs.ToDictionary(r => r.Ref.FormKey); var byCand = vCand[cell].Refs.ToDictionary(r => r.Ref.FormKey);
+            return AccessArmCompare.Settle(AccessCellRule.Differing(AccessArmCompare.Units(xv, m => mc.AccessIds(m).A, r => mc.Relevant(r, false, keys, byCand), x.UseInputs),
+                                                                    AccessArmCompare.Units(vCand[cell], m => mc.AccessIds(m).B, r => mc.Relevant(r, true, keys, byX), cand.UseInputs)), xv, vCand[cell]).Count;
         }
         // a synthesised arm is read from the candidate arm's walk as a subset of its plugins when every plugin it loads is the
         // candidate arm's same file; otherwise (or with --whole-synthetic-arms) it is resolved and walked whole
@@ -555,7 +446,7 @@ public static class AccessArmCensus
             builtI[syn.Identity] = label;
             using var arm = Build(label, syn, Path.Combine(armsDir, $"i-{Safe(string.Join("+", mods))}.json"));
             rep.SynthesisedArms[label] = $"{arm.Names.Count} plugins, {arm.Folders.Count - 2} mod folders";
-            var mci = new ModelCompare(arm, cand, input.Disk);
+            var mci = new AccessModelCompare(arm.File, cand.File, input.Disk);
             rep.CandidatesPerCellI[label] = Stats.Of(cells.Select(c => InCell(mci, arm, c)));
         }
         rep.Seconds["arms (i)"] = t.Elapsed.TotalSeconds; t.Restart();
@@ -571,7 +462,7 @@ public static class AccessArmCensus
             using var arm = Build(label, syn, Path.Combine(armsDir, $"ii-{Safe(sm.Mod)}.json"));
             rep.SynthesisedArms[label] = $"{arm.Names.Count} plugins ({string.Join(", ", arm.Names)}), {arm.Folders.Count - 2} mod folders";
             var iCells = stateCells.Where(p => p.Key.Split('\n').Contains(sm.Mod)).SelectMany(p => p.Value).Distinct().ToList();
-            var mcii = new ModelCompare(arm, cand, input.Disk);
+            var mcii = new AccessModelCompare(arm.File, cand.File, input.Disk);
             rep.CandidatesPerCellIIOnICells[label] = Stats.Of(iCells.Select(c => InCell(mcii, arm, c)));
             rep.CandidatesPerCellIIOnMeasuredSet[label] = Stats.Of(measured.Keys.Where(vCand.ContainsKey).Select(c => InCell(mcii, arm, c)));
         }
@@ -654,7 +545,7 @@ public static class AccessArmCensus
     /// previous arm's navmesh from the nearest triangle in front of any door to the triangle nearest the target, by plan
     /// distance between triangle centres. A use with no such route is counted in <paramref name="without"/> by why, not here.</summary>
     static List<int> RouteCandidates(AccessOrderRead.View vp, AccessOrderRead.View vc, IReadOnlyList<AccessDifferingUnit> units,
-                                     IReadOnlyList<FormKey> targets, ModelCompare cmp, float width, Dictionary<string, int> without)
+                                     IReadOnlyList<FormKey> targets, AccessModelCompare cmp, float width, Dictionary<string, int> without)
     {
         var res = new List<int>();
         if (targets.Count == 0) return res;
@@ -797,36 +688,6 @@ public static class AccessArmCensus
 
     static Arm Synthesise(string label, string path, CandidateFile from, List<string> plugins, List<string> mods, Input input, Layout lay, Action<string> log) =>
         AccessArmOpen.Synthesise(label, path, from, plugins, mods, "synthesised by npcaccessprobe for counting only", input.Profile, input.Game, lay, log, input.Reading);
-
-    /// <summary>The exterior squares (inside the windows) where the arms differ, with the number of differing units in each:
-    /// references by placement content, worldspace and effective presence (an enable parent changed elsewhere counts), their
-    /// base records by content and the model files they read, counted in every square the reference reaches in either arm (a
-    /// large obstacle whose origin stands outside a window, and both the old and the new place of a moved one); navmeshes by
-    /// content in the square of each arm's version; terrain heights. References are looked at when their origin stands within
-    /// two squares of a window, and a reach is taken up to two squares.</summary>
-    static Dictionary<(FormKey World, int X, int Y), int> ExteriorDiff(Arm prev, Arm cand, ModelCompare cmp, HashSet<(FormKey World, int X, int Y)> squares, out int terrain)
-    {
-        var res = AccessArmCompare.ExteriorDiff(AccessArmCompare.ExteriorVersions(prev.Read, squares, 2, m => cmp.Ids(m).A),
-                                                AccessArmCompare.ExteriorVersions(cand.Read, squares, 2, m => cmp.Ids(m).B),
-                                                (m, side) => { var x = cmp.Shape(m, side); return (x.Solid, x.Extent); }, squares);
-        foreach (var k in prev.Read.ExteriorNavmeshes.Keys.Union(cand.Read.ExteriorNavmeshes.Keys))
-        {
-            prev.Read.ExteriorNavmeshes.TryGetValue(k, out var a); cand.Read.ExteriorNavmeshes.TryGetValue(k, out var b);
-            string ta = a.G is null ? "none" : AccessOrderRead.NavToken(a.G), tb = b.G is null ? "none" : AccessOrderRead.NavToken(b.G);
-            if (ta == tb) continue;
-            var hit = new HashSet<(FormKey, int, int)>();
-            if (a.Grid is { } ga && squares.Contains((a.World, ga.X, ga.Y))) hit.Add((a.World, ga.X, ga.Y));
-            if (b.Grid is { } gb && squares.Contains((b.World, gb.X, gb.Y))) hit.Add((b.World, gb.X, gb.Y));
-            foreach (var sq in hit) res[sq] = res.GetValueOrDefault(sq) + 1;
-        }
-        terrain = 0;
-        foreach (var sq in prev.Read.ExteriorTerrain.Keys.Union(cand.Read.ExteriorTerrain.Keys))
-        {
-            if (!squares.Contains(sq)) continue;
-            if (prev.Read.ExteriorTerrain.GetValueOrDefault(sq) != cand.Read.ExteriorTerrain.GetValueOrDefault(sq)) { res[sq] = res.GetValueOrDefault(sq) + 1; terrain++; }
-        }
-        return res;
-    }
 
     public static void Write(string folder, Report r)
     {

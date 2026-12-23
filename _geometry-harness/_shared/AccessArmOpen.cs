@@ -41,6 +41,14 @@ public sealed class AccessOpenArm : IDisposable
             return _src[model] = res.Sources.Count == 0 ? null : res.Sources[0];
         }
     }
+    /// <summary>The arm's winning file of a model, for comparing two arms (null: no file of that path).</summary>
+    public AccessModelFile? File(string model) => Source(model) is not { } s ? null
+        : new AccessModelFile(AccessArmCompare.Identity(s), s.OwningMod ?? s.ProviderName,
+                              () => AssetResolver.ReadPlacementSource(s) is var (bytes, err) ? (bytes, err) : default,
+                              bytes => AccessOrderRead.ReadShape(model, bytes, s.ProviderName));
+    /// <summary>The arm as the comparison of two arms reads it.</summary>
+    public AccessArmSide Side => _side ??= new(Id, Read, Cfg.OrderedPaths.ToList(), File);
+    AccessArmSide? _side;
     IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>>? _named;
     public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> Named => _named ??= Read.NamedTargets(Set);
     Func<AccessOrderRead.ViewRef, string?>? _inputs;
@@ -140,7 +148,8 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
         }
         var providers = arm.Cfg.Plugins.ToDictionary(p => p.Name, p => p.Provider, StringComparer.OrdinalIgnoreCase);
         return new AccessOpenedArm(arm.Read, arm.Mods, arm.Cfg.OrderedPaths.ToList(), model => Shape(arm, model),
-                                   p => providers.TryGetValue(p, out var pv) ? pv : null, arm) { ModelDigest = model => Digest(arm, model) };
+                                   p => providers.TryGetValue(p, out var pv) ? pv : null, arm)
+        { ModelDigest = model => Digest(arm, model), File = arm.File };
     }
 
     readonly Dictionary<string, string> _digests = new(StringComparer.OrdinalIgnoreCase);

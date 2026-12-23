@@ -351,8 +351,18 @@ public sealed partial class AccessOrderRead
     {
         if (_ext.TryGetValue(reference, out var e)) return e.R is null ? null : (e.P, e.R);
         if (LastOf(reference) is not { Interior: true } l) return null;
-        return ViewOf(l.Cell, Combined, matchLinks: false).Of(reference) is { } v ? (v.P, v.Ref) : null;
+        return ViewOf(l.Cell, Combined, matchLinks: false, only: r => r.FormKey == reference).Of(reference) is { } v ? (v.P, v.Ref) : null;
     }
+
+    /// <summary>Every version of every reference any plugin places in an interior cell, in load order (deletions left out).</summary>
+    public IEnumerable<PlacedRef> SightingsIn(FormKey cell) =>
+        (_interior.GetValueOrDefault(cell) ?? new()).SelectMany(x => x.Cp.Refs).Where(r => !r.Deleted);
+
+    /// <summary>A base record's last version in this order, with its plugin (null: none the scene reads).</summary>
+    public (int P, AccessBaseRecord B)? BaseLastOf(FormKey baseKey) => _bases.TryGetValue(baseKey, out var l) ? l[^1] : null;
+
+    /// <summary>The enable parent a reference's last version names (null: none, or no plugin places the reference).</summary>
+    public FormKey? EnableParentOf(FormKey reference) => _enable.Facts(reference)?.Parent;
 
     /// <summary>Exterior references by their last sighting (R null: deleted).</summary>
     public IReadOnlyDictionary<FormKey, (int P, FormKey World, PlacedRef? R)> ExteriorRefs => _ext;
@@ -456,8 +466,11 @@ public sealed partial class AccessOrderRead
         return b;
     }
 
-    /// <summary>The cell as <paramref name="set"/> leaves it.</summary>
-    public View ViewOf(FormKey cell, PluginSet set, bool matchLinks = true)
+    static readonly NavView NoNav = new(new(), new(), new(), new());
+
+    /// <summary>The cell as <paramref name="set"/> leaves it. With <paramref name="only"/>, the references it admits and no walking
+    /// ground: a question about references (names, doors, one record) reads no navmesh.</summary>
+    public View ViewOf(FormKey cell, PluginSet set, bool matchLinks = true, Func<PlacedRef, bool>? only = null)
     {
         var refs = new Dictionary<FormKey, (int P, PlacedRef? R)>();
         foreach (var (p, cp) in _interior.GetValueOrDefault(cell) ?? new())
@@ -477,7 +490,7 @@ public sealed partial class AccessOrderRead
             return _enable.Facts(k);
         }
         var list = new List<ViewRef>();
-        foreach (var (k, (p, r)) in refs.OrderBy(x => x.Key.ToString(), StringComparer.Ordinal))
+        foreach (var (k, (p, r)) in refs.Where(x => x.Value.R is { } w && (only is null || only(w))).OrderBy(x => x.Key.ToString(), StringComparer.Ordinal))
         {
             if (r is null) continue;
             var pres = EnableState.Resolve(k, Facts, memo);
@@ -486,6 +499,7 @@ public sealed partial class AccessOrderRead
                 pres = pres with { Resolved = false };
             list.Add(new ViewRef(r, p, r.Base is { } bk ? BaseIn(bk, set) : null, pres, _locks.GetValueOrDefault((p, k))));
         }
+        if (only is not null) return new View(cell, set, list, NoNav, [], []);
         NavView nav;
         if (Scope is null) nav = _nav.Make(cell, set.Has);
         else lock (_navGate) { ReadNavmeshes(cell); nav = _nav.Make(cell, set.Has); }
@@ -866,6 +880,9 @@ public sealed partial class AccessOrderRead
         }
         return new AccessSpeaksFor(list);
     }
+
+    /// <summary>A placed actor's heights in this order (null: no plugin places it, or its last version is removed).</summary>
+    public AccessActorHeight? PlacedActorHeight(FormKey actor) => PlacedActors(Combined).TryGetValue(actor, out var r) ? ActorHeightOf(r, Combined) : null;
 
     readonly Dictionary<string, Dictionary<FormKey, PlacedRef>> _placedBySet = new(StringComparer.Ordinal);
 

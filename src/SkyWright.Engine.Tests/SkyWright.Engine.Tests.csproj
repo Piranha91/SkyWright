@@ -48,6 +48,9 @@
     <ProjectReference Include="..\SkyWright.Patch\SkyWright.Patch.csproj" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderRead.cs" Link="Harness\AccessOrderRead.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArms.cs" Link="Harness\AccessArms.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessArmDifferences.cs" Link="Harness\AccessArmDifferences.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessEvaluatedRooms.cs" Link="Harness\AccessEvaluatedRooms.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessRoomScreen.cs" Link="Harness\AccessRoomScreen.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessRealScenes.cs" Link="Harness\AccessRealScenes.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessJudgedRooms.cs" Link="Harness\AccessJudgedRooms.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessRoomsReading.cs" Link="Harness\AccessRoomsReading.cs" />

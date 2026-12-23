@@ -23,6 +23,14 @@ public sealed record AccessOpenedArm(AccessOrderRead Read, IReadOnlyList<ISkyrim
     /// <summary>A model file's identity in this arm for a saved result's key: who provides it and a digest of its bytes (null:
     /// the digest of the shape as read, which parses the file).</summary>
     public Func<string, string>? ModelDigest { get; init; }
+
+    /// <summary>The setup's winning model files, for comparing two setups (null: each model as <see cref="Shape"/> reads it, the
+    /// same file when its provider and content are the same).</summary>
+    public Func<string, AccessModelFile?>? File { get; init; }
+
+    /// <summary>This setup as the comparison of two setups reads it.</summary>
+    public AccessArmSide Side(string id) => new(id, Read, Paths, File ?? (model => Shape(model) is not { Provider: { } who } r ? null
+        : new AccessModelFile($"{who}|{model}|{r.ContentSha256}", who, () => r.ContentSha256 is { } sha ? (System.Text.Encoding.UTF8.GetBytes(sha), null) : (null, r.UnreadWhy), _ => r)));
 }
 
 /// <summary>Opens an arm by its plugin and folder lists (in the candidate arm's order and priority). <c>candidatePath</c> is the
@@ -195,7 +203,7 @@ public sealed class AccessReadArmView : IAccessArmView
     {
         var res = new List<(FormKey, string?, FormKey)>();
         foreach (var c in Cells)
-            foreach (var r in RefView(FormKey.Factory(c)).Refs)
+            foreach (var r in DoorView(FormKey.Factory(c)).Refs)
                 if (r.Ref.Teleport is { } tp && _read.LastOf(tp.Door) is null && !_read.ExteriorRefs.ContainsKey(tp.Door)) res.Add((r.Ref.FormKey, c, tp.Door));
         return res;
     }
@@ -240,9 +248,14 @@ public sealed class AccessReadArmView : IAccessArmView
 
     AccessOrderRead.View View(FormKey cell) => _views.TryGetValue(cell, out var v) ? v : _views[cell] = _read.ViewOf(cell, _set);
 
-    /// <summary>The cell's references only (no navmesh link matching): for names and arrivals.</summary>
+    /// <summary>The cell's references only (no walking ground read): for names.</summary>
     AccessOrderRead.View RefView(FormKey cell) =>
-        _views.TryGetValue(cell, out var v) ? v : _refViews.TryGetValue(cell, out v) ? v : _refViews[cell] = _read.ViewOf(cell, _set, matchLinks: false);
+        _views.TryGetValue(cell, out var v) ? v : _refViews.TryGetValue(cell, out v) ? v : _refViews[cell] = _read.ViewOf(cell, _set, only: _ => true);
+
+    readonly Dictionary<FormKey, AccessOrderRead.View> _doorViews = new();
+    /// <summary>The cell's load doors only: for arrivals, which ask every interior cell.</summary>
+    AccessOrderRead.View DoorView(FormKey cell) =>
+        _doorViews.TryGetValue(cell, out var v) ? v : _doorViews[cell] = _read.ViewOf(cell, _set, only: r => r.Teleport is not null);
 
     public AccessScene? Scene(string cell)
     {
@@ -289,7 +302,7 @@ public sealed class AccessReadArmView : IAccessArmView
                 (idx.TryGetValue(into, out var l) ? l : idx[into] = new()).Add(new AccessArrival(door, new Vector3(at.X, at.Y, at.Z), from));
             }
             foreach (var c in Cells)
-                foreach (var r in RefView(FormKey.Factory(c)).Refs)
+                foreach (var r in DoorView(FormKey.Factory(c)).Refs)
                     if (r.Presence.Enabled && r.Ref.Teleport is { } tp) Add(tp.Door, tp.Arrival, c);
             // an outdoor door is there when its enable chain in this arm's own order says so (a parent decides as its own
             // flag does); the walk keeps each exterior reference's winning record, so the arm's winner decides its place
