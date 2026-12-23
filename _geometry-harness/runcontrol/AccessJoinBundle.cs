@@ -119,6 +119,9 @@ public static class AccessJoinBundle
     /// <summary>Whether the run's ledger has an entry for either access check.</summary>
     public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) != null);
 
+    static string Counted(AccessJoinResult j) =>
+        $"{j.Totals.Warnings - j.Totals.HostedElsewhere} warning(s) of its own and {j.Totals.HostedElsewhere} counted under other checks' warnings, over {j.Totals.LostUses} blocked interaction(s)";
+
     static string Lower(string sentence) => sentence.Length == 0 ? sentence : char.ToLowerInvariant(sentence[0]) + sentence[1..];
 
     /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run planned
@@ -176,17 +179,18 @@ public static class AccessJoinBundle
         var notIn = saved.Receipts.FirstOrDefault(r => r.State != AccessProgramState.Ran && r.Why != null);
         string sentence = status switch
         {
-            "joined" => $"The NPC and player checks were joined into one file: {j.Totals.Warnings} warning(s) over {j.Totals.LostUses} lost use(s).",
+            "joined" => $"The NPC and player checks were joined into one file: {Counted(j)}.",
             "refused" => "The NPC and player checks' results were not joined because they did not measure the same thing, and the joined file says what differs.",
             _ when saved.Receipts.All(r => r.State != AccessProgramState.Ran) => "Neither access check left a result to join, so the joined access file lists no use.",
-            _ => $"The joined access file holds one check's results only and gives no combined warning count, because {Lower(notIn?.Why ?? "the other check is not in this view.")}",
+            _ => $"The joined access file holds the {Of(j.Checks[0]).Name}'s results only: {Counted(j)}. {notIn?.Why ?? "The other check is not in this view."}",
         };
         var m = PyValue.Dict(EnrichCommit.Load(PyPath.Join(d, "manifest.json")));
         if (!m.ContainsKey("enrichmentStatus")) m["enrichmentStatus"] = new PyDict();
         var st = new PyDict
         {
             ["status"] = status, ["sentence"] = sentence,
-            ["counts"] = new PyDict { ["warnings"] = (long)j.Totals.Warnings, ["lostUses"] = (long)j.Totals.LostUses, ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null },
+            // warnings counted by another check's own row are not warnings of this file
+            ["counts"] = new PyDict { ["warnings"] = (long)(j.Totals.Warnings - j.Totals.HostedElsewhere), ["countedUnderOtherChecks"] = (long)j.Totals.HostedElsewhere, ["lostUses"] = (long)j.Totals.LostUses, ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null },
         };
         PyValue.Dict(m["enrichmentStatus"])[Kind] = st;
         if (recheckStatus != null) PyValue.Dict(m["enrichmentStatus"])[RecheckStatusKey] = recheckStatus;

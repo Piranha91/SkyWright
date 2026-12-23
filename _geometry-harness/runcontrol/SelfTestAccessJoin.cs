@@ -35,6 +35,40 @@ internal static class SelfTestAccessJoin
         return new AccessCheckResult(kind, true, Config(), uses, [], []);
     }
 
+    // the link of the saved real row: a navmesh of Raven Rock links to a triangle the town mod's version of the next navmesh lacks
+    const string Linking = "03A80A:Dragonborn.esm", Linked = "0354CF:Dragonborn.esm";
+    static readonly RepairUnit TownNavmesh = new(RepairUnitKind.NavmeshRecord, Linked, "JK's Raven Rock.esp", UndoKind.NavmeshBackToBaseline);
+    static readonly RepairUnit Crate = new(RepairUnitKind.PlacedReference, "000B02:Boxes.esp", "Boxes.esp", UndoKind.ReferenceRemoved);
+
+    /// <summary>An NPC result whose lost chairs each have one repair proved in the result's own measurement table: undoing all of
+    /// it gives the walk back, undoing less does not. A repair with the town's navmesh in it restores the broken link.</summary>
+    static string Repaired(params (string Chair, RepairUnit[] Repair)[] chairs)
+    {
+        var config = Config();
+        var table = new List<AccessMeasurement>();
+        var uses = new List<AccessUseResult>();
+        foreach (var (id, repair) in chairs)
+        {
+            var use = Chair(AccessCheckKind.NpcAccess, id);
+            if (repair.Length == 0) { uses.Add(Accessible(use)); continue; }
+            string key = AccessIdentity.Use(use);
+            string Measured(AccessPass pass, AccessStep last, IEnumerable<RepairUnit> undone)
+            {
+                var units = undone.OrderBy(u => u.Identity, StringComparer.Ordinal).ToList();
+                string name = $"{key}#{pass}#{string.Join("+", units.Select(u => u.Identity))}";
+                table.Add(new AccessMeasurement(name, key, MovementSetup.OrdinaryName, config.Key, AccessArms.Combined, AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key,
+                                                units, pass, AccessMeasurementStatus.Completed, last));
+                return name;
+            }
+            var less = Enumerable.Range(0, (1 << repair.Length) - 1)
+                                 .Select(mask => Measured(AccessPass.Generous, AccessStep.Start, repair.Where((_, i) => (mask & (1 << i)) != 0))).ToList();
+            var proved = new AccessRepair(key, MovementSetup.OrdinaryName, AccessStep.Completion, repair, RepairStrength.Proved, Measured(AccessPass.Strict, AccessStep.Completion, repair), less)
+            { Restores = repair.Contains(TownNavmesh) ? [AccessConnections.NavmeshLink(Linking, Linked, 250, 12)] : [] };
+            uses.Add(Lost(use) with { Repairs = [proved], Search = new RepairSearch(true, 1, null, []) });
+        }
+        return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config, uses, [], []) { Measurements = table });
+    }
+
     sealed class Bundle : IDisposable
     {
         public readonly string D = PyPath.Resolve(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "rc-access-" + Guid.NewGuid().ToString("N")[..12])).FullName);
@@ -263,6 +297,46 @@ internal static class SelfTestAccessJoin
             })
                 if (Says(build) is var got && got != want) return $"{name}: the joined file says: {got}";
             return null;
+        });
+
+        test("access join C1: with the navmesh check and the NPC check in a run and no player check, the warnings are as many as the repairs, before and after", () =>
+        {
+            // chair 1 needs its crate gone too; chairs 2 and 3 need only the town's navmesh put right
+            string blocked = Repaired(("000A01", [TownNavmesh, Crate]), ("000A02", [TownNavmesh]), ("000A03", [TownNavmesh]), ("000A04", []));
+            using var before = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", blocked).Navmesh(Link("EDGE-IDX", 250, null));
+            AccessJoinBundle.Step(before.D, null);
+            string earlier = PyPath.Join(before.D, AccessJoinBundle.FileRel);
+            if (Expect(before, "one-check", true) is { } wrong) return wrong;
+            var s = AccessJoinFile.ReadFile(earlier).Saved!;
+            var row = AccessJoinBundle.OtherChecksOf(before.D, AccessJoinBundle.FileOf(before.D, AccessCheckKind.NpcAccess)!).Rows.Single();
+            var hosted = s.Join.Warnings.Where(w => w.HostedBy != null).ToList();
+            var own = s.Join.Warnings.Where(w => w.HostedBy == null).ToList();
+            var counts = Ev.OrEmpty(before.Status!.Get("counts"));
+            string? why = Require(hosted.Count == 1 && hosted[0].HostedBy == row.Identity && hosted[0].HostTitle == row.Title, "the town's navmesh is not counted under the navmesh check's warning with its title")
+                ?? Require(hosted[0].Impacts.Count == 3, $"{hosted[0].Impacts.Count} chairs are listed under it, expected 3")
+                ?? Require(own.Count == 1 && own[0].Units.Single().Identity == Crate.Identity && own[0].Impacts.Count == 1, "the crate is not a warning of its own with its one chair")
+                // the navmesh check's one warning and this file's own are the two changes to undo
+                ?? Require(1 + own.Count == s.Join.Warnings.SelectMany(w => w.Units).Select(u => u.Identity).Distinct().Count(), "the warnings are not as many as the repairs")
+                ?? Require(Ev.Eq(counts.Get("warnings"), 1L) && Ev.Eq(counts.Get("countedUnderOtherChecks"), 1L) && Ev.Eq(counts.Get("lostUses"), 3L) && counts.Get("combinedWarnings") == null, "the manifest's counts are not 1 own, 1 hosted and 3 chairs")
+                ?? Require(AccessJoinFile.Write(s) == before.Joined, "the joined file does not write back as it was read");
+            if (why != null) return why;
+
+            string? After(string name, string npc, Conflict[] navmesh, string want)
+            {
+                using var after = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", npc).Navmesh(navmesh);
+                AccessJoinBundle.Step(after.D, earlier);
+                if (after.Defects() is { Count: > 0 } found) return $"{name}: the verifier found: {string.Join("; ", found)}";
+                var r = AccessJoinFile.ReadRecheck(File.ReadAllText(PyPath.Join(after.D, AccessJoinBundle.RecheckRel)))!.Recheck;
+                string got = string.Join(", ", r.Members.Select(m => $"{m.Identity.Split('|')[2][..6]} {m.State}").Distinct().Order(StringComparer.Ordinal))
+                    + $"; navmesh cleared {r.Warnings.Single(w => w.FindingId == hosted[0].FindingId).Cleared}, crate cleared {r.Warnings.Single(w => w.FindingId == own[0].FindingId).Cleared}";
+                return Require(got == want, $"{name}: {got}");
+            }
+            return After("the town's navmesh put right only", Repaired(("000A01", [Crate]), ("000A02", []), ("000A03", []), ("000A04", [])), [],
+                         "000A01 StillBlocked, 000A02 ClearAgain, 000A03 ClearAgain; navmesh cleared True, crate cleared False")
+                ?? After("both put right", Repaired(("000A01", []), ("000A02", []), ("000A03", []), ("000A04", [])), [],
+                         "000A01 ClearAgain, 000A02 ClearAgain, 000A03 ClearAgain; navmesh cleared True, crate cleared True")
+                ?? After("both repairs undone", blocked, [Link("EDGE-IDX", 250, null)],
+                         "000A01 StillBlocked, 000A02 StillBlocked, 000A03 StillBlocked; navmesh cleared False, crate cleared False");
         });
 
         test("access join V1: the verifier finds a missing joined file, totals that differ from the rows and receipts that are not the bundle's", () =>
