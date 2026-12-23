@@ -701,9 +701,7 @@ public class AccessCalibrationTests
             ("a child", new(LadderNpc with { Body = AccessNpcBodyKind.Child })),
             ("a creature", new(LadderNpc with { Body = AccessNpcBodyKind.Creature })),
             ("a round underside", new(LadderNpc with { Underside = AccessUnderside.Round })),
-            ("running", new(LadderNpc with { Gait = AccessGait.Run })),
-            ("own height 1.3, running", new(OwnHeight13 with { Gait = AccessGait.Run })),
-            ("fighting", new(LadderNpc with { Gait = AccessGait.Fight })),
+            ("a child, running", new(LadderNpc with { Body = AccessNpcBodyKind.Child, Gait = AccessGait.Run })),
         };
         foreach (var (name, claim) in others)
         {
@@ -711,6 +709,16 @@ public class AccessCalibrationTests
             Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{name}: the head room reads as {v.Band}");
             Assert.Equal((why, why), (v.GenerousHeldOpen, v.StrictHeldOpen));
             Assert.Equal(((AccessTrialScope?)null, (AccessTrialScope?)null), (v.GenerousScope, v.StrictScope));
+        }
+        // a measured body at a run, or fighting: the sentence names the gait that was not measured (plan 13.90 ruling 2)
+        foreach (var (name, body, words) in new[] { ("running", LadderNpc with { Gait = AccessGait.Run }, "at a run"),
+                                                    ("own height 1.3, running", OwnHeight13 with { Gait = AccessGait.Run }, "at a run"),
+                                                    ("fighting", LadderNpc with { Gait = AccessGait.Fight }, "while fighting") })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(body));
+            string gait = $"The ends of 'npc.head-room' were measured on walking NPCs only; NPC head room {words} was not measured, so neither end is settled for it.";
+            Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{name}: the head room reads as {v.Band}");
+            Assert.Equal((gait, gait), (v.GenerousHeldOpen, v.StrictHeldOpen));
         }
         Assert.Null(cal.StrictEnd(id));
         Assert.Null(cal.GenerousEnd(id));

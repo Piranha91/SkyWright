@@ -343,7 +343,7 @@ public sealed class AccessCalibration
     {
         var e = Entry(id);
         var v = e.AppliesTo is null ? e.Verdict
-            : OutsideScope(id, e.AppliesTo, claim) is { } outside ? HeldForScope(outside, e.MoreStrict)
+            : OutsideScope(id, e.Row, e.AppliesTo, claim) is { } outside ? HeldForScope(outside, e.MoreStrict)
             : e.AppliesTo.Actors.Count == 0 ? e.ScopedVerdict : e.BodyVerdicts.First(b => b.Actor.Matches(claim.Actor!)).Verdict;
         return claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace, HeldAt(e, pace)) : v;
     }
@@ -398,12 +398,18 @@ public sealed class AccessCalibration
 
     /// <summary>Null when <paramref name="claim"/> matches the row's scope, else the one plain sentence that says what it does
     /// not match; a null claim states nothing.</summary>
-    static string? OutsideScope(string id, AccessRowScope scope, AccessScopeClaim? claim)
+    static string? OutsideScope(string id, string row, AccessRowScope scope, AccessScopeClaim? claim)
     {
         if (scope.Actors.Count > 0 && (claim?.Actor is not { } stated || !scope.Actors.Any(a => a.Matches(stated))))
+        {
+            // a listed body in every field but its gait: that gait was not measured (plan 13.90 ruling 2)
+            if (claim?.Actor is { } g && scope.Actors.All(a => a.Gait != g.Gait) && scope.Actors.Any(a => (a with { Gait = g.Gait }).Matches(g)))
+                return $"The ends of '{id}' were measured on {string.Join(" and ", scope.Actors.Select(a => a.Gait).Distinct().Select(GaitNoun))} only; "
+                       + $"{row} {GaitWords(g.Gait)} was not measured, so neither end is settled for it.";
             return (scope.Actors.Count == 1 ? $"The ends of '{id}' hold only for the NPC body its trials measured ({Describe(scope.Actors[0])})"
                        : $"The ends of '{id}' hold only for the NPC bodies its trials measured, each on its own counts ({string.Join("; ", scope.Actors.Select(Describe))})")
                    + "; this NPC's body was not measured, so neither end is settled for it.";
+        }
         if (scope.Layer is { } l && claim?.Layer != l)
             return $"The ends of '{id}' hold only on bodies of the collision layer {l}, the one its trials measured; "
                    + $"{(claim?.Layer is null ? "no layer was stated" : $"the layer {claim.Layer} was not measured")}, so neither end is settled for it.";
@@ -421,6 +427,9 @@ public sealed class AccessCalibration
                        : "no ledge height was stated for this use") + ", so neither end is settled for it.";
         return null;
     }
+
+    static string GaitNoun(AccessGait g) => g switch { AccessGait.Walk => "walking NPCs", AccessGait.Run => "running NPCs", _ => "fighting NPCs" };
+    static string GaitWords(AccessGait g) => g switch { AccessGait.Walk => "at a walk", AccessGait.Run => "at a run", _ => "while fighting" };
 
     static AccessVerdictBand HeldForScope(string why, IReadOnlyList<AccessScopedEnd> more) =>
         new(new AccessBand(null, false, null, false), why, why)
@@ -562,6 +571,7 @@ public sealed class AccessCalibration
     {
         if (el.ValueKind != JsonValueKind.Object) throw Refuse(source, "a behaviour is not a JSON object");
         string id = Str(el, "id", source);
+        string rowName = Str(el, "row", source);
         string status = Str(el, "status", source);
         if (!Statuses.Contains(status)) throw Refuse(source, $"the behaviour '{id}' has the unknown status '{status}'");
         var type = EnumField(el, "type", id, source, Types) ?? throw Refuse(source, $"the behaviour '{id}' does not state its type (threshold, category or rule)");
@@ -812,7 +822,7 @@ public sealed class AccessCalibration
             : appliesTo.Actors.Select(a => new AccessBodyVerdict(a, Rule(counts.Where(k => k.Actor is { } kb ? kb.Matches(a) : appliesTo.Actors.Count == 1).ToList()))).ToList();
         // a row that states what its ends were measured on gives them only through ForScope, to a caller whose scope matches;
         // every other reader gets the row open with the reason (plan 13.48 (2), (4))
-        var verdict = appliesTo is null ? ruled : HeldForScope(OutsideScope(id, appliesTo, null)!, moreMeasured);
+        var verdict = appliesTo is null ? ruled : HeldForScope(OutsideScope(id, rowName, appliesTo, null)!, moreMeasured);
         if (bodyVerdicts.Count > 0) ruled = verdict;
 
         var evidence = new List<string>();
