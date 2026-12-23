@@ -68,6 +68,11 @@ using SkyWright.RunLog;
 //   writes open-cost.md in --output: the seconds, counts and held memory of each pass opening the candidate arm whole makes,
 //   and of reading the named rooms' placements alone (AccessOpenCostRun); it measures and changes no reading
 //
+// usage: npcaccessprobe --undo-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR (--cells A,B | --cells-file FILE)
+//                       [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]
+//   writes undo.md in --output: the lost uses of the named rooms with what the cause search found, and the seconds each setup with
+//   changes put back took (AccessUndoRun); --saved-results names the folder whose saved plugin readings are used
+//
 // usage: npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE
 //   writes the arm-orders file of an in-place evaluation already on disk (its entry and its candidates folder)
 // Reads the instance, the game and the plugins; writes only into --output, which must lie outside the instance and the game.
@@ -80,13 +85,14 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
     Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--reading whole|rooms] [--inputs-only] [--heartbeat SECONDS] [--budget SECONDS] [--setups separate|shared] [--saved-results DIR [--saved-verify]] [--evaluated-rooms [--screen shape|bounds|none] [--rooms-only] [--screen-coverage]]");
     Console.WriteLine("npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]");
     Console.WriteLine("npcaccessprobe --open-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]");
+    Console.WriteLine("npcaccessprobe --undo-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR (--cells A,B | --cells-file FILE) [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
     return args.Length == 0 ? 2 : 0;
 }
 try
 {
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, inputsOnly = false, savedVerify = false, evaluated = false, roomsOnly = false, coverage = false;
+    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, undoCost = false, inputsOnly = false, savedVerify = false, evaluated = false, roomsOnly = false, coverage = false;
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
@@ -94,6 +100,7 @@ try
         if (flag == "--check") { check = true; continue; }
         if (flag == "--rooms-to-judge") { rooms = true; continue; }
         if (flag == "--open-cost") { openCost = true; continue; }
+        if (flag == "--undo-cost") { undoCost = true; continue; }
         if (flag == "--write-arm-orders") { writeArms = true; continue; }
         if (flag == "--no-motion-cache") { noCache = true; continue; }
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
@@ -108,7 +115,7 @@ try
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
     string Need(string key) => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v
-        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : rooms ? "rooms-to-judge" : openCost ? "open-cost" : "census")} run.");
+        : throw new InvalidDataException($"{key} is required; name it explicitly for a {(check ? "check" : rooms ? "rooms-to-judge" : openCost ? "open-cost" : undoCost ? "undo-cost" : "census")} run.");
     if (writeArms)
     {
         var ao = AccessArmOrders.FromInPlaceRun(Need("--entry"), Need("--candidates"), Mo2Instance.Folders(Path.GetFullPath(Need("--instance"))).ModsDir);
@@ -118,8 +125,8 @@ try
         Console.WriteLine($"npcaccessprobe: wrote {outFile}: {ao.Previous.Arm} -> {ao.Candidate.Arm}, {ao.Selection.Count} selected mods");
         return 0;
     }
-    if ((check ? 1 : 0) + (census ? 1 : 0) + (rooms ? 1 : 0) + (openCost ? 1 : 0) > 1) throw new InvalidDataException("--check, --census, --rooms-to-judge and --open-cost are separate runs; give one of them.");
-    if (!census && !check && !rooms && !openCost) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
+    if ((check ? 1 : 0) + (census ? 1 : 0) + (rooms ? 1 : 0) + (openCost ? 1 : 0) + (undoCost ? 1 : 0) > 1) throw new InvalidDataException("--check, --census, --rooms-to-judge, --open-cost and --undo-cost are separate runs; give one of them.");
+    if (!census && !check && !rooms && !openCost && !undoCost) throw new InvalidDataException("Name the run: --check runs the NPC access check, --census counts what it would measure.");
     string instance = Path.GetFullPath(Need("--instance")), game = Path.GetFullPath(Need("--game")), profile = Need("--profile");
     string output = Path.GetFullPath(Need("--output"));
     var folders = Mo2Instance.Folders(instance);
@@ -173,6 +180,19 @@ try
     double? Seconds(string key) => !values.TryGetValue(key, out var v) ? null
         : double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s
         : throw new InvalidDataException($"{key} takes a number of seconds above 0, not '{v}'.");
+    if (undoCost)
+    {
+        if (cells is null) throw new InvalidDataException("--undo-cost looks into named rooms; name them with --cells or --cells-file.");
+        string? readings = values.TryGetValue("--saved-results", out var rd) ? Path.GetFullPath(rd) : null;
+        if (readings is not null && OutputFolderPolicy.ReadOnlyWorkRefusal(readings, layout) is { } readingsRefusal) throw new InvalidDataException(readingsRefusal);
+        string data = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "Data"));
+        Directory.CreateDirectory(output);
+        string said = AccessUndoRun.Run(new AccessUndoRun.Input(Need("--arm-orders"), instance, profile, game, output, values.GetValueOrDefault("--calibration") ?? Path.Combine(data, AccessCalibration.FileName),
+                                                                values.GetValueOrDefault("--primitive-solidity") ?? Path.Combine(data, "primitive-solidity.json"), cells, readings,
+                                                                Seconds("--budget") is { } most ? TimeSpan.FromSeconds(most) : null), Console.WriteLine);
+        Console.WriteLine($"npcaccessprobe: {said}; {Path.Combine(output, "undo.md")}");
+        return 0;
+    }
     if (!check && (values.ContainsKey("--heartbeat") || values.ContainsKey("--budget"))) throw new InvalidDataException("--heartbeat and --budget go with --check; leave them out of this run.");
     string setups = values.GetValueOrDefault("--setups") ?? (values.ContainsKey("--saved-results") ? "shared" : "separate");
     if (setups is not ("separate" or "shared")) throw new InvalidDataException($"--setups takes separate or shared, not '{setups}'.");
