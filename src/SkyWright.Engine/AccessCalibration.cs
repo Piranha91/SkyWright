@@ -115,6 +115,10 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// <summary>Why this count settles no end ("heldOpen" in the file; plan 13.95, 13.96): one plain sentence. The lab's rule
     /// never settles an end on it, and a use at the count's pace that reads an end open is shown the sentence.</summary>
     public string? HeldOpen { get; init; }
+    /// <summary>How the pace of the count's trials was read from their recorded approach after the games (plan 13.95 B, ruling
+    /// 6): one plain sentence ("paceRead" in the file), for a count whose trials have no one pace by that reading, or whose
+    /// pace field it supports; null where the count states none.</summary>
+    public string? PaceRead { get; init; }
 }
 
 /// <summary>A second fact of a count's trials: <paramref name="Numerator"/> of the count's own denominator did
@@ -135,6 +139,8 @@ public sealed record AccessTrialScope(string Technique, string? Target, AccessSp
     /// <summary>The pace of the count's trials ("pace" in the file; plan 13.61 (2)); null where the lab record does not fix
     /// it ("pace not recorded"), and then a caller that needs a pace gets the row's ends open.</summary>
     public AccessPace? Pace { get; init; }
+    /// <summary>The count's <see cref="AccessCount.PaceRead"/>; null when it states none.</summary>
+    public string? PaceRead { get; init; }
 }
 
 /// <summary>How the actor moved in a count's trials, as a machine field: a walk, a run, a sprint, or from standing still.</summary>
@@ -349,8 +355,12 @@ public sealed class AccessCalibration
         {
             if (At(by) is not null) return null;
             var paces = by.Where(s => s.Pace is not null).Select(s => s.Pace!.Value).Distinct().ToList();
+            // where no settling count has one pace, the reading of their recorded approach says why (plan 13.95 B)
+            var reads = paces.Count > 0 ? new List<string>() : by.Where(s => s.PaceRead is not null).Select(s => s.PaceRead!).Distinct(StringComparer.Ordinal).ToList();
             return $"The {side} end {Num(end)} {unit} of '{id}' is open for this use: "
-                   + (paces.Count > 0 ? $"its trials were {string.Join(" and ", paces.Select(PaceWords))}" : "pace not recorded for its trials") + $", and this use is {PaceWords(pace)}."
+                   + (paces.Count > 0 ? $"its trials were {string.Join(" and ", paces.Select(PaceWords))}"
+                      : reads.Count > 0 ? "no one pace was read for its trials" : "pace not recorded for its trials") + $", and this use is {PaceWords(pace)}."
+                   + string.Concat(reads.Select(r => " " + r))
                    + string.Concat(held.Select(h => " " + h));
         }
         var gBy = By(v.GenerousSettledBy, v.GenerousScope); var sBy = By(v.StrictSettledBy, v.StrictScope);
@@ -655,7 +665,9 @@ public sealed class AccessCalibration
                 throw Refuse(source, $"the count '{cls}' of '{id}' gives a pace without the technique its trials used");
             if (technique.Length == 0 && (target.Length > 0 || start is not null || takeOff is not null))
                 throw Refuse(source, $"the count '{cls}' of '{id}' gives distances without the technique its trials used");
-            var trialScope = technique.Length > 0 ? new AccessTrialScope(technique, target.Length > 0 ? target : null, start, takeOff) { Pace = pace } : null;
+            string paceRead = Str(c, "paceRead", source, optional: true);
+            var trialScope = technique.Length > 0
+                ? new AccessTrialScope(technique, target.Length > 0 ? target : null, start, takeOff) { Pace = pace, PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null } : null;
             AccessActorScope? countBody = null;
             if (c.TryGetProperty("actor", out var cb) && cb.ValueKind != JsonValueKind.Null)
             {
@@ -679,7 +691,8 @@ public sealed class AccessCalibration
             // a count that settles no end, with the sentence a use at its pace is shown (plan 13.95, 13.96)
             string held = Str(c, "heldOpen", source, optional: true);
             counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source))
-                       { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null });
+                       { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null,
+                         PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null });
         }
         var observations = new List<AccessObservation>();
         if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)

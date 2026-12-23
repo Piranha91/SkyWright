@@ -1007,7 +1007,9 @@ public class AccessCalibrationTests
         string bare = ShippedWith(AccessBehaviours.PlayerBodyRadius, o =>
         {
             foreach (var c in o["counts"]!.AsArray().Select(n => n!.AsObject()).Where(c => (string?)c["class"] == "corridor 48 u, tile walls (b1a 1, b2 3)"))
-                c.Remove("technique");
+            {
+                c.Remove("technique"); c.Remove("pace"); // the pace re-read after the games (plan 13.95 B) is a pace of a technique
+            }
         });
         Assert.Equal(Because("the count 'corridor 48 u, tile walls (b1a 1, b2 3)' of 'player.body-radius' settles its strict end and does not state the technique its trials used"), Refused(bare));
         // distances without a technique, or not a low and a high, are refused too
@@ -1602,7 +1604,14 @@ public class AccessCalibrationTests
         };
         foreach (var e in cal.Entries.Values)
             foreach (var c in e.Counts.Where(c => c.Scope is not null))
-                Assert.True((paces.TryGetValue(c.Scope!.Technique, out var p) ? p : (AccessPace?)null) == c.Scope.Pace, $"'{e.Id}' count '{c.Class}' has the pace {c.Scope.Pace}");
+            {
+                var fixedPace = paces.TryGetValue(c.Scope!.Technique, out var p) ? p : (AccessPace?)null;
+                // plan 13.95 B: where the record fixes none, the pace read from the recorded approach after the games, when every
+                // trial of the count read at that one pace (its paceRead names it and nothing else)
+                bool reRead = fixedPace is null && c.Scope.Pace is { } rp && c.PaceRead is { } pr
+                              && pr.Contains($" read there: {rp.ToString().ToLowerInvariant()} ", StringComparison.Ordinal) && !pr.Contains("; no speed", StringComparison.Ordinal) && !pr.Contains("; pace not", StringComparison.Ordinal);
+                Assert.True(fixedPace == c.Scope.Pace || reRead, $"'{e.Id}' count '{c.Class}' has the pace {c.Scope.Pace}");
+            }
         // the sprint row: a walking use gets its ends open, a sprinting use gets them
         string gwj = AccessBehaviours.PlayerGapWithoutJump;
         var walking = cal.ForScope(gwj, new AccessScopeClaim(Pace: AccessPace.Walk));
@@ -1613,11 +1622,81 @@ public class AccessCalibrationTests
         string run = AccessBehaviours.PlayerJumpRunningHeight;
         Assert.Equal([99f, 112f], cal.ForScope(run, new AccessScopeClaim(Pace: AccessPace.Run)).StrictEntries.Select(x => x.Value!.Value));
         Assert.Empty(cal.ForScope(run, new AccessScopeClaim(Pace: AccessPace.Sprint)).StrictEntries);
-        // a row whose pace the record does not fix reads "pace not recorded" for a use that needs one
-        Assert.Contains("pace not recorded", cal.ForScope(AccessBehaviours.PlayerStepUp, new AccessScopeClaim(Pace: AccessPace.Walk)).StrictHeldOpen, StringComparison.Ordinal);
+        // a row whose trials have no one pace reads how their pace was read for a use that needs one
+        Assert.Contains("no one pace was read for its trials", cal.ForScope(AccessBehaviours.PlayerStepUp, new AccessScopeClaim(Pace: AccessPace.Walk)).StrictHeldOpen, StringComparison.Ordinal);
         // the NPC head room: its walk
         Assert.Equal(136f, cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk)).Band.Strict);
         Assert.Null(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Run)).Band.Strict);
+    }
+    [Fact]
+    public void A_count_whose_trials_have_no_one_pace_says_how_their_pace_was_read()
+    {
+        // plan 13.95 B: a count with no single pace by the re-read carries the reading; a use that needs a pace reads the end open
+        // with that reading in place of "pace not recorded"
+        string id = AccessBehaviours.PlayerGapWithoutJump;
+        const string read = "Pace read from the recorded approach after the games: run 2; no speed can be read 2.";
+        var cal = ReadOrFail(ShippedWith(id, o =>
+        {
+            var c = o["counts"]!.AsArray().Select(c => c!.AsObject()).Single(c => c["at"]!.AsArray().Select(v => (float)v!).SequenceEqual([128f]));
+            c.Remove("pace"); c["paceRead"] = read;
+        }));
+        var k = cal.Entry(id).Counts.Single(c => c.At.SequenceEqual([128f]));
+        Assert.Equal((read, read, (AccessPace?)null), (k.PaceRead, k.Scope?.PaceRead, k.Scope?.Pace));
+        var walking = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk));
+        Assert.Null(walking.Band.Strict);
+        Assert.Equal("The strict end 128 u of 'player.gap-without-jump' is open for this use: no one pace was read for its trials, and this use is at a walk. " + read,
+                     walking.StrictHeldOpen);
+        Assert.Null(cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Sprint)).Band.Strict);
+    }
+
+    [Fact]
+    public void The_older_games_counts_carry_the_pace_their_recorded_approach_was_read_at()
+    {
+        // lab/RESULTS-pace-reread.md (plan 13.95 B, ruling 6): every count of the rows that read "pace not recorded" now says
+        var cal = ReadOrFail(File.ReadAllText(ShippedPath));
+        string[] rows = [AccessBehaviours.PlayerStepUp, AccessBehaviours.PlayerBodyHeight, AccessBehaviours.PlayerBodyRadius, AccessBehaviours.PlayerSlopeMesh,
+                         AccessBehaviours.PlayerSlopeMeshStand, AccessBehaviours.PlayerDropNoDamage, AccessBehaviours.PlayerPickLength,
+                         AccessBehaviours.PlayerPickSideReach, AccessBehaviours.PlayerAimLineSlit];
+        foreach (var id in rows)
+        {
+            var e = cal.Entry(id);
+            Assert.Contains(e.Evidence, p => p.Contains("RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7;", StringComparison.Ordinal));
+            foreach (var k in e.Counts)
+            {
+                Assert.True(k.Scope?.Pace is not null || k.PaceRead is not null, $"'{id}' count '{k.Class}' says nothing of its pace");
+                // the rule's "walk" for trials accelerating from a standing start or missing readings is never a walk (ruling 6)
+                Assert.NotEqual(AccessPace.Walk, k.Scope?.Pace);
+                if (k.PaceRead is { } pr && pr.Contains(" walk ", StringComparison.Ordinal))
+                    Assert.Contains("ruled after the data, plan 13.95 ruling 6", pr, StringComparison.Ordinal);
+            }
+        }
+        // the seven trials of ruling 6, in the counts that hold them
+        Assert.Equal(1, cal.Entry(AccessBehaviours.PlayerStepUp).Counts.Count(k => k.PaceRead?.Contains("pace not determined (accelerating from a standing start) 1", StringComparison.Ordinal) == true));
+        Assert.Single(cal.Entry(AccessBehaviours.PlayerBodyHeight).Counts, k => k.PaceRead?.Contains("pace not determined (readings missing) 1", StringComparison.Ordinal) == true);
+        // looks and placements: no pace applies
+        Assert.All(cal.Entry(AccessBehaviours.PlayerPickLength).Counts, k => Assert.StartsWith("no speed can be read: these are looks from a placed station", k.PaceRead, StringComparison.Ordinal));
+        Assert.All(cal.Entry(AccessBehaviours.PlayerSlopeMeshStand).Counts.Where(k => k.Games.Any(g => g.Game != "b1a")),
+                   k => Assert.StartsWith("no speed can be read: the player is placed on the ramp", k.PaceRead, StringComparison.Ordinal));
+        // ends whose every attempt ran: scoped to a run, open at a walk
+        foreach (var (id, band) in new[] { (AccessBehaviours.PlayerBodyRadius, new AccessBand(22, false, 24, true)), (AccessBehaviours.PlayerDropNoDamage, new AccessBand(640, false, 560, true)) })
+        {
+            var run = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
+            Assert.Equal(band, run.Band);
+            Assert.Equal((AccessPace.Run, AccessPace.Run), (run.StrictScope?.Pace, run.GenerousScope?.Pace));
+            var walk = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk));
+            Assert.Equal(new AccessBand(null, false, null, false), walk.Band);
+            Assert.StartsWith($"The strict end {band.Strict} u of '{id}' is open for this use: its trials were at a run, and this use is at a walk.", walk.StrictHeldOpen, StringComparison.Ordinal);
+        }
+        // the head room: 140 u refused at a run every time; 144 u passed by trials of no one pace
+        var hRun = cal.ForScope(AccessBehaviours.PlayerBodyHeight, new AccessScopeClaim(Pace: AccessPace.Run));
+        Assert.Equal(((float?)140f, (float?)null), (hRun.Band.Generous, hRun.Band.Strict));
+        Assert.StartsWith("The strict end 144 u of 'player.body-height' is open for this use: no one pace was read for its trials, and this use is at a run. Pace read from the recorded approach after the games:", hRun.StrictHeldOpen, StringComparison.Ordinal);
+        Assert.Contains("no speed can be read 1 (approach shorter than 0.3 s: 1)", hRun.StrictHeldOpen, StringComparison.Ordinal);
+        // the step: 27 u passed from standing starts and run-ups, so no one pace; a use with no pace reads it as before
+        var sWalk = cal.ForScope(AccessBehaviours.PlayerStepUp, new AccessScopeClaim(Pace: AccessPace.Walk));
+        Assert.Null(sWalk.Band.Strict);
+        Assert.Contains("no one pace was read for its trials, and this use is at a walk. Pace read from the recorded approach after the games: the 14 trials of its lane and start in b4, c1, c2 read there: run 7; no speed can be read 7 (approach shorter than 0.3 s: 7).", sWalk.StrictHeldOpen, StringComparison.Ordinal);
+        Assert.Equal(new AccessBand(48, false, 27, true), cal.ForVerdict(AccessBehaviours.PlayerStepUp).Band);
     }
     [Fact]
     public void A_count_held_open_settles_no_end_and_a_use_at_its_pace_is_shown_why()

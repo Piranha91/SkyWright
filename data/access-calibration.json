@@ -1446,7 +1446,8 @@
               "game": "b4",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in b4 read there: run 3; no speed can be read 3 (approach shorter than 0.3 s: 3)."
         },
         {
           "class": "closed box, nominal 20 u, stood 23.3 u up (b4; standing start and 464 u run-up)",
@@ -1461,7 +1462,8 @@
               "game": "b4",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in b4 read there: run 3; no speed can be read 3 (approach shorter than 0.3 s: 3)."
         },
         {
           "class": "closed box K024x, nominal 24 u, stood 27.3 u up (b4 6, c1 4, c2 4; standing start 64 u from the face and 464 u run-up)",
@@ -1489,7 +1491,8 @@
               "game": "c2",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 14 trials of its lane and start in b4, c1, c2 read there: run 7; no speed can be read 7 (approach shorter than 0.3 s: 7)."
         },
         {
           "class": "closed box, nominal 28 u, stood 31.2 u up (b4; standing start and 464 u run-up)",
@@ -1504,7 +1507,8 @@
               "game": "b4",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in b4 read there: run 3; no speed can be read 3 (approach shorter than 0.3 s: 3)."
         },
         {
           "class": "closed box, nominal 32 u, surface 35.2 u (b3, b4; all four approaches)",
@@ -1523,7 +1527,8 @@
               "game": "b4",
               "trials": 8
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 12 trials of its lane and start in b3, b4 read there: run 6; no speed can be read 6 (approach shorter than 0.3 s: 6)."
         },
         {
           "class": "closed box, nominal 36 u, surface 3.2-3.5 u above nominal",
@@ -1535,7 +1540,8 @@
               "game": "b4",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in b4 read there: run 3; no speed can be read 3 (approach shorter than 0.3 s: 3)."
         },
         {
           "class": "closed box, nominal 40 u, surface 3.2-3.5 u above nominal",
@@ -1551,7 +1557,8 @@
               "game": "b4",
               "trials": 8
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 12 trials of its lane and start in b3, b4 read there: run 6; no speed can be read 6 (approach shorter than 0.3 s: 6)."
         },
         {
           "class": "closed box, nominal 40 u, standing start, traced per frame (b6)",
@@ -1563,7 +1570,8 @@
               "game": "b6",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 3 trials of its lane and start in b6 read there: pace not determined 3 (measured 100.5 to 101.7 u/s)."
         },
         {
           "class": "open-sheet tile ledge (two horizontal sheets, open vertical face sheet), 20 u, row K (b3, b4)",
@@ -1582,7 +1590,8 @@
               "game": "b4",
               "trials": 14
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 24 trials of its lane and start in b3, b4 read there: run 11; pace not determined 1 (measured 442.3 u/s); no speed can be read 12 (approach shorter than 0.3 s: 12); the count holds 22 of them by game (b3 8, b4 14), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, 24 u, row K",
@@ -1601,7 +1610,8 @@
               "game": "b4",
               "trials": 16
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 24 trials of its lane and start in b3, b4 read there: run 12; no speed can be read 12 (approach shorter than 0.3 s: 12)."
         },
         {
           "class": "open-sheet tile ledge, 28 u, row K (standing 6/6, 200 u run-up 5/6, 464 u run-up 1/6, 20 degrees oblique 2/6)",
@@ -1620,7 +1630,8 @@
               "game": "b4",
               "trials": 16
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 24 trials of its lane and start in b3, b4 read there: run 12; no speed can be read 12 (approach shorter than 0.3 s: 12)."
         },
         {
           "class": "open-sheet tile ledge, 32 u, row K plus 3 traced (b3, b4, b6)",
@@ -1643,7 +1654,8 @@
               "game": "b6",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 27 trials of its lane and start in b3, b4, b6 read there: run 11; pace not determined 1 (measured 633.7 u/s); no speed can be read 15 (approach shorter than 0.3 s: 15); the count holds 26 of them by game (b3 8, b4 15, b6 3), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, 36 u, row K plus 3 traced (b3, b4, b6)",
@@ -1666,7 +1678,8 @@
               "game": "b6",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 27 trials of its lane and start in b3, b4, b6 read there: run 9; pace not determined 4 (measured 100.5 to 825.0 u/s); no speed can be read 14 (approach shorter than 0.3 s: 14); the count holds 23 of them by game (b3 6, b4 14, b6 3), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, 40 u, row K plus 3 traced (b3, b4, b6)",
@@ -1689,7 +1702,8 @@
               "game": "b6",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 27 trials of its lane and start in b3, b4, b6 read there: run 9; pace not determined 4 (measured 101.1 to 177.8 u/s); no speed can be read 14 (approach shorter than 0.3 s: 14); the count holds 22 of them by game (b3 6, b4 13, b6 3), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, 44 u, row K",
@@ -1708,7 +1722,8 @@
               "game": "b4",
               "trials": 16
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 24 trials of its lane and start in b3, b4 read there: run 11; pace not determined 1 (measured 131.5 u/s); no speed can be read 12 (approach shorter than 0.3 s: 11; no reading before the feature line: 1); the count holds 21 of them by game (b3 5, b4 16), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, 48 u, row K",
@@ -1732,7 +1747,8 @@
               "game": "b4",
               "trials": 16
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 24 trials of its lane and start in b3, b4 read there: run 12; no speed can be read 12 (approach shorter than 0.3 s: 12); the count holds 23 of them by game (b3 7, b4 16), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, L lanes, standing start: 24 u (b2; one b1a attempt unscored)",
@@ -1747,7 +1763,8 @@
               "game": "b2",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 5 trials of its lane and start in b2 read there: no speed can be read 5 (approach shorter than 0.3 s: 5); the count holds 6 of them by game (b2 6), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, L lanes, standing start: 32 u",
@@ -1766,7 +1783,8 @@
               "game": "b2",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a, b2 read there: no speed can be read 4 (approach shorter than 0.3 s: 4)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, standing start: 48 u",
@@ -1785,7 +1803,8 @@
               "game": "b2",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a, b2 read there: no speed can be read 4 (approach shorter than 0.3 s: 4)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, standing start: 40 u (b1a, b2)",
@@ -1804,7 +1823,8 @@
               "game": "b2",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a, b2 read there: no speed can be read 4 (approach shorter than 0.3 s: 3; no reading before the feature line: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 52 u, standing and running start",
@@ -1819,7 +1839,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 56 u, standing and running start",
@@ -1834,7 +1855,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 60 u, standing and running start",
@@ -1849,7 +1871,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 64 u, standing and running start",
@@ -1864,7 +1887,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 68 u, standing and running start",
@@ -1879,7 +1903,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 72 u, standing and running start",
@@ -1894,7 +1919,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 76 u, standing and running start",
@@ -1909,7 +1935,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 80 u, standing and running start",
@@ -1924,7 +1951,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 88 u, standing and running start",
@@ -1939,7 +1967,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 96 u, standing and running start",
@@ -1954,7 +1983,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 104 u, standing and running start",
@@ -1969,7 +1999,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 112 u, standing and running start",
@@ -1984,7 +2015,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 120 u, standing and running start",
@@ -1999,7 +2031,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 128 u, standing and running start",
@@ -2014,7 +2047,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 136 u, standing and running start",
@@ -2029,7 +2063,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1); the count holds 1 of them by game (b1a 1), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 144 u, standing and running start",
@@ -2044,7 +2079,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (no reading before the feature line: 1); the count holds 1 of them by game (b1a 1), which ones not recorded here."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 152 u, standing and running start",
@@ -2059,7 +2095,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 160 u, standing and running start",
@@ -2074,7 +2111,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 176 u, standing and running start",
@@ -2089,7 +2127,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "open-sheet tile ledge, L lanes, 192 u, standing and running start",
@@ -2104,7 +2143,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a read there: run 1; no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 2 of them by game (b1a 2), which ones not recorded here."
         },
         {
           "class": "player scale 0.95 and 1.08, one each: closed box, nominal 28 u",
@@ -2116,7 +2156,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: pace not determined 1 (measured 92.5 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "player scale 0.95 and 1.08, one each: closed box, nominal 32 u",
@@ -2128,7 +2169,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: no speed can be read 2 (approach shorter than 0.3 s: 2)."
         },
         {
           "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 32 u",
@@ -2140,7 +2182,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: pace not determined 1 (measured 92.4 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 36 u",
@@ -2152,7 +2195,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: pace not determined 1 (measured 93.9 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 40 u",
@@ -2164,7 +2208,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: pace not determined 1 (measured 92.3 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 44 u",
@@ -2176,7 +2221,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: pace not determined 1 (measured 92.4 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "closed box K032m (mesh), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
@@ -2193,7 +2239,8 @@
               "game": "c1",
               "trials": 9
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3)."
         },
         {
           "class": "closed box K036m (mesh), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 2, refused 6; 1 more ended on the floor behind the box, unscored",
@@ -2210,7 +2257,8 @@
               "game": "c1",
               "trials": 8
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 11 trials of its lane and start in c1 read there: run 6; pace not determined 2 (measured 92.9 to 93.8 u/s); no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 8 of them by game (c1 8), which ones not recorded here."
         },
         {
           "class": "closed box K040m (mesh), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 4, refused 2; 3 more ended on the floor behind the box, unscored",
@@ -2227,7 +2275,8 @@
               "game": "c1",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 6 of them by game (c1 6), which ones not recorded here."
         },
         {
           "class": "closed box K032v (convex), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
@@ -2244,7 +2293,8 @@
               "game": "c1",
               "trials": 9
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3)."
         },
         {
           "class": "closed box K036v (convex), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
@@ -2261,7 +2311,8 @@
               "game": "c1",
               "trials": 9
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 11 trials of its lane and start in c1 read there: run 6; pace not determined 1 (measured 93.1 u/s); pace not determined (accelerating from a standing start) 1 (measured 91.2 u/s, which the rule reads as a walk; ruled after the data, plan 13.95 ruling 6); no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 9 of them by game (c1 9), which ones not recorded here."
         },
         {
           "class": "closed box K040v (convex), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
@@ -2278,7 +2329,8 @@
               "game": "c1",
               "trials": 9
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3)."
         },
         {
           "class": "the six closed boxes from 20 degrees oblique, 100 u out (c1 18): every trial ended beside the box past its face, unscored",
@@ -2291,7 +2343,8 @@
               "game": "c1",
               "trials": 18
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 18 trials of its lane and start in c1 read there: no speed can be read 18 (approach shorter than 0.3 s: 18)."
         },
         {
           "class": "tile ledge K028a from a standing start, traced (c1 3)",
@@ -2307,7 +2360,8 @@
               "game": "c1",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 3 trials of its lane and start in c1 read there: pace not determined 2 (measured 93.9 to 101.1 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ledge K028a from the 464 u run-up (c1s 1, c1 3, traced): climbed 1 of 1 in c1s, 1 of 3 in c1",
@@ -2331,7 +2385,9 @@
               "game": "c1",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in c1, c1s read there: run 4.",
+          "pace": "run"
         }
       ],
       "evidence": [
@@ -2347,7 +2403,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -2386,7 +2443,9 @@
               "game": "b2",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a, b2 read there: run 4.",
+          "pace": "run"
         },
         {
           "class": "corridor 48 u, tile walls (b1a 1, b2 3)",
@@ -2406,7 +2465,9 @@
               "game": "b2",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a, b2 read there: run 4.",
+          "pace": "run"
         },
         {
           "class": "corridor 24 u control (b1a 2, b2 2)",
@@ -2425,7 +2486,8 @@
               "game": "b2",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 5 trials of its lane and start in b1a, b2 read there: run 5; the count holds 4 of them by game (b1a 2, b2 2), which ones not recorded here."
         },
         {
           "class": "corridor 24 u ladder",
@@ -2440,7 +2502,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 3 trials of its lane and start in b1a read there: run 3; the count holds 1 of them by game (b1a 1), which ones not recorded here."
         },
         {
           "class": "corridor 36 u ladder",
@@ -2455,7 +2518,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: pace not determined 1 (measured 235.1 u/s)."
         },
         {
           "class": "corridor 40 u ladder",
@@ -2470,7 +2534,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: run 1."
         },
         {
           "class": "corridor 52 u",
@@ -2485,7 +2550,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: run 1."
         },
         {
           "class": "corridor 56 u",
@@ -2500,7 +2566,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: run 1."
         },
         {
           "class": "corridor 60 u",
@@ -2515,7 +2582,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: run 1."
         },
         {
           "class": "corridor 64 u",
@@ -2530,7 +2598,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: run 1."
         },
         {
           "class": "corridor 96 u",
@@ -2545,7 +2614,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 3 trials of its lane and start in b1a read there: run 3; the count holds 1 of them by game (b1a 1), which ones not recorded here."
         },
         {
           "class": "corridor 72 u (b2; one b1a attempt unscored)",
@@ -2560,7 +2630,8 @@
               "game": "b2",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 3 trials of its lane and start in b2 read there: run 3."
         },
         {
           "class": "player scale 0.95 and 1.08: corridor 48 u (b6b)",
@@ -2572,7 +2643,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: run 2."
         },
         {
           "class": "player scale 0.95 and 1.08: corridor 44 u (b6b)",
@@ -2584,7 +2656,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: run 2."
         }
       ],
       "evidence": [
@@ -2594,7 +2667,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -2647,7 +2721,9 @@
               "game": "c1",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 12 trials of its lane and start in b2, b4, c1 read there: run 12; the count holds 11 of them by game (b2 2, b4 3, c1 6), which ones not recorded here.",
+          "pace": "run"
         },
         {
           "class": "ceiling 144 u, standing (b1a 1, b2 2, c1 6, c2 2)",
@@ -2675,7 +2751,8 @@
               "game": "c2",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 17 trials of its lane and start in b1a, b2, c1, c2 read there: run 16; no speed can be read 1 (approach shorter than 0.3 s: 1); the count holds 11 of them by game (b1a 1, b2 2, c1 6, c2 2), which ones not recorded here."
         },
         {
           "class": "ceiling 140 u, sneaking (b2 2, b4 3)",
@@ -2695,7 +2772,8 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in b2, b4 read there: pace not determined 5 (measured 219.7 to 223.1 u/s); pace not determined (readings missing) 1 (measured 84.8 u/s, which the rule reads as a walk; ruled after the data, plan 13.95 ruling 6); the count holds 5 of them by game (b2 2, b4 3), which ones not recorded here."
         },
         {
           "class": "ceiling 144 u, sneaking (b1a 1, b2 2)",
@@ -2715,7 +2793,8 @@
               "game": "b2",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a, b2 read there: pace not determined 4 (measured 221.5 to 317.0 u/s); the count holds 3 of them by game (b1a 1, b2 2), which ones not recorded here."
         },
         {
           "class": "ceiling 136 u, standing and sneaking (b1a, b2)",
@@ -2734,7 +2813,8 @@
               "game": "b2",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 8 trials of its lane and start in b1a, b2 read there: run 4; pace not determined 4 (measured 221.7 to 222.3 u/s)."
         },
         {
           "class": "ceiling 64 u control, standing (b1a 2, b2 2)",
@@ -2753,7 +2833,8 @@
               "game": "b2",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 5 trials of its lane and start in b1a, b2 read there: run 5; the count holds 4 of them by game (b1a 2, b2 2), which ones not recorded here."
         },
         {
           "class": "ceiling 160 u, standing and sneaking, one each",
@@ -2768,7 +2849,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1a read there: run 1; pace not determined 1 (measured 218.4 u/s)."
         },
         {
           "class": "ceiling 192 u, standing and sneaking, one each",
@@ -2783,7 +2865,8 @@
               "game": "b1a",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a read there: run 3; pace not determined 1 (measured 222.2 u/s); the count holds 2 of them by game (b1a 2), which ones not recorded here."
         },
         {
           "class": "player scale 0.95 and 1.08: ceiling 144 u (b6b)",
@@ -2795,7 +2878,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: run 2."
         },
         {
           "class": "player scale 0.95 and 1.08: ceiling 140 u (b6b)",
@@ -2807,7 +2891,8 @@
               "game": "b6b",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: run 2."
         },
         {
           "class": "ceiling 142 u, standing: passed 5 of 6 over all games, a frequency and never one outcome (c1: passed once, P3H142#c1, refused once, P3H142#c2; c3 re-scored after the game with the corrected control (plan 13.73, 13.74): passed 2 of 2; c3c: passed 2 of 2)",
@@ -2831,7 +2916,8 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in c1 read there: run 2; its trials in c3, c3c were not in that reading."
         },
         {
           "class": "ceiling 148 u, standing (c1 4, c3 re-scored after the game with the corrected control (plan 13.73, 13.74) 2, c3c 2)",
@@ -2855,7 +2941,8 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in c1 read there: run 4; its trials in c3, c3c were not in that reading."
         }
       ],
       "observations": [
@@ -2889,7 +2976,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -2969,7 +3057,8 @@
               "game": "b2",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b1a, b2 read there: no speed can be read 4 (approach shorter than 0.3 s: 4)."
         },
         {
           "class": "tile ramp 47 degrees (b2 3, b4 3)",
@@ -2989,7 +3078,8 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in b2, b4 read there: no speed can be read 6 (approach shorter than 0.3 s: 6)."
         },
         {
           "class": "tile ramp 48 degrees (b1a 1, b2 2, b4 3)",
@@ -3012,7 +3102,8 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 7 trials of its lane and start in b1a, b2, b4 read there: no speed can be read 7 (approach shorter than 0.3 s: 7); the count holds 6 of them by game (b1a 1, b2 2, b4 3), which ones not recorded here."
         },
         {
           "class": "tile ramp 20 degrees",
@@ -3027,7 +3118,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 30 degrees",
@@ -3042,7 +3134,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 36 degrees",
@@ -3057,7 +3150,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 40 degrees",
@@ -3072,7 +3166,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 42 degrees",
@@ -3087,7 +3182,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 44 degrees",
@@ -3102,7 +3198,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 50 degrees",
@@ -3117,7 +3214,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 53 degrees",
@@ -3132,7 +3230,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 60 degrees",
@@ -3147,7 +3246,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 70 degrees",
@@ -3162,7 +3262,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 47 degrees, space tapped every 0.6 s for 10 s, reached the landing",
@@ -3174,7 +3275,8 @@
               "game": "b1b",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1b read there: pace not determined 1 (measured 281.0 u/s)."
         },
         {
           "class": "tile ramp 48 degrees, space tapped every 0.6 s for 10 s, reached the landing",
@@ -3186,7 +3288,8 @@
               "game": "b1b",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1b read there: pace not determined 1 (measured 271.1 u/s)."
         },
         {
           "class": "tile ramp 50 degrees, space tapped every 0.6 s for 10 s, reached the landing",
@@ -3198,7 +3301,8 @@
               "game": "b1b",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1b read there: pace not determined 1 (measured 252.5 u/s)."
         },
         {
           "class": "tile ramp 53 degrees, space tapped every 0.6 s for 10 s, reached the landing",
@@ -3210,7 +3314,8 @@
               "game": "b1b",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b1b read there: pace not determined 2 (measured 268.0 to 268.3 u/s); the count holds 1 of them by game (b1b 1), which ones not recorded here."
         },
         {
           "class": "tile ramp 60 degrees, space tapped every 0.6 s for 10 s, reached the landing",
@@ -3222,7 +3327,8 @@
               "game": "b1b",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1b read there: pace not determined 1 (measured 277.7 u/s)."
         }
       ],
       "evidence": [
@@ -3232,7 +3338,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1b",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -3279,7 +3386,8 @@
               "game": "c2",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: the player is placed on the ramp, with no approach, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "tile ramp 47 degrees, placed (b2 2, b4 1, c1 2, c2 2)",
@@ -3307,7 +3415,8 @@
               "game": "c2",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: the player is placed on the ramp, with no approach, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "tile ramp 48 degrees, placed",
@@ -3326,7 +3435,8 @@
               "game": "b4",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: the player is placed on the ramp, with no approach, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "tile ramp 50 degrees, placed",
@@ -3345,7 +3455,8 @@
               "game": "b4",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: the player is placed on the ramp, with no approach, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "tile ramp 53 degrees, placed",
@@ -3364,7 +3475,8 @@
               "game": "b4",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: the player is placed on the ramp, with no approach, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "tile ramp 60 degrees, placed",
@@ -3383,7 +3495,8 @@
               "game": "b4",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: the player is placed on the ramp, with no approach, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "tile ramp 70 degrees, placed",
@@ -3402,7 +3515,8 @@
               "game": "b4",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: the player is placed on the ramp, with no approach, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "tile ramp 20 degrees, released mid-rise, stood 2 s",
@@ -3414,7 +3528,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 30 degrees, released mid-rise, stood 2 s",
@@ -3426,7 +3541,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 36 degrees, released mid-rise, stood 2 s",
@@ -3438,7 +3554,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 40 degrees, released mid-rise, stood 2 s",
@@ -3450,7 +3567,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 42 degrees, released mid-rise, stood 2 s",
@@ -3462,7 +3580,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 44 degrees, released mid-rise, stood 2 s",
@@ -3474,7 +3593,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         },
         {
           "class": "tile ramp 46 degrees, released mid-rise, stood 2 s",
@@ -3486,7 +3606,8 @@
               "game": "b1a",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b1a read there: no speed can be read 1 (approach shorter than 0.3 s: 1)."
         }
       ],
       "evidence": [
@@ -3496,7 +3617,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -7361,7 +7483,9 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b2, b4 read there: run 4.",
+          "pace": "run"
         },
         {
           "class": "drop 600 u (b2 1 lost 0.03 at 600.1 u, b4 3)",
@@ -7380,7 +7504,8 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b2, b4 read there: run 4."
         },
         {
           "class": "drop 640 u (b2 1, b4 3)",
@@ -7400,7 +7525,9 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b2, b4 read there: run 4.",
+          "pace": "run"
         },
         {
           "class": "drop 128 u",
@@ -7415,7 +7542,8 @@
               "game": "b2",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b2 read there: run 1."
         },
         {
           "class": "drop 256 u",
@@ -7430,7 +7558,8 @@
               "game": "b2",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b2 read there: run 1."
         },
         {
           "class": "drop 384 u",
@@ -7445,7 +7574,8 @@
               "game": "b2",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b2 read there: run 1."
         },
         {
           "class": "drop 448 u",
@@ -7460,7 +7590,8 @@
               "game": "b2",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b2 read there: run 1."
         },
         {
           "class": "drop 512 u",
@@ -7475,7 +7606,8 @@
               "game": "b2",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b2 read there: run 1."
         },
         {
           "class": "drop 704 u",
@@ -7490,7 +7622,8 @@
               "game": "b2",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 1 trial of its lane and start in b2 read there: run 1."
         },
         {
           "class": "drop 720 u",
@@ -7505,7 +7638,8 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 3 trials of its lane and start in b4 read there: run 3."
         },
         {
           "class": "drop 800 u",
@@ -7524,7 +7658,8 @@
               "game": "b4",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in b2, b4 read there: run 5; pace not determined 1 (measured 419.1 u/s); the count holds 3 of them by game (b2 1, b4 2), which ones not recorded here."
         },
         {
           "class": "drop 900 u",
@@ -7539,7 +7674,8 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 3 trials of its lane and start in b4 read there: run 3."
         },
         {
           "class": "drop 1024 u",
@@ -7558,7 +7694,8 @@
               "game": "b4",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in b2, b4 read there: run 6; the count holds 4 of them by game (b2 1, b4 3), which ones not recorded here."
         },
         {
           "class": "drop 800 u at base health 1000",
@@ -7570,7 +7707,8 @@
               "game": "b4",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 5 trials of its lane and start in b4 read there: run 4; pace not determined 1 (measured 419.1 u/s); the count holds 2 of them by game (b4 2), which ones not recorded here."
         },
         {
           "class": "drop 1024 u at base health 1000",
@@ -7582,7 +7720,8 @@
               "game": "b4",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 5 trials of its lane and start in b4 read there: run 5; the count holds 2 of them by game (b4 2), which ones not recorded here."
         },
         {
           "class": "drop 800 u at Novice",
@@ -7594,7 +7733,8 @@
               "game": "b6b",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b6b read there: run 3; pace not determined 1 (measured 313.5 u/s); the count holds 3 of them by game (b6b 3), which ones not recorded here."
         },
         {
           "class": "drop 1024 u at Novice",
@@ -7606,7 +7746,8 @@
               "game": "b6b",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 4 trials of its lane and start in b6b read there: run 4."
         },
         {
           "class": "drop 800 u at Legendary, fDiffMultHPToPCL 3.0 (c1 2): lost 76.34 and 76.35, the Adept figure",
@@ -7619,7 +7760,9 @@
               "game": "c1",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in c1 read there: run 6; the count holds 2 of them by game (c1 2), which ones not recorded here.",
+          "pace": "run"
         },
         {
           "class": "drop 1024 u at Legendary, fDiffMultHPToPCL 3.0 (c1 2): lost 230.59 and 227.93",
@@ -7632,7 +7775,9 @@
               "game": "c1",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in c1 read there: run 2.",
+          "pace": "run"
         },
         {
           "class": "drop 800 u at Legendary with the Adept multiplier fDiffMultHPToPCN set to 0.25 (c1 2): lost 76.33 and 76.34, no effect",
@@ -7645,7 +7790,9 @@
               "game": "c1",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in c1 read there: run 6; the count holds 2 of them by game (c1 2), which ones not recorded here.",
+          "pace": "run"
         },
         {
           "class": "drop 800 u at Legendary with fDiffMultHPToPCL set to 0.25 (c1 2): lost 19.09 and 19.09, a quarter of the Adept figure",
@@ -7658,7 +7805,9 @@
               "game": "c1",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 6 trials of its lane and start in c1 read there: run 6; the count holds 2 of them by game (c1 2), which ones not recorded here.",
+          "pace": "run"
         }
       ],
       "evidence": [
@@ -7673,7 +7822,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2S.md (4. Fall arms)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C2.md (4. Fall arms)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2add.md (Falls under fDiffMultHPToPCL)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.52 (3), 13.57 (4))"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.52 (3), 13.57 (4))",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -7707,7 +7857,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "flat panel, first person standing: no prompt at 180.0 u, fine passes (b5)",
@@ -7723,7 +7874,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "chair, first person standing: prompt at 176.9 u eye to collision, fine passes (b5)",
@@ -7738,7 +7890,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "chair, first person standing: no prompt at 182.5 u, fine passes (b5 4), the same ray repeated (c1 2, c2 2)",
@@ -7763,7 +7916,8 @@
               "game": "c2",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "chair, first person sneaking: prompt at 173.7 u eye to collision, fine passes (b5 4), the same ray repeated (c1 2, c2 2)",
@@ -7788,7 +7942,8 @@
               "game": "c2",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "chair, first person sneaking: no prompt at 180.1 u, fine passes (b5)",
@@ -7804,7 +7959,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "flat panel and chair, first person: every look at or under 180 u eye to collision (b5)",
@@ -7816,7 +7972,8 @@
               "game": "b5",
               "trials": 41
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "flat panel and chair, first person: every look over 180 u eye to collision (b5)",
@@ -7828,7 +7985,8 @@
               "game": "b5",
               "trials": 65
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "chest, first person standing: prompt at 178 u feet to origin, gone at 184 u (fine passes, b5)",
@@ -7840,7 +7998,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "door, first person standing: prompt at 184 u feet to origin, gone at 190 u (b5)",
@@ -7852,7 +8011,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "chair, first person standing: prompt at 138 u feet to origin, gone at 144 u (b5)",
@@ -7864,7 +8024,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "lever, first person standing: prompt at 90 u feet to origin, gone at 96 u (b5)",
@@ -7876,7 +8037,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "controls well inside and well outside each band, two per view, 17 views: shown inside and hidden outside (b5)",
@@ -7888,7 +8050,8 @@
               "game": "b5",
               "trials": 34
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "fActivatePickLength halved to 90: chest edge moved to 60-80 u (b5)",
@@ -7900,7 +8063,8 @@
               "game": "b5",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "iActivatePickLength set to 300: chest edge stayed at 180-200 u (b5)",
@@ -7912,7 +8076,8 @@
               "game": "b5",
               "trials": 1
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         }
       ],
       "evidence": [
@@ -7926,7 +8091,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-22",
       "owner": "Claude lab",
@@ -8088,7 +8254,8 @@
               "game": "c1",
               "trials": 8
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "slit 2 u, vertical and horizontal (c1 8)",
@@ -8105,7 +8272,8 @@
               "game": "c1",
               "trials": 8
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "slit 3 u, vertical and horizontal (b5 8, c1 16, c2 16)",
@@ -8130,7 +8298,8 @@
               "game": "c2",
               "trials": 16
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "slit 5 u, vertical and horizontal (b5)",
@@ -8145,7 +8314,8 @@
               "game": "b5",
               "trials": 8
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "slit 8 u, vertical and horizontal (b5)",
@@ -8160,7 +8330,8 @@
               "game": "b5",
               "trials": 8
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "closed panels, 0 u, vertical and horizontal (b5 8, c1 16, c2 16)",
@@ -8185,7 +8356,8 @@
               "game": "c2",
               "trials": 16
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "no panels control (b5)",
@@ -8197,7 +8369,8 @@
               "game": "b5",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         }
       ],
       "evidence": [
@@ -8207,7 +8380,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c1s",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -8254,7 +8428,8 @@
               "game": "c1",
               "trials": 135
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "RDoor: c1 looks the rule credits at R 16.0, every one named by the game (204 named, 12 missed: 4 real, 8 within one bracket of an edge; none credited that the game did not name)",
@@ -8271,7 +8446,8 @@
               "game": "c1",
               "trials": 192
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "RChest: c1 looks whose aim line passed 17.35 to 17.84 u to the side of the chest (past its Havok radius), the nearest outside 17.3 u: none named (0 of 3; SilRChestS0H0e1b1 and e34b1 at 17.84, S1Ve6b1 at 17.35)",
@@ -8289,7 +8465,8 @@
               "game": "c1",
               "trials": 3
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "blocked side BS, aim 10 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
@@ -8306,7 +8483,8 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "blocked side BS, aim 12 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
@@ -8323,7 +8501,8 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "blocked side BS, aim 14 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
@@ -8340,7 +8519,8 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "blocked side BS, aim 16 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
@@ -8357,7 +8537,8 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "blocked side BS, aim 18 u beside the chest's box side: named with the blocker enabled 4 of 4 (c3 2, c3c 2), and named in both phases without it 8 of 8: not cut",
@@ -8374,7 +8555,8 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "blocked side BS, aim 22 u beside the chest's box side: named 0 of 12 over the three phases (c3 6, c3c 6): no side reach here",
@@ -8391,7 +8573,8 @@
               "game": "c3c",
               "trials": 6
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "blocked side, direct control BSd (chest centred on the aim line): named 8 of 8 (c3 4, c3c 4)",
@@ -8408,7 +8591,8 @@
               "game": "c3c",
               "trials": 4
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         },
         {
           "class": "blocked side, outer control BSo (chest side 60 u from the aim line): named 0 of 24 (c3 12, c3c 12)",
@@ -8425,7 +8609,8 @@
               "game": "c3c",
               "trials": 12
             }
-          ]
+          ],
+          "paceRead": "no speed can be read: these are looks from a placed station, and the player does not walk, so no pace applies (lab/RESULTS-pace-reread.md, section 4 notes)"
         }
       ],
       "observations": [
@@ -8549,7 +8734,8 @@
         "settling: the scans rest on game c1 alone; the vertical scans of c2s and c2 give edge points, not looks scored at R 16.0 or R 17.3, so both ends stay open until those games' looks are replayed through the scan-shapes rule",
         "exposures outside the candidate generous end: impl/Scal/t9/exposures9.py over lab/scan-shapes/looks.json (game c1) with the frozen scoring (model.py --thin-bare --cyl), per target and distance band in impl/Scal/t9/exposures9.json; the lever is left out (its rest pose is not established) and the map panel is static (no side reach)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (item 8)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-PREP-C3.md (Item 8)"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-PREP-C3.md (Item 8)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
