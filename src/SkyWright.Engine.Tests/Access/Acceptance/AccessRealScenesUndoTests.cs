@@ -66,6 +66,31 @@ public partial class AccessRealScenesTests
         Assert.Equal(544, X(source.Build(AccessArms.Combined, [])));
     }
 
+    /// <summary>A setup with changes put back holds its rooms' scenes, and a search asks for many: the source keeps what each cost
+    /// and why one was refused, never the setup, so it is gone when the search lets go of it.</summary>
+    [Fact]
+    public void A_setup_with_changes_put_back_is_let_go_when_its_asker_lets_go()
+    {
+        var (s, hall, _) = DividedHall.Build("Ru9");
+        using var _s = s;
+        var crate = s.F.Master.Solid(hall, new Vector3(400, 64, 0), new Vector3(32, 128, 256));
+        var mover = s.F.Plugin("Mover"); mover.Move(crate, new Vector3(544, 64, 0));
+        var (_, _, source, _) = Inputs(s, [s.F.Master, mover]);
+        var asked = Ask();
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true); GC.WaitForPendingFinalizers(); }
+        Assert.False(asked.TryGetTarget(out _), "the source still holds the setup with a change put back after its asker let go of it");
+        Assert.Single(source.Undone);
+        GC.KeepAlive(source);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        WeakReference<IAccessArmView> Ask()
+        {
+            var b = source.Build(AccessArms.Combined, [new RepairUnit(RepairUnitKind.PlacedReference, crate.Key.ToString(), mover.FileName, UndoKind.ReferencePutBack)], AccessArms.WithoutSelection);
+            Assert.Null(b.Failure); Assert.NotNull(b.View!.Scene(hall.Cell.ToString()));
+            return new(b.View!);
+        }
+    }
+
     [Fact]
     public void A_replaced_model_is_read_from_the_earlier_setups_files()
     {

@@ -56,8 +56,12 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     readonly List<IDisposable> _owners = new();
     /// <summary>The setups opened, by the name they were asked for: what an undo starts from and goes back to.</summary>
     readonly Dictionary<string, AccessOpenedArm> _opened = new(StringComparer.Ordinal);
-    /// <summary>Every setup asked for with changes put back, in order, and the seconds giving it took (its rooms are read after).</summary>
-    public readonly List<(AccessArmBuild Build, double Seconds)> Undone = new();
+    /// <summary>What one setup asked for with changes put back cost: the changes, why it was refused (null: given), the seconds giving
+    /// it took, and the seconds each of its rooms took to read since. The setup itself, which holds its rooms' scenes, is not kept.</summary>
+    public sealed record UndoneSetup(IReadOnlyList<RepairUnit> Undo, string? Failure, double Seconds, IReadOnlyDictionary<string, double>? RoomSeconds);
+
+    /// <summary>Every setup asked for with changes put back, in order.</summary>
+    public readonly List<UndoneSetup> Undone = new();
     AccessOpenedArm? _combined, _previousArm;
     AccessArmBuild? _previous;
 
@@ -149,7 +153,7 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
         AccessArmBuild b;
         try { b = PutBack(arm, undo, baseline); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { b = new(arm, undo, [], null, $"the plugins could not be read again ({ex.Message.TrimEnd('.')})"); }
-        Undone.Add((b, sw.Elapsed.TotalSeconds));
+        Undone.Add(new(undo, b.Built ? null : b.Failure ?? "not said", sw.Elapsed.TotalSeconds, (b.View as AccessReadArmView)?.SceneSeconds));
         return b;
     }
 

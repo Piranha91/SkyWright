@@ -17,7 +17,7 @@ public static class AccessUndoRun
     public static string Run(Input input, Action<string> log)
     {
         static string N(double s) => s.ToString("0.000", CultureInfo.InvariantCulture);
-        static double Rooms(AccessArmBuild b) => b.View is AccessReadArmView v ? v.SceneSeconds.Values.Sum() : 0;
+        static double Rooms(AccessRealScenes.UndoneSetup b) => b.RoomSeconds?.Values.Sum() ?? 0;
         var clock = Stopwatch.StartNew();
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
         var calibration = AccessCalibration.ReadFile(input.Calibration, allowTest: true);
@@ -49,9 +49,9 @@ public static class AccessUndoRun
         md.AppendLine($"| setups opened and compared (s) | {N(opened)} |\n| the check (s) | {N(check)} |\n| uses, lost | {result.Uses.Count}, {result.Uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.Lost)} |");
         md.AppendLine($"| cause searches, sets of changes tried, searches stopped at their budget | {result.Work.CauseSearches}, {result.Work.UndoSetsTried}, {result.Work.BudgetStops} |");
         if (bySearch.Count > 0)
-            md.AppendLine($"| setups with changes put back: given, refused | {bySearch.Count(b => b.Build.Built)}, {bySearch.Count(b => !b.Build.Built)} |"
+            md.AppendLine($"| setups with changes put back: given, refused | {bySearch.Count(b => b.Failure is null)}, {bySearch.Count(b => b.Failure is not null)} |"
                           + $"\n| giving one (s): median, longest | {N(Median(bySearch.Select(b => b.Seconds)))}, {N(bySearch.Max(b => b.Seconds))} |"
-                          + $"\n| reading its rooms (s): median, longest | {N(Median(bySearch.Select(b => Rooms(b.Build))))}, {N(bySearch.Max(b => Rooms(b.Build)))} |");
+                          + $"\n| reading its rooms (s): median, longest | {N(Median(bySearch.Select(Rooms)))}, {N(bySearch.Max(Rooms))} |");
         md.AppendLine($"| peak working set (MB) | {Peak():N0} |");
         md.AppendLine("\n| outcome | uses |\n|---|---|");
         foreach (var g in result.Uses.GroupBy(u => $"{u.Outcome.Kind} at {u.Outcome.Step}{(u.Outcome.Reason is { } r ? $" ({r.Code})" : "")}").OrderByDescending(g => g.Count())) md.AppendLine($"| {g.Key} | {g.Count()} |");
@@ -66,7 +66,6 @@ public static class AccessUndoRun
         void Save() => File.WriteAllText(Path.Combine(input.Output, "undo.md"), md.ToString());
         Save();
         File.WriteAllText(Path.Combine(input.Output, "undo-uses.json"), AccessJson.Write(result));
-        source.Undone.Clear();
         var alone = new List<(bool Given, double Seconds, double Rooms)>();
 
         md.AppendLine("\n## Each change of the rooms put back alone\n\n| room | change | kind | given in (s) | its room read in (s) | answer |\n|---|---|---|---|---|---|");
@@ -77,10 +76,8 @@ public static class AccessUndoRun
                 if (UnitOf(d, combined.Read, FormKey.Factory(cell)) is not { } unit) continue;
                 var b = source.Build(AccessArms.Combined, [unit], orders.Previous.Arm);
                 bool read = b.View?.Scene(cell) is not null;
-                md.AppendLine($"| {view.Place(cell)} | {d.Key} of {unit.Plugin} | {unit.Undo} | {N(source.Undone[^1].Seconds)} | {N(Rooms(b))} | {b.Failure ?? (read ? "given" : "given, and its room could not be read")} |");
-                // only its figures are kept: a setup holds its rooms' scenes for as long as it is held
-                alone.Add((b.Built, source.Undone[^1].Seconds, Rooms(b)));
-                source.Undone.Clear();
+                md.AppendLine($"| {view.Place(cell)} | {d.Key} of {unit.Plugin} | {unit.Undo} | {N(source.Undone[^1].Seconds)} | {N(Rooms(source.Undone[^1]))} | {b.Failure ?? (read ? "given" : "given, and its room could not be read")} |");
+                alone.Add((b.Built, source.Undone[^1].Seconds, Rooms(source.Undone[^1])));
             }
         if (alone.Count > 0)
             log($"   {alone.Count} changes put back alone: {alone.Count(b => b.Given)} given; giving one {N(Median(alone.Select(b => b.Seconds)))} s, longest {N(alone.Max(b => b.Seconds))} s; reading its room {N(Median(alone.Select(b => b.Rooms)))} s");
