@@ -159,6 +159,7 @@ public static class AccessJoin
     };
 
     public const string NoConnectionShown = "which broken connection this repair restores was not shown";
+    public const string NoLinkShown = "which links to other navmeshes this repair restores was not shown";
     public const string SeveralFit = "it fits more than one of the connections this repair restores";
 
     /// <summary>Why a row about the same navmesh could not be compared with the finding, or null when it was compared and is
@@ -166,6 +167,8 @@ public static class AccessJoin
     static string? NotCompared(OtherCheckRow row, AccessFinding f) =>
         row.LostConnection is not { } named ? row.NotComparable
         : f.LostConnections.Count == 0 ? NoConnectionShown
+        // edges inside one navmesh only: whether the repair restores a link to another navmesh too was left out, not answered
+        : named.Kind == AccessConnectionKind.NavmeshLink && f.LostConnections.All(l => l.Kind != AccessConnectionKind.NavmeshLink) ? NoLinkShown
         : f.LostConnections.Count(l => l.Problem() is null && l.Same(named)) > 1 ? SeveralFit : null;
 
     static bool SameRecord(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);

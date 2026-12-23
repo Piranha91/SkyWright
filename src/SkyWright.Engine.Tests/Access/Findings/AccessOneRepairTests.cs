@@ -105,6 +105,8 @@ public class AccessOneRepairTests
         }
         Open(Cut(Link()), Broken(to: null), "that warning was saved without the triangle its link leads to");
         Open(Cut(), Broken(), "which broken connection this repair restores was not shown");
+        // the NPC check named only edges inside the navmesh
+        Open(Cut(Edge(1, 2)), Broken(), "which links to other navmeshes this repair restores was not shown");
         // the warning names no source triangle and two restored links lead to its triangle
         Open(Cut(Link(from: 5), Link(from: 6)), Broken(), "it fits more than one of the connections this repair restores");
         var many = Assert.Single(Join(Cut(), Broken(), Broken(to: 7)).Warnings);
