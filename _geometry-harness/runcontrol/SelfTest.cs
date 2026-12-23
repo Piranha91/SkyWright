@@ -21,6 +21,14 @@ public static partial class SelfTest
         return _red == 0 ? 0 : 1;
     }
 
+    public static int RunAccessJoin()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestAccessJoin.Run(Case);
+        Console.WriteLine($"access join: {_green} passed, {_red} failed");
+        return _red == 0 ? 0 : 1;
+    }
+
     public static int RunPairs()
     {
         _green = _red = _skipped = 0;
@@ -213,6 +221,7 @@ public static partial class SelfTest
         EvaluateStageCases();
         SelfTestFinalize.RunBundle(Case);
         SelfTestNames.Run(Case);
+        SelfTestAccessJoin.Run(Case);
         SelfTestFinalize.RunRows(Case);
         EntryCopyCases();
         SelfTestFinalize.RunOwnCases(Case);

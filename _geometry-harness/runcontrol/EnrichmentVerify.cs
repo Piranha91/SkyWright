@@ -13,7 +13,7 @@ public static class EnrichmentVerify
     static string Text(object? v) => PyValue.Truthy(v) ? Ev.Str(v) : "";
 
     /// <summary>The enrichment kinds this SkyWright derives and checks; a row of any other kind goes to `unknown`.</summary>
-    public static readonly string[] Kinds = ["names", "order-geometry"];
+    public static readonly string[] Kinds = ["names", "order-geometry", AccessJoinBundle.Kind];
 
     public static void Verify(string d, PyDict manifest, PyDict plan, Action<string, object?, string> defect, Func<string, string?> sha,
         Action<PyDict> unknown)
@@ -57,10 +57,13 @@ public static class EnrichmentVerify
                         defect("enrichment-source-foreign", e["path"],
                             $"names were read from {Ev.Str(Ev.G(x, "plugin"))} with bytes the plan does not record");
             }
+            // the joined access file and its recheck: AccessJoinBundle.Verify, below
+            else if (Ev.Eq(kind, AccessJoinBundle.Kind)) continue;
             // a kind this SkyWright neither derives nor checks: the caller says what that means for this bundle
             else unknown(e);
         }
         VerifyNamesStatus(d, manifest, defect);
+        AccessJoinBundle.Verify(d, manifest, defect);
     }
 
     // The names step's statement against the files; a manifest with no statement predates the step.

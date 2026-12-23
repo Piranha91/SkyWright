@@ -13,6 +13,9 @@ public sealed class BundleArgs
     /// library to bundle a run of its own; runcontrol's own command never sets it).</summary>
     public bool CopyOnly;
     public List<string> ReaderEnv = [], ModName = [];
+    /// <summary>An earlier joined access file (bundle --access-base): the access join step also writes the recheck of every
+    /// earlier row and warning against this run's checks.</summary>
+    public string? AccessBase;
     /// <summary>Another program's run folders whose files are written once and never changed, so the bundle hard-links
     /// them instead of copying (relative to the run); runcontrol's own command links none.</summary>
     public List<string> LinkedFolders = [];
@@ -204,6 +207,7 @@ public static class Bundle
 
         var evidence = new List<object?>();
         PyDict st;
+        PyDict? access = null;
         using (var record = RunLog.Begin("evalrun-bundle", new RunOptions { StageSource = StageSource.Counted }))
         {
             try
@@ -246,6 +250,26 @@ public static class Bundle
                     }
                 }
                 record.Advance();
+                // the access join step: the NPC and player checks' results joined, or a view of one check only, stated
+                // a run that planned neither access check records no access-join stage
+                if (AccessJoinBundle.Planned(outDir) || a.AccessBase != null)
+                {
+                    record.Stage("access-join", total: 1, unit: "joins");
+                    if (VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
+                        access = new PyDict { ["status"] = "refused", ["sentence"] = "The access join was not run because the bundle does not verify (see its verify.json)." };
+                    else
+                    {
+                        access = AccessJoinBundle.Step(outDir, a.AccessBase);
+                        if (access != null && VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
+                        {
+                            const string msg = "the access join was written but the bundle no longer verifies; see its verify.json";
+                            Console.Error.WriteLine(ScanRefusal.Line($"{msg}"));
+                            record.Refuse(msg, Exit.Judgement);
+                            return Exit.Judgement;
+                        }
+                    }
+                    record.Advance();
+                }
                 // the order step: whether the evaluated pair's order is a choice, in one sentence
                 record.Stage("order", total: 1, unit: "statements");
                 OrderEnrichment.Step(outDir);
@@ -260,6 +284,8 @@ public static class Bundle
         Console.Out.WriteLine($"bundle: {evidence.Count} evidence file(s) under {outDir}");
         (st["status"] is "refused" or "skipped" or "partial" ? Console.Error : Console.Out)
             .WriteLine($"names: {Ev.Str(st["status"])}: {Ev.Str(st["sentence"])}");
+        if (access != null)
+            (access["status"] is "joined" ? Console.Out : Console.Error).WriteLine($"access join: {Ev.Str(access["status"])}: {Ev.Str(access["sentence"])}");
         return Exit.Ok;
     }
 
