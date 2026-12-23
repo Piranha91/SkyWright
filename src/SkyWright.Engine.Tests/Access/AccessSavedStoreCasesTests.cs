@@ -70,36 +70,67 @@ public class AccessSavedStoreCasesTests
     {
         using var d = new Dir();
         var key = new AccessSavedKey(Parts());
-        // two results for the same key, large enough that a write takes a while
-        string a = "[" + string.Join(",", Enumerable.Repeat("\"a\"", 40_000)) + "]", b = "[" + string.Join(",", Enumerable.Repeat("\"b\"", 40_000)) + "]";
+        // each writer's result of each round is its own, for the same key, large enough that a write takes a while
+        static string Text(int writer, int round) => "[" + string.Join(",", Enumerable.Repeat($"\"{(char)('a' + writer)}{round}\"", 40_000)) + "]";
+        // which writer's which round a result is; null when it is not one whole result a writer wrote
+        static (int Writer, int Round)? Of(string result) =>
+            result.IndexOf('"', 2) is var end and > 3 && result[2] is 'a' or 'b' && int.TryParse(result.AsSpan(3, end - 3), out int round) && Text(result[2] - 'a', round) == result
+                ? (result[2] - 'a', round) : null;
+        const int rounds = 60, reads = 20;
         var faults = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        int hits = 0;
-        using var stop = new CancellationTokenSource();
-        void Write(string result)
+        var limit = System.Diagnostics.Stopwatch.StartNew();
+        int hits = 0, writing = 2;
+        int[] lastRound = [-1, -1];
+        using var reading = new ManualResetEventSlim();
+        // The reader and the writers have threads of their own, and no writer starts before the reader has looked once: a pool task
+        // may be given no thread until the writers are done. The writers go on until the reader has read beside them.
+        void Read()
         {
-            for (int i = 0; i < 60; i++)
-                try { AccessSavedResults.Save(d.Path, Saved(result)); }
-                catch (Exception ex) { faults.Enqueue($"a writer failed: {ex.GetType().Name}: {ex.Message}"); }
-        }
-        var reader = Task.Run(() =>
-        {
-            while (!stop.IsCancellationRequested)
+            int[] seen = [-1, -1];
+            while (Volatile.Read(ref writing) > 0)
                 try
                 {
                     var f = AccessSavedResults.Find(d.Path, Room, Place, key);
-                    if (f.Hit is { } h) { Interlocked.Increment(ref hits); if (h.Result != a && h.Result != b) faults.Enqueue("the reader was given a result neither writer wrote"); }
+                    if (f.Hit is { } h)
+                    {
+                        if (Of(h.Result) is not { } r) faults.Enqueue("the reader was given a result neither writer wrote");
+                        else if (r.Round < seen[r.Writer]) faults.Enqueue("the reader was given a writer's earlier result after its later one");
+                        else { seen[r.Writer] = r.Round; if (Volatile.Read(ref writing) == 2) Interlocked.Increment(ref hits); }
+                    }
                     else if (f.Why is not null) faults.Enqueue($"the reader saw a damaged file: {f.Why}");
+                    reading.Set();
                 }
-                catch (Exception ex) { faults.Enqueue($"the reader failed: {ex.GetType().Name}: {ex.Message}"); }
-        });
-        Task.WaitAll(Task.Run(() => Write(a)), Task.Run(() => Write(b)));
-        stop.Cancel();
-        reader.Wait();
+                catch (Exception ex) { faults.Enqueue($"the reader failed: {ex.GetType().Name}: {ex.Message}"); reading.Set(); }
+        }
+        void Write(int writer)
+        {
+            try
+            {
+                for (int i = 0; i < rounds || Volatile.Read(ref hits) < reads && faults.IsEmpty && limit.Elapsed < TimeSpan.FromSeconds(120); i++)
+                {
+                    AccessSavedResults.Save(d.Path, Saved(Text(writer, i)));
+                    lastRound[writer] = i;
+                    // what is saved now is this result or one the other writer put in its place, never this writer's earlier one
+                    AccessSavedRoom? now = null;
+                    for (int look = 0; now is null && look < 50; look++) now = AccessSavedResults.Find(d.Path, Room, Place, key).Hit;
+                    if (now is null || Of(now.Result) is not { } r || r.Writer == writer && r.Round != i) faults.Enqueue("a result was saved and is not there");
+                }
+            }
+            catch (Exception ex) { faults.Enqueue($"a writer failed: {ex.GetType().Name}: {ex.Message}"); }
+            finally { Interlocked.Decrement(ref writing); }
+        }
+        var reader = new Thread(Read) { IsBackground = true }; var writers = new[] { 0, 1 }.Select(w => new Thread(() => Write(w)) { IsBackground = true }).ToList();
+        reader.Start();
+        Assert.True(reading.Wait(TimeSpan.FromSeconds(120)), "the reader did not start");
+        foreach (var w in writers) w.Start();
+        foreach (var w in writers) w.Join();
+        reader.Join();
         Assert.True(faults.IsEmpty, string.Join("\n", faults.Distinct().Take(5)));
-        Assert.True(hits > 0, "the reader never found the saved result");
+        Assert.True(hits >= reads, $"the reader found the saved result {hits} times while both wrote, not {reads}");
         var last = AccessSavedResults.Find(d.Path, Room, Place, key);
         Assert.NotNull(last.Hit);
-        Assert.True(last.Hit!.Result == a || last.Hit.Result == b);
+        // the last write put in place is the last of one of the writers
+        Assert.True(Of(last.Hit!.Result) is { } end && end.Round == lastRound[end.Writer], "the saved result is not the last one a writer saved");
         // one file per key and no temporary file left
         Assert.Equal([key.Digest + ".json"], Directory.GetFiles(AccessSavedResults.FolderOf(d.Path, Room)).Select(Path.GetFileName).ToArray());
     }
