@@ -5233,6 +5233,8 @@ Modifiers (do not select a separate mode):
 - `--profile` — Profile name in that instance, read only.
 - `--reading` — With --check or --census --arm-orders: whole reads each arm's order whole; rooms (the default for --check with named rooms) reads the named rooms' walking ground during the walk and any other room's when first asked, and keeps of the outdoors only load doors and placed actors (the census keeps the outdoors whole).
 - `--rooms-to-judge` — Write rooms-to-judge.tsv and rooms-to-judge.md: the rooms the evaluation's scan measured, every room behind their load doors up to the NPC check's door depth in either arm, each named actor's own room for a use in a listed room, and the uses in each.
+- `--saved-results` — With --check: a folder of saved results; each room whose key (its inputs in every setup, the rooms joined to it by doors, its model files' bytes, the builds, calibration, marker table and options) matches a complete saved result is reused, the rest are judged and saved, and each room's line and reuse.tsv say reused or judged again and why.
+- `--saved-verify` — With --saved-results: judge every room afresh and say whether each result is byte-equal to the saved one it would have reused.
 - `--scan` — With --rooms-to-judge: the evaluation's route-cut output for the candidate; default beside its candidates folder.
 - `--setups` — With --check: separate (the default) reads each setup's plugins for that setup; shared reads each plugin file once in the run and replays it in every setup's own order.
 - `--whole-synthetic-arms` — With --arm-orders: resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk (for timing the two).

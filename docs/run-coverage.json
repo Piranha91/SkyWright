@@ -94,6 +94,8 @@
         "--setups": "With --check: separate (the default) reads each setup's plugins for that setup; shared reads each plugin file once in the run and replays it in every setup's own order.",
         "--heartbeat": "With --check: seconds between the check's heartbeat lines (default 10).",
         "--budget": "With --check: seconds after which the check stops and prints what it did so far; uses not reached are not assessed.",
+        "--saved-results": "With --check: a folder of saved results; each room whose key (its inputs in every setup, the rooms joined to it by doors, its model files' bytes, the builds, calibration, marker table and options) matches a complete saved result is reused, the rest are judged and saved, and each room's line and reuse.tsv say reused or judged again and why.",
+        "--saved-verify": "With --saved-results: judge every room afresh and say whether each result is byte-equal to the saved one it would have reused.",
         "--rooms-to-judge": "Write rooms-to-judge.tsv and rooms-to-judge.md: the rooms the evaluation's scan measured, every room behind their load doors up to the NPC check's door depth in either arm, each named actor's own room for a use in a listed room, and the uses in each.",
         "--open-cost": "Write open-cost.md: the seconds, counts and held memory of each pass opening the candidate arm whole makes, and of reading the named rooms' placements alone; it measures and changes no reading.",
         "--scan": "With --rooms-to-judge: the evaluation's route-cut output for the candidate; default beside its candidates folder.",
