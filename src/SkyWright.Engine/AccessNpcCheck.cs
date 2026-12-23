@@ -114,7 +114,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (_arms.TryGetValue(key, out var b)) return b;
         var was = (_step, _stepArm, _stepCell);
         Step("building a setup", key, "");
-        try { b = _undo.TryGetValue(key, out var units) ? input.Scenes!.Build(AccessArms.Combined, units) : input.Scenes!.Build(key, []); } finally { Step(was._step, was._stepArm, was._stepCell); }
+        try { b = _undo.TryGetValue(key, out var u) ? input.Scenes!.Build(AccessArms.Combined, u.Units, u.Baseline) : input.Scenes!.Build(key, []); } finally { Step(was._step, was._stepArm, was._stepCell); }
         if (AccessPreviousState.Parse(key)?.Kind is AccessPreviousKind.ModsOwnArm or AccessPreviousKind.MastersAlone) _built++;
         return _arms[key] = b;
     }
@@ -428,6 +428,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var reach = new Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>>
         { [AccessPass.Strict] = Reached(AccessPass.Strict), [AccessPass.Generous] = Reached(AccessPass.Generous) };
         _reachOf[(arm, c.Use.ToString())] = (ground, reach.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value.SelectMany(x => x.Reach).ToHashSet()));
+        _useAt[(arm, c.Use.ToString())] = UseAt(AccessPass.Strict) ?? new HashSet<int>();
         NpcStepResult One(AccessPass pass)
         {
             var mine = starts.Where(s => s.Only is null || s.Only == pass).ToList();

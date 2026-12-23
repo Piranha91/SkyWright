@@ -1037,5 +1037,5 @@ public sealed class AccessNpcGround
         return Enumerable.Range(0, _samples.Count).Where(k => tris.Contains(_samples[k].Tri)).ToList();
     }
 
-    bool Clear(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => !StoppersOn(a, b, pass, except).Any();
+    internal bool Clear(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => !StoppersOn(a, b, pass, except).Any();
 }

@@ -648,6 +648,13 @@ public interface IAccessSceneSource
     /// <summary>Build <paramref name="arm"/> (an <see cref="AccessArms"/> id, or a previous state's
     /// <see cref="AccessPreviousState.Key"/>) with <paramref name="undo"/> undone.</summary>
     AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo);
+
+    /// <summary>Build <paramref name="arm"/> with <paramref name="undo"/> undone, each unit's record back to the version the
+    /// earlier setup <paramref name="baseline"/> (an <see cref="AccessPreviousState.Key"/>) has (plan 2.8). Leaving out only the
+    /// winning plugin's version is not that where another plugin the earlier setup lacks changed the record too, so a source
+    /// that does not say it goes back to the earlier setup's version refuses here, and the search names the undo as untested.</summary>
+    AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) =>
+        undo.Count == 0 ? Build(arm, undo) : new(arm, undo, [], null, "the scan cannot yet put a change back to the earlier setup's version");
 }
 
 /// <summary>Whether a saved measurement ran to its end. An aborted measurement (a crash, a limit, an undo the engine could not

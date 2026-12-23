@@ -457,10 +457,10 @@ public static class Say
 }
 
 /// <summary>The fixtures' scene source (plan 10R.7): each arm of an in-place entry, and (i) and (ii), as the fixture's own
-/// plugins in load order, with the fixture's mesh reader. An undo set is built by reading the arm's plugins with each unit's
-/// plugin's version of its record left out (the order reader's skip set), so the record's winner is the version before it
-/// (a record that plugin adds is gone; a removal or a move by it is undone; a navmesh's links are matched again by the view).
-/// A unit whose plugin is not in the arm, a unit that is not a record (a mesh file) or an undo the test sets in
+/// plugins in load order, with the fixture's mesh reader. An undo set is built by reading the arm's plugins with every
+/// version of each unit's record left out that the earlier setup lacks (the order reader's skip set), so the record is back to
+/// the earlier setup's version (a record new since is gone; a removal or a move is undone; a navmesh's links are matched again
+/// by the view). A unit whose plugin is not in the arm, a unit that is not a record (a mesh file) or an undo the test sets in
 /// <see cref="Refuse"/> is answered with the reason it was not built.</summary>
 public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin> order, IReadOnlyList<FixturePlugin> selected,
                                        IReadOnlyList<PrimitiveMeasurement>? markers = null) : IAccessSceneSource
@@ -468,11 +468,16 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
     /// <summary>Every build asked of this source, in order: the arm and the size of its undo set (plan 13.2's counts).</summary>
     public readonly List<(string Arm, int Undone)> Builds = new();
 
-    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => Make(arm, undo, null);
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => Make(arm, undo, baseline);
+
+    AccessArmBuild Make(string arm, IReadOnlyList<RepairUnit> undo, string? baseline)
     {
         Builds.Add((arm, undo.Count));
         var plugins = Plugins(arm);
         if (plugins is null) return new(arm, undo, [], null, $"the test scene has no setup named '{arm}'");
+        var earlier = baseline is null ? null : Plugins(baseline);
+        if (undo.Count > 0 && earlier is null) return new(arm, undo, [], null, "the test scene was not told which earlier setup the undo goes back to");
         var skip = new HashSet<(int P, Mutagen.Bethesda.Plugins.FormKey Record)>();
         foreach (var u in undo)
         {
@@ -481,7 +486,7 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
             if (u.Kind == RepairUnitKind.MeshFile || !Mutagen.Bethesda.Plugins.FormKey.TryFactory(u.FormKey, out var k))
                 return new(arm, undo, [], null, $"the test scene cannot read {u.Label ?? u.Cause} from the earlier setup's folders");
             if (p < 0) return new(arm, undo, [], null, $"{u.Plugin} is not in this setup");
-            skip.Add((p, k));
+            for (int i = 0; i < plugins.Count; i++) if (!earlier!.Contains(plugins[i])) skip.Add((i, k));
         }
         var reader = scene.ReaderFor(Providers(arm, plugins));
         return new(arm, undo, scene.Order.Of([.. plugins]), reader) { View = new FixtureArmView(scene, plugins, reader, markers, skip) };

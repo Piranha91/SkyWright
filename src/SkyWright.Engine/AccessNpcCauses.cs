@@ -14,8 +14,9 @@ namespace SkyWright.Engine;
 
 sealed partial class NpcAccessRun
 {
-    readonly Dictionary<string, IReadOnlyList<RepairUnit>> _undo = new(StringComparer.Ordinal);
+    readonly Dictionary<string, (IReadOnlyList<RepairUnit> Units, string Baseline)> _undo = new(StringComparer.Ordinal);
     readonly Dictionary<(string Arm, string Use), (AccessNpcGround Ground, Dictionary<AccessPass, IReadOnlySet<int>> Reach)> _reachOf = new();
+    readonly Dictionary<(string Arm, string Use), IReadOnlySet<int>> _useAt = new();
     readonly List<AccessMeasurement> _measurements = new();
     readonly Dictionary<string, HashSet<string>> _roomSets = new(StringComparer.Ordinal);
     readonly HashSet<string> _setsTried = new(StringComparer.Ordinal);
@@ -42,12 +43,13 @@ sealed partial class NpcAccessRun
 
     static string SetKey(IEnumerable<RepairUnit> units) => string.Join("\n", units.Select(u => u.Identity).Order(StringComparer.Ordinal));
 
-    /// <summary>The arm key of the combined setup with <paramref name="units"/> undone (the empty set: the combined setup).</summary>
-    string UndoArm(IReadOnlyList<RepairUnit> units)
+    /// <summary>The arm key of the combined setup with <paramref name="units"/> put back to <paramref name="baseline"/>'s versions
+    /// (the empty set: the combined setup).</summary>
+    string UndoArm(IReadOnlyList<RepairUnit> units, string baseline)
     {
         if (units.Count == 0) return AccessArms.Combined;
-        string key = AccessArms.Combined + "|undo|" + SetKey(units);
-        _undo.TryAdd(key, units);
+        string key = AccessArms.Combined + "|undo|" + baseline + "|" + SetKey(units);
+        _undo.TryAdd(key, (units, baseline));
         return key;
     }
 
@@ -58,7 +60,8 @@ sealed partial class NpcAccessRun
         var view = Arm(AccessArms.Combined).View!;
         string targetName = FormKey.TryFactory(c.Use.Target, out var tk) ? view.Name(tk) : c.Use.Target;
         var untested = new List<NotAssessedReason>();
-        var cands = Candidates(c, baseline, untested, targetName);
+        var cands = Candidates(c, baseline, untested, targetName, out bool onlyThese);
+        var targetBase = view.Scene(c.Cell)?.Refs.FirstOrDefault(r => r.Key == tk)?.Base?.ToString();
         var refused = new HashSet<string>(StringComparer.Ordinal);
         int n = _measurements.Count;
         string Save(IReadOnlyList<RepairUnit> undone, AccessPass pass, NpcStepResult? r, string? abort)
@@ -95,9 +98,10 @@ sealed partial class NpcAccessRun
                     if (!sets.TryGetValue(SetKey(sub), out var m) || m.GenerousOk) { open = false; break; }
                 if (!open) continue;
                 string key = SetKey(units);
-                if (!room.Contains(key) && room.Count >= budget) { stopped = true; break; }
-                room.Add(key); _setsTried.Add(key); tried++;
-                string arm = UndoArm(units);
+                string measured = baseline + "\n" + key;   // the same units put back to another earlier setup is another measurement
+                if (!room.Contains(measured) && room.Count >= budget) { stopped = true; break; }
+                room.Add(measured); _setsTried.Add(measured); tried++;
+                string arm = UndoArm(units, baseline);
                 var me = Measure(arm, c);
                 if (me.Unbuilt is { } why)
                 {
@@ -117,7 +121,10 @@ sealed partial class NpcAccessRun
                 var entry = (Save(units, AccessPass.Strict, us, null), Save(units, AccessPass.Generous, ug, null), Reaches(us), Reaches(ug), arm);
                 sets[key] = entry;
                 var subs = ProperSubsets(units).Select(sub => sets[SetKey(sub)].Generous).ToList();
-                if (entry.Item3)
+                // the use's own target put back is a repair only where the use then works, every step proved (plan 13.2)
+                bool own = units.Any(u => u.FormKey == c.Use.Target || u.Kind == RepairUnitKind.BaseRecord && u.FormKey == targetBase);
+                if (own && us.Failed is not null) { }
+                else if (entry.Item3)
                     repairs.Add(new AccessRepair(useKey, setup, lostAt, units, RepairStrength.Proved, entry.Item1, subs)
                     { Restores = Restored(c, arm, units) });
                 else if (entry.Item4)
@@ -131,9 +138,10 @@ sealed partial class NpcAccessRun
         var every = proved.Count == 0 ? new List<RepairUnit>() : proved[0].Units.Where(u => proved.All(r => r.Units.Any(x => x.Identity == u.Identity))).ToList();
         // needed only by plan 2.8's argument: the most generous world that leaves the unit alone. The engine builds it only
         // where no other unit differs in the rooms followed, so that world is the combined setup itself, already measured out
-        // of reach in the generous pass; elsewhere the unit is "part of every repair found"
+        // of reach in the generous pass; elsewhere the unit is "part of every repair found". Not claimed either where the
+        // target itself differs or a room behind the doors was not followed: something else could then differ
         var needed = new List<NeededFact>();
-        if (cands.Count == 1 && every.Count == 1 && untested.Count == 0)
+        if (onlyThese && cands.Count == 1 && every.Count == 1 && untested.Count == 0)
         {
             const string why = "no other change differs between the two setups in the rooms followed";
             needed.Add(new NeededFact(useKey, setup, lostAt, every[0], sets[""].Generous,
@@ -150,7 +158,7 @@ sealed partial class NpcAccessRun
         var search = new RepairSearch(!stopped && untested.Count == 0, tried, stopAt, untested)
         {
             Candidates = cands, InEveryRepair = needed.Count > 0 ? new List<RepairUnit>() : every, StoppedAfterRepairs = after,
-            NotIsolatedAmong = proved.Count == 0 && (stopped || untested.Count > 0) ? cands.Count : null,
+            NotIsolatedAmong = repairs.Count == 0 && needed.Count == 0 ? cands.Count : null,
         };
         return lost with { Repairs = repairs, Needed = needed, Search = search };
     }
@@ -191,15 +199,22 @@ sealed partial class NpcAccessRun
     // ---- the candidates (plan 2.8) ------------------------------------------------------------------------------------------
 
     /// <summary>Every unit that differs between the combined setup and <paramref name="baseline"/> in the target's room and the
-    /// rooms behind its doors (followed in either setup up to the door-follow depth), the target's own placement and base
-    /// excepted (plan 10R.4, 13.2: never offered as an undo), in plan 2.8's order: those touching what the earlier setup
-    /// reached, those touching the combined setup's generous reach, then the rest; within each, by identity.</summary>
-    List<RepairUnit> Candidates(AccessCandidateUse c, string baseline, List<NotAssessedReason> untested, string targetName)
+    /// rooms behind its doors (followed in either setup up to the door-follow depth), in plan 2.8's order: those touching what the earlier setup
+    /// reached, those touching the combined setup's generous reach, then the rest; within each, by identity. The reach is the
+    /// target's room's; a change in a room behind its doors is among the rest. <paramref name="onlyThese"/>: nothing else is
+    /// known to differ or left unlooked at (the target is the same in both setups, every room behind the doors was compared).</summary>
+    List<RepairUnit> Candidates(AccessCandidateUse c, string baseline, List<NotAssessedReason> untested, string targetName, out bool onlyThese)
     {
+        // a use of the room's own NPCs starts at the room's arrivals and placed actors: a change elsewhere reaches it only
+        // through an arrival; a named actor's walk comes through the other rooms, so each of them has to be compared
+        bool named = !AccessActors.IsToken(c.Use.ActorOrClass);
+        onlyThese = true;
         var comb = Arm(AccessArms.Combined).View!;
         var prev = Arm(baseline).View;
         var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, c.Actors);
         AccessBand? h = head.Code is null ? head.Band.Band : null;
+        static HashSet<(FormKey, Vector3)> Came(IAccessArmView? v, string cell) => v is null ? [] : v.Arrivals(cell).Select(a => (a.Door, a.Point)).ToHashSet();
+        if (!Came(comb, c.Cell).SetEquals(Came(prev, c.Cell))) onlyThese = false;
         var cells = new List<string>();
         var queue = new Queue<(string Cell, int Depth)>();
         void Visit(string cell, int depth) { if (!cells.Contains(cell)) { cells.Add(cell); queue.Enqueue((cell, depth)); } }
@@ -207,11 +222,14 @@ sealed partial class NpcAccessRun
         while (queue.Count > 0)
         {
             var (cell, depth) = queue.Dequeue();
-            if (depth >= input.Limits.DoorFollowDepth) continue;
             foreach (var (arm, v) in new[] { (AccessArms.Combined, comb), (baseline, prev) })
                 if (v is not null && Asked(cell) && Ground(arm, cell, h) is { } g)
                     foreach (var d in g.Scene.LoadDoors)
-                        if (v.CellOf(d.OtherDoor) is { } there && Asked(there)) Visit(there, depth + 1);
+                    {
+                        // a door whose far side no record places, or outdoors, or a room not asked for, or past the depth: not compared
+                        if (v.CellOf(d.OtherDoor) is { } there && Asked(there) && (depth < input.Limits.DoorFollowDepth || cells.Contains(there))) Visit(there, depth + 1);
+                        else if (named) onlyThese = false;
+                    }
         }
 
         FormKey.TryFactory(c.Use.Target, out var target);
@@ -227,14 +245,20 @@ sealed partial class NpcAccessRun
         {
             var ga = Ground(AccessArms.Combined, cell, h);
             var gb = Ground(baseline, cell, h);
-            if (ga is null || gb is null) continue;
+            if (ga is null || gb is null)
+            {
+                untested.Add(NotAssessedReason.Of(NotAssessedCode.UndoNotPerformed, ("unit", "the changes in " + comb.Place(cell)), ("target", targetName),
+                                                  ("why", $"the room could not be read in {(ga is null ? "the combined" : "the earlier")} setup")));
+                continue;
+            }
             var a = ga.Scene.Refs.ToDictionary(r => r.Key);
             var b = gb.Scene.Refs.ToDictionary(r => r.Key);
             bool Touch(AccessNpcGround g, int owner, (AccessNpcGround Ground, Dictionary<AccessPass, IReadOnlySet<int>> Reach)? at, AccessPass pass) =>
                 at is { } x && x.Ground.Scene.Cell.ToString() == cell && g.Bounds(owner) is { } box && Near(x.Ground, x.Reach[pass], box.Min, box.Max);
             foreach (var (k, ra) in a)
             {
-                if (k == target) continue;
+                // taking away a target a mod newly places is no repair (plan 13.2); an existing one may be put back
+                if (k == target && !b.ContainsKey(k)) { onlyThese = false; continue; }
                 if (!b.TryGetValue(k, out var rb))
                 {
                     Add(new RepairUnit(RepairUnitKind.PlacedReference, k.ToString(), ra.Plugin, UndoKind.ReferenceRemoved, comb.Name(k)),
@@ -243,11 +267,14 @@ sealed partial class NpcAccessRun
                 }
                 bool before = Touch(gb, rb.Index, prevReach, AccessPass.Strict) || Touch(ga, ra.Index, prevReach, AccessPass.Strict);
                 bool now = Touch(ga, ra.Index, combReach, AccessPass.Generous) || Touch(gb, rb.Index, combReach, AccessPass.Generous);
-                if (ra.Position != rb.Position || ra.Rotation != rb.Rotation || ra.Scale != rb.Scale)
+                if (ra.Position != rb.Position || ra.Rotation != rb.Rotation || ra.Scale != rb.Scale || ra.Base != rb.Base)
                     Add(new RepairUnit(RepairUnitKind.PlacedReference, k.ToString(), ra.Plugin, UndoKind.ReferencePutBack, comb.Name(k)), before, now);
-                if (ra.Base is { } bk && (ra.BasePlugin != rb.BasePlugin || ra.ContentSha256 != rb.ContentSha256 || ra.ModelPath != rb.ModelPath) && ra.BasePlugin is { } bp
-                    && !(ga.Scene.Refs.FirstOrDefault(x => x.Key == target)?.Base == bk))
-                    Add(new RepairUnit(RepairUnitKind.BaseRecord, bk.ToString(), bp, UndoKind.BaseRecordBackToBaseline, (comb.Name(k).Split(' ')[0]) + " base"), before, now);
+                if (ra.Base != rb.Base) continue;   // another object in its place: the placement is the change
+                if (ra.Base is { } bk && ra.BasePlugin != rb.BasePlugin && ra.BasePlugin is { } bp)
+                    Add(new RepairUnit(RepairUnitKind.BaseRecord, bk.ToString(), bp, UndoKind.BaseRecordBackToBaseline, "the base record of " + comb.Name(k)), before, now);
+                // the same record and model, another file behind it: the mesh file is the change (plan 10R.6)
+                else if (ra.ContentSha256 != rb.ContentSha256 && ra.ModelPath is { } model && ra.Provider is { } mod)
+                    Add(RepairUnit.MeshFile(mod, model), before, now);
             }
             foreach (var (k, rb) in b)
             {
@@ -297,8 +324,10 @@ sealed partial class NpcAccessRun
 
     // ---- what a proved repair restores (plan 2.9 "The join" (b)) -------------------------------------------------------------
 
-    /// <summary>The connections a proved repair restores: with the units undone, each move between two neighbouring samples
-    /// of the strict reach from a place the combined setup's generous pass reached to one it did not. A move from one navmesh
+    /// <summary>The connections a proved repair restores on the way to this use: with the units undone, each clear move between
+    /// two neighbouring samples of the strict reach from a place the combined setup's generous pass reached to one it did not,
+    /// where the newly reached ground it leads into holds the use's place (a second way the same undo opens elsewhere is not on
+    /// this use's way). A move from one navmesh
     /// triangle to another of one record is that record's edge (when the two share one); for a placed reference among the
     /// units whose box the move passes, it is that obstacle on the move between the two triangles.</summary>
     IReadOnlyList<AccessConnection> Restored(AccessCandidateUse c, string arm, IReadOnlyList<RepairUnit> units)
@@ -309,7 +338,20 @@ sealed partial class NpcAccessRun
         static (int, int, int) Key(Vector3 p) => ((int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z));
         var was = comb.Reach[AccessPass.Generous].Select(i => Key(gc.Samples[i].P)).ToHashSet();
         var reach = undone.Reach[AccessPass.Strict];
+        var fresh = reach.Where(i => !was.Contains(Key(gu.Samples[i].P))).ToHashSet();
         var at = reach.GroupBy(i => (gu.Samples[i].I, gu.Samples[i].J)).ToDictionary(g => g.Key, g => g.ToList());
+        IEnumerable<int> Beside(int i)
+        {
+            var a = gu.Samples[i];
+            foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                if (at.TryGetValue((a.I + di, a.J + dj), out var nbs))
+                    foreach (var j in nbs) if (gu.Clear(a.P, gu.Samples[j].P, AccessPass.Strict)) yield return j;
+        }
+        // the newly reached ground joined to the use's place
+        var toUse = new HashSet<int>(_useAt.GetValueOrDefault((arm, c.Use.ToString()), new HashSet<int>()).Where(fresh.Contains));
+        var walk = new Queue<int>(toUse);
+        while (walk.Count > 0)
+            foreach (var j in Beside(walk.Dequeue())) if (fresh.Contains(j) && toUse.Add(j)) walk.Enqueue(j);
         var res = new Dictionary<string, AccessConnection>(StringComparer.Ordinal);
         var navUnits = units.Where(u => u.Kind == RepairUnitKind.NavmeshRecord).Select(u => u.FormKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var refUnits = units.Where(u => u.Kind == RepairUnitKind.PlacedReference).ToList();
@@ -317,27 +359,23 @@ sealed partial class NpcAccessRun
         {
             var a = gu.Samples[i];
             if (!was.Contains(Key(a.P))) continue;
-            foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+            foreach (var j in Beside(i))
             {
-                if (!at.TryGetValue((a.I + di, a.J + dj), out var nbs)) continue;
-                foreach (var j in nbs)
+                if (!toUse.Contains(j)) continue;
+                var b = gu.Samples[j];
+                if (a.Tri.Mesh == b.Tri.Mesh && a.Tri.Index != b.Tri.Index && navUnits.Contains(a.Tri.Mesh.ToString())
+                    && SharedEdge(gu, a.Tri, b.Tri) is { } e)
                 {
-                    var b = gu.Samples[j];
-                    if (was.Contains(Key(b.P))) continue;
-                    if (a.Tri.Mesh == b.Tri.Mesh && a.Tri.Index != b.Tri.Index && navUnits.Contains(a.Tri.Mesh.ToString())
-                        && SharedEdge(gu, a.Tri, b.Tri) is { } e)
-                    {
-                        var edge = AccessConnections.NavmeshEdge(a.Tri.Mesh.ToString(), a.Tri.Index, b.Tri.Index, e.A, e.B);
-                        res.TryAdd(edge.Key, edge);
-                    }
-                    foreach (var u in refUnits)
-                        if (FormKey.TryFactory(u.FormKey, out var rk) && gc.Scene.Refs.FirstOrDefault(r => r.Key == rk) is { } placed
-                            && gc.Bounds(placed.Index) is { } box && Crosses(a.P, b.P, box.Min, box.Max, gc.Body(AccessPass.Generous).Radius))
-                        {
-                            var o = AccessConnections.Obstacle(u.FormKey, new AccessTransition(a.Tri.Mesh.ToString(), a.Tri.Index.ToString(CultureInfo.InvariantCulture), b.Tri.Index.ToString(CultureInfo.InvariantCulture), false));
-                            res.TryAdd(o.Key, o);
-                        }
+                    var edge = AccessConnections.NavmeshEdge(a.Tri.Mesh.ToString(), a.Tri.Index, b.Tri.Index, e.A, e.B);
+                    res.TryAdd(edge.Key, edge);
                 }
+                foreach (var u in refUnits)
+                    if (FormKey.TryFactory(u.FormKey, out var rk) && gc.Scene.Refs.FirstOrDefault(r => r.Key == rk) is { } placed
+                        && gc.Bounds(placed.Index) is { } box && Crosses(a.P, b.P, box.Min, box.Max, gc.Body(AccessPass.Generous).Radius))
+                    {
+                        var o = AccessConnections.Obstacle(u.FormKey, new AccessTransition(a.Tri.Mesh.ToString(), a.Tri.Index.ToString(CultureInfo.InvariantCulture), b.Tri.Index.ToString(CultureInfo.InvariantCulture), false));
+                        res.TryAdd(o.Key, o);
+                    }
             }
         }
         return res.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToList();

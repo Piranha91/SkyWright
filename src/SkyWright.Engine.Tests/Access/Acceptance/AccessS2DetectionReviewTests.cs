@@ -873,9 +873,11 @@ public class AccessS2DetectionReviewTests
     /// known, and a door of a read room still names them as where it leads (plan 13.32 (2)).</summary>
     sealed class HideScene(IAccessSceneSource inner, string cell, bool nothing = false, string? also = null) : IAccessSceneSource
     {
-        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => Hide(inner.Build(arm, undo));
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => Hide(inner.Build(arm, undo, baseline));
+
+        AccessArmBuild Hide(AccessArmBuild b)
         {
-            var b = inner.Build(arm, undo);
             return b.View is null ? b : b with { View = new View(b.View, [cell, .. also is null ? [] : new[] { also }], nothing) };
         }
 

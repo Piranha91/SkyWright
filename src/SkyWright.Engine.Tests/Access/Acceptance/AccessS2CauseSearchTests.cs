@@ -167,4 +167,88 @@ public class AccessS2CauseSearchTests
         var ok = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, free]));
         Assert.Equal("lost 0, searches 0, undo sets 0", $"lost {ok.Uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.Lost)}, searches {ok.Work.CauseSearches}, undo sets {ok.Work.UndoSetsTried}");
     }
+
+    [Fact]
+    public void An_undo_goes_back_to_the_earlier_setups_version_past_a_second_mod_that_changed_the_record_too()
+    {
+        // Strip takes the hall's strip of navmesh out; Copy carries the same navmesh on. Leaving out Copy's version alone
+        // leaves Strip's: the undo is the master's version.
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var copy = s.F.Plugin("Copy", s.F.Master, strip);
+        copy.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip, copy]));
+        var u = Use(r, chairs[0]);
+        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [navmesh Hall] Proved; needed: navmesh Hall; in every repair: none; proofs: hold", Say(s, r, u));
+        Assert.Equal(copy.FileName, u.Repairs.Single().Units.Single().Plugin);
+    }
+
+    [Fact]
+    public void A_moved_box_is_put_back()
+    {
+        // the master keeps a box in the hall's west part and one in the north opening; Mover pushes the first into the south opening
+        var (s, hall, _) = DividedHall.Build("Ac6m");
+        using var _s = s;
+        DividedHall.North(s, s.F.Master, hall, "master box");
+        var crate = s.L(s.F.Master.Solid(hall, new Vector3(400, 64, 0), new Vector3(32, 128, 256)), "crate");
+        var mover = s.F.Plugin("Mover"); mover.Move(crate, new Vector3(544, 64, 0));
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover]));
+        var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
+        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [crate] Proved; needed: crate; in every repair: none; proofs: hold; undo ReferencePutBack",
+                     Say(s, r, u) + "; undo " + string.Join(", ", u.Search!.Candidates.Select(x => x.Undo)));
+    }
+
+    [Fact]
+    public void Candidates_are_tried_those_the_earlier_way_touched_first_then_the_reach_as_it_is_now_then_the_rest()
+    {
+        // The divided hall with a pen before its closed north opening; the chair is reached by the south. South closes that
+        // way (the box touches what the earlier setup reached). Open takes the pen's wall away and Inner puts a small box in the
+        // pen (only the reach as it is now touches it). Aaa's box stands outside the hall.
+        var (s, hall, _) = DividedHall.Build("Ac6o");
+        using var _s = s;
+        var m = s.F.Master;
+        DividedHall.North(s, m, hall, "master box");
+        var pen = s.L(m.Wall(hall, new Vector2(224, 256), new Vector2(224, 512)), "pen wall");
+        s.L(m.Wall(hall, new Vector2(224, 256), new Vector2(544, 256)), "pen side");
+        var aaa = s.F.Plugin("Aaa"); s.L(aaa.Solid(hall, new Vector3(3000, 3000, 0), new Vector3(16, 16, 16)), "far box");
+        var inner = s.F.Plugin("Inner"); s.L(inner.Solid(hall, new Vector3(384, 384, 0), new Vector3(16, 16, 16)), "inner box");
+        var open = s.F.Plugin("Open"); open.Remove(pen);
+        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, aaa, inner, open, south]));
+        var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
+        Assert.Equal("south box, inner box, far box", string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Where(x => x != "pen wall")));
+    }
+
+    [Fact]
+    public void Putting_the_target_back_is_a_repair_only_where_the_use_then_works_and_the_box_is_not_called_needed_beside_it()
+    {
+        // Both also moves the chair 4 units: put back it is still out of reach, and the box is not the only change
+        var (s, hall, chair) = DividedHall.Build("Ac6t");
+        using var _s = s;
+        DividedHall.North(s, s.F.Master, hall, "master box");
+        var both = s.F.Plugin("Both"); DividedHall.South(s, both, hall, "south box");
+        both.Move(chair, chair.Position + new Vector3(4, 0, 0));
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, both]));
+        var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
+        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [south box] Proved; needed: none; in every repair: south box; proofs: hold; tried chair01, south box",
+                     Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
+    }
+
+    [Fact]
+    public void A_mod_that_only_replaces_a_mesh_is_named_by_its_file_and_left_untested()
+    {
+        // the master's crate is thin; a loose mod's replacement of its mesh fills the south opening
+        var (s, hall, _) = DividedHall.Build("Ac6x");
+        using var _s = s;
+        DividedHall.North(s, s.F.Master, hall, "master box");
+        s.L(s.F.Master.Solid(hall, new Vector3(544, 14, 0), new Vector3(33, 12, 256)), "crate");
+        s.LooseMods.Add("Crate Remesh");
+        var path = s.F.Meshes.Keys.Single(k => k.Contains("33x12x256", StringComparison.Ordinal));
+        s.ArmMeshes.Add((path, new FixtureMesh([new FixtureBox(new(-16, -14, 0), new(16, 114, 256), AccessFixture.Static)], []) { Provider = "Crate Remesh" }, "Crate Remesh"));
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]));
+        var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
+        Assert.Equal("Lost; repairs 0; needed 0; units MeshFile by Crate Remesh; complete False; untested UndoNotPerformed; not isolated among 1",
+                     $"{u.Outcome.Kind}; repairs {u.Repairs.Count}; needed {u.Needed.Count}; units {string.Join(", ", (u.Search?.Candidates ?? []).Select(x => x.Kind + " by " + x.Plugin))}; " +
+                     $"complete {u.Search?.Complete}; untested {string.Join(", ", (u.Search?.UntestedUndos ?? []).Select(x => x.Code))}; not isolated among {u.Search?.NotIsolatedAmong}");
+    }
 }
