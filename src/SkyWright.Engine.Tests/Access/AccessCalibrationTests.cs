@@ -1800,7 +1800,7 @@ public partial class AccessCalibrationTests
             o["counts"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
             {
                 ["class"] = "walk test at 128 u", ["at"] = new System.Text.Json.Nodes.JsonArray(128), ["numerator"] = 4, ["denominator"] = 4, ["scored"] = true,
-                ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2), ("w2", 2)),
+                ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2), ("w2", 2)), ["player"] = PlayerJson(LabPlayer),
             });
         }));
         Assert.Equal(why, cal.Entry(id).Counts.Single(k => k.HeldOpen is not null).HeldOpen);
@@ -1897,7 +1897,7 @@ public partial class AccessCalibrationTests
         var cal = ReadOrFail(ShippedWith(id, o => o["counts"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
         {
             ["class"] = "walk test at 128 u", ["at"] = new System.Text.Json.Nodes.JsonArray(128), ["numerator"] = 4, ["denominator"] = 4, ["scored"] = true,
-            ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2), ("w2", 2)),
+            ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2), ("w2", 2)), ["player"] = PlayerJson(LabPlayer),
         })));
         foreach (var pace in new[] { AccessPace.Sprint, AccessPace.Walk })
         {
@@ -1912,7 +1912,7 @@ public partial class AccessCalibrationTests
         var short1 = ReadOrFail(ShippedWith(id, o => o["counts"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
         {
             ["class"] = "walk test at 128 u", ["at"] = new System.Text.Json.Nodes.JsonArray(128), ["numerator"] = 2, ["denominator"] = 2, ["scored"] = true,
-            ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2)),
+            ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2)), ["player"] = PlayerJson(LabPlayer),
         })));
         Assert.Null(short1.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk)).Band.Strict);
     }
