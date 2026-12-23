@@ -477,14 +477,15 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
         var plugins = Plugins(arm);
         if (plugins is null) return new(arm, undo, [], null, $"the test scene has no setup named '{arm}'");
         var earlier = baseline is null ? null : Plugins(baseline);
+        if (undo.FirstOrDefault(u => u.Kind == RepairUnitKind.MeshFile) is { } mesh)
+            return new(arm, undo, [], null, $"the test scene cannot write its plugins with {mesh.Label ?? mesh.Cause} undone");
         if (undo.Count > 0 && earlier is null) return new(arm, undo, [], null, "the test scene was not told which earlier setup the undo goes back to");
         var skip = new HashSet<(int P, Mutagen.Bethesda.Plugins.FormKey Record)>();
         foreach (var u in undo)
         {
             if (Refuse.TryGetValue(u.FormKey, out var why)) return new(arm, undo, [], null, why);
             int p = plugins.ToList().FindIndex(x => string.Equals(x.FileName, u.Plugin, StringComparison.OrdinalIgnoreCase));
-            if (u.Kind == RepairUnitKind.MeshFile || !Mutagen.Bethesda.Plugins.FormKey.TryFactory(u.FormKey, out var k))
-                return new(arm, undo, [], null, $"the test scene cannot read {u.Label ?? u.Cause} from the earlier setup's folders");
+            if (!Mutagen.Bethesda.Plugins.FormKey.TryFactory(u.FormKey, out var k)) return new(arm, undo, [], null, $"{u.FormKey} names no record");
             if (p < 0) return new(arm, undo, [], null, $"{u.Plugin} is not in this setup");
             for (int i = 0; i < plugins.Count; i++) if (!earlier!.Contains(plugins[i])) skip.Add((i, k));
         }

@@ -235,6 +235,25 @@ public class AccessS2CauseSearchTests
     }
 
     [Fact]
+    public void Putting_the_target_back_where_its_body_room_is_taken_is_a_repair_only_together_with_what_takes_it()
+    {
+        // The master's chair stands in the open; Mover puts it in the north-east corner, Walls closes the corner, and Block's
+        // enclosure (case 2b's) stands where the chair was: put back alone, an NPC walks up to it and has no room to sit;
+        // put back with the enclosure undone, the chair works.
+        var s = new Scene("Ac6r");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 320, 320, 256)[0];
+        var mover = s.F.Plugin("Mover"); mover.Move(chair, new Vector3(960, 440, 0));
+        var walls = LossBeforeMod.CornerWalls(s, hall);
+        var block = s.F.Plugin("Block"); s.L(block.Solid(hall, new Vector3(320, 256, 0), new Vector3(370, 370, 256)), "enclosure");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover, walls, block]));
+        var u = Use(r, chair);
+        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [enclosure + chair01] Proved or [wall] Proved; needed: none; in every repair: none; proofs: hold; tried chair01, enclosure, wall",
+                     Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
+    }
+
+    [Fact]
     public void A_mod_that_only_replaces_a_mesh_is_named_by_its_file_and_left_untested()
     {
         // the master's crate is thin; a loose mod's replacement of its mesh fills the south opening
