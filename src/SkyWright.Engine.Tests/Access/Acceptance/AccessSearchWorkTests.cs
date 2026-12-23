@@ -47,8 +47,9 @@ public class AccessSearchWorkTests
         // each pass and is served from them: two more requests and a second use served, no reach or move more. The way back to
         // that door of the NPCs who come in through it (since turn 13) asks for the arrival's strict reach once more and reads
         // each of its moves' directions, which this path tests again (8224 moves; none with saved moves)
+        // the generous body also tries every gap crossing the strict body has, so it can do whatever that body can: 57 moves more
         const string want = "Strict requests=6 reaches=3 sets=3 moves=18674 repeated=6122 uses=2\n"
-                   + "Generous requests=5 reaches=3 sets=3 moves=17036 repeated=10489 uses=2";
+                   + "Generous requests=5 reaches=3 sets=3 moves=17093 repeated=10527 uses=2";
         Assert.True(rows == want, rows);
         Assert.Empty(r.SearchWork.RoomsReadBeyond);
         foreach (var w in r.SearchWork.Reaches)

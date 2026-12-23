@@ -95,8 +95,12 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
 
     /// <summary>Whether an object spanning <paramref name="underside"/>..<paramref name="top"/> stops this body standing at
     /// <paramref name="feet"/>.</summary>
-    public bool Stops(float underside, float top, float feet) =>
-        top > feet && !WalksUnder(underside - feet) && (top - feet > StepUp || underside - feet > FloatWall);
+    public bool Stops(float underside, float top, float feet) => Stops(underside, top, feet, underside);
+
+    /// <summary>The same for an object that spans <paramref name="underside"/>..<paramref name="top"/> in the body's own space and
+    /// whose joined shape round it goes down to <paramref name="lowest"/>: from there it is told whether it floats.</summary>
+    public bool Stops(float underside, float top, float feet, float lowest) =>
+        top > feet && !WalksUnder(underside - feet) && (top - feet > StepUp || lowest - feet > FloatWall);
 }
 
 /// <summary>What the head-room row says for one use (<see cref="AccessNpcBody.HeadRoomSpeaksFor"/>): the band its ends give,
@@ -307,6 +311,10 @@ public sealed class AccessNpcGround
         return under.SelectMany(Neighbours).Any(n => !under.Contains(n) && !inside.Contains(n));
     }
 
+    /// <summary>Whether the calibration settles that a reference's collision stops an NPC by its layers.</summary>
+    bool LayerSettled(int owner) => _owners.TryGetValue(owner, out var o) && !_portals.Contains(owner)
+        && o.Layers.Any(l => _cal.LayerEffect(l, AccessActorField.Npc, AccessLayerEffect.BlocksBody) == LayerAnswer.Yes);
+
     /// <summary>The underside and top of a reference's collision, and the middle of its plan (what a reason may state of the
     /// object; whether it stops a body is decided by the runs in the body's space, never by these bounds).</summary>
     /// <summary>The world box of a reference's collision (null: it has none in this scene).</summary>
@@ -333,9 +341,10 @@ public sealed class AccessNpcGround
         var key = (p, pass, except ?? -1, r);
         if (_runsAt.TryGetValue(key, out var hit)) return hit;
         SpaceSearches++;
-        var hits = Scene.Collision.Column(p.X, p.Y, r, p.Z, High(p.Z, Body(pass)));
-        Vector2[] square = [new(p.X - r, p.Y - r), new(p.X + r, p.Y - r), new(p.X + r, p.Y + r), new(p.X - r, p.Y + r)];
-        return _runsAt[key] = Runs(hits, square, p.Z, pass, except);
+        float round = MathF.Max(r, Round);
+        var hits = Scene.Collision.Column(p.X, p.Y, round, p.Z, MathF.Max(High(p.Z, Body(AccessPass.Strict)), High(p.Z, Body(AccessPass.Generous))));
+        Vector2[] Square(float w) => [new(p.X - w, p.Y - w), new(p.X + w, p.Y - w), new(p.X + w, p.Y + w), new(p.X - w, p.Y + w)];
+        return _runsAt[key] = Runs(hits, Square(round), round > r ? Square(r) : null, p.Z, pass, except, [p]);
     }
 
     /// <summary>The runs of joined collision a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>:
@@ -348,7 +357,7 @@ public sealed class AccessNpcGround
         float feet = MathF.Min(a.Z, b.Z);
         Vector2 a2 = new(a.X, a.Y), b2 = new(b.X, b.Y);
         SpaceSearches++;
-        var hits = Scene.Collision.Sheet(a2, b2, w, feet, High(feet, Body(pass)));
+        var hits = Scene.Collision.Sheet(a2, b2, w, feet, MathF.Max(High(feet, Body(AccessPass.Strict)), High(feet, Body(AccessPass.Generous))));
         var d = b2 - a2;
         Vector2[] strip;
         if (d.LengthSquared() < 1e-8f) strip = [new(a.X - w, a.Y - w), new(a.X + w, a.Y - w), new(a.X + w, a.Y + w), new(a.X - w, a.Y + w)];
@@ -357,44 +366,96 @@ public sealed class AccessNpcGround
             var u = Vector2.Normalize(d) * w; var n = new Vector2(-u.Y, u.X);
             strip = [a2 - u - n, b2 + u - n, b2 + u + n, a2 - u + n];
         }
-        return Runs(hits, strip, feet, pass, except);
+        return Runs(hits, strip, null, feet, pass, except, [a with { Z = feet }, b with { Z = feet }]);
     }
+
+    /// <summary>How far round a place an object's joined shape is read to tell whether it stands on the floor or floats: the widest
+    /// body's radius, the same for both passes, so the two never differ on it.</summary>
+    float Round => MathF.Max(Body(AccessPass.Strict).Radius, Body(AccessPass.Generous).Radius);
 
     static float High(float feet, AccessNpcBody b) => float.IsPositiveInfinity(b.Top) ? feet + 1e5f : feet + b.Top;
 
     readonly record struct Part(int Tri, int Owner, Vector3[] Poly, float Lo, float Hi, Vector2 Min, Vector2 Max);
 
-    IReadOnlyList<AccessBodyRun> Runs(List<AccessHit> hits, Vector2[] region, float feet, AccessPass pass, int? except)
+    /// <summary>The runs a body of this pass meets among <paramref name="hits"/>. Triangles are joined over <paramref name="round"/>,
+    /// the same region for both passes, and a joined shape is a run of the body where a part of it lies in the body's own space
+    /// (<paramref name="own"/>; null: the whole region). What the body has to step up on and what it walks under is what lies in its
+    /// own space; whether the shape floats is read from all of it in the region, so an object standing on the floor beside the body
+    /// is a step for both bodies.
+    ///
+    /// THE RULE A LOSS RESTS ON: whatever the strict body can do, the generous body can do. The strict body's space holds the
+    /// generous body's, its ends are no wider, and both read one and the same lowest point; where the strict body joins solids of
+    /// a layer the calibration holds open (which the generous body does not meet), the shapes without those solids are judged as
+    /// well, so such a solid can only close a way for it, never open one.</summary>
+    IReadOnlyList<AccessBodyRun> Runs(List<AccessHit> hits, Vector2[] round, Vector2[]? own, float feet, AccessPass pass, int? except, Vector3[] stands)
     {
-        var body = Body(pass);
-        var parts = new List<Part>();
+        var parts = new List<Part>(); bool open = false;
         foreach (var h in hits)
         {
             var t = Scene.Collision.Triangles[h.Triangle];
             if (t.Owner == except || !LayerStops(t.Owner, pass)) continue;
-            var poly = ClipToPlan([t.A, t.B, t.C], region);
+            var poly = ClipToPlan([t.A, t.B, t.C], round);
             if (poly.Length == 0) continue;
             var lo = new Vector2(poly.Min(v => v.X), poly.Min(v => v.Y)); var hi = new Vector2(poly.Max(v => v.X), poly.Max(v => v.Y));
             parts.Add(new Part(h.Triangle, t.Owner, poly, poly.Min(v => v.Z), poly.Max(v => v.Z), lo, hi));
+            open |= pass == AccessPass.Strict && !LayerSettled(t.Owner);
         }
+        var runs = Joined(parts, own, feet, pass, stands);
+        if (!open) return runs;
+        foreach (var r in Joined(parts.Where(p => LayerSettled(p.Owner)).ToList(), own, feet, pass, stands))
+            if (r.Stops && !runs.Any(x => x.Stops && r.Parts.All(q => x.Parts.Any(y => y.Owner == q.Owner)))) runs.Add(r);
+        return runs;
+    }
+
+    List<AccessBodyRun> Joined(List<Part> parts, Vector2[]? own, float feet, AccessPass pass, Vector3[] stands)
+    {
+        var body = Body(pass);
         var up = Enumerable.Range(0, parts.Count).ToArray();
         int Find(int x) { while (up[x] != x) x = up[x] = up[up[x]]; return x; }
         for (int i = 0; i < parts.Count; i++)
             for (int j = i + 1; j < parts.Count; j++)
                 if (Find(i) != Find(j) && Joins(parts[i], parts[j])) up[Find(i)] = Find(j);
         var runs = new List<AccessBodyRun>();
+        float high = High(feet, body);
         foreach (var g in Enumerable.Range(0, parts.Count).GroupBy(Find).OrderBy(g => g.Min()))
         {
-            var ps = g.Select(k => parts[k]).ToList();
-            float under = ps.Min(x => x.Lo), top = ps.Max(x => x.Hi);
-            bool stops = body.Stops(under, top, feet);
-            bool floating = under - feet > body.FloatWall;
+            var shape = g.Select(k => parts[k]).ToList();
+            var ps = new List<Part>();
+            foreach (var x in shape)
+            {
+                if (x.Lo > high) continue;
+                if (own is null) { ps.Add(x); continue; }
+                var poly = ClipToPlan(x.Poly, own);
+                if (poly.Length > 0) ps.Add(x with { Poly = poly, Lo = poly.Min(v => v.Z), Hi = poly.Max(v => v.Z) });
+            }
+            ps.RemoveAll(x => x.Lo > high);
+            if (ps.Count == 0) continue;
+            float under = ps.Min(x => x.Lo), top = ps.Max(x => x.Hi), lowest = shape.Min(x => x.Lo);
+            // over a top too deep to see its sides from, the generous body reads whether it is over a solid that goes down past
+            // its feet: whether an NPC climbs such a top is not known, so no loss is claimed from it
+            if (pass == AccessPass.Generous && lowest - feet > body.FloatWall && stands.Any(p => Within(shape, p))) lowest = feet;
+            bool stops = body.Stops(under, top, feet, lowest);
+            bool floating = lowest - feet > body.FloatWall;
             // the objects named: for a floating run every object of it; else those with a part whose own top is above the step
             var named = !stops ? [] : ps.Where(x => floating || x.Hi - feet > body.StepUp).Select(x => x.Owner).Distinct().Order().ToList();
             runs.Add(new AccessBodyRun(under, top, stops, named,
                 ps.GroupBy(x => x.Owner).Select(o => new AccessRunPart(o.Key, o.Min(x => x.Lo), o.Max(x => x.Hi))).OrderBy(x => x.Owner).ToList()));
         }
         return runs;
+    }
+
+    /// <summary>Whether a point lies inside a closed solid of the shape: straight up from it the shape's faces are crossed an odd
+    /// number of times (faces that meet at one height are one crossing).</summary>
+    bool Within(List<Part> shape, Vector3 p)
+    {
+        var heights = new List<float>();
+        foreach (var x in shape)
+        {
+            var t = Scene.Collision.Triangles[x.Tri];
+            if (InPlan(t.A, t.B, t.C, p.X, p.Y) && RouteConnectivity.HeightAt(V(t.A), V(t.B), V(t.C), p.X, p.Y) is { } z && z > p.Z + JoinTolerance
+                && !heights.Any(h => MathF.Abs(h - z) <= JoinTolerance)) heights.Add(z);
+        }
+        return heights.Count % 2 == 1;
     }
 
     /// <summary>Two clipped triangles are one run when the triangles share a vertex, or their clipped footprints touch in plan
@@ -898,7 +959,10 @@ public sealed class AccessNpcGround
     {
         var s = _samples[k];
         var ok = Passable(pass, unread);
-        float step = Body(pass).StepUp;
+        // a wider step takes other ground for "beside it" and "the first beyond": the generous body also takes every crossing the
+        // strict body's step finds, so it never misses one of them
+        var seen = new HashSet<int>();
+        foreach (var step in new[] { Body(pass).StepUp, Body(AccessPass.Strict).StepUp }.Distinct())
         foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
         {
             if (_at.TryGetValue((s.I + di, s.J + dj), out var next) && next.Any(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step)) continue;
@@ -919,7 +983,7 @@ public sealed class AccessNpcGround
                         width += 1;
                         if (!(Scene.Floors.Read(p.X, p.Y, p.Z) is { Found: true } r && MathF.Abs(r.FloorZ - p.Z) <= step)) { floor = false; break; }
                     }
-                    if (floor && width > 0 && GapCrossed(width, pass) && !StoppersOn(s.P, t.P, pass, null, unread).Any()) yield return (n, width);
+                    if (floor && width > 0 && GapCrossed(width, pass) && !StoppersOn(s.P, t.P, pass, null, unread).Any() && seen.Add(n)) yield return (n, width);
                     break;
                 }
                 // nothing beyond the raster's last square, or no floor under the gap: no crossing this way
