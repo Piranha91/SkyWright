@@ -181,7 +181,7 @@ public class AccessSavedExtractionsTests
                 var fresh = Reading(AccessRoomsReadingTests.Open(b, orderB, scope).View, hallB, sideB, farB);
                 Assert.Equal(fresh, Reading(v, hallB, sideB, farB));
                 Assert.NotEqual(before, fresh);
-                Assert.Contains(AccessRoomsReading.Digest(v, hallB.Cell.ToString()), l => l.StartsWith("ref ", StringComparison.Ordinal) && l.Contains(" p1 ", StringComparison.Ordinal) && l.Contains("Renamed", StringComparison.Ordinal));
+                Assert.Contains(AccessRoomsReading.Digest(v, hallB.Cell.ToString()), l => l.StartsWith("ref ", StringComparison.Ordinal) && l.Contains($" {orderB[1].FileName} ", StringComparison.Ordinal) && l.Contains("Renamed", StringComparison.Ordinal));
             }
 
             // the later plugin changed: it also places another of the master's chairs in the hall (a new base would be filed in
