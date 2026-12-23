@@ -19,23 +19,26 @@ internal sealed record AccessMemberRow(string Identity, string UseKey, AccessChe
     internal IReadOnlyList<AccessCondition> Conditions => Outcome.Conditions;
 }
 
-/// <summary>One lost interaction listed under a warning, as fields (the sentences are the engine's, plan 13.116 ruling 1 and
-/// 13.117). The fields say the step that stopped (<paramref name="StoppedAt"/>), never that a whole action was lost.
-/// <paramref name="Actor"/>: the named actor's FormKey, or null when the interaction is for a class
+/// <summary>One lost interaction listed under a warning, as fields and the engine's own sentences (<see cref="Words"/>, plan
+/// 13.116 ruling 1 and 13.117). The fields say the step that stopped (<paramref name="StoppedAt"/>), never that a whole action
+/// was lost. <paramref name="Actor"/>: the named actor's FormKey, or null when the interaction is for a class
 /// (<see cref="AccessActors.NpcsInRoom"/>) or the player. <paramref name="AlsoNeeds"/>: the other changes its repair also
-/// needs, as the result gives them; <paramref name="AlsoNeedsWarnings"/>: the warnings those are, by finding id, only where
-/// the result carries the ids (not at this result version, so <see cref="LinksPending"/>). <paramref name="Cell"/>: the room
-/// it opens in, null while the result names none. <paramref name="Members"/>: the identities of its rows under this warning.</summary>
+/// needs, as the result gives them; <paramref name="AlsoNeedsWarnings"/>: the warnings those are, by finding id, as the result
+/// gives them. <paramref name="Cell"/>: the room it opens in, null when the result names none.
+/// <paramref name="Members"/>: the identities of its rows under this warning.</summary>
 internal sealed record AccessImpactRow(string UseKey, AccessUse Use, ActorClass Who, string? Actor, string Action, string Target,
                                        AccessOutcomeKind Outcome, AccessStep StoppedAt, IReadOnlyList<RepairUnit> AlsoNeeds,
                                        IReadOnlyList<string> AlsoNeedsWarnings, int ListedUnder, IReadOnlyList<AccessOutcome> BySetup,
                                        string? Cell, IReadOnlyList<string> Members)
 {
-    /// <summary>The result names other changes this interaction also needs but not the warnings they are.</summary>
-    internal bool LinksPending => AlsoNeeds.Count > 0 && AlsoNeedsWarnings.Count < AlsoNeeds.Count;
+    /// <summary>The other warnings that hold part of the same repairs, needed or not, so the two can be shown linked.</summary>
+    public IReadOnlyList<string> RepairedWith { get; init; } = [];
 
-    /// <summary>The result carries no sentence for this interaction yet; the app composes none.</summary>
-    internal bool WordsPending => true;
+    /// <summary>Every proved repair of the interaction, each a whole condition.</summary>
+    public IReadOnlyList<IReadOnlyList<RepairUnit>> Repairs { get; init; } = [];
+
+    /// <summary>What a modder reads of it, as the joined file gives it; the app composes none.</summary>
+    public AccessImpactWords? Words { get; init; }
 }
 
 /// <summary>A repair that brings back only some of a warning's interactions: listed under it, never a row.</summary>
@@ -49,21 +52,34 @@ internal sealed record AccessWarningRow(string FindingId, FindingShape Shape, IR
                                         IReadOnlyList<string> RefersTo, string? HostedBy, IReadOnlyList<string> Hosts,
                                         IReadOnlyList<AccessConnection> LostConnections, IReadOnlyList<AccessMemberRow> Members)
 {
-    /// <summary>The result gives alternatives as the union of their changes, not as a list of alternatives (a request to the
-    /// findings lane), so which changes form each alternative is not shown.</summary>
-    internal bool AlternativesNotSeparated => Shape == FindingShape.Alternatives;
+    /// <summary>For a warning with a choice of repairs: each alternative, as the result gives it; empty for one change.</summary>
+    public IReadOnlyList<IReadOnlyList<RepairUnit>> Alternatives { get; init; } = [];
 
-    /// <summary>The result carries no sentence for this warning yet; the app composes none.</summary>
-    internal bool WordsPending => true;
+    /// <summary>Other checks' rows that name the same broken connection and do not host this warning.</summary>
+    public IReadOnlyList<string> SameConnectionRows { get; init; } = [];
+
+    /// <summary>What a modder reads of the warning, as the joined file gives it; the app composes none.</summary>
+    public AccessWarningWords? Words { get; init; }
 }
 
 /// <summary>An interaction that is not lost: inside one mod, already out of reach without another mod, state changed, an
 /// option lost with the interaction kept. Listed, never a warning.</summary>
-internal sealed record AccessNotLostRow(string UseKey, AccessUse Use, string Cell, AccessOutcomeKind Kind, string? Mod, string? OtherMod);
+internal sealed record AccessNotLostRow(string UseKey, AccessUse Use, string Cell, AccessOutcomeKind Kind, string? Mod, string? OtherMod)
+{
+    /// <summary>The joined file's sentence for it.</summary>
+    public string? Words { get; init; }
+}
 
 /// <summary>A lost interaction whose cause was not isolated (its row names no finding): listed with its row, never a warning,
 /// never hidden.</summary>
-internal sealed record AccessUnattributedRow(string Identity, string UseKey, AccessUse Use, AccessOutcome Outcome);
+internal sealed record AccessUnattributedRow(string Identity, string UseKey, AccessUse Use, AccessOutcome Outcome)
+{
+    /// <summary>The room it opens in.</summary>
+    public string? Cell { get; init; }
+
+    /// <summary>The joined file's sentences for it, with why no change was singled out.</summary>
+    public AccessImpactWords? Words { get; init; }
+}
 
 /// <summary>A check whose results are not in the view, how its program stood, and why, in the sentence the saved file gives.</summary>
 internal sealed record AccessAbsentCheck(AccessCheckKind Kind, AccessProgramState State, string? Why);
@@ -84,6 +100,13 @@ internal sealed record AccessView(AccessBanner Banner, AccessCountKind CountKind
     /// <summary>The checks whose results are not in the view, each with why.</summary>
     public IReadOnlyList<AccessAbsentCheck> NotInView { get; init; } = [];
 
+    /// <summary>The view's own sentences (its count, the interactions measured clear, those not settled); null where the joined
+    /// file gives none (a refused join, whose <see cref="CheckViews"/> have theirs).</summary>
+    public AccessViewWords? Words { get; init; }
+
+    /// <summary>The interactions not settled, grouped by the one reason each group shares, as the joined file groups them.</summary>
+    public IReadOnlyList<AccessNotSettledGroup> NotSettled { get; init; } = [];
+
     /// <summary>Every warning of the view, listed or hosted, in finding id order.</summary>
     internal IEnumerable<AccessWarningRow> All => Warnings.Concat(HostedUnder.Values.SelectMany(v => v)).OrderBy(w => w.FindingId, StringComparer.Ordinal);
 }
@@ -91,8 +114,8 @@ internal sealed record AccessView(AccessBanner Banner, AccessCountKind CountKind
 /// <summary>Reads the bundle's saved joined file (through the engine's <see cref="AccessJoinFile"/>, which owns its format
 /// versions and its refusals) and an <see cref="AccessJoinResult"/> into warning rows (plan 2.9, 2.11; 13.116 rulings 1 and 6; 13.117). One row
 /// per warning, keyed by its finding id, never one per interaction or per row; the grouping is the engine's (AccessCauses) and
-/// is never redone here. No sentence is composed: every row holds fields and says its words are pending. The rows come out in
-/// one order whatever order the result lists its findings, impacts and rows in.</summary>
+/// is never redone here. No sentence is composed: every sentence is the one <see cref="AccessWords"/> wrote into the file. The
+/// rows come out in one order whatever order the result lists its findings, impacts and rows in.</summary>
 internal static class AccessRows
 {
     internal const string NpcCheckId = AccessKinds.NpcCheckId, PlayerCheckId = AccessKinds.PlayerCheckId;
@@ -149,16 +172,17 @@ internal static class AccessRows
                          .ToDictionary(g => g.Key, g => (IReadOnlyList<AccessWarningRow>)g.Select(x => x.Row).ToList(), StringComparer.Ordinal);
         var inside = rows.Where(x => x.Finding.InsideOneMod is not null).Select(x => x.Row).ToList();
 
-        var notLost = r.NotLost.Select(u => new AccessNotLostRow(AccessIdentity.Use(u.Use), u.Use, u.Cell, u.Outcome.Kind, u.Outcome.Mod, u.Outcome.OtherMod))
+        var said = r.NotLostWords.GroupBy(x => x.Use, AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First().Words, AccessIdentity.Same);
+        var notLost = r.NotLost.Select(u => new AccessNotLostRow(AccessIdentity.Use(u.Use), u.Use, u.Cell, u.Outcome.Kind, u.Outcome.Mod, u.Outcome.OtherMod)
+                                            { Words = said.GetValueOrDefault(AccessIdentity.Use(u.Use)) })
                                .OrderBy(n => n.UseKey, StringComparer.Ordinal).ToList();
         var known = r.Warnings.Select(f => f.FindingId).ToHashSet(StringComparer.Ordinal);
         var unattributed = r.Rows.Where(x => x.FindingId is null || !known.Contains(x.FindingId))
-                                 .Select(x => new AccessUnattributedRow(x.Identity, AccessIdentity.Use(x.Use), x.Use, x.Outcome))
+                                 .Select(x => new AccessUnattributedRow(x.Identity, AccessIdentity.Use(x.Use), x.Use, x.Outcome) { Cell = x.Cell, Words = x.Words })
                                  .OrderBy(x => x.Identity, StringComparer.Ordinal).ToList();
 
-        return r.Verified
-            ? new(AccessBanner.Joined, AccessCountKind.Warnings, r.View, [], listed, hosted, notLost, inside, unattributed)
-            : new(AccessBanner.OneCheckOnly, AccessCountKind.FindingsInThisCheck, r.View, [], listed, hosted, notLost, inside, unattributed);
+        return new AccessView(r.Verified ? AccessBanner.Joined : AccessBanner.OneCheckOnly, r.Verified ? AccessCountKind.Warnings : AccessCountKind.FindingsInThisCheck,
+                              r.View, [], listed, hosted, notLost, inside, unattributed) { Words = r.Words, NotSettled = r.NotSettledGroups };
     }
 
     static AccessWarningRow Warning(AccessFinding f, IReadOnlyList<AccessRow> rows)
@@ -170,13 +194,15 @@ internal static class AccessRows
         return new AccessWarningRow(f.FindingId, f.Shape, Once(f.Units), impacts,
             f.PartialRepairs.Select(p => new AccessPartialRow(Once(p.Units), p.Uses.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList())).ToList(),
             f.RefersTo.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), f.HostedBy,
-            f.Hosts.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), f.LostConnections, members);
+            f.Hosts.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), f.LostConnections, members)
+        { Alternatives = f.Alternatives, SameConnectionRows = f.SameConnectionRows, Words = f.Words };
     }
 
     static AccessImpactRow Impact(string useKey, AccessImpact i, IReadOnlyList<AccessMemberRow> members) =>
         new(useKey, i.Use, i.Use.Class, AccessActors.IsToken(i.Use.ActorOrClass) ? null : i.Use.ActorOrClass, i.Use.Action, i.Use.Target,
-            i.Outcome.Kind, i.Outcome.Step, Once(i.AlsoNeeds), [], i.ListedUnder, i.BySetup, null,
-            members.Where(m => m.UseKey == useKey).Select(m => m.Identity).ToList());
+            i.Outcome.Kind, i.Outcome.Step, Once(i.AlsoNeeds), i.AlsoNeedsFindings, i.ListedUnder, i.BySetup, i.Cell,
+            members.Where(m => m.UseKey == useKey).Select(m => m.Identity).ToList())
+        { RepairedWith = i.RepairedWith, Repairs = i.Repairs, Words = i.Words };
 
     /// <summary>Each change once, by its identity, in identity order.</summary>
     static IReadOnlyList<RepairUnit> Once(IEnumerable<RepairUnit> units) =>

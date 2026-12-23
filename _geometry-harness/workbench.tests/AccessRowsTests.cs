@@ -7,7 +7,7 @@ using static WorkbenchTests.AccessHand;
 namespace WorkbenchTests;
 
 /// <summary>The warning row model of the NPC and player access checks (plan 2.9, 2.11, 13.116, 13.117), on joined results built
-/// in memory: one row per warning, its members as the result gives them, no sentence composed.</summary>
+/// in memory: one row per warning, its members and sentences as the result gives them, no sentence composed.</summary>
 public class AccessRowsTests
 {
     [Fact]
@@ -57,16 +57,16 @@ public class AccessRowsTests
     }
 
     [Fact]
-    public void The_cupboard_chair_keeps_what_it_also_needs_and_its_listed_under_count_and_its_links_are_pending()
+    public void The_cupboard_chair_keeps_what_it_also_needs_the_warning_that_is_and_its_listed_under_count()
     {
         var v = AccessRows.Of(WithCupboard());
         var chair = v.Warnings.Single(w => w.FindingId == Route).Impacts.Single(i => i.Target == Chair(20));
         Assert.Equal(new[] { CupboardRef }, chair.AlsoNeeds);
-        Assert.Empty(chair.AlsoNeedsWarnings);                               // the result carries no finding id for it yet
-        Assert.True(chair.LinksPending);
+        Assert.Equal(new[] { Cupboard }, chair.AlsoNeedsWarnings);
+        Assert.Equal(new[] { Route }, Assert.Single(v.Warnings.Single(w => w.FindingId == Cupboard).Impacts).AlsoNeedsWarnings);
         Assert.Equal(2, chair.ListedUnder);
         var other = v.Warnings.Single(w => w.FindingId == Route).Impacts.Single(i => i.Target == Chair(1));
-        Assert.False(other.LinksPending);
+        Assert.Empty(other.AlsoNeedsWarnings);
         Assert.Equal(1, other.ListedUnder);
         Assert.Equal(new[] { Cupboard }, v.Warnings.Single(w => w.FindingId == Route).RefersTo);
     }
@@ -90,8 +90,8 @@ public class AccessRowsTests
         Assert.Equal(2, v.Warnings.Count);
         var doors = v.Warnings.Single(w => w.FindingId == Doors);
         Assert.Equal(new[] { NorthDoor, SouthDoor }, doors.Changes);
-        Assert.True(doors.AlternativesNotSeparated);
-        Assert.False(v.Warnings.Single(w => w.FindingId == Box).AlternativesNotSeparated);
+        Assert.Equal([[NorthDoor], [SouthDoor]], doors.Alternatives);        // which changes form each way, as the result gives them
+        Assert.Empty(v.Warnings.Single(w => w.FindingId == Box).Alternatives);
         Assert.Equal(4, doors.Members.Count);
     }
 
@@ -168,12 +168,49 @@ public class AccessRowsTests
     }
 
     [Fact]
-    public void Every_row_holds_fields_and_says_its_words_are_pending()
+    public void Every_row_carries_the_sentences_and_the_room_the_joined_file_gives()
     {
-        var v = AccessRows.Of(WithCupboard());
-        Assert.NotEmpty(v.Warnings);
-        Assert.All(v.Warnings, w => Assert.True(w.WordsPending));
-        Assert.All(v.Warnings.SelectMany(w => w.Impacts), i => Assert.True(i.WordsPending));
+        var saved = AccessSaved.Both();
+        var v = AccessRows.Of(saved);
+        Assert.Equal(3, v.Warnings.Count);
+        foreach (var w in v.Warnings)
+        {
+            var f = saved.Join.Warnings.Single(x => x.FindingId == w.FindingId);
+            Assert.NotNull(w.Words);
+            Assert.Same(f.Words, w.Words);
+            Assert.All(w.Impacts, i =>
+            {
+                var from = f.Impacts.Single(x => AccessIdentity.Use(x.Use) == i.UseKey);
+                Assert.NotNull(i.Words);
+                Assert.Same(from.Words, i.Words);
+                Assert.Equal(AccessSaved.Hall, i.Cell);
+                Assert.Equal(from.AlsoNeedsFindings, i.AlsoNeedsWarnings);
+                Assert.Equal(from.RepairedWith, i.RepairedWith);
+                Assert.Equal(from.Repairs, i.Repairs);
+            });
+        }
+        // the two boxes block one chair only together: each warning names the other
+        var boxes = v.Warnings.Where(w => w.Changes.Any(c => c.Plugin == "Boxes.esp")).ToList();
+        Assert.Equal(2, boxes.Count);
+        Assert.Equal([boxes[1].FindingId], boxes[0].Impacts[0].AlsoNeedsWarnings);
+        Assert.NotNull(v.Words);
+        Assert.Same(saved.Join.Words, v.Words);
+        Assert.Equal(saved.Join.NotSettledGroups, v.NotSettled);
+        Assert.Single(v.NotSettled);
+    }
+
+    [Fact]
+    public void Interactions_not_lost_and_those_with_no_cause_carry_the_joined_files_sentences()
+    {
+        var u = new AccessImpactWords("Chair", "Hall", "NPCs", "now", "repair", ["note"]);
+        var lost = WithUnattributed();
+        lost = lost with { Rows = lost.Rows.Select(r => r.FindingId is null ? r with { Cell = "00A001:Hall.esp", Words = u } : r).ToList() };
+        var row = Assert.Single(AccessRows.Of(lost).NotAttributed);
+        Assert.Equal("00A001:Hall.esp", row.Cell);
+        Assert.Same(u, row.Words);
+        var not = WithNotLost();
+        not = not with { NotLostWords = [new AccessUseWords(AccessIdentity.Use(Npc(33)), "switched off")] };
+        Assert.Equal([null, null, "switched off", null], AccessRows.Of(not).NotLost.OrderBy(n => n.Target(), StringComparer.Ordinal).Select(n => n.Words));
     }
 
     [Fact]

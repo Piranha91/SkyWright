@@ -2,8 +2,8 @@ using SkyWright.Engine;
 
 namespace WorkbenchTests;
 
-/// <summary>Joined access results built by hand in memory (the joined file's reader is not built yet): the delivery table's
-/// cases as the result types at this version can hold them. Each finding, impact and row is written as the engine's
+/// <summary>Joined access results built by hand in memory: the delivery table's cases (<see cref="AccessSaved"/> has saved
+/// files made by the engine's own join). Each finding, impact and row is written as the engine's
 /// AccessCauses would write it; nothing here groups anything.</summary>
 static class AccessHand
 {
@@ -29,7 +29,8 @@ static class AccessHand
         new(AccessOutcomeKind.Lost, u.Kind == AccessCheckKind.NpcAccess ? AccessStep.WalkingGroundAtUsePoint : AccessStep.StanceReached);
 
     public static AccessImpact Impact(AccessUse u, int listedUnder = 1, params RepairUnit[] alsoNeeds) =>
-        new(u, Lost(u), "[repair]", alsoNeeds, listedUnder);
+        new(u, Lost(u), "[repair]", alsoNeeds, listedUnder)
+        { AlsoNeedsFindings = alsoNeeds.Select(n => n == CupboardRef ? Cupboard : Route).Distinct().ToList() };
 
     public static AccessRow Row(AccessUse u, RepairUnit? cause, string? finding) =>
         new(AccessIdentity.Row(u, cause?.Cause), u, cause?.Cause ?? AccessIdentity.UnknownCause, finding, Lost(u), null);
@@ -94,7 +95,8 @@ static class AccessHand
         var c1 = Npc(1); var c2 = Npc(2);
         return Join([Finding(Box, FindingShape.OneUnit, [BoxRef], [Impact(c1, 2)], refersTo: [Doors]),
                      // the union of the alternatives, as AccessCauses writes it (a door twice, to show each change is named once)
-                     Finding(Doors, FindingShape.Alternatives, [NorthDoor, SouthDoor, NorthDoor], [Impact(c1, 2), Impact(c2)], refersTo: [Box])],
+                     Finding(Doors, FindingShape.Alternatives, [NorthDoor, SouthDoor, NorthDoor], [Impact(c1, 2), Impact(c2)], refersTo: [Box])
+                         with { Alternatives = [[NorthDoor], [SouthDoor]] }],
                     [Row(c1, BoxRef, Box), Row(c1, NorthDoor, Doors), Row(c1, SouthDoor, Doors), Row(c2, NorthDoor, Doors), Row(c2, SouthDoor, Doors)]);
     }
 
