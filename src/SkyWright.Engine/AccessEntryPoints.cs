@@ -12,14 +12,6 @@ public static class PlayerAccessCheck
     public static AccessCheckResult Run(AccessCheckInput input) => AccessStub.Result(AccessCheckKind.PlayerAccess);
 }
 
-/// <summary>The bundle-time join (plan 2.9 "The join"): NPC and player impacts of one repair under one warning, hosting by
-/// another check's row only with evidence of the same lost connection, and the only source of warning totals.</summary>
-public static class AccessJoin
-{
-    public static AccessJoinResult Join(AccessReceipt npc, AccessReceipt player, IReadOnlyList<OtherCheckRow> otherRows) =>
-        new(false, NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that joins the NPC and player results")).Sentence, [], AccessStub.NoTotals, [], []);
-}
-
 /// <summary>A recheck of an earlier join (plan 2.10): per row the cause and the use apart, per warning cleared only when every
 /// member's cause is measured cleared.</summary>
 public static class AccessRecheck
