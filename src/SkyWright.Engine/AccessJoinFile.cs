@@ -55,6 +55,8 @@ public static class AccessJoinFile
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
     public const string OneCheck = "findings in this check";
+    public const string NoResultLabel = "no count: neither check left a result in this run";
+    public const string EarlierNotJoined = "The earlier saved access findings file holds two results that were not joined, so its warnings are not compared with this run; name the access-join.json of a bundle whose two checks were joined, or that ran one check.";
     public const string RefusedLabel = "no combined count: the two checks' results were not joined, so each check's findings are listed under its own label";
 
     public const string CutShort = "The saved access findings file is cut short, so nothing in it is read; make the bundle again to write it whole.";
@@ -74,13 +76,23 @@ public static class AccessJoinFile
         try
         {
             var saved = AccessJson.Read<AccessJoinSaved>(text);
-            return saved?.Join is null || saved.Receipts is null ? new(null, Damaged) : new(saved, null);
+            return saved.Receipts is null || !Whole(saved.Join) || !HoldsLists(JsonNode.Parse(text)!["join"]) ? new(null, Damaged) : new(saved, null);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException)
         {
             return new(null, Damaged);
         }
     }
+
+    // a list the text leaves out would read as empty, which is not what an earlier run found
+    static readonly string[] Lists = ["warnings", "totals", "notLost", "refusals", "rows", "notSettled", "npcCoverage", "playerCoverage", "checkViews"];
+    static bool HoldsLists(JsonNode? join) =>
+        join is JsonObject o && Lists.All(o.ContainsKey) && o["checkViews"] is JsonArray views && views.All(HoldsLists);
+
+    // every list and total a reader counts from is there
+    static bool Whole(AccessJoinResult? j) =>
+        j is { View: not null, Warnings: not null, Totals.NotAssessed: not null, NotLost: not null, Refusals: not null, Rows: not null, NotSettled: not null, CheckViews: not null }
+        && j.CheckViews.All(Whole);
 
     public static AccessJoinRead ReadFile(string path)
     {
@@ -172,12 +184,15 @@ public static class AccessJoinStep
                 why ??= $"The {Name(f.Kind)} left no result file, so its uses are not in this view.";
             }
             else
+            {
                 try { result = AccessJson.Read<AccessCheckResult>(f.ResultText); }
-                catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException)
-                {
-                    state = AccessProgramState.Failed;
+                catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException) { }
+                if (result is not { Implemented: true, Uses: not null, Coverage: not null, BaseAnswers: not null })
                     why = $"The {Name(f.Kind)}'s result file {f.ResultPath} could not be read as an access result, so its uses are not in this view.";
-                }
+                else if (result.Kind != f.Kind)
+                    why = $"The {Name(f.Kind)}'s result file {f.ResultPath} holds the {Name(result.Kind)}'s result, so the {Name(f.Kind)}'s uses are not in this view.";
+                if (why is not null) (state, result) = (AccessProgramState.Failed, null);
+            }
         }
         var cfg = result?.Configuration;
         string baseline = cfg?.Arms is { } arms ? AccessPreviousState.OfArm(arms.PreviousArm).Key : "";
@@ -195,7 +210,8 @@ public static class AccessJoinStep
         var (p, ps) = Receipt(player);
         var join = AccessJoin.Join(n, p, otherRows);
         return new AccessJoinSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.JoinKind, join, [ns, ps],
-                                   join.Verified ? join.Totals.Warnings - join.Totals.HostedElsewhere : null, join.Verified ? AccessJoinFile.Verified : join.CheckViews.Count > 0 ? AccessJoinFile.RefusedLabel : AccessJoinFile.OneCheck,
+                                   join.Verified ? join.Totals.Warnings - join.Totals.HostedElsewhere : null, join.Verified ? AccessJoinFile.Verified : join.CheckViews.Count > 0 ? AccessJoinFile.RefusedLabel
+                                   : n.State != AccessProgramState.Ran && p.State != AccessProgramState.Ran ? AccessJoinFile.NoResultLabel : AccessJoinFile.OneCheck,
                                    otherRows.Count == 0 ? NoOtherRows
                                    : $"{otherRows.Count} rows of other checks were offered to host these warnings; a row that names a warning's lost connection is named on it.");
     }
@@ -210,7 +226,20 @@ public static class AccessJoinStep
         if (earlier.Saved is null) return new(null, earlier.Refusal);
         var (n, ns) = Receipt(npc);
         var (p, ps) = Receipt(player);
-        var r = AccessRecheck.Of(earlier.Saved.Join, n.State == AccessProgramState.Ran ? n.Result : null, p.State == AccessProgramState.Ran ? p.Result : null);
+        var before = earlier.Saved.Join;
+        if (before.CheckViews.Count > 0) return new(null, AccessJoinFile.EarlierNotJoined);
+        // a result that names no configuration identity is not compared as if it were the same one (AccessRecheck.Refusal)
+        AccessSentence? unnamed = null;
+        AccessCheckResult? Named(AccessReceipt now, AccessConfigurationIdentity? then)
+        {
+            if (now.State != AccessProgramState.Ran || now.Result is not { } result) return null;
+            if (then is not null && result.Configuration is not null || !before.Rows.Any(x => x.Use.Kind == now.Kind)) return result;
+            unnamed ??= new($"The {(then is null ? "earlier" : "later")} {(now.Kind == AccessCheckKind.NpcAccess ? "NPC" : "player")} result does not name the configuration it ran on.",
+                            AccessConfigurationIdentity.SideBySideOpen);
+            return null;
+        }
+        var r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration));
+        r = r with { Refusal = r.Refusal ?? unnamed };
         string sha = earlierSha256 ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(earlierText)));
         return new(new AccessRecheckSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.RecheckKind, sha, [ns, ps], r), null);
     }

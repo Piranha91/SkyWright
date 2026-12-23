@@ -310,6 +310,56 @@ public class AccessJoinFileTests
     }
 
     [Fact]
+    public void A_file_that_is_not_the_checks_own_whole_result_is_stated_as_failed_and_never_read_as_no_loss()
+    {
+        string notWhole = "The NPC check's result file evidence/npc/npc-access.json could not be read as an access result, so its uses are not in this view.";
+        foreach (var (text, why) in new[]
+        {
+            ("{}", notWhole),
+            ("{ \"kind\": \"NpcAccess\", \"implemented\": true }", notWhole),
+            (AccessJson.Write(NpcResult() with { Implemented = false }), notWhole),
+            (AccessJson.Write(PlayerResult()), "The NPC check's result file evidence/npc/npc-access.json holds the player check's result, so the NPC check's uses are not in this view."),
+        })
+        {
+            var s = AccessJoinStep.Make(NpcFile(NpcResult()) with { ResultText = text }, PlayerFile(PlayerResult()), []);
+            Assert.Equal((AccessProgramState.Failed, why), (s.Receipts[0].State, s.Receipts[0].Why));
+            Assert.Contains(AccessJoin.OneCheckOnly, s.Join.View);
+            Assert.Equal((1, (int?)null), (s.Join.Totals.LostUses, s.CombinedWarnings));
+        }
+    }
+
+    [Fact]
+    public void A_view_of_neither_check_is_labelled_as_no_count()
+    {
+        var s = AccessJoinStep.Make(NpcFile(null), PlayerFile(null, AccessProgramState.Stopped) with { Why = "stopped" }, []);
+        Assert.Equal(AccessJoinFile.NoResultLabel, s.CountLabel);
+    }
+
+    [Fact]
+    public void A_recheck_of_a_result_that_names_no_configuration_or_of_a_join_that_was_refused_is_refused()
+    {
+        // a later result without a configuration identity is not compared as if it were the same one
+        var r = Recheck(NpcResult(wallGone: true) with { Configuration = null }, PlayerResult());
+        Assert.StartsWith("The later NPC result does not name the configuration it ran on.", r.Recheck.Refusal?.Text);
+        Assert.All(r.Recheck.Rows.Where(x => x.Key.StartsWith("NpcAccess", StringComparison.Ordinal) || x.Key.StartsWith("npc", StringComparison.OrdinalIgnoreCase)),
+                   x => Assert.Equal(CauseStatus.NotMeasured, x.Value.Cause));
+        Assert.DoesNotContain(r.Recheck.Warnings, w => w.Cleared);
+
+        string refused = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult()), PlayerFile(PlayerResult()) with { InputDigest = "inputs-2" }, []));
+        var none = AccessJoinStep.Recheck(refused, NpcFile(NpcResult()), PlayerFile(PlayerResult()));
+        Assert.Null(none.Saved);
+        Assert.Equal(AccessJoinFile.EarlierNotJoined, none.Refusal);
+    }
+
+    [Fact]
+    public void A_saved_file_whose_join_lacks_its_lists_is_refused_as_damaged()
+    {
+        var node = JsonNode.Parse(AccessJoinFile.Write(Both()))!;
+        node["join"]!.AsObject().Remove("rows");
+        Assert.Equal(AccessJoinFile.Damaged, AccessJoinFile.Read(node.ToJsonString()).Refusal);
+    }
+
+    [Fact]
     public void Two_results_that_ran_are_joined_only_when_both_name_what_they_measured_and_agree()
     {
         var noConfig = new ResultBuilder(AccessCheckKind.PlayerAccess, noConfiguration: true).Lost(Player("000A01"), R(Wall)).Build();
