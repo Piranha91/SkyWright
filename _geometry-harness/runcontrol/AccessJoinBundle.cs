@@ -172,7 +172,7 @@ public static class AccessJoinBundle
         var row = rows.FirstOrDefault(e => !PyValue.Truthy(e.Get("role")));
         if (row == null)
         {
-            if (found.Any(f => f is { State: AccessProgramState.Ran }))
+            if (!pending && found.Any(f => f is { State: AccessProgramState.Ran }))
                 defect("access-join-missing", FileRel, "an access check ran in this run but the bundle holds no joined access file, so its warnings cannot be shown");
             return;
         }

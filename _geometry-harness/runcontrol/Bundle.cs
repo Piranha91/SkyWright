@@ -230,7 +230,7 @@ public static class Bundle
                             + "the report cannot tell which objects have a body until "
                             + "`evalrun enrich --kind names` adds it.",
                     });
-                else if (VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
+                else if (VerifyBundle.Run(outDir, quiet: true, accessJoinPending: true) != Exit.Ok)
                     st = BundleSteps.WriteNamesStatus(outDir, new PyDict
                     {
                         ["status"] = "refused", ["reader"] = null,
@@ -241,7 +241,7 @@ public static class Bundle
                     var (cmd, source) = BundleSteps.DefaultReaderCmd(a.ReaderCmd);
                     st = BundleSteps.NamesStep(outDir, cmd, source, BundleSteps.ModNames(a.ModName), BundleSteps.ReaderEnv(a.ReaderEnv));
                     BundleSteps.WriteNamesStatus(outDir, st);
-                    if (st["status"] is "enriched" or "partial" && VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
+                    if (st["status"] is "enriched" or "partial" && VerifyBundle.Run(outDir, quiet: true, accessJoinPending: true) != Exit.Ok)
                     {
                         const string msg = "the names enrichment was written but the bundle no longer verifies; see its verify.json";
                         Console.Error.WriteLine(ScanRefusal.Line($"{msg}"));
@@ -255,7 +255,7 @@ public static class Bundle
                 if (AccessJoinBundle.Planned(outDir) || a.AccessBase != null)
                 {
                     record.Stage("access-join", total: 1, unit: "joins");
-                    if (VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
+                    if (VerifyBundle.Run(outDir, quiet: true, accessJoinPending: true) != Exit.Ok)
                         access = new PyDict { ["status"] = "refused", ["sentence"] = "The access join was not run because the bundle does not verify (see its verify.json)." };
                     else
                     {

@@ -16,7 +16,7 @@ public static class EnrichmentVerify
     public static readonly string[] Kinds = ["names", "order-geometry", AccessJoinBundle.Kind];
 
     public static void Verify(string d, PyDict manifest, PyDict plan, Action<string, object?, string> defect, Func<string, string?> sha,
-        Action<PyDict> unknown)
+        Action<PyDict> unknown, bool accessJoinPending = false)
     {
         var planShas = new HashSet<string>(StringComparer.Ordinal);
         foreach (var a in Ev.Items(plan.Get("arms")))
@@ -63,7 +63,7 @@ public static class EnrichmentVerify
             else unknown(e);
         }
         VerifyNamesStatus(d, manifest, defect);
-        AccessJoinBundle.Verify(d, manifest, defect);
+        AccessJoinBundle.Verify(d, manifest, defect, accessJoinPending);
     }
 
     // The names step's statement against the files; a manifest with no statement predates the step.
