@@ -50,7 +50,7 @@ public sealed class AccessDecisionTests : IDisposable
                      back.All.Where(d => AccessRows.IsAccessCheck(d.CheckId)).Select(d => d.RowKey).Order(StringComparer.Ordinal));
         Assert.Contains(id, File.ReadAllText(StorePath).Replace("\\u0027", "'"));
         Assert.Equal(3, back.All.Count);
-        // compared exactly: a decision under the lower-cased identity does not decide the row
+        // compared as the engine compares identities: a decision under the lower-cased one, which is no identity, does not decide the row
         var other = Store();
         AccessWarningDecisions.Undo(other, I, P, w);
         other.Put(Own(id.ToLowerInvariant(), "intentional"));
@@ -97,6 +97,72 @@ public sealed class AccessDecisionTests : IDisposable
         // one interaction of it stands on its own rows: chair 1 is decided, chair 21 is not
         Assert.Equal(Standing.Applies, AccessWarningDecisions.StandingOf(Store(), I, P, after, after.Impacts.Single(i => i.Target == Chair(1))).Standing);
         Assert.Equal(Standing.Undecided, AccessWarningDecisions.StandingOf(Store(), I, P, after, after.Impacts.Single(i => i.Target == Chair(21))).Standing);
+    }
+
+    [Fact]
+    public void Undo_after_a_member_left_leaves_it_undecided_when_it_comes_back()
+    {
+        var both = W(RouteChairs(2), Route); var aOnly = W(RouteChairs(1), Route);
+        AccessWarningDecisions.Decide(Store(), I, P, both, "intentional", "", When);
+        Assert.Equal(Standing.Applies, AccessWarningDecisions.StandingOf(Store(), I, P, aOnly).Standing);     // reopened with A only
+        Assert.Equal(2, AccessWarningDecisions.Undo(Store(), I, P, aOnly));
+        Assert.Empty(Store().All);
+        var back = AccessWarningDecisions.StandingOf(Store(), I, P, both);                                       // B is back
+        Assert.Equal((Standing.Undecided, 0, 2), (back.Standing, back.Decided, back.Members));
+    }
+
+    [Fact]
+    public void Undo_after_a_member_left_restores_that_members_own_earlier_decision_and_keeps_a_newer_one()
+    {
+        var three = W(RouteChairs(3), Route); var aOnly = W(RouteChairs(1), Route);
+        string Id(int n) => AccessIdentity.Row(Npc(n), Nav.Cause);
+        Store().Put(Own(Id(2), "unsure"));                                       // B's own, before the group decision
+        AccessWarningDecisions.Decide(Store(), I, P, three, "intentional", "", When);
+        Store().Put(Own(Id(3), "real problem") with { When = When.AddHours(2) }); // C's own, newer than it
+        Assert.Equal(2, AccessWarningDecisions.Undo(Store(), I, P, aOnly));
+        Assert.Null(Store().FindExact(I, P, Id(1)));
+        Assert.Equal(("unsure", (string?)null), (Store().FindExact(I, P, Id(2))!.Verdict, Store().FindExact(I, P, Id(2))!.Group));
+        Assert.Equal(("real problem", (string?)null), (Store().FindExact(I, P, Id(3))!.Verdict, Store().FindExact(I, P, Id(3))!.Group));
+    }
+
+    [Fact]
+    public void An_undone_decision_does_not_come_back_through_another_warnings_undo()
+    {
+        // the same row under one finding, then under another on a later scan; the first is undone while the second stands
+        var first = W(RouteChairs(1), Route);
+        var second = first with { FindingId = "access-finding:later" };
+        AccessWarningDecisions.Decide(Store(), I, P, first, "intentional", "", When);
+        AccessWarningDecisions.Decide(Store(), I, P, second, "real problem", "", When.AddHours(1));
+        Assert.Equal(0, AccessWarningDecisions.Undo(Store(), I, P, first));     // the row reads the second decision, which stays
+        Assert.Equal("real problem", Assert.Single(Store().All).Verdict);
+        Assert.Equal(1, AccessWarningDecisions.Undo(Store(), I, P, second));
+        Assert.Empty(Store().All);
+    }
+
+    [Fact]
+    public void Undo_in_one_profile_touches_no_other_profile()
+    {
+        var w = W(RouteChairs(2), Route);
+        AccessWarningDecisions.Decide(Store(), I, P, w, "intentional", "", When);
+        AccessWarningDecisions.Decide(Store(), I, "Other", w, "intentional", "", When);
+        Assert.Equal(2, AccessWarningDecisions.Undo(Store(), I, P, w));
+        Assert.All(Store().All, d => Assert.Equal("Other", d.Profile));
+        Assert.Equal(2, Store().All.Count);
+    }
+
+    [Fact]
+    public void A_plugin_file_name_in_another_case_is_the_same_row_as_the_engine_compares_it()
+    {
+        var w = W(RouteChairs(1), Route);
+        AccessWarningDecisions.Decide(Store(), I, P, w, "intentional", "", When);
+        string spelled = w.Members[0].Identity.Replace("Chairs.esp", "CHAIRS.ESP");
+        Assert.True(AccessIdentity.Same.Equals(w.Members[0].Identity, spelled) && spelled != w.Members[0].Identity);
+        var found = Store().FindExact(I, P, spelled);
+        Assert.NotNull(found);
+        Assert.Equal("intentional", found.Verdict);
+        Store().Put(Own(spelled, "unsure"));
+        Assert.Equal("unsure", Assert.Single(Store().All).Verdict);             // one row, one decision
+        Assert.True(Store().RemoveExact(I, P, w.Members[0].Identity));
     }
 
     [Fact]

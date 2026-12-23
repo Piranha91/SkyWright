@@ -16,7 +16,8 @@ internal sealed record AccessWarningStanding(Standing Standing, string? Verdict,
 /// <summary>Decisions on access warnings, stored per member row (plan 2.9, 13.116 ruling 6, 13.117 items 1 to 4): deciding a
 /// warning writes one decision per member row under the row identity exactly as the result gives it (never lower-cased,
 /// compared exactly); a member's own earlier decision that the group action replaces is kept inside the new one, and undoing
-/// the group action puts it back; undo touches only the rows the group action wrote.</summary>
+/// the group action puts it back; undo touches only the rows the group action wrote, and every one of them, whether or not
+/// this scan still lists it.</summary>
 internal static class AccessWarningDecisions
 {
     /// <summary>Decides every member row of <paramref name="w"/>; how many decisions were written.</summary>
@@ -34,20 +35,28 @@ internal static class AccessWarningDecisions
         return w.Members.Count;
     }
 
-    /// <summary>Undoes the group decision on <paramref name="w"/>: each member row the group action wrote gets back the decision
-    /// it replaced, or none; a row decided otherwise is left as it is. How many rows it touched.</summary>
+    /// <summary>Undoes the group decision on <paramref name="w"/>: each row the group action wrote gets back the decision it
+    /// replaced, or none, also a row that is not among the warning's members in this scan, so a member that comes back later
+    /// does not bring the undone decision with it. A row decided otherwise since is left as it is, and no longer keeps the
+    /// undone decision to go back to. How many rows it touched.</summary>
     internal static int Undo(DecisionStore store, string instance, string profile, AccessWarningRow w)
     {
         int n = 0;
-        foreach (var m in w.Members)
+        foreach (var d in store.Of(instance, profile).Where(d => AccessRows.IsAccessCheck(d.CheckId) && Holds(d, w.FindingId)).ToList())
         {
-            if (store.FindExact(instance, profile, m.Identity) is not { Group: { } g } d || g != w.FindingId) continue;
-            if (d.Replaced is { } earlier) store.Put(earlier);
-            else store.RemoveExact(instance, profile, m.Identity);
-            n++;
+            if (Without(d, w.FindingId) is { } kept) store.Put(kept);
+            else store.RemoveExact(instance, profile, d.RowKey);
+            if (d.Group == w.FindingId) n++;
         }
         return n;
     }
+
+    /// <summary>Whether the decision, or one it replaced, was written by the group decision on <paramref name="group"/>.</summary>
+    static bool Holds(Decision? d, string group) => d is not null && (d.Group == group || Holds(d.Replaced, group));
+
+    /// <summary>The decision as it stands with the group decision on <paramref name="group"/> taken out; null when nothing is left.</summary>
+    static Decision? Without(Decision? d, string group) =>
+        d is null ? null : d.Group == group ? Without(d.Replaced, group) : d with { Replaced = Without(d.Replaced, group) };
 
     internal static AccessWarningStanding StandingOf(DecisionStore store, string instance, string profile, AccessWarningRow w) =>
         Of(store, instance, profile, w.Members);

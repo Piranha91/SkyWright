@@ -156,12 +156,15 @@ internal sealed class DecisionStore
 
     static bool Same(string a, string b) => string.Equals(a.Replace('\\', '/').TrimEnd('/'), b.Replace('\\', '/').TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>An access row's decision is keyed by its identity exactly as the result gives it and compared exactly (plan
-    /// 13.117 item 1); every other row keeps its lower-cased key compared without regard to case. The two never match each other.</summary>
+    /// <summary>An access row's decision is keyed by its identity exactly as the result gives it and compared by the engine's
+    /// own rule (<see cref="SkyWright.Engine.AccessIdentity.Same"/>, plan 13.117 item 1); every other row keeps its lower-cased
+    /// key compared without regard to case. The two never match each other.</summary>
     static bool IsExact(Decision x) => AccessRows.IsAccessCheck(x.CheckId);
 
+    static bool SameIdentity(string a, string b) => SkyWright.Engine.AccessIdentity.Same.Equals(a, b);
+
     static bool SameKey(Decision x, Decision d) =>
-        IsExact(x) || IsExact(d) ? IsExact(x) && IsExact(d) && string.Equals(x.RowKey, d.RowKey, StringComparison.Ordinal) : Same(x.RowKey, d.RowKey);
+        IsExact(x) || IsExact(d) ? IsExact(x) && IsExact(d) && SameIdentity(x.RowKey, d.RowKey) : Same(x.RowKey, d.RowKey);
 
     internal void Put(Decision d)
     {
@@ -182,14 +185,14 @@ internal sealed class DecisionStore
     internal Decision? Find(string instance, string profile, string rowKey) =>
         _all.LastOrDefault(x => !IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && Same(x.RowKey, rowKey));
 
-    /// <summary>An access row's decision, by its identity exactly as given.</summary>
+    /// <summary>An access row's decision, by its identity as the engine compares identities.</summary>
     internal Decision? FindExact(string instance, string profile, string identity) =>
-        _all.LastOrDefault(x => IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && string.Equals(x.RowKey, identity, StringComparison.Ordinal));
+        _all.LastOrDefault(x => IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && SameIdentity(x.RowKey, identity));
 
-    /// <summary>Removes an access row's decision, by its identity exactly as given; whether one was there.</summary>
+    /// <summary>Removes an access row's decision, by its identity as the engine compares identities; whether one was there.</summary>
     internal bool RemoveExact(string instance, string profile, string identity)
     {
-        int n = _all.RemoveAll(x => IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && string.Equals(x.RowKey, identity, StringComparison.Ordinal));
+        int n = _all.RemoveAll(x => IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && SameIdentity(x.RowKey, identity));
         if (n > 0) Write();
         return n > 0;
     }
