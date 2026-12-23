@@ -2100,4 +2100,28 @@ public partial class AccessCalibrationTests
         Assert.Single(bs, c => c.Class.EndsWith("no side reach here", StringComparison.Ordinal) && c.Numerator == 0);
         Assert.Contains(AccessScopeConditions.AimLineToBodyUnobstructed, reach.AppliesTo!.Conditions);
     }
+
+    [Fact]
+    public void No_row_gives_or_lends_a_loss_where_the_only_failing_evidence_is_an_overshoot()
+    {
+        // plan 13.104 point 8: "The overshoot alone cannot justify a lost approach warning." Across the whole shipped file: a
+        // count in which attempts rose above a top and came down beyond it without resting settles no end, and no generous end
+        // (the "cannot get onto this top" end) of such a row is settled, at any pace
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var overshot = cal.Entries.Values.SelectMany(e => e.Counts.Where(k => k.AlsoCounted is { } a && a.Outcome.Contains("rose above the top", StringComparison.Ordinal)
+                                                                               && a.Numerator > k.Numerator).Select(k => (e.Id, Count: k))).ToList();
+        Assert.True(overshot.Count >= 6, $"only {overshot.Count} counts record an overshoot");
+        Assert.All(overshot, x => Assert.False(x.Count.HeldOpen is null, $"{x.Id}: '{x.Count.Class}' could settle an end"));
+        foreach (var id in overshot.Select(x => x.Id).Distinct())
+        {
+            var e = cal.Entry(id);
+            float? ledge = e.AppliesTo?.LedgeHeight?.Low;
+            foreach (var pace in new AccessPace?[] { null, AccessPace.Standing, AccessPace.Run, AccessPace.Walk, AccessPace.Sprint })
+            {
+                var v = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: ledge, Pace: pace));
+                Assert.True(v.Band.Generous is null, $"{id} at {pace}: a generous end {v.Band.Generous} is settled");
+                Assert.DoesNotContain(v.GenerousSettledBy, s => overshot.Any(x => x.Id == id && ReferenceEquals(x.Count.Scope, s)));
+            }
+        }
+    }
 }
