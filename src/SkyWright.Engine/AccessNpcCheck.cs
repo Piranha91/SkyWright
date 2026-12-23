@@ -359,7 +359,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var seat = ground.Scene.Seats.FirstOrDefault(s => s.Ref == targetRef);
         NpcPoint? point = null;
         if (c.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.LoadDoor or AccessTargetKind.NamedReference)
-            point = PointOf(ground, c.TargetKind, targetRef, target);
+            point = PointOf(ground, c.TargetKind, targetRef, target, view.Arrivals(cell!).FirstOrDefault(a => a.Door == target)?.Point);
         else if (c.TargetKind != AccessTargetKind.Furniture || seat is null)
         {
             var later = NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that measures an NPC's use of furniture with no seat"));
@@ -743,16 +743,30 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// an NPC goes off its navmesh to use it is not measured: the generous pass takes any walking ground on its storey.</summary>
     sealed record NpcPoint(AccessTargetKind Kind, int Ref, Vector3 At, IReadOnlyList<int> Strict, IReadOnlyList<int> Generous, IReadOnlyList<int> Near, bool OnNavmesh)
     {
+        /// <summary>A load door whose own navmesh triangle holds no place to stand (Codex 18:22 (b)): no substitute place is
+        /// taken; the use is not settled, with that reason.</summary>
+        public bool NoPlaceInDoorTriangle { get; init; }
+
         public IReadOnlyList<int> Of(AccessPass pass) => pass == AccessPass.Strict ? Strict : Generous;
         /// <summary>The last step a walk to the place can establish: body room at an idle marker; for the others, the place.</summary>
         public AccessStep Last => Kind == AccessTargetKind.IdleMarker ? AccessStep.BodyRoomAtEntry : AccessStep.WalkingGroundAtUsePoint;
     }
 
-    NpcPoint PointOf(AccessNpcGround g, AccessTargetKind kind, int targetRef, FormKey target)
+    NpcPoint PointOf(AccessNpcGround g, AccessTargetKind kind, int targetRef, FormKey target, Vector3? arrival = null)
     {
         var at = V(g.Scene.Refs[targetRef].Position);
-        if (kind == AccessTargetKind.LoadDoor && g.BeforeDoor(target) is { Count: > 0 } before)
-            return new(kind, targetRef, at, before, before, before, true);
+        // a load door: the places of its own triangle from which the last approach to the door is clear for the pass's body
+        // (the walk's own body test, the door's own shape left out), to where an actor comes through it on this side (its
+        // arrival; the door itself where the record gives none). Reaching the triangle on the far side of a wall that
+        // crosses it is reaching the triangle, not the door (Codex 18:22 (a), (c)); a triangle with no place in it is never
+        // replaced by the ground under the door (b).
+        if (kind == AccessTargetKind.LoadDoor && g.HasDoorTriangle(target))
+        {
+            var before = g.BeforeDoor(target);
+            if (before.Count == 0) return new(kind, targetRef, at, [], [], [], true) { NoPlaceInDoorTriangle = true };
+            var to = arrival ?? at;
+            return new(kind, targetRef, at, g.BeforeDoor(target, to, AccessPass.Strict, targetRef), g.BeforeDoor(target, to, AccessPass.Generous, targetRef), before, true);
+        }
         bool on = g.GroundUnder(at);
         var strict = g.StartAt(at, AccessPass.Strict, targetRef);
         var generous = on ? g.StartAt(at, AccessPass.Generous, targetRef) : Near(g, at, float.PositiveInfinity, g.Body(AccessPass.Generous).StepUp);
@@ -765,6 +779,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                              Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>> reach, AccessPass pass,
                              Func<AccessPass, AccessPass?, bool?, bool, HashSet<int>> reachWith, string actor)
     {
+        if (point.NoPlaceInDoorTriangle)
+        {
+            if (pass != AccessPass.Strict) return new(null, point.Last, null, []);
+            return new(AccessStep.WalkingGroundAtUsePoint, AccessStep.Start,
+                       NotAssessedReason.Of(NotAssessedCode.NpcDoorTriangleNoPlace, ("target", view.Name(target)), ("place", view.Place(g.Scene.Cell.ToString()))), []);
+        }
         var up = point.Of(pass);
         var by = reach[pass].Where(r => up.Any(r.Reach.Contains)).Select(r => r.Start).Distinct().OrderBy(s => s.Kind).ThenBy(s => s.Subject, StringComparer.Ordinal).ToList();
         if (by.Count > 0) return new(null, point.Last, null, by);
@@ -774,7 +794,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (pass != AccessPass.Strict) return new(failed, failed, null, []);
         string targetName = view.Name(target);
         var place = new SeatApproach("front", true, point.At, point.At, point.At);
-        var why = up.Count > 0 ? Evidence(() => WalkWhy(g, view, [place], point.Ref, targetName, reachWith, actor, seat: false))
+        // the door's own triangle reached but no place from which the door itself is: what stands between them is named
+        var why = up.Count > 0 || point.Kind == AccessTargetKind.LoadDoor && atGround ? Evidence(() => WalkWhy(g, view, [place], point.Ref, targetName, reachWith, actor, seat: false))
             : !point.OnNavmesh ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", targetName), ("place", view.Place(g.Scene.Cell.ToString())))
             : Evidence(() => StartCovered(g, view, "an NPC at " + targetName, target, point.At, view.Place(g.Scene.Cell.ToString()), targetName));
         return new(failed, failed, why, []);

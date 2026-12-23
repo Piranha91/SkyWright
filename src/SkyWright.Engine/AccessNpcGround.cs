@@ -1019,14 +1019,17 @@ public sealed class AccessNpcGround
 
     /// <summary>The samples in the triangles the navmesh's door table puts before <paramref name="door"/> that have a clear line
     /// to <paramref name="at"/>, the place an actor comes through the door on this side (plan 13.17 (2)).</summary>
-    public IReadOnlyList<int> BeforeDoor(FormKey door, Vector3 at, AccessPass pass)
+    public IReadOnlyList<int> BeforeDoor(FormKey door, Vector3 at, AccessPass pass, int? except = null)
     {
         var tris = new HashSet<NavGraph.TriRef>();
         foreach (var n in Scene.Navmeshes)
             foreach (var d in n.Geometry.DoorTriangles ?? [])
                 if (d.Door == door) tris.Add(new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor));
-        return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri) && Clear(at, x.s.P, pass)).Select(x => x.k).ToList();
+        return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri) && Clear(at, x.s.P, pass, except)).Select(x => x.k).ToList();
     }
+
+    /// <summary>Whether the navmesh's door table names a triangle before <paramref name="door"/> in this room.</summary>
+    public bool HasDoorTriangle(FormKey door) => Scene.Navmeshes.Any(n => (n.Geometry.DoorTriangles ?? []).Any(d => d.Door == door));
 
     /// <summary>The samples of the triangles the navmesh's door table puts before <paramref name="door"/>: where an NPC comes
     /// through it on this side when the far side does not say (no record of the far room could be read).</summary>
