@@ -44,8 +44,10 @@ public class AccessSearchWorkTests
         Assert.Equal("Accessible at Completion", AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target))));
         var rows = Rows(r, hall.Cell.ToString());
         // the hall door's own NPC use (a load door NPCs walk to, measured since turn 12) asks for the same reaches once more in
-        // each pass and is served from them: two more requests and a second use served, no reach or move more
-        const string want = "Strict requests=5 reaches=3 sets=3 moves=10450 repeated=6122 uses=2\n"
+        // each pass and is served from them: two more requests and a second use served, no reach or move more. The way back to
+        // that door of the NPCs who come in through it (since turn 13) asks for the arrival's strict reach once more and reads
+        // each of its moves' directions, which this path tests again (8224 moves; none with saved moves)
+        const string want = "Strict requests=6 reaches=3 sets=3 moves=18674 repeated=6122 uses=2\n"
                    + "Generous requests=5 reaches=3 sets=3 moves=17036 repeated=10489 uses=2";
         Assert.True(rows == want, rows);
         Assert.Empty(r.SearchWork.RoomsReadBeyond);

@@ -624,6 +624,10 @@ public interface IAccessArmView
 
     /// <summary>A cell as a reason's place names it: its editor id, or its form key when it has none.</summary>
     string Place(string cell);
+
+    /// <summary>The plugin whose version of a reference wins in this arm, also when that version removes it (plan 2.8: the
+    /// plugin a removal is undone in); null when the view does not know.</summary>
+    string? WinnerPlugin(FormKey reference) => null;
 }
 
 /// <summary>One load-door arrival into a cell: the door of that cell, where the arrival puts an actor, and the far door's cell
@@ -644,6 +648,13 @@ public interface IAccessSceneSource
     /// <summary>Build <paramref name="arm"/> (an <see cref="AccessArms"/> id, or a previous state's
     /// <see cref="AccessPreviousState.Key"/>) with <paramref name="undo"/> undone.</summary>
     AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo);
+
+    /// <summary>Build <paramref name="arm"/> with <paramref name="undo"/> undone, each unit's record back to the version the
+    /// earlier setup <paramref name="baseline"/> (an <see cref="AccessPreviousState.Key"/>) has (plan 2.8). Leaving out only the
+    /// winning plugin's version is not that where another plugin the earlier setup lacks changed the record too, so a source
+    /// that does not say it goes back to the earlier setup's version refuses here, and the search names the undo as untested.</summary>
+    AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) =>
+        undo.Count == 0 ? Build(arm, undo) : new(arm, undo, [], null, "the scan cannot yet put a change back to the earlier setup's version");
 }
 
 /// <summary>Whether a saved measurement ran to its end. An aborted measurement (a crash, a limit, an undo the engine could not
@@ -792,6 +803,12 @@ public sealed record AccessRepair(string UseKey, string Setup, AccessStep Claime
     /// <summary>The plan's small upper limit on a repair's size (plan 2.8: singles, pairs, triples). A larger set is refused
     /// before any subset is formed.</summary>
     public const int MaxUnits = 3;
+
+    /// <summary>The lost connections this repair restores, as the search measured them (the navmesh edge or obstacle whose
+    /// transition the use's path takes once the units are undone and did not take before). Plan 13.5: impacts of one navmesh
+    /// record are one cause only when they share one; plan 2.9 "The join" (b): another check's row hosts a finding only when it
+    /// names one of them. Empty when the search recorded none.</summary>
+    public IReadOnlyList<AccessConnection> Restores { get; init; } = [];
 
     /// <summary>The tested combination, as the row states it: the units' FormKeys in the order the search undid them.</summary>
     public string Combination => string.Join(" + ", Units.Select(u => u.FormKey));
@@ -976,6 +993,17 @@ public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedRe
 {
     /// <summary>When the budget ended before the cause was isolated (plan 13.5): among how many changes; the loss stands.</summary>
     public int? NotIsolatedAmong { get; init; }
+
+    /// <summary>The differing units the search undid, in the order it tried them (plan 2.8): those touching what the earlier
+    /// setup reached, those touching the combined setup's generous reach, then the rest.</summary>
+    public IReadOnlyList<RepairUnit> Candidates { get; init; } = [];
+
+    /// <summary>The units in every repair found, where "needed" is not proved for them (plan 2.8): "part of every repair found".</summary>
+    public IReadOnlyList<RepairUnit> InEveryRepair { get; init; } = [];
+
+    /// <summary>Where the search stopped at its budget after it had found repairs (plan 2.8: the repairs found so far are
+    /// listed and the row says where it stopped); null when it did not stop so.</summary>
+    public string? StoppedAfterRepairs { get; init; }
 }
 
 /// <summary>The two statuses a row keeps apart after --base or a recheck (plan 2.10).</summary>

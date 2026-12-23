@@ -45,7 +45,20 @@ public sealed record AccessReuseDecision(string Cell, bool Reused, AccessReuseIn
 
 /// <summary>What the stage S2 counts of plan 13.2 hold for one check run: the earlier setups ((i) and (ii)) it built and the
 /// cause searches it ran.</summary>
-public sealed record AccessWork(int EarlierSetupsBuilt, int CauseSearches);
+public sealed record AccessWork(int EarlierSetupsBuilt, int CauseSearches)
+{
+    /// <summary>Undo sets the cause searches measured, each once however many uses it answered (plan 2.8).</summary>
+    public int UndoSetsTried { get; init; }
+
+    /// <summary>Cause searches that stopped at the measurement budget of their room.</summary>
+    public int BudgetStops { get; init; }
+
+    /// <summary>Re-measurements of a room with units undone, per room and pass: how many undo sets were walked there.</summary>
+    public IReadOnlyList<AccessRemeasurement> Remeasured { get; init; } = [];
+}
+
+/// <summary>How many undo sets a room was walked with in one pass during the cause searches.</summary>
+public sealed record AccessRemeasurement(string Cell, AccessPass Pass, int UndoSets);
 
 /// <summary>The reach searches of one pass in one room of one setup (plan 13.51, 13.54 (1)): <paramref name="Requests"/> reaches
 /// asked for (a reach already walked for the same starts and rules is served again without a walk), <paramref name="Reaches"/>

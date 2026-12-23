@@ -71,18 +71,19 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
             band = band is null ? mine : Both(band, mine);
         }
         return new(band!, null, null);
+    }
 
-        // the ends that hold for every NPC listed: the highest strict end (an end open for one is open), the lowest generous end
-        static AccessVerdictBand Both(AccessVerdictBand x, AccessVerdictBand y)
-        {
-            var (a, b) = (x.Band, y.Band);
-            (float?, bool) strict = a.Strict is null || b.Strict is null ? (null, false)
-                : a.Strict > b.Strict || a.Strict == b.Strict && !a.StrictInclusive ? (a.Strict, a.StrictInclusive) : (b.Strict, b.StrictInclusive);
-            (float?, bool) generous = a.Generous is null || b.Generous is null ? (null, false)
-                : a.Generous < b.Generous || a.Generous == b.Generous && a.GenerousInclusive ? (a.Generous, a.GenerousInclusive) : (b.Generous, b.GenerousInclusive);
-            return new AccessVerdictBand(new AccessBand(generous.Item1, generous.Item2, strict.Item1, strict.Item2),
-                                         x.GenerousHeldOpen ?? y.GenerousHeldOpen, x.StrictHeldOpen ?? y.StrictHeldOpen);
-        }
+    /// <summary>The ends that hold for both of two NPCs' bodies: the highest strict end, the lowest generous end, and an end open
+    /// for one is open for both.</summary>
+    internal static AccessVerdictBand Both(AccessVerdictBand x, AccessVerdictBand y)
+    {
+        var (a, b) = (x.Band, y.Band);
+        (float?, bool) strict = a.Strict is null || b.Strict is null ? (null, false)
+            : a.Strict > b.Strict || a.Strict == b.Strict && !a.StrictInclusive ? (a.Strict, a.StrictInclusive) : (b.Strict, b.StrictInclusive);
+        (float?, bool) generous = a.Generous is null || b.Generous is null ? (null, false)
+            : a.Generous < b.Generous || a.Generous == b.Generous && a.GenerousInclusive ? (a.Generous, a.GenerousInclusive) : (b.Generous, b.GenerousInclusive);
+        return new AccessVerdictBand(new AccessBand(generous.Item1, generous.Item2, strict.Item1, strict.Item2),
+                                     x.GenerousHeldOpen ?? y.GenerousHeldOpen, x.StrictHeldOpen ?? y.StrictHeldOpen);
     }
 
     /// <summary>The one rule the path-line model radius may be used by (its row's scope).</summary>
@@ -308,6 +309,9 @@ public sealed class AccessNpcGround
 
     /// <summary>The underside and top of a reference's collision, and the middle of its plan (what a reason may state of the
     /// object; whether it stops a body is decided by the runs in the body's space, never by these bounds).</summary>
+    /// <summary>The world box of a reference's collision (null: it has none in this scene).</summary>
+    internal (Vector3 Min, Vector3 Max)? Bounds(int owner) => _owners.TryGetValue(owner, out var o) ? (o.Min, o.Max) : null;
+
     public (float Underside, float Top, Vector2 Middle) Extent(int owner) =>
         (_owners[owner].Min.Z, _owners[owner].Max.Z, new Vector2(_owners[owner].Min.X + _owners[owner].Max.X, _owners[owner].Min.Y + _owners[owner].Max.Y) / 2);
 
@@ -839,6 +843,27 @@ public sealed class AccessNpcGround
         return _reach[key] = walked;
     }
 
+    /// <summary>Of the samples of <paramref name="reach"/> (a whole reach of this pass, so no move leaves it), those from which a
+    /// body of the pass gets to one of <paramref name="goal"/>, each move taken in its own direction (plan 13.111 ruling 2).</summary>
+    public IReadOnlySet<int> LeadingTo(IReadOnlySet<int> reach, IEnumerable<int> goal, AccessPass pass)
+    {
+        var ok = Passable(pass, true);
+        var rules = new AccessNpcMoveRules(Body(pass), true, pass, pass == AccessPass.Generous, true);
+        var saved = _moves.Moves.TryGetValue(rules, out var m) ? m : _moves.Moves[rules] = new int[]?[_samples.Count];
+        var into = new Dictionary<int, List<int>>();
+        foreach (var k in reach)
+        {
+            Check(pass);
+            foreach (var n in SavedMoves ? saved[k] ??= MovesOf(k, rules, ok) : MovesOf(k, rules, ok))
+                (into.TryGetValue(n, out var l) ? l : into[n] = new()).Add(k);
+        }
+        var seen = goal.Where(reach.Contains).ToHashSet();
+        var q = new Queue<int>(seen);
+        while (q.Count > 0)
+            if (into.TryGetValue(q.Dequeue(), out var from)) foreach (var k in from) if (seen.Add(k)) q.Enqueue(k);
+        return seen;
+    }
+
     /// <summary>The search work of each pass on this ground (plan 13.51, 13.54 (1)).</summary>
     public IReadOnlyDictionary<AccessPass, AccessNpcPassWork> Work => _work;
     readonly Dictionary<AccessPass, AccessNpcPassWork> _work = new() { [AccessPass.Strict] = new(), [AccessPass.Generous] = new() };
@@ -1053,14 +1078,17 @@ public sealed class AccessNpcGround
 
     /// <summary>The samples in the triangles the navmesh's door table puts before <paramref name="door"/> that have a clear line
     /// to <paramref name="at"/>, the place an actor comes through the door on this side (plan 13.17 (2)).</summary>
-    public IReadOnlyList<int> BeforeDoor(FormKey door, Vector3 at, AccessPass pass)
+    public IReadOnlyList<int> BeforeDoor(FormKey door, Vector3 at, AccessPass pass, int? except = null)
     {
         var tris = new HashSet<NavGraph.TriRef>();
         foreach (var n in Scene.Navmeshes)
             foreach (var d in n.Geometry.DoorTriangles ?? [])
                 if (d.Door == door) tris.Add(new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor));
-        return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri) && Clear(at, x.s.P, pass)).Select(x => x.k).ToList();
+        return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri) && Clear(at, x.s.P, pass, except)).Select(x => x.k).ToList();
     }
+
+    /// <summary>Whether the navmesh's door table names a triangle before <paramref name="door"/> in this room.</summary>
+    public bool HasDoorTriangle(FormKey door) => Scene.Navmeshes.Any(n => (n.Geometry.DoorTriangles ?? []).Any(d => d.Door == door));
 
     /// <summary>The samples of the triangles the navmesh's door table puts before <paramref name="door"/>: where an NPC comes
     /// through it on this side when the far side does not say (no record of the far room could be read).</summary>
@@ -1071,5 +1099,5 @@ public sealed class AccessNpcGround
         return Enumerable.Range(0, _samples.Count).Where(k => tris.Contains(_samples[k].Tri)).ToList();
     }
 
-    bool Clear(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => !StoppersOn(a, b, pass, except).Any();
+    internal bool Clear(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => !StoppersOn(a, b, pass, except).Any();
 }

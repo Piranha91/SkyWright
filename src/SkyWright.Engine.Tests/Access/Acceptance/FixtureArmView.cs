@@ -20,11 +20,12 @@ public sealed class FixtureArmView : IAccessArmView
     IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>>? _named;
     readonly Scene _scene;
 
-    public FixtureArmView(Scene scene, IReadOnlyList<FixturePlugin> plugins, AccessMeshReader meshes, IReadOnlyList<PrimitiveMeasurement>? markers)
+    public FixtureArmView(Scene scene, IReadOnlyList<FixturePlugin> plugins, AccessMeshReader meshes, IReadOnlyList<PrimitiveMeasurement>? markers,
+                          IReadOnlySet<(int P, FormKey Record)>? skip = null)
     {
         var mods = plugins.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(scene.Order.Paths[p.Key], AccessFixture.Rel)).ToList();
         foreach (var m in mods) if (m is IDisposable d) scene.Opened.Add(d);
-        _read = AccessOrderRead.Walk(mods, plugins.Select(p => p.FileName).ToList());
+        _read = AccessOrderRead.Walk(mods, plugins.Select(p => p.FileName).ToList(), skip);
         _layers = CollisionLayerTable.Of(mods);
         _meshes = meshes; _markers = markers; _scene = scene;
         Cells = _read.Cells.Select(c => c.ToString()).OrderBy(c => c, StringComparer.Ordinal).ToList();
@@ -89,6 +90,9 @@ public sealed class FixtureArmView : IAccessArmView
                 res.Add(new AccessArrival(tp.Door, new(tp.Arrival.X, tp.Arrival.Y, tp.Arrival.Z), null) { PresenceUnresolved = !presence.Resolved });
         return res;
     }
+
+    /// <summary>The plugin whose version of a reference is its last sighting in this arm (a removal included).</summary>
+    public string? WinnerPlugin(FormKey reference) => _read.LastOf(reference) is { } l ? _read.Names[l.P] : null;
 
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 

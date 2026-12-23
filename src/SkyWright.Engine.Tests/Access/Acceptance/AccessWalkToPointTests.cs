@@ -113,11 +113,10 @@ public class AccessWalkToPointTests
     }
 
     [Fact]
-    public void A_load_door_no_NPC_starts_away_from_is_not_settled_and_never_out_of_reach()
+    public void A_load_door_NPCs_only_come_in_through_is_within_reach_when_they_walk_back_to_it()
     {
-        // with no guest placed, the only NPCs at the hall door are those arriving through it: no walk to the door is measured,
-        // so the use is not settled in either setup, never "already out of reach before these mods"
-        var line = Run("Wo", Kind.Door, Setup.Clear, guest: false);
-        Assert.True(line.StartsWith("NotAssessed at Start: NotImplemented part=that judges a load door no NPC starts away from", StringComparison.Ordinal), line);
+        // with no guest placed, the only NPCs at the hall door are those arriving through it: the row means their way back
+        // (plan 13.111 ruling 2), and no link of the hall leads one way
+        Assert.Equal("Accessible at WalkingGroundAtUsePoint", Run("Wo", Kind.Door, Setup.Clear, guest: false));
     }
 }

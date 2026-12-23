@@ -1,0 +1,128 @@
+namespace SkyWright.Engine;
+
+/// <summary>The bundle-time join (plan 2.9 "The join"): NPC and player impacts of one repair under one warning, hosting by
+/// another check's row only with evidence of the same lost connection, and the only source of warning totals.
+/// <list type="bullet">
+/// <item>(a) Both receipts must be of their own kind and agree on the candidate arm, the arms and selection, the inputs, the
+/// previous state, the movement setup and the evidence version; otherwise nothing is joined and the refusal says what differs.
+/// A program that was skipped, stopped, stale, absent or failed leaves the other's impacts in a view labelled as one check
+/// only; a combined count comes only from a verified join.</item>
+/// <item>(b) A finding is hosted by another check's row only when that row names exactly one of the finding's lost connections
+/// (<see cref="AccessConnections.Resolve"/>). A row about another edit of the same navmesh record is a cross-reference, never
+/// a merge. A lead is hosted under a proven finding and never hosts one; an absent host hides nothing.</item>
+/// <item>Totals: warnings by distinct finding id, each lost use once, NPC and player impacts apart.</item>
+/// </list></summary>
+public static class AccessJoin
+{
+    public const string OneCheckOnly = "one check only";
+
+    public static AccessJoinResult Join(AccessReceipt npc, AccessReceipt player, IReadOnlyList<OtherCheckRow> otherRows)
+    {
+        if (KindRefusal(npc, player) is { } kind) return Refused(kind);
+
+        bool npcRan = npc.State == AccessProgramState.Ran, playerRan = player.State == AccessProgramState.Ran;
+        if (npcRan && playerRan)
+        {
+            if (AccessReceipt.Disagreement(npc, player) is { } d) return Refused(d);
+            return Build(true, "NPC and player checks joined.", [npc.Result!, player.Result!], otherRows);
+        }
+        if (!npcRan && !playerRan)
+            return Build(false, $"Neither access check is in this view: the NPC check {StateWords(npc.State)} and the player check {StateWords(player.State)}.",
+                         [], otherRows);
+        var (ran, other) = npcRan ? (npc, player) : (player, npc);
+        string view = $"This view holds the {Name(ran.Kind)}'s results, {OneCheckOnly}: the {Name(other.Kind)} {StateWords(other.State)}. "
+                    + $"Whether its uses here are lost, and whether they share a warning with these, depends on a result of the {Name(other.Kind)} that this view does not hold.";
+        return Build(false, view, [ran.Result!], otherRows);
+    }
+
+    static string Name(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? "NPC check" : "player check";
+
+    static string StateWords(AccessProgramState s) => s switch
+    {
+        AccessProgramState.Skipped => "was skipped",
+        AccessProgramState.Stopped => "was stopped before it finished",
+        AccessProgramState.Stale => "holds a result saved for other inputs",
+        AccessProgramState.Absent => "left no result",
+        AccessProgramState.Failed => "failed",
+        _ => "ran",
+    };
+
+    /// <summary>A receipt in the wrong place, or one whose result is of another kind or missing although it ran.</summary>
+    static AccessSentence? KindRefusal(AccessReceipt npc, AccessReceipt player)
+    {
+        string? what =
+            npc.Kind != AccessCheckKind.NpcAccess || player.Kind != AccessCheckKind.PlayerAccess
+                ? $"The join was given the {Name(npc.Kind)}'s receipt where the NPC check's belongs and the {Name(player.Kind)}'s where the player check's belongs"
+            : npc.Result is { } n && n.Kind != AccessCheckKind.NpcAccess ? "The NPC check's receipt holds a result of the player check"
+            : player.Result is { } p && p.Kind != AccessCheckKind.PlayerAccess ? "The player check's receipt holds a result of the NPC check"
+            : npc.State == AccessProgramState.Ran && npc.Result is null ? "The NPC check's receipt says it ran but holds no result"
+            : player.State == AccessProgramState.Ran && player.Result is null ? "The player check's receipt says it ran but holds no result"
+            : null;
+        return what is null ? null
+            : new(what + ".", "Which of the two results each use belongs to was not established, so no warning from either is shown or counted.");
+    }
+
+    static AccessJoinResult Refused(AccessSentence why) =>
+        new(false, why.Text, [], Totals([], [], []), [], [why.Text]);
+
+    static AccessJoinResult Build(bool verified, string view, IReadOnlyList<AccessCheckResult> results, IReadOnlyList<OtherCheckRow> otherRows)
+    {
+        var grouped = AccessCauses.Findings(results);
+        var warnings = grouped.Findings.Select(f => Attach(f, grouped.Findings, otherRows)).ToList();
+        var uses = results.SelectMany(r => r.Uses.Where(u => u.Use.Kind == r.Kind)).ToList();
+        var notLost = uses.Where(u => !AccessCauses.IsLoss(u) && u.Outcome.Kind is not (AccessOutcomeKind.Accessible or AccessOutcomeKind.NotAssessed))
+                          .OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
+        return new AccessJoinResult(verified, view, warnings, Totals(warnings, grouped.Rows, uses), notLost, [])
+        {
+            Rows = grouped.Rows,
+            NpcConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Configuration,
+            PlayerConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.PlayerAccess)?.Configuration,
+        };
+    }
+
+    /// <summary>Plan 2.9 "The join" (b) for one finding.</summary>
+    static AccessFinding Attach(AccessFinding f, IReadOnlyList<AccessFinding> all, IReadOnlyList<OtherCheckRow> otherRows)
+    {
+        string? host = null;
+        var hosts = new List<string>();
+        var refers = new List<string>(f.RefersTo);
+        foreach (var row in otherRows.OrderBy(r => r.CheckId, StringComparer.Ordinal).ThenBy(r => r.Identity, StringComparer.Ordinal))
+        {
+            bool same = row.LostConnection is { } named && f.LostConnections.Count > 0 && AccessConnections.Resolve(named, f.LostConnections).Match is not null;
+            if (same)
+            {
+                // a lead is hosted under the proven finding; a proven row of another check hosts it (the first in order, only one)
+                if (row.IsLead) hosts.Add(row.Identity);
+                else host ??= row.Identity;
+                continue;
+            }
+            // another edit of the same navmesh record: a cross-reference, never a merge
+            if (row.NavmeshRecord is { } rec && f.Units.Any(u => u.Kind == RepairUnitKind.NavmeshRecord && SameRecord(u.FormKey, rec)))
+                refers.Add(row.Identity);
+        }
+        return f with
+        {
+            HostedBy = host,
+            Hosts = hosts.Distinct().Order(StringComparer.Ordinal).ToList(),
+            RefersTo = refers.Distinct().Order(StringComparer.Ordinal).ToList(),
+        };
+    }
+
+    static bool SameRecord(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    static AccessTotals Totals(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows, IReadOnlyList<AccessUseResult> uses)
+    {
+        var impacts = warnings.SelectMany(f => f.Impacts).GroupBy(i => AccessIdentity.Use(i.Use)).Select(g => g.First()).ToList();
+        var notAssessed = new SortedDictionary<NotAssessedCode, int>();
+        foreach (var u in uses)
+            if (u.Outcome.Kind == AccessOutcomeKind.NotAssessed && u.Outcome.Reason is { } r) notAssessed[r.Code] = notAssessed.GetValueOrDefault(r.Code) + 1;
+        return new AccessTotals(
+            Warnings: warnings.Select(f => f.FindingId).Distinct().Count(),
+            LostUses: rows.Select(r => AccessIdentity.Use(r.Use)).Distinct().Count(),
+            NpcImpacts: impacts.Count(i => i.Use.Kind == AccessCheckKind.NpcAccess),
+            PlayerImpacts: impacts.Count(i => i.Use.Kind == AccessCheckKind.PlayerAccess),
+            ListedUnderSeveral: impacts.Count(i => i.ListedUnder > 1),
+            InsideOneMod: uses.Count(AccessCauses.InsideOneMod),
+            NotAssessed: notAssessed);
+    }
+}

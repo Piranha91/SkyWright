@@ -98,7 +98,13 @@ public sealed partial class AccessOrderRead
 
     /// <summary>Walk <paramref name="mods"/> (in load order; <paramref name="names"/> their file names). Masters are each
     /// plugin's declared masters as found in the order.</summary>
-    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names) => Walk(mods, names, null);
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names) => Walk(mods, names, (RoomsScope?)null);
+
+    /// <summary>Walk <paramref name="mods"/> whole with some plugins' versions of some records left out (<paramref name="skip"/>:
+    /// the plugin's place in <paramref name="names"/> and the record's form key): the order as it reads with those changes undone
+    /// (plan 2.8, 10R.7; <see cref="PluginExtract.Without"/>).</summary>
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, IReadOnlySet<(int P, FormKey Record)>? skip) =>
+        Walk(names, null, p => skip is { Count: > 0 } ? Extract(mods[p], names[p], null).Without(k => skip.Contains((p, k))) : Extract(mods[p], names[p], null));
 
     /// <summary>Walk <paramref name="mods"/> for <paramref name="scope"/>'s rooms (null: the whole reading). A named-rooms
     /// reading keeps what the whole reading keeps of base records, NPCs, packages, quests, every reference's last sighting and
@@ -169,6 +175,44 @@ public sealed partial class AccessOrderRead
         internal readonly List<((FormKey World, int X, int Y) Square, string Token)> Terrain = new();
         internal readonly List<(FormKey Ref, AccessLockRecord Lock, string LevelName)> Locks = new();
         internal readonly List<(FormKey Ref, FormKey Owner)> Owners = new();
+        Func<FormKey, bool>? _without;
+
+        /// <summary>This extraction without the plugin's versions of the records <paramref name="skip"/> names: as if the plugin
+        /// did not hold them, so a record's winner is the version before it, and a record only this plugin holds is gone.</summary>
+        public PluginExtract Without(Func<FormKey, bool> skip)
+        {
+            var was = _without;
+            var e = new PluginExtract { Name = Name, Scope = Scope, Masters = Masters, WholeExterior = WholeExterior, LaterCells = LaterCells, Reopen = Reopen,
+                                        _without = was is null ? skip : k => was(k) || skip(k) };
+            e.Bases.AddRange(Bases.Where(b => !skip(b.Key)));
+            e.OtherBases.AddRange(OtherBases.Where(k => !skip(k)));
+            e.Records.AddRange(Records.Where(r => !skip(KeyOf(r))));
+            e.Cells.AddRange(Cells.Select(c => (Without(c.Cp, skip), c.Later)));
+            e.Terrain.AddRange(Terrain);
+            e.Locks.AddRange(Locks.Where(l => !skip(l.Ref)));
+            e.Owners.AddRange(Owners.Where(o => !skip(o.Ref)));
+            return e;
+        }
+
+        /// <summary>The cell at a place read for its navmeshes, as this extraction holds it.</summary>
+        internal CellPlacements LaterPlacements(int ordinal)
+        {
+            var cp = PlacementExtract.FromCell(LaterCell(ordinal), FormKey.Null);
+            return _without is { } skip ? Without(cp, skip) : cp;
+        }
+
+        static CellPlacements Without(CellPlacements cp, Func<FormKey, bool> skip) => cp with
+        {
+            Refs = cp.Refs.Where(r => !skip(r.FormKey)).ToList(), Navmeshes = cp.Navmeshes.Where(n => !skip(n.FormKey)).ToList(),
+            DeletedRefs = cp.DeletedRefs?.Where(d => !skip(d.FormKey)).ToList(), DeletedNavmeshes = cp.DeletedNavmeshes?.Where(d => !skip(d.FormKey)).ToList(),
+        };
+
+        static FormKey KeyOf(object record) => record switch
+        {
+            NpcRecord n => n.Key, RaceRecord r => r.Key, FactionRecord f => f.Key, NpcKeywordRecord k => k.Key, LeveledNpcRecord l => l.Key,
+            PackageRecord p => p.Key, AliasRecord a => a.Quest,
+            _ => throw new ArgumentOutOfRangeException(nameof(record), record.GetType().Name, "a kind of record the reading does not keep"),
+        };
     }
 
     internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
@@ -296,7 +340,7 @@ public sealed partial class AccessOrderRead
     void ReadNavmeshes(FormKey cell)
     {
         if (!_navLater.Remove(cell, out var sightings)) return;
-        foreach (var (p, e, place) in sightings) _nav.Note(p, PlacementExtract.FromCell(e.LaterCell(place), FormKey.Null));
+        foreach (var (p, e, place) in sightings) _nav.Note(p, e.LaterPlacements(place));
     }
 
     void ObserveCell(int p, CellPlacements cp, bool wholeExterior)

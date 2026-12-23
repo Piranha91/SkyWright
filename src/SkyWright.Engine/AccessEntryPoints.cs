@@ -12,39 +12,6 @@ public static class PlayerAccessCheck
     public static AccessCheckResult Run(AccessCheckInput input) => AccessStub.Result(AccessCheckKind.PlayerAccess);
 }
 
-/// <summary>The only code that turns assessed uses into findings (plan 2.9): each probe calls it for its own uses, the join
-/// for both.</summary>
-public static class AccessCauses
-{
-    public static AccessFindings Findings(IReadOnlyList<AccessCheckResult> results) => new([], []);
-}
-
-/// <summary>The bundle-time join (plan 2.9 "The join"): NPC and player impacts of one repair under one warning, hosting by
-/// another check's row only with evidence of the same lost connection, and the only source of warning totals.</summary>
-public static class AccessJoin
-{
-    public static AccessJoinResult Join(AccessReceipt npc, AccessReceipt player, IReadOnlyList<OtherCheckRow> otherRows) =>
-        new(false, NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that joins the NPC and player results")).Sentence, [], AccessStub.NoTotals, [], []);
-}
-
-/// <summary>A recheck of an earlier join (plan 2.10): per row the cause and the use apart, per warning cleared only when every
-/// member's cause is measured cleared.</summary>
-public static class AccessRecheck
-{
-    public static AccessRecheckResult Of(AccessJoinResult before, AccessCheckResult? npcAfter, AccessCheckResult? playerAfter) =>
-        new(new Dictionary<string, RowStatus>(), []);
-
-    /// <summary>A recheck refused across configuration identities (plan 2.10): the two-part sentence of
-    /// <see cref="AccessConfigurationIdentity.RefuseComparison"/>, or null when it may run.</summary>
-    public static AccessSentence? Refusal(AccessCheckResult before, AccessCheckResult after) => null;
-}
-
-/// <summary>How an older saved result of another kind reads when reopened beside the access checks (plan 2.10).</summary>
-public static class AccessOlderResults
-{
-    public static OlderResultLabel Label(string savedKind) => new(false, false, NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that labels older results")).Sentence);
-}
-
 static class AccessStub
 {
     public static readonly AccessTotals NoTotals = new(0, 0, 0, 0, 0, 0, new Dictionary<NotAssessedCode, int>());
