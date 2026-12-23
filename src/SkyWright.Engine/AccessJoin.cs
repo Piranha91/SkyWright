@@ -16,8 +16,9 @@ public static class AccessJoin
 {
     public const string OneCheckOnly = "one check only";
 
-    public static AccessJoinResult Join(AccessReceipt npc, AccessReceipt player, IReadOnlyList<OtherCheckRow> otherRows)
+    public static AccessJoinResult Join(AccessReceipt npc, AccessReceipt player, IReadOnlyList<OtherCheckRow> otherRows, AccessNames? names = null)
     {
+        names ??= AccessNames.None;
         if (KindRefusal(npc, player) is { } kind) return Refused(kind);
 
         bool npcRan = npc.State == AccessProgramState.Ran, playerRan = player.State == AccessProgramState.Ran;
@@ -27,22 +28,22 @@ public static class AccessJoin
             if (AccessReceipt.Disagreement(npc, player) is { } d)
                 return Refused(d) with
                 {
-                    CheckViews = [OwnView(npc, player, d, otherRows), OwnView(player, npc, d, otherRows)],
+                    CheckViews = [OwnView(npc, player, d, otherRows, names), OwnView(player, npc, d, otherRows, names)],
                 };
-            return Build(true, "NPC and player checks joined.", [npc.Result!, player.Result!], otherRows);
+            return Build(true, "NPC and player checks joined.", [npc.Result!, player.Result!], otherRows, names);
         }
         if (!npcRan && !playerRan)
             return Build(false, $"Neither access check is in this view: the NPC check {StateWords(npc.State)} and the player check {StateWords(player.State)}.",
-                         [], otherRows);
+                         [], otherRows, names);
         var (ran, other) = npcRan ? (npc, player) : (player, npc);
         string view = $"This view holds the {Name(ran.Kind)}'s results, {OneCheckOnly}: the {Name(other.Kind)} {StateWords(other.State)}. "
                     + $"Whether its uses here are lost, and whether they share a warning with these, depends on a result of the {Name(other.Kind)} that this view does not hold.";
-        return Build(false, view, [ran.Result!], otherRows);
+        return Build(false, view, [ran.Result!], otherRows, names);
     }
 
-    static AccessJoinResult OwnView(AccessReceipt mine, AccessReceipt other, AccessSentence why, IReadOnlyList<OtherCheckRow> otherRows) =>
+    static AccessJoinResult OwnView(AccessReceipt mine, AccessReceipt other, AccessSentence why, IReadOnlyList<OtherCheckRow> otherRows, AccessNames names) =>
         Build(false, $"This view holds the {Name(mine.Kind)}'s results, {OneCheckOnly}: they were not joined with the {Name(other.Kind)}'s because "
-                   + char.ToLowerInvariant(why.Text[0]) + why.Text[1..], [mine.Result!], otherRows);
+                   + char.ToLowerInvariant(why.Text[0]) + why.Text[1..], [mine.Result!], otherRows, names);
 
     static string Name(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? "NPC check" : "player check";
 
@@ -72,9 +73,9 @@ public static class AccessJoin
     }
 
     static AccessJoinResult Refused(AccessSentence why) =>
-        new(false, why.Text, [], Totals([], [], []), [], [why.Text]);
+        new(false, why.Text, [], Totals([], [], [], []), [], [why.Text]);
 
-    static AccessJoinResult Build(bool verified, string view, IReadOnlyList<AccessCheckResult> results, IReadOnlyList<OtherCheckRow> otherRows)
+    static AccessJoinResult Build(bool verified, string view, IReadOnlyList<AccessCheckResult> results, IReadOnlyList<OtherCheckRow> otherRows, AccessNames names)
     {
         var grouped = AccessCauses.Findings(results);
         var warnings = grouped.Findings.Select(f => Attach(f, grouped.Findings, otherRows)).ToList();
@@ -85,15 +86,26 @@ public static class AccessJoin
         // with room and reason), keeping access (counted, NPC and player apart in Totals)
         var notSettled = uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.NotAssessed)
                              .OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
-        return new AccessJoinResult(verified, view, warnings, Totals(warnings, grouped.Rows, uses), notLost, [])
+        var keeps = uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Accessible).Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal).ToList();
+        // plan 13.116 ruling 1: every sentence is written here, once, from the joined fields and the names
+        var words = AccessWords.Of(names, warnings);
+        warnings = warnings.Select(f => f with { Words = words.Warning(f, warnings, otherRows), Impacts = f.Impacts.Select(i => i with { Words = words.Impact(i) }).ToList() }).ToList();
+        var byUse = uses.DistinctBy(u => AccessIdentity.Use(u.Use)).ToDictionary(u => AccessIdentity.Use(u.Use));
+        var rows = grouped.Rows.Select(r => r.FindingId is null ? r with { Words = words.Unattributed(byUse[AccessIdentity.Use(r.Use)]) } : r).ToList();
+        var joined = new AccessJoinResult(verified, view, warnings, Totals(warnings, rows, uses, keeps), notLost, [])
         {
-            Rows = grouped.Rows,
+            Rows = rows,
             NotSettled = notSettled,
+            NotSettledGroups = AccessWords.NotSettled(notSettled, names),
+            NotLostWords = notLost.Select(u => (u, words.NotLost(u))).Where(x => x.Item2 is not null).Select(x => new AccessUseWords(AccessIdentity.Use(x.u.Use), x.Item2!)).ToList(),
+            KeepsAccess = keeps,
+            Checks = results.Select(r => r.Kind).Distinct().Order().ToList(),
             NpcCoverage = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Coverage ?? [],
             PlayerCoverage = results.FirstOrDefault(r => r.Kind == AccessCheckKind.PlayerAccess)?.Coverage ?? [],
             NpcConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Configuration,
             PlayerConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.PlayerAccess)?.Configuration,
         };
+        return joined with { Words = AccessWords.View(joined) };
     }
 
     /// <summary>Plan 2.9 "The join" (b) for one finding.</summary>
@@ -133,26 +145,28 @@ public static class AccessJoin
     /// <summary>The totals of a view: warnings by distinct finding id, lost uses from the rows, impacts per class, uses listed
     /// under several, and from <paramref name="uses"/> those blocked inside one mod and those not assessed by code. The saved
     /// file's check (<see cref="AccessJoinFile.TotalsDisagreement"/>) recomputes them here, from the warnings, rows and uses
-    /// not lost it holds.</summary>
-    internal static AccessTotals Totals(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows, IReadOnlyList<AccessUseResult> uses)
+    /// not lost it holds; <paramref name="keeps"/> are the use keys that keep access. Warnings and interactions are counted by
+    /// <see cref="AccessCounting"/>.</summary>
+    internal static AccessTotals Totals(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows, IReadOnlyList<AccessUseResult> uses, IReadOnlyList<string> keeps)
     {
-        var impacts = warnings.SelectMany(f => f.Impacts).GroupBy(i => AccessIdentity.Use(i.Use)).Select(g => g.First()).ToList();
+        var t = AccessCounting.Tally(warnings, (_, _) => true);
+        int Keeps(AccessCheckKind k) => keeps.Where(u => u.StartsWith(AccessKinds.Of(k) + "|", StringComparison.Ordinal)).Distinct(AccessIdentity.Same).Count();
         var notAssessed = new SortedDictionary<NotAssessedCode, int>();
         foreach (var u in uses)
             if (u.Outcome.Kind == AccessOutcomeKind.NotAssessed && u.Outcome.Reason is { } r) notAssessed[r.Code] = notAssessed.GetValueOrDefault(r.Code) + 1;
         return new AccessTotals(
-            Warnings: warnings.Select(f => f.FindingId).Distinct().Count(),
-            LostUses: rows.Select(r => AccessIdentity.Use(r.Use)).Distinct().Count(),
-            NpcImpacts: impacts.Count(i => i.Use.Kind == AccessCheckKind.NpcAccess),
-            PlayerImpacts: impacts.Count(i => i.Use.Kind == AccessCheckKind.PlayerAccess),
-            ListedUnderSeveral: impacts.Count(i => i.ListedUnder > 1),
+            Warnings: t.Warnings + t.Hosted,
+            LostUses: AccessCounting.Distinct(rows.Select(r => r.Use)),
+            NpcImpacts: t.Npc,
+            PlayerImpacts: t.Player,
+            ListedUnderSeveral: t.Several,
             InsideOneMod: uses.Count(AccessCauses.InsideOneMod),
             NotAssessed: notAssessed)
         {
-            NpcAccessible = uses.Count(u => u.Use.Kind == AccessCheckKind.NpcAccess && u.Outcome.Kind == AccessOutcomeKind.Accessible),
-            PlayerAccessible = uses.Count(u => u.Use.Kind == AccessCheckKind.PlayerAccess && u.Outcome.Kind == AccessOutcomeKind.Accessible),
+            NpcAccessible = Keeps(AccessCheckKind.NpcAccess),
+            PlayerAccessible = Keeps(AccessCheckKind.PlayerAccess),
             // plan 2.9 (b): a finding hosted by another check's proven row is counted by that row
-            HostedElsewhere = warnings.Where(f => f.HostedBy is not null).Select(f => f.FindingId).Distinct().Count(),
+            HostedElsewhere = t.Hosted,
         };
     }
 }

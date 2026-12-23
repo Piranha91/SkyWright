@@ -243,7 +243,7 @@ public static class AccessCauses
             if (u.Proved.Count == 0)
             {
                 string id = AccessIdentity.Row(u.Result.Use, null);
-                rows[id] = new AccessRow(id, u.Result.Use, AccessIdentity.UnknownCause, null, u.Result.Outcome, null) { PreviousState = u.Result.PreviousState };
+                rows[id] = new AccessRow(id, u.Result.Use, AccessIdentity.UnknownCause, null, u.Result.Outcome, null) { PreviousState = u.Result.PreviousState, Cell = u.Result.Cell };
                 continue;
             }
             foreach (var r in u.Proved.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal))
@@ -254,14 +254,18 @@ public static class AccessCauses
                     string? finding = findings.FirstOrDefault(f => f.Units.Any(x => x.Identity == unit.Identity) && f.Impacts.Any(i => AccessIdentity.Use(i.Use) == u.Key))?.FindingId
                                       ?? findings.FirstOrDefault(f => f.PartialRepairs.Any(p => p.Uses.Contains(u.Key) && p.Units.Any(x => x.Identity == unit.Identity)))?.FindingId;
                     rows[id] = new AccessRow(id, u.Result.Use, unit.Cause, finding, u.Result.Outcome, null)
-                    { PreviousState = u.Result.PreviousState, OtherUnits = Sorted(r.Units.Where(x => x.Identity != unit.Identity)) };
+                    { PreviousState = u.Result.PreviousState, Cell = u.Result.Cell, OtherUnits = Sorted(r.Units.Where(x => x.Identity != unit.Identity)) };
                 }
         }
         return rows.Values.ToList();
     }
 
     static AccessImpact Impact(LostUse u, string repairedBy, IEnumerable<RepairUnit> alsoNeeds) =>
-        new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1) { BySetup = u.Result.BySetup, Cell = u.Result.Cell, TargetPlugin = u.Result.TargetPlugin };
+        new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1)
+        {
+            BySetup = u.Result.BySetup, Cell = u.Result.Cell, TargetPlugin = u.Result.TargetPlugin,
+            Repairs = u.Proved.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Select(r => Sorted(r.Units)).ToList(),
+        };
 
     /// <summary>The valid lost connections every list holds (by <see cref="AccessConnection.Same"/>), in key order.</summary>
     static IReadOnlyList<AccessConnection> Common(IReadOnlyList<IReadOnlyList<AccessConnection>> lists)

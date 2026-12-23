@@ -50,7 +50,8 @@ public sealed record AccessRecheckRead(AccessRecheckSaved? Saved, string? Refusa
 /// list re-sorted on reading), and refused in one sentence when it cannot be read as this version.</summary>
 public static class AccessJoinFile
 {
-    public const int SchemaVersion = 1;
+    /// <summary>2: the uses that keep access are listed, the uses not settled grouped, and the sentences written in.</summary>
+    public const int SchemaVersion = 2;
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
@@ -85,13 +86,14 @@ public static class AccessJoinFile
     }
 
     // a list the text leaves out would read as empty, which is not what an earlier run found
-    static readonly string[] Lists = ["warnings", "totals", "notLost", "refusals", "rows", "notSettled", "npcCoverage", "playerCoverage", "checkViews"];
+    static readonly string[] Lists = ["warnings", "totals", "notLost", "refusals", "rows", "notSettled", "npcCoverage", "playerCoverage", "checkViews", "checks", "keepsAccess", "notSettledGroups", "notLostWords"];
     static bool HoldsLists(JsonNode? join) =>
         join is JsonObject o && Lists.All(o.ContainsKey) && o["checkViews"] is JsonArray views && views.All(HoldsLists);
 
     // every list and total a reader counts from is there
     static bool Whole(AccessJoinResult? j) =>
-        j is { View: not null, Warnings: not null, Totals.NotAssessed: not null, NotLost: not null, Refusals: not null, Rows: not null, NotSettled: not null, CheckViews: not null }
+        j is { View: not null, Warnings: not null, Totals.NotAssessed: not null, NotLost: not null, Refusals: not null, Rows: not null, NotSettled: not null, CheckViews: not null,
+                  Checks: not null, KeepsAccess: not null, NotSettledGroups: not null, NotLostWords: not null }
         && j.CheckViews.All(Whole);
 
     public static AccessJoinRead ReadFile(string path)
@@ -140,12 +142,15 @@ public static class AccessJoinFile
         foreach (var v in saved.Join.CheckViews)
             if (TotalsDisagreement(saved with { Join = v, CombinedWarnings = null }) is { } inView) return inView;
         var j = saved.Join;
-        // the uses that keep access are counts only (13.116 ruling 3), so they are not recomputed here
-        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled]);
+        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled], j.KeepsAccess);
         var got = j.Totals;
         string? Diff(string what, object a, object b) => Equals(a, b) ? null : $"The joined file counts {a} {what} and its rows give {b}.";
         string Counts(IReadOnlyDictionary<NotAssessedCode, int> d) => string.Join(", ", d.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"));
-        return Diff("warnings", got.Warnings, want.Warnings)
+        string? Twice(string what, IEnumerable<string> ids) =>
+            ids.GroupBy(x => x, AccessIdentity.Same).FirstOrDefault(g => g.Count() > 1) is { } g ? $"The joined file lists the {what} {g.Key} {g.Count()} times." : null;
+        return Twice("row", j.Rows.Select(r => r.Identity))
+            ?? Twice("interaction that keeps access", j.KeepsAccess)
+            ?? Diff("warnings", got.Warnings, want.Warnings)
             ?? Diff("lost uses", got.LostUses, want.LostUses)
             ?? Diff("NPC impacts", got.NpcImpacts, want.NpcImpacts)
             ?? Diff("player impacts", got.PlayerImpacts, want.PlayerImpacts)
@@ -153,7 +158,8 @@ public static class AccessJoinFile
             ?? Diff("uses blocked inside one mod", got.InsideOneMod, want.InsideOneMod)
             ?? Diff("uses not assessed by reason", $"[{Counts(got.NotAssessed)}]", $"[{Counts(want.NotAssessed)}]")
             ?? Diff("warnings hosted by another check's row", got.HostedElsewhere, want.HostedElsewhere)
-            ?? (got.NpcAccessible < 0 || got.PlayerAccessible < 0 ? "The joined file counts fewer than no uses that keep access." : null)
+            ?? Diff("NPC uses that keep access", got.NpcAccessible, want.NpcAccessible)
+            ?? Diff("player uses that keep access", got.PlayerAccessible, want.PlayerAccessible)
             ?? (saved.CombinedWarnings != (j.Verified ? got.Warnings - got.HostedElsewhere : null)
                 ? $"The joined file gives a combined warning count of {saved.CombinedWarnings?.ToString() ?? "none"} on a view that is {(j.Verified ? "" : "not ")}a verified join."
                 : null);
@@ -204,11 +210,11 @@ public static class AccessJoinStep
         return (receipt, summary);
     }
 
-    public static AccessJoinSaved Make(AccessCheckFile npc, AccessCheckFile player, IReadOnlyList<OtherCheckRow> otherRows)
+    public static AccessJoinSaved Make(AccessCheckFile npc, AccessCheckFile player, IReadOnlyList<OtherCheckRow> otherRows, AccessNames? names = null)
     {
         var (n, ns) = Receipt(npc);
         var (p, ps) = Receipt(player);
-        var join = AccessJoin.Join(n, p, otherRows);
+        var join = AccessJoin.Join(n, p, otherRows, names);
         return new AccessJoinSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.JoinKind, join, [ns, ps],
                                    join.Verified ? join.Totals.Warnings - join.Totals.HostedElsewhere : null, join.Verified ? AccessJoinFile.Verified : join.CheckViews.Count > 0 ? AccessJoinFile.RefusedLabel
                                    : n.State != AccessProgramState.Ran && p.State != AccessProgramState.Ran ? AccessJoinFile.NoResultLabel : AccessJoinFile.OneCheck,
