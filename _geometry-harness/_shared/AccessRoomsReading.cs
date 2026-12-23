@@ -36,7 +36,7 @@ public static class AccessRoomsReading
                 lines.Add($"actor-height {actor} " + (read.RefOf(actor) is { } a ? J(read.ActorHeightOf(a.R, read.Combined)) : "not placed in this load order"));
         }
         foreach (var a in view.Arrivals(cell))
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"arrival {a.Door} from {a.FromCell ?? "outdoors"} at ({a.Point.X:R}, {a.Point.Y:R}, {a.Point.Z:R})"));
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"arrival {a.Door} from {a.FromCell ?? "outdoors"} at ({a.Point.X:R}, {a.Point.Y:R}, {a.Point.Z:R}){(a.PresenceUnresolved ? ", whether the door is there not read" : "")}"));
         lines.Sort(1, lines.Count - 1, StringComparer.Ordinal);
         return lines;
     }

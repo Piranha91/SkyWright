@@ -215,6 +215,40 @@ public partial class AccessRealScenesTests
         Assert.Equal(arrival, Assert.Single(ArrivalsInto(srcOn, AccessArms.Combined, hall, outside, inside)).Point);
     }
 
+    /// <summary>The door's enable chain ends in a parent no plugin of the order places: the door may be there, so its arrival is
+    /// listed and marked, whichever way the parent's state would decide it, from outdoors and from another room alike.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_door_whose_enable_chain_ends_in_an_unread_record_is_a_possible_arrival(bool indoors, bool opposite)
+    {
+        var (s, hall, outside, parent, arrival, inside) = HallWithOutsideDoor();
+        using var _s = s;
+        var den = s.F.Room("Den");
+        var (there, here) = s.F.Master.LoadDoors(den, new(64, 0, 0), 0, new(64, 64, 0), hall, new(128, 0, 0), 0, new(128, 64, 0));
+        var gate = s.F.Plugin("Gate");
+        // a parent no plugin of the order places
+        var nowhere = new FixtureRef(new FormKey(s.F.Master.Mod.ModKey, 0x000ABC), parent.Base, null, default, 0);
+        if (indoors) gate.Disable(there, nowhere, opposite, (here, new(128, 64, 0), 0));
+        else
+        {
+            var o = OverrideOutside(s, gate, outside, arrival, inside, parent: nowhere);
+            if (opposite) o.EnableParent!.Flags = EnableParent.Flag.SetEnableStateToOppositeOfParent;
+        }
+        var (_, _, source, _) = Inputs(s, [s.F.Master, gate]);
+        string Said(string arm) => string.Join("; ", source.Build(arm, []).View!.Arrivals(hall.Cell.ToString())
+            .Select(a => $"{(a.FromCell is null ? "outdoors" : "Den")} {(a.PresenceUnresolved ? "may be there" : "there")}").Order(StringComparer.Ordinal));
+        Assert.Equal("Den there; outdoors there", Said(AccessArms.WithoutSelection));
+        Assert.Equal(indoors ? "Den may be there; outdoors there" : "Den there; outdoors may be there", Said(AccessArms.Combined));
+        // the door graph that decides which rooms are in question keeps the door too
+        var read = ((AccessReadArmView)source.Build(AccessArms.Combined, []).View!).Read;
+        var edges = AccessDoorGraph.Of(read, read.Cells.Select(c => read.ViewOf(c, read.Combined)));
+        Assert.Contains(edges, e => e.Door == (indoors ? there : outside).Key.ToString() && e.To == hall.Cell.ToString());
+        Assert.Contains(AccessRoomsReading.Digest((AccessReadArmView)source.Build(AccessArms.Combined, []).View!, hall.Cell.ToString()), l => l.EndsWith("whether the door is there not read", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_winning_plugin_of_the_arm_decides_an_outdoor_arrival()
     {

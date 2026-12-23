@@ -401,18 +401,19 @@ public sealed class AccessReadArmView : IAccessArmView
         if (_arrivals is null)
         {
             var idx = new Dictionary<string, List<AccessArrival>>(StringComparer.Ordinal);
-            void Add(FormKey door, Vec3 at, string? from)
+            void Add(FormKey door, Vec3 at, string? from, EnableResolution presence)
             {
+                if (!AccessDoorGraph.MayBeThere(presence)) return;
                 if (CellOf(door) is not { } into) return;
-                (idx.TryGetValue(into, out var l) ? l : idx[into] = new()).Add(new AccessArrival(door, new Vector3(at.X, at.Y, at.Z), from));
+                (idx.TryGetValue(into, out var l) ? l : idx[into] = new()).Add(new AccessArrival(door, new Vector3(at.X, at.Y, at.Z), from) { PresenceUnresolved = !presence.Resolved });
             }
             foreach (var c in Cells)
                 foreach (var r in DoorView(FormKey.Factory(c)).Refs)
-                    if (r.Presence.Enabled && r.Ref.Teleport is { } tp) Add(tp.Door, tp.Arrival, c);
+                    if (r.Ref.Teleport is { } tp) Add(tp.Door, tp.Arrival, c, r.Presence);
             // an outdoor door is there when its enable chain in this arm's own order says so (a parent decides as its own
             // flag does); the walk keeps each exterior reference's winning record, so the arm's winner decides its place
             foreach (var (k, (_, _, r)) in _read.ExteriorRefs)
-                if (r is { Teleport: { } tp } && _read.PresenceOf(k).Enabled) Add(tp.Door, tp.Arrival, null);
+                if (r is { Teleport: { } tp }) Add(tp.Door, tp.Arrival, null, _read.PresenceOf(k));
             _arrivals = idx;
         }
         return _arrivals.TryGetValue(cell, out var res) ? res : [];

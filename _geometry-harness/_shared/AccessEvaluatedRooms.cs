@@ -172,14 +172,15 @@ public sealed record AccessEvaluatedRooms
     static Dictionary<string, HashSet<string>> ArrivalTokens(AccessOrderRead r, IEnumerable<AccessOrderRead.View> doors)
     {
         var res = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        void Add(FormKey door, Vec3 at, string from)
+        void Add(FormKey door, Vec3 at, string from, EnableResolution presence)
         {
+            if (!AccessDoorGraph.MayBeThere(presence)) return;
             if (r.LastOf(door) is not { Interior: true } l) return;
             string into = l.Cell.ToString();
-            (res.TryGetValue(into, out var s) ? s : res[into] = new(StringComparer.Ordinal)).Add(FormattableString.Invariant($"{door} at {at.X:R},{at.Y:R},{at.Z:R} from {from}"));
+            (res.TryGetValue(into, out var s) ? s : res[into] = new(StringComparer.Ordinal)).Add(FormattableString.Invariant($"{door} at {at.X:R},{at.Y:R},{at.Z:R} from {from}") + (presence.Resolved ? "" : ", whether the door is there not read"));
         }
-        foreach (var v in doors) foreach (var x in v.Refs) if (x.Presence.Enabled && x.Ref.Teleport is { } tp) Add(tp.Door, tp.Arrival, v.Cell.ToString());
-        foreach (var (k, (_, _, x)) in r.ExteriorRefs) if (x?.Teleport is { } tp && r.PresenceOf(k).Enabled) Add(tp.Door, tp.Arrival, AccessDoorEdge.Outside);
+        foreach (var v in doors) foreach (var x in v.Refs) if (x.Ref.Teleport is { } tp) Add(tp.Door, tp.Arrival, v.Cell.ToString(), x.Presence);
+        foreach (var (k, (_, _, x)) in r.ExteriorRefs) if (x?.Teleport is { } tp) Add(tp.Door, tp.Arrival, AccessDoorEdge.Outside, r.PresenceOf(k));
         return res;
     }
 }
