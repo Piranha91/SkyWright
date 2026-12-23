@@ -2206,4 +2206,68 @@ public partial class AccessCalibrationTests
         var corridor = cal.ForScope(AccessBehaviours.NpcCorridorGap, new AccessScopeClaim());
         Assert.StartsWith("The ends of 'the narrowest opening in a flat-faced wall 32 u deep that a walking NPC passes through, approaching on its centre line' hold only", corridor.GenerousHeldOpen);
     }
+
+    [Fact]
+    public void The_corridor_conclusion_holds_only_with_its_centre_line_wall_depth_body_and_walk_each_established()
+    {
+        // reviewer, turn 13 item 5 point 3: 44 u blocks and 48 u passes only for the standard body walking on the opening's centre
+        // line through a flat-faced wall 32 u deep; each condition missing or different reads open, saying which
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcCorridorGap;
+        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+        var both = new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.ApproachOnCentreLine, AccessScopeConditions.FlatWall32Deep };
+        var settled = new AccessBand(44, false, 48, true);
+        var open = new AccessBand(null, false, null, false);
+        string name = $"'{cal.Entry(id).Quantity}'";
+        Assert.Equal(settled, cal.ForScope(id, new AccessScopeClaim(nord, Holds: both, Pace: AccessPace.Walk)).Band);
+        // no pace stated: the walk is stated by the body's gait, which every NPC body a caller states must carry (the gait has no
+        // default), so a walking body with both conditions reads the ends; the same body stated at a run or fighting reads open
+        var noPace = cal.ForScope(id, new AccessScopeClaim(nord, Holds: both));
+        Assert.Equal(settled, noPace.Band);
+        Assert.All(noPace.GenerousSettledBy.Concat(noPace.StrictSettledBy), s => Assert.Equal(AccessPace.Walk, s.Pace));
+        foreach (var (gait, words) in new[] { (AccessGait.Run, "at a run"), (AccessGait.Fight, "while fighting") })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(nord with { Gait = gait }, Holds: both));
+            Assert.Equal(open, v.Band);
+            Assert.Equal($"The ends of {name} were measured on walking NPCs only; an NPC {words} was not measured, so neither end is settled for it.",
+                         v.StrictHeldOpen);
+            Assert.Equal(v.StrictHeldOpen, v.GenerousHeldOpen);
+        }
+        // nothing stated: no body, so neither end
+        var nothing = cal.ForScope(id, new AccessScopeClaim());
+        Assert.Equal(open, nothing.Band);
+        Assert.Contains("this NPC's body was not measured", nothing.StrictHeldOpen, StringComparison.Ordinal);
+        Assert.Equal(open, cal.ForVerdict(id).Band);
+        // a pace other than the walk, with the walking body
+        foreach (var pace in new[] { AccessPace.Run, AccessPace.Sprint, AccessPace.Standing })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(nord, Holds: both, Pace: pace));
+            Assert.Equal(open, v.Band);
+            Assert.StartsWith($"The strict end 48 u of {name} is open for this use: its trials were at a walk, and this use is ", v.StrictHeldOpen);
+            Assert.StartsWith($"The generous end 44 u of {name} is open for this use: its trials were at a walk, and this use is ", v.GenerousHeldOpen);
+        }
+        // the centre line or the 32 u wall not established (another wall depth is a wall this condition does not hold for), with
+        // or without a pace
+        foreach (var pace in new AccessPace?[] { null, AccessPace.Walk })
+        {
+            foreach (var (holds, missing) in new[] { (new[] { AccessScopeConditions.FlatWall32Deep }, AccessScopeConditions.ApproachOnCentreLine),
+                                                      (new[] { AccessScopeConditions.ApproachOnCentreLine }, AccessScopeConditions.FlatWall32Deep),
+                                                      (Array.Empty<string>(), AccessScopeConditions.ApproachOnCentreLine) })
+            {
+                var v = cal.ForScope(id, new AccessScopeClaim(nord, Holds: holds.ToHashSet(StringComparer.Ordinal), Pace: pace));
+                Assert.Equal(open, v.Band);
+                Assert.Equal($"The ends of {name} hold only under the condition of its trials '{missing}'; that was not stated for this use, so neither end is settled for it.", v.StrictHeldOpen);
+            }
+            Assert.Equal(open, cal.ForScope(id, new AccessScopeClaim(nord, Pace: pace)).Band);
+            // another body, at a walk or with no pace
+            foreach (var body in new[] { nord with { OwnHeight = 1.3f }, nord with { OwnHeight = 0.9f }, nord with { PlacedScale = 1.3f }, nord with { RaceHeight = 1.0f },
+                                         nord with { Body = AccessNpcBodyKind.Child }, nord with { Body = AccessNpcBodyKind.Creature }, nord with { Underside = AccessUnderside.Round } })
+            {
+                var v = cal.ForScope(id, new AccessScopeClaim(body, Holds: both, Pace: pace));
+                Assert.Equal(open, v.Band);
+                Assert.Equal($"The ends of {name} hold only for the NPC body its trials measured (", v.StrictHeldOpen![..($"The ends of {name} hold only for the NPC body its trials measured (").Length]);
+                Assert.EndsWith("; this NPC's body was not measured, so neither end is settled for it.", v.StrictHeldOpen);
+            }
+        }
+    }
 }
