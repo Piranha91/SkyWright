@@ -34,7 +34,7 @@ public partial class AccessCalibrationTests
         var narrowing = cal.Entry(AccessBehaviours.NpcNarrowing).Counts.Select(c => (c.Numerator, c.Denominator)).ToList();
         Assert.Equal([(10, 10), (0, 5), (3, 11), (7, 11), (5, 11)], narrowing);
         Assert.True(cal.IsSettled(AccessBehaviours.WarpNotAccess));
-        foreach (var id in new[] { AccessBehaviours.NpcWalkingGroundGap, AccessBehaviours.SeatLastStretch })
+        foreach (var id in new[] { AccessBehaviours.NpcWalkingGroundStrip, AccessBehaviours.SeatLastStretch })
             Assert.Equal(new AccessBand(null, false, null, false), cal.Band(id));
         // the player's step and jumped gap follow the lab (plan 13.13): the step from
         // C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P1 step; Step table, row K) and RESULTS-step.md
@@ -109,10 +109,10 @@ public partial class AccessCalibrationTests
         // the player's three rows follow the lab (plan 13.13): blocks the body from
         // C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P2 corridor; P3 ceiling) and RESULTS-b5.md (Screens by
         // collision layer), 14 of 14 stopped; supports from RESULTS-tables.md (control: flat run; Running jump onto a box ledge)
-        // and RESULTS-step.md, 95 of 95 held; stops the aim from RESULTS-b5.md (Aim line through a slit), 8 of 8 lines stopped
+        // and RESULTS-step.md, 95 of 95 held; stops the aim from RESULTS-b5.md (Aim line through a slit), 40 of 40 lines stopped with the closed panels of c1 and c2
         foreach (var effect in new[] { AccessLayerEffect.BlocksBody, AccessLayerEffect.Supports, AccessLayerEffect.StopsAim })
             Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Player, effect));
-        Assert.Equal([14, 95, 11], new[] { AccessBehaviours.LayerStaticBlocksPlayerBody, AccessBehaviours.LayerStaticSupportsPlayer, AccessBehaviours.LayerStaticStopsAim }
+        Assert.Equal([14, 95, 43], new[] { AccessBehaviours.LayerStaticBlocksPlayerBody, AccessBehaviours.LayerStaticSupportsPlayer, AccessBehaviours.LayerStaticStopsAim }
                      .Select(id => cal.Entry(id).Counts.Sum(c => c.Numerator)));
         Assert.Equal(LayerAnswer.Open, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.BlocksBody));
         Assert.Equal([AccessBehaviours.LayerStaticBlocksNpcBody], rows.Where(r => r.Status == "open").Select(r => r.Id).Order(StringComparer.Ordinal));
@@ -179,8 +179,8 @@ public partial class AccessCalibrationTests
         Assert.Equal(Because("it has no entry for player.drop-no-damage"), Refused(ShippedWith("player.drop-no-damage", o => o["id"] = "player.drop-no-damage@C1")));
         Assert.Equal(Because("the count 'underside 16 u' of 'npc.float-wall' is not a whole number of trials out of a positive whole number"),
                      Refused(ShippedWith("npc.float-wall", o => o["counts"]!.AsArray().Single(c => (string?)c!["class"] == "underside 16 u")!["numerator"] = 9)));
-        Assert.Equal(Because("the open behaviour 'npc.walking-ground-gap' states a band end"),
-                     Refused(ShippedWith("npc.walking-ground-gap", o => { o["generous"] = 40; o["generousInclusive"] = true; })));
+        Assert.Equal(Because("the open behaviour 'npc.walking-ground.strip' states a band end"),
+                     Refused(ShippedWith("npc.walking-ground.strip", o => { o["generous"] = 40; o["generousInclusive"] = true; })));
         Assert.Equal(Because("it names an unknown behaviour 'npc.step-up@C1'"), Refused(ShippedWith("npc.step-up", o => o["id"] = "npc.step-up@C1")));
         var missing = Assert.Throws<AccessCalibrationException>(() => AccessCalibration.ReadFile(@"C:\no-such-folder-access\access-calibration.json")).Message;
         Assert.StartsWith("The access calibration file access-calibration.json could not be read because it could not be opened", missing);
@@ -390,7 +390,7 @@ public partial class AccessCalibrationTests
         Assert.Equal(("band", new AccessBand(120, false, 64, true)), (cal.Entry(AccessBehaviours.PlayerJumpStandingHeight).Status, cal.Band(AccessBehaviours.PlayerJumpStandingHeight)));
         Assert.Equal(("band", new AccessBand(120, false, 99, true)), (cal.Entry(AccessBehaviours.PlayerJumpRunningHeight).Status, cal.Band(AccessBehaviours.PlayerJumpRunningHeight)));
         foreach (var id in new[] { AccessBehaviours.PlayerPromptNeedsCollision, AccessBehaviours.PlayerLockKeyOnly, AccessBehaviours.PlayerLockPickable })
-            Assert.Equal(("measured", "yes"), (cal.Entry(id).Status, cal.Entry(id).Answer));
+            Assert.Equal(("single game", (string?)null, "yes"), (cal.Entry(id).Status, cal.Entry(id).Answer, cal.Entry(id).Seen));
         Assert.Equal([(0, 4), (4, 4)], cal.Entry(AccessBehaviours.PlayerBodyRadius).Counts.Take(2).Select(c => (c.Numerator, c.Denominator)));
         Assert.Equal([(4, 4), (3, 4), (0, 4)], cal.Entry(AccessBehaviours.PlayerDropNoDamage).Counts.Take(3).Select(c => (c.Numerator, c.Denominator)));
         Assert.Empty(cal.CalibratedSetups);
@@ -542,19 +542,6 @@ public partial class AccessCalibrationTests
             o["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "tile ledge 120 u (b4 2, c1 2, c2 2)").Remove("games"));
         Assert.Equal(Because("the count 'tile ledge 120 u (b4 2, c1 2, c2 2)' of 'player.jump.running-height' names no games, and every count of a row that rests on this lab's games must name them"),
                      Refused(one));
-    }
-
-    [Fact]
-    public void An_exempt_row_stays_exempt_when_its_counts_are_given_games()
-    {
-        // the mirror: games written onto an earlier source record's counts do not make it a lab row
-        var cal = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(AccessBehaviours.NpcStepUp, o =>
-        {
-            foreach (var c in o["counts"]!.AsArray().Select(n => n!.AsObject()))
-                InGames(c, ("b9", (int)c["denominator"]!));
-        })), "mirror.json");
-        Assert.Equal(new AccessVerdictBand(cal.Band(AccessBehaviours.NpcStepUp), null, null), cal.ForVerdict(AccessBehaviours.NpcStepUp));
-        Assert.Equal(new AccessBand(76, false, 64, true), cal.Band(AccessBehaviours.NpcStepUp));
     }
 
     [Fact]
@@ -829,7 +816,7 @@ public partial class AccessCalibrationTests
                      Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => FirstBody(o["appliesTo"]!["actor"]!).Remove("placedScale"))));
         Assert.Equal(Because("the behaviour 'npc.head-room' states a scope of trials that names nothing"),
                      Refused(ShippedWith(AccessBehaviours.NpcHeadRoom, o => o["appliesTo"] = new System.Text.Json.Nodes.JsonObject())));
-        Assert.Equal(Because("the category 'npc.seat-use' states a scope of trials, which only a threshold has"),
+        Assert.Equal(Because("the category 'npc.seat-use' states a scope of trials other than the conditions a use must meet"),
                      Refused(ShippedWith(AccessBehaviours.NpcSeatUse, o => o["appliesTo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"actor\":{\"body\":\"adult\",\"raceHeight\":1,\"ownHeight\":1,\"placedScale\":1,\"underside\":\"flat\",\"gait\":\"walk\"}}"))));
     }
 
@@ -894,7 +881,7 @@ public partial class AccessCalibrationTests
         Assert.Null(cal.StrictEnd(id));
         Assert.Null(cal.GenerousEnd(id));
         // a condition the reader does not know is refused: a detector could never state it
-        Assert.Equal(Because("the behaviour 'player.pick-side-reach' states a condition of its trials that is not one of 'approach on the opening's centre line', 'opening in a flat-faced wall 32 u deep', 'stretch between the aim line and the body unobstructed', 'target in view at the distance of its trials'"),
+        Assert.Equal(Because("the behaviour 'player.pick-side-reach' states a condition of its trials that is not one of " + string.Join(", ", AccessScopeConditions.All.Order().Select(c => "'" + c + "'"))),
                      Refused(ShippedWith(id, o => o["appliesTo"]!["conditions"]!.AsArray().Add("lit"))));
 
         // once a second game's scans are in, the matching scope gets both ends and nothing else does
@@ -1645,6 +1632,13 @@ public partial class AccessCalibrationTests
             ["sprinted across with no jump"] = AccessPace.Sprint,
             ["walked straight across the seam with no jump key (W with Left Shift)"] = AccessPace.Walk,
             ["ran straight across the seam with no jump key (W alone)"] = AccessPace.Run,
+            // the NPC games: every walk on its sit package
+            ["stood at its start with its sit package running, the chair beyond the gap"] = AccessPace.Walk,
+            ["stood at its start with its sit package running"] = AccessPace.Walk,
+            ["walked on its sit package from its start to the chair"] = AccessPace.Walk,
+            ["walked on its sit package at a wall across the only way"] = AccessPace.Walk,
+            ["walked on its sit package at the obstacle"] = AccessPace.Walk,
+            ["walked on its sit package at a chair with a blocker before it"] = AccessPace.Walk,
             // games c4a2 and c4b (turn 14)
             ["standing jump onto the ledge, the forward key held"] = AccessPace.Standing,
             ["standing jump onto the step, the forward key let go as the player left the ground"] = AccessPace.Standing,

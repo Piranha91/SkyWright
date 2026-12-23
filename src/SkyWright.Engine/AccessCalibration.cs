@@ -37,6 +37,14 @@ public static class AccessBehaviours
     public const string NpcClosedDoor = "npc.closed-door";
     public const string WarpNotAccess = "rule.warp-not-access";
     public const string SeatReservation = "seat.reservation";
+    public const string NpcSeatUseFrontBlocker = "npc.seat-use.front-blocker";
+    public const string NpcSeatUseSideEntry = "npc.seat-use.side-entry";
+    public const string NpcWalkingGroundStrip = "npc.walking-ground.strip";
+    public const string NpcWalkingGroundMissingTriangles = "npc.walking-ground.missing-triangles";
+    public const string NpcWalkingGroundUnlinkedEdges = "npc.walking-ground.unlinked-edges";
+    public const string NpcWallFreeEnds = "npc.wall-free-ends";
+    public const string NpcMovedPastObstacle = "npc.moved-past-obstacle";
+    public const string NpcThickSolid = "npc.thick-solid";
     public const string PlayerStepUp = "player.step-up";
     public const string PlayerBodyRadius = "player.body-radius";
     public const string PlayerBodyHeight = "player.body-height";
@@ -63,6 +71,11 @@ public static class AccessBehaviours
     public const string PlayerPickSideReach = "player.pick-side-reach";
     public const string PlayerPromptNeedsCollision = "player.prompt-needs-collision";
     public const string PlayerLoadDoorLanding = "player.load-door-landing";
+    public const string PlayerUseContainer = "player.use.container";
+    public const string PlayerUseItem = "player.use.item";
+    public const string PlayerUseDoor = "player.use.door";
+    public const string PlayerUseSeat = "player.use.seat";
+    public const string PlayerUseActivator = "player.use.activator";
     public const string PlayerLockKeyOnly = "player.lock.key-only";
     public const string PlayerLockPickable = "player.lock.pickable";
     public const string LayerStaticBlocksNpcBody = "layers.static.blocks-npc-body";
@@ -88,11 +101,12 @@ public static class AccessBehaviours
 
     public static readonly IReadOnlyList<string> All =
     [
-        NpcStepUp, NpcNarrowing, NpcCorridorGap, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
+        NpcStepUp, NpcNarrowing, NpcCorridorGap, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWalkingGroundStrip, NpcWalkingGroundMissingTriangles, NpcWalkingGroundUnlinkedEdges,
+        NpcWallOnWalkingGround, NpcWallFreeEnds, NpcMovedPastObstacle, NpcThickSolid, NpcSeatUse, NpcSeatUseFrontBlocker, NpcSeatUseSideEntry,
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
         PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerFloorSeam, PlayerFloorGap, PlayerJumpCeiling, PlayerJumpStepLanding, PlayerJumpStepRoof, PlayerJumpRoofedLedge, PlayerJumpRunUp, PlayerJumpGapRunUp, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
-        PlayerPickLineStops, PlayerAimLineSlit, PlayerPickSideReach, PlayerPromptNeedsCollision, PlayerLoadDoorLanding, PlayerLockKeyOnly, PlayerLockPickable,
+        PlayerPickLineStops, PlayerAimLineSlit, PlayerPickSideReach, PlayerPromptNeedsCollision, PlayerLoadDoorLanding, PlayerUseContainer, PlayerUseItem, PlayerUseDoor, PlayerUseSeat, PlayerUseActivator, PlayerLockKeyOnly, PlayerLockPickable,
         LayerStaticBlocksNpcBody, LayerStaticSupportsNpc, LayerStaticBlocksPlayerBody, LayerStaticSupportsPlayer,
         LayerStaticStopsAim, LayersOther,
     ];
@@ -258,8 +272,19 @@ public static class AccessScopeConditions
     public const string ApproachOnCentreLine = "approach on the opening's centre line";
     /// <summary>The opening is in a flat-faced wall 32 u deep (the corridor games' cross walls; other depths were not measured).</summary>
     public const string FlatWall32Deep = "opening in a flat-faced wall 32 u deep";
+    /// <summary>The solid is one box with no collision layer, 32 u deep, from side to side of the only way (a static mesh, a wall
+    /// with a way round it and a thicker one were not measured).</summary>
+    public const string FullWidthBoxNoLayer = "solid is one box with no collision layer, 32 u deep, across the whole of the only way";
+    /// <summary>The NPC is the standard adult body of the trials, walking on its package.</summary>
+    public const string StandardBodyWalking = "NPC of the standard adult body, walking on its package";
+    /// <summary>The NPC is one of the bodies of the head-room trials, walking on its package.</summary>
+    public const string HeadRoomBodyWalking = "NPC of a body the head-room trials measured, walking on its package";
+    /// <summary>The seat is the chair of the trials, reached from the front with nothing before it, on the sit package they used.</summary>
+    public const string TrialChairFromFront = "the chair of its trials, reached from the front with nothing before it, on their sit package";
+    /// <summary>The NPC was stopped by a wall, beam or narrow opening of the corridor trials: boxes with no collision layer.</summary>
+    public const string CorridorObstacle = "stopped by a wall, a beam or a narrow opening built as in the corridor trials, of boxes with no collision layer";
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
-        { TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep };
+        { TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle };
 }
 
 /// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>
@@ -335,6 +360,11 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     public AccessLayerEffect? Effect { get; init; }
     public string? Layer { get; init; }
     public string? Answer { get; init; }
+    /// <summary>A settled yes/no answer that holds only under the conditions of <see cref="AppliesTo"/>, read through
+    /// <see cref="AccessCalibration.AnswerFor"/>; <see cref="Answer"/> is null for such a row. The same as <see cref="Answer"/> for any other.</summary>
+    public string? ScopedAnswer { get; init; }
+    /// <summary>What the trials of a row resting on a single game saw ("seen"); never an answer, null for any other row.</summary>
+    public string? Seen { get; init; }
     public string? Scope { get; init; }
     public IReadOnlyList<AccessObservation> Observations { get; init; } = [];
     /// <summary>Whether the entry's ends rest on this lab's games and follow the lab's rule: a shipped threshold with an end
@@ -368,7 +398,7 @@ public sealed class AccessCalibration
     public const string FileName = "access-calibration.json";
     public const string Schema = "skywright-access-calibration";
     public const int Version = 2;
-    public static readonly IReadOnlySet<string> Statuses = new HashSet<string>(StringComparer.Ordinal) { "measured", "band", "open", "rule", "observed", "model", "points" };
+    public static readonly IReadOnlySet<string> Statuses = new HashSet<string>(StringComparer.Ordinal) { "measured", "band", "open", "rule", "observed", "model", "points", "single game" };
     public static readonly IReadOnlySet<string> Units = new HashSet<string>(StringComparer.Ordinal) { "u", "degrees" };
 
     /// <summary>The answers a category may settle on: yes or no, except where a behaviour names its own (the entry-side sense).</summary>
@@ -437,6 +467,7 @@ public sealed class AccessCalibration
     public AccessVerdictBand ForScope(string id, AccessScopeClaim claim)
     {
         var e = Entry(id);
+        if (e.Type == AccessEntryType.Category) return Plain(e.ScopedVerdict);
         if (e.Status == "points")
         {
             var p = AtPoint(e, claim);
@@ -674,8 +705,30 @@ public sealed class AccessCalibration
     public float? GenerousEnd(string id) => ForVerdict(id).Band.Generous;
     /// <summary>The end that is certain, as a verdict may use it (null: open, or measured and not yet settled).</summary>
     public float? StrictEnd(string id) => ForVerdict(id).Band.Strict;
-    /// <summary>Whether a behaviour is settled: measured, or a rule. Observation and model rows are not settled.</summary>
-    public bool IsSettled(string id) => Entry(id).Status is "measured" or "rule";
+    /// <summary>Whether a behaviour is settled: measured, or a rule. Observation and model rows are not settled, nor is a yes/no row
+    /// whose answer holds only under the conditions of its trials: <see cref="AnswerFor"/> reads that one for a use.</summary>
+    public bool IsSettled(string id) => Entry(id) is { } e && (e.Status is "measured" && !(e.Type == AccessEntryType.Category && e.AppliesTo is not null) || e.Status is "rule");
+
+    /// <summary>A yes/no row's answer for a use that has established the conditions in <paramref name="holds"/>, or null with one
+    /// plain sentence that says why it is open: not settled, resting on a single game, or a condition of its trials not met.</summary>
+    public (string? Answer, string? Open) AnswerFor(string id, IReadOnlySet<string> holds)
+    {
+        var e = Entry(id);
+        if (e.Type != AccessEntryType.Category) throw new ArgumentException($"'{id}' is not a yes-or-no behaviour");
+        if (e.Status == "single game")
+            return (null, Plain($"'{id}' was seen as '{e.Seen}' in {Attempts(e)}, short of the lab's rule of at least four attempts across at least two games, so it is not settled."));
+        if (e.Status != "measured") return (null, Plain($"'{id}' has not been settled by the lab's trials."));
+        if (e.AppliesTo?.Conditions.FirstOrDefault(c => !holds.Contains(c)) is { } missing)
+            return (null, Plain($"The answer to '{id}' holds only under the condition of its trials '{missing}'; that was not stated for this use, so it is open here."));
+        return (e.ScopedAnswer, null);
+    }
+
+    static string Attempts(AccessCalibrationEntry e)
+    {
+        var scored = e.Counts.Where(k => k.Scored && k.Games.Count > 0).ToList();
+        int games = scored.SelectMany(k => k.Games).Select(g => g.Game).Distinct(StringComparer.Ordinal).Count();
+        return $"{Words(games)} {(games == 1 ? "game" : "games")}";
+    }
 
     /// <summary>A model row's value for the rule it names, or null when <paramref name="rule"/> is not that rule (a model
     /// value is never a universal width).</summary>
@@ -843,7 +896,7 @@ public sealed class AccessCalibration
         bool fits = type switch
         {
             AccessEntryType.Threshold => status is "measured" or "band" or "open" or "observed" or "model" or "points",
-            AccessEntryType.Category => status is "measured" or "open",
+            AccessEntryType.Category => status is "measured" or "open" or "single game",
             _ => status is "rule",
         };
         if (!fits) throw Refuse(source, $"the {type.ToString().ToLowerInvariant()} '{id}' cannot have the status '{status}'");
@@ -869,6 +922,11 @@ public sealed class AccessCalibration
             throw Refuse(source, $"the measured category '{id}' does not state its answer ({string.Join(" or ", AnswersOf(id).Order())})");
         if ((type != AccessEntryType.Category || status != "measured") && answer.Length > 0)
             throw Refuse(source, $"the behaviour '{id}' states an answer, which only a measured category has");
+        // what a yes/no row's trials saw while the lab's rule has not settled it (coordinator, turn 14 item 1): never an answer
+        string seen = Str(el, "seen", source, optional: true);
+        if (type == AccessEntryType.Category && status == "single game" ? !AnswersOf(id).Contains(seen) : seen.Length > 0)
+            throw Refuse(source, status == "single game" ? $"'{id}' rests on a single game and does not state what its trials saw ({string.Join(" or ", AnswersOf(id).Order())})"
+                : $"the behaviour '{id}' states what one game saw, which only a row resting on a single game does");
         // a layer row names its layer, actor and effect
         if (layer.Length > 0 && (type != AccessEntryType.Category || actor is null or AccessActorField.Both || effect is null))
             throw Refuse(source, $"the layer behaviour '{id}' must be a category naming one actor (npc or player) and one effect");
@@ -951,6 +1009,24 @@ public sealed class AccessCalibration
             counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source))
                        { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null,
                          PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null, Player = player, PlayerNote = playerNote, Landing = landing, Limits = limits.Length > 0 ? limits.Trim() : null });
+        }
+        // an exemption leaves with the counts that replace it (coordinator, turn 14 item 2): a row on the list of earlier source
+        // records holds no count of this lab's games, so the list can never shield one from the rule
+        if (purpose == "shipped" && earlier.Contains(id.Split('@')[0]) && counts.FirstOrDefault(k => k.Games.Count > 0) is { } labCount)
+            throw Refuse(source, $"'{id}' is listed as following an earlier source record, and its count '{labCount.Class}' names this lab's games; a row with counts of its own leaves that list");
+        // the lab's rule on a yes/no row (coordinator, turn 14 item 1): an answer is settled only by one scored count of at least
+        // four attempts across at least two games in which every one saw it
+        if (purpose == "shipped" && type == AccessEntryType.Category && status is "measured" or "single game" && !earlier.Contains(id.Split('@')[0]))
+        {
+            string saw = status == "measured" ? answer : seen;
+            var with = counts.Where(k => MaySettle(k) && k.Numerator == (saw == "no" ? 0 : k.Denominator)).ToList();
+            bool met = with.Any(k => k.Games.Sum(x => x.Trials) >= 4 && k.Games.Select(x => x.Game).Distinct(StringComparer.Ordinal).Count() >= 2);
+            if (status == "measured" && !met)
+                throw Refuse(source, $"'{id}' is marked settled, and no count of it holds at least four attempts across at least two games with the one outcome '{saw}'");
+            if (status == "single game" && with.Count == 0)
+                throw Refuse(source, $"'{id}' says its trials saw '{saw}', and no scored count of it shows that");
+            if (status == "single game" && met)
+                throw Refuse(source, $"'{id}' is marked as resting on a single game, and a count of it meets the lab's rule");
         }
         // the rows whose ends hold only for what their trials landed on say it as machine fields on every count (plan 13.144 rulings 2
         // and 3), so no check has to read it out of a sentence
@@ -1092,7 +1168,7 @@ public sealed class AccessCalibration
             : appliesTo.Actors.Select(a => new AccessBodyVerdict(a, Rule(counts.Where(k => k.Actor is { } kb ? kb.Matches(a) : appliesTo.Actors.Count == 1).ToList()))).ToList();
         // a row that states what its ends were measured on gives them only through ForScope, to a caller whose scope matches;
         // every other reader gets the row open with the reason (plan 13.48 (2), (4))
-        var verdict = appliesTo is null ? WithoutPace(id, unit, ruled) : HeldForScope(OutsideScope(id, rowName, appliesTo, null)!, moreMeasured);
+        var verdict = appliesTo is null || type == AccessEntryType.Category ? WithoutPace(id, unit, ruled) : HeldForScope(OutsideScope(id, rowName, appliesTo, null)!, moreMeasured);
         if (bodyVerdicts.Count > 0) ruled = verdict;
 
         var evidence = new List<string>();
@@ -1111,7 +1187,7 @@ public sealed class AccessCalibration
                                           new AccessBand(g, gi, s, si), Str(el, "known", source), counts, evidence, date,
                                           Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source))
         {
-            Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
+            Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 && appliesTo is null ? answer : null, ScopedAnswer = answer.Length > 0 ? answer : null, Seen = seen.Length > 0 ? seen : null,
             Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict with { PlayerBody = playerWords }, UnderLabRule = underLabRule,
             AppliesTo = appliesTo, ScopedVerdict = ruled with { PlayerBody = playerWords }, BodyVerdicts = bodyVerdicts, PlayerBody = playerWords,
             MoreStrict = moreMeasured.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreMeasured,
@@ -1174,7 +1250,9 @@ public sealed class AccessCalibration
     static AccessRowScope? AppliesTo(JsonElement el, string id, AccessEntryType type, string status, string source)
     {
         if (!el.TryGetProperty("appliesTo", out var a) || a.ValueKind == JsonValueKind.Null) return null;
-        if (type != AccessEntryType.Threshold) throw Refuse(source, $"the {type.ToString().ToLowerInvariant()} '{id}' states a scope of trials, which only a threshold has");
+        if (type == AccessEntryType.Rule) throw Refuse(source, $"the rule '{id}' states a scope of trials, which only a threshold or a yes-or-no row has");
+        if (type == AccessEntryType.Category && (a.ValueKind != JsonValueKind.Object || a.EnumerateObject().Any(x => x.Name != "conditions")))
+            throw Refuse(source, $"the category '{id}' states a scope of trials other than the conditions a use must meet");
         if (status == "model") throw Refuse(source, $"the model value '{id}' states a scope of trials, and only the one rule it names may use it");
         if (a.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the scope of trials of '{id}' is not a JSON object");
         var actors = new List<AccessActorScope>();

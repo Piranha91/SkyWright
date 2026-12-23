@@ -9,17 +9,13 @@
     "npc.body-radius",
     "npc.path-line-model-radius",
     "npc.float-wall",
-    "npc.walking-ground-gap",
-    "npc.wall-on-walking-ground",
-    "npc.seat-use",
     "seat.last-stretch",
-    "seat.entry-off-walking-ground",
     "seat.entry-side-sense",
     "seat.side-opening",
     "npc.navcut-box",
     "npc.closed-door",
-    "seat.reservation",
-    "player.slope-terrain"
+    "player.slope-terrain",
+    "layers.static.supports-npc"
   ],
   "behaviours": [
     {
@@ -1829,55 +1825,647 @@
     {
       "id": "npc.walking-ground-gap",
       "row": "NPC gap in walking ground on intact floor (B-5)",
-      "quantity": "the width of a gap in walking ground over an intact floor that a package NPC crosses",
+      "quantity": "the width of the gap between two unconnected pieces of walking ground, over an intact floor, that a package NPC crosses",
       "type": "threshold",
       "favours": "higher",
       "unit": "u",
+      "status": "points",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "The reviewer's instrument: a 312 u gap between two disconnected strips of walking ground on an intact floor, two mirrored approaches a game (NPCs A and B). In 4 of 4 attempts over two games the NPC did not move from its start throughout the 30-second watch (649 samples), its package running and its chair claimed. That holds for 312 u alone: no other width of this kind was tried. Triangles missing from one piece, edges that are not linked, and a narrow strip are their own rows.",
+      "counts": [
+        {
+          "class": "reviewer's instrument, 312 u gap between two disconnected strips, NPCs A and B (useG1b 2, useG2c 2): crossed (neither moved from its start in the 30-second watch)",
+          "at": [
+            312
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "stood at its start with its sit package running, the chair beyond the gap",
+          "games": [
+            {
+              "game": "useG1b",
+              "trials": 2
+            },
+            {
+              "game": "useG2c",
+              "trials": 2
+            }
+          ],
+          "pace": "walk",
+          "limits": "The NPC did not move from its start throughout a 30-second watch; what it does later was not watched."
+        }
+      ],
+      "evidence": [
+        "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Access-56.md (What can be counted from my games)",
+        "C:/hc-runs/2026-12-19-audit-finish/interact/useG1b/log.jsonl",
+        "C:/hc-runs/2026-12-19-audit-finish/interact/useG2c/log.jsonl"
+      ],
+      "date": "2026-12-23",
+      "owner": "Codex",
+      "test": "the same gap at other widths",
+      "withholds": "NPC loss by a gap between unconnected pieces of walking ground at any width other than 312 u"
+    },
+    {
+      "id": "npc.walking-ground.strip",
+      "row": "NPC walking ground narrowed to a strip (B-5)",
+      "quantity": "the width of a strip of walking ground that a package NPC walks along to its seat",
+      "type": "threshold",
       "status": "open",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not scored.",
-      "counts": [],
-      "evidence": [],
-      "date": "2026-12-21",
-      "owner": "Codex",
-      "test": "UseLab G",
-      "withholds": "NPC loss by a gap in the walking ground"
+      "known": "Game D1Rroute1, one attempt a width: at 16 u the NPC never left its start; at 32 and 48 u the game moved it past the strip and it sat; at 64, 96 and 128 u it walked the strip and sat. One attempt per value in one game settles nothing.",
+      "favours": "lower",
+      "unit": "u",
+      "counts": [
+        {
+          "class": "strip 16 u wide (D1Rroute1 1): never-moved",
+          "at": [
+            16
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "strip 32 u wide (D1Rroute1 1): sat-after-game-move",
+          "at": [
+            32
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "strip 48 u wide (D1Rroute1 1): sat-after-game-move",
+          "at": [
+            48
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "strip 64 u wide (D1Rroute1 1): sat-walked",
+          "at": [
+            64
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "strip 96 u wide (D1Rroute1 1): sat-walked",
+          "at": [
+            96
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "strip 128 u wide (D1Rroute1 1): sat-walked",
+          "at": [
+            128
+          ],
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "strips of 16 to 64 u, two games",
+      "withholds": "NPC loss by a narrow strip of walking ground"
+    },
+    {
+      "id": "npc.walking-ground.missing-triangles",
+      "row": "NPC walking ground with triangles missing across the way (B-5)",
+      "quantity": "the width of a band of missing walking-ground triangles, over an intact floor, that a package NPC crosses",
+      "type": "threshold",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Game D1Rroute1, one attempt a width: at 16, 32, 64, 96, 128, 192 and 256 u the NPC never left its start in 90 s. One attempt per value in one game settles nothing.",
+      "favours": "higher",
+      "unit": "u",
+      "counts": [
+        {
+          "class": "16 u of triangles removed (D1Rroute1 1): never-moved",
+          "at": [
+            16
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "32 u of triangles removed (D1Rroute1 1): never-moved",
+          "at": [
+            32
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "64 u of triangles removed (D1Rroute1 1): never-moved",
+          "at": [
+            64
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "96 u of triangles removed (D1Rroute1 1): never-moved",
+          "at": [
+            96
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "128 u of triangles removed (D1Rroute1 1): never-moved",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "192 u of triangles removed (D1Rroute1 1): never-moved",
+          "at": [
+            192
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "256 u of triangles removed (D1Rroute1 1): never-moved",
+          "at": [
+            256
+          ],
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "bands of 16, 64 and 256 u, two games",
+      "withholds": "NPC loss by missing walking-ground triangles"
+    },
+    {
+      "id": "npc.walking-ground.unlinked-edges",
+      "row": "NPC walking ground whose neighbouring edges are not linked (B-5)",
+      "quantity": "whether a package NPC crosses between two pieces of walking ground that touch and are not linked",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Game D1Rroute1, one attempt each: with the links across the line removed, and with the vertices doubled, the NPC never left its start in 90 s. One attempt per value in one game settles nothing.",
+      "counts": [
+        {
+          "class": "shared vertices, links across the line removed (D1Rroute1 1): crossed",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "vertices doubled, not linked (D1Rroute1 1): crossed",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "D1Rroute1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "both forms, two games",
+      "withholds": "NPC loss by unlinked walking ground"
     },
     {
       "id": "npc.wall-on-walking-ground",
-      "row": "NPC physical wall on intact walking ground; enclosure; detour (B-6)",
-      "quantity": "whether a solid wall standing on intact walking ground stops a package NPC, and whether it walks round",
+      "row": "NPC solid across the only way on intact walking ground (B-6)",
+      "quantity": "whether a solid across the whole of the only way, on intact walking ground, stops a package NPC's walk",
       "type": "category",
       "unit": null,
+      "status": "measured",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "The closed lanes of the corridor and head-room games: one box 384 u wide, 32 u deep and 384 u tall with no collision layer, from side wall to side wall, on intact walking ground. The standard adult body (race height 1.03), walking on its sit package, stopped 23.2 u short of the face in 10 of 10 counted attempts over 8 games, never more than 0.7 u off the line. The second attempt in game V4H3 is not counted either way: its recording has a gap of 3.28 s. The game later moved every one of them past the wall and it sat (npc.moved-past-obstacle). This says nothing of a static mesh or any other collision layer, another body, a run, a wall that can be walked round, or a thicker solid.",
+      "counts": [
+        {
+          "class": "closed lanes, one attempt each (H1overhead, H2overhead: PDHWall g0; V4H1, V4H2: PDVWall g0; V4G1: PDVGClosed g0; V4G2: PDVGClosed g0 and g1; V4H3: PD5Wall g0; V4H4: PD5Wall g0 and g1): stopped 23.2 u short of the face",
+          "numerator": 10,
+          "denominator": 10,
+          "scored": true,
+          "technique": "walked on its sit package at a wall across the only way",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 1
+            },
+            {
+              "game": "H2overhead",
+              "trials": 1
+            },
+            {
+              "game": "V4H1",
+              "trials": 1
+            },
+            {
+              "game": "V4H2",
+              "trials": 1
+            },
+            {
+              "game": "V4G1",
+              "trials": 1
+            },
+            {
+              "game": "V4G2",
+              "trials": 2
+            },
+            {
+              "game": "V4H3",
+              "trials": 1
+            },
+            {
+              "game": "V4H4",
+              "trials": 2
+            }
+          ],
+          "pace": "walk"
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/DESIGN-D2.md (A3)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-V5-V4H4.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RETAB-ONLINE.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-DETAIL.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G1-DETAIL.json"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the same wall as a static mesh; thicker walls; walls that can be walked round",
+      "withholds": "NPC loss by a solid that is not a box with no collision layer across the only way",
+      "answer": "yes",
+      "appliesTo": {
+        "conditions": [
+          "solid is one box with no collision layer, 32 u deep, across the whole of the only way",
+          "NPC of the standard adult body, walking on its package"
+        ]
+      }
+    },
+    {
+      "id": "npc.wall-free-ends",
+      "row": "NPC wall with free ends on intact walking ground: is it walked round (B-6)",
+      "quantity": "whether a package NPC walks round a wall that leaves a way round at its ends",
+      "type": "category",
       "status": "open",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not scored.",
+      "known": "The reviewer's instrument, one wall 600 u wide with both ends free, two mirrored approaches a game: both NPCs crossed through the wall and sat, and neither walked round, 0 of 4 over two games, while the player walked round both ends. This does not prove that every such detour is lost, so the row stays open.",
+      "counts": [
+        {
+          "class": "reviewer's instrument, 600 u wall with free ends, NPCs A and B (useD1b 2, useD2 2): walked round (both crossed through the wall and sat; largest steps 100.1 to 110.3 u)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "games": [
+            {
+              "game": "useD1b",
+              "trials": 2
+            },
+            {
+              "game": "useD2",
+              "trials": 2
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Access-56.md (What can be counted from my games)",
+        "C:/hc-runs/2026-12-19-audit-finish/interact/useD1b/log.jsonl",
+        "C:/hc-runs/2026-12-19-audit-finish/interact/useD2/log.jsonl"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "shorter walls with free ends in this lab's instrument",
+      "withholds": "whether an NPC takes another way round a solid"
+    },
+    {
+      "id": "npc.moved-past-obstacle",
+      "row": "NPC stopped by an obstacle: what the game does next (B-6)",
+      "quantity": "whether the game later moves a stopped package NPC past the obstacle, after which it reaches its seat and sits",
+      "type": "category",
+      "status": "measured",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Every scored attempt that a wall, a beam or a narrow opening of the corridor and head-room games stopped was later moved past it by the game, and the NPC then sat: 135 of 135 over nine games, 17.2 to 36.5 s after the start. That time is from the start; from the moment the NPC came within 64 u of the obstacle it was 11.6 to 29.4 s, which is another measure. The ordinary walk was blocked all the same: a player sees the NPC wait at the obstacle and then appear beyond it. Whether a thick solid ends the same way was not measured (npc.thick-solid), and no thickness is named here as a limit.",
+      "answer": "yes",
+      "appliesTo": {
+        "conditions": [
+          "stopped by a wall, a beam or a narrow opening built as in the corridor trials, of boxes with no collision layer",
+          "NPC of a body the head-room trials measured, walking on its package"
+        ]
+      },
+      "counts": [
+        {
+          "class": "scored attempts stopped by a wall, beam or narrow opening (H1overhead 11, H2overhead 11, H3overheadN 4, V4G1 13, V4G2 20, V4H1 17, V4H2 17, V4H3 21, V4H4 21): moved past it by the game, then sat",
+          "numerator": 135,
+          "denominator": 135,
+          "scored": true,
+          "technique": "walked on its sit package at the obstacle",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 11
+            },
+            {
+              "game": "H2overhead",
+              "trials": 11
+            },
+            {
+              "game": "H3overheadN",
+              "trials": 4
+            },
+            {
+              "game": "V4G1",
+              "trials": 13
+            },
+            {
+              "game": "V4G2",
+              "trials": 20
+            },
+            {
+              "game": "V4H1",
+              "trials": 17
+            },
+            {
+              "game": "V4H2",
+              "trials": 17
+            },
+            {
+              "game": "V4H3",
+              "trials": 21
+            },
+            {
+              "game": "V4H4",
+              "trials": 21
+            }
+          ],
+          "pace": "walk"
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/DESIGN-D2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RETAB-ONLINE.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G1-DETAIL.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-DETAIL.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-V5-V4H4.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.140, NPC lab games 3)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the same with a thick solid",
+      "withholds": "any claim that a seat behind an obstacle is never used"
+    },
+    {
+      "id": "npc.thick-solid",
+      "row": "NPC stopped by a thick solid across the only way (lane WThick)",
+      "quantity": "whether the game also moves a package NPC past a thick solid across the only way, so that it still sits",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Not measured: the solids of the trials so far are thin. No thickness is named as a limit.",
       "counts": [],
       "evidence": [],
-      "date": "2026-12-21",
-      "owner": "Codex",
-      "test": "UseLab W, X, L, D",
-      "withholds": "NPC loss by a solid; another way round"
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "lane WThick: a box 256 u deep across the only way, two games",
+      "withholds": "whether a seat behind a thick solid is still used by its NPC"
     },
     {
       "id": "npc.seat-use",
-      "row": "NPC seat use: completion, front blocker, side entry (B-7)",
-      "quantity": "whether a package NPC sits on a seat it reaches, with a front blocker, and by a side entry",
+      "row": "NPC seat use: completion from the front (B-7)",
+      "quantity": "whether a package NPC that walks up to a free chair from the front sits on it",
       "type": "category",
       "unit": null,
-      "status": "open",
+      "status": "measured",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "One unscored pilot: three package NPCs walked to three chairs on a flat navmeshed floor and sat.",
+      "known": "Every scored walk of this lab's NPC games that reached the chair ended seated: 103 of 103 over 11 games. One chair model (NobleChair02Front, 0x0C2A01), approached from the front, on the one sit package used, by the bodies of the head-room trials. A chair with something before it and a side entry are their own rows; other seats were not tried. One earlier unscored pilot: three package NPCs walked to three chairs on a flat floor and sat.",
       "counts": [
+        {
+          "class": "scored walks that reached the chair (H1overhead 14, H2overhead 14, H3overheadN 12, V4G1 8, V4G2 8, V4H1 10, V4H2 10, V4H3 8, V4H4 8, D1Rroute1 10, D2seatA1 1): seated",
+          "numerator": 103,
+          "denominator": 103,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair",
+          "games": [
+            {
+              "game": "H1overhead",
+              "trials": 14
+            },
+            {
+              "game": "H2overhead",
+              "trials": 14
+            },
+            {
+              "game": "H3overheadN",
+              "trials": 12
+            },
+            {
+              "game": "V4G1",
+              "trials": 8
+            },
+            {
+              "game": "V4G2",
+              "trials": 8
+            },
+            {
+              "game": "V4H1",
+              "trials": 10
+            },
+            {
+              "game": "V4H2",
+              "trials": 10
+            },
+            {
+              "game": "V4H3",
+              "trials": 8
+            },
+            {
+              "game": "V4H4",
+              "trials": 8
+            },
+            {
+              "game": "D1Rroute1",
+              "trials": 10
+            },
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
         {
           "class": "pilot try2, condition O, package NPC seated",
           "numerator": 3,
@@ -1887,12 +2475,206 @@
       ],
       "evidence": [
         "C:/hc-runs/2026-12-19-audit-finish/interact/try2/log.jsonl",
-        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A2.3"
+        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A2.3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/DESIGN-D2.md (A2)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RETAB-ONLINE.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G1-DETAIL.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-DETAIL.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-V5-V4H4.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-SEATA1.json"
       ],
-      "date": "2026-12-21",
-      "owner": "Codex",
-      "test": "UseLab O, F, S",
-      "withholds": "NPC use of seats at all"
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "other seats",
+      "withholds": "NPC use of any seat other than the chair of the trials",
+      "answer": "yes",
+      "appliesTo": {
+        "conditions": [
+          "the chair of its trials, reached from the front with nothing before it, on their sit package",
+          "NPC of a body the head-room trials measured, walking on its package"
+        ]
+      }
+    },
+    {
+      "id": "npc.seat-use.front-blocker",
+      "row": "NPC seat use: something stands before the chair (B-7)",
+      "quantity": "whether a package NPC still sits on a chair with a solid before its front",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Game D2seatA1 tried ten blockers once each: PDFW160 sat, its sit carrying it through the blocker; PDFW240 sat, its sit carrying it through the blocker; PDFW320 sat, its sit carrying it through the blocker; PDFG00 sat, its sit carrying it through the blocker; PDFG60 sat after the game moved it past the blocker; PDFD100 sat after the game moved it past the blocker; PDFW160D160 was moved by the game and never sat; PDFUBack sat, its sit carrying it through the blocker; PDFUWest sat, its sit carrying it through the blocker; PDFMesh sat after the game moved it past the blocker. One attempt per shape in one game settles nothing.",
+      "counts": [
+        {
+          "class": "blocker PDFW160 (D2seatA1 1): sat, its sit carrying it through the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFW240 (D2seatA1 1): sat, its sit carrying it through the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFW320 (D2seatA1 1): sat, its sit carrying it through the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFG00 (D2seatA1 1): sat, its sit carrying it through the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFG60 (D2seatA1 1): sat after the game moved it past the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFD100 (D2seatA1 1): sat after the game moved it past the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFW160D160 (D2seatA1 1): was moved by the game and never sat",
+          "numerator": 0,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFUBack (D2seatA1 1): sat, its sit carrying it through the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFUWest (D2seatA1 1): sat, its sit carrying it through the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "blocker PDFMesh (D2seatA1 1): sat after the game moved it past the blocker",
+          "numerator": 1,
+          "denominator": 1,
+          "scored": true,
+          "technique": "walked on its sit package at a chair with a blocker before it",
+          "games": [
+            {
+              "game": "D2seatA1",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-SEATA1.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-SEATA1.md"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the blocker lanes of game S, two attempts a game over two games",
+      "withholds": "NPC use of a seat with a solid before it"
+    },
+    {
+      "id": "npc.seat-use.side-entry",
+      "row": "NPC seat use: entry from the side (B-7)",
+      "quantity": "whether a package NPC sits on a seat through a side entry when its front is closed",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Not measured in this lab's games.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "side-entry lanes, two games",
+      "withholds": "NPC use of a seat by a side entry"
     },
     {
       "id": "seat.last-stretch",
@@ -1926,10 +2708,59 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Not measured.",
-      "counts": [],
-      "evidence": [],
-      "date": "2026-12-21",
+      "known": "The reviewer's instrument: with the walking ground ending 150 u and 200 u short of the chair's entry, the NPC stayed at its start with the chair claimed, 1 attempt in each of two games at each distance. Two attempts at a value are short of the lab's rule, so the row stays open.",
+      "counts": [
+        {
+          "class": "reviewer's instrument, walking ground 150 u short of the entry (edge150a 1, edge150b 1): the seat was used",
+          "at": [
+            150
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "stood at its start with its sit package running",
+          "games": [
+            {
+              "game": "edge150a",
+              "trials": 1
+            },
+            {
+              "game": "edge150b",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        },
+        {
+          "class": "reviewer's instrument, walking ground 200 u short of the entry (edge200a 1, edge200b 1): the seat was used",
+          "at": [
+            200
+          ],
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "stood at its start with its sit package running",
+          "games": [
+            {
+              "game": "edge200a",
+              "trials": 1
+            },
+            {
+              "game": "edge200b",
+              "trials": 1
+            }
+          ],
+          "pace": "walk"
+        }
+      ],
+      "evidence": [
+        "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Access-56.md (What can be counted from my games)",
+        "C:/hc-runs/2026-12-19-audit-finish/edges/edge150a/log.jsonl",
+        "C:/hc-runs/2026-12-19-audit-finish/edges/edge150b/log.jsonl",
+        "C:/hc-runs/2026-12-19-audit-finish/edges/edge200a/log.jsonl",
+        "C:/hc-runs/2026-12-19-audit-finish/edges/edge200b/log.jsonl"
+      ],
+      "date": "2026-12-23",
       "owner": "Codex (agreed 2026-12-21)",
       "test": "chair A at 100, 150, 200 u beyond connected walking ground on an intact floor",
       "withholds": "no walking ground at the entry"
@@ -2063,20 +2894,53 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "In one unscored pilot each chair read in use from the package's start, its NPC 393 to 773 u away.",
+      "known": "In one unscored pilot each chair read in use from the package's start, its NPC 393 to 773 u away. The reviewer's instrument: the chair of an NPC that never started (the 312 u gap and the walking ground ending 150 or 200 u short) stayed claimed at every sample throughout the 30-second watch, 8 of 8 over six games (1,299 samples). No player pressed the use key on such a chair, so whether it refuses the player is open.",
       "counts": [
         {
           "class": "pilot try2, chair in use while its NPC stood at the start",
           "numerator": 3,
           "denominator": 3,
           "scored": false
+        },
+        {
+          "class": "reviewer's instrument, chair of an NPC that never started (useG1b 2, useG2c 2, edge150a 1, edge150b 1, edge200a 1, edge200b 1): claimed at every sample throughout the 30-second watch",
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "games": [
+            {
+              "game": "useG1b",
+              "trials": 2
+            },
+            {
+              "game": "useG2c",
+              "trials": 2
+            },
+            {
+              "game": "edge150a",
+              "trials": 1
+            },
+            {
+              "game": "edge150b",
+              "trials": 1
+            },
+            {
+              "game": "edge200a",
+              "trials": 1
+            },
+            {
+              "game": "edge200b",
+              "trials": 1
+            }
+          ]
         }
       ],
       "evidence": [
         "C:/hc-runs/2026-12-19-audit-finish/interact/try2/log.jsonl",
-        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A2.5"
+        "C:/hc-runs/2026-12-21-interaction-access/research/R4-game-evidence.md#A2.5",
+        "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Access-56.md (What can be counted from my games)"
       ],
-      "date": "2026-12-21",
+      "date": "2026-12-23",
       "owner": "Claude lab phase D",
       "test": "player aimed at a reserved chair whose NPC cannot arrive",
       "withholds": "player verdicts on seats whose package NPC is lost or not assessed in the combined order"
@@ -12924,13 +13788,12 @@
       "quantity": "whether an activator with no collision of its own shows no prompt at any distance",
       "type": "category",
       "unit": null,
-      "status": "measured",
-      "answer": "yes",
+      "status": "single game",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "CWMap02, a named activator whose mesh has no collision bodies, standing at eye height: no prompt at any of 16 distances from 340 down to 40 u in B5, nor in the pilot (260 down to 154.9 u); the same map built with collision showed the prompt out to 176-182 u eye to aim point. Only activators were tried; other kinds of object without collision (items, containers, furniture) were not, and whether they behave the same is settled by one of each without collision.",
+      "known": "CWMap02, a named activator whose mesh has no collision bodies, standing at eye height: no prompt at any of 16 distances from 340 down to 40 u in B5, nor in the pilot (260 down to 154.9 u); the same map built with collision showed the prompt out to 176-182 u eye to aim point. Only activators were tried; other kinds of object without collision (items, containers, furniture) were not, and whether they behave the same is settled by one of each without collision. Every scored attempt is from the one game b5, so this is not settled: the lab's rule asks for at least four attempts across at least two games.",
       "counts": [
         {
           "class": "activator without collision, 16 distances 340-40 u (b5): no prompt",
@@ -12979,7 +13842,8 @@
       "date": "2026-12-21",
       "owner": "Claude lab",
       "test": "an item, a container and a seat without collision, approached as P8",
-      "withholds": "a use whose target has no collision (pick shape none)"
+      "withholds": "a use whose target has no collision (pick shape none)",
+      "seen": "yes"
     },
     {
       "id": "player.load-door-landing",
@@ -13062,18 +13926,206 @@
       "withholds": "starts not directly on one surface"
     },
     {
+      "id": "player.use.container",
+      "row": "Player: pressing the use key on a container",
+      "quantity": "whether the player who sees the prompt of a container and presses the use key completes the use",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "No recorded attempt: in the games on record the use key was pressed only on a chair and on an iron door, so what happens when the player presses it on a container with its prompt shown was not measured.",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.144 ruling 1)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the next player game: the use key on a container with its prompt shown, 2 attempts in each of two games",
+      "withholds": "any claim that the player completes the use of a container; only that its prompt can be reached"
+    },
+    {
+      "id": "player.use.item",
+      "row": "Player: pressing the use key on an item",
+      "quantity": "whether the player who sees the prompt of an item and presses the use key completes the use",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "No recorded attempt: in the games on record the use key was pressed only on a chair and on an iron door, so what happens when the player presses it on an item with its prompt shown was not measured.",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.144 ruling 1)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the next player game: the use key on an item with its prompt shown, 2 attempts in each of two games",
+      "withholds": "any claim that the player completes the use of an item; only that its prompt can be reached"
+    },
+    {
+      "id": "player.use.door",
+      "row": "Player: pressing the use key on a door",
+      "quantity": "whether the player who sees the prompt of a door and presses the use key completes the use",
+      "type": "category",
+      "status": "single game",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "One iron door that opens in place (no other room behind it), first person, 90 u in front of it: unlocked, the prompt showed, the key was pressed and the door opened, 4 of 4 in game b5; locked to a key the player holds, it unlocked and opened 2 of 2. What a locked door does without the key is in the two lock rows. One game, so not settled. A door that leads to another place was not tried.",
+      "counts": [
+        {
+          "class": "iron door, unlocked, prompt shown and the key pressed (b5 4: LockDLOpenP#1, LockDLOpenN#1, LockDLOpenP#2, LockDLOpenN#2): the door opened",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "stood 90 u before the door, looked at it and pressed the use key",
+          "games": [
+            {
+              "game": "b5",
+              "trials": 4
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "iron door locked to a key, the key held (b5 2: LockDLKeyNK#1, LockDLKeyNK#2): the door unlocked and opened",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "stood 90 u before the door, looked at it and pressed the use key",
+          "games": [
+            {
+              "game": "b5",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Locked doors)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5/log.jsonl (step lock)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.144 ruling 1)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the use key on an unlocked door in a second game, and on a door that leads to another place",
+      "withholds": "any claim that the player completes the use of a door; only that its prompt can be reached",
+      "seen": "yes"
+    },
+    {
+      "id": "player.use.seat",
+      "row": "Player: pressing the use key on a seat",
+      "quantity": "whether the player who sees the prompt of a seat and presses the use key completes the use",
+      "type": "category",
+      "status": "single game",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "One kind of chair (NobleChair02Front, 0x0C2A01), first person, reached on a floor or a ledge with nothing in the way: the prompt showed, the key was pressed, and the chair was claimed and the player seated, 6 of 6 in game b3 (a seventh attempt, also seated, has no calibration use: its recorded window runs across a release, plan 13.97). Two pilots saw the same, 1 of 1 each, unscored. One game, so not settled. Other seats, and a seat with something close to it, were not tried.",
+      "counts": [
+        {
+          "class": "chair, prompt shown and the key pressed (b3 6: ActP6aL072#1, ActP6G128#1, ActP6eSprG128#1, ActP5L064#2, ActP6aL072#2, ActP6G128#2): the player sat",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true,
+          "technique": "stood before the chair, looked at it and pressed the use key",
+          "games": [
+            {
+              "game": "b3",
+              "trials": 6
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "chair, pilots, unscored (pilot2 1: P5L064; pilot3 1: P6dG128): the player sat",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": false,
+          "technique": "stood before the chair, looked at it and pressed the use key",
+          "games": [
+            {
+              "game": "pilot2",
+              "trials": 1
+            },
+            {
+              "game": "pilot3",
+              "trials": 1
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3/log.jsonl (step sit)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/pilot2/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/pilot3/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.144 ruling 1)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the use key on a chair with its prompt shown in a second game",
+      "withholds": "any claim that the player completes the use of a seat; only that its prompt can be reached",
+      "seen": "yes"
+    },
+    {
+      "id": "player.use.activator",
+      "row": "Player: pressing the use key on a switch or other activator",
+      "quantity": "whether the player who sees the prompt of a switch or other activator and presses the use key completes the use",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "No recorded attempt: in the games on record the use key was pressed only on a chair and on an iron door, so what happens when the player presses it on a switch or other activator with its prompt shown was not measured.",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.144 ruling 1)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the next player game: the use key on a switch or other activator with its prompt shown, 2 attempts in each of two games",
+      "withholds": "any claim that the player completes the use of a switch or other activator; only that its prompt can be reached"
+    },
+    {
       "id": "player.lock.key-only",
       "row": "Interior door, locked or needing a key, player (plan 2.4)",
       "quantity": "whether a lock that requires a key stops a player who does not carry the key",
       "type": "category",
       "unit": null,
-      "status": "measured",
-      "answer": "yes",
+      "status": "single game",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "An iron door locked 'Requires Key': activating it opened no menu and the door stayed locked, with and without lockpicks; with the key held it unlocked and opened. Two rounds in one game. Whether the key can be reached in the load order is not part of this row.",
+      "known": "An iron door locked 'Requires Key': activating it opened no menu and the door stayed locked, with and without lockpicks; with the key held it unlocked and opened. Two rounds in one game. Whether the key can be reached in the load order is not part of this row. Every scored attempt is from the one game b5, so this is not settled: the lab's rule asks for at least four attempts across at least two games.",
       "counts": [
         {
           "class": "requires key, lockpicks held, no key (b5): door stayed locked",
@@ -13120,7 +14172,8 @@
       "date": "2026-12-21",
       "owner": "Claude lab",
       "test": "requires-key door with and without the key, 2 more rounds in a second game",
-      "withholds": "player uses behind a key-only door"
+      "withholds": "player uses behind a key-only door",
+      "seen": "yes"
     },
     {
       "id": "player.lock.pickable",
@@ -13128,13 +14181,12 @@
       "quantity": "whether a lock below 'requires key' offers the lock-picking menu to a player carrying lockpicks, at every level",
       "type": "category",
       "unit": null,
-      "status": "measured",
-      "answer": "yes",
+      "status": "single game",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Iron doors locked Novice, Apprentice, Adept, Expert and Master: with lockpicks, activating opened the Lockpicking menu at every level; without lockpicks no menu opened and the door stayed locked; an unlocked door opened with no menu. The prompt read 'Unlock', the name and the level. No lock minigame was played: whether the player gets through a given level depends on the Lockpicking skill and the minigame, which the menu does not settle.",
+      "known": "Iron doors locked Novice, Apprentice, Adept, Expert and Master: with lockpicks, activating opened the Lockpicking menu at every level; without lockpicks no menu opened and the door stayed locked; an unlocked door opened with no menu. The prompt read 'Unlock', the name and the level. No lock minigame was played: whether the player gets through a given level depends on the Lockpicking skill and the minigame, which the menu does not settle. Every scored attempt is from the one game b5, so this is not settled: the lab's rule asks for at least four attempts across at least two games.",
       "counts": [
         {
           "class": "Novice to Master, lockpicks held (b5): Lockpicking menu opened",
@@ -13181,7 +14233,8 @@
       "date": "2026-12-21",
       "owner": "Claude lab",
       "test": "picking a lock at each level with the minigame played at a fixed skill",
-      "withholds": "player uses behind a locked door that needs picking"
+      "withholds": "player uses behind a locked door that needs picking",
+      "seen": "yes"
     },
     {
       "id": "layers.static.blocks-npc-body",
@@ -13457,17 +14510,25 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "One real wall of wood and stone removed the Sit prompt at 112 u (2 of 2); the element and its layer were not isolated. B5: closed wood-tile panels (SKYL_STATIC compressed mesh) stopped the line 8 of 8 while the same panels with a 3 u slit let it through; an 8 u L_STATIC primitive screen hid the prompt in its one read.",
+      "known": "One real wall of wood and stone removed the Sit prompt at 112 u (2 of 2); the element and its layer were not isolated. B5: closed wood-tile panels (SKYL_STATIC compressed mesh) stopped the line 8 of 8 while the same panels with a 3 u slit let it through; an 8 u L_STATIC primitive screen hid the prompt in its one read. The closed panels were looked at again in games c1 and c2, as the closed controls of the slit trials: no prompt in 40 of 40 looks over the three games.",
       "counts": [
         {
-          "class": "two closed tile panels between eye and chest (b5): line stopped",
-          "numerator": 8,
-          "denominator": 8,
+          "class": "two closed tile panels between eye and chest, vertical and horizontal, no prompt (b5 8, c1 16, c2 16): line stopped",
+          "numerator": 40,
+          "denominator": 40,
           "scored": true,
           "games": [
             {
               "game": "b5",
               "trials": 8
+            },
+            {
+              "game": "c1",
+              "trials": 16
+            },
+            {
+              "game": "c2",
+              "trials": 16
             }
           ]
         },
@@ -13493,7 +14554,9 @@
       "evidence": [
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b5.md (Aim line through a slit; Screens by collision layer)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b5",
-        "C:/hc-runs/2026-12-19-audit-finish/groundFinal/walks.json"
+        "C:/hc-runs/2026-12-19-audit-finish/groundFinal/walks.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",

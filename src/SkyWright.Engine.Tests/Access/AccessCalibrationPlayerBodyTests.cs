@@ -126,7 +126,7 @@ public partial class AccessCalibrationTests
         AccessBehaviours.PlayerStepUp, AccessBehaviours.PlayerBodyHeight, AccessBehaviours.PlayerJumpStandingHeight, AccessBehaviours.PlayerJumpRunningHeight,
         AccessBehaviours.PlayerJumpGap, AccessBehaviours.PlayerGapWithoutJump, AccessBehaviours.PlayerFloorSeam, AccessBehaviours.PlayerJumpCeiling,
         AccessBehaviours.PlayerJumpStepLanding, AccessBehaviours.PlayerJumpStepRoof, AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PlayerJumpGapRunUp,
-        AccessBehaviours.PlayerFloorGap, AccessBehaviours.PlayerJumpRoofedLedge,
+        AccessBehaviours.PlayerFloorGap, AccessBehaviours.PlayerJumpRoofedLedge, AccessBehaviours.PlayerUseDoor, AccessBehaviours.PlayerUseSeat,
     ];
 
     [Fact]
