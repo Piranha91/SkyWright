@@ -62,6 +62,13 @@ public static class AccessUndoRun
                           + $"{string.Join(" or ", u.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(Word))}] {r.Strength}"))} | {string.Join(" + ", u.Needed.Select(n => Word(n.Unit)))} | "
                           + $"{u.Search?.Candidates.Count} | {u.Search?.Measurements} | {u.Search?.Complete} | {u.Search?.StoppedAt?.Sentence} {u.Search?.StoppedAfterRepairs} {string.Join(" ", (u.Search?.UntestedUndos ?? []).Take(3).Select(x => x.Sentence))} |");
 
+        // the searches' part is on disk before the longer second part starts
+        void Save() => File.WriteAllText(Path.Combine(input.Output, "undo.md"), md.ToString());
+        Save();
+        File.WriteAllText(Path.Combine(input.Output, "undo-uses.json"), AccessJson.Write(result));
+        source.Undone.Clear();
+        var alone = new List<(bool Given, double Seconds, double Rooms)>();
+
         md.AppendLine("\n## Each change of the rooms put back alone\n\n| room | change | kind | given in (s) | its room read in (s) | answer |\n|---|---|---|---|---|---|");
         var (_, combined) = source.Pair();
         foreach (var cell in footprint.Judged)
@@ -71,12 +78,13 @@ public static class AccessUndoRun
                 var b = source.Build(AccessArms.Combined, [unit], orders.Previous.Arm);
                 bool read = b.View?.Scene(cell) is not null;
                 md.AppendLine($"| {view.Place(cell)} | {d.Key} of {unit.Plugin} | {unit.Undo} | {N(source.Undone[^1].Seconds)} | {N(Rooms(b))} | {b.Failure ?? (read ? "given" : "given, and its room could not be read")} |");
+                // only its figures are kept: a setup holds its rooms' scenes for as long as it is held
+                alone.Add((b.Built, source.Undone[^1].Seconds, Rooms(b)));
+                source.Undone.Clear();
             }
-        var alone = source.Undone.Skip(bySearch.Count).ToList();
         if (alone.Count > 0)
-            log($"   {alone.Count} changes put back alone: {alone.Count(b => b.Build.Built)} given; giving one {N(Median(alone.Select(b => b.Seconds)))} s, longest {N(alone.Max(b => b.Seconds))} s; reading its room {N(Median(alone.Select(b => Rooms(b.Build))))} s");
-        File.WriteAllText(Path.Combine(input.Output, "undo.md"), md.ToString());
-        File.WriteAllText(Path.Combine(input.Output, "undo-uses.json"), AccessJson.Write(result));
+            log($"   {alone.Count} changes put back alone: {alone.Count(b => b.Given)} given; giving one {N(Median(alone.Select(b => b.Seconds)))} s, longest {N(alone.Max(b => b.Seconds))} s; reading its room {N(Median(alone.Select(b => b.Rooms)))} s");
+        Save();
         return $"{result.Uses.Count:N0} uses, {result.Uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.Lost):N0} lost; {result.Work.UndoSetsTried:N0} sets of changes put back; the check {check:0.0} s";
     }
 
