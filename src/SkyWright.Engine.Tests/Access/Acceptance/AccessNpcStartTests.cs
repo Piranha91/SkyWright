@@ -56,4 +56,27 @@ public class AccessNpcStartTests
         s.L(rug.Solid(room, new Vector3(360, 20, 0), new Vector3(16, 16, 16)), "crate");
         Assert.Equal("NotAssessed at Start: NpcStartObstructed actor=guest mod=MASTER object=wall start=Ns2Room target=chair01", RoomsOwnUse(s, [s.F.Master, rug]));
     }
+
+    [Fact]
+    public void A_start_under_a_trophy_hung_on_a_wall_is_a_head_room_question_about_its_underside()
+    {
+        // Plan 13.62 (2), Jarl's Longhouse's shape: a wall 256 u tall at x 0..16 and an elk trophy hung on it, x 16..48, its
+        // underside 230 u over the navmesh; the guest placed at x 40, y 136, under the trophy and 24 u from the wall's face, so
+        // its strict column (radius 22) meets the trophy and not the wall, while the line to the nearest sample by the wall
+        // (x 24) meets the wall. Row open: the strict body has no top, so the trophy alone stops it where it stands; the generous
+        // body's top is the step (64), under 230, so it starts. What stands at the start is a solid high over the floor: the
+        // start is open with the head room, the trophy 230 units over the navmesh, not an obstruction.
+        var s = new Scene("Ns3");
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room");
+        s.L(s.F.Master.Solid(room, new Vector3(8, 128, 0), new Vector3(16, 256, 256)), "wall");
+        s.L(s.F.Master.Solid(room, new Vector3(32, 136, 230), new Vector3(32, 48, 40)), "trophy");
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest");
+        s.L(s.F.Master.Actor(room, npc, new Vector3(40, 136, 0)), "guest");
+        var rug = s.F.Plugin("Rug");
+        s.L(rug.Solid(room, new Vector3(360, 20, 0), new Vector3(16, 16, 16)), "crate");
+        Assert.Equal("NotAssessed at Start: NpcHeadRoomUnmeasured actor=guest height=230 mod=MASTER object=trophy target=chair01", RoomsOwnUse(s, [s.F.Master, rug]));
+    }
 }

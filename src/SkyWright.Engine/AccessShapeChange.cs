@@ -182,8 +182,12 @@ public sealed class AccessNpcSpace
             }
         }
         _seats = seats.ToList();
-        // the generous body with its height known and not known (a use by any NPC of the room names no one height)
-        var bodies = new float?[] { null, AccessNpcBody.StandingUnit }.Select(h => AccessNpcBody.Of(cal, AccessPass.Generous, h)).ToList();
+        // the generous body for every NPC the head-room row speaks for, each measured body through the check's own scope test, and
+        // for one it speaks for not at all: the screen reaches as high as the tallest of them
+        var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo is { Actors.Count: > 0 } scope ? scope.Actors
+            : [new AccessActorScope(AccessNpcBodyKind.Adult, 1, 1, 1, AccessUnderside.Flat, AccessGait.Walk)];
+        var bodies = measured.Select(m => (AccessBand?)AccessNpcBody.HeadRoomSpeaksFor(cal, [new AccessUseActor(default, "", m.RaceHeight, m.OwnHeight, m.PlacedScale, AccessActorTie.Placed) { Body = m.Body }]).Band.Band)
+            .Prepend(null).Select(h => AccessNpcBody.Of(cal, AccessPass.Generous, h)).ToList();
         _up = MathF.Max(MathF.Max(LeastHeight, NavmeshFloor.DefaultUpReach), bodies.Max(b => MathF.Max(b.Top, b.StepUp)));
         _down = MathF.Max(NavmeshFloor.DefaultUpReach, bodies.Max(b => b.StepUp));
     }

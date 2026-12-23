@@ -100,6 +100,16 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// <summary>The readable name of the package or alias that names the use (its form key is the use's origin slot), shown
     /// to the modder and never part of the identity (plan 13.18).</summary>
     public string? OriginName { get; init; }
+
+    /// <summary>How many NPCs the verdict speaks for: the actors the use's input lists (plan 13.70 (3)); null when the input gave
+    /// no list. Visitors no record names are never counted.</summary>
+    public int? SpeaksFor { get; init; }
+
+    /// <summary>Creatures placed in the use's room that the verdict does not speak for and that were not judged (plan 13.70 (4)).</summary>
+    public int CreaturesNotJudged { get; init; }
+
+    /// <summary>Mannequins placed in the use's room that the verdict does not speak for and that were not judged (plan 13.70 (4)).</summary>
+    public int MannequinsNotJudged { get; init; }
 }
 
 /// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>

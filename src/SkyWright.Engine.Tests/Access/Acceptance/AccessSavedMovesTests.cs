@@ -72,8 +72,8 @@ public class AccessSavedMovesTests
         Guest(s, hall, "GuestLow", new Vector3(600, 256, 0), chair);
         var lines = Same(s, s.Input(Cal.Test, [s.F.Master])).Split('\n');
         Assert.Contains("chair01 by guestlow: Accessible at Completion | from NamedActor:guestlow | also  | cmp ", lines);
-        // the ledge's guest never reaches the chair; with no earlier setup in which it did, the use is open (setup (ii)), not lost
-        Assert.Contains(lines, l => l.StartsWith("chair01 by guesthigh: NotAssessed at WalkingGroundAtUsePoint: NotImplemented", StringComparison.Ordinal) && l.Contains("| from  |"));
+        // the ledge's guest never reaches the chair, and never did in the earlier setup: already out of reach before, not lost
+        Assert.Contains(lines, l => l.StartsWith("chair01 by guesthigh: AlreadyOutOfReachBefore at WalkingGroundAtUsePoint", StringComparison.Ordinal) && l.Contains("| from  |"));
     }
 
     [Fact]

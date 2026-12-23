@@ -330,10 +330,11 @@ public sealed partial class FixturePlugin
     internal SkCell? ExteriorCell => _exterior;
     internal SkCell Exterior() => _exterior ??= new SkCell(_f.ExteriorCellKey, AccessFixture.Rel) { EditorID = "AxOutside", Grid = new CellGrid { Point = new P2Int(0, 0) } };
 
-    /// <summary>A placed actor of <paramref name="npc"/> (from <see cref="AccessFixture.Npc"/>).</summary>
-    public FixtureRef Actor(FixtureRoom room, FormKey npc, Vector3 at, float yaw = 0)
+    /// <summary>A placed actor of <paramref name="npc"/> (from <see cref="AccessFixture.Npc"/>), at placed scale <paramref name="scale"/>.</summary>
+    public FixtureRef Actor(FixtureRoom room, FormKey npc, Vector3 at, float yaw = 0, float scale = 1)
     {
         var r = new PlacedNpc(NewKey(), AccessFixture.Rel) { Placement = new Placement { Position = P(at), Rotation = new P3Float(0, 0, yaw) } };
+        if (scale != 1) r.Scale = scale;
         r.Base.SetTo(npc);
         Cell(room).Persistent.Add(r);
         return new FixtureRef(r.FormKey, npc, room, at, yaw, IsActor: true);

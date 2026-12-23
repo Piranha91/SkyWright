@@ -241,6 +241,9 @@ public enum AccessOutcomeKind
     /// each mod then goes through (c).</summary>
     ClosedByEachAlone,
     NotAssessed,
+    /// <summary>Out of reach (generous) in the combined setup and already out of reach (generous) in the earlier setup it was
+    /// compared with (brief S2 turn 12 item 2): "already out of reach before these mods". Never a loss; shown, not counted.</summary>
+    AlreadyOutOfReachBefore,
     /// <summary>One option (an entry, a start) is lost and another still works: a note on the use, not a warning.</summary>
     PreservedWithLostOption,
 }
@@ -302,6 +305,7 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
         AccessOutcomeKind.OutOfReachWithItsMastersAlone => $"{target} is out of reach with {Mod} and its masters alone.",
         AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod => $"{target} is already out of reach without {OtherMod}: {Mod} against the rest of the load order.",
         AccessOutcomeKind.ClosedByEachAlone => $"Each of {Mod} and {OtherMod} closes {target} alone.",
+        AccessOutcomeKind.AlreadyOutOfReachBefore => $"{target} was already out of reach before these mods.",
         _ => null,
     };
 
