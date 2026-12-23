@@ -120,6 +120,29 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// 6): one plain sentence ("paceRead" in the file), for a count whose trials have no one pace by that reading, or whose
     /// pace field it supports; null where the count states none.</summary>
     public string? PaceRead { get; init; }
+    /// <summary>The lab's player the count's trials ran with ("player" in the file; plan 13.105 ruling 2), as the lab recorded it;
+    /// null where the count states none or states only <see cref="PlayerNote"/>.</summary>
+    public AccessPlayerBody? Player { get; init; }
+    /// <summary>Why the count's trials name no one recorded player body (the "note" of its "player" in the file): one plain
+    /// sentence, for instance a game whose player's race and height were not recorded; such a count credits no stated body.</summary>
+    public string? PlayerNote { get; init; }
+}
+
+/// <summary>The player's body as the lab recorded it for its games (plan 13.105 ruling 2): the race by name and form id, the
+/// scale and the height the game read. A player check states the body it judges; an end measured on another body, or on a
+/// player the lab did not record, is open for it.</summary>
+public sealed record AccessPlayerBody(string Race, string RaceForm, float Scale, float Height)
+{
+    /// <summary>Whether <paramref name="other"/> is this body: the same race form id, scale and height.</summary>
+    public bool Matches(AccessPlayerBody other) =>
+        FormIdOf(RaceForm) is { } f && FormIdOf(other.RaceForm) == f && MathF.Abs(Scale - other.Scale) < 1e-3f && MathF.Abs(Height - other.Height) < 1e-3f;
+    /// <summary>The form id written as 0x and hex digits, or null when it is not written so.</summary>
+    public static uint? FormIdOf(string form) =>
+        form.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && form.Length > 2
+        && uint.TryParse(form.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var v) ? v : null;
+    /// <summary>The body in words: race, form id, scale and height.</summary>
+    public string Words =>
+        $"a {Race} (race {RaceForm}) at scale {Scale.ToString("0.###", CultureInfo.InvariantCulture)} and height {Height.ToString("0.###", CultureInfo.InvariantCulture)}";
 }
 
 /// <summary>A second fact of a count's trials: <paramref name="Numerator"/> of the count's own denominator did
@@ -142,6 +165,10 @@ public sealed record AccessTrialScope(string Technique, string? Target, AccessSp
     public AccessPace? Pace { get; init; }
     /// <summary>The count's <see cref="AccessCount.PaceRead"/>; null when it states none.</summary>
     public string? PaceRead { get; init; }
+    /// <summary>The count's <see cref="AccessCount.Player"/>: the lab's player its trials ran with; null when it states none.</summary>
+    public AccessPlayerBody? Player { get; init; }
+    /// <summary>The count's <see cref="AccessCount.PlayerNote"/>; null when it states none.</summary>
+    public string? PlayerNote { get; init; }
 }
 
 /// <summary>How the actor moved in a count's trials, as a machine field: a walk, a run, a sprint, or from standing still.</summary>
@@ -191,7 +218,8 @@ public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, stri
 /// the conditions it has established for the use (names from <see cref="AccessScopeConditions"/>), and the distance in u from the
 /// eye to the target for the use, and the pace the use needs (an end whose trials ran at another pace, or whose pace was not
 /// recorded, is open for it), and the height of the ledge the jump lands on; null where it states none.</summary>
-public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null, float? EyeDistance = null, AccessPace? Pace = null, float? LedgeHeight = null);
+public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null, float? EyeDistance = null, AccessPace? Pace = null, float? LedgeHeight = null,
+                                      AccessPlayerBody? Player = null);
 
 /// <summary>The conditions a row's trials had that a detector must establish for a use before it reads the row's ends: one
 /// name each, the same in the file and in code (plan 13.45 (1), 13.47).</summary>
@@ -247,6 +275,9 @@ public sealed record AccessVerdictBand(AccessBand Band, string? GenerousHeldOpen
     public IReadOnlyList<AccessScopedEnd> MoreStrict { get; init; } = Array.Empty<AccessScopedEnd>();
     /// <summary>Every strict end this view gives, the row's own first, each with the scope of its trials: a detector credits
     /// one only inside its scope, and an end open for verdicts is not here.</summary>
+    /// <summary>For a row whose counts name the lab's player (plan 13.105 ruling 2): one plain sentence naming the player body or
+    /// bodies its trials ran with, and the games of each, or why none was recorded; null for any other row.</summary>
+    public string? PlayerBody { get; init; }
     public IReadOnlyList<AccessScopedEnd> StrictEntries =>
         [.. Band.Strict is { } s ? new[] { new AccessScopedEnd(s, Band.StrictInclusive, StrictScope, null) } : [], .. MoreStrict.Where(m => m.Value is not null)];
 }
@@ -297,6 +328,9 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     public AccessVerdictBand ScopedVerdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
     /// <summary>For a row whose scope lists NPC bodies, each body's band, read from its own counts; empty otherwise.</summary>
     public IReadOnlyList<AccessBodyVerdict> BodyVerdicts { get; init; } = [];
+    /// <summary>For a row whose counts name the lab's player, the sentence naming the player bodies of its trials (see
+    /// <see cref="AccessVerdictBand.PlayerBody"/>); null otherwise.</summary>
+    public string? PlayerBody { get; init; }
     /// <summary>The row's other strict ends as measured ("moreStrict"), each with the scope of the count it rests on, settled
     /// or not; a detector reads them through <see cref="Verdict"/> or <see cref="AccessCalibration.ForScope"/>.</summary>
     public IReadOnlyList<AccessScopedEnd> MoreStrict { get; init; } = Array.Empty<AccessScopedEnd>();
@@ -345,6 +379,8 @@ public sealed class AccessCalibration
         var v = e.AppliesTo is null ? e.Verdict
             : OutsideScope(id, e.Row, e.AppliesTo, claim) is { } outside ? HeldForScope(outside, e.MoreStrict)
             : e.AppliesTo.Actors.Count == 0 ? e.ScopedVerdict : e.BodyVerdicts.First(b => b.Actor.Matches(claim.Actor!)).Verdict;
+        if (claim?.Player is { } stated && e.PlayerBody is not null) v = ForPlayer(id, e.Unit ?? "", v, stated);
+        if (e.PlayerBody is { } bodies) v = v with { PlayerBody = bodies };
         return claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace, HeldAt(e, pace)) : v;
     }
 
@@ -383,6 +419,41 @@ public sealed class AccessCalibration
             GenerousScope = gw is null && v.Band.Generous is not null ? At(gBy) : null, StrictScope = sw is null && v.Band.Strict is not null ? At(sBy) : null,
             GenerousSettledBy = gw is null ? Only(v.GenerousSettledBy, pace) : Array.Empty<AccessTrialScope>(),
             StrictSettledBy = sw is null ? Only(v.StrictSettledBy, pace) : Array.Empty<AccessTrialScope>(),
+            MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more,
+        };
+    }
+
+    /// <summary>The band for a use that states the player's body (plan 13.105 ruling 2): an end stays when a count on that body
+    /// settles it; an end settled only on another body, or on trials whose player was not recorded, is open with one plain
+    /// sentence that names the body its trials measured, or why none was recorded, and the body this use states.</summary>
+    static AccessVerdictBand ForPlayer(string id, string unit, AccessVerdictBand v, AccessPlayerBody stated)
+    {
+        static IReadOnlyList<AccessTrialScope> By(IReadOnlyList<AccessTrialScope> all, AccessTrialScope? one) =>
+            all.Count > 0 ? all : one is null ? Array.Empty<AccessTrialScope>() : [one];
+        bool On(AccessTrialScope s) => s.Player is { } p && p.Matches(stated);
+        string? Why(string side, float end, IReadOnlyList<AccessTrialScope> by)
+        {
+            if (by.Any(On)) return null;
+            var bodies = by.Where(s => s.Player is not null).Select(s => s.Player!.Words).Distinct(StringComparer.Ordinal).ToList();
+            var notes = by.Where(s => s.Player is null && s.PlayerNote is not null).Select(s => s.PlayerNote!).Distinct(StringComparer.Ordinal).ToList();
+            return $"The {side} end {Num(end)} {unit} of '{id}' is open for this use: "
+                   + (bodies.Count > 0 ? $"its trials measured the lab's player as {string.Join(" and ", bodies)}"
+                      : $"its trials name no one recorded player body ({(notes.Count > 0 ? string.Join("; ", notes) : "none stated")})")
+                   + $", and this use states {stated.Words}.";
+        }
+        var gBy = By(v.GenerousSettledBy, v.GenerousScope); var sBy = By(v.StrictSettledBy, v.StrictScope);
+        string? gw = v.Band.Generous is { } g ? Why("generous", g, gBy) : null;
+        string? sw = v.Band.Strict is { } st ? Why("strict", st, sBy) : null;
+        var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, By(Array.Empty<AccessTrialScope>(), m.Scope)) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
+        IReadOnlyList<AccessTrialScope> Only(IReadOnlyList<AccessTrialScope> by) => by.Where(On).ToList() is { Count: > 0 } l ? l : Array.Empty<AccessTrialScope>();
+        return v with
+        {
+            Band = new AccessBand(gw is null ? v.Band.Generous : null, gw is null && v.Band.GenerousInclusive, sw is null ? v.Band.Strict : null, sw is null && v.Band.StrictInclusive),
+            GenerousHeldOpen = gw ?? v.GenerousHeldOpen, StrictHeldOpen = sw ?? v.StrictHeldOpen,
+            GenerousScope = gw is null && v.Band.Generous is not null ? gBy.FirstOrDefault(On) : v.Band.Generous is null ? v.GenerousScope : null,
+            StrictScope = sw is null && v.Band.Strict is not null ? sBy.FirstOrDefault(On) : v.Band.Strict is null ? v.StrictScope : null,
+            GenerousSettledBy = gw is null ? Only(v.GenerousSettledBy) : Array.Empty<AccessTrialScope>(),
+            StrictSettledBy = sw is null ? Only(v.StrictSettledBy) : Array.Empty<AccessTrialScope>(),
             MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more,
         };
     }
@@ -683,8 +754,12 @@ public sealed class AccessCalibration
             if (technique.Length == 0 && (target.Length > 0 || start is not null || takeOff is not null))
                 throw Refuse(source, $"the count '{cls}' of '{id}' gives distances without the technique its trials used");
             string paceRead = Str(c, "paceRead", source, optional: true);
+            // the lab's player the trials ran with, as recorded, or why no one body was (plan 13.105 ruling 2)
+            var (player, playerNote) = c.TryGetProperty("player", out var pl) && pl.ValueKind != JsonValueKind.Null
+                ? Player(pl, $"the count '{cls}' of '{id}'", source) : (null, null);
             var trialScope = technique.Length > 0
-                ? new AccessTrialScope(technique, target.Length > 0 ? target : null, start, takeOff) { Pace = pace, PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null } : null;
+                ? new AccessTrialScope(technique, target.Length > 0 ? target : null, start, takeOff)
+                  { Pace = pace, PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null, Player = player, PlayerNote = playerNote } : null;
             AccessActorScope? countBody = null;
             if (c.TryGetProperty("actor", out var cb) && cb.ValueKind != JsonValueKind.Null)
             {
@@ -696,6 +771,8 @@ public sealed class AccessCalibration
             }
             else if (appliesTo is { Actors.Count: > 1 } && at.Count > 0)
                 throw Refuse(source, $"the count '{cls}' of '{id}' does not name which of the row's NPC bodies its trials ran on");
+            if (countBody is not null && (player is not null || playerNote is not null))
+                throw Refuse(source, $"the count '{cls}' of '{id}' names both an NPC body and the lab's player");
             // a second fact over the same trials, never merged with the count's own (plan 13.95 A)
             AccessAlsoCounted? also = null;
             if (c.TryGetProperty("alsoCounted", out var ac) && ac.ValueKind != JsonValueKind.Null)
@@ -709,8 +786,13 @@ public sealed class AccessCalibration
             string held = Str(c, "heldOpen", source, optional: true);
             counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source))
                        { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null,
-                         PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null });
+                         PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null, Player = player, PlayerNote = playerNote });
         }
+        // a row whose counts name the lab's player names it on every count at a value, and says so in every view
+        bool playerScoped = counts.Any(k => k.Player is not null || k.PlayerNote is not null);
+        if (playerScoped && counts.FirstOrDefault(k => k.At.Count > 0 && k.Player is null && k.PlayerNote is null) is { } unnamed)
+            throw Refuse(source, $"the count '{unnamed.Class}' of '{id}' does not state the lab's player its trials ran with, and other counts of its row do");
+        string? playerWords = playerScoped ? PlayerWords(id, counts) : null;
         var observations = new List<AccessObservation>();
         if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)
         {
@@ -842,10 +924,40 @@ public sealed class AccessCalibration
                                           Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source))
         {
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 ? answer : null,
-            Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict, UnderLabRule = underLabRule,
-            AppliesTo = appliesTo, ScopedVerdict = ruled, BodyVerdicts = bodyVerdicts,
+            Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict with { PlayerBody = playerWords }, UnderLabRule = underLabRule,
+            AppliesTo = appliesTo, ScopedVerdict = ruled with { PlayerBody = playerWords }, BodyVerdicts = bodyVerdicts, PlayerBody = playerWords,
             MoreStrict = moreMeasured.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreMeasured,
         };
+    }
+
+    /// <summary>The lab's player a count states ("player"): its race, race form (0x and hex digits), scale and height, or a note
+    /// alone that says why its trials name no one recorded body.</summary>
+    static (AccessPlayerBody? Body, string? Note) Player(JsonElement p, string what, string source)
+    {
+        bool Has(string name) => p.TryGetProperty(name, out _);
+        static bool Pos(JsonElement o, string name) =>
+            o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && float.IsFinite(v.GetSingle()) && v.GetSingle() > 0;
+        if (p.ValueKind == JsonValueKind.Object)
+        {
+            if (Has("note") && !Has("race") && !Has("raceForm") && !Has("scale") && !Has("height")
+                && p.GetProperty("note") is { ValueKind: JsonValueKind.String } n && !string.IsNullOrWhiteSpace(n.GetString()))
+                return (null, n.GetString()!.Trim());
+            if (!Has("note") && p.TryGetProperty("race", out var r) && r.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(r.GetString())
+                && p.TryGetProperty("raceForm", out var f) && f.ValueKind == JsonValueKind.String && AccessPlayerBody.FormIdOf(f.GetString()!.Trim()) is not null
+                && Pos(p, "scale") && Pos(p, "height"))
+                return (new AccessPlayerBody(r.GetString()!.Trim(), f.GetString()!.Trim(), p.GetProperty("scale").GetSingle(), p.GetProperty("height").GetSingle()), null);
+        }
+        throw Refuse(source, $"{what} states the lab's player without its race, race form (0x and hex digits), scale and height, or a note alone that says why its trials name no one recorded body");
+    }
+
+    /// <summary>The sentence naming the player bodies of a row's trials: each recorded body with the games of its counts, then
+    /// each note.</summary>
+    static string PlayerWords(string id, IReadOnlyList<AccessCount> counts)
+    {
+        var parts = counts.Where(k => k.Player is not null).GroupBy(k => k.Player!.Words, StringComparer.Ordinal)
+                          .Select(g => $"{g.Key} (games {string.Join(", ", g.SelectMany(k => k.Games.Select(x => x.Game)).Distinct(StringComparer.Ordinal))})").ToList();
+        parts.AddRange(counts.Where(k => k.Player is null && k.PlayerNote is not null).Select(k => k.PlayerNote!).Distinct(StringComparer.Ordinal));
+        return $"The lab's player in the trials of '{id}': {string.Join("; ", parts)}.";
     }
 
     /// <summary>The scopes of the counts that settle an end; the one shared empty list when there are none or one states none.</summary>

@@ -6,7 +6,7 @@ namespace SkyWright.Engine.Tests.Access.Contracts;
 
 /// <summary>The access calibration file and its reader (plan section 4): the shipped file reads, holds every behaviour with the
 /// figures of its source records, and the reader refuses what it cannot read with one plain sentence.</summary>
-public class AccessCalibrationTests
+public partial class AccessCalibrationTests
 {
     internal static string Fixture(params string[] parts) => Path.Combine([AppContext.BaseDirectory, "fixtures", .. parts]);
     internal static string ShippedPath => Fixture("shipped", AccessCalibration.FileName);

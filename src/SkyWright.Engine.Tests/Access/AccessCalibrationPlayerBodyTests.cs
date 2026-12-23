@@ -1,0 +1,123 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using SkyWright.Engine;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Contracts;
+
+/// <summary>The player body a count's trials ran with (plan 13.105 ruling 2): the jump, step, gap and head-room rows name the
+/// body the lab measured; a caller stating another body reads open with the sentence saying which body was measured; a caller
+/// stating no body reads the row as before, with the body named.</summary>
+public partial class AccessCalibrationTests
+{
+    /// <summary>The lab's player as its games recorded it (lab/RESULTS-interim.md "Setup", lab/HANDBACK-C1.md, -C1S, -C2, -C2S):
+    /// a Nord, race 0x00013746, scale 1.03, height 128.</summary>
+    static readonly AccessPlayerBody LabPlayer = new("Nord", "0x00013746", 1.03f, 128f);
+    const string LabPlayerWords = "a Nord (race 0x00013746) at scale 1.03 and height 128";
+
+    static JsonObject PlayerJson(AccessPlayerBody b) =>
+        new() { ["race"] = b.Race, ["raceForm"] = b.RaceForm, ["scale"] = b.Scale, ["height"] = b.Height };
+
+    /// <summary>The shipped row <paramref name="id"/> with every count given <paramref name="player"/> (a fresh copy each).</summary>
+    static string EveryCountWith(string id, Func<JsonObject> player) =>
+        ShippedWith(id, o => { foreach (var c in o["counts"]!.AsArray()) c!.AsObject()["player"] = player(); });
+
+    static string N(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    [Fact]
+    public void A_stated_player_body_reads_the_row_as_before_when_it_is_the_measured_one_and_open_when_it_is_another()
+    {
+        string id = AccessBehaviours.PlayerJumpGap;
+        var cal = ReadOrFail(EveryCountWith(id, () => PlayerJson(LabPlayer)));
+        var none = cal.ForScope(id, new AccessScopeClaim());
+        Assert.True(none.Band.Generous is not null && none.Band.Strict is not null, $"the test needs both ends of '{id}' settled: {none.Band}");
+        string named = $"The lab's player in the trials of '{id}': {LabPlayerWords} (games ";
+        // no body stated: the row as before, with the measured body named in the answer and on the scope of each settled end
+        Assert.StartsWith(named, none.PlayerBody);
+        Assert.StartsWith(named, cal.ForVerdict(id).PlayerBody);
+        Assert.Equal((LabPlayer, LabPlayer), (none.GenerousScope?.Player, none.StrictScope?.Player));
+        var plain = AccessCalibration.ReadFile(ShippedPath).ForScope(id, new AccessScopeClaim());
+        Assert.Equal((plain.Band, plain.GenerousHeldOpen, plain.StrictHeldOpen), (none.Band, none.GenerousHeldOpen, none.StrictHeldOpen));
+        // the same body, its form id written either way: as before
+        foreach (var same in new[] { LabPlayer, LabPlayer with { RaceForm = "0x13746" } })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(Player: same));
+            Assert.Equal((none.Band, none.GenerousHeldOpen, none.StrictHeldOpen, none.GenerousScope, none.StrictScope),
+                         (v.Band, v.GenerousHeldOpen, v.StrictHeldOpen, v.GenerousScope, v.StrictScope));
+            Assert.StartsWith(named, v.PlayerBody);
+        }
+        // another body: open, with the sentence that names the body measured and the body stated
+        foreach (var other in new[] { LabPlayer with { Scale = 1.08f }, LabPlayer with { Race = "High Elf", RaceForm = "0x00013743" }, LabPlayer with { Height = 120f } })
+        {
+            var v = cal.ForScope(id, new AccessScopeClaim(Player: other));
+            Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{other}: '{id}' reads as {v.Band}");
+            Assert.Equal($"The generous end {N(none.Band.Generous!.Value)} u of '{id}' is open for this use: its trials measured the lab's player as {LabPlayerWords}, and this use states {other.Words}.",
+                         v.GenerousHeldOpen);
+            Assert.Equal($"The strict end {N(none.Band.Strict!.Value)} u of '{id}' is open for this use: its trials measured the lab's player as {LabPlayerWords}, and this use states {other.Words}.",
+                         v.StrictHeldOpen);
+            Assert.Equal(((AccessTrialScope?)null, (AccessTrialScope?)null), (v.GenerousScope, v.StrictScope));
+            Assert.StartsWith(named, v.PlayerBody);
+        }
+        // a row whose counts name no player ignores a stated body, as before
+        var pick = AccessCalibration.ReadFile(ShippedPath);
+        Assert.Equal(pick.ForScope(AccessBehaviours.PlayerPickLength, new AccessScopeClaim()).Band,
+                     pick.ForScope(AccessBehaviours.PlayerPickLength, new AccessScopeClaim(Player: LabPlayer with { Scale = 1.08f })).Band);
+        Assert.Null(pick.ForScope(AccessBehaviours.PlayerPickLength, new AccessScopeClaim()).PlayerBody);
+    }
+
+    [Fact]
+    public void Trials_whose_player_was_not_recorded_credit_no_stated_body_and_say_why()
+    {
+        string id = AccessBehaviours.PlayerJumpGap;
+        const string note = "the lab's player, race and height not recorded (a test game)";
+        var cal = ReadOrFail(EveryCountWith(id, () => new JsonObject { ["note"] = note }));
+        var none = cal.ForScope(id, new AccessScopeClaim());
+        var plain = AccessCalibration.ReadFile(ShippedPath).ForScope(id, new AccessScopeClaim());
+        Assert.Equal(plain.Band, none.Band);
+        Assert.Equal($"The lab's player in the trials of '{id}': {note}.", none.PlayerBody);
+        Assert.Equal(note, none.StrictScope?.PlayerNote);
+        var v = cal.ForScope(id, new AccessScopeClaim(Player: LabPlayer));
+        Assert.True(new AccessBand(null, false, null, false) == v.Band, $"'{id}' reads as {v.Band}");
+        Assert.Equal($"The strict end {N(plain.Band.Strict!.Value)} u of '{id}' is open for this use: its trials name no one recorded player body ({note}), and this use states {LabPlayerWords}.",
+                     v.StrictHeldOpen);
+    }
+
+    [Fact]
+    public void A_player_body_that_does_not_fit_is_refused()
+    {
+        string id = AccessBehaviours.PlayerJumpGap;
+        string? first = null, second = null;
+        string Change(Action<JsonObject> change) => ShippedWith(id, o =>
+        {
+            var withAt = o["counts"]!.AsArray().Select(n => n!.AsObject()).Where(c => c["at"] is JsonArray { Count: > 0 }).ToList();
+            (first, second) = ((string)withAt[0]["class"]!, (string)withAt[1]["class"]!);
+            foreach (var c in withAt) c["player"] = PlayerJson(LabPlayer);
+            change(withAt[0]);
+        });
+        string bad(string cls) => Because($"the count '{cls}' of '{id}' states the lab's player without its race, race form (0x and hex digits), scale and height, or a note alone that says why its trials name no one recorded body");
+        var noHeight = Change(c => c["player"]!.AsObject().Remove("height"));
+        Assert.Equal(bad(first!), Refused(noHeight));
+        Assert.Equal(bad(first!), Refused(Change(c => c["player"]!["raceForm"] = "13746")));
+        Assert.Equal(bad(first!), Refused(Change(c => c["player"]!["scale"] = 0)));
+        Assert.Equal(bad(first!), Refused(Change(c => c["player"]!["note"] = "and a note")));
+        Assert.Equal(bad(first!), Refused(Change(c => c["player"] = new JsonObject { ["note"] = " " })));
+        // one count at a value without it, where the row's other counts state it
+        var missing = ShippedWith(id, o =>
+        {
+            var withAt = o["counts"]!.AsArray().Select(n => n!.AsObject()).Where(c => c["at"] is JsonArray { Count: > 0 }).ToList();
+            second = (string)withAt[1]["class"]!;
+            foreach (var c in withAt) c.Remove("player");
+            withAt[0]["player"] = PlayerJson(LabPlayer);
+        });
+        Assert.Equal(Because($"the count '{second}' of '{id}' does not state the lab's player its trials ran with, and other counts of its row do"), Refused(missing));
+        // an NPC body and the lab's player on one count
+        string? npcClass = null;
+        var both = ShippedWith(AccessBehaviours.NpcHeadRoom, o =>
+        {
+            var c = o["counts"]!.AsArray()[0]!.AsObject();
+            npcClass = (string)c["class"]!;
+            c["player"] = PlayerJson(LabPlayer);
+        });
+        Assert.Equal(Because($"the count '{npcClass}' of 'npc.head-room' names both an NPC body and the lab's player"), Refused(both));
+    }
+}
