@@ -6036,10 +6036,10 @@
       "status": "band",
       "generous": 47.991,
       "generousInclusive": false,
-      "generousKeptOpen": "The running count at 47.991 u is 'not landed' 4 of 4, every one off the far side, and where each attempt ended is being re-read from the samples (plan 13.91): a 'not landed' can be a jump that reached the top and left it over the far side, so it gives no end of the kind 'the player cannot get onto this top'.",
+      "generousKeptOpen": "No count of this row is a 'the player cannot get onto this top' (plan 13.95 rulings 2 and 3, agreed in 13.96): at a run every measured jump at every depth (48, 64, 80 and 128 u) rose above the top over the top, 16 of 16, and every one that did not come to rest on it came down beyond its far edge; from standing still the 48 u top was risen above 4 of 4 and come to rest on 1 of 4. Whether the player can stop on a top that shallow is open: the test held the forward key until the player was past the top; a shorter press was not measured.",
       "strict": 64,
       "strictInclusive": true,
-      "known": "Jumps onto a 60 u step whose top is 48, 64, 80 or 128 u deep (open-sheet tile, no roof; lane T060dNNN: step 60 u high, top NNN u deep, and T060d064cNNN: the 64 u top under a roof NNN u up, read from lab/runs/c3c/manifest.json), standing from a placed start 112 u before the face and running from 464 u, W held until the player stood level on the top, 2 attempts each in games c3 and c3c (lab/RESULTS-c3c.md, the two-game table; c3's attempts are counted re-scored after the game with the corrected control, because c3c passed the corrected controls and agrees at each counted end, plan 13.74). Standing: the 64, 80 and 128 u tops were landed on 4 of 4, so the strict end 64 u is settled for a standing jump from 112 u onto a 60 u step; the 48 u top was landed 1 of 4 (c3 once, c3c never), so the games disagree and the row has no generous end for a standing jump. Running: the 48 u top was not landed 4 of 4, and the 64, 80 and 128 u tops 1 of 4 each, the two games disagreeing at each. The frozen scorer's own readings ('where' and 'released on top' per attempt; plan 13.91) show that a 'not landed' can be a jump that reached the top and left it over the far side, so no 'not landed' count here gives an end of the kind 'the player cannot get onto this top': the generous end 47.991 u is held open while where each attempt ended is being re-read from the samples (plan 13.91). Each count's 'not landed' attempts are of one kind (off the far side, or short of the face), never added together. The roofed lanes (each a 64 u top, roof 224, 208, 192 or 176 u above the floor) are counts with no depth value, so they give this row no end: standing landed 4 of 4 under 224 and 208 u and 0 of 4 under 192 and 176 u (short of the face); running 0 of 4 under 224 u (off the far side), 4 of 4 under 208 u and 0 of 4 under 192 and 176 u (short of the face). The lanes T060d064c224 and T060d064c208 are the same build (lab/runs/c3c/manifest.json: tops, faces and roof plates equal, shifted 384 u along x), apart from the roof 16 u lower and one thing under the run-up: the c208 lane's line runs along the joint of two floor pieces (Floor22x11/x12 and Floor23x11/x12, 0.141 u apart at x 16895.855 to 16895.996), the c224 lane's lies inside one piece; every sample of every run stayed on its lane's line. In the records the running feet rose to 65.3 u in all six c208 runs (c1, c3 and c3c), 142.7 u under the roof, and to 73.5 to 74.0 u in c3 and c3c's c224 runs, as high as in the unroofed lanes (67.9 to 74.1 u); c1's two c224 runs, with W released by time, rose to 68.1 and 70.0 u and landed. Until that difference is understood neither roof lends an end to any other roof height: a jump onto a 60 u step under a roof is not settled at any height (player.jump.ceiling holds only for a 64 u ledge). The ends hold only for a 60 u step (appliesTo.ledgeHeight), the starts and the W release of the counts.",
+      "known": "Jumps onto a 60 u step whose top is 48, 64, 80 or 128 u deep (open-sheet tile, no roof; lane T060dNNN: step 60 u high, its top 59.65 u above the placed feet, NNN u deep, read from lab/runs/c3c/manifest.json), standing from a placed start 112 u before the face and running from 464 u, 2 attempts each in games c3 and c3c. Where each attempt ended was re-read from the recorded samples by a rule written before it was applied (lab/RESULTS-c3c-release-stop.md, plan 13.95 A, agreed with limits in 13.96, corrected in 13.97). Each count holds two facts of the same attempts, never merged: whether it came to rest on the top (the count's own) and whether it rose above the top over the top (alsoCounted). Standing: the 64, 80 and 128 u tops were come to rest on 4 of 4, so the strict end 64 u is settled for a standing jump from 112 u onto a 60 u step. Running: every attempt rose above the top; it came to rest on it 1 of 4 at 64, 80 and 128 u and 0 of 4 at 48 u, the others coming down beyond the far edge (one at 64 u and one at 128 u after a level stay on the top). Mixed outcomes give no frequency and no end; an attempt that came down beyond the top is never a 'cannot get up'. The forward key was let go on a request made when a reading showed the player level on the top, or at the time limit, which ran on the sampling clock (3.5 s running, 2.5 s standing, 2.69 to 2.72 s real for a standing hold; plan 13.97 ruling 5); nothing is concluded from where the key came up or from the scorer's 'released on top', which means the on-top stop fired on a reading (13.97 ruling 1). The roofed lanes are in player.jump.step-roof. Game c1's passes 1 and 2 released the key by time, another press, so they are observations of one game that settle nothing alone (plan 13.99 ruling 4). The ends hold only for a 60 u step (appliesTo.ledgeHeight), the starts and the press of the counts.",
       "appliesTo": {
         "ledgeHeight": [
           60,
@@ -6048,14 +6048,14 @@
       },
       "counts": [
         {
-          "class": "standing jump onto a 60 u step, top 47.991 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), landed; c3c: not landed (off the far side), not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "class": "standing jump onto a 60 u step, top 47.991 u deep, from a placed start 112 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): above, down beyond far edge, no stay, rest on top; c3c: above, down beyond far edge, no stay, above, down beyond far edge, no stay): came to rest on the top 1 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
           "at": [
             47.991
           ],
           "numerator": 1,
           "denominator": 4,
           "scored": true,
-          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "technique": "standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "standing",
           "start": [
@@ -6071,17 +6071,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "heldOpen": "From standing still onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top from standing still is open: the test held the forward key until the player was past the top; a shorter press was not measured."
         },
         {
-          "class": "running jump onto a 60 u step, top 47.991 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 0 of 4; not landed 4 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "class": "running jump onto a 60 u step, top 47.991 u deep, from a placed start 464 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): above, down beyond far edge, no stay, above, down beyond far edge, no stay; c3c: above, down beyond far edge, no stay, above, down beyond far edge, no stay): came to rest on the top 0 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
           "at": [
             47.991
           ],
           "numerator": 0,
           "denominator": 4,
           "scored": true,
-          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "technique": "running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "run",
           "start": [
@@ -6101,17 +6106,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "heldOpen": "At a run onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 0 of 4 over games c3 and c3c, each coming down beyond its far edge, which is never a 'the player cannot get up here'; whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; a shorter press was not measured."
         },
         {
-          "class": "standing jump onto a 60 u step, top 63.988 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "class": "standing jump onto a 60 u step, top 63.988 u deep, from a placed start 112 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): rest on top, rest on top; c3c: rest on top, rest on top): came to rest on the top 4 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
           "at": [
             63.988
           ],
           "numerator": 4,
           "denominator": 4,
           "scored": true,
-          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "technique": "standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "standing",
           "start": [
@@ -6127,17 +6137,21 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          }
         },
         {
-          "class": "running jump onto a 60 u step, top 63.988 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: landed, not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "class": "running jump onto a 60 u step, top 63.988 u deep, from a placed start 464 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): above, down beyond far edge, no stay, above, down beyond far edge, no stay; c3c: rest on top, on top, left over far side): came to rest on the top 1 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
           "at": [
             63.988
           ],
           "numerator": 1,
           "denominator": 4,
           "scored": true,
-          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "technique": "running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "run",
           "start": [
@@ -6157,17 +6171,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "heldOpen": "At a run onto a top 63.988 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; a shorter press was not measured."
         },
         {
-          "class": "standing jump onto a 60 u step, top 79.985 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "class": "standing jump onto a 60 u step, top 79.985 u deep, from a placed start 112 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): rest on top, rest on top; c3c: rest on top, rest on top): came to rest on the top 4 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
           "at": [
             79.985
           ],
           "numerator": 4,
           "denominator": 4,
           "scored": true,
-          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "technique": "standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "standing",
           "start": [
@@ -6183,17 +6202,21 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          }
         },
         {
-          "class": "running jump onto a 60 u step, top 79.985 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing",
+          "class": "running jump onto a 60 u step, top 79.985 u deep, from a placed start 464 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): rest on top, above, down beyond far edge, no stay; c3c: above, down beyond far edge, no stay, above, down beyond far edge, no stay): came to rest on the top 1 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
           "at": [
             79.985
           ],
           "numerator": 1,
           "denominator": 4,
           "scored": true,
-          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "technique": "running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "run",
           "start": [
@@ -6213,17 +6236,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "heldOpen": "At a run onto a top 79.985 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; a shorter press was not measured."
         },
         {
-          "class": "standing jump onto a 60 u step, top 127.977 u deep, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "class": "standing jump onto a 60 u step, top 127.977 u deep, from a placed start 112 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): rest on top, rest on top; c3c: rest on top, rest on top): came to rest on the top 4 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
           "at": [
             127.977
           ],
           "numerator": 4,
           "denominator": 4,
           "scored": true,
-          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "technique": "standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "standing",
           "start": [
@@ -6239,17 +6267,21 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          }
         },
         {
-          "class": "running jump onto a 60 u step, top 127.977 u deep, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: landed, not landed (off the far side)): landed 1 of 4; not landed 3 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91); the two games disagree, so this count settles nothing; c3c P60T060d128R464#4 reads as recorded: \"not landed, where off the far side, released on top True\"",
+          "class": "running jump onto a 60 u step, top 127.977 u deep, from a placed start 464 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): above, down beyond far edge, no stay, above, down beyond far edge, no stay; c3c: rest on top, on top, left over far side): came to rest on the top 1 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
           "at": [
             127.977
           ],
           "numerator": 1,
           "denominator": 4,
           "scored": true,
-          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "technique": "running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "run",
           "start": [
@@ -6269,14 +6301,189 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "heldOpen": "At a run onto a top 127.977 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; a shorter press was not measured."
+        }
+      ],
+      "observations": [
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d048, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): not landed, not landed",
+          "low": 47.991,
+          "high": 47.991,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
         },
         {
-          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 224 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "context": "game c1, standing jump onto the 60 u step lane T060d048, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, not landed",
+          "low": 47.991,
+          "high": 47.991,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d080, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, not landed",
+          "low": 79.985,
+          "high": 79.985,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d080, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, landed",
+          "low": 79.985,
+          "high": 79.985,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d128, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, landed",
+          "low": 127.977,
+          "high": 127.977,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d128, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, landed",
+          "low": 127.977,
+          "high": 127.977,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c224, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c224, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c208, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 1,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c208, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): landed, landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c192, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c192, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, running jump onto the 60 u step lane T060d064c176, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        },
+        {
+          "context": "game c1, standing jump onto the 60 u step lane T060d064c176, W released by time 0.40 s after reaching the face (another press than c3 and c3c's, so it joins no count; one game, so it settles nothing alone): not landed, not landed",
+          "low": 63.988,
+          "high": 63.988,
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c-release-stop.md (sections 1 to 4 and the correction, section 7)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-REREAD-C.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-REREAD-ERRATUM.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-release-timing-uses.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table; step readings)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (The 60 u step)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57, 13.73 to 13.75, 13.88, 13.91, 13.95 to 13.99)"
+      ],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "a forward press that ends at take-off, and one that ends at the apex, onto tops 48 to 128 u deep at a run and 48 u deep standing, the scorer recording 'rose above the top over the top' and 'came to rest on the top' as two fields (plan 13.95 ruling 5)",
+      "withholds": "a route that needs a jump onto a 60 u step whose top is shallower than 64 u, and any running jump onto a 60 u step"
+    },
+    {
+      "id": "player.jump.step-roof",
+      "row": "Player jump onto a 60 u step under a roof: the roof height under which it ends on the top",
+      "quantity": "the lowest roof over a 60 u step whose top is 64 u deep (its underside above the placed feet, over the step and the last 192 u before its face) under which a jump onto the step comes to rest on its top",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "band",
+      "generous": 191.65,
+      "generousInclusive": false,
+      "generousKeptOpen": "Under roofs 191.65 and 175.65 u above the placed feet the measured jumps (this placed start 112 u standing and this run-up from 464 u, the default body, this press) never rose above the top, 4 of 4 at each pace and roof over games c3 and c3c; a jump that was not measured remains open, so these counts give no 'the player cannot get up here' (plan 13.95 ruling 1 as limited by 13.96).",
+      "strict": 207.65,
+      "strictInclusive": true,
+      "known": "Jumps onto a 60 u step whose top is 64 u deep (59.65 u above the placed feet) under a roof over the step and the last 192 u before its face (lanes T060d064cNNN, the roof NNN u above the floor, its underside 223.65, 207.65, 191.65 or 175.65 u above the placed feet, read from lab/runs/c3c/manifest.json), standing from a placed start 112 u and running from 464 u, 2 attempts each in games c3 and c3c, re-read as player.jump.step-landing's counts are. Each count holds two facts, never merged: came to rest on the top (its own) and rose above the top over the top (alsoCounted). Under 207.65 u both paces came to rest on the top 4 of 4, so the strict end 207.65 u is settled for a standing jump; under 223.65 u standing came to rest 4 of 4, while running rose to 73.5 to 73.7 u, as high as without a roof, and came down beyond the top 4 of 4, so for a running jump no roof height is settled (the lower roof shortened the running jump so that it ended on the top). Under 191.65 and 175.65 u the measured jumps never rose above the top; these give no loss: a jump that was not measured remains open. The highest foot height under the three lower roofs was the roof's underside less 142.35 u, an observation of three points that lends no end to any other roof or ledge height; the next player fixture tests it with predictions written before the game (plan 13.95 ruling 4). The hold and the release are as in player.jump.step-landing. The ends hold only for a 60 u step with a 64 u deep top (appliesTo.ledgeHeight), the starts and the press of the counts.",
+      "appliesTo": {
+        "ledgeHeight": [
+          60,
+          60
+        ]
+      },
+      "counts": [
+        {
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 223.65 u above the placed feet, from a placed start 112 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): rest on top, rest on top; c3c: rest on top, rest on top): came to rest on the top 4 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
+          "at": [
+            223.65
+          ],
           "numerator": 4,
           "denominator": 4,
           "scored": true,
-          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "technique": "standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "standing",
           "start": [
@@ -6292,14 +6499,21 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          }
         },
         {
-          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 224 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (off the far side), not landed (off the far side); c3c: not landed (off the far side), not landed (off the far side)): landed 0 of 4; not landed 4 of 4, every one off the far side; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 223.65 u above the placed feet, from a placed start 464 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): above, down beyond far edge, no stay, above, down beyond far edge, no stay; c3c: above, down beyond far edge, no stay, above, down beyond far edge, no stay): came to rest on the top 0 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
+          "at": [
+            223.65
+          ],
           "numerator": 0,
           "denominator": 4,
           "scored": true,
-          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "technique": "running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "run",
           "start": [
@@ -6319,14 +6533,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "heldOpen": "At a run the measured jumps came to rest on the 64 u deep top under a roof 207.65 u above the placed feet 4 of 4, and under a roof 223.65 u rose above the top 4 of 4 and came down beyond it, over games c3 and c3c, so no roof height is settled for a running jump: the test held the forward key until the player was past the top; a shorter press was not measured."
         },
         {
-          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 208 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 207.65 u above the placed feet, from a placed start 112 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): rest on top, rest on top; c3c: rest on top, rest on top): came to rest on the top 4 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
+          "at": [
+            207.65
+          ],
           "numerator": 4,
           "denominator": 4,
           "scored": true,
-          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "technique": "standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "standing",
           "start": [
@@ -6342,14 +6564,21 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          }
         },
         {
-          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 208 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): landed, landed; c3c: landed, landed): landed 4 of 4",
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 207.65 u above the placed feet, from a placed start 464 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): rest on top, rest on top; c3c: rest on top, rest on top): came to rest on the top 4 of 4; rose above the top over the top 4 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
+          "at": [
+            207.65
+          ],
           "numerator": 4,
           "denominator": 4,
           "scored": true,
-          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "technique": "running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "run",
           "start": [
@@ -6369,14 +6598,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "heldOpen": "At a run the measured jumps came to rest on the 64 u deep top under a roof 207.65 u above the placed feet 4 of 4, and under a roof 223.65 u rose above the top 4 of 4 and came down beyond it, over games c3 and c3c, so no roof height is settled for a running jump: the test held the forward key until the player was past the top; a shorter press was not measured."
         },
         {
-          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 192 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 191.65 u above the placed feet, from a placed start 112 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): never above top, never above top; c3c: never above top, never above top): came to rest on the top 0 of 4; rose above the top over the top 0 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
+          "at": [
+            191.65
+          ],
           "numerator": 0,
           "denominator": 4,
           "scored": true,
-          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "technique": "standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "standing",
           "start": [
@@ -6392,14 +6629,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "Under a roof 191.65 u above the placed feet the measured jumps (this placed start 112 u before the face, standing, the default body, this press) never rose above the top, 0 of 4 over games c3 and c3c; a jump that was not measured remains open, so this is no 'the player cannot get up here'."
         },
         {
-          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 192 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 191.65 u above the placed feet, from a placed start 464 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): never above top, never above top; c3c: never above top, never above top): came to rest on the top 0 of 4; rose above the top over the top 0 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
+          "at": [
+            191.65
+          ],
           "numerator": 0,
           "denominator": 4,
           "scored": true,
-          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "technique": "running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "run",
           "start": [
@@ -6419,14 +6664,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "Under a roof 191.65 u above the placed feet the measured jumps (this run-up from 464 u, the default body, this press) never rose above the top, 0 of 4 over games c3 and c3c; a jump that was not measured remains open, so this is no 'the player cannot get up here'."
         },
         {
-          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 176 u above the floor over the step and the last 192 u before its face, from a placed start 112 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "class": "standing jump onto a 60 u step, top 63.988 u deep under a roof 175.65 u above the placed feet, from a placed start 112 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): never above top, never above top; c3c: never above top, never above top): came to rest on the top 0 of 4; rose above the top over the top 0 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
+          "at": [
+            175.65
+          ],
           "numerator": 0,
           "denominator": 4,
           "scored": true,
-          "technique": "standing jump from rest onto the step, W held until the player stood level on the top",
+          "technique": "standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "standing",
           "start": [
@@ -6442,14 +6695,22 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "Under a roof 175.65 u above the placed feet the measured jumps (this placed start 112 u before the face, standing, the default body, this press) never rose above the top, 0 of 4 over games c3 and c3c; a jump that was not measured remains open, so this is no 'the player cannot get up here'."
         },
         {
-          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 176 u above the floor over the step and the last 192 u before its face, from a placed start 464 u before the face (c3 re-scored after the game with the corrected control (plan 13.73, 13.74): not landed (short of the face), not landed (short of the face); c3c: not landed (short of the face), not landed (short of the face)): landed 0 of 4; not landed 4 of 4, every one short of the face; where each attempt ended is being re-read from the samples (plan 13.91)",
+          "class": "running jump onto a 60 u step, top 63.988 u deep under a roof 175.65 u above the placed feet, from a placed start 464 u before the face (c3 (c3 re-scored after the game with the corrected control (plan 13.73, 13.74)): never above top, never above top; c3c: never above top, never above top): came to rest on the top 0 of 4; rose above the top over the top 0 of 4, a second fact of the same attempts, never merged with the first (lab/RESULTS-c3c-release-stop.md, sections 3 and 4)",
+          "at": [
+            175.65
+          ],
           "numerator": 0,
           "denominator": 4,
           "scored": true,
-          "technique": "running jump onto the step, W held until the player stood level on the top",
+          "technique": "running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock",
           "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
           "pace": "run",
           "start": [
@@ -6469,154 +6730,52 @@
               "game": "c3c",
               "trials": 2
             }
-          ]
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "Under a roof 175.65 u above the placed feet the measured jumps (this run-up from 464 u, the default body, this press) never rose above the top, 0 of 4 over games c3 and c3c; a jump that was not measured remains open, so this is no 'the player cannot get up here'."
         }
       ],
       "observations": [
         {
-          "context": "game c1, running jump onto the 60 u step lane T060d048, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
-          "low": 47.991,
-          "high": 47.991,
+          "context": "roof 207.65 u, running: the highest foot height was 65.30 u in all 4 attempts, the roof's underside less 142.35 u (lab/RESULTS-c3c-release-stop.md, section 6 summary and section 4; plan 13.95 A); one of three points of an observed relation, which lends no end to any other roof or ledge height",
+          "low": 207.65,
+          "high": 207.65,
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true
+        },
+        {
+          "context": "roof 191.65 u, standing and running: the highest foot height was 49.30 u in all 8 attempts, the roof's underside less 142.35 u (lab/RESULTS-c3c-release-stop.md, section 6 summary and section 4; plan 13.95 A); one of three points of an observed relation, which lends no end to any other roof or ledge height",
+          "low": 191.65,
+          "high": 191.65,
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 8,
           "scored": true
         },
         {
-          "context": "game c1, standing jump onto the 60 u step lane T060d048, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
-          "low": 47.991,
-          "high": 47.991,
-          "numerator": 1,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, running jump onto the 60 u step lane T060d064, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 1,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, standing jump onto the 60 u step lane T060d064, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, running jump onto the 60 u step lane T060d080, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
-          "low": 79.985,
-          "high": 79.985,
-          "numerator": 1,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, standing jump onto the 60 u step lane T060d080, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
-          "low": 79.985,
-          "high": 79.985,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, running jump onto the 60 u step lane T060d128, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
-          "low": 127.977,
-          "high": 127.977,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, standing jump onto the 60 u step lane T060d128, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
-          "low": 127.977,
-          "high": 127.977,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, running jump onto the 60 u step lane T060d064c224, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, standing jump onto the 60 u step lane T060d064c224, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, running jump onto the 60 u step lane T060d064c208, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, not landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 1,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, standing jump onto the 60 u step lane T060d064c208, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): landed, landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, running jump onto the 60 u step lane T060d064c192, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
-          "low": 63.988,
-          "high": 63.988,
+          "context": "roof 175.65 u, standing and running: the highest foot heights were 32.66 to 33.30 u over 8 attempts, the highest the roof's underside less 142.35 u (lab/RESULTS-c3c-release-stop.md, section 6 summary and section 4; plan 13.95 A); one of three points of an observed relation, which lends no end to any other roof or ledge height",
+          "low": 175.65,
+          "high": 175.65,
           "numerator": 0,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, standing jump onto the 60 u step lane T060d064c192, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 0,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, running jump onto the 60 u step lane T060d064c176, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 0,
-          "denominator": 2,
-          "scored": true
-        },
-        {
-          "context": "game c1, standing jump onto the 60 u step lane T060d064c176, W released by time 0.40 s after reaching the face (another technique than c3 and c3c's, so it joins no count): not landed, not landed",
-          "low": 63.988,
-          "high": 63.988,
-          "numerator": 0,
-          "denominator": 2,
+          "denominator": 8,
           "scored": true
         }
       ],
       "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c-release-stop.md (sections 2 to 6 and the correction, section 7)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-REREAD-C.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-REREAD-ERRATUM.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3c.md (two-game table; step readings)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md (The 60 u step)",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C3C-2.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c/manifest.json",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3/log.jsonl",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c3c/log.jsonl",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.16 (2), 13.57, 13.73 to 13.75, 13.88, 13.91)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.88, 13.91, 13.95 to 13.99)"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
-      "test": "the re-read from the samples of where each attempt ended (plan 13.91); the 48 u top standing in a third game; roofs between 208 and 224 u over the step, with the run-up off any floor joint",
-      "withholds": "a route that needs a jump onto a 60 u step whose top is shallower than 64 u, any running jump onto a 60 u step, and any jump onto a 60 u step under a roof"
+      "test": "roofs between 191.65 and 207.65 u, and above 223.65 u, with predictions of the highest foot height written before the game; a shorter forward press at a run (plan 13.95 rulings 4 and 5)",
+      "withholds": "any running jump onto a 60 u step under a roof, and any jump under a roof lower than 207.65 u above the feet"
     },
     {
       "id": "player.jump.run-up",

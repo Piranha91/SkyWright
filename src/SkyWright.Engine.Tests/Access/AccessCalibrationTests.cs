@@ -1597,8 +1597,8 @@ public class AccessCalibrationTests
             ["sprinted across with no jump"] = AccessPace.Sprint,
             ["walked straight across the seam with no jump key (W with Left Shift)"] = AccessPace.Walk,
             ["ran straight across the seam with no jump key (W alone)"] = AccessPace.Run,
-            ["standing jump from rest onto the step, W held until the player stood level on the top"] = AccessPace.Standing,
-            ["running jump onto the step, W held until the player stood level on the top"] = AccessPace.Run,
+            ["standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock"] = AccessPace.Standing,
+            ["running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock"] = AccessPace.Run,
         };
         foreach (var e in cal.Entries.Values)
             foreach (var c in e.Counts.Where(c => c.Scope is not null))
@@ -1789,45 +1789,122 @@ public class AccessCalibrationTests
     }
 
     [Fact]
-    public void The_60_u_step_settles_a_64_u_top_for_a_standing_jump_and_no_not_landed_count_sets_an_end()
+    public void The_60_u_step_counts_two_facts_per_attempt_and_a_jump_that_came_down_beyond_the_top_is_never_a_loss()
     {
-        // games c3 and c3c (lab/RESULTS-c3c.md, two-game table; plan 13.88), with 13.91: a "not landed" sets no end this turn
+        // games c3 and c3c re-read (lab/RESULTS-c3c-release-stop.md; plan 13.95 A as limited by 13.96 and corrected by 13.97)
         var cal = ReadOrFail(File.ReadAllText(ShippedPath));
         const string id = "player.jump.step-landing";
         var e = cal.Entry(id);
         Assert.Equal(new AccessSpan(60, 60), e.AppliesTo?.LedgeHeight);
+        // each count: came to rest on the top (its own), rose above the top (a second fact), never merged
+        Assert.Equal(8, e.Counts.Count);
+        var expected = new Dictionary<(float, AccessPace), (int Landed, int Rose)>
+        {
+            [(47.991f, AccessPace.Standing)] = (1, 4), [(47.991f, AccessPace.Run)] = (0, 4), [(63.988f, AccessPace.Standing)] = (4, 4), [(63.988f, AccessPace.Run)] = (1, 4),
+            [(79.985f, AccessPace.Standing)] = (4, 4), [(79.985f, AccessPace.Run)] = (1, 4), [(127.977f, AccessPace.Standing)] = (4, 4), [(127.977f, AccessPace.Run)] = (1, 4),
+        };
+        foreach (var k in e.Counts)
+        {
+            var (rest, rose) = expected[(k.At.Single(), k.Scope!.Pace!.Value)];
+            Assert.Equal((rest, 4, "rose above the top over the top", rose), (k.Numerator, k.Denominator, k.AlsoCounted?.Outcome, k.AlsoCounted?.Numerator));
+            Assert.Equal([("c3", 2), ("c3c", 2)], k.Games.Select(g => (g.Game, g.Trials)));
+            Assert.Contains("a release request", k.Scope.Technique, StringComparison.Ordinal);
+            Assert.DoesNotContain("released on top", k.Class, StringComparison.Ordinal);
+            // a count is held open exactly when it is not one outcome of coming to rest, so no mixed count and no jump that came
+            // down beyond the top settles anything
+            Assert.Equal(rest < 4, k.HeldOpen is not null);
+        }
+        Assert.Empty(e.Counts.Where(k => k.Class.Contains("under a roof", StringComparison.Ordinal)));
+        // standing: the strict end 64 u with its scope; the generous end open, never a loss
         var standing = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 60));
         Assert.Equal(((float?)64f, true, (string?)null), (standing.Band.Strict, standing.Band.StrictInclusive, standing.StrictHeldOpen));
         Assert.Equal((new AccessSpan(112, 112), AccessPace.Standing), (standing.StrictScope?.Start, standing.StrictScope?.Pace));
         Assert.Null(standing.Band.Generous);
-        Assert.Contains("where each attempt ended is being re-read from the samples (plan 13.91)", standing.GenerousHeldOpen, StringComparison.Ordinal);
+        Assert.StartsWith("The generous end 47.991 u of 'player.jump.step-landing' is open for verdicts. No count of this row is a 'the player cannot get onto this top'", standing.GenerousHeldOpen, StringComparison.Ordinal);
+        Assert.EndsWith("the test held the forward key until the player was past the top; a shorter press was not measured.", standing.GenerousHeldOpen, StringComparison.Ordinal);
+        // running: both ends open; the reader names, per depth, what the running jumps did
         var running = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, LedgeHeight: 60));
         Assert.Equal(new AccessBand(null, false, null, false), running.Band);
-        Assert.Equal("The strict end 64 u of 'player.jump.step-landing' is open for this use: its trials were from standing still, and this use is at a run.", running.StrictHeldOpen);
+        const string press = "the test held the forward key until the player was past the top; a shorter press was not measured.";
+        Assert.Equal("The strict end 64 u of 'player.jump.step-landing' is open for this use: its trials were from standing still, and this use is at a run."
+                     + " At a run onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 0 of 4 over games c3 and c3c, each coming down beyond its far edge, which is never a 'the player cannot get up here'; whether the player can stop on that top at a run is open: " + press
+                     + " At a run onto a top 63.988 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press
+                     + " At a run onto a top 79.985 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press
+                     + " At a run onto a top 127.977 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press,
+                     running.StrictHeldOpen);
+        Assert.Equal(standing.GenerousHeldOpen, running.GenerousHeldOpen);
         Assert.Null(cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 64)).Band.Strict);
         Assert.Null(cal.ForVerdict(id).Band.Strict);
-        // every count names c3 re-scored and c3c; each "not landed" names one kind of ending and is marked for the re-read
-        Assert.Equal(16, e.Counts.Count);
-        foreach (var k in e.Counts)
+        // game c1 released the key by time: observations of one game, joining no count
+        Assert.Equal(16, e.Observations.Count(o => o.Context.StartsWith("game c1,", StringComparison.Ordinal) && o.Context.Contains("one game, so it settles nothing alone", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Under_a_roof_over_the_60_u_step_207_65_u_settles_a_standing_jump_and_the_lower_roofs_give_no_loss()
+    {
+        // plan 13.95 rulings 1 and 4 with Codex's limit (13.96): "never rose above the top" says only that the measured jumps did not
+        var cal = ReadOrFail(File.ReadAllText(ShippedPath));
+        const string id = "player.jump.step-roof";
+        var e = cal.Entry(id);
+        Assert.Equal(("band", (AccessFavours?)AccessFavours.Lower, new AccessSpan(60, 60)), (e.Status, e.Favours, e.AppliesTo?.LedgeHeight));
+        Assert.Equal([223.65f, 223.65f, 207.65f, 207.65f, 191.65f, 191.65f, 175.65f, 175.65f], e.Counts.Select(k => k.At.Single()));
+        Assert.Equal([4, 0, 4, 4, 0, 0, 0, 0], e.Counts.Select(k => k.Numerator));
+        Assert.Equal([4, 4, 4, 4, 0, 0, 0, 0], e.Counts.Select(k => k.AlsoCounted!.Numerator));
+        Assert.All(e.Counts, k => Assert.Equal([("c3", 2), ("c3c", 2)], k.Games.Select(g => (g.Game, g.Trials))));
+        static bool Credited(AccessVerdictBand v, float roof) => v.Band.Strict is { } s && roof >= s;
+        static bool Lost(AccessVerdictBand v, float roof) => v.Band.Generous is { } g && roof <= g;
+        // standing: 207.65 u settled with its scope; the strict pass credits nothing lower
+        var standing = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 60));
+        Assert.Equal(((float?)207.65f, true, AccessPace.Standing), (standing.Band.Strict, standing.Band.StrictInclusive, standing.StrictScope?.Pace));
+        Assert.True(Credited(standing, 207.65f) && Credited(standing, 223.65f));
+        Assert.False(Credited(standing, 191.65f) || Credited(standing, 175.65f) || Credited(standing, 200f));
+        // the lower roofs give no loss at either pace: a jump that was not measured remains open
+        var running = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, LedgeHeight: 60));
+        foreach (var v in new[] { standing, running })
         {
-            Assert.Equal([("c3", 2), ("c3c", 2)], k.Games.Select(g => (g.Game, g.Trials)));
-            Assert.Contains("c3 re-scored after the game with the corrected control", k.Class, StringComparison.Ordinal);
-            if (k.Numerator < k.Denominator)
-            {
-                Assert.Contains("where each attempt ended is being re-read from the samples (plan 13.91)", k.Class, StringComparison.Ordinal);
-                Assert.True(k.Class.Contains("every one off the far side", StringComparison.Ordinal) ^ k.Class.Contains("every one short of the face", StringComparison.Ordinal), k.Class);
-            }
+            Assert.False(Lost(v, 191.65f) || Lost(v, 175.65f) || Lost(v, 200f));
+            Assert.StartsWith("The generous end 191.65 u of 'player.jump.step-roof' is open for verdicts. Under roofs 191.65 and 175.65 u above the placed feet the measured jumps", v.GenerousHeldOpen, StringComparison.Ordinal);
+            Assert.Contains("never rose above the top", v.GenerousHeldOpen, StringComparison.Ordinal);
+            Assert.Contains("a jump that was not measured remains open, so these counts give no 'the player cannot get up here'", v.GenerousHeldOpen, StringComparison.Ordinal);
         }
-        // the four ends the games disagree at: 1 of 4 each, open
-        Assert.Equal(4, e.Counts.Count(k => k.Numerator == 1 && k.Class.Contains("the two games disagree", StringComparison.Ordinal)));
-        Assert.Single(e.Counts, k => k.Class.Contains("\"not landed, where off the far side, released on top True\"", StringComparison.Ordinal));
-        // the roofed lanes: counts with no depth value, so they lend no end to the row or to another roof height
-        var roofed = e.Counts.Where(k => k.Class.Contains("under a roof", StringComparison.Ordinal)).ToList();
-        Assert.Equal(8, roofed.Count);
-        Assert.All(roofed, k => Assert.Empty(k.At));
-        Assert.Equal([4, 0, 4, 4, 0, 0, 0, 0], roofed.Select(k => k.Numerator));
-        // game c1 released W by time: observations, joining no count
-        Assert.Equal(16, e.Observations.Count(o => o.Context.StartsWith("game c1,", StringComparison.Ordinal)));
+        // running: no roof height is settled, and the reader says what the running jumps did under each roof
+        Assert.Null(running.Band.Strict);
+        Assert.False(Credited(running, 207.65f) || Credited(running, 300f));
+        Assert.Equal("The strict end 207.65 u of 'player.jump.step-roof' is open for this use: its trials were from standing still, and this use is at a run."
+                     + " At a run the measured jumps came to rest on the 64 u deep top under a roof 207.65 u above the placed feet 4 of 4, and under a roof 223.65 u rose above the top 4 of 4 and came down beyond it, over games c3 and c3c, so no roof height is settled for a running jump: the test held the forward key until the player was past the top; a shorter press was not measured."
+                     + " Under a roof 191.65 u above the placed feet the measured jumps (this run-up from 464 u, the default body, this press) never rose above the top, 0 of 4 over games c3 and c3c; a jump that was not measured remains open, so this is no 'the player cannot get up here'."
+                     + " Under a roof 175.65 u above the placed feet the measured jumps (this run-up from 464 u, the default body, this press) never rose above the top, 0 of 4 over games c3 and c3c; a jump that was not measured remains open, so this is no 'the player cannot get up here'.",
+                     running.StrictHeldOpen);
+        // the 142.35 u relation: three observations that lend no end; a ledge not measured reads open
+        Assert.Equal([207.65f, 191.65f, 175.65f], e.Observations.Select(o => o.Low));
+        Assert.All(e.Observations, o => Assert.Contains("the roof's underside less 142.35 u", o.Context, StringComparison.Ordinal));
+        Assert.All(e.Observations, o => Assert.Contains("lends no end to any other roof or ledge height", o.Context, StringComparison.Ordinal));
+        var on64 = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 64));
+        Assert.Equal(new AccessBand(null, false, null, false), on64.Band);
+        Assert.Contains("hold only for a jump onto a ledge 60 u high", on64.StrictHeldOpen, StringComparison.Ordinal);
+        Assert.Equal(new AccessBand(null, false, null, false), cal.ForVerdict(id).Band);
+        // the ceiling row stays the 64 u ledge's: a 60 u step reads it open
+        Assert.Null(cal.ForScope(AccessBehaviours.PlayerJumpCeiling, new AccessScopeClaim(Pace: AccessPace.Run, LedgeHeight: 60)).Band.Strict);
+    }
+
+    [Fact]
+    public void No_count_rests_on_a_window_across_a_release_or_on_a_released_on_top_reading()
+    {
+        // plan 13.97 rulings 1 and 2, 13.98: c1 P4bS46#1 and b3 ActP6eSprG128#2 have no calibration use, and nothing is concluded
+        // from the scorer's "released on top" (a release request)
+        var cal = ReadOrFail(File.ReadAllText(ShippedPath));
+        foreach (var e in cal.Entries.Values)
+        {
+            foreach (var k in e.Counts)
+                foreach (var text in new[] { k.Class, k.Scope?.Technique ?? "", k.HeldOpen ?? "" })
+                {
+                    Assert.DoesNotContain("P4bS46#1", text, StringComparison.Ordinal);
+                    Assert.DoesNotContain("ActP6eSprG128#2", text, StringComparison.Ordinal);
+                    Assert.DoesNotContain("released on top", text, StringComparison.Ordinal);
+                }
+            Assert.All(e.Observations, o => Assert.DoesNotContain("P4bS46#1", o.Context, StringComparison.Ordinal));
+            Assert.All(e.Observations, o => Assert.DoesNotContain("ActP6eSprG128#2", o.Context, StringComparison.Ordinal));
+        }
     }
 
     [Fact]
