@@ -2,35 +2,57 @@ using SkyWright.Engine;
 using Workbench;
 using Xunit;
 using static WorkbenchTests.AccessHand;
-using AccessCounts = Workbench.AccessCounts;
 
 namespace WorkbenchTests;
 
 /// <summary>Warnings and interactions counted apart and never added (plan 2.9, 2.10, 13.116, 13.117 items 5 to 7), on the
-/// delivery table's cases built in memory.</summary>
+/// delivery table's cases built in memory. The engine counts (<see cref="AccessCounting"/>); these pin its answers as the app
+/// shows them.</summary>
 public class AccessCountsTests
 {
     static AccessCounts C(AccessJoinResult r) => AccessTally.Of(AccessRows.Of(r)) ?? throw new Xunit.Sdk.XunitException("the view carries no count");
+
+    static AccessJoinResult InTwoRooms()
+    {
+        var r = TwentyChairs();
+        return r with { Warnings = r.Warnings.Select(w => w with { Impacts = w.Impacts.Select((i, k) => i with { Cell = k < 12 ? "00A001:Hall.esp" : "00A002:Cellar.esp" }).ToList() }).ToList() };
+    }
+
+    [Fact]
+    public void The_whole_and_the_filtered_counts_are_the_engines()
+    {
+        // two warnings list one chair whose plugin the two results spell in another case: one interaction, as the engine
+        // compares identities
+        var a = Npc(1); var b = a with { Target = a.Target.Replace("Chairs.esp", "CHAIRS.ESP") };
+        var r = Join([Finding(Wall, FindingShape.OneUnit, [WallRef], [Impact(a, 2)]), Finding(Cupboard, FindingShape.OneUnit, [CupboardRef], [Impact(b, 2)])],
+                     [Row(a, WallRef, Wall), Row(b, CupboardRef, Cupboard)]);
+        Assert.Equal((2, 1), (C(r).Warnings, C(r).Interactions));
+        Assert.Equal(AccessCounting.Of(r), C(r));
+        var rooms = InTwoRooms();
+        Assert.Equal(AccessCounting.Of(rooms, (_, cell) => cell == "00A001:Hall.esp"), AccessTally.Filter(AccessRows.Of(rooms), "00A001:Hall.esp", null).Counts);
+        Assert.Equal((1, 12, 8), AccessTally.Filter(AccessRows.Of(rooms), "00A001:Hall.esp", null).Counts is { } c ? (c.Warnings, c.Interactions, c.OutsideFilter) : default);
+    }
 
     [Fact]
     public void Twenty_chairs_behind_one_connection_are_one_warning_and_twenty_interactions()
     {
         var c = C(TwentyChairs());
-        Assert.Equal((AccessCountKind.Warnings, 1, 20, 20, 0, 0), (c.Kind, c.Warnings, c.Interactions, c.NpcInteractions, c.PlayerInteractions, c.ListedUnderSeveral));
+        Assert.Equal(AccessCountKind.Warnings, AccessRows.Of(TwentyChairs()).CountKind);
+        Assert.Equal((1, 20, 20, 0, 0), (c.Warnings, c.Interactions, c.Npc!.Value, c.Player!.Value, c.ListedUnderSeveral));
     }
 
     [Fact]
     public void With_the_cupboard_two_warnings_twenty_interactions_and_one_listed_under_two()
     {
         var c = C(WithCupboard());
-        Assert.Equal((2, 20, 20, 1), (c.Warnings, c.Interactions, c.NpcInteractions, c.ListedUnderSeveral));
+        Assert.Equal((2, 20, 20, 1), (c.Warnings, c.Interactions, c.Npc!.Value, c.ListedUnderSeveral));
     }
 
     [Fact]
     public void A_wall_for_both_actors_is_one_warning_with_npc_and_player_interactions_apart()
     {
         var c = C(WallForBoth());
-        Assert.Equal((1, 2, 1, 1), (c.Warnings, c.Interactions, c.NpcInteractions, c.PlayerInteractions));
+        Assert.Equal((1, 2, 1, 1), (c.Warnings, c.Interactions, c.Npc!.Value, c.Player!.Value));
     }
 
     [Fact]
@@ -72,7 +94,8 @@ public class AccessCountsTests
     public void A_view_of_one_check_counts_findings_in_this_check()
     {
         var c = C(OneCheckOnly());
-        Assert.Equal((AccessCountKind.FindingsInThisCheck, 1, 20), (c.Kind, c.Warnings, c.Interactions));
+        Assert.Equal(AccessCountKind.FindingsInThisCheck, AccessRows.Of(OneCheckOnly()).CountKind);
+        Assert.Equal((1, 20), (c.Warnings, c.Interactions));
     }
 
     [Fact]
@@ -117,35 +140,35 @@ public class AccessCountsTests
     [Fact]
     public void A_route_across_two_rooms_is_one_warning_under_a_filter_to_one_room_with_the_rest_outside_it()
     {
-        var v = AccessRows.Of(TwentyChairs());
-        v = v with { Warnings = v.Warnings.Select(w => w with { Impacts = w.Impacts.Select((i, k) => i with { Cell = k < 12 ? "00A001:Hall.esp" : "00A002:Cellar.esp" }).ToList() }).ToList() };
-        var all = AccessTally.Filter(v, null, null);
-        var hall = AccessTally.Filter(v, "00A001:Hall.esp", null);
-        var cellar = AccessTally.Filter(v, "00A002:Cellar.esp", null);
+        var v = AccessRows.Of(InTwoRooms());
+        var all = AccessTally.Filter(v, null, null).Warnings;
+        var hall = AccessTally.Filter(v, "00A001:Hall.esp", null).Warnings;
+        var cellar = AccessTally.Filter(v, "00A002:Cellar.esp", null).Warnings;
         Assert.Equal((1, 1, 1), (all.Count, hall.Count, cellar.Count));
         Assert.Equal((12, 8), (hall[0].Shown.Count, hall[0].OutsideFilter));
         Assert.Equal((8, 12), (cellar[0].Shown.Count, cellar[0].OutsideFilter));
-        Assert.Equal(20, AccessTally.Of(hall[0].Warning).Interactions);     // the warning's own totals keep every room
+        Assert.Equal(20, AccessTally.Of(v, hall[0].Warning).Interactions);  // the warning's own totals keep every room
         Assert.Equal(1, AccessTally.Of(v)!.Warnings);
-        Assert.Empty(AccessTally.Filter(v, "00A003:Attic.esp", null));
+        Assert.Empty(AccessTally.Filter(v, "00A003:Attic.esp", null).Warnings);
     }
 
     [Fact]
     public void A_filter_to_one_check_keeps_the_warning_whole_with_the_other_checks_interactions_outside_it()
     {
         var v = AccessRows.Of(WallForBoth());
-        var player = Assert.Single(AccessTally.Filter(v, null, AccessRows.PlayerCheckId));
+        var player = Assert.Single(AccessTally.Filter(v, null, AccessRows.PlayerCheckId).Warnings);
         Assert.Equal((1, 1), (player.Shown.Count, player.OutsideFilter));
         Assert.Equal(ActorClass.Player, Assert.Single(player.Shown).Who);
-        Assert.Equal((2, 1, 1), AccessTally.Of(player.Warning));
-        Assert.Empty(AccessTally.Filter(AccessRows.Of(TwentyChairs()), null, AccessRows.PlayerCheckId));
+        var whole = AccessTally.Of(v, player.Warning);
+        Assert.Equal((2, 1, 1), (whole.Interactions, whole.Npc!.Value, whole.Player!.Value));
+        Assert.Empty(AccessTally.Filter(AccessRows.Of(TwentyChairs()), null, AccessRows.PlayerCheckId).Warnings);
     }
 
     [Fact]
     public void The_counts_are_the_same_whichever_order_the_two_checks_results_come_in()
     {
         var a = C(TwoChairs(playerFirst: false));
-        Assert.Equal((2, 4, 2, 2), (a.Warnings, a.Interactions, a.NpcInteractions, a.PlayerInteractions));
+        Assert.Equal((2, 4, 2, 2), (a.Warnings, a.Interactions, a.Npc!.Value, a.Player!.Value));
         Assert.Equal(a, C(TwoChairs(playerFirst: true)));
     }
 }
