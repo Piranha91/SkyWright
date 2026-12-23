@@ -29,19 +29,19 @@ public partial class AccessCalibrationTests
     {
         string id = AccessBehaviours.PlayerJumpGap;
         var cal = ReadOrFail(EveryCountWith(id, () => PlayerJson(LabPlayer)));
-        var none = cal.ForScope(id, new AccessScopeClaim());
+        var none = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
         Assert.True(none.Band.Generous is not null && none.Band.Strict is not null, $"the test needs both ends of '{id}' settled: {none.Band}");
         string named = $"The lab's player in the trials of '{Q(id)}': {LabPlayerWords} (games ";
         // no body stated: the row as before, with the measured body named in the answer and on the scope of each settled end
         Assert.StartsWith(named, none.PlayerBody);
         Assert.StartsWith(named, cal.ForVerdict(id).PlayerBody);
         Assert.Equal((LabPlayer, LabPlayer), (none.GenerousScope?.Player, none.StrictScope?.Player));
-        var plain = AccessCalibration.ReadFile(ShippedPath).ForScope(id, new AccessScopeClaim());
+        var plain = AccessCalibration.ReadFile(ShippedPath).ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
         Assert.Equal((plain.Band, plain.GenerousHeldOpen, plain.StrictHeldOpen), (none.Band, none.GenerousHeldOpen, none.StrictHeldOpen));
         // the same body, its form id written either way: as before
         foreach (var same in new[] { LabPlayer, LabPlayer with { RaceForm = "0x13746" } })
         {
-            var v = cal.ForScope(id, new AccessScopeClaim(Player: same));
+            var v = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, Player: same));
             Assert.Equal((none.Band, none.GenerousHeldOpen, none.StrictHeldOpen, none.GenerousScope, none.StrictScope),
                          (v.Band, v.GenerousHeldOpen, v.StrictHeldOpen, v.GenerousScope, v.StrictScope));
             Assert.StartsWith(named, v.PlayerBody);
@@ -49,7 +49,7 @@ public partial class AccessCalibrationTests
         // another body: open, with the sentence that names the body measured and the body stated
         foreach (var other in new[] { LabPlayer with { Scale = 1.08f }, LabPlayer with { Race = "High Elf", RaceForm = "0x00013743" }, LabPlayer with { Height = 120f } })
         {
-            var v = cal.ForScope(id, new AccessScopeClaim(Player: other));
+            var v = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, Player: other));
             Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{other}: '{id}' reads as {v.Band}");
             Assert.Equal($"The generous end {N(none.Band.Generous!.Value)} u of '{Q(id)}' is open for this use: its trials measured the lab's player as {LabPlayerWords}, and this use states {other.Words}.",
                          v.GenerousHeldOpen);
@@ -71,12 +71,12 @@ public partial class AccessCalibrationTests
         string id = AccessBehaviours.PlayerJumpGap;
         const string note = "the lab's player, race and height not recorded (a test game)";
         var cal = ReadOrFail(EveryCountWith(id, () => new JsonObject { ["note"] = note }));
-        var none = cal.ForScope(id, new AccessScopeClaim());
-        var plain = AccessCalibration.ReadFile(ShippedPath).ForScope(id, new AccessScopeClaim());
+        var none = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
+        var plain = AccessCalibration.ReadFile(ShippedPath).ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
         Assert.Equal(plain.Band, none.Band);
         Assert.Equal($"The lab's player in the trials of '{Q(id)}': {note}.", none.PlayerBody);
         Assert.Equal(note, none.StrictScope?.PlayerNote);
-        var v = cal.ForScope(id, new AccessScopeClaim(Player: LabPlayer));
+        var v = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, Player: LabPlayer));
         Assert.True(new AccessBand(null, false, null, false) == v.Band, $"'{id}' reads as {v.Band}");
         Assert.Equal($"The strict end {N(plain.Band.Strict!.Value)} u of '{Q(id)}' is open for this use: its trials name no one recorded player body ({note}), and this use states {LabPlayerWords}.",
                      v.StrictHeldOpen);
@@ -134,6 +134,7 @@ public partial class AccessCalibrationTests
         var cal = AccessCalibration.ReadFile(ShippedPath);
         // exactly these rows name the lab's player
         Assert.Equal(PlayerBodyRows.Order(StringComparer.Ordinal), cal.Entries.Values.Where(e => e.PlayerBody is not null).Select(e => e.Id).Order(StringComparer.Ordinal));
+        int endsRead = 0;
         foreach (var id in PlayerBodyRows)
         {
             var e = cal.Entry(id);
@@ -147,7 +148,9 @@ public partial class AccessCalibrationTests
                 }
                 else Assert.Equal(LabPlayer, c.Player);
             }
-            var claim = new AccessScopeClaim(LedgeHeight: e.AppliesTo?.LedgeHeight?.Low);
+            foreach (var pace in new AccessPace?[] { null, AccessPace.Walk, AccessPace.Run, AccessPace.Sprint, AccessPace.Standing })
+            {
+            var claim = new AccessScopeClaim(LedgeHeight: e.AppliesTo?.LedgeHeight?.Low, Pace: pace);
             var none = cal.ForScope(id, claim);
             var same = cal.ForScope(id, claim with { Player = LabPlayer });
             var other = cal.ForScope(id, claim with { Player = LabPlayer with { Race = "High Elf", RaceForm = "0x00013743", Scale = 1.08f } });
@@ -172,11 +175,14 @@ public partial class AccessCalibrationTests
                     Assert.Contains("its trials name no one recorded player body", sameHeld, StringComparison.Ordinal);
                 }
                 Assert.Contains("its trials", side == "generous" ? other.GenerousHeldOpen : other.StrictHeldOpen, StringComparison.Ordinal);
+                endsRead++;
+            }
             }
         }
+        Assert.True(endsRead >= 20, $"only {endsRead} settled ends were read for the lab's player");
         // pins: games c3 and c3c recorded the same body in their own start-up step, so the 60 u step reads as before for it
-        var step = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60));
-        var stepSame = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60, Player: LabPlayer));
+        var step = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60, Pace: AccessPace.Standing));
+        var stepSame = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60, Pace: AccessPace.Standing, Player: LabPlayer));
         Assert.Equal((64f, 64f), (step.Band.Strict, stepSame.Band.Strict));
         Assert.Equal($"The lab's player in the trials of '{Q("player.jump.step-landing")}': {LabPlayerWords} (games c3, c3c).", step.PlayerBody);
         // the 0.95 and 1.08 attempts are named apart in the step-up row's answer
@@ -184,8 +190,8 @@ public partial class AccessCalibrationTests
         // the gap and the body height's generous end rest on the lab's player: as before for that body
         foreach (var id in new[] { AccessBehaviours.PlayerJumpGap, AccessBehaviours.PlayerJumpRunningHeight })
         {
-            var a = cal.ForScope(id, new AccessScopeClaim());
-            var b = cal.ForScope(id, new AccessScopeClaim(Player: LabPlayer));
+            var a = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
+            var b = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, Player: LabPlayer));
             Assert.Equal((a.Band, a.GenerousHeldOpen, a.StrictHeldOpen), (b.Band, b.GenerousHeldOpen, b.StrictHeldOpen));
             Assert.StartsWith($"The lab's player in the trials of '{Q(id)}': {LabPlayerWords} (games ", a.PlayerBody);
         }

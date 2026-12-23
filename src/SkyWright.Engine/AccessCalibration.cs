@@ -318,12 +318,13 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     /// that the file's "earlierSourceRows" does not name. Decided by that named source, never by the counts (plan 13.25 (1)).</summary>
     public bool UnderLabRule { get; init; }
     /// <summary>The band as the detectors read it: a measured end the lab's rule has not settled is open, with its reason. A
-    /// row with a scope of trials reads open here, with the reason; its ends are read through <see cref="ScopedVerdict"/>.</summary>
+    /// row with a scope of trials reads open here, with the reason; its ends are read through <see cref="ScopedVerdict"/>. An end
+    /// settled only at named paces is open here too, because this view names no pace.</summary>
     public AccessVerdictBand Verdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
     /// <summary>What the row's ends were measured on ("appliesTo"); null when the row states none.</summary>
     public AccessRowScope? AppliesTo { get; init; }
-    /// <summary>The band a caller whose stated scope matches <see cref="AppliesTo"/> reads (the lab's rule applied as in
-    /// <see cref="Verdict"/>); the same as <see cref="Verdict"/> for a row with no scope. A row that lists NPC bodies gives
+    /// <summary>The band the lab's rule gives on the row's counts, each end with the scope of its trials, before the pace and player
+    /// of any use are read; a detector reads it through <see cref="AccessCalibration.ForScope"/> only. A row that lists NPC bodies gives
     /// each body's band in <see cref="BodyVerdicts"/>, and this one is held open.</summary>
     public AccessVerdictBand ScopedVerdict { get; init; } = new(new AccessBand(null, false, null, false), null, null);
     /// <summary>For a row whose scope lists NPC bodies, each body's band, read from its own counts; empty otherwise.</summary>
@@ -403,20 +404,56 @@ public sealed class AccessCalibration
     public AccessBand Band(string id) => Entry(id).Band;
     /// <summary>The band a verdict may use (plan 13.19 (3)): an end that rests on this lab's games is open until the lab's
     /// rule settles it, and the reason says why. A model row reads as open at both ends (plan 13.41 (3)); its value is read
-    /// only through <see cref="ModelValue"/>, by the rule it names.</summary>
+    /// only through <see cref="ModelValue"/>, by the rule it names. It states no pace, so an end settled only at named paces is open
+    /// here; a detector that judges a use at a pace reads <see cref="ForScope"/>.</summary>
     public AccessVerdictBand ForVerdict(string id) => Entry(id).Verdict;
     /// <summary>The band a verdict may use for one use whose scope the detector states (plan 13.48 (2), (4)): a row that states
     /// what its ends were measured on gives them only when the claim matches every part of it, and otherwise reads open with the
-    /// reason; a row with no scope reads as <see cref="ForVerdict"/>.</summary>
+    /// reason; a row with no scope is read by the pace and the player the claim states. A claim that states no pace gets no end whose
+    /// every settling count ran at a named pace (coordinator, turn 14 item 11a): <see cref="PacesMeasured"/> says which to state.</summary>
     public AccessVerdictBand ForScope(string id, AccessScopeClaim claim)
     {
         var e = Entry(id);
-        var v = e.AppliesTo is null ? e.Verdict
+        var v = e.AppliesTo is null ? e.ScopedVerdict
             : OutsideScope(id, e.Row, e.AppliesTo, claim) is { } outside ? HeldForScope(outside, e.MoreStrict)
             : e.AppliesTo.Actors.Count == 0 ? e.ScopedVerdict : e.BodyVerdicts.First(b => b.Actor.Matches(claim.Actor!)).Verdict;
         if (claim?.Player is { } stated && e.PlayerBody is not null) v = ForPlayer(id, e.Unit ?? "", v, stated);
         if (e.PlayerBody is { } bodies) v = v with { PlayerBody = bodies };
-        return Plain(claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace, HeldAt(e, pace)) : v);
+        return Plain(claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace, HeldAt(e, pace)) : WithoutPace(id, e.Unit ?? "", v));
+    }
+
+    /// <summary>The paces of the trials that settle a row's ends, each once, in the order of <see cref="AccessPace"/>: what a detector may state for a use it judges
+    /// at that pace. Empty where no settling count names one pace.</summary>
+    public IReadOnlyList<AccessPace> PacesMeasured(string id)
+    {
+        var e = Entry(id);
+        return e.BodyVerdicts.Select(b => b.Verdict).Append(e.ScopedVerdict)
+                .SelectMany(v => SettledBy(v.GenerousSettledBy, v.GenerousScope).Concat(SettledBy(v.StrictSettledBy, v.StrictScope)).Concat(v.MoreStrict.Where(m => m.Scope is not null).Select(m => m.Scope!)))
+                .Where(s => s.Pace is not null).Select(s => s.Pace!.Value).Distinct().Order().ToList();
+    }
+
+    /// <summary>The scopes that settled an end: every count that settles it on its own, else the one scope the view carries.</summary>
+    static IReadOnlyList<AccessTrialScope> SettledBy(IReadOnlyList<AccessTrialScope> all, AccessTrialScope? one) =>
+        all.Count > 0 ? all : one is null ? Array.Empty<AccessTrialScope>() : [one];
+
+    /// <summary>The band for a use that states no pace (coordinator, turn 14 item 11a): an end that only counts at named paces settle
+    /// is open, with the reason, whether the row was measured at one pace or its counts differ by pace. An end that also rests on a
+    /// count whose trials ran at no one pace, or that names none, belongs to no pace and stays.</summary>
+    static AccessVerdictBand WithoutPace(string id, string unit, AccessVerdictBand v)
+    {
+        string? Why(string side, float? end, IReadOnlyList<AccessTrialScope> by) => end is not { } at || by.Count == 0 || by.Any(s => s.Pace is null) ? null
+            : $"The {side} end {Num(at)} {unit} of '{id}' is open for this use: the pace was not stated, and its trials were "
+              + string.Join(" and ", by.Select(s => s.Pace!.Value).Distinct().Order().Select(PaceWords)) + ".";
+        string? gw = Why("generous", v.Band.Generous, SettledBy(v.GenerousSettledBy, v.GenerousScope));
+        string? sw = Why("strict", v.Band.Strict, SettledBy(v.StrictSettledBy, v.StrictScope));
+        if (gw is not null)
+            v = v with { Band = v.Band with { Generous = null, GenerousInclusive = false }, GenerousHeldOpen = gw, GenerousScope = null, GenerousSettledBy = Array.Empty<AccessTrialScope>() };
+        if (sw is not null)
+            v = v with { Band = v.Band with { Strict = null, StrictInclusive = false }, StrictHeldOpen = sw, StrictScope = null, StrictSettledBy = Array.Empty<AccessTrialScope>() };
+        return v.MoreStrict.Count == 0 ? v : v with
+        {
+            MoreStrict = v.MoreStrict.Select(m => Why("strict", m.Value, SettledBy(Array.Empty<AccessTrialScope>(), m.Scope)) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList(),
+        };
     }
 
     /// <summary>The band for a use that needs <paramref name="pace"/> (plan 13.61 (2)): an end stays when a count at that pace
@@ -425,9 +462,6 @@ public sealed class AccessCalibration
     /// every count at that pace that is held open (<paramref name="held"/>), which says what its trials did show.</summary>
     static AccessVerdictBand AtPace(string id, string unit, AccessVerdictBand v, AccessPace pace, IReadOnlyList<string> held)
     {
-        // the scopes that settled an end: every count that settles it on its own, else the one scope the view carries
-        static IReadOnlyList<AccessTrialScope> By(IReadOnlyList<AccessTrialScope> all, AccessTrialScope? one) =>
-            all.Count > 0 ? all : one is null ? Array.Empty<AccessTrialScope>() : [one];
         AccessTrialScope? At(IReadOnlyList<AccessTrialScope> by) => by.FirstOrDefault(s => s.Pace == pace);
         string? Why(string side, float end, IReadOnlyList<AccessTrialScope> by)
         {
@@ -441,10 +475,10 @@ public sealed class AccessCalibration
                    + string.Concat(reads.Select(r => " " + r))
                    + string.Concat(held.Select(h => " " + h));
         }
-        var gBy = By(v.GenerousSettledBy, v.GenerousScope); var sBy = By(v.StrictSettledBy, v.StrictScope);
+        var gBy = SettledBy(v.GenerousSettledBy, v.GenerousScope); var sBy = SettledBy(v.StrictSettledBy, v.StrictScope);
         string? gw = v.Band.Generous is { } g ? Why("generous", g, gBy) : null;
         string? sw = v.Band.Strict is { } st ? Why("strict", st, sBy) : null;
-        var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, By(Array.Empty<AccessTrialScope>(), m.Scope)) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
+        var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, SettledBy(Array.Empty<AccessTrialScope>(), m.Scope)) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
         // an end already open keeps its reason, and a caller at this pace also reads what each count at this pace that is held
         // open did show (reviewer, turn 13 item 5 point 1)
         string? WithHeld(string? reason) => held.Count == 0 ? reason
@@ -468,8 +502,6 @@ public sealed class AccessCalibration
     /// sentence that names the body its trials measured, or why none was recorded, and the body this use states.</summary>
     static AccessVerdictBand ForPlayer(string id, string unit, AccessVerdictBand v, AccessPlayerBody stated)
     {
-        static IReadOnlyList<AccessTrialScope> By(IReadOnlyList<AccessTrialScope> all, AccessTrialScope? one) =>
-            all.Count > 0 ? all : one is null ? Array.Empty<AccessTrialScope>() : [one];
         bool On(AccessTrialScope s) => s.Player is { } p && p.Matches(stated);
         string? Why(string side, float end, IReadOnlyList<AccessTrialScope> by)
         {
@@ -481,10 +513,10 @@ public sealed class AccessCalibration
                       : $"its trials name no one recorded player body ({(notes.Count > 0 ? string.Join("; ", notes) : "none stated")})")
                    + $", and this use states {stated.Words}.";
         }
-        var gBy = By(v.GenerousSettledBy, v.GenerousScope); var sBy = By(v.StrictSettledBy, v.StrictScope);
+        var gBy = SettledBy(v.GenerousSettledBy, v.GenerousScope); var sBy = SettledBy(v.StrictSettledBy, v.StrictScope);
         string? gw = v.Band.Generous is { } g ? Why("generous", g, gBy) : null;
         string? sw = v.Band.Strict is { } st ? Why("strict", st, sBy) : null;
-        var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, By(Array.Empty<AccessTrialScope>(), m.Scope)) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
+        var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, SettledBy(Array.Empty<AccessTrialScope>(), m.Scope)) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
         IReadOnlyList<AccessTrialScope> Only(IReadOnlyList<AccessTrialScope> by) => by.Where(On).ToList() is { Count: > 0 } l ? l : Array.Empty<AccessTrialScope>();
         return v with
         {
@@ -944,7 +976,7 @@ public sealed class AccessCalibration
             : appliesTo.Actors.Select(a => new AccessBodyVerdict(a, Rule(counts.Where(k => k.Actor is { } kb ? kb.Matches(a) : appliesTo.Actors.Count == 1).ToList()))).ToList();
         // a row that states what its ends were measured on gives them only through ForScope, to a caller whose scope matches;
         // every other reader gets the row open with the reason (plan 13.48 (2), (4))
-        var verdict = appliesTo is null ? ruled : HeldForScope(OutsideScope(id, rowName, appliesTo, null)!, moreMeasured);
+        var verdict = appliesTo is null ? WithoutPace(id, unit, ruled) : HeldForScope(OutsideScope(id, rowName, appliesTo, null)!, moreMeasured);
         if (bodyVerdicts.Count > 0) ruled = verdict;
 
         var evidence = new List<string>();
