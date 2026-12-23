@@ -152,4 +152,35 @@ public partial class AccessCalibrationTests
         foreach (var at in new[] { 256f, 320 })
             Assert.Contains(cal.Entry(AccessBehaviours.PlayerJumpGap).Counts, c => c.At.SequenceEqual([at]) && c.Games.Any(g => g.Game == "c4b") && c.Numerator == 4 && c.Denominator == 4);
     }
+
+    [Fact]
+    public void The_run_up_and_step_roof_rows_say_what_their_trials_landed_on_as_machine_fields()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        AccessLanding L(string kind, float? h, float d) => new(kind, h, d);
+        Assert.Equal([L("closed box", 99.3f, 768), L("closed box", 99.3f, 768), L("closed box", 99.3f, 768), L("ledge", 112, 768)], cal.Entry(AccessBehaviours.PlayerJumpRunUp).Counts.Select(c => c.Landing!));
+        Assert.All(cal.Entry(AccessBehaviours.PlayerJumpGapRunUp).Counts, c => Assert.Equal(L("far floor", null, 768), c.Landing));
+        Assert.All(cal.Entry(AccessBehaviours.PlayerJumpStepRoof).Counts, c => Assert.Equal(L("step", 60, 63.988f), c.Landing));
+        // a settled end carries it, so a check reads the field with the end
+        var up = cal.ForScope(AccessBehaviours.PlayerJumpRunUp, new AccessScopeClaim(Pace: AccessPace.Run));
+        Assert.Equal(L("closed box", 99.3f, 768), up.StrictScope!.Landing);
+        Assert.Equal(L("ledge", 112, 768), Assert.Single(up.MoreStrict).Scope!.Landing);
+        foreach (var id in AccessBehaviours.StatesLanding)
+            Assert.Contains($"of '{id}' does not state the kind and the depth of what its trials landed on", Refused(ShippedWith(id, o => o["counts"]!.AsArray()[^1]!.AsObject().Remove("landing"))), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_step_roof_ends_hold_only_for_the_depth_of_top_they_were_measured_on()
+    {
+        string id = AccessBehaviours.PlayerJumpStepRoof;
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        Assert.Equal(new AccessSpan(63.988f, 63.988f), cal.Entry(id).AppliesTo!.TopDepth);
+        AccessVerdictBand At(float? depth) => cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 60, TopDepth: depth, Pace: AccessPace.Standing));
+        Assert.Equal(207.65f, At(63.988f).Band.Strict);
+        Assert.Equal(NoEnd, At(128).Band);
+        Assert.Contains("hold only for a top 63.988 u deep, the depth its trials landed on; this use's top is 128 u deep", At(128).StrictHeldOpen, StringComparison.Ordinal);
+        Assert.Equal(NoEnd, At(null).Band);
+        Assert.Contains("the depth of the top was not stated for this use", At(null).StrictHeldOpen, StringComparison.Ordinal);
+        Assert.Contains("the depth of the top they landed on", Refused(ShippedWith(id, o => o["appliesTo"]!.AsObject().Remove("topDepth"))), StringComparison.Ordinal);
+    }
 }

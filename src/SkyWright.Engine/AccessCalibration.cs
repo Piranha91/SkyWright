@@ -78,6 +78,9 @@ public static class AccessBehaviours
     public static readonly IReadOnlySet<string> PerSetup = new HashSet<string>(StringComparer.Ordinal)
         { PlayerJumpStandingHeight, PlayerJumpRunningHeight, PlayerJumpGap, PlayerDropNoDamage, PlayerJumpCeiling, PlayerGapWithoutJump };
 
+    /// <summary>Rows whose ends hold only for what their trials landed on: every count states it as machine fields.</summary>
+    public static readonly IReadOnlySet<string> StatesLanding = new HashSet<string>(StringComparer.Ordinal) { PlayerJumpRunUp, PlayerJumpGapRunUp, PlayerJumpStepRoof };
+
     /// <summary>The id of a behaviour under a setup ("ordinary" is the plain id).</summary>
     public static string ForSetup(string id, string setup) =>
         setup == MovementSetup.OrdinaryName ? id
@@ -227,9 +230,10 @@ public sealed record AccessActorScope(AccessNpcBodyKind Body, float RaceHeight, 
 /// body with its own counts; empty when the row states none; plan 13.67 (2), 13.69), the collision
 /// layer of the bodies its trials measured, the conditions every trial had (names from <see cref="AccessScopeConditions"/>), and
 /// the range of eye distances its trials looked from ("eyeDistance", u from the eye to the target), and the range of ledge
-/// heights its jumps landed on ("ledgeHeight", u above the take-off floor; plan 13.72 B), each null where it states none.
+/// heights its jumps landed on ("ledgeHeight", u above the take-off floor; plan 13.72 B), and the range of depths of those tops
+/// behind their edge ("topDepth", u; plan 13.144 ruling 3), each null where it states none.
 /// A row with one gives its ends only to a caller whose stated scope matches every part (<see cref="AccessCalibration.ForScope"/>).</summary>
-public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, string? Layer, IReadOnlyList<string> Conditions, AccessSpan? EyeDistance = null, AccessSpan? LedgeHeight = null);
+public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, string? Layer, IReadOnlyList<string> Conditions, AccessSpan? EyeDistance = null, AccessSpan? LedgeHeight = null, AccessSpan? TopDepth = null);
 
 /// <summary>The scope a detector states for one use: the body of the NPC it judges, the collision layer of the body it judges,
 /// the conditions it has established for the use (names from <see cref="AccessScopeConditions"/>), and the distance in u from the
@@ -649,6 +653,9 @@ public sealed class AccessCalibration
                        ? y > ledge.High ? $"this use's ledge is {Num(y)} u, and jumps onto a ledge this high were not measured under a roof"
                                         : $"this use's ledge is {Num(y)} u, lower than any its trials jumped onto"
                        : "no ledge height was stated for this use") + ", so neither end is settled for it.";
+        if (scope.TopDepth is { } top && (claim?.TopDepth is not { } t || !float.IsFinite(t) || t < top.Low - PointTolerance || t > top.High + PointTolerance))
+            return $"The ends of '{id}' hold only for a top {(top.Low == top.High ? Num(top.Low) : $"{Num(top.Low)} to {Num(top.High)}")} u deep, the depth its trials landed on; "
+                   + $"{(claim?.TopDepth is { } z && float.IsFinite(z) ? $"this use's top is {Num(z)} u deep" : "the depth of the top was not stated for this use")}, so neither end is settled for it.";
         return null;
     }
 
@@ -945,6 +952,15 @@ public sealed class AccessCalibration
                        { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null,
                          PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null, Player = player, PlayerNote = playerNote, Landing = landing, Limits = limits.Length > 0 ? limits.Trim() : null });
         }
+        // the rows whose ends hold only for what their trials landed on say it as machine fields on every count (plan 13.144 rulings 2
+        // and 3), so no check has to read it out of a sentence
+        if (purpose == "shipped" && AccessBehaviours.StatesLanding.Contains(id))
+        {
+            if (counts.FirstOrDefault(k => k.Landing is null) is { } none)
+                throw Refuse(source, $"the count '{none.Class}' of '{id}' does not state the kind and the depth of what its trials landed on");
+            if (id == AccessBehaviours.PlayerJumpStepRoof && anyEnd && appliesTo?.TopDepth is null)
+                throw Refuse(source, $"'{id}' does not state in its scope of trials the depth of the top they landed on");
+        }
         // a row measured at single values: each count at a value holds that one value, with the pace of its trials, and either every
         // one of them names what its trials landed on or none does, so a use is never read from a count that hides its scope
         if (status == "points")
@@ -1187,8 +1203,9 @@ public sealed class AccessCalibration
         }
         var eye = Span(a, "eyeDistance", $"the scope of trials of '{id}'", source);
         var ledge = Span(a, "ledgeHeight", $"the scope of trials of '{id}'", source);
-        if (actors.Count == 0 && layer.Length == 0 && conditions.Count == 0 && eye is null && ledge is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
-        return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye, ledge);
+        var top = Span(a, "topDepth", $"the scope of trials of '{id}'", source);
+        if (actors.Count == 0 && layer.Length == 0 && conditions.Count == 0 && eye is null && ledge is null && top is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
+        return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye, ledge, top);
     }
 
     /// <summary>One NPC body as the file gives it: its kind, race height, own height setting, placed scale, underside and gait.</summary>

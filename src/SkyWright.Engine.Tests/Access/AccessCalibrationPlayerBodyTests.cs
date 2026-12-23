@@ -151,7 +151,7 @@ public partial class AccessCalibrationTests
             }
             foreach (var pace in new AccessPace?[] { null, AccessPace.Walk, AccessPace.Run, AccessPace.Sprint, AccessPace.Standing })
             {
-            var claim = new AccessScopeClaim(LedgeHeight: e.AppliesTo?.LedgeHeight?.Low, Pace: pace);
+            var claim = new AccessScopeClaim(LedgeHeight: e.AppliesTo?.LedgeHeight?.Low, TopDepth: e.AppliesTo?.TopDepth?.Low, Pace: pace);
             var none = cal.ForScope(id, claim);
             var same = cal.ForScope(id, claim with { Player = LabPlayer });
             var other = cal.ForScope(id, claim with { Player = LabPlayer with { Race = "High Elf", RaceForm = "0x00013743", Scale = 1.08f } });
@@ -182,8 +182,8 @@ public partial class AccessCalibrationTests
         }
         Assert.True(endsRead >= 20, $"only {endsRead} settled ends were read for the lab's player");
         // pins: games c3 and c3c recorded the same body in their own start-up step, so the 60 u step reads as before for it
-        var step = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60, Pace: AccessPace.Standing));
-        var stepSame = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60, Pace: AccessPace.Standing, Player: LabPlayer));
+        var step = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(TopDepth: 63.988f, LedgeHeight: 60, Pace: AccessPace.Standing));
+        var stepSame = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(TopDepth: 63.988f, LedgeHeight: 60, Pace: AccessPace.Standing, Player: LabPlayer));
         Assert.Equal((64f, 64f), (step.Band.Strict, stepSame.Band.Strict));
         Assert.Equal($"The lab's player in the trials of '{Q("player.jump.step-landing")}': {LabPlayerWords} (games c3, c3c, c4a2, c4b).", step.PlayerBody);
         // the 0.95 and 1.08 attempts are named apart in the step-up row's answer

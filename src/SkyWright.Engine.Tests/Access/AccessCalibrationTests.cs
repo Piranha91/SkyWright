@@ -2021,7 +2021,7 @@ public partial class AccessCalibrationTests
                      + " " + Assert.Single(e.Counts, k => k.At.Count == 0 && k.HeldOpen is not null).HeldOpen,
                      running.StrictHeldOpen);
         // the generous end is open at any pace for the row's own reason; each pace also reads what its own held-open counts showed
-        string rowReason = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 60)).GenerousHeldOpen!;
+        string rowReason = cal.ForScope(id, new AccessScopeClaim(TopDepth: 63.988f, LedgeHeight: 60)).GenerousHeldOpen!;
         foreach (var (v, pace, n) in new[] { (standing, AccessPace.Standing, 1), (running, AccessPace.Run, 5) })
         {
             var held = e.Counts.Where(k => k.HeldOpen is not null && k.Scope!.Pace == pace).Select(k => " " + k.HeldOpen).ToList();
@@ -2049,12 +2049,12 @@ public partial class AccessCalibrationTests
         static bool Credited(AccessVerdictBand v, float roof) => v.Band.Strict is { } s && roof >= s;
         static bool Lost(AccessVerdictBand v, float roof) => v.Band.Generous is { } g && roof <= g;
         // standing: 207.65 u settled with its scope; the strict pass credits nothing lower
-        var standing = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 60));
+        var standing = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, TopDepth: 63.988f, LedgeHeight: 60));
         Assert.Equal(((float?)207.65f, true, AccessPace.Standing), (standing.Band.Strict, standing.Band.StrictInclusive, standing.StrictScope?.Pace));
         Assert.True(Credited(standing, 207.65f) && Credited(standing, 223.65f));
         Assert.False(Credited(standing, 191.65f) || Credited(standing, 175.65f) || Credited(standing, 200f));
         // the lower roofs give no loss at either pace: a jump that was not measured remains open
-        var running = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, LedgeHeight: 60));
+        var running = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, TopDepth: 63.988f, LedgeHeight: 60));
         foreach (var v in new[] { standing, running })
         {
             Assert.False(Lost(v, 191.65f) || Lost(v, 175.65f) || Lost(v, 200f));
@@ -2074,7 +2074,7 @@ public partial class AccessCalibrationTests
         Assert.Equal([207.65f, 191.65f, 175.65f], e.Observations.Select(o => o.Low));
         Assert.All(e.Observations, o => Assert.Contains("the roof's underside less 142.35 u", o.Context, StringComparison.Ordinal));
         Assert.All(e.Observations, o => Assert.Contains("lends no end to any other roof or ledge height", o.Context, StringComparison.Ordinal));
-        var on64 = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 64));
+        var on64 = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, TopDepth: 63.988f, LedgeHeight: 64));
         Assert.Equal(new AccessBand(null, false, null, false), on64.Band);
         Assert.Contains("hold only for a jump onto a ledge 60 u high", on64.StrictHeldOpen, StringComparison.Ordinal);
         Assert.Equal(new AccessBand(null, false, null, false), cal.ForVerdict(id).Band);
@@ -2164,13 +2164,13 @@ public partial class AccessCalibrationTests
         foreach (var id in new[] { AccessBehaviours.PlayerJumpStepLanding, AccessBehaviours.PlayerJumpStepRoof })
         {
             var e = cal.Entry(id);
-            var plain = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 60));
+            var plain = cal.ForScope(id, new AccessScopeClaim(TopDepth: 63.988f, LedgeHeight: 60));
             Assert.Null(plain.Band.Generous);
             foreach (var pace in new[] { AccessPace.Run, AccessPace.Standing })
             {
                 var held = e.Counts.Where(k => k.HeldOpen is not null && k.Scope?.Pace == pace).Select(k => k.HeldOpen!).Distinct().ToList();
                 Assert.NotEmpty(held);
-                var v = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 60, Pace: pace));
+                var v = cal.ForScope(id, new AccessScopeClaim(TopDepth: 63.988f, LedgeHeight: 60, Pace: pace));
                 Assert.Null(v.Band.Generous);
                 Assert.StartsWith(plain.GenerousHeldOpen!, v.GenerousHeldOpen);
                 foreach (var h in held) { Assert.Contains(h, v.GenerousHeldOpen, StringComparison.Ordinal); checkedSides++; }
@@ -2180,7 +2180,7 @@ public partial class AccessCalibrationTests
         }
         Assert.True(checkedSides >= 6, $"only {checkedSides} held sentences were checked");
         // a caller stating no pace reads the row's own reason alone, as before
-        var none = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60));
+        var none = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(TopDepth: 63.988f, LedgeHeight: 60));
         Assert.Equal(cal.Entry(AccessBehaviours.PlayerJumpStepLanding).ScopedVerdict.GenerousHeldOpen, none.GenerousHeldOpen);
         Assert.All(cal.Entry(AccessBehaviours.PlayerJumpStepLanding).Counts.Where(k => k.HeldOpen is not null),
                    k => Assert.DoesNotContain(k.HeldOpen!, none.GenerousHeldOpen, StringComparison.Ordinal));
@@ -2232,7 +2232,7 @@ public partial class AccessCalibrationTests
         }
         Assert.True(read > 500, $"only {read} sentences were read");
         // pins: the row is named by what it measures
-        var roof = cal.ForScope(AccessBehaviours.PlayerJumpStepRoof, new AccessScopeClaim(LedgeHeight: 60, Pace: AccessPace.Run));
+        var roof = cal.ForScope(AccessBehaviours.PlayerJumpStepRoof, new AccessScopeClaim(TopDepth: 63.988f, LedgeHeight: 60, Pace: AccessPace.Run));
         Assert.StartsWith($"The strict end 207.65 u of '{cal.Entry(AccessBehaviours.PlayerJumpStepRoof).Quantity}' is open for this use", roof.StrictHeldOpen);
         var corridor = cal.ForScope(AccessBehaviours.NpcCorridorGap, new AccessScopeClaim());
         Assert.StartsWith("The ends of 'the narrowest opening in a flat-faced wall 32 u deep that a walking NPC passes through, approaching on its centre line' hold only", corridor.GenerousHeldOpen);

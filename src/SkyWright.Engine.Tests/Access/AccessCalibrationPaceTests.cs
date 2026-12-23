@@ -54,7 +54,7 @@ public partial class AccessCalibrationTests
             var bodies = e.AppliesTo?.Actors is { Count: > 0 } a ? a.Select(x => (AccessActorScope?)x) : [null];
             foreach (var body in bodies)
             {
-                var claim = new AccessScopeClaim(body, e.AppliesTo?.Layer, AccessScopeConditions.All, e.AppliesTo?.EyeDistance?.Low, LedgeHeight: e.AppliesTo?.LedgeHeight?.Low);
+                var claim = new AccessScopeClaim(body, e.AppliesTo?.Layer, AccessScopeConditions.All, e.AppliesTo?.EyeDistance?.Low, LedgeHeight: e.AppliesTo?.LedgeHeight?.Low, TopDepth: e.AppliesTo?.TopDepth?.Low);
                 var v = cal.ForScope(e.Id, claim);
                 var settled = body is null ? e.ScopedVerdict : e.BodyVerdicts.Single(b => b.Actor.Matches(body)).Verdict;
                 foreach (var (end, by, held) in new[] { (v.Band.Generous, settled.GenerousSettledBy, v.GenerousHeldOpen), (v.Band.Strict, settled.StrictSettledBy, v.StrictHeldOpen) })
