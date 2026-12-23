@@ -18,8 +18,8 @@ public class AccessJoinFileTests
     {
         var steps = new List<Func<ResultBuilder, ResultBuilder>>
         {
-            x => wallGone ? x.Accessible(Npc("000A01")) : x.Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])),
-            x => wallGone ? x.Accessible(Npc("000A02")) : x.Lost(Npc("000A02"), new Rep([Wall], Restores: [Edge(1, 2)])),
+            x => wallGone ? x.Accessible(Npc("000A01")) : x.Lost(Npc("000A01"), new Rep([Wall], Restores: [Blocks(Wall)])),
+            x => wallGone ? x.Accessible(Npc("000A02")) : x.Lost(Npc("000A02"), new Rep([Wall], Restores: [Blocks(Wall)])),
             x => x.Lost(Npc("000A03"), new Rep([BoxA, BoxB], Needed: [BoxA, BoxB])),
             x => x.Accessible(Npc("000A04")),
             x => x.NotAssessedAt(Npc("000A05"), AccessStep.WalkingGroundAtUsePoint),
@@ -32,7 +32,7 @@ public class AccessJoinFileTests
     }
 
     static AccessCheckResult PlayerResult(string calibration = "aaaa") =>
-        new ResultBuilder(AccessCheckKind.PlayerAccess, Config(calibration)).Lost(Player("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])).Build();
+        new ResultBuilder(AccessCheckKind.PlayerAccess, Config(calibration)).Lost(Player("000A01"), new Rep([Wall], Restores: [Blocks(Wall)])).Build();
 
     static AccessCheckFile NpcFile(AccessCheckResult? r, AccessProgramState state = AccessProgramState.Ran) =>
         new(AccessCheckKind.NpcAccess, state, AccessArms.Combined, "inputs-1")
@@ -49,7 +49,7 @@ public class AccessJoinFileTests
     [Fact]
     public void A_warning_hosted_by_another_checks_proven_row_is_counted_by_its_host_and_not_again()
     {
-        OtherCheckRow host = new("functional.route-connectivity", "route-1", Edge(1, 2), null);
+        OtherCheckRow host = new("functional.route-connectivity", "route-1", Blocks(Wall), null);
         var saved = AccessJoinStep.Make(NpcFile(NpcResult()), PlayerFile(PlayerResult()), [host]);
         var j = saved.Join;
         Assert.Equal("route-1", j.Warnings.Single(w => w.Units.Contains(Wall)).HostedBy);
@@ -65,7 +65,7 @@ public class AccessJoinFileTests
     public void A_refused_join_lists_each_checks_own_findings_under_its_own_label_and_no_combined_count()
     {
         // 13.117 B: the receipts disagree on the inputs; the NPC result holds one loss, the player result another
-        var npc = new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])).Build();
+        var npc = new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Lost(Npc("000A01"), new Rep([Wall], Restores: [Blocks(Wall)])).Build();
         var player = new ResultBuilder(AccessCheckKind.PlayerAccess, Config()).Lost(Player("000A02"), new Rep([BoxA])).Build();
         var saved = AccessJoinStep.Make(NpcFile(npc), PlayerFile(player) with { InputDigest = "inputs-2" }, []);
         var j = saved.Join;
@@ -90,7 +90,7 @@ public class AccessJoinFileTests
     public void A_measured_loss_with_no_proved_cause_is_in_the_file_and_counted_in_every_state()
     {
         // 13.117 B: the unknown row, joined, in a view of one check, and in a refused join
-        var npc = new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])).Lost(Npc("000A09")).Build();
+        var npc = new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Lost(Npc("000A01"), new Rep([Wall], Restores: [Blocks(Wall)])).Lost(Npc("000A09")).Build();
         var states = new[]
         {
             AccessJoinStep.Make(NpcFile(npc), PlayerFile(PlayerResult()), []),
@@ -161,7 +161,7 @@ public class AccessJoinFileTests
     [Fact]
     public void The_saved_join_is_byte_identical_for_the_same_input_in_any_order_of_arrival()
     {
-        OtherCheckRow[] rows = [new("route", "route-2", Edge(1, 2), null), new("route", "route-1", Edge(1, 2), null), new("record.navmesh-override", "o-1", null, "000D09:Strip.esp")];
+        OtherCheckRow[] rows = [new("route", "route-2", Blocks(Wall), null), new("route", "route-1", Blocks(Wall), null), new("record.navmesh-override", "o-1", null, "000D09:Strip.esp")];
         string a = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult()), PlayerFile(PlayerResult()), rows));
         string b = AccessJoinFile.Write(AccessJoinStep.Make(NpcFile(NpcResult(reversed: true)), PlayerFile(PlayerResult()), rows.Reverse().ToArray()));
         Assert.Contains("\"schemaVersion\": 2", a);
@@ -411,7 +411,7 @@ public class AccessJoinFileTests
     public void A_recheck_never_infers_a_repair_from_an_absent_row_or_an_absent_check()
     {
         // the later NPC result does not hold chair 000A01 at all; the player check left no result
-        var later = new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Lost(Npc("000A02"), new Rep([Wall], Restores: [Edge(1, 2)])).Build();
+        var later = new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Lost(Npc("000A02"), new Rep([Wall], Restores: [Blocks(Wall)])).Build();
         var r = Recheck(later, null);
         var earlier = AccessJoinFile.Read(Earlier()).Saved!;
         foreach (var row in earlier.Join.Rows.Where(x => x.Use.Target == "000A01:Chairs.esp"))

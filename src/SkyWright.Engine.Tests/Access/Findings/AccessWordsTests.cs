@@ -149,8 +149,8 @@ public class AccessWordsTests
     [Fact]
     public void A_warning_counted_under_another_checks_row_names_that_row()
     {
-        var npc = Npcs().Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)]));
-        var j = Join(npc, null, null, new OtherCheckRow("route", "route-1", Edge(1, 2), null) { Title = "The way across the hall is cut." });
+        var npc = Npcs().Lost(Npc("000A01"), new Rep([Wall], Restores: [Blocks(Wall)]));
+        var j = Join(npc, null, null, new OtherCheckRow("route", "route-1", Blocks(Wall), null) { Title = "The way across the hall is cut." });
         Assert.Contains("Counted under another check's warning about the same broken connection: The way across the hall is cut.", Assert.Single(j.Warnings).Words!.Notes);
     }
 

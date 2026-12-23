@@ -198,7 +198,7 @@ public sealed class AccessWords
                        .Select(g => g.Count() == 1 ? g.Key : $"{g.Key} ({g.Count()} interactions)").ToList());
     }
 
-    public AccessWarningWords Warning(AccessFinding f, IReadOnlyList<AccessFinding> all, IReadOnlyList<OtherCheckRow> otherRows)
+    public AccessWarningWords Warning(AccessFinding f, IReadOnlyList<AccessFinding> all)
     {
         bool joint = f.Shape == FindingShape.Alternatives;
         string change = And(f.Units.Select(Change).ToList());
@@ -230,8 +230,10 @@ public sealed class AccessWords
         }
         foreach (var o in f.RefersTo.Select(id => all.FirstOrDefault(x => x.FindingId == id)).OfType<AccessFinding>())
             notes.Add($"Some of these interactions are also listed under {And(o.Units.Select(Change).ToList())}.");
-        if (f.HostedBy is { } host)
-            notes.Add(otherRows.FirstOrDefault(r => r.Identity == host)?.Title is { Length: > 0 } hostTitle
+        foreach (var same in f.NotCompared.GroupBy(o => o.Why, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+            notes.Add($"Whether this is the same problem as {(same.Count() > 1 ? $"{same.Count()} other checks' warnings" : same.First().Title is { Length: > 0 } t ? $"another check's warning ({t.TrimEnd('.')})" : "another check's warning")} about this navmesh is still open, because {same.Key}.");
+        if (f.HostedBy is not null)
+            notes.Add(f.HostTitle is { Length: > 0 } hostTitle
                 ? $"Counted under another check's warning about the same broken connection: {hostTitle.TrimEnd('.')}."
                 : "Counted under another check's warning about the same broken connection.");
         return new(title, Cap(change), repair, notes);

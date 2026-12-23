@@ -8,8 +8,11 @@ namespace SkyWright.Engine;
 /// A program that was skipped, stopped, stale, absent or failed leaves the other's impacts in a view labelled as one check
 /// only; a combined count comes only from a verified join.</item>
 /// <item>(b) A finding is hosted by another check's row only when that row names exactly one of the finding's lost connections
-/// (<see cref="AccessConnections.Resolve"/>). A row about another edit of the same navmesh record is a cross-reference, never
-/// a merge. A lead is hosted under a proven finding and never hosts one; an absent host hides nothing.</item>
+/// (<see cref="AccessConnections.Resolve"/>) and is about the same repair: every change of the finding is a navmesh the row's
+/// repair edits, or the object its connection names. A warning whose repair restores the connection with something else as
+/// well keeps that something as its own warning. A row about another edit of the same navmesh record is a cross-reference,
+/// never a merge, and where the two could not be compared the finding says why. A lead is hosted under a proven finding and
+/// never hosts one; an absent host hides nothing.</item>
 /// <item>Totals: warnings by distinct finding id, each lost use once, NPC and player impacts apart.</item>
 /// </list></summary>
 public static class AccessJoin
@@ -89,7 +92,7 @@ public static class AccessJoin
         var keeps = uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Accessible).Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal).ToList();
         // plan 13.116 ruling 1: every sentence is written here, once, from the joined fields and the names
         var words = AccessWords.Of(names, warnings);
-        warnings = warnings.Select(f => f with { Words = words.Warning(f, warnings, otherRows), Impacts = f.Impacts.Select(i => i with { Words = words.Impact(i) }).ToList() }).ToList();
+        warnings = warnings.Select(f => f with { Words = words.Warning(f, warnings), Impacts = f.Impacts.Select(i => i with { Words = words.Impact(i) }).ToList() }).ToList();
         var byUse = uses.DistinctBy(u => AccessIdentity.Use(u.Use)).ToDictionary(u => AccessIdentity.Use(u.Use));
         var rows = grouped.Rows.Select(r => r.FindingId is null ? r with { Words = words.Unattributed(byUse[AccessIdentity.Use(r.Use)]) } : r).ToList();
         var joined = new AccessJoinResult(verified, view, warnings, Totals(warnings, rows, uses, keeps), notLost, [])
@@ -115,30 +118,54 @@ public static class AccessJoin
         var hosts = new List<string>();
         var sameConnection = new List<string>();
         var refers = new List<string>(f.RefersTo);
+        var open = new List<AccessNotCompared>();
+        string? hostTitle = null;
         foreach (var row in otherRows.OrderBy(r => r.CheckId, StringComparer.Ordinal).ThenBy(r => r.Identity, StringComparer.Ordinal))
         {
             bool same = row.LostConnection is { } named && f.LostConnections.Count > 0 && AccessConnections.Resolve(named, f.LostConnections).Match is not null;
-            if (same)
+            if (same && f.Units.All(u => Repairs(row, u)))
             {
                 // a lead is hosted under the proven finding; a proven row of another check hosts it (the first in order, only one)
                 // 13.110 ruling 5: further proven rows naming the same connection are listed on it as cross-references
                 if (row.IsLead) hosts.Add(row.Identity);
-                else if (host is null) host = row.Identity;
+                else if (host is null) (host, hostTitle) = (row.Identity, row.Title);
                 else sameConnection.Add(row.Identity);
                 continue;
             }
             // another edit of the same navmesh record: a cross-reference, never a merge
-            if (row.NavmeshRecord is { } rec && f.Units.Any(u => u.Kind == RepairUnitKind.NavmeshRecord && SameRecord(u.FormKey, rec)))
-                refers.Add(row.Identity);
+            if (!f.Units.Any(u => u.Kind == RepairUnitKind.NavmeshRecord && Repairs(row, u))) continue;
+            refers.Add(row.Identity);
+            if (!same && !row.IsLead && NotCompared(row, f) is { } why) open.Add(new(row.Identity, row.Title, why));
         }
         return f with
         {
             HostedBy = host,
+            HostTitle = hostTitle,
+            NotCompared = open.DistinctBy(o => o.Row).OrderBy(o => o.Row, StringComparer.Ordinal).ToList(),
             Hosts = hosts.Distinct().Order(StringComparer.Ordinal).ToList(),
             RefersTo = refers.Distinct().Order(StringComparer.Ordinal).ToList(),
             SameConnectionRows = sameConnection.Distinct().Order(StringComparer.Ordinal).ToList(),
         };
     }
+
+    /// <summary>Whether undoing <paramref name="unit"/> is a repair of what <paramref name="row"/> reports: an edit of a navmesh the
+    /// row's link joins, or the object the row's connection names.</summary>
+    static bool Repairs(OtherCheckRow row, RepairUnit unit) => unit.Kind switch
+    {
+        RepairUnitKind.NavmeshRecord => row.NavmeshRecord is { } own && SameRecord(unit.FormKey, own) || row.LinkedNavmesh is { } linked && SameRecord(unit.FormKey, linked),
+        RepairUnitKind.PlacedReference => row.LostConnection is { Kind: AccessConnectionKind.Obstacle } o && SameRecord(unit.FormKey, o.Record),
+        _ => false,
+    };
+
+    public const string NoConnectionShown = "which broken connection this repair restores was not shown";
+    public const string SeveralFit = "it fits more than one of the connections this repair restores";
+
+    /// <summary>Why a row about the same navmesh could not be compared with the finding, or null when it was compared and is
+    /// about another connection.</summary>
+    static string? NotCompared(OtherCheckRow row, AccessFinding f) =>
+        row.LostConnection is not { } named ? row.NotComparable
+        : f.LostConnections.Count == 0 ? NoConnectionShown
+        : f.LostConnections.Count(l => l.Problem() is null && l.Same(named)) > 1 ? SeveralFit : null;
 
     static bool SameRecord(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 

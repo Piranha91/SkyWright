@@ -12,7 +12,7 @@ public class AccessCountsTests
     static readonly RepairUnit Wall = Ref("000B01", "Walls.esp"), Box = Ref("000B02", "Box.esp"), Crate = Ref("000B03", "Crate.esp");
 
     static AccessConfigurationIdentity Config() => Cfg() with { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Walls.esp"], [])) };
-    static Rep Cut => new([Wall], Restores: [Edge(1, 2)]);
+    static Rep Cut => new([Wall], Restores: [Blocks(Wall)]);
     static ResultBuilder NpcSide() => new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Lost(Npc("000A01"), Cut).Lost(Npc("000A02"), Cut)
         .Lost(Npc("000A03"), new Rep([Box, Crate], Needed: [Box, Crate])).Lost(Npc("000A04")).Accessible(Npc("000A05")).Accessible(Npc("000A06"));
     static ResultBuilder PlayerSide() => new ResultBuilder(AccessCheckKind.PlayerAccess, Config()).Lost(Player("000A01"), Cut).Accessible(Player("000A02"));
@@ -43,7 +43,7 @@ public class AccessCountsTests
     [Fact]
     public void A_warning_counted_elsewhere_is_not_in_the_warnings_and_its_interactions_are_counted()
     {
-        var c = AccessCounting.Of(Joined(new OtherCheckRow("route", "route-1", Edge(1, 2), null)))!;
+        var c = AccessCounting.Of(Joined(new OtherCheckRow("route", "route-1", Blocks(Wall), null)))!;
         Assert.Equal((2, 1, 4), (c.Warnings, c.HostedElsewhere, c.Interactions));
         Assert.StartsWith("2 warnings and 1 counted under other checks list 4 interactions", AccessWords.Counts(c));
     }

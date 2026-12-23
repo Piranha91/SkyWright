@@ -198,6 +198,13 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// connection is common to every impact.</summary>
     public IReadOnlyList<AccessConnection> LostConnections { get; init; } = [];
 
+    /// <summary>The title of the row that hosts this finding, as its check shows it, so the interactions can be listed under it.</summary>
+    public string? HostTitle { get; init; }
+
+    /// <summary>Other checks' rows about the same navmesh that could not be compared with this finding, each with its reason:
+    /// whether they are the same problem is open, so none of them hosts it.</summary>
+    public IReadOnlyList<AccessNotCompared> NotCompared { get; init; } = [];
+
     /// <summary>Identities of other checks' rows that are leads and name this finding's lost connection: hosted under it
     /// (plan 2.9 "The join" (b): a lead is hosted by the proven finding and never hosts it).</summary>
     public IReadOnlyList<string> Hosts { get; init; } = [];
@@ -215,6 +222,10 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// <summary>What a modder reads of the warning, written by <see cref="AccessWords"/> in the join.</summary>
     public AccessWarningWords? Words { get; init; }
 }
+
+/// <summary>Another check's row that could not be compared with a finding: its identity, its title and why, as the end of
+/// "because ...".</summary>
+public sealed record AccessNotCompared(string Row, string? Title, string Why);
 
 /// <summary>A repair that reopens only some of a warning's uses (plan 13.35 (6)): its units and the use keys
 /// (<see cref="AccessIdentity.Use"/>) it reopens.</summary>

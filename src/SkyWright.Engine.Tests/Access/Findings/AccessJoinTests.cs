@@ -9,9 +9,9 @@ public class AccessJoinTests
 {
     static readonly RepairUnit Hall = Nav("000D01"), Wall = Ref("000B01", "Wall.esp");
 
-    static (AccessReceipt Npc, AccessReceipt Player) Wall1() =>
-        (Receipt(Npcs().Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])).Build()),
-         Receipt(Players().Lost(Player("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])).Build()));
+    static (AccessReceipt Npc, AccessReceipt Player) OneCut() =>
+        (Receipt(Npcs().Lost(Npc("000A01"), new Rep([Hall], Restores: [Edge(1, 2)])).Build()),
+         Receipt(Players().Lost(Player("000A01"), new Rep([Hall], Restores: [Edge(1, 2)])).Build()));
 
     static string Summary(AccessJoinResult j) =>
         $"verified {j.Verified}; one check only {j.View.Contains(AccessJoin.OneCheckOnly, StringComparison.Ordinal)}; warnings {j.Warnings.Count}; " +
@@ -20,7 +20,7 @@ public class AccessJoinTests
     [Fact]
     public void Two_receipts_that_ran_and_agree_give_one_warning_with_npc_and_player_impacts_and_a_combined_count()
     {
-        var (n, p) = Wall1();
+        var (n, p) = OneCut();
         var j = AccessJoin.Join(n, p, []);
         Assert.Equal("verified True; one check only False; warnings 1; npc 1; player 1; lost 2; refusals 0", Summary(j));
         Assert.Equal(2, Assert.Single(j.Warnings).Impacts.Count);
@@ -33,7 +33,7 @@ public class AccessJoinTests
     [InlineData(AccessProgramState.Absent)] [InlineData(AccessProgramState.Failed)]
     public void A_program_that_did_not_run_cleanly_leaves_the_others_impacts_in_a_view_of_one_check_only(AccessProgramState state)
     {
-        var (n, p) = Wall1();
+        var (n, p) = OneCut();
         Assert.Equal("verified False; one check only True; warnings 1; npc 0; player 1; lost 1; refusals 0", Summary(AccessJoin.Join(n with { State = state }, p, [])));
         Assert.Equal("verified False; one check only True; warnings 1; npc 1; player 0; lost 1; refusals 0", Summary(AccessJoin.Join(n, p with { State = state }, [])));
         // with the other result absent altogether
@@ -46,7 +46,7 @@ public class AccessJoinTests
     [InlineData("arm")] [InlineData("inputs")] [InlineData("baseline")] [InlineData("setup")] [InlineData("version")]
     public void Receipts_that_disagree_are_refused_with_one_sentence_saying_what_differs(string field)
     {
-        var (n, p) = Wall1();
+        var (n, p) = OneCut();
         AccessReceipt Change(AccessReceipt r) => field switch
         {
             "arm" => r with { Arm = AccessArms.Dependencies },
@@ -66,7 +66,7 @@ public class AccessJoinTests
     [Fact]
     public void Receipts_of_the_wrong_kind_are_refused()
     {
-        var (n, p) = Wall1();
+        var (n, p) = OneCut();
         foreach (var j in new[] { AccessJoin.Join(p, n, []), AccessJoin.Join(n, n, []), AccessJoin.Join(p, p, []),
                                   AccessJoin.Join(n with { Result = p.Result }, p, []), AccessJoin.Join(n, p with { Result = null }, []),
                                   AccessJoin.Join(p with { State = AccessProgramState.Absent, Result = null }, p, []),
@@ -77,11 +77,11 @@ public class AccessJoinTests
     [Fact]
     public void A_finding_is_hosted_only_by_a_row_naming_the_same_lost_connection()
     {
-        var (n, p) = Wall1();
-        Assert.Equal("route-1", Assert.Single(AccessJoin.Join(n, p, [new OtherCheckRow("route", "route-1", Edge(1, 2), null)]).Warnings).HostedBy);
-        var other = Assert.Single(AccessJoin.Join(n, p, [new OtherCheckRow("route", "route-2", Edge(3, 4), null)]).Warnings);
+        var (n, p) = OneCut();
+        Assert.Equal("route-1", Assert.Single(AccessJoin.Join(n, p, [new OtherCheckRow("route", "route-1", Edge(1, 2), Hall.FormKey)]).Warnings).HostedBy);
+        var other = Assert.Single(AccessJoin.Join(n, p, [new OtherCheckRow("route", "route-2", Edge(3, 4), Hall.FormKey)]).Warnings);
         Assert.Null(other.HostedBy);
-        Assert.Empty(other.RefersTo);
+        Assert.Equal(["route-2"], other.RefersTo);                             // the same navmesh, another connection
         // an absent host hides nothing: the warning and its impacts stay
         var none = AccessJoin.Join(n, p, []);
         Assert.Null(Assert.Single(none.Warnings).HostedBy);
@@ -92,13 +92,13 @@ public class AccessJoinTests
     public void Several_rows_naming_the_same_lost_connection_leave_one_warning_hosted_by_the_first_and_list_the_others_on_it()
     {
         // plan 13.110 ruling 5: the first by check and identity hosts; the others are cross-references on the finding
-        var (n, p) = Wall1();
+        var (n, p) = OneCut();
         OtherCheckRow[] rows =
         [
-            new("route", "route-9", Edge(1, 2), null),
-            new("geometry.route-cut", "cut-2", Edge(1, 2), null),
-            new("route", "route-1", Edge(1, 2), null),
-            new("route", "route-5", Edge(3, 4), null),
+            new("route", "route-9", Edge(1, 2), Hall.FormKey),
+            new("geometry.route-cut", "cut-2", Edge(1, 2), Hall.FormKey),
+            new("route", "route-1", Edge(1, 2), Hall.FormKey),
+            new("route", "route-5", Edge(3, 4), Hall.FormKey),
         ];
         foreach (var order in new[] { rows, rows.Reverse().ToArray() })
         {
@@ -107,7 +107,7 @@ public class AccessJoinTests
             Assert.Equal(1, j.Totals.Warnings);
             Assert.Equal("cut-2", w.HostedBy);
             Assert.Equal(["route-1", "route-9"], w.SameConnectionRows);
-            Assert.Empty(w.RefersTo);
+            Assert.Equal(["route-5"], w.RefersTo);
             Assert.Empty(w.Hosts);
         }
         // a single row naming it: it hosts and nothing else is listed
@@ -118,15 +118,15 @@ public class AccessJoinTests
     public void A_finding_without_a_shared_lost_connection_is_never_hosted()
     {
         var n = Receipt(Npcs().Lost(Npc("000A01"), R(Wall)).Build());
-        var j = AccessJoin.Join(n, Receipt(Players().Build()), [new OtherCheckRow("route", "route-1", Edge(1, 2), null)]);
+        var j = AccessJoin.Join(n, Receipt(Players().Build()), [new OtherCheckRow("route", "route-1", Edge(1, 2), Hall.FormKey)]);
         Assert.Null(Assert.Single(j.Warnings).HostedBy);
     }
 
     [Fact]
     public void A_lead_is_hosted_under_the_proven_finding_and_never_hosts_it()
     {
-        var (n, p) = Wall1();
-        var w = Assert.Single(AccessJoin.Join(n, p, [new OtherCheckRow("geometry.route-cut", "lead-1", Edge(1, 2), null) { IsLead = true }]).Warnings);
+        var (n, p) = OneCut();
+        var w = Assert.Single(AccessJoin.Join(n, p, [new OtherCheckRow("geometry.route-cut", "lead-1", Edge(1, 2), Hall.FormKey) { IsLead = true }]).Warnings);
         Assert.Null(w.HostedBy);
         Assert.Equal(["lead-1"], w.Hosts);
     }
