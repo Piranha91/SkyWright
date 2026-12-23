@@ -104,6 +104,19 @@ public class AccessShapeChangeTests
         Assert.True(float.IsPositiveInfinity(new AccessNpcSpace(NoStep(), [Ground(0, 0, 64, 64, 0)], []).Reach.Up));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_space_reaches_the_highest_solid_that_stops_an_npc_the_head_room_row_speaks_for(bool scoped)
+    {
+        // a row that says NPCs are stopped by anything under 200 u: a beam at 180 is in their way, whether the row speaks for
+        // every NPC or only for the bodies it measured
+        var space = new AccessNpcSpace(HeadRoom.Given(220, 200, scoped), [Ground(-512, -512, 512, 512, 0)], []);
+        Assert.Equal((200f, 64f), space.Reach);
+        var wall = Mesh(Box(-256, -8, 0, 256, 8, 100));
+        Assert.True(PassedOn(wall, Mesh(wall.Collision[0], Box(-32, -8, 180, 32, 8, 190)), space));
+    }
+
     static AccessCalibration NoStep()
     {
         var file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(AccessCalibrationTests.TestPath("test-measured.json")))!;

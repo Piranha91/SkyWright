@@ -98,7 +98,9 @@ public class AccessSavedExtractionsTests
     [InlineData("rooms-outdoors-whole")]
     public void A_saved_extraction_is_the_one_parsing_gives_and_replays_to_the_same_walk(string reading)
     {
-        var (s, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build();
+        var (s, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build((_, m, _, _) =>
+            // a race whose record says child: the field that keeps an adult's measured body from being claimed for it
+            m.Mod.Races.Add(new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "Rr1ChildRace", Flags = Race.Flag.Child }));
         using var _s = s;
         var scope = ScopeOf(reading, hall, side);
         var store = new AccessExtractStore(StoreDir());
