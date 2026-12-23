@@ -90,7 +90,9 @@ public partial class AccessCalibrationTests
             {
                 var (answer, open) = cal.AnswerFor(id, Holding(conditions.Where(c => c != missing).ToArray()));
                 Assert.Null(answer);
-                Assert.Contains($"holds only under the condition of its trials '{missing}'", open, StringComparison.Ordinal);
+                // a row read by cases names every measured condition this use might have stated instead
+                Assert.Contains(missing, open, StringComparison.Ordinal);
+                Assert.Contains("so it is open here", open, StringComparison.Ordinal);
             }
             var k = cal.Entry(id).Counts[0];
             Assert.Equal((n, n, games), (k.Numerator, k.Denominator, k.Games.Count));
@@ -118,14 +120,11 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
-    public void The_split_rows_of_the_walking_ground_and_the_seat_are_open()
+    public void The_split_rows_of_the_seat_are_open()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        foreach (var id in new[] { AccessBehaviours.NpcWalkingGroundStrip, AccessBehaviours.NpcWalkingGroundMissingTriangles, AccessBehaviours.NpcWalkingGroundUnlinkedEdges,
-                                   AccessBehaviours.NpcSeatUseFrontBlocker, AccessBehaviours.NpcSeatUseSideEntry, AccessBehaviours.NpcThickSolid })
+        foreach (var id in new[] { AccessBehaviours.NpcSeatUseFrontBlocker, AccessBehaviours.NpcSeatUseSideEntry })
             Assert.Equal("open", cal.Entry(id).Status);
-        Assert.Contains("No thickness is named as a limit", cal.Entry(AccessBehaviours.NpcThickSolid).Known, StringComparison.Ordinal);
-        Assert.Equal([1, 1, 1], new[] { AccessBehaviours.NpcWalkingGroundStrip, AccessBehaviours.NpcWalkingGroundMissingTriangles, AccessBehaviours.NpcSeatUseFrontBlocker }
-                     .Select(id => cal.Entry(id).Counts.Max(c => c.Denominator)));
+        Assert.Equal(1, cal.Entry(AccessBehaviours.NpcSeatUseFrontBlocker).Counts.Max(c => c.Denominator));
     }
 }

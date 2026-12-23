@@ -155,6 +155,18 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// <summary>Why the count's trials name no one recorded player body (the "note" of its "player" in the file): one plain
     /// sentence, for instance a game whose player's race and height were not recorded; such a count credits no stated body.</summary>
     public string? PlayerNote { get; init; }
+    /// <summary>In a yes/no row read by cases ("cases"), what the count's trials had that a use must have too ("conditions" in the
+    /// file, names from <see cref="AccessScopeConditions"/>); empty for any other count.</summary>
+    public IReadOnlyList<string> Conditions { get; init; } = [];
+    /// <summary>The lab lane the count's trials ran in ("lane" in the file); null where the count states none.</summary>
+    public string? Lane { get; init; }
+    /// <summary>How far, along the way, the obstacle of the count's trials reached, in u ("depth" in the file): a solid's depth, the
+    /// length of a strip, the width of a gap; null where the count states none.</summary>
+    public float? Depth { get; init; }
+    /// <summary>Every attempt of the count, one by one ("attempts" in the file); empty where the count lists none.</summary>
+    public IReadOnlyList<AccessAttempt> Attempts { get; init; } = [];
+    /// <summary>For a count over the attempts another row lists ("attemptsIn" in the file): that row and its lane; null otherwise.</summary>
+    public AccessAttemptsIn? AttemptsIn { get; init; }
 }
 
 /// <summary>The player's body as the lab recorded it for its games (plan 13.105 ruling 2): the race by name and form id, the
@@ -291,8 +303,25 @@ public static class AccessScopeConditions
     public const string TrialChairFromFront = "the chair of its trials, reached from the front with nothing before it, on their sit package";
     /// <summary>The NPC was stopped by a wall, beam or narrow opening of the corridor trials: boxes with no collision layer.</summary>
     public const string CorridorObstacle = "stopped by a wall, a beam or a narrow opening built as in the corridor trials, of boxes with no collision layer";
+    /// <summary>The control of the wall trials: the same lane with nothing across it.</summary>
+    public const string NothingAcrossTheWay = "nothing stands across the only way";
+    /// <summary>The solid is one box on the static collision layer, 32 u deep, from side to side of the only way.</summary>
+    public const string FullWidthBoxStaticLayer = "solid is one box on the static collision layer, 32 u deep, across the whole of the only way";
+    /// <summary>The solid is the static mesh wall of the trials: nine counters, each one static mesh, 54.1 u deep (no other mesh was
+    /// measured).</summary>
+    public const string FullWidthMeshWall = "solid is the static mesh wall of its trials, nine counters built into one wall 54.1 u deep, across the whole of the only way";
+    /// <summary>The solid is one box with no collision layer, 256 u deep, from side to side of the only way.</summary>
+    public const string FullWidthBoxNoLayer256Deep = "solid is one box with no collision layer, 256 u deep, across the whole of the only way";
+    /// <summary>The solid is the static mesh beam of the trials, 54.1 u deep, its underside 120 u above the floor.</summary>
+    public const string FullWidthMeshBeamAt120 = "solid is the static mesh beam of its trials, 54.1 u deep, its underside 120 u above the floor, across the whole of the only way";
+    /// <summary>The two pieces of walking ground share their vertices along the line, and the links across it are removed.</summary>
+    public const string LinksRemovedSharedVertices = "the two pieces share their vertices along the line and the links across it are removed";
+    /// <summary>The two pieces of walking ground each have their own vertices at the same places along the line, and no link joins
+    /// them. Doubled vertices whose edges are still linked were not measured.</summary>
+    public const string DoubledVerticesUnlinked = "the two pieces have doubled vertices at the same places along the line and no link joins them";
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
-        { TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
+        { NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
+          TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
 
 /// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>
@@ -401,12 +430,12 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
 /// <summary>The file could not be used; the message is one plain sentence: what went wrong and what to try.</summary>
 public sealed class AccessCalibrationException(string message) : Exception(message);
 
-public sealed class AccessCalibration
+public sealed partial class AccessCalibration
 {
     public const string FileName = "access-calibration.json";
     public const string Schema = "skywright-access-calibration";
     public const int Version = 2;
-    public static readonly IReadOnlySet<string> Statuses = new HashSet<string>(StringComparer.Ordinal) { "measured", "band", "open", "rule", "observed", "model", "points", "single game" };
+    public static readonly IReadOnlySet<string> Statuses = new HashSet<string>(StringComparer.Ordinal) { "measured", "band", "open", "rule", "observed", "model", "points", "single game", "cases" };
     public static readonly IReadOnlySet<string> Units = new HashSet<string>(StringComparer.Ordinal) { "u", "degrees" };
 
     /// <summary>The answers a category may settle on: yes or no, except where a behaviour names its own (the entry-side sense).</summary>
@@ -535,8 +564,7 @@ public sealed class AccessCalibration
             return Open($"'{e.Id}' at {Num(value)} {unit} is open for this use: it was not measured {use}"
                         + (counts.Count == 0 ? "" : $", where only {string.Join(", ", counts.Select(k => k.At[0]).Distinct().Order().Select(Num))} {unit} {(counts.Count == 1 ? "was" : "were")} tried")
                         + ", and nothing is read between or beyond measured values.");
-        var settled = here.Where(k => MaySettle(k) && (k.Numerator == 0 || k.Numerator == k.Denominator) && k.Denominator >= 4
-                                      && k.Games.Select(x => x.Game).Distinct(StringComparer.Ordinal).Count() >= 2).ToList();
+        var settled = here.Where(OneOutcome).ToList();
         if (settled.Count > 0 && settled.All(k => k.Numerator == 0 == (settled[0].Numerator == 0)) && here.All(k => settled.Contains(k)))
         {
             bool passed = settled[0].Numerator > 0;
@@ -725,6 +753,11 @@ public sealed class AccessCalibration
         if (e.Type != AccessEntryType.Category) throw new ArgumentException($"'{id}' is not a yes-or-no behaviour");
         if (e.Status == "single game")
             return (null, Plain($"'{id}' was seen as '{e.Seen}' in {Attempts(e)}, short of the lab's rule of at least four attempts across at least two games, so it is not settled."));
+        if (e.Status == "cases")
+        {
+            var (answer, open) = AnswerOfCase(e, holds);
+            return (answer, Plain(open));
+        }
         if (e.Status != "measured") return (null, Plain($"'{id}' has not been settled by the lab's trials."));
         if (e.AppliesTo?.Conditions.FirstOrDefault(c => !holds.Contains(c)) is { } missing)
             return (null, Plain($"The answer to '{id}' holds only under the condition of its trials '{missing}'; that was not stated for this use, so it is open here."));
@@ -821,6 +854,7 @@ public sealed class AccessCalibration
             }
             var layerKeys = entries.Values.Where(e => e.Layer is not null).GroupBy(e => (e.Layer, e.Actor, e.Effect)).FirstOrDefault(g => g.Count() > 1);
             if (layerKeys is not null) throw Refuse(source, $"two behaviours state what {layerKeys.Key.Layer} does for one actor and effect");
+            CheckAttemptsIn(entries, source);
             return new AccessCalibration(sha, purpose, entries);
         }
     }
@@ -904,7 +938,7 @@ public sealed class AccessCalibration
         bool fits = type switch
         {
             AccessEntryType.Threshold => status is "measured" or "band" or "open" or "observed" or "model" or "points",
-            AccessEntryType.Category => status is "measured" or "open" or "single game",
+            AccessEntryType.Category => status is "measured" or "open" or "single game" or "cases",
             _ => status is "rule",
         };
         if (!fits) throw Refuse(source, $"the {type.ToString().ToLowerInvariant()} '{id}' cannot have the status '{status}'");
@@ -1013,10 +1047,12 @@ public sealed class AccessCalibration
             }
             // a count that settles no end, with the sentence a use at its pace is shown (plan 13.95, 13.96)
             string held = Str(c, "heldOpen", source, optional: true);
+            var (conditions, lane, depth, attempts, attemptsIn) = CaseFields(c, id, status, $"the count '{cls}' of '{id}'", ni, di, games, source);
             string limits = Str(c, "limits", source, optional: true);
             counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source))
                        { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null,
-                         PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null, Player = player, PlayerNote = playerNote, Landing = landing, Limits = limits.Length > 0 ? limits.Trim() : null });
+                         PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null, Player = player, PlayerNote = playerNote, Landing = landing, Limits = limits.Length > 0 ? limits.Trim() : null,
+                         Conditions = conditions, Lane = lane, Depth = depth, Attempts = attempts, AttemptsIn = attemptsIn });
         }
         // an exemption leaves with the counts that replace it (coordinator, turn 14 item 2): a row on the list of earlier source
         // records holds no count of this lab's games, so the list can never shield one from the rule
@@ -1036,6 +1072,7 @@ public sealed class AccessCalibration
             if (status == "single game" && met)
                 throw Refuse(source, $"'{id}' is marked as resting on a single game, and a count of it meets the lab's rule");
         }
+        if (status == "cases") CheckCases(id, counts, appliesTo, source);
         // the rows whose ends hold only for what their trials landed on say it as machine fields on every count (plan 13.144 rulings 2
         // and 3), so no check has to read it out of a sentence
         if (purpose == "shipped" && AccessBehaviours.StatesLanding.Contains(id))

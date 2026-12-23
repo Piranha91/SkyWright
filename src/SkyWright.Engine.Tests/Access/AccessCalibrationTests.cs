@@ -179,7 +179,7 @@ public partial class AccessCalibrationTests
         Assert.Equal(Because("it has no entry for player.drop-no-damage"), Refused(ShippedWith("player.drop-no-damage", o => o["id"] = "player.drop-no-damage@C1")));
         Assert.Equal(Because("the count 'underside 16 u' of 'npc.float-wall' is not a whole number of trials out of a positive whole number"),
                      Refused(ShippedWith("npc.float-wall", o => o["counts"]!.AsArray().Single(c => (string?)c!["class"] == "underside 16 u")!["numerator"] = 9)));
-        Assert.Equal(Because("the open behaviour 'npc.walking-ground.strip' states a band end"),
+        Assert.Equal(Because("the points behaviour 'npc.walking-ground.strip' states a band end"),
                      Refused(ShippedWith("npc.walking-ground.strip", o => { o["generous"] = 40; o["generousInclusive"] = true; })));
         Assert.Equal(Because("it names an unknown behaviour 'npc.step-up@C1'"), Refused(ShippedWith("npc.step-up", o => o["id"] = "npc.step-up@C1")));
         var missing = Assert.Throws<AccessCalibrationException>(() => AccessCalibration.ReadFile(@"C:\no-such-folder-access\access-calibration.json")).Message;
@@ -654,11 +654,11 @@ public partial class AccessCalibrationTests
         foreach (var at in new[] { 104f, 112f, 120f, 128f }) expected.Add((Own09Body, at, 0, 6, [("V4H1", 1), ("V4H2", 1), ("V4H3", 2), ("V4H4", 2)]));
         foreach (var at in new[] { 136f, 144f }) expected.Add((Own09Body, at, 4, 4, [("V4H3", 2), ("V4H4", 2)]));
         Assert.Equal(expected.Select(x => (x.Body, x.At, x.N, x.D, string.Join(" ", x.Games))),
-                     e.Counts.Where(c => c.At.Count > 0).Select(c => (c.Class[..c.Class.IndexOf(':')], c.At.Single(), c.Numerator, c.Denominator,
+                     e.Counts.Where(c => c.At.Count > 0 && c.Lane is null).Select(c => (c.Class[..c.Class.IndexOf(':')], c.At.Single(), c.Numerator, c.Denominator,
                                                                       string.Join(" ", c.Games.Select(g => (g.Game, g.Trials))))));
         Assert.All(e.Counts, c => Assert.Equal(ChairWalk, c.Scope?.Technique));
         // item 1f: the scope of the trials, carried by every count at a value and so by every settled end
-        Assert.All(e.Counts.Where(c => c.At.Count > 0), c => Assert.Equal(BeamTarget, c.Scope?.Target));
+        Assert.All(e.Counts.Where(c => c.At.Count > 0 && c.Lane is null), c => Assert.Equal(BeamTarget, c.Scope?.Target));
         // the attempts that lost samples, V4H3's unrecorded wall control and V4H3's round 3 are cited by no count
         foreach (var name in new[] { "PD5S120", "PD5N128", "PD5S128", "PD5Wall a2", "round 3", "a2", "a3", "re-entered", "order effect" })
             Assert.All(e.Counts, c => Assert.DoesNotContain(name, c.Class, StringComparison.Ordinal));
@@ -1645,6 +1645,7 @@ public partial class AccessCalibrationTests
             ["stood at its start with its sit package running, the chair beyond the gap"] = AccessPace.Walk,
             ["stood at its start with its sit package running"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair"] = AccessPace.Walk,
+            ["walked on its sit package from its start to the chair, watched for 45 s"] = AccessPace.Walk,
             ["walked on its sit package at a wall across the only way"] = AccessPace.Walk,
             ["walked on its sit package at the obstacle"] = AccessPace.Walk,
             ["walked on its sit package at a chair with a blocker before it"] = AccessPace.Walk,
