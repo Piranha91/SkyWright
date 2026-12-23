@@ -1,0 +1,120 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using HarnessShared;
+using Mutagen.Bethesda.Plugins;
+using SkyWright.Engine;
+
+/// <summary>What one evaluation costs the access checks and why (plan 13.136 (3), 13.140 "Cost"): the locations the selected mods
+/// change, the rooms in question, the rooms judged, reused and left open with why, the uses in each, and the seconds each part of
+/// the run took. A room that is not judged is listed with its reason; nothing is left out without one.</summary>
+public sealed class AccessFootprint
+{
+    public required AccessEvaluatedRooms Rooms { get; init; }
+    /// <summary>The rooms this run judges: the NPC rooms, or those of them a sample names.</summary>
+    public required IReadOnlySet<string> Judged { get; init; }
+    /// <summary>The rooms the check may read: the judged rooms and those on the ways to their named uses.</summary>
+    public required IReadOnlySet<string> Readable { get; init; }
+    /// <summary>The uses of each room of the closure in the combined setup, by check and evidence class.</summary>
+    public required IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Uses { get; init; }
+    public required AccessOrderRead Combined { get; init; }
+    public required AccessArmDifferences Differences { get; init; }
+    public required AccessRoomScreen Screen { get; init; }
+    public double OpenSeconds { get; set; }
+    public required double UsesSeconds { get; init; }
+
+    public int NpcUses => Judged.Sum(c => Count(c, "NpcAccess"));
+    int Count(string room, string check) => Uses.TryGetValue(room, out var u) ? u.Where(p => p.Key.StartsWith(check, StringComparison.Ordinal)).Sum(p => p.Value) : 0;
+
+    /// <summary>What the check gave: its answers, which rooms were reused, and the seconds.</summary>
+    public sealed record Checked(AccessCheckResult Result, IReadOnlyList<AccessRoomReuse>? Reuse, double KeySeconds, double CheckSeconds, double TotalSeconds, long PeakMb);
+
+    public static AccessFootprint Of(AccessRealScenes source, AccessCalibration calibration, AccessScreenRule rule, int depth, IReadOnlySet<string>? sample,
+                                     MotionDiskCache? disk, Action<string> log)
+    {
+        var (prev, comb) = source.Pair();
+        var d = new AccessArmDifferences(prev.Side(AccessArms.WithoutSelection), comb.Side(AccessArms.Combined), disk);
+        var screen = new AccessRoomScreen(d, calibration, rule);
+        var rooms = AccessEvaluatedRooms.Of(d, depth, screen: screen);
+        source.StateChange = cell => d.StateChange(FormKey.Factory(cell));
+        var clock = Stopwatch.StartNew();
+        var uses = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal);
+        foreach (var cell in rooms.Npc.Keys)
+        {
+            var key = FormKey.Factory(cell);
+            uses[cell] = comb.Read.Population(comb.Read.ViewOf(key, comb.Read.Combined, only: _ => true), d.Candidate.Named, d.StateChange(key)).Uses
+                             .GroupBy(u => $"{u.Use.Kind}/{u.Evidence}").ToDictionary(g => g.Key, g => g.Count());
+        }
+        double listed = clock.Elapsed.TotalSeconds;
+        // a room only the previous setup has holds no use of the combined one
+        var inCombined = comb.Read.Cells.Select(c => c.ToString()).ToHashSet(StringComparer.Ordinal);
+        var judged = rooms.NpcRooms.Where(inCombined.Contains).Where(c => sample is null || sample.Contains(c)).ToHashSet(StringComparer.Ordinal);
+        source.Judge = judged;
+        var f = new AccessFootprint
+        {
+            Rooms = rooms, Judged = judged, Readable = rooms.Readable(judged), Uses = uses, Combined = comb.Read, Differences = d, Screen = screen, UsesSeconds = listed,
+        };
+        log($"   rooms in question: {rooms.Closure.Cells.Count:N0} of {rooms.RoomsInOrder:N0} ({rooms.RoomsCompared:N0} compared); the NPC check judges {judged.Count:N0}"
+            + $"{(sample is null ? "" : $" (a sample of {rooms.NpcRooms.Count:N0})")}; {rooms.Screened.Count:N0} screened out; {rooms.Seconds.Values.Sum():0.0} s, uses listed in {listed:0.0} s");
+        return f;
+    }
+
+    string Name(string cell) => Combined.CellEditorId(FormKey.Factory(cell)) ?? Differences.Previous.Read.CellEditorId(FormKey.Factory(cell)) ?? cell;
+
+    static string Why(AccessNpcRoomReason r) => r switch
+    {
+        AccessNpcRoomReason.Differs => "judged: the selected mods change something in the room an NPC use is measured from",
+        AccessNpcRoomReason.ArrivalsDiffer => "judged: a door brings NPCs into the room at another place, or from another room",
+        AccessNpcRoomReason.OnANamedWay => "judged: a room on an actor's way to a use named for it changed",
+        AccessNpcRoomReason.WaysNotAllFollowed => "judged: the ways to a use named for an actor are too many to list, so a change on one of them cannot be ruled out",
+        AccessNpcRoomReason.ScreenedOut => "not judged: only replaced models differ, and none stops or carries a body differently where an NPC walks",
+        _ => "not judged for NPCs: nothing its NPC uses are measured from changed; the player may no longer get to the room, which the player check has yet to measure",
+    };
+
+    public void Write(string folder, AccessArmOrders orders, double startup, Checked? done)
+    {
+        static string N(double s) => s.ToString("0.0", CultureInfo.InvariantCulture);
+        var md = new StringBuilder("# What the selected mods put in question, and what it cost\n\n");
+        md.AppendLine("Selected mods: " + string.Join("; ", orders.Selection.Select(s => s.Mod)) + ". Times were taken beside other work on a shared machine and are provisional.\n");
+        md.AppendLine("| measure | value |\n|---|---|");
+        void Row(string k, object v) => md.AppendLine($"| {k} | {(v is int n ? n.ToString("N0", CultureInfo.InvariantCulture) : v)} |");
+        Row("changed locations: rooms that differ, and squares outdoors round load doors that differ", $"{Rooms.ChangedLocations:N0} ({Rooms.Differing.Count:N0} rooms, {Rooms.Squares.Count:N0} squares)");
+        Row("rooms that differ in a record, not only in a replaced model", Rooms.Differing.Values.Count(u => u.Any(x => x.Kind != AccessUnitKind.Mesh)));
+        Row("rooms of the load order; compared (a change can reach them)", $"{Rooms.RoomsInOrder:N0}; {Rooms.RoomsCompared:N0}");
+        Row("rooms in question (the closure of plan 10R.3)", Rooms.Closure.Cells.Count);
+        foreach (var g in Rooms.Closure.Cells.Values.GroupBy(m => m.Reason).OrderBy(g => g.Key)) Row($"of those, {g.Key}", g.Count());
+        Row("uses in those rooms: NPC, player", $"{Rooms.Closure.Cells.Keys.Sum(c => Count(c, "NpcAccess")):N0}, {Rooms.Closure.Cells.Keys.Sum(c => Count(c, "PlayerAccess")):N0}");
+        foreach (var g in Rooms.Npc.GroupBy(p => p.Value).OrderBy(g => g.Key)) Row($"rooms {Why(g.Key)}", $"{g.Count():N0} rooms, {g.Sum(p => Count(p.Key, "NpcAccess")):N0} NPC uses");
+        Row("NPC rooms outside the closure (their changed way is past its depth)", Rooms.Npc.Count(p => !Rooms.Closure.Cells.ContainsKey(p.Key)));
+        int outside = Rooms.NpcRooms.Count - Judged.Count;
+        Row("rooms judged in this run; NPC uses in them", $"{Judged.Count:N0}; {NpcUses:N0}");
+        Row("rooms left open because this run took a sample, or that only the previous setup has", outside);
+        Row("ways the closure left at its door depth", Rooms.Closure.Unvisited.Count);
+        if (done is not null)
+        {
+            Row("rooms assessed afresh, reused", done.Reuse is null ? $"{Judged.Count:N0}, 0" : $"{done.Reuse.Count(r => !r.Reused):N0}, {done.Reuse.Count(r => r.Reused):N0}");
+            var stopped = done.Result.Uses.Where(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached).ToList();
+            Row("rooms, uses left open because the run reached its time limit", $"{stopped.Select(u => u.Cell).Distinct().Count():N0}, {stopped.Count:N0}");
+            foreach (var g in done.Result.Uses.GroupBy(u => u.Outcome.Kind).OrderBy(g => g.Key)) Row($"uses {g.Key}", g.Count());
+        }
+        md.AppendLine("\n## Seconds\n\n| part | s |\n|---|---|");
+        Row("start-up", N(startup)); Row("opening the setups (plugins read, or their saved extractions)", N(OpenSeconds));
+        foreach (var (k, v) in Rooms.Seconds) Row(k, N(v));
+        Row("of which: model files read and compared", N(Differences.Models.Clock.Elapsed.TotalSeconds)); Row("of which: the screen", N(Screen.Seconds));
+        Row("uses listed", N(UsesSeconds));
+        if (done is not null)
+        {
+            Row("saved results: keys and lookup", N(done.KeySeconds)); Row("the NPC check", N(done.CheckSeconds));
+            Row("whole run", N(done.TotalSeconds)); Row("whole run per changed location", (done.TotalSeconds / Math.Max(1, Rooms.ChangedLocations)).ToString("0.000", CultureInfo.InvariantCulture));
+            Row("peak working set (MB)", (int)done.PeakMb);
+            md.AppendLine("\nNot in these figures: the player check and the search for causes, which are not in this program yet.");
+        }
+        File.WriteAllText(Path.Combine(folder, "footprint.md"), md.ToString());
+        File.WriteAllLines(Path.Combine(folder, "rooms.tsv"), new[] { "room\tplace\tin closure\tNPC check\twhy judged or screened\tdiffering units\tNPC uses\tplayer uses\tjudged in this run" }
+            .Concat(Rooms.Npc.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => string.Join('\t', p.Key, Name(p.Key), Rooms.Closure.Cells.TryGetValue(p.Key, out var m) ? m.Reason.ToString() : "-",
+                p.Value, Rooms.Screened.GetValueOrDefault(p.Key) ?? Rooms.Kept.GetValueOrDefault(p.Key) ?? "-", Rooms.Differing.GetValueOrDefault(p.Key)?.Count ?? 0,
+                Count(p.Key, "NpcAccess"), Count(p.Key, "PlayerAccess"), Judged.Contains(p.Key)))));
+        File.WriteAllLines(Path.Combine(folder, "models.tsv"), new[] { "model\twhole\tdiffering parts" }
+            .Concat(Screen.Changes.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}\t{p.Value.Whole ?? "-"}\t{p.Value.Pieces.Count}")));
+    }
+}

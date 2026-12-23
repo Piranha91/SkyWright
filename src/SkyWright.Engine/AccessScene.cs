@@ -51,6 +51,20 @@ public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBas
     /// <summary>For a placed actor: its race's height times its own height setting, before its placed scale (null: either
     /// could not be read, or the reference is not an actor).</summary>
     public float? ActorHeightFactor { get; init; }
+
+    /// <summary>For a placed actor: its heights as the load order gives them, each with its source, or why they were not read
+    /// (null: the reference is not an actor, or the caller did not read heights).</summary>
+    public AccessActorHeight? ActorHeight { get; init; }
+}
+
+/// <summary>A placed actor's height as the load order gives it: the race's height for the NPC's sex and the NPC record's own
+/// height setting, each with the record it was read from (plugin and record), and the placed reference's scale on its own,
+/// never multiplied into <see cref="Factor"/>. Where the reader cannot tell (a levelled actor, a template it cannot follow, a
+/// race or NPC no plugin defines), <see cref="NotReadWhy"/> says why in one sentence and both heights are null.</summary>
+public sealed record AccessActorHeight(float? RaceHeight, string? RaceSource, float? OwnHeight, string? OwnSource, float PlacedScale, string? NotReadWhy)
+{
+    /// <summary>The race's height times the own height setting, before the placed scale (null: not read).</summary>
+    public float? Factor => NotReadWhy is null && RaceHeight is { } r && OwnHeight is { } o ? r * o : null;
 }
 
 /// <summary>What reading one model file gave: the path, the mod or archive providing it, the content hash of the bytes read
@@ -95,6 +109,9 @@ public sealed record AccessActorFacts(int Ref, FormKey? Npc)
     /// <summary>The actor's standing height in units (plan 13.38 (2)): 128 times its race's height, its own height setting and
     /// its placed scale; null when any of them could not be read.</summary>
     public float? StandingHeight { get; init; }
+
+    /// <summary>The actor's heights as the reader gave them, each part on its own with its source (null: not given).</summary>
+    public AccessActorHeight? Height { get; init; }
 }
 
 /// <summary>One navmesh record of the view as it will be walked (links already matched by the caller), with its plugin.</summary>
@@ -182,7 +199,7 @@ public static class AccessSceneBuilder
                 }
             }
             else if (role == AccessRefRole.Actor)
-                actors.Add(new AccessActorFacts(idx, r.Base) { StandingHeight = input.ActorHeightFactor is { } f ? AccessNpcBody.StandingUnit * f * r.Scale : null });
+                actors.Add(new AccessActorFacts(idx, r.Base) { StandingHeight = input.ActorHeightFactor is { } f ? AccessNpcBody.StandingUnit * f * r.Scale : null, Height = input.ActorHeight });
             else if (b is not null && Bodied.Contains(b.RecordType))
             {
                 if (b.Model is null) state = AccessShapeState.NoModel;
@@ -250,13 +267,19 @@ public static class AccessSceneBuilder
 
     static void AddBox(List<AccessWorldTriangle> tris, int owner, AccessBox box, Func<Vector3, Vector3> w)
     {
+        foreach (var t in BoxFaces(box)) tris.Add(new AccessWorldTriangle(w(t.A), w(t.B), w(t.C), owner, box.Layer));
+    }
+
+    /// <summary>A box's six faces as twelve triangles in its own space, each wound counter-clockwise seen from outside (its normal
+    /// points out, so the top face reads as a floor facing up and the bottom face as an underside).</summary>
+    public static IEnumerable<AccessTriangle> BoxFaces(AccessBox box)
+    {
         var c = new Vector3[8];
         for (int i = 0; i < 8; i++)
-            c[i] = w(new Vector3((i & 1) == 0 ? box.Min.X : box.Max.X, (i & 2) == 0 ? box.Min.Y : box.Max.Y, (i & 4) == 0 ? box.Min.Z : box.Max.Z));
-        // the box's six faces as twelve triangles, each wound counter-clockwise seen from outside (its normal points out, so the
-        // top face reads as a floor facing up and the bottom face as an underside); corner i is (x bit 0, y bit 1, z bit 2)
+            c[i] = new Vector3((i & 1) == 0 ? box.Min.X : box.Max.X, (i & 2) == 0 ? box.Min.Y : box.Max.Y, (i & 4) == 0 ? box.Min.Z : box.Max.Z);
+        // corner i is (x bit 0, y bit 1, z bit 2)
         int[] f = [0, 2, 3, 0, 3, 1,   4, 5, 7, 4, 7, 6,   0, 1, 5, 0, 5, 4,   2, 6, 7, 2, 7, 3,   0, 4, 6, 0, 6, 2,   1, 3, 7, 1, 7, 5];
-        for (int i = 0; i < f.Length; i += 3) tris.Add(new AccessWorldTriangle(c[f[i]], c[f[i + 1]], c[f[i + 2]], owner, box.Layer));
+        for (int i = 0; i < f.Length; i += 3) yield return new AccessTriangle(c[f[i]], c[f[i + 1]], c[f[i + 2]], box.Layer);
     }
 
     /// <summary>A seat's entries: each NIF marker position under the reference's transform, its heading turned with the

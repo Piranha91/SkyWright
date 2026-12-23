@@ -58,6 +58,11 @@ public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTarget
     /// shown to the modder; never part of the identity (plan 13.18).</summary>
     public string? OriginName { get; init; }
 
+    /// <summary>For a NPC use by the room's NPCs (<see cref="AccessActors.NpcsInRoom"/>): the actors the records tie to it, so
+    /// a verdict can say whom it speaks for (plan 13.70 (3), (4)). Null for the player's uses and for a use named for one actor
+    /// (that use speaks for its actor), and when the reader that listed the use did not read them.</summary>
+    public AccessSpeaksFor? SpeaksFor { get; init; }
+
     /// <summary>The NPCs the records tie to this use, whom its verdict speaks for (plan 13.70 (3), 13.71 (4)): for a named use
     /// its actor; for a use by the room's NPCs the NPCs placed in the room and any NPC a record names for the use. Visitors who
     /// come through a door and whom no record names are never listed. Null: the reader gave no list, so no NPC's height is
@@ -83,6 +88,58 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
 {
     public AccessNpcBodyKind Body { get; init; } = AccessNpcBodyKind.Adult;
     public string? NotReadWhy { get; init; }
+}
+
+/// <summary>How an actor a use speaks for is taken (plan 13.70 (4)): an NPC the verdict speaks for; a creature or a mannequin,
+/// listed apart and not judged; or an actor whose kind or presence the records do not let the reader tell.</summary>
+public enum AccessSpokenForKind { Npc, Creature, Mannequin, NotRead }
+
+/// <summary>One actor the records tie to a use by the room's NPCs: the placed actor's form key, its name (the NPC record's
+/// editor id and form key), how the records tie it to the use (placed in the room, owner of the target, a package or a quest
+/// alias, several joined by "; "), its kind, why it is not read (one sentence; null when read) and its heights.</summary>
+public sealed record AccessSpokenFor(string Actor, string Name, string Tie, AccessSpokenForKind Kind, string? NotReadWhy, AccessActorHeight? Height)
+{
+    /// <summary>Its body: a child when its race's record says so, else an adult; a creature's is a creature's.</summary>
+    public AccessNpcBodyKind Body { get; init; } = AccessNpcBodyKind.Adult;
+    /// <summary>Whether it is placed in the use's room (else a record names it for the use).</summary>
+    public AccessActorTie TiedBy { get; init; } = AccessActorTie.Placed;
+
+    /// <summary>The actor as the NPC check takes it (plan 13.71 (4)). Where the records do not say who or whether, its heights
+    /// are left unread with the reason, so no measured end is claimed for it.</summary>
+    public AccessUseActor ForCheck() =>
+        new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
+            Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
+        { Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy };
+}
+
+/// <summary>Whom a use by the room's NPCs speaks for: every actor the records tie to it, in form key order. NPCs who arrive
+/// through doors and whom no record names are not among them, and nothing is said about them.</summary>
+public sealed record AccessSpeaksFor(IReadOnlyList<AccessSpokenFor> Actors)
+{
+    /// <summary>The NPCs the verdict speaks for.</summary>
+    public IEnumerable<AccessSpokenFor> Npcs => Actors.Where(a => a.Kind == AccessSpokenForKind.Npc);
+    /// <summary>Creatures and mannequins: listed, not judged.</summary>
+    public IEnumerable<AccessSpokenFor> NotJudged => Actors.Where(a => a.Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin);
+    /// <summary>Actors whose kind, presence or tie the records do not let the reader tell.</summary>
+    public IEnumerable<AccessSpokenFor> NotRead => Actors.Where(a => a.Kind == AccessSpokenForKind.NotRead);
+
+    /// <summary>One sentence a modder reads: whom the verdict speaks for, what is listed apart, what is not read.</summary>
+    public string Text
+    {
+        get
+        {
+            var npcs = Npcs.ToList(); var apart = NotJudged.ToList(); var unread = NotRead.ToList();
+            var s = new System.Text.StringBuilder(npcs.Count == 0 ? "For no NPC the records tie to it"
+                : $"For the {(npcs.Count == 1 ? "NPC" : $"{npcs.Count} NPCs")} the records tie to it: {string.Join(", ", npcs.Select(a => $"{a.Name} ({a.Tie})"))}");
+            if (apart.Count > 0) s.Append($"; not judged: {string.Join(", ", apart.Select(a => $"{a.Name} ({(a.Kind == AccessSpokenForKind.Creature ? "a creature" : "a mannequin")})"))}");
+            if (unread.Count > 0) s.Append($"; not read: {string.Join(" ", unread.Select(a => a.NotReadWhy))}");
+            return s.Append(". NPCs who come through a door and whom no record names are not claimed.").ToString();
+        }
+    }
+
+    // value equality over the list, so two readings of the same use compare equal
+    public bool Equals(AccessSpeaksFor? other) => other is not null && Actors.SequenceEqual(other.Actors);
+    public override int GetHashCode() => Actors.Aggregate(Actors.Count, (h, a) => HashCode.Combine(h, a));
 }
 
 /// <summary>Why a candidate is out (plan 2.2 "Out, with reason").</summary>

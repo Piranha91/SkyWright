@@ -1,0 +1,523 @@
+using System.Numerics;
+using HarnessShared;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Core;
+using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Contracts;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+// Stage S3 part a, turn 6: the NPC check over its saved results (HarnessShared.AccessSavedRun), through the real scene source
+// as npcaccessprobe --check --saved-results runs it. A second run with nothing changed reuses every room; a change judges again
+// exactly the rooms whose key names the changed part, and says which part; undoing it reuses the old result; a stopped or
+// failed room is never reused; a reused result is byte-equal to a fresh one.
+
+public class AccessSavedRunTests
+{
+    sealed class Closer(IEnumerable<ISkyrimModGetter> mods) : IDisposable
+    {
+        public void Dispose() { foreach (var m in mods) (m as IDisposable)?.Dispose(); }
+    }
+
+    /// <summary>Opens an arm's plugins from the fixture's folder; a model's identity is its shape's digest, with " changed"
+    /// added for the models <paramref name="changed"/> names (their bytes changed between runs). With <paramref name="provider"/>,
+    /// a model it names is supplied by that provider instead, and the identity is the one the real source writes.</summary>
+    sealed class Opener(Scene s, Func<string, bool>? changed = null, Func<string, string?>? provider = null) : IAccessArmOpener
+    {
+        public AccessOpenedArm Open(string label, IReadOnlyList<string> plugins, IReadOnlyList<string> mods, string? candidatePath)
+        {
+            var byName = s.Order.Paths.ToDictionary(p => p.Key.FileName.String, p => p.Value, StringComparer.OrdinalIgnoreCase);
+            var paths = plugins.Select(p => byName[p]).ToList();
+            var opened = paths.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(p, AccessFixture.Rel)).ToList();
+            var read = AccessOrderRead.Walk(opened, plugins.ToList());
+            var reader = s.ReaderFor(plugins.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            AccessShapeRead Shape(string path) => reader(path) is { } f
+                ? new AccessShapeRead(path, provider?.Invoke(path) ?? f.Provider,
+                                      AccessSceneBuilder.FactsSha256(f) + (provider is not null && changed?.Invoke(path) == true ? "-changed" : ""), f, null)
+                : new AccessShapeRead(path, null, null, null, "no file of this path is in the load order");
+            return provider is not null ? new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
+                : new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
+                { ModelDigest = m => $"{Shape(m).Provider}|{Shape(m).ContentSha256}{(changed?.Invoke(m) == true ? " changed" : "")}" };
+        }
+    }
+
+    sealed record Fixture(Scene S, FixturePlugin Sel, FixturePlugin Later, FixtureRoom Hall, FixtureRoom Den) : IDisposable
+    {
+        public void Dispose() => S.Dispose();
+        public string HallKey => Hall.Cell.ToString();
+        public string DenKey => Den.Cell.ToString();
+    }
+
+    /// <summary>Two chair halls, Hall and Den, each with its own door outdoors and three chairs; the selected plugin Sel moves
+    /// Den's third chair to x <paramref name="selX"/>; the plugin Later (not selected) moves Hall's first chair.</summary>
+    static Fixture Build(float selX = 1300)
+    {
+        var s = new Scene("Sv1");
+        var hall = s.BuildChairHall("Hall");
+        var hallChairs = s.Chairs(hall, count: 3);
+        var den = s.BuildChairHall("Den");
+        var denChairs = s.Chairs(den, count: 3);
+        var sel = s.F.Plugin("Sel");
+        sel.Move(denChairs[2], new Vector3(selX, 600, 0));
+        var later = s.F.Plugin("Later");
+        later.Move(hallChairs[0], new Vector3(1100, 700, 0));
+        s.NotSelected.Add(later);
+        return new Fixture(s, sel, later, hall, den);
+    }
+
+    /// <summary>The model files each room's scene reads in the combined setup, read by the scene builder (not by the key).</summary>
+    static Func<string, IReadOnlyList<string>> Scenes(Fixture f, IReadOnlyList<FixturePlugin> order)
+    {
+        var s = f.S;
+        var selected = s.Selected(order);
+        var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
+                                         new AccessArmRef(AccessArms.Combined, "candidate.json"),
+                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
+        var src = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
+                                       order.Select(p => p.FileName).ToList(), [], new Opener(s), null, null);
+        s.Opened.Add(src);
+        var view = src.Build(AccessArms.Combined, []).View!;
+        return room => view.Scene(room)!.ShapesRead.Select(x => x.Path).ToList();
+    }
+
+    static readonly AccessRunParts Parts = new("engine-1", "reader-1", "calibration-1", "markers-1", "options-1");
+
+    sealed record Ran(AccessCheckResult Result, IReadOnlyList<AccessRoomReuse> Rooms, string Fresh, string? SaveProblem)
+    {
+        public AccessRoomReuse Of(string room) => Rooms.Single(r => r.Room == room);
+    }
+
+    /// <summary>One run of the check over the saved results in <paramref name="store"/>, and the check's own answers on the same
+    /// order without them.</summary>
+    static Ran Go(Fixture f, IReadOnlyList<FixturePlugin> order, string store, AccessRunParts? parts = null, bool verify = false,
+                  Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
+                  IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null)
+    {
+        var s = f.S;
+        var fixture = s.Input(Cal.Test, order);
+        var selected = s.Selected(order);
+        var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
+                                         new AccessArmRef(AccessArms.Combined, "candidate.json"),
+                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
+        var (table, _) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
+        AccessRealScenes Source()
+        {
+            var src = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
+                                           order.Select(p => p.FileName).ToList(), [], new Opener(s, changed, provider), table, null);
+            s.Opened.Add(src);
+            return src;
+        }
+        var source = Source();
+        var run = new AccessSavedRun(source, orders, null, parts ?? Parts, store, verify, ways);
+        var input = fixture with { Scenes = source, Arms = source.Selection };
+        var (result, rooms) = run.Finish(judge => fail ? throw new IOException("the check failed")
+                                                       : NpcAccessCheck.Run(input with { Cells = judge }, new NpcAccessOptions { Budget = budget }));
+        var other = Source();
+        string fresh = AccessSavedRun.Answers(NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection }));
+        return new Ran(result, rooms, fresh, run.SaveProblem);
+    }
+
+    /// <summary>A store folder of its own, removed after the test.</summary>
+    sealed class StoreDir : IDisposable
+    {
+        public readonly string Path = Directory.CreateTempSubdirectory("sw-saved-run-").FullName;
+        public void Dispose() { try { Directory.Delete(Path, true); } catch (IOException) { } }
+        public static implicit operator string(StoreDir d) => d.Path;
+    }
+
+    [Fact]
+    public void A_second_run_with_nothing_changed_reuses_every_room_with_the_answers_of_a_fresh_run()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var first = Go(f, order, store);
+        Assert.Contains(first.Rooms, r => r.Room == f.HallKey);
+        Assert.Contains(first.Rooms, r => r.Room == f.DenKey);
+        Assert.All(first.Rooms, r => { Assert.False(r.Reused); Assert.Null(r.Why); Assert.True(r.Saved && r.Complete); });
+        Assert.Equal(first.Fresh, AccessSavedRun.Answers(first.Result));
+        Assert.Contains(first.Result.Uses, u => u.Cell == f.HallKey);
+        Assert.Contains(first.Result.Uses, u => u.Cell == f.DenKey);
+
+        var second = Go(f, order, store);
+        Assert.All(second.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
+        Assert.Equal(first.Fresh, AccessSavedRun.Answers(second.Result));
+
+        // verifying: every room judged afresh, each result byte-equal to the saved one it would have reused
+        var third = Go(f, order, store, verify: true);
+        Assert.All(third.Rooms, r => Assert.True(r.SameAsSaved, $"{r.Place}: the fresh result differs from the saved one"));
+        Assert.Equal(first.Fresh, AccessSavedRun.Answers(third.Result));
+    }
+
+    [Fact]
+    public void A_chair_moved_by_a_later_plugin_judges_only_its_room_and_undoing_it_reuses_the_old_result()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var before = new[] { f.S.F.Master, f.Sel };
+        var first = Go(f, before, store);
+
+        var moved = Go(f, [f.S.F.Master, f.Sel, f.Later], store);
+        Assert.False(moved.Of(f.HallKey).Reused);
+        Assert.Contains($"inputs {AccessArms.Combined} {f.HallKey}", moved.Of(f.HallKey).Why);
+        Assert.DoesNotContain(f.DenKey, moved.Of(f.HallKey).Why);
+        Assert.True(moved.Of(f.DenKey).Reused, $"Den was judged again: {moved.Of(f.DenKey).Why}");
+        Assert.Equal(moved.Fresh, AccessSavedRun.Answers(moved.Result));
+
+        var undone = Go(f, before, store);
+        Assert.All(undone.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
+        Assert.Equal(first.Fresh, AccessSavedRun.Answers(undone.Result));
+    }
+
+    [Fact]
+    public void A_plugin_whose_bytes_changed_judges_again_only_the_room_its_records_change()
+    {
+        using var store = new StoreDir();
+        string hall, den;
+        using (var a = Build(selX: 1300))
+        {
+            Go(a, [a.S.F.Master, a.Sel], store);
+            (hall, den) = (a.HallKey, a.DenKey);
+        }
+        using var b = Build(selX: 1400);
+        Assert.Equal((hall, den), (b.HallKey, b.DenKey));
+        var run = Go(b, [b.S.F.Master, b.Sel], store);
+        Assert.True(run.Of(hall).Reused, $"Hall was judged again: {run.Of(hall).Why}");
+        Assert.False(run.Of(den).Reused);
+        Assert.Contains($"inputs {AccessArms.Combined} {den}", run.Of(den).Why);
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    [Theory]
+    [InlineData("calibration")]
+    [InlineData("build engine")]
+    [InlineData("model")]
+    public void A_changed_part_judges_again_exactly_the_rooms_whose_key_names_it_and_says_so(string part)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        Go(f, order, store);
+        // a model file Hall's scene reads, as the scene builder names it; the rooms whose scenes read it are the rooms it may change
+        var scenes = Scenes(f, order);
+        string path = scenes(f.HallKey).First();
+        string model = "model " + path;
+        var naming = new[] { f.HallKey, f.DenKey }.Where(r => part != "model" || scenes(r).Contains(path, StringComparer.OrdinalIgnoreCase)).ToHashSet();
+        var run = part switch
+        {
+            "calibration" => Go(f, order, store, Parts with { Calibration = "calibration-2" }),
+            "build engine" => Go(f, order, store, Parts with { EngineBuild = "engine-2" }),
+            _ => Go(f, order, store, changed: m => string.Equals(m, path, StringComparison.OrdinalIgnoreCase)),
+        };
+        string named = part == "model" ? model : part;
+        foreach (var r in run.Rooms)
+            if (naming.Contains(r.Room)) { Assert.False(r.Reused, $"{r.Place} was reused after its {named} changed"); Assert.Contains(named, r.Why); }
+            else Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    [Fact]
+    public void A_room_stopped_at_the_budget_is_saved_as_not_complete_and_never_reused()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var stopped = Go(f, order, store, budget: TimeSpan.Zero);
+        Assert.All(stopped.Rooms, r => Assert.False(r.Complete));
+        Assert.Contains(stopped.Result.Uses, u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached);
+
+        var next = Go(f, order, store);
+        Assert.All(next.Rooms, r =>
+        {
+            Assert.False(r.Reused, $"{r.Place} was reused from a run stopped at its budget");
+            Assert.Contains("did not finish every use", r.Why);
+        });
+        Assert.Equal(next.Fresh, AccessSavedRun.Answers(next.Result));
+    }
+
+    [Fact]
+    public void A_check_that_fails_saves_nothing_and_the_next_run_judges_every_room()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var ex = Assert.Throws<IOException>(() => Go(f, order, store, fail: true));
+        Assert.Equal("the check failed", ex.Message);
+        Assert.Null(AccessSavedResults.LatestParts(store, f.HallKey));
+        Assert.Null(AccessSavedResults.LatestParts(store, f.DenKey));
+        var next = Go(f, order, store);
+        Assert.All(next.Rooms, r => { Assert.False(r.Reused); Assert.Null(r.Why); });
+    }
+
+    [Fact]
+    public void A_saved_result_that_cannot_be_read_judges_its_room_again_and_says_why()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        Go(f, order, store);
+        foreach (var file in Directory.GetFiles(AccessSavedResults.FolderOf(store, f.HallKey), "*.json"))
+            File.WriteAllBytes(file, File.ReadAllBytes(file)[..100]);
+        Ran? run = null;
+        var ex = Record.Exception(() => run = Go(f, order, store));
+        Assert.True(ex is null, $"the run let an exception escape: {ex}");
+        Assert.False(run!.Of(f.HallKey).Reused);
+        Assert.Contains("cut short or not a saved result", run.Of(f.HallKey).Why);
+        Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    [Fact]
+    public void A_store_that_cannot_be_written_keeps_every_verdict_and_says_so_once()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        // the store named is a file, so no folder can be made in it
+        string blocked = Path.Combine(store, "not-a-folder");
+        File.WriteAllText(blocked, "x");
+        var order = new[] { f.S.F.Master, f.Sel };
+        Ran? run = null;
+        var ex = Record.Exception(() => run = Go(f, order, blocked));
+        Assert.True(ex is null, $"a store that cannot be written failed the scan: {ex}");
+        Assert.Equal(run!.Fresh, AccessSavedRun.Answers(run.Result));
+        Assert.All(run.Rooms, r => { Assert.False(r.Reused); Assert.False(r.Saved); });
+        Assert.NotNull(run.SaveProblem);
+        Assert.StartsWith($"The results of this scan could not be saved to {blocked} (", run.SaveProblem);
+        Assert.EndsWith("), so the next scan will take as long as this one. Check that the folder exists and has free space.", run.SaveProblem);
+    }
+
+    // ---- Codex 18:21: four more identity cases ----
+
+    /// <summary>Case 1, the provider (plan 13.140 (1)): a model file of the same path supplied by another mod with other bytes judges
+    /// again the rooms whose scenes read it, and the reason names the model; with the same bytes every room is reused, and each
+    /// names the mod that provides the file now. Either way the answers are a fresh run's.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_model_supplied_by_another_mod_is_judged_again_only_when_its_bytes_differ_and_is_named_by_its_provider_now(bool otherBytes)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var scenes = Scenes(f, order);
+        string path = scenes(f.HallKey).First();
+        Go(f, order, store, provider: _ => null);
+        var same = Go(f, order, store, provider: _ => null);
+        Assert.All(same.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
+        bool Is(string m) => string.Equals(m, path, StringComparison.OrdinalIgnoreCase);
+        var run = Go(f, order, store, provider: m => Is(m) ? "AnotherMod" : null, changed: otherBytes ? Is : null);
+        foreach (var r in run.Rooms)
+            if (otherBytes && scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)) { Assert.False(r.Reused, $"{r.Place} was reused with its model from another mod"); Assert.Contains("model " + path, r.Why); }
+            else Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}");
+        Assert.All(run.Rooms.Where(r => scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)),
+                   r => Assert.Equal("AnotherMod", r.Providers.Single(p => p.Key.Equals($"{AccessArms.Combined} {path}", StringComparison.OrdinalIgnoreCase)).Value));
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    /// <summary>With the ways to each room's named uses given, a room rests on its own inputs and on those rooms': a chair moved
+    /// in Hall judges Den again only when Hall is on a way to a use in Den, and the reason names Hall's inputs. Without them every
+    /// room joined by a door is judged with it. The answers are a fresh run's each time.</summary>
+    [Theory]
+    [InlineData("not given", false)]
+    [InlineData("none", true)]
+    [InlineData("Hall", false)]
+    public void A_room_is_judged_again_for_another_rooms_change_only_when_that_room_is_on_a_way_to_it(string given, bool denReused)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        f.S.F.Master.LoadDoors(f.Hall, new Vector3(1700, 32, 0), Scene.FacingYaw(new(0, 1)), new Vector3(1700, 96, 0),
+                               f.Den, new Vector3(600, 32, 0), Scene.FacingYaw(new(0, 1)), new Vector3(600, 96, 0));
+        var ways = given == "not given" ? null : new Dictionary<string, IReadOnlySet<string>>();
+        if (given == "Hall") ways![f.DenKey] = new HashSet<string> { f.HallKey };
+        Go(f, [f.S.F.Master, f.Sel], store, ways: ways);
+        var run = Go(f, [f.S.F.Master, f.Sel, f.Later], store, ways: ways);
+        Assert.False(run.Of(f.HallKey).Reused);
+        Assert.Equal(denReused, run.Of(f.DenKey).Reused);
+        if (!denReused) Assert.Contains(given == "Hall" ? $"inputs {AccessArms.Combined} {f.HallKey}" : f.HallKey, run.Of(f.DenKey).Why);
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    /// <summary>Plan 13.140 (1): a fresh run, a run reusing every room and a run reusing half of them give the same bytes.</summary>
+    [Fact]
+    public void All_rooms_reused_or_half_of_them_give_the_bytes_of_a_fresh_run()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel, f.Later };
+        var fresh = Go(f, order, store);
+        var all = Go(f, order, store);
+        Assert.All(all.Rooms, r => Assert.True(r.Reused));
+        Directory.Delete(AccessSavedResults.FolderOf(store.Path, f.HallKey), true);
+        var half = Go(f, order, store);
+        Assert.Equal((false, true), (half.Of(f.HallKey).Reused, half.Of(f.DenKey).Reused));
+        Assert.Equal(fresh.Fresh, AccessSavedRun.Answers(fresh.Result));
+        Assert.Equal(fresh.Fresh, AccessSavedRun.Answers(all.Result));
+        Assert.Equal(fresh.Fresh, AccessSavedRun.Answers(half.Result));
+    }
+
+    /// <summary>Case 1, the provider rule itself: the identity of a model file is the provider the check names and its bytes. A mod
+    /// moving its file from loose to its own archive with the same bytes keeps the identity; the same bytes from another mod, or
+    /// from the game's Data folder against an archive there, are another identity.</summary>
+    [Fact]
+    public void A_model_files_identity_is_its_provider_as_the_check_names_it_and_its_bytes()
+    {
+        const string entry = @"meshes\sv\chair.nif", sha = "ab12";
+        var looseA = new PlacementSource("ModA", AssetKind.Loose, @"X:\mods\ModA\meshes\sv\chair.nif", null, entry);
+        var archiveA = new PlacementSource("ModA.bsa", AssetKind.Bsa, null, @"X:\mods\ModA\ModA.bsa", entry, OwningMod: "ModA");
+        var looseB = new PlacementSource("ModB", AssetKind.Loose, @"X:\mods\ModB\meshes\sv\chair.nif", null, entry);
+        var dataLoose = new PlacementSource("Data", AssetKind.Loose, @"X:\game\Data\meshes\sv\chair.nif", null, entry);
+        var dataArchive = new PlacementSource("Skyrim - Meshes0.bsa", AssetKind.Bsa, null, @"X:\game\Data\Skyrim - Meshes0.bsa", entry);
+        string Id(PlacementSource s, string digest = sha) => AccessModelIdentity.Of(AccessModelIdentity.ProviderOf(s), digest, null);
+        Assert.Equal(Id(looseA), Id(archiveA));
+        Assert.NotEqual(Id(looseA), Id(looseA, "cd34"));
+        Assert.NotEqual(Id(looseA), Id(looseB));
+        Assert.NotEqual(Id(dataLoose), Id(dataArchive));
+        Assert.NotEqual(Id(dataArchive), Id(archiveA));
+        Assert.NotEqual(AccessModelIdentity.Of("ModA", null, "the file could not be read (gone)"), AccessModelIdentity.Of("ModA", null, "the file could not be read (locked)"));
+    }
+
+    /// <summary>A hall stranded by Strip (its walking ground cut between the door and the chairs) in which Strip also takes the
+    /// first chair's placement and places a decoration chair, Skin overrides the chair base and the decoration's model, and Late
+    /// (selected too) overrides the decoration's model again. The first chair's previous state is then (i) Strip + Skin, a setup
+    /// the check builds only when it needs it, and Skin's decoration model is placed in that setup alone.</summary>
+    static (Fixture F, FixturePlugin[] Order) OnDemand()
+    {
+        var s = new Scene("Sv3");
+        var hall = s.BuildChairHall("Hall");
+        var chairs = s.Chairs(hall, count: 3);
+        var den = s.BuildChairHall("Den");
+        s.Chairs(den, count: 2);
+        var deco = s.F.Chair("Deco");
+        var entries = new[] { new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front") };
+        var strip = s.F.Plugin("Strip");
+        strip.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        strip.Move(chairs[0], chairs[0].Position);
+        strip.Place(hall, deco, new Vector3(1300, 400, 0));
+        var skin = s.F.Plugin("Skin");
+        s.F.OverrideChair(skin, chairs[0].Base, "ChairSkin", entries);
+        s.F.OverrideChair(skin, deco, "DecoSkin", entries);
+        var late = s.F.Plugin("Late");
+        s.F.OverrideChair(late, deco, "DecoLate", entries);
+        s.Focus(chairs);
+        return (new Fixture(s, strip, late, hall, den), [s.F.Master, strip, skin, late]);
+    }
+
+    /// <summary>Case 2: a model file changed only in a setup the check built on demand judges its room again, and the reason
+    /// names that setup's model part; the key holds that setup's model bytes, not only its records.</summary>
+    [Fact]
+    public void A_model_changed_only_in_a_setup_built_on_demand_judges_its_room_again_and_names_it()
+    {
+        var (f, order) = OnDemand();
+        using var _f = f;
+        using var store = new StoreDir();
+        var first = Go(f, order, store);
+        var parts = AccessSavedResults.LatestParts(store, f.HallKey)!;
+        Assert.Contains(parts, p => p.StartsWith("inputs i:", StringComparison.Ordinal) && p.Contains("strip", StringComparison.OrdinalIgnoreCase) && p.Contains("skin", StringComparison.OrdinalIgnoreCase));
+        var again = Go(f, order, store);
+        Assert.All(again.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
+        var run = Go(f, order, store, changed: m => m.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        Assert.False(run.Of(f.HallKey).Reused, "the hall was reused after a model only its on-demand setup places changed");
+        string part = Assert.Single(parts, p => p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(parts, p => p.StartsWith("model ", StringComparison.Ordinal) && !p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(part, run.Of(f.HallKey).Why);
+        Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+        Assert.Equal(first.Fresh, run.Fresh);
+    }
+
+    /// <summary>Three chair halls; Sel (selected) moves Den's third chair and Later (not selected) moves Hall's first chair, and
+    /// with <paramref name="bothMoveHall"/> Sel moves Hall's first chair elsewhere too, so the order of the two decides its winner.
+    /// Far is touched by neither.</summary>
+    static (Fixture F, string Far) Reordered(bool bothMoveHall)
+    {
+        var s = new Scene("Sv4");
+        var hall = s.BuildChairHall("Hall");
+        var hallChairs = s.Chairs(hall, count: 3);
+        var den = s.BuildChairHall("Den");
+        var denChairs = s.Chairs(den, count: 3);
+        var far = s.BuildChairHall("Far");
+        s.Chairs(far, count: 2);
+        var sel = s.F.Plugin("Sel");
+        sel.Move(denChairs[2], new Vector3(1300, 600, 0));
+        if (bothMoveHall) sel.Move(hallChairs[0], new Vector3(1250, 650, 0));
+        var later = s.F.Plugin("Later");
+        later.Move(hallChairs[0], new Vector3(1100, 700, 0));
+        s.NotSelected.Add(later);
+        return (new Fixture(s, sel, later, hall, den), far.Cell.ToString());
+    }
+
+    /// <summary>Case 3: the same plugin files in another order. Where the order changes a winner, the room is judged again and
+    /// the reason names its inputs. Where no winner changes, every room is reused: a room's inputs name the plugin a record comes
+    /// from, not its place in the order. Either way the answers are a fresh run's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_same_plugins_in_another_order_judge_again_only_the_rooms_where_a_winner_changes(bool bothMoveHall)
+    {
+        var (f, far) = Reordered(bothMoveHall);
+        using var _f = f;
+        using var store = new StoreDir();
+        var m = f.S.F.Master;
+        Go(f, [m, f.Sel, f.Later], store);
+        var run = Go(f, [m, f.Later, f.Sel], store);
+        Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
+        Assert.Equal(!bothMoveHall, run.Of(f.HallKey).Reused);
+        if (bothMoveHall) Assert.Contains($"inputs {AccessArms.Combined} {f.HallKey}", run.Of(f.HallKey).Why);
+        Assert.True(run.Of(far).Reused, $"Far was judged again: {run.Of(far).Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+        // the winner of Hall's first chair is the plugin later in the order
+        var hallLines = AccessRoomsReading.Digest((AccessReadArmView)SceneView(f, [m, f.Later, f.Sel]), f.HallKey);
+        if (bothMoveHall) Assert.Contains(hallLines, l => l.StartsWith("ref ", StringComparison.Ordinal) && l.Contains("1250", StringComparison.Ordinal));
+    }
+
+    static object SceneView(Fixture f, IReadOnlyList<FixturePlugin> order)
+    {
+        var s = f.S;
+        var selected = s.Selected(order);
+        var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
+                                         new AccessArmRef(AccessArms.Combined, "candidate.json"),
+                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
+        var src = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
+                                       order.Select(p => p.FileName).ToList(), [], new Opener(s), null, null);
+        s.Opened.Add(src);
+        return src.Build(AccessArms.Combined, []).View!;
+    }
+
+    /// <summary>Case 4: a saved result naming a property twice, in its outer object or in its body (whose checksum is right), is
+    /// a miss with its reason like any other damaged file; neither the first nor the last of the two values is taken, and no
+    /// exception escapes.</summary>
+    [Theory]
+    [InlineData("outer")]
+    [InlineData("body")]
+    public void A_saved_result_naming_a_property_twice_is_a_miss_with_its_reason(string where)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        Go(f, order, store);
+        foreach (var file in Directory.GetFiles(AccessSavedResults.FolderOf(store, f.HallKey), "*.json"))
+        {
+            string raw = File.ReadAllText(file);
+            Assert.StartsWith("{", raw);
+            string text;
+            if (where == "outer") text = "{\"sha256\":\"0\"," + raw[1..];
+            else
+            {
+                var outer = System.Text.Json.Nodes.JsonNode.Parse(raw)!.AsObject();
+                string body = outer["body"]!.GetValue<string>();
+                string twice = "{\"room\":\"another room\"," + body[1..];
+                text = System.Text.Json.JsonSerializer.Serialize(new System.Text.Json.Nodes.JsonObject { ["sha256"] = AccessSavedKey.Of(twice), ["body"] = twice });
+            }
+            File.WriteAllText(file, text);
+        }
+        Ran? run = null;
+        var ex = Record.Exception(() => run = Go(f, order, store));
+        Assert.True(ex is null, $"the run let an exception escape: {ex}");
+        Assert.False(run!.Of(f.HallKey).Reused, "a saved result naming a property twice was used");
+        Assert.Contains("cut short or not a saved result", run.Of(f.HallKey).Why);
+        Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+}

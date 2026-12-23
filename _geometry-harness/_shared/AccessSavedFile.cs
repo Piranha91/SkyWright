@@ -1,0 +1,68 @@
+using System.Text.RegularExpressions;
+
+namespace HarnessShared;
+
+// ONE SAVED FILE PUT IN PLACE (plan 13.92 (2b); stage S3 part a, turns 6 and 7): every file the access checks save for a later
+// scan (a room's result, a plugin's extraction, a room's inputs, a model file's digest) is written to a temporary file of its own
+// writer in the same folder and then moved over the final name in one step, so a reader sees the old file or the new one and
+// never part of one; of two writers of one file the last to finish wins, and each writes a whole file.
+
+public static class AccessSavedFile
+{
+    static readonly System.Text.Json.JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
+
+    /// <summary>A saved JSON object as written: refused (a <see cref="System.Text.Json.JsonException"/>) when it is not one
+    /// object or names a property twice anywhere, so no reader takes the first or the last of two values.</summary>
+    public static System.Text.Json.Nodes.JsonObject ParseStrict(string json) =>
+        System.Text.Json.Nodes.JsonNode.Parse(json, null, Strict) as System.Text.Json.Nodes.JsonObject
+        ?? throw new System.Text.Json.JsonException("not one JSON object");
+
+    /// <summary>The end of a writer's temporary file name; reads never look at such files.</summary>
+    public const string TempSuffix = ".saving";
+
+    /// <summary>Write <paramref name="bytes"/> as <paramref name="path"/> through a temporary file of this writer
+    /// (<c>&lt;path&gt;.&lt;process id&gt;-&lt;32 hex&gt;.saving</c>). Throws when the folder cannot be written.</summary>
+    public static void Replace(string path, ReadOnlySpan<byte> bytes)
+    {
+        string tmp = $"{path}.{Environment.ProcessId}-{Guid.NewGuid():N}{TempSuffix}";
+        try
+        {
+            using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) fs.Write(bytes);
+            for (int tries = 0; ; tries++)
+                try { File.Move(tmp, path, overwrite: true); break; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && tries < 40) { Thread.Sleep(5 + tries * 5); }
+        }
+        finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+    }
+
+    /// <summary>Remove the temporary files a stopped writer left in <paramref name="folder"/>: only files whose whole name
+    /// <paramref name="name"/> matches (its group 1 the writer's process id), whose process is not running and that were last
+    /// written before this process started. Nothing else is touched. Returns how many were removed.</summary>
+    public static int CleanStale(string folder, Regex name)
+    {
+        int n = 0;
+        try
+        {
+            if (!Directory.Exists(folder)) return 0;
+            DateTime started;
+            using (var me = System.Diagnostics.Process.GetCurrentProcess()) started = me.StartTime.ToUniversalTime();
+            foreach (var f in Directory.GetFiles(folder, "*" + TempSuffix))
+            {
+                var m = name.Match(Path.GetFileName(f));
+                if (!m.Success || !int.TryParse(m.Groups[1].Value, out int pid) || Running(pid) || File.GetLastWriteTimeUtc(f) >= started) continue;
+                try { File.Delete(f); n++; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return n;
+    }
+
+    static bool Running(int pid)
+    {
+        if (pid == Environment.ProcessId) return true;
+        try { using var p = System.Diagnostics.Process.GetProcessById(pid); return !p.HasExited; }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return true; }
+    }
+}

@@ -24,7 +24,7 @@ namespace HarnessShared;
 // Only interior cells are walked in full: this version measures interiors (plan 2.2 "Scope"); a target outdoors is listed with
 // that reason. A reference moved out of a cell is followed by its last sighting in the combined order only; a baseline that
 // would keep a version the combined order moved elsewhere keeps it only when the mover is outside the baseline.
-public sealed class AccessOrderRead
+public sealed partial class AccessOrderRead
 {
     public IReadOnlyList<string> Names { get; }
     readonly HashSet<int>[] _closure;
@@ -41,11 +41,22 @@ public sealed class AccessOrderRead
     // the inputs of named uses keep every plugin's version (in order), so a subset of the plugins (a synthesised arm read
     // from this walk) sees its own winners: placed actors (Removed: that plugin deletes it or places it as something else),
     // NPC package lists, package targets, quest aliases, and the last sighting of each load door
-    readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior, FormKey? Npc, bool Removed)>> _actors = new();
+    readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior, PlacedRef? R, bool Removed)>> _actors = new();
     readonly Dictionary<FormKey, List<(int P, IReadOnlyList<FormKey> Packages)>> _npcPackages = new();
     readonly Dictionary<FormKey, List<(int P, string? EditorId, IReadOnlyList<FormKey> Targets)>> _packages = new();
     readonly Dictionary<(FormKey Quest, uint Alias), List<(int P, string? Quest, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages)>> _aliases = new();
     readonly Dictionary<FormKey, List<(int P, FormKey Cell, bool Interior)>> _doorLast = new();
+    // what a placed actor's height is read from (plan 13.55 (3)): every plugin's version of each NPC's traits, race heights
+    // and levelled NPC lists, so a subset of the plugins reads its own winners
+    readonly Dictionary<FormKey, List<(int P, NpcTraits N)>> _npcTraits = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child)>> _races = new();
+    // whom a use by the room's NPCs speaks for (plan 13.70 (3), (4)): each plugin's owner of each placed object (XOWN), the
+    // factions by editor id, and the keywords named ActorTypeNPC (a humanoid's race carries one; stateprobe's humanoid rule)
+    readonly Dictionary<(int P, FormKey Ref), FormKey> _owners = new();
+    readonly Dictionary<FormKey, string?> _factions = new();
+    readonly HashSet<FormKey> _actorTypeNpc = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId)>> _leveledNpcs = new();
+    internal sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted);
     static void Note<K, V>(Dictionary<K, List<V>> d, K k, V v) where K : notnull { if (!d.TryGetValue(k, out var l)) d[k] = l = new(1); l.Add(v); }
     static bool Last<V>(List<V>? versions, Func<V, int> plugin, PluginSet? set, out V v)
     {
@@ -67,98 +78,298 @@ public sealed class AccessOrderRead
     public string? CellEditorId(FormKey cell) => _cellEdid.GetValueOrDefault(cell);
     public IReadOnlySet<int> PluginsOf(FormKey cell) => _interior.TryGetValue(cell, out var l) ? l.Select(x => x.P).ToHashSet() : new HashSet<int>();
 
-    AccessOrderRead(IReadOnlyList<string> names, HashSet<int>[] closure) { Names = names; _closure = closure; }
+    AccessOrderRead(IReadOnlyList<string> names, HashSet<int>[] closure, RoomsScope? scope) { Names = names; _closure = closure; Scope = scope; }
+
+    /// <summary>A reading for named rooms (stage S3 part a, turn 3): the rooms whose walking ground is read during the walk
+    /// (form keys or editor ids of interior cells); <paramref name="ExteriorWhole"/> keeps every exterior reference, navmesh and
+    /// terrain square as the whole reading does (the census's outdoor windows read them).</summary>
+    public sealed record RoomsScope(IReadOnlySet<string> Rooms, bool ExteriorWhole = false);
+
+    /// <summary>The named-rooms reading this walk was made with (null: the whole reading).</summary>
+    public RoomsScope? Scope { get; }
+
+    // a named-rooms reading: each interior cell's sightings whose navmeshes are read when the cell is first viewed
+    readonly Dictionary<FormKey, List<(int P, PluginExtract E, int Ordinal)>> _navLater = new();
+    readonly object _navGate = new();
+
+    /// <summary>Interior cells whose navmeshes have not been read yet (a named-rooms reading reads them when the cell is first
+    /// viewed); 0 for the whole reading.</summary>
+    public int CellsWithNavmeshesNotRead { get { lock (_navGate) return _navLater.Count; } }
 
     /// <summary>Walk <paramref name="mods"/> (in load order; <paramref name="names"/> their file names). Masters are each
     /// plugin's declared masters as found in the order.</summary>
-    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names) => Walk(mods, names, null);
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names) => Walk(mods, names, (RoomsScope?)null);
 
     /// <summary>Walk <paramref name="mods"/> with some plugins' versions of some records left out (<paramref name="skip"/>: the
     /// plugin's index in <paramref name="names"/> and the record's form key): the order as it reads with those changes undone
     /// (plan 2.8, 10R.7). A left-out version is as if the plugin did not hold that record, so the record's winner is the
     /// version before it; a record only that plugin holds is gone; a navmesh's links are matched again by the view.</summary>
-    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, IReadOnlySet<(int P, FormKey Record)>? skip)
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, IReadOnlySet<(int P, FormKey Record)>? skip) =>
+        Walk(names, null, p => Without(Extract(mods[p], names[p], null), p, skip));
+
+    /// <summary>A plugin's whole extraction without the versions of the records <paramref name="skip"/> names for place
+    /// <paramref name="p"/> of the order.</summary>
+    static PluginExtract Without(PluginExtract e, int p, IReadOnlySet<(int P, FormKey Record)>? skip)
     {
+        if (skip is null || !skip.Any(s => s.P == p)) return e;
+        bool Out(FormKey k) => skip.Contains((p, k));
+        e.Bases.RemoveAll(b => Out(b.Key));
+        e.OtherBases.RemoveAll(Out);
+        e.Records.RemoveAll(r => Out(r switch
+        {
+            NpcRecord n => n.Key, RaceRecord x => x.Key, FactionRecord f => f.Key, NpcKeywordRecord k => k.Key,
+            LeveledNpcRecord l => l.Key, PackageRecord pk => pk.Key, AliasRecord a => a.Quest,
+            _ => throw new InvalidOperationException($"No rule says which record a {r.GetType().Name} is read from."),
+        }));
+        for (int i = 0; i < e.Cells.Count; i++)
+        {
+            var (cp, later) = e.Cells[i];
+            e.Cells[i] = (cp with
+            {
+                Refs = cp.Refs.Where(r => !Out(r.FormKey)).ToList(), Navmeshes = cp.Navmeshes.Where(n => !Out(n.FormKey)).ToList(),
+                DeletedRefs = cp.DeletedRefs?.Where(d => !Out(d.FormKey)).ToList(), DeletedNavmeshes = cp.DeletedNavmeshes?.Where(d => !Out(d.FormKey)).ToList(),
+            }, later);
+        }
+        e.Locks.RemoveAll(l => Out(l.Ref));
+        e.Owners.RemoveAll(o => Out(o.Ref));
+        return e;
+    }
+
+    /// <summary>Walk <paramref name="mods"/> for <paramref name="scope"/>'s rooms (null: the whole reading). A named-rooms
+    /// reading keeps what the whole reading keeps of base records, NPCs, packages, quests, every reference's last sighting and
+    /// enable facts, placed actors, load doors, locks and every interior cell's references; of the outdoors it keeps load doors
+    /// and placed actors only (and every later sighting of one), unless the scope keeps the outdoors whole; and it reads a
+    /// room's navmeshes during the walk only for the named rooms, any other room's when the room is first viewed. The mods stay
+    /// open while the walk is read.</summary>
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, RoomsScope? scope) =>
+        Walk(names, scope, p => Extract(mods[p], names[p], scope));
+
+    /// <summary>Walk an order from each plugin's extraction (<paramref name="extractOf"/>, by place in the order): every
+    /// plugin's extraction is replayed in this order, with this order's masters, through the same accumulation as a walk that
+    /// reads each plugin itself, so two orders that share a plugin file may share its extraction (plan 13.70 (1)).</summary>
+    public static AccessOrderRead Walk(IReadOnlyList<string> names, RoomsScope? scope, Func<int, PluginExtract> extractOf)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var ex = new List<PluginExtract>(names.Count);
+        for (int p = 0; p < names.Count; p++)
+        {
+            var e = extractOf(p);
+            if (!string.Equals(e.Name, names[p], StringComparison.OrdinalIgnoreCase) || !Equals(e.Scope, scope))
+                throw new ArgumentException($"The extraction given for {names[p]} is of {e.Name} read for another reading; read the plugin for this order.", nameof(extractOf));
+            ex.Add(e);
+        }
+        double extract = sw.Elapsed.TotalSeconds; sw.Restart();
         var index = names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i, StringComparer.OrdinalIgnoreCase);
-        var direct = mods.Select((m, p) => (IReadOnlySet<int>)m.ModHeader.MasterReferences
-            .Select(r => index.TryGetValue(r.Master.FileName.String, out var i) ? i : -1).Where(i => i >= 0 && i < p).ToHashSet()).ToList();
-        var w = new AccessOrderRead(names, DetectorModel.MasterClosure(direct));
-        w._skip = skip;
-        for (int p = 0; p < mods.Count; p++) w.Observe(p, mods[p]);
+        var direct = ex.Select((e, p) => (IReadOnlySet<int>)e.Masters
+            .Select(m => index.TryGetValue(m, out var i) ? i : -1).Where(i => i >= 0 && i < p).ToHashSet()).ToList();
+        var w = new AccessOrderRead(names, DetectorModel.MasterClosure(direct), scope);
+        for (int p = 0; p < ex.Count; p++) w.Replay(p, ex[p]);
+        if (scope is not null)
+            foreach (var cell in w._navLater.Keys.ToList())
+                if (scope.Rooms.Contains(cell.ToString()) || w.CellEditorId(cell) is { } e && scope.Rooms.Contains(e)) w.ReadNavmeshes(cell);
+        w.ExtractSeconds = extract; w.ReplaySeconds = sw.Elapsed.TotalSeconds;
         return w;
     }
 
-    IReadOnlySet<(int P, FormKey Record)>? _skip;
-    bool Skip(int p, FormKey k) => _skip is { Count: > 0 } s && s.Contains((p, k));
+    /// <summary>Seconds this walk spent waiting for the plugins' extractions (reading them, or 0 for one shared and already
+    /// read) and replaying them in its order.</summary>
+    public double ExtractSeconds { get; private set; }
+    public double ReplaySeconds { get; private set; }
 
-    void Observe(int p, ISkyrimModGetter mod)
+    /// <summary>Everything a walk reads from one plugin (plan 13.70 (1)), in the order it reads it, independent of where the
+    /// plugin stands in an order: its masters by name, each base record and every other record a reference may name, the NPC,
+    /// race, faction, keyword, levelled NPC, package and quest records the populations and heights read, each cell's sighting
+    /// (with the cell kept when its navmeshes are read later), the terrain of each exterior square, and each placed object's
+    /// lock and owner. The plugin stays open while a walk that keeps a cell for later is read.</summary>
+    public sealed class PluginExtract
+    {
+        public required string Name { get; init; }
+        public required RoomsScope? Scope { get; init; }
+        public required IReadOnlyList<string> Masters { get; init; }
+        internal readonly List<AccessBaseRecord> Bases = new();
+        internal readonly List<FormKey> OtherBases = new();
+        internal readonly List<object> Records = new();
+        /// <summary>Each cell's sighting, with the place of its cell record in the plugin (PlacementExtract.CellRecords' order)
+        /// when its navmeshes are read later (-1: read now, or never).</summary>
+        internal readonly List<(CellPlacements Cp, int Later)> Cells = new();
+        /// <summary>The cell records kept for their navmeshes, by place, while the plugin this was read from is open (null: an
+        /// extraction loaded from a saved file, which reopens the plugin through <see cref="Reopen"/>).</summary>
+        internal Dictionary<int, ICellGetter>? LaterCells;
+        /// <summary>For a loaded extraction: the plugin's cell record at a place, from the plugin file the extraction was saved for.</summary>
+        internal Func<int, ICellGetter>? Reopen;
+        internal ICellGetter LaterCell(int ordinal) =>
+            LaterCells is { } kept && kept.TryGetValue(ordinal, out var c) ? c
+            : Reopen?.Invoke(ordinal) ?? throw new InvalidOperationException($"The extraction of {Name} keeps no cell record at place {ordinal}.");
+        internal bool WholeExterior;
+        internal readonly List<((FormKey World, int X, int Y) Square, string Token)> Terrain = new();
+        internal readonly List<(FormKey Ref, AccessLockRecord Lock, string LevelName)> Locks = new();
+        internal readonly List<(FormKey Ref, FormKey Owner)> Owners = new();
+    }
+
+    internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
+    internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child);
+    internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId);
+    internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
+    internal sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages);
+    internal sealed record FactionRecord(FormKey Key, string? EditorId);
+    internal sealed record NpcKeywordRecord(FormKey Key);
+
+    /// <summary>Read one plugin for <paramref name="scope"/>'s reading (null: whole).</summary>
+    public static PluginExtract Extract(ISkyrimModGetter mod, string name, RoomsScope? scope)
+    {
+        var e = new PluginExtract { Name = name, Scope = scope, Masters = mod.ModHeader.MasterReferences.Select(r => r.Master.FileName.String).ToList() };
+        ExtractRecords(e, mod);
+        if (scope is null)
+        {
+            e.WholeExterior = true;
+            foreach (var cp in LastSighting.Cells(mod)) e.Cells.Add((cp, -1));
+            ExtractTerrain(e, mod);
+            // lock records (XLOC) and owners (XOWN) are not part of PlacementExtract's reference: read them off every placed
+            // object here, interior and exterior (the exterior side of a load door carries the lock that keeps the player out)
+            foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>()) ExtractRefRecord(e, r);
+            return e;
+        }
+        // a named-rooms reading: the same cells in the same order as LastSighting.Cells (PlacementExtract.CellRecords, which
+        // FromMod walks), each read for its references only unless the outdoors is kept whole, an interior cell kept for its
+        // navmeshes later; locks and owners read off each cell's placed objects in the same pass
+        e.WholeExterior = scope.ExteriorWhole;
+        e.LaterCells = new();
+        int place = 0;
+        foreach (var (cell, world) in PlacementExtract.CellRecords(mod))
+        {
+            bool interior = cell.Flags.HasFlag(Cell.Flag.IsInteriorCell);
+            var cp = PlacementExtract.FromCell(cell, world, referencesOnly: interior || !scope.ExteriorWhole);
+            if (cp.Interior) e.LaterCells[place] = cell;
+            e.Cells.Add((cp, cp.Interior ? place : -1));
+            place++;
+            foreach (var r in cell.Persistent) if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o);
+            foreach (var r in cell.Temporary) if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o);
+        }
+        if (scope.ExteriorWhole) ExtractTerrain(e, mod);
+        return e;
+    }
+
+    static void ExtractRefRecord(PluginExtract e, IPlacedObjectGetter r)
+    {
+        if (r.Owner.FormKeyNullable is { IsNull: false } owner) e.Owners.Add((r.FormKey, owner));
+        if (r.Lock is { } lk) e.Locks.Add((r.FormKey, Lock(lk), lk.Level.ToString()));
+    }
+
+    static void ExtractRecords(PluginExtract e, ISkyrimModGetter mod)
     {
         foreach (var rec in mod.EnumerateMajorRecords())
         {
-            if (Skip(p, rec.FormKey)) continue;
-            if (Base(rec, Names[p]) is { } b) (_bases.TryGetValue(b.Key, out var l) ? l : _bases[b.Key] = new()).Add((p, b));
-            else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) _otherBases.Add(rec.FormKey);
+            if (Base(rec, e.Name) is { } b) e.Bases.Add(b);
+            else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) e.OtherBases.Add(rec.FormKey);
             switch (rec)
             {
-                case INpcGetter npc: Note(_npcPackages, npc.FormKey, (p, (IReadOnlyList<FormKey>)npc.Packages.Select(k => k.FormKey).ToList())); break;
+                case INpcGetter npc:
+                    e.Records.Add(new NpcRecord(npc.FormKey, npc.Packages.Select(k => k.FormKey).ToList(),
+                        new NpcTraits(npc.EditorID, npc.Race.FormKey, npc.Template.FormKeyNullable is { IsNull: false } t ? t : null,
+                            npc.Configuration.TemplateFlags.HasFlag(NpcConfiguration.TemplateFlag.Traits), npc.Configuration.Flags.HasFlag(NpcConfiguration.Flag.Female),
+                            npc.Height, npc.IsDeleted)));
+                    break;
+                case IRaceGetter race:
+                    e.Records.Add(new RaceRecord(race.FormKey, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
+                                                 race.Keywords?.Select(k => k.FormKey).ToList() ?? [], race.Flags.HasFlag(Race.Flag.Child)));
+                    break;
+                case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID)); break;
+                case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): e.Records.Add(new NpcKeywordRecord(kw.FormKey)); break;
+                case ILeveledNpcGetter list: e.Records.Add(new LeveledNpcRecord(list.FormKey, list.EditorID)); break;
                 case IPackageGetter pk:
-                    Note(_packages, pk.FormKey, (p, pk.EditorID, (IReadOnlyList<FormKey>)pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
+                    e.Records.Add(new PackageRecord(pk.FormKey, pk.EditorID, pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
                         .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList()));
                     break;
                 case IQuestGetter q:
                     foreach (var a in q.Aliases)
-                        Note(_aliases, (q.FormKey, a.ID), (p, q.EditorID, a.Name ?? a.ID.ToString(), a.ForcedReference.FormKeyNullable, a.UniqueActor.FormKeyNullable,
-                                                       (IReadOnlyList<FormKey>)a.PackageData.Select(k => k.FormKey).ToList()));
+                        e.Records.Add(new AliasRecord(q.FormKey, a.ID, q.EditorID, a.Name ?? a.ID.ToString(), a.ForcedReference.FormKeyNullable, a.UniqueActor.FormKeyNullable,
+                                                      a.PackageData.Select(k => k.FormKey).ToList()));
                     break;
             }
         }
-        foreach (var cp0 in LastSighting.Cells(mod))
-        {
-            var cp = _skip is { Count: > 0 }
-                ? cp0 with
-                {
-                    Refs = cp0.Refs.Where(r => !Skip(p, r.FormKey)).ToList(), Navmeshes = cp0.Navmeshes.Where(n => !Skip(p, n.FormKey)).ToList(),
-                    DeletedRefs = cp0.DeletedRefs?.Where(d => !Skip(p, d.FormKey)).ToList(), DeletedNavmeshes = cp0.DeletedNavmeshes?.Where(d => !Skip(p, d.FormKey)).ToList(),
-                }
-                : cp0;
-            foreach (var r in cp.Refs)
-            {
-                _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
-                if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r.Base, r.Deleted));
-                else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true));
-                if (r.Teleport is not null || _doorLast.ContainsKey(r.FormKey)) Note(_doorLast, r.FormKey, (p, cp.Cell, cp.Interior));
-            }
-            if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (FormKey?)null, true)); }
-            if (!cp.Interior)
-            {
-                foreach (var r in cp.Refs) _ext[r.FormKey] = (p, cp.Worldspace, r.Deleted ? null : r);
-                if (cp.DeletedRefs is { } xd) foreach (var d in xd) _ext[d.FormKey] = (p, cp.Worldspace, null);
-                foreach (var g in cp.Navmeshes) _extNav[g.FormKey] = (p, cp.Worldspace, cp.Grid, g);
-                if (cp.DeletedNavmeshes is { } dn) foreach (var d in dn) _extNav[d.FormKey] = (p, cp.Worldspace, cp.Grid, null);
-                continue;
-            }
-            foreach (var r in cp.Refs) _ext.Remove(r.FormKey);       // moved indoors by a later plugin
-            (_interior.TryGetValue(cp.Cell, out var l) ? l : _interior[cp.Cell] = new()).Add((p, cp));
-            _cellEdid[cp.Cell] = cp.CellEditorId ?? _cellEdid.GetValueOrDefault(cp.Cell);
-            _nav.Note(p, cp);
-        }
+    }
+
+    static void ExtractTerrain(PluginExtract e, ISkyrimModGetter mod)
+    {
         // terrain: the last plugin that carries a cell's landscape decides its heights (an override of the cell without one keeps them)
         foreach (var w in mod.Worldspaces.Records)
             foreach (var block in w.SubCells)
                 foreach (var sub in block.Items)
                     foreach (var cell in sub.Items)
                         if (cell.Grid is { } g && cell.Landscape is { } land)
-                            _extLand[(w.FormKey, g.Point.X, g.Point.Y)] = LandToken(land);
-        // lock records (XLOC) are not part of PlacementExtract's reference: read them off every placed object here, interior and
-        // exterior (the exterior side of a load door carries the lock that keeps the player out of the interior)
-        foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>())
-            if (r.Lock is { } lk && !Skip(p, r.FormKey))
-            {
-                var rec = Lock(lk);
-                _locks[(p, r.FormKey)] = rec;
-                _lockLevelNames.TryAdd(rec.Level, lk.Level.ToString());
-            }
+                            e.Terrain.Add(((w.FormKey, g.Point.X, g.Point.Y), LandToken(land)));
     }
+
+    /// <summary>Apply one plugin's extraction at place <paramref name="p"/> of this order.</summary>
+    void Replay(int p, PluginExtract e)
+    {
+        foreach (var b in e.Bases) (_bases.TryGetValue(b.Key, out var l) ? l : _bases[b.Key] = new()).Add((p, b));
+        foreach (var k in e.OtherBases) _otherBases.Add(k);
+        foreach (var rec in e.Records)
+            switch (rec)
+            {
+                case NpcRecord n: Note(_npcPackages, n.Key, (p, n.Packages)); Note(_npcTraits, n.Key, (p, n.Traits)); break;
+                case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child)); break;
+                case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); break;
+                case NpcKeywordRecord k: _actorTypeNpc.Add(k.Key); break;
+                case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId)); break;
+                case PackageRecord pk: Note(_packages, pk.Key, (p, pk.EditorId, pk.Targets)); break;
+                case AliasRecord a: Note(_aliases, (a.Quest, a.Id), (p, a.QuestEditorId, a.Name, a.Forced, a.Unique, a.Packages)); break;
+            }
+        foreach (var (cp, later) in e.Cells)
+        {
+            ObserveCell(p, cp, e.WholeExterior);
+            if (later >= 0) Note(_navLater, cp.Cell, (p, e, later));
+        }
+        foreach (var (sq, token) in e.Terrain) _extLand[sq] = token;
+        foreach (var (r, owner) in e.Owners) _owners[(p, r)] = owner;
+        foreach (var (r, rec, level) in e.Locks) { _locks[(p, r)] = rec; _lockLevelNames.TryAdd(rec.Level, level); }
+    }
+
+    /// <summary>Read the navmeshes of a cell whose sightings a named-rooms reading kept for later (the caller holds the gate,
+    /// or the walk is still running).</summary>
+    void ReadNavmeshes(FormKey cell)
+    {
+        if (!_navLater.Remove(cell, out var sightings)) return;
+        foreach (var (p, e, place) in sightings) _nav.Note(p, PlacementExtract.FromCell(e.LaterCell(place), FormKey.Null));
+    }
+
+    void ObserveCell(int p, CellPlacements cp, bool wholeExterior)
+    {
+        foreach (var r in cp.Refs)
+        {
+            _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
+            if (r.RecordType == "PlacedNpc") Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, r, r.Deleted));
+            else if (_actors.ContainsKey(r.FormKey)) Note(_actors, r.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true));
+            if (r.Teleport is not null || _doorLast.ContainsKey(r.FormKey)) Note(_doorLast, r.FormKey, (p, cp.Cell, cp.Interior));
+        }
+        if (cp.DeletedRefs is { } dels) foreach (var d in dels) { _enable.NoteDeleted(d.FormKey); _last[d.FormKey] = (p, cp.Cell, cp.Interior); if (_actors.ContainsKey(d.FormKey)) Note(_actors, d.FormKey, (p, cp.Cell, cp.Interior, (PlacedRef?)null, true)); }
+        if (!cp.Interior)
+        {
+            if (wholeExterior)
+            {
+                foreach (var r in cp.Refs) _ext[r.FormKey] = (p, cp.Worldspace, r.Deleted ? null : r);
+                if (cp.DeletedRefs is { } xd) foreach (var d in xd) _ext[d.FormKey] = (p, cp.Worldspace, null);
+                foreach (var g in cp.Navmeshes) _extNav[g.FormKey] = (p, cp.Worldspace, cp.Grid, g);
+                if (cp.DeletedNavmeshes is { } dn) foreach (var d in dn) _extNav[d.FormKey] = (p, cp.Worldspace, cp.Grid, null);
+            }
+            else
+            {
+                // a named-rooms reading keeps of the outdoors the load doors and placed actors, and every later sighting
+                // of a reference it keeps (an override that drops the teleport, a deletion), so each kept entry is the
+                // whole reading's
+                foreach (var r in cp.Refs)
+                    if (r.Teleport is not null || r.RecordType == "PlacedNpc" || _ext.ContainsKey(r.FormKey)) _ext[r.FormKey] = (p, cp.Worldspace, r.Deleted ? null : r);
+                if (cp.DeletedRefs is { } xd) foreach (var d in xd) if (_ext.ContainsKey(d.FormKey)) _ext[d.FormKey] = (p, cp.Worldspace, null);
+            }
+            return;
+        }
+        foreach (var r in cp.Refs) _ext.Remove(r.FormKey);       // moved indoors by a later plugin
+        (_interior.TryGetValue(cp.Cell, out var l) ? l : _interior[cp.Cell] = new()).Add((p, cp));
+        _cellEdid[cp.Cell] = cp.CellEditorId ?? _cellEdid.GetValueOrDefault(cp.Cell);
+        _nav.Note(p, cp);
+    }
+
 
     /// <summary>The lock levels met in the walk, by stored value, with Mutagen's name for each (LockLevel).</summary>
     public IReadOnlyDictionary<int, string> LockLevelNames => _lockLevelNames;
@@ -175,8 +386,18 @@ public sealed class AccessOrderRead
     {
         if (_ext.TryGetValue(reference, out var e)) return e.R is null ? null : (e.P, e.R);
         if (LastOf(reference) is not { Interior: true } l) return null;
-        return ViewOf(l.Cell, Combined, matchLinks: false).Of(reference) is { } v ? (v.P, v.Ref) : null;
+        return ViewOf(l.Cell, Combined, matchLinks: false, only: r => r.FormKey == reference).Of(reference) is { } v ? (v.P, v.Ref) : null;
     }
+
+    /// <summary>Every version of every reference any plugin places in an interior cell, in load order (deletions left out).</summary>
+    public IEnumerable<PlacedRef> SightingsIn(FormKey cell) =>
+        (_interior.GetValueOrDefault(cell) ?? new()).SelectMany(x => x.Cp.Refs).Where(r => !r.Deleted);
+
+    /// <summary>A base record's last version in this order, with its plugin (null: none the scene reads).</summary>
+    public (int P, AccessBaseRecord B)? BaseLastOf(FormKey baseKey) => _bases.TryGetValue(baseKey, out var l) ? l[^1] : null;
+
+    /// <summary>The enable parent a reference's last version names (null: none, or no plugin places the reference).</summary>
+    public FormKey? EnableParentOf(FormKey reference) => _enable.Facts(reference)?.Parent;
 
     /// <summary>Exterior references by their last sighting (R null: deleted).</summary>
     public IReadOnlyDictionary<FormKey, (int P, FormKey World, PlacedRef? R)> ExteriorRefs => _ext;
@@ -280,8 +501,11 @@ public sealed class AccessOrderRead
         return b;
     }
 
-    /// <summary>The cell as <paramref name="set"/> leaves it.</summary>
-    public View ViewOf(FormKey cell, PluginSet set, bool matchLinks = true)
+    static readonly NavView NoNav = new(new(), new(), new(), new());
+
+    /// <summary>The cell as <paramref name="set"/> leaves it. With <paramref name="only"/>, the references it admits and no walking
+    /// ground: a question about references (names, doors, one record) reads no navmesh.</summary>
+    public View ViewOf(FormKey cell, PluginSet set, bool matchLinks = true, Func<PlacedRef, bool>? only = null)
     {
         var refs = new Dictionary<FormKey, (int P, PlacedRef? R)>();
         foreach (var (p, cp) in _interior.GetValueOrDefault(cell) ?? new())
@@ -301,7 +525,7 @@ public sealed class AccessOrderRead
             return _enable.Facts(k);
         }
         var list = new List<ViewRef>();
-        foreach (var (k, (p, r)) in refs.OrderBy(x => x.Key.ToString(), StringComparer.Ordinal))
+        foreach (var (k, (p, r)) in refs.Where(x => x.Value.R is { } w && (only is null || only(w))).OrderBy(x => x.Key.ToString(), StringComparer.Ordinal))
         {
             if (r is null) continue;
             var pres = EnableState.Resolve(k, Facts, memo);
@@ -310,7 +534,10 @@ public sealed class AccessOrderRead
                 pres = pres with { Resolved = false };
             list.Add(new ViewRef(r, p, r.Base is { } bk ? BaseIn(bk, set) : null, pres, _locks.GetValueOrDefault((p, k))));
         }
-        var nav = _nav.Make(cell, set.Has);
+        if (only is not null) return new View(cell, set, list, NoNav, [], []);
+        NavView nav;
+        if (Scope is null) nav = _nav.Make(cell, set.Has);
+        else lock (_navGate) { ReadNavmeshes(cell); nav = _nav.Make(cell, set.Has); }
         var (navs, why) = matchLinks ? MatchLinks(nav, set)
             : (nav.Geo.Values.Select(g => new AccessViewNavmesh(g, Names[nav.Map[g.FormKey.ToString()]])).ToList(), (IReadOnlyList<string>)[]);
         return new View(cell, set, list, nav, navs, why);
@@ -351,7 +578,7 @@ public sealed class AccessOrderRead
     {
         var actors = new Dictionary<FormKey, (FormKey Cell, bool Interior, FormKey? Npc)>();
         foreach (var (k, l) in _actors)
-            if (Last(l, x => x.P, set, out var v) && !v.Removed) actors[k] = (v.Cell, v.Interior, v.Npc);
+            if (Last(l, x => x.P, set, out var v) && !v.Removed) actors[k] = (v.Cell, v.Interior, v.R?.Base);
         IReadOnlyList<FormKey>? PackagesOf(FormKey npc) => Last(_npcPackages.GetValueOrDefault(npc), x => x.P, set, out var v) ? v.Packages : null;
         (string? EditorId, IReadOnlyList<FormKey> Targets)? Package(FormKey k) => Last(_packages.GetValueOrDefault(k), x => x.P, set, out var v) ? (v.EditorId, v.Targets) : null;
         var named = new Dictionary<FormKey, List<(FormKey?, string, FormKey?, bool, FormKey?)>>();
@@ -454,6 +681,7 @@ public sealed class AccessOrderRead
                 continue;
             }
             string animation = b.Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation ?? "Sit";
+            AccessSpeaksFor? whom = null;
             foreach (var (check, kind, ev, why) in kinds)
             {
                 string action = AccessActions.For(kind, animation);
@@ -461,14 +689,21 @@ public sealed class AccessOrderRead
                     uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.Player), cell, kind, why, ev));
                 else
                 {
+                    whom ??= SpeaksFor(combined, v, names);
                     uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.NpcsInRoom), cell, kind,
-                                                    why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev));
+                                                    why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev)
+                             {
+                                 SpeaksFor = whom,
+                                 Actors = whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(a => a.ForCheck()).ToList(),
+                                 CreaturesNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Creature),
+                                 MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),
+                             });
                     foreach (var n in names ?? [])
                         if (n.Actor is { } a)
                             uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Package?.ToString()), cell, kind,
                                                             $"{n.Origin} names it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
                                                             n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed")
-                                     { Package = n.Package, OriginName = n.Origin });
+                                     { Package = n.Package, OriginName = n.Origin, Actors = [NamedActor(a, n.Origin, combined.Set)] });
                 }
             }
         }
@@ -562,9 +797,164 @@ public sealed class AccessOrderRead
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16].ToLowerInvariant();
     }
 
-    /// <summary>The scene inputs of a view: every reference with its base, presence and lock.</summary>
+    /// <summary>The scene inputs of a view: every reference with its base, presence and lock, and each placed actor's heights
+    /// (<see cref="ActorHeightOf"/>).</summary>
     public IReadOnlyList<AccessSceneInputRef> SceneInputs(View v) =>
-        v.Refs.Select(r => new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock)).ToList();
+        v.Refs.Select(r =>
+        {
+            var input = new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock);
+            if (r.Ref.RecordType != "PlacedNpc") return input;
+            var h = ActorHeightOf(r.Ref, v.Set);
+            return input with { ActorHeight = h, ActorHeightFactor = h.Factor };
+        }).ToList();
+
+    /// <summary>A placed actor's heights in <paramref name="set"/>'s winning records (plan 13.55 (3)): the race's height for the
+    /// NPC's sex and the NPC record's own height, each named by its record and plugin; where the NPC record's template flags say
+    /// it takes its traits (race, sex, height) from its template, the template's, followed to the NPC that states them. The
+    /// placed reference's scale is kept apart. A levelled list on the way (the game picks the NPC when it loads), a template
+    /// that names nothing or no plugin defines, a circle of templates, and a race no plugin defines or whose height is not a
+    /// positive number leave the heights not read, with the reason.</summary>
+    public AccessActorHeight ActorHeightOf(PlacedRef actor, PluginSet set)
+    {
+        var (n, np, k, why) = TraitsOf(actor, set);
+        if (why is not null) return new(null, null, null, null, actor.Scale, why + ", so its height is not read.");
+        string npc = $"{n!.EditorId ?? k.ToString()} ({k}) from {Names[np]}";
+        if (!Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) || race.Deleted)
+            return new(null, null, null, null, actor.Scale, $"No plugin of this load order defines the race {n.Race} of the NPC {npc}, so its height is not read.");
+        float rh = n.Female ? race.Female : race.Male;
+        string raceName = $"{race.EditorId ?? n.Race.ToString()} ({n.Race}) from {Names[race.P]}, {(n.Female ? "female" : "male")} height";
+        if (!(rh > 0 && float.IsFinite(rh))) return new(null, null, null, null, actor.Scale, $"The race {raceName} is {rh.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so the height of the NPC {npc} is not read.");
+        if (!(n.Height > 0 && float.IsFinite(n.Height))) return new(null, null, null, null, actor.Scale, $"The NPC {npc} has the height {n.Height.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so its height is not read.");
+        return new AccessActorHeight(rh, raceName, n.Height, npc, actor.Scale, null);
+    }
+
+    string NpcName(FormKey k, PluginSet set) => Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var v) && v.N.EditorId is { } e ? $"{e} ({k})" : k.ToString();
+
+    /// <summary>The NPC record that states a placed actor's traits (race, sex, height) in <paramref name="set"/>'s winning
+    /// records: its own, or where its template flags say it takes its traits from its template, the template's, followed to the
+    /// NPC that states them. Why (the start of one sentence) when a levelled list is on the way, a template names nothing or no
+    /// plugin defines it, or the templates go in a circle.</summary>
+    (NpcTraits? N, int P, FormKey Key, string? Why) TraitsOf(PlacedRef actor, PluginSet set)
+    {
+        if (actor.Base is not { } start) return (null, -1, FormKey.Null, $"The actor {actor.FormKey} names no NPC record");
+        var seen = new List<FormKey>();
+        var k = start;
+        while (true)
+        {
+            if (seen.Contains(k)) return (null, -1, k, $"The templates of the NPC {NpcName(start, set)} lead back to {NpcName(k, set)} in a circle");
+            seen.Add(k);
+            if (Last(_leveledNpcs.GetValueOrDefault(k), x => x.P, set, out var list))
+                return (null, -1, k, $"The NPC {NpcName(start, set)} takes its race and height from the levelled list {list.EditorId ?? k.ToString()} ({k}), and the game picks the NPC from that list when it loads");
+            if (!Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var n) || n.N.Deleted)
+                return (null, -1, k, k == start ? $"No plugin of this load order defines the NPC {k} that the actor {actor.FormKey} places"
+                                                : $"The NPC {NpcName(start, set)} takes its race and height from the template {k}, which no plugin of this load order defines");
+            if (n.N.TemplateTraits)
+            {
+                if (n.N.Template is not { } t) return (null, -1, k, $"The NPC {NpcName(k, set)} takes its race and height from a template but names none");
+                k = t; continue;
+            }
+            return (n.N, n.P, k, null);
+        }
+    }
+
+    /// <summary>What kind of actor a placed actor is, from its race in <paramref name="set"/>'s winning records (plan 13.70 (4)):
+    /// a mannequin when the race is ManakinRace (the race Skyrim.esm gives its mannequins), a creature when the race carries no
+    /// keyword named ActorTypeNPC (stateprobe's humanoid rule: a humanoid's race carries one), else an NPC. Not read, with one
+    /// sentence, when the traits cannot be followed or no plugin defines the race.</summary>
+    public (AccessSpokenForKind Kind, string? Why) KindOf(PlacedRef actor, PluginSet set)
+    {
+        const string end = ", so whether it is an NPC, a creature or a mannequin is not read.";
+        var (n, np, k, why) = TraitsOf(actor, set);
+        if (why is not null) return (AccessSpokenForKind.NotRead, why + end);
+        if (!Last(_races.GetValueOrDefault(n!.Race), x => x.P, set, out var race) || race.Deleted)
+            return (AccessSpokenForKind.NotRead, $"No plugin of this load order defines the race {n.Race} of the NPC {n.EditorId ?? k.ToString()} ({k}) from {Names[np]}{end}");
+        if (string.Equals(race.EditorId, "ManakinRace", StringComparison.OrdinalIgnoreCase)) return (AccessSpokenForKind.Mannequin, null);
+        return (race.Keywords.Any(_actorTypeNpc.Contains) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
+    }
+
+    /// <summary>One placed actor a use speaks for, with its kind, its heights and its body (<paramref name="why"/>: what keeps
+    /// it from being read whatever its records say).</summary>
+    AccessSpokenFor Spoken(PlacedRef r, string tie, AccessActorTie by, PluginSet set, string? why = null)
+    {
+        var (kind, kwhy) = KindOf(r, set);
+        if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);
+        var (n, _, _, _) = TraitsOf(r, set);
+        bool child = n is not null && Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
+        return new AccessSpokenFor(r.FormKey.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, kind, kwhy, ActorHeightOf(r, set))
+        { TiedBy = by, Body = kind == AccessSpokenForKind.Creature ? AccessNpcBodyKind.Creature : child ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult };
+    }
+
+    /// <summary>The one actor a named use speaks for, wherever it is placed.</summary>
+    AccessUseActor NamedActor(FormKey actor, string origin, PluginSet set) =>
+        PlacedActors(set).TryGetValue(actor, out var r) ? Spoken(r, origin, AccessActorTie.Named, set).ForCheck()
+            : new AccessUseActor(actor, actor.ToString(), null, null, 1, AccessActorTie.Named)
+              { NotReadWhy = $"No plugin of this load order places the actor {actor} that {origin} names, so its height is not read." };
+
+    /// <summary>Whom a use by the room's NPCs of <paramref name="target"/> speaks for in <paramref name="view"/> (plan 13.70 (3),
+    /// (4)): the actors placed in the room and there when it loads, the actors of the NPC that owns the target (its own owner
+    /// record), and every actor a package or quest alias names for it (<paramref name="names"/>), each read from its own
+    /// records wherever it is placed, with its kind and heights. A faction owner, an owner no plugin defines and an actor whose
+    /// presence rests on an enable chain not read to the end are listed as not read, each with one sentence.</summary>
+    public AccessSpeaksFor SpeaksFor(View view, ViewRef target, IEnumerable<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>? names)
+    {
+        var set = view.Set;
+        var found = new SortedDictionary<string, (PlacedRef? R, List<string> Ties, string? Why, string? Name)>(StringComparer.Ordinal);
+        void Tie(string key, PlacedRef? r, string tie, string? why = null, string? name = null)
+        {
+            if (!found.TryGetValue(key, out var e)) found[key] = e = (r, new List<string>(), why, name);
+            if (!e.Ties.Contains(tie)) e.Ties.Add(tie);
+        }
+        foreach (var a in view.Refs.Where(r => r.Ref.RecordType == "PlacedNpc"))
+        {
+            if (!a.Presence.Resolved)
+                Tie(a.Ref.FormKey.ToString(), a.Ref, "placed in the room",
+                    $"Whether {(a.Ref.Base is { } b ? NpcName(b, set) : a.Ref.FormKey.ToString())} ({a.Ref.FormKey}) is in the room when it loads rests on an enable chain not read to the end, so whether this use speaks for it is not read.");
+            else if (a.Presence.Enabled) Tie(a.Ref.FormKey.ToString(), a.Ref, "placed in the room");
+        }
+        var placed = PlacedActors(set);
+        string targetName = $"{target.Base?.EditorId ?? target.Ref.FormKey.ToString()} ({target.Ref.FormKey})";
+        if (_owners.TryGetValue((target.P, target.Ref.FormKey), out var owner))
+        {
+            if (Last(_npcTraits.GetValueOrDefault(owner), x => x.P, set, out _))
+                foreach (var r in placed.Values.Where(r => r.Base == owner)) Tie(r.FormKey.ToString(), r, "owner of the target");
+            else if (_factions.TryGetValue(owner, out var fe))
+                Tie("faction " + owner, null, "owner of the target",
+                    $"{targetName} is owned by the faction {fe ?? owner.ToString()} ({owner}), whose members the reader does not list, so whom this use speaks for among them is not read.",
+                    $"the faction {fe ?? owner.ToString()} ({owner})");
+            else
+                Tie("owner " + owner, null, "owner of the target",
+                    $"{targetName} is owned by {owner}, which no plugin of this load order defines as an NPC or a faction, so whom this use speaks for as its owner is not read.",
+                    $"the owner {owner}");
+        }
+        foreach (var n in names ?? [])
+            if (n.Actor is { } act && placed.TryGetValue(act, out var r)) Tie(act.ToString(), r, n.Origin);
+        var list = new List<AccessSpokenFor>();
+        foreach (var (key, (r, ties, why, label)) in found)
+        {
+            string tie = string.Join("; ", ties);
+            if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null) { TiedBy = AccessActorTie.Named }); continue; }
+            list.Add(Spoken(r, tie, ties.Contains("placed in the room") ? AccessActorTie.Placed : AccessActorTie.Named, set, why));
+        }
+        return new AccessSpeaksFor(list);
+    }
+
+    /// <summary>A placed actor's heights in this order (null: no plugin places it, or its last version is removed).</summary>
+    public AccessActorHeight? PlacedActorHeight(FormKey actor) => PlacedActors(Combined).TryGetValue(actor, out var r) ? ActorHeightOf(r, Combined) : null;
+
+    readonly Dictionary<string, Dictionary<FormKey, PlacedRef>> _placedBySet = new(StringComparer.Ordinal);
+
+    /// <summary>Every placed actor's winning record in <paramref name="set"/> (wherever it stands; removed ones left out).</summary>
+    Dictionary<FormKey, PlacedRef> PlacedActors(PluginSet set)
+    {
+        lock (_placedBySet)
+        {
+            if (_placedBySet.TryGetValue(set.Key, out var d)) return d;
+            d = new();
+            foreach (var (k, l) in _actors)
+                if (Last(l, x => x.P, set, out var v) && !v.Removed && v.R is { } r) d[k] = r;
+            return _placedBySet[set.Key] = d;
+        }
+    }
 
     /// <summary>What the scene reads of a model's bytes: every collision body's triangles on its layer (phantoms left out: they
     /// stop nothing), the furniture entries (MeshAnchor), whether every solid body was read in full (NifGeometry), and the

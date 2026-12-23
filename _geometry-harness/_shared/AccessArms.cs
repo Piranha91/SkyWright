@@ -297,12 +297,17 @@ public static class AccessArmCompare
         AccessOrderRead.PluginSet? set = null) => r =>
     {
         var parts = new List<string>();
-        if (named.TryGetValue(r.Ref.FormKey, out var l))
-            parts.Add("named " + string.Join("; ", l.Select(n => $"{n.Actor}|{n.Package?.ToString() ?? n.Origin}|{(n.ActorInterior ? n.ActorCell?.ToString() : n.ActorCell is null ? "not placed" : "outside")}").Order(StringComparer.Ordinal)));
+        if (NamedToken(named, r.Ref.FormKey) is { } token) parts.Add(token);
         if (r.Ref.Teleport is { } tp)
             parts.Add("leads to " + (read.DoorLastOf(tp.Door, set) is { } d ? (d.Interior ? d.Cell.ToString() : "outside") : "no placed door"));
         return parts.Count == 0 ? null : string.Join(" ", parts);
     };
+
+    /// <summary>Who names a reference for a use, as <see cref="UseInputs"/> compares it (null: nobody).</summary>
+    public static string? NamedToken(IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named, FormKey reference) =>
+        named.TryGetValue(reference, out var l)
+            ? "named " + string.Join("; ", l.Select(n => $"{n.Actor}|{n.Package?.ToString() ?? n.Origin}|{(n.ActorInterior ? n.ActorCell?.ToString() : n.ActorCell is null ? "not placed" : "outside")}").Order(StringComparer.Ordinal))
+            : null;
 
     /// <summary>When a reference's presence differs between two arms, the record that makes the difference: the reference
     /// itself when its own record differs (or only one arm places it), else the first record up its enable chain in the

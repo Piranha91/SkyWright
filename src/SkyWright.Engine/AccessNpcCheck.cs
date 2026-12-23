@@ -106,6 +106,26 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         Options.Heartbeat?.Invoke(new AccessCheckHeartbeat(_step, _stepArm, _stepCell, _serving, samples, moves, rooms, _clock.Elapsed.TotalSeconds));
     }
 
+    /// <summary>The run's cost so far, over every ground built.</summary>
+    AccessUseCost Spent()
+    {
+        int asked = 0, walked = 0, built = 0; long samples = 0, moves = 0;
+        foreach (var g in _grounds.Values)
+            if (g is not null)
+            {
+                built++;
+                foreach (var w in g.Work.Values) { asked += w.Requests; walked += w.Reaches; samples += w.SamplesExpanded; moves += w.MovesTested; }
+            }
+        return new(_clock.Elapsed.TotalSeconds, _evidence, asked, walked, samples, moves, built);
+    }
+
+    AccessUseCost Since(AccessUseCost b)
+    {
+        var a = Spent();
+        return new(a.Seconds - b.Seconds, a.NamingSeconds - b.NamingSeconds, a.ReachesAsked - b.ReachesAsked, a.ReachesWalked - b.ReachesWalked,
+                   a.Samples - b.Samples, a.Moves - b.Moves, a.GroundsBuilt - b.GroundsBuilt);
+    }
+
     bool Over() => _stopped = _stopped || Options.Budget is { } b && _clock.Elapsed > b || Options.Stop?.Invoke() == true;
     int _built;
 
@@ -193,12 +213,13 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             Step("measuring a use", AccessArms.Combined, c.Cell);
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, false));
             AccessUseResult done;
+            var before = Spent();
             if (Over()) done = Stopped(comb.View, c);
             else
                 try { done = Assess(c); }
                 catch (NpcBudgetStop) { done = Stopped(comb.View, c); }
             uses.Add(done);
-            Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, !_stopped));
+            Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, !_stopped) { Cost = Since(before) });
         }
         var na = uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", uses.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());

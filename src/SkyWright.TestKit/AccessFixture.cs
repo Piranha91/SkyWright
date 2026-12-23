@@ -349,6 +349,14 @@ public sealed partial class FixturePlugin
         return r with { Position = to, Yaw = yaw ?? r.Yaw };
     }
 
+    /// <summary>Override a load door in a room so that it brings whoever goes through it to <paramref name="arrival"/> beyond it.</summary>
+    public void Redirect(FixtureRef door, FixtureRef far, Vector3 arrival)
+    {
+        var o = Ref(door.Key, door.Base, door.Position, door.Yaw, 1);
+        o.TeleportDestination = Teleport(far.Key, arrival, far.Yaw);
+        Cell(door.Room!).Persistent.Add(o);
+    }
+
     /// <summary>Override a placed actor (made by any plugin) so that it stands in the fixture's exterior cell at
     /// <paramref name="to"/>.</summary>
     public FixtureRef MoveActorOutside(FixtureRef r, Vector3 to)
