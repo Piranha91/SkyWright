@@ -180,14 +180,18 @@ public sealed class AccessNpcGround
         }
         // a load door is where an NPC goes through, not a wall in its way
         _portals = scene.LoadDoors.Select(d => d.Ref).ToHashSet();
+        _plan = new AccessPlanTriangles(_stored.Values.Select(n => (n.A, n.B, n.C)));
     }
 
     static Vec3 V(Vector3 v) => new(v.X, v.Y, v.Z);
 
-    static bool Inside(NavGraph.Node n, float x, float y)
+    static bool Inside(NavGraph.Node n, float x, float y) => InPlan(n.A, n.B, n.C, x, y);
+
+    /// <summary>Whether a point lies in a triangle in plan, its edges included.</summary>
+    internal static bool InPlan(Vector3 a3, Vector3 b3, Vector3 c3, float x, float y)
     {
         static float Cross(Vector3 a, Vector3 b, float x, float y) => (b.X - a.X) * (y - a.Y) - (b.Y - a.Y) * (x - a.X);
-        float d1 = Cross(n.A, n.B, x, y), d2 = Cross(n.B, n.C, x, y), d3 = Cross(n.C, n.A, x, y);
+        float d1 = Cross(a3, b3, x, y), d2 = Cross(b3, c3, x, y), d3 = Cross(c3, a3, x, y);
         const float e = 1e-3f;
         bool neg = d1 < -e || d2 < -e || d3 < -e, pos = d1 > e || d2 > e || d3 > e;
         return !(neg && pos);
@@ -198,8 +202,18 @@ public sealed class AccessNpcGround
     /// resolve for access) and the strict pass keeps them.</summary>
     public bool WallsStop => _cal.IsSettled(AccessBehaviours.NpcWallOnWalkingGround) && _cal.Entry(AccessBehaviours.NpcWallOnWalkingGround).Answer == "yes";
 
+    /// <summary>Whether no solid stops this pass, whatever its layer: the body's space is then not searched at all.</summary>
+    bool NoSolidStops(AccessPass pass) => pass == AccessPass.Generous && !(_wallsStop ??= WallsStop);
+    bool? _wallsStop;
+
     /// <summary>Whether a point lies over an undeleted navmesh triangle (in plan).</summary>
-    public bool OnNavmesh(Vector2 p) => _stored.Values.Any(n => Inside(n, p.X, p.Y));
+    public bool OnNavmesh(Vector2 p) => _plan.Contains(p);
+    readonly AccessPlanTriangles _plan;
+
+    /// <summary>How often the body's space was searched for solids, and how often the ways out of a strip of thin walking ground
+    /// were worked out (the cost the tests hold to what the calibration and the ground need).</summary>
+    internal int SpaceSearches { get; private set; }
+    internal int StripExitsBuilt { get; private set; }
 
     /// <summary>How many units of walking ground a solid stands across (the width a NpcWallUnmeasured reason states): its
     /// footprint's centre line along its longer side, sampled every unit, counted where a navmesh triangle lies under it.</summary>
@@ -231,7 +245,7 @@ public sealed class AccessNpcGround
     public bool LayerStops(int owner, AccessPass pass)
     {
         if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o)) return false;
-        if (pass == AccessPass.Generous && !WallsStop) return false;
+        if (NoSolidStops(pass)) return false;
         foreach (var layer in o.Layers)
         {
             var a = _cal.LayerEffect(layer, AccessActorField.Npc, AccessLayerEffect.BlocksBody);
@@ -267,9 +281,11 @@ public sealed class AccessNpcGround
     /// height ranges overlap or touch. <paramref name="except"/> is left out before the runs are built.</summary>
     public IReadOnlyList<AccessBodyRun> RunsAt(Vector3 p, AccessPass pass, int? except = null, float? radius = null)
     {
+        if (NoSolidStops(pass)) return [];
         float r = MathF.Max(radius ?? Body(pass).Radius, 1e-3f);
         var key = (p, pass, except ?? -1, r);
         if (_runsAt.TryGetValue(key, out var hit)) return hit;
+        SpaceSearches++;
         var hits = Scene.Collision.Column(p.X, p.Y, r, p.Z, High(p.Z, Body(pass)));
         Vector2[] square = [new(p.X - r, p.Y - r), new(p.X + r, p.Y - r), new(p.X + r, p.Y + r), new(p.X - r, p.Y + r)];
         return _runsAt[key] = Runs(hits, square, p.Z, pass, except);
@@ -280,9 +296,11 @@ public sealed class AccessNpcGround
     /// body's top, each clipped to the line's thin strip and joined as <see cref="RunsAt"/> joins them.</summary>
     public IReadOnlyList<AccessBodyRun> RunsAlong(Vector3 a, Vector3 b, AccessPass pass, int? except = null)
     {
+        if (NoSolidStops(pass)) return [];
         const float w = 1e-3f;
         float feet = MathF.Min(a.Z, b.Z);
         Vector2 a2 = new(a.X, a.Y), b2 = new(b.X, b.Y);
+        SpaceSearches++;
         var hits = Scene.Collision.Sheet(a2, b2, w, feet, High(feet, Body(pass)));
         var d = b2 - a2;
         Vector2[] strip;
@@ -587,19 +605,36 @@ public sealed class AccessNpcGround
         var s = _samples[k];
         foreach (var id in StripsAt(k))
         {
-            var (tris, edges) = _comps![id];
-            if (tris.Any(t => StoppersAt(_stored[t].Centroid, pass, null, unread).Any())) continue;
+            var (tris, _) = _comps![id];
+            var exits = ExitsOf(id, pass, unread, ok);
+            if (exits.Count == 0) continue;
             var into = tris.Where(t => t == s.Tri || _adj![t].Contains(s.Tri)).Select(t => _stored[t].Centroid).ToList();
             if (!into.Any(c => MathF.Abs(c.Z - s.P.Z) <= Body(pass).StepUp && !StoppersOn(s.P, c, pass, null, unread).Any())) continue;
+            foreach (var n in exits) if (n != k) yield return (n, id);
+        }
+    }
+
+    readonly Dictionary<(int Strip, AccessPass Pass, bool Unread), IReadOnlyList<int>> _exits = new();
+
+    /// <summary>The samples a body of this pass steps out to from strip <paramref name="id"/>, in the strip's own order; none when
+    /// a solid stands at the centre of one of its triangles. They depend on the strip alone, so they are worked out once for all
+    /// the samples beside it.</summary>
+    IReadOnlyList<int> ExitsOf(int id, AccessPass pass, bool unread, bool[] ok)
+    {
+        if (_exits.TryGetValue((id, pass, unread), out var hit)) return hit;
+        StripExitsBuilt++;
+        var (tris, edges) = _comps![id];
+        var res = new List<int>(); var seen = new HashSet<int>();
+        if (!tris.Any(t => StoppersAt(_stored[t].Centroid, pass, null, unread).Any()))
             foreach (var (thin, other) in edges.Concat(tris.Select(t => (t, t))))
             {
                 if (!_byTri!.TryGetValue(other, out var there)) continue;
                 var from = _stored[thin].Centroid;
                 foreach (var n in there)
-                    if (n != k && ok[n] && MathF.Abs(_samples[n].P.Z - from.Z) <= Body(pass).StepUp && !StoppersOn(from, _samples[n].P, pass, null, unread).Any())
-                        yield return (n, id);
+                    if (ok[n] && !seen.Contains(n) && MathF.Abs(_samples[n].P.Z - from.Z) <= Body(pass).StepUp && !StoppersOn(from, _samples[n].P, pass, null, unread).Any())
+                    { seen.Add(n); res.Add(n); }
             }
-        }
+        return _exits[(id, pass, unread)] = res;
     }
 
     /// <summary>The narrowest width, in units, a body passes through strip <paramref name="strip"/> from the triangles of
@@ -790,6 +825,7 @@ public sealed class AccessNpcGround
                 float cx = _minX + (cell.Item1 + 0.5f) * Step, cy = _minY + (cell.Item2 + 0.5f) * Step;
                 if (_at.TryGetValue(cell, out var land) && land.FirstOrDefault(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step, -1) is var n && n >= 0)
                 {
+                    if (!ok[n]) break;
                     var t = _samples[n];
                     float width = 0; bool floor = true;
                     float len = Vector2.Distance(new(s.P.X, s.P.Y), new(t.P.X, t.P.Y));
@@ -800,7 +836,7 @@ public sealed class AccessNpcGround
                         width += 1;
                         if (!(Scene.Floors.Read(p.X, p.Y, p.Z) is { Found: true } r && MathF.Abs(r.FloorZ - p.Z) <= step)) { floor = false; break; }
                     }
-                    if (floor && width > 0 && ok[n] && GapCrossed(width, pass) && !StoppersOn(s.P, t.P, pass, null, unread).Any()) yield return (n, width);
+                    if (floor && width > 0 && GapCrossed(width, pass) && !StoppersOn(s.P, t.P, pass, null, unread).Any()) yield return (n, width);
                     break;
                 }
                 // nothing beyond the raster's last square, or no floor under the gap: no crossing this way
