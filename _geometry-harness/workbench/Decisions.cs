@@ -16,7 +16,18 @@ internal sealed record RowState(string? Physical, string Summary, string ProbeBu
 
 /// <summary>A modder's decision on one row of one profile.</summary>
 internal sealed record Decision(string Instance, string Profile, string CheckId, string RowKey, string Verdict, string Reason,
-                                DateTimeOffset When, RowState Row, IReadOnlyList<ObjectState> Objects, string ServerBuild);
+                                DateTimeOffset When, RowState Row, IReadOnlyList<ObjectState> Objects, string ServerBuild)
+{
+    /// <summary>An access row's outcome conditions when the decision was made (<see cref="AccessWarningDecisions"/>); null in
+    /// every other decision and in stores written before access decisions existed.</summary>
+    public IReadOnlyList<SkyWright.Engine.AccessCondition>? Conditions { get; init; }
+
+    /// <summary>The access warning (finding id) whose group decision wrote this one; null for a decision on one row.</summary>
+    public string? Group { get; init; }
+
+    /// <summary>The row's own earlier decision that this group decision replaced, put back when the group decision is undone.</summary>
+    public Decision? Replaced { get; init; }
+}
 
 internal enum Standing { Undecided, Applies, Reconsider }
 
@@ -132,18 +143,43 @@ internal sealed class DecisionStore
 
     static bool Same(string a, string b) => string.Equals(a.Replace('\\', '/').TrimEnd('/'), b.Replace('\\', '/').TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>An access row's decision is keyed by its identity exactly as the result gives it and compared exactly (plan
+    /// 13.117 item 1); every other row keeps its lower-cased key compared without regard to case. The two never match each other.</summary>
+    static bool IsExact(Decision x) => AccessRows.IsAccessCheck(x.CheckId);
+
+    static bool SameKey(Decision x, Decision d) =>
+        IsExact(x) || IsExact(d) ? IsExact(x) && IsExact(d) && string.Equals(x.RowKey, d.RowKey, StringComparison.Ordinal) : Same(x.RowKey, d.RowKey);
+
     internal void Put(Decision d)
     {
-        _all.RemoveAll(x => Same(x.Instance, d.Instance) && Same(x.Profile, d.Profile) && Same(x.RowKey, d.RowKey));
+        _all.RemoveAll(x => Same(x.Instance, d.Instance) && Same(x.Profile, d.Profile) && SameKey(x, d));
         _all.Add(d);
+        Write();
+    }
+
+    void Write()
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var tmp = _path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(_all, Json));
         File.Move(tmp, _path, overwrite: true);
     }
 
+    /// <summary>A decision on a row of any check but the access checks (whose identities are compared exactly, <see cref="FindExact"/>).</summary>
     internal Decision? Find(string instance, string profile, string rowKey) =>
-        _all.LastOrDefault(x => Same(x.Instance, instance) && Same(x.Profile, profile) && Same(x.RowKey, rowKey));
+        _all.LastOrDefault(x => !IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && Same(x.RowKey, rowKey));
+
+    /// <summary>An access row's decision, by its identity exactly as given.</summary>
+    internal Decision? FindExact(string instance, string profile, string identity) =>
+        _all.LastOrDefault(x => IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && string.Equals(x.RowKey, identity, StringComparison.Ordinal));
+
+    /// <summary>Removes an access row's decision, by its identity exactly as given; whether one was there.</summary>
+    internal bool RemoveExact(string instance, string profile, string identity)
+    {
+        int n = _all.RemoveAll(x => IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && string.Equals(x.RowKey, identity, StringComparison.Ordinal));
+        if (n > 0) Write();
+        return n > 0;
+    }
 
     internal IReadOnlyList<Decision> All => _all;
 
