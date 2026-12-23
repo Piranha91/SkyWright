@@ -26,10 +26,10 @@ public class AccessCheckLinesTests
         Assert.Equal("13:05:07.250 heartbeat step=reach setup=combined room=000801:Sf.esm use=sit 000802:Sf.esm samples=1234 moves=5678 rooms=2 s=12.5\n",
                      Out().Replace("\r\n", "\n"));
         options.Progress!(new AccessCheckProgress(0, 2, "000801:Sf.esm", "sit 000802:Sf.esm", false));
-        options.Progress!(new AccessCheckProgress(1, 2, "000801:Sf.esm", "sit 000802:Sf.esm", true));
+        options.Progress!(new AccessCheckProgress(1, 2, "000801:Sf.esm", "sit 000802:Sf.esm", true) { Cost = new AccessUseCost(76.04, 1.5, 8, 6, 921330, 1086124, 1) });
         var text = Out().Replace("\r\n", "\n").Split('\n');
         Assert.Equal("13:05:07.250 progress 0/2 room=000801:Sf.esm use=sit 000802:Sf.esm begun", text[1]);
-        Assert.Equal("13:05:07.250 progress 1/2 room=000801:Sf.esm use=sit 000802:Sf.esm judged", text[2]);
+        Assert.Equal("13:05:07.250 progress 1/2 room=000801:Sf.esm use=sit 000802:Sf.esm judged s=76.04 naming=1.50 asked=8 walked=6 samples=921330 moves=1086124 grounds=1", text[2]);
 
         var work = new AccessSearchWork([new AccessReachWork("combined", "000801:Sf.esm", AccessPass.Strict, 3, 2, 2, 100, 40, 1, 0.5)],
                                         [new AccessRoomRead("combined", "000901:Sf.esm")], 0.25);

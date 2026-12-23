@@ -106,6 +106,27 @@ public class AccessSearchWorkTests
     }
 
     [Fact]
+    public void Each_finished_use_tells_what_it_alone_cost_and_what_an_earlier_use_had_worked_out()
+    {
+        var (s, hall) = TwoChairs("Sw6");
+        using var _s = s;
+        var seen = new List<AccessCheckProgress>();
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]), new NpcAccessOptions { Progress = seen.Add });
+        Assert.All(seen.Where(p => !p.Judged), p => Assert.Null(p.Cost));
+        var cost = seen.Where(p => p.Judged).Select(p => p.Cost).ToList();
+        Assert.Equal(r.Uses.Count, cost.Count);
+        Assert.All(cost, Assert.NotNull);
+        // the uses' costs add up to the run's own counters: nothing is told twice and nothing is left out
+        var w = r.SearchWork.Reaches;
+        Assert.Equal((w.Sum(x => x.Requests), w.Sum(x => x.Reaches), w.Sum(x => (long)x.MovesTested)),
+                     (cost.Sum(c => c!.ReachesAsked), cost.Sum(c => c!.ReachesWalked), cost.Sum(c => c!.Moves)));
+        // the first use builds the hall's ground and walks its reaches; the next asks for the same reaches and walks none again
+        Assert.True(cost[0]!.GroundsBuilt >= 1 && cost[0]!.ReachesWalked > 0 && cost[0]!.Samples > 0 && cost[0]!.Seconds > 0);
+        Assert.True(cost[1]!.ReachesAsked > cost[1]!.ReachesWalked, $"asked {cost[1]!.ReachesAsked}, walked {cost[1]!.ReachesWalked}");
+        Assert.Equal(0, cost[1]!.GroundsBuilt);
+    }
+
+    [Fact]
     public void A_run_stopped_inside_a_reach_leaves_that_use_open_never_out_of_reach()
     {
         // The budget is reached a few samples into the first reach: the use being measured is open with the budget's reason, and

@@ -64,7 +64,16 @@ public sealed record AccessReachWork(string Setup, string Cell, AccessPass Pass,
 /// <summary>The NPC check's progress as it goes (coordinator, turn 10): <paramref name="UsesDone"/> of <paramref name="UsesTotal"/>
 /// uses finished (judged, or left open at the run's budget), the room in progress and the use; <paramref name="Judged"/> false
 /// before the use is measured and when it was left open at the budget.</summary>
-public sealed record AccessCheckProgress(int UsesDone, int UsesTotal, string Cell, string Use, bool Judged);
+public sealed record AccessCheckProgress(int UsesDone, int UsesTotal, string Cell, string Use, bool Judged)
+{
+    /// <summary>What this use alone cost, told when it is finished (null before).</summary>
+    public AccessUseCost? Cost { get; init; }
+}
+
+/// <summary>What one use cost beside what earlier uses had already worked out: its seconds and the part of them spent naming why
+/// a pass stopped, the reaches it asked for and those walked for it (the others were an earlier walk's, served again), the
+/// samples taken and moves worked out in its walks, and the rooms whose walking ground was built for it.</summary>
+public sealed record AccessUseCost(double Seconds, double NamingSeconds, int ReachesAsked, int ReachesWalked, long Samples, long Moves, int GroundsBuilt);
 
 /// <summary>The NPC check's heartbeat (coordinator, turn 10): sent at a fixed interval while the check runs, whatever step it is
 /// in, so a long step is never silent: the step (<c>building a setup</c>, <c>reading a room</c>, <c>measuring a use</c>,

@@ -26,7 +26,8 @@ public sealed class AccessCheckLines
             $"heartbeat step={h.Step} setup={h.Setup} room={h.Cell} use={h.Use} samples={h.SamplesExpanded} moves={h.MovesTested} rooms={h.RoomsRead} s={h.Seconds:0.0}"));
 
     public void Progress(AccessCheckProgress p) =>
-        Line($"progress {p.UsesDone}/{p.UsesTotal} room={p.Cell} use={p.Use} {(p.Judged ? "judged" : "begun")}");
+        Line($"progress {p.UsesDone}/{p.UsesTotal} room={p.Cell} use={p.Use} {(p.Judged ? "judged" : "begun")}"
+             + (p.Cost is { } c ? string.Create(CultureInfo.InvariantCulture, $" s={c.Seconds:0.00} naming={c.NamingSeconds:0.00} asked={c.ReachesAsked} walked={c.ReachesWalked} samples={c.Samples} moves={c.Moves} grounds={c.GroundsBuilt}") : ""));
 
     /// <summary>The counters, one line per reach row and per room read beyond those asked, then the evidence seconds;
     /// <paramref name="state"/> says whether the run finished or stopped at its budget.</summary>
