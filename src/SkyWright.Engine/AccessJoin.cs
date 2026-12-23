@@ -30,8 +30,8 @@ public static class AccessJoin
             return Build(false, $"Neither access check is in this view: the NPC check {StateWords(npc.State)} and the player check {StateWords(player.State)}.",
                          [], otherRows);
         var (ran, other) = npcRan ? (npc, player) : (player, npc);
-        string view = $"{Name(ran.Kind)} only ({OneCheckOnly}): the {Name(other.Kind)} {StateWords(other.State)}, so its uses here and any warning "
-                    + $"they share with the {Name(ran.Kind)} are not counted with these.";
+        string view = $"This view holds the {Name(ran.Kind)}'s results, {OneCheckOnly}: the {Name(other.Kind)} {StateWords(other.State)}. "
+                    + $"Whether its uses here are lost, and whether they share a warning with these, depends on a result of the {Name(other.Kind)} that this view does not hold.";
         return Build(false, view, [ran.Result!], otherRows);
     }
 
