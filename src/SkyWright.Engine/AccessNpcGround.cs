@@ -593,7 +593,8 @@ public sealed class AccessNpcGround
     {
         Strips();
         var t = _samples[k].Tri;
-        if (_comp!.TryGetValue(t, out var own)) yield return own;
+        int own = _comp!.TryGetValue(t, out var mine) ? mine : -1;   // -1: the sample's own triangle is in no strip
+        if (own >= 0) yield return own;
         foreach (var y in _adj![t]) if (_comp.TryGetValue(y, out var c) && c != own) yield return c;
     }
 

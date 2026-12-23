@@ -74,6 +74,19 @@ public class AccessNpcGroundCostTests
     }
 
     [Fact]
+    public void A_generous_reach_enters_a_rooms_only_strip_from_the_ground_beside_it()
+    {
+        // the room's first strip: a sample beside it, whose own triangle is in no strip, still steps into it
+        using var s = new Scene("Gc3");
+        var room = s.F.Room("Yard");
+        s.F.Master.Floor(room, 0, 0, 1024, 512);
+        s.F.Master.Navmesh(room, NavShape.Grid(0, 0, 256, 512, 0).AddGrid(256, 0, 262, 512, 0).AddGrid(262, 0, 518, 512, 0));
+        var g = RealShapes.Ground(s, room);
+        Assert.Contains(g.Reach(West(g), AccessPass.Generous), k => g.Samples[k].P.X > 400);
+        Assert.DoesNotContain(g.Reach(West(g), AccessPass.Generous, strips: false), k => g.Samples[k].P.X > 262);
+    }
+
+    [Fact]
     public void The_ways_out_of_a_strip_are_worked_out_once_for_all_the_samples_beside_it()
     {
         using var s = new Scene("Gc2");
