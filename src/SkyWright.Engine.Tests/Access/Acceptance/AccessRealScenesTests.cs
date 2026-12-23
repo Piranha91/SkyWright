@@ -1,0 +1,248 @@
+using System.Numerics;
+using HarnessShared;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Contracts;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+// Stage S3 part a: the real scene source (HarnessShared.AccessRealScenes) reads a fixture's plugins from disk the way
+// npcaccessprobe --check reads a load order: the arms from an arm-orders record, (i) and (ii) synthesised by AccessArmSynthesis,
+// each arm opened whole and walked by AccessOrderRead, with load-door arrivals indexed once. The NPC check must give the same
+// result through it as through the fixtures' own source (FixtureSceneSource), which builds each arm from the fixture's plugin
+// lists directly.
+
+public class AccessRealScenesTests
+{
+    // the answers as saved, without the search counters: how many reaches serve the uses depends on the order the source lists
+    // them in, not on what either source reads
+    static string Answers(AccessCheckResult r) => AccessJson.Write(r with { SearchWork = AccessSearchWork.None });
+
+    /// <summary>Opens an arm's plugins from the fixture's folder on disk; each model is read by the fixture's mesh reader for
+    /// the arm's plugins.</summary>
+    sealed class FixtureOpener(Scene s, bool shapesThrow = false) : IAccessArmOpener
+    {
+        public readonly List<string> Opened = new();
+        public AccessOpenedArm Open(string label, IReadOnlyList<string> plugins, IReadOnlyList<string> mods, string? candidatePath)
+        {
+            Opened.Add(label);
+            var byName = s.Order.Paths.ToDictionary(p => p.Key.FileName.String, p => p.Value, StringComparer.OrdinalIgnoreCase);
+            var paths = plugins.Select(p => byName[p]).ToList();
+            var opened = paths.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(p, AccessFixture.Rel)).ToList();
+            var read = AccessOrderRead.Walk(opened, plugins.ToList());
+            var reader = s.ReaderFor(plugins.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            AccessShapeRead Shape(string path) => shapesThrow ? throw new IOException("the archive holding the model is damaged")
+                : reader(path) is { } f
+                ? new AccessShapeRead(path, f.Provider, AccessSceneBuilder.FactsSha256(f), f, null)
+                : new AccessShapeRead(path, null, null, null, "no file of this path is in the load order");
+            return new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened));
+        }
+    }
+
+    sealed class Closer(IEnumerable<ISkyrimModGetter> mods) : IDisposable
+    {
+        public void Dispose() { foreach (var m in mods) (m as IDisposable)?.Dispose(); }
+    }
+
+    static (AccessCheckInput Fixture, AccessCheckInput Real, AccessRealScenes Source, FixtureOpener Opener) Inputs(Scene s, IReadOnlyList<FixturePlugin> order,
+                                                                                                                  IReadOnlySet<string>? judge = null, bool shapesThrow = false)
+    {
+        var fixture = s.Input(Cal.Test, order);
+        var selected = s.Selected(order);
+        var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
+                                         new AccessArmRef(AccessArms.Combined, "candidate.json"),
+                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
+        var opener = new FixtureOpener(s, shapesThrow);
+        var (table, _) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
+        var source = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
+                                          order.Select(p => p.FileName).ToList(), [], opener, table, judge);
+        s.Opened.Add(source);
+        return (fixture, fixture with { Scenes = source, Arms = source.Selection }, source, opener);
+    }
+
+    [Fact]
+    public void A_stranded_hall_gives_the_same_npc_result_through_the_real_source()
+    {
+        var (s, _, _, strip) = StrandedHall.Build();
+        using var _s = s;
+        var (fixture, real, _, _) = Inputs(s, [s.F.Master, strip]);
+        var want = Answers(NpcAccessCheck.Run(fixture));
+        Assert.Equal(want, Answers(NpcAccessCheck.Run(real)));
+        Assert.Contains("\"Lost\"", want);
+    }
+
+    [Fact]
+    public void A_moved_chair_and_a_named_sitter_give_the_same_npc_result_through_the_real_source()
+    {
+        // Strip also moves chair01, so its previous state is (i) Strip; an NPC placed in the hall is named to sit in chair02
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        strip.Move(chairs[0], new Vector3(1100, 890, 0));
+        var (npc, _) = s.F.Npc("Sitter", chairs[1]);
+        s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0));
+        var (fixture, real, source, opener) = Inputs(s, [s.F.Master, strip]);
+        var want = Answers(NpcAccessCheck.Run(fixture));
+        Assert.Equal(want, Answers(NpcAccessCheck.Run(real)));
+        Assert.Contains(source.Log, l => l.Arm.StartsWith("i:", StringComparison.Ordinal) && l.How.StartsWith("opened", StringComparison.Ordinal));
+        Assert.Equal(opener.Opened.Distinct().Count(), opener.Opened.Count);
+    }
+
+    [Fact]
+    public void Judging_one_room_lists_only_its_uses_and_still_reads_the_others()
+    {
+        var (s, hall, _, strip) = StrandedHall.Build();
+        using var _s = s;
+        var (_, real, source, _) = Inputs(s, [s.F.Master, strip], new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "NoSuchRoom" });
+        var r = NpcAccessCheck.Run(real);
+        Assert.Empty(r.Uses);
+        var view = source.Build(AccessArms.Combined, []).View!;
+        Assert.NotNull(view.Scene(hall.Cell.ToString()));
+        Assert.Empty(view.Uses(hall.Cell.ToString()));
+    }
+
+    [Fact]
+    public void A_room_whose_geometry_cannot_be_built_stays_a_cell_with_no_scene_and_says_why()
+    {
+        // plan 13.32 (2): records read, geometry not: the room stays in the arm's cells with a null scene
+        var (s, hall, _, strip) = StrandedHall.Build();
+        using var _s = s;
+        var (_, _, source, _) = Inputs(s, [s.F.Master, strip], shapesThrow: true);
+        var view = (AccessReadArmView)source.Build(AccessArms.Combined, []).View!;
+        string cell = hall.Cell.ToString();
+        Assert.Contains(cell, view.Cells);
+        Assert.Null(view.Scene(cell));
+        Assert.Contains("the archive holding the model is damaged", view.SceneFailures[cell]);
+    }
+
+    /// <summary>A plugin's override of an exterior reference of the fixture's one exterior cell (the fixture's own helpers
+    /// override references in rooms only): the same base, place and teleport as the master's, with the flags given.</summary>
+    static PlacedObject OverrideOutside(Scene s, FixturePlugin plugin, FixtureRef r, Vector3 arrival, FormKey into = default, bool disabled = false, FixtureRef? parent = null)
+    {
+        var o = new PlacedObject(r.Key, AccessFixture.Rel) { Placement = new Placement { Position = new(r.Position.X, r.Position.Y, r.Position.Z), Rotation = new(0, 0, r.Yaw) } };
+        o.Base.SetTo(r.Base);
+        if (r.Base == s.F.DoorBase)
+        {
+            var td = new TeleportDestination { Position = new(arrival.X, arrival.Y, arrival.Z), Rotation = new(0, 0, 0) };
+            td.Door.SetTo(into);
+            o.TeleportDestination = td;
+        }
+        if (disabled) o.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+        if (parent is not null) { o.EnableParent = new EnableParent(); o.EnableParent.Reference.SetTo(parent.Key); }
+        var ws = plugin.Mod.Worldspaces.Records.FirstOrDefault(w => w.FormKey == s.F.WorldKey);
+        if (ws is null)
+        {
+            ws = new Worldspace(s.F.WorldKey, AccessFixture.Rel) { EditorID = "AxWorld" };
+            var cell = new Mutagen.Bethesda.Skyrim.Cell(s.F.ExteriorCellKey, AccessFixture.Rel) { EditorID = "AxOutside", Grid = new CellGrid { Point = new(0, 0) } };
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            var blk = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            sub.Items.Add(cell); blk.Items.Add(sub); ws.SubCells.Add(blk); plugin.Mod.Worldspaces.Add(ws);
+        }
+        ws.SubCells[0].Items[0].Items[0].Persistent.Add(o);
+        return o;
+    }
+
+    /// <summary>A hall with one load door to the outside: the master's outside door brings an actor into the hall at
+    /// (256, 256, 0); a marker outside serves as an enable parent.</summary>
+    static (Scene S, FixtureRoom Hall, FixtureRef Outside, FixtureRef Parent, Vector3 Arrival, FormKey Inside) HallWithOutsideDoor()
+    {
+        var s = new Scene("Ar1");
+        var hall = s.F.Room("Hall");
+        var arrival = new Vector3(256, 256, 0);
+        var (inside, outside) = s.F.Master.LoadDoorOutside(hall, new Vector3(256, 0, 0), 0, arrival, new Vector3(4096, 4096, 0), 0, new Vector3(4096, 3968, 0));
+        var parent = s.F.Master.SolidOutside(new Vector3(3500, 3500, 0), new Vector3(16, 16, 16));
+        return (s, hall, outside, parent, arrival, inside.Key);
+    }
+
+    static IReadOnlyList<AccessArrival> ArrivalsInto(AccessRealScenes source, string arm, FixtureRoom hall, FixtureRef outside, FormKey inside)
+    {
+        var view = (AccessReadArmView)source.Build(arm, []).View!;
+        // the outside door's winning record still teleports into the hall in every arm, so an empty list is its presence alone
+        Assert.Equal(inside, view.Read.RefOf(outside.Key)?.R.Teleport?.Door);
+        return view.Arrivals(hall.Cell.ToString()).Where(a => a.FromCell is null).ToList();
+    }
+
+    [Fact]
+    public void An_outdoor_door_disabled_through_its_enable_parent_reads_the_same_as_one_disabled_directly()
+    {
+        // review of a14cd001: an exterior arrival's presence is its enable chain in the arm's own winning order, not the
+        // record's own flag; each arm (the previous one and the candidate) decides it for itself
+        var (s, hall, outside, parent, arrival, inside) = HallWithOutsideDoor();
+        using var _s = s;
+        var direct = s.F.Plugin("Direct");
+        OverrideOutside(s, direct, outside, arrival, inside, disabled: true);
+        var viaParent = s.F.Plugin("ViaParent");
+        OverrideOutside(s, viaParent, parent, default, disabled: true);
+        OverrideOutside(s, viaParent, outside, arrival, inside, parent: parent);
+        var parentOn = s.F.Plugin("ParentOn");
+        OverrideOutside(s, parentOn, outside, arrival, inside, parent: parent);
+
+        var (_, _, srcDirect, _) = Inputs(s, [s.F.Master, direct]);
+        var (_, _, srcParent, _) = Inputs(s, [s.F.Master, viaParent]);
+        var (_, _, srcOn, _) = Inputs(s, [s.F.Master, parentOn]);
+
+        // the previous arm (the master alone) has the door in every case
+        foreach (var src in new[] { srcDirect, srcParent, srcOn })
+            Assert.Equal(arrival, Assert.Single(ArrivalsInto(src, AccessArms.WithoutSelection, hall, outside, inside)).Point);
+        Assert.Empty(ArrivalsInto(srcDirect, AccessArms.Combined, hall, outside, inside));
+        Assert.Empty(ArrivalsInto(srcParent, AccessArms.Combined, hall, outside, inside));
+        // an enable parent that is itself there keeps the door: the chain decides, not the presence of a parent
+        Assert.Equal(arrival, Assert.Single(ArrivalsInto(srcOn, AccessArms.Combined, hall, outside, inside)).Point);
+    }
+
+    [Fact]
+    public void The_winning_plugin_of_the_arm_decides_an_outdoor_arrival()
+    {
+        // a later plugin puts the door back without a parent and moves where it brings an actor in: the arm's winner decides both
+        var (s, hall, outside, parent, arrival, inside) = HallWithOutsideDoor();
+        using var _s = s;
+        var viaParent = s.F.Plugin("ViaParent");
+        OverrideOutside(s, viaParent, parent, default, disabled: true);
+        OverrideOutside(s, viaParent, outside, arrival, inside, parent: parent);
+        var back = s.F.Plugin("Back");
+        var moved = new Vector3(320, 192, 0);
+        OverrideOutside(s, back, outside, moved, inside);
+
+        var (_, _, src, _) = Inputs(s, [s.F.Master, viaParent, back]);
+        Assert.Equal(moved, Assert.Single(ArrivalsInto(src, AccessArms.Combined, hall, outside, inside)).Point);
+        Assert.Equal(arrival, Assert.Single(ArrivalsInto(src, AccessArms.WithoutSelection, hall, outside, inside)).Point);
+        // (i) of ViaParent alone: the master and ViaParent, so the door is out
+        var (_, _, src2, _) = Inputs(s, [s.F.Master, viaParent]);
+        Assert.Empty(ArrivalsInto(src2, AccessArms.Combined, hall, outside, inside));
+    }
+
+    [Fact]
+    public void An_arm_view_reads_its_walk_whole_and_refuses_a_narrower_set()
+    {
+        // exterior references are kept by their last sighting in the walk, so a view over part of a walk would take the
+        // whole walk's outdoor doors; each arm is opened as its own order instead
+        var (s, hall, outside, parent, arrival, inside) = HallWithOutsideDoor();
+        using var _s = s;
+        var direct = s.F.Plugin("Direct");
+        OverrideOutside(s, direct, outside, arrival, inside, disabled: true);
+        var (_, _, src, _) = Inputs(s, [s.F.Master, direct]);
+        var read = ((AccessReadArmView)src.Build(AccessArms.Combined, []).View!).Read;
+        var narrower = new AccessOrderRead.PluginSet("master alone", new HashSet<int> { 0 });
+        var ex = Assert.Throws<ArgumentException>(() => new AccessReadArmView(read, narrower, _ => new AccessShapeRead("", null, null, null, "none"),
+                                                                              CollisionLayerTable.Of([]), null, null));
+        Assert.Contains("open the arm as its own load order", ex.Message);
+    }
+
+    [Fact]
+    public void An_undo_set_and_an_unknown_setup_are_answered_as_not_built_with_the_reason()
+    {
+        var (s, _, _, strip) = StrandedHall.Build();
+        using var _s = s;
+        var (_, _, source, _) = Inputs(s, [s.F.Master, strip]);
+        var unit = RepairUnit.MeshFile(strip.FileName, "clutter\\chair.nif");
+        var undone = source.Build(AccessArms.Combined, [unit]);
+        Assert.False(undone.Built);
+        Assert.Contains("cannot yet rebuild a setup with", undone.Failure);
+        var unknown = source.Build("ii:nosuchmod.esp", []);
+        Assert.False(unknown.Built);
+        Assert.Contains("selected no mod named", unknown.Failure);
+        Assert.Null(unknown.View);
+    }
+}

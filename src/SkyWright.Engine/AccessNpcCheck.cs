@@ -197,6 +197,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
             else
                 try { done = Assess(c); }
                 catch (NpcBudgetStop) { done = Stopped(comb.View, c); }
+            // a loss names the plugin whose version of the target is used (plan 2.10); its room's scene is already built
+            if (AccessCauses.IsLoss(done) && FormKey.TryFactory(c.Use.Target, out var targetKey))
+                done = done with { TargetPlugin = comb.View.Scene(c.Cell)?.Refs.FirstOrDefault(r => r.Key == targetKey)?.Plugin };
             uses.Add(done);
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, !_stopped));
         }

@@ -1,0 +1,345 @@
+namespace SkyWright.Engine;
+
+/// <summary>What a modder reads of one warning: what changed and what it blocks, the change alone, what clears it again with
+/// every further condition, and the sentences beside it.</summary>
+public sealed record AccessWarningWords(string Title, string Change, string Repair, IReadOnlyList<string> Notes);
+
+/// <summary>What a modder reads of one interaction: the object, its room, who, what was measured, its whole repair condition (or
+/// why no change was singled out) and the sentences beside it.</summary>
+public sealed record AccessImpactWords(string Target, string Place, string Who, string Now, string Repair, IReadOnlyList<string> Notes);
+
+/// <summary>A sentence about one use, by its key (<see cref="AccessIdentity.Use"/>).</summary>
+public sealed record AccessUseWords(string Use, string Words);
+
+/// <summary>The sentences of a whole view: its warnings and interactions, the interactions still clear, and those not settled.</summary>
+public sealed record AccessViewWords(string Warnings, string KeepAccess, string NotSettled);
+
+/// <summary>Interactions that are not settled for one reason they share (the same door, object or room): the reason in two
+/// parts, said once for all of them, and their use keys. <paramref name="Shared"/>: what they share, by name.</summary>
+public sealed record AccessNotSettledGroup(AccessCheckKind Kind, NotAssessedCode Code, string Shared, AccessSentence Words, IReadOnlyList<string> Uses);
+
+/// <summary>The only code that writes the modder's sentences about access warnings (plan 13.116 rulings 1 and 2, 13.117): the
+/// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked;
+/// that an object can never be used is said nowhere, because the game was seen to move stopped NPCs past an obstacle.</summary>
+public sealed class AccessWords
+{
+    /// <summary>At most this many objects are named in one sentence; more are counted.</summary>
+    const int NamedAtMost = 3;
+
+    readonly AccessNames _names;
+    readonly Dictionary<string, string> _nth = new(StringComparer.Ordinal);
+
+    AccessWords(AccessNames names, IEnumerable<RepairUnit> units)
+    {
+        _names = names;
+        // two changes that read the same (two navmesh edits of one mod) are told apart by a number
+        foreach (var same in units.DistinctBy(u => u.Identity).GroupBy(Plain, StringComparer.Ordinal).Where(g => g.Count() > 1))
+        {
+            var sorted = same.OrderBy(u => u.Identity, StringComparer.Ordinal).ToList();
+            for (int i = 0; i < sorted.Count; i++) _nth[sorted[i].Identity] = $" ({i + 1} of {sorted.Count})";
+        }
+    }
+
+    /// <summary>The words over the changes a view names.</summary>
+    public static AccessWords Of(AccessNames names, IReadOnlyList<AccessFinding> findings) => new(names,
+        findings.SelectMany(f => f.Units.Concat(f.Impacts.SelectMany(i => i.Repairs).SelectMany(r => r)).Concat(f.PartialRepairs.SelectMany(p => p.Units))));
+
+    // ---- the changes ---------------------------------------------------------------------------------------------------
+
+    string Plain(RepairUnit u) => u.Undo switch
+    {
+        UndoKind.NavmeshBackToBaseline => $"{Its(_names.Mod(u.Plugin))} navmesh edit",
+        UndoKind.NavmeshRemoved => $"the navmesh added by {_names.Mod(u.Plugin)}",
+        UndoKind.ReferenceRemoved => $"{_names.Object(u.FormKey)} added by {_names.Mod(u.Plugin)}",
+        UndoKind.ReferencePutBack => $"{_names.Object(u.FormKey)} moved by {_names.Mod(u.Plugin)}",
+        UndoKind.ReferenceRestored => $"{Its(_names.Mod(u.Plugin))} removal of {_names.Object(u.FormKey)}",
+        UndoKind.EnableParentRestored => $"{Its(_names.Mod(u.Plugin))} change to when {_names.Object(u.FormKey)} is switched on",
+        UndoKind.BaseRecordBackToBaseline => $"{Its(_names.Mod(u.Plugin))} change to {_names.Object(u.FormKey)}",
+        UndoKind.MeshFileFromPreviousArm => $"{Its(_names.Mod(u.Plugin))} replacement of {RepairUnit.MeshPath(u.FormKey)}",
+        _ => throw new ArgumentOutOfRangeException(nameof(u), u.Undo, "an undo that does not exist"),
+    };
+
+    /// <summary>A change as a noun: "WoodenCrate added by Boxes.esp".</summary>
+    public string Change(RepairUnit u) => Plain(u) + _nth.GetValueOrDefault(u.Identity, "");
+
+    /// <summary>What the scan undid, as something a modder can do: "remove WoodenCrate added by Boxes.esp".</summary>
+    string Undo(RepairUnit u) => u.Undo switch
+    {
+        UndoKind.NavmeshRemoved or UndoKind.ReferenceRemoved => $"remove {Change(u)}",
+        UndoKind.ReferencePutBack => $"put back {Change(u)}",
+        _ => $"undo {Change(u)}",
+    };
+
+    static string And(IReadOnlyList<string> x) => x.Count == 1 ? x[0] : string.Join(", ", x.Take(x.Count - 1)) + " and " + x[^1];
+    static string Cap(string s) => char.ToUpperInvariant(s[0]) + s[1..];
+
+    /// <summary>A whole repair condition from every proved repair: the changes in all of them, then the choice that remains.
+    /// Empty when one repair needs nothing.</summary>
+    string Condition(IReadOnlyList<IReadOnlyList<RepairUnit>> repairs)
+    {
+        if (repairs.Count == 0 || repairs.Any(r => r.Count == 0)) return "";
+        var shared = repairs.Skip(1).Aggregate(repairs[0].Select(u => u.Identity).ToHashSet(StringComparer.Ordinal),
+                                               (s, r) => { s.IntersectWith(r.Select(u => u.Identity)); return s; });
+        string common = shared.Count == 0 ? "" : And(repairs[0].Where(u => shared.Contains(u.Identity)).OrderBy(u => u.Identity, StringComparer.Ordinal).Select(Undo).ToList());
+        var rest = repairs.Select(r => r.Where(u => !shared.Contains(u.Identity)).OrderBy(u => u.Identity, StringComparer.Ordinal).ToList())
+                          .DistinctBy(r => string.Join("\n", r.Select(u => u.Identity))).OrderBy(r => string.Join("\n", r.Select(u => u.Identity)), StringComparer.Ordinal).ToList();
+        if (rest.Any(r => r.Count == 0)) return common;
+        var ways = rest.Select(r => (r.Count == 1 ? "" : r.Count == 2 ? "both " : "all of these: ") + And(r.Select(Undo).ToList())).ToList();
+        string choice = ways.Count == 2 ? $"either {ways[0]} or {ways[1]}" : "do one of these: " + string.Join("; ", ways.Select((w, i) => $"({i + 1}) {w}"));
+        return common.Length == 0 ? choice : $"{common}, and also {choice}";
+    }
+
+    // ---- one interaction -------------------------------------------------------------------------------------------------
+
+    string At(AccessUse use, string? cell) => _names.Object(use.Target) + (cell is null ? "" : $" in {_names.Place(cell)}");
+    string Who(AccessUse use) => use.ActorOrClass switch
+    {
+        AccessActors.Player => "the player",
+        AccessActors.NpcsInRoom => "NPCs",
+        var actor => _names.Actor(actor),
+    };
+    static string Its(string who) => who.EndsWith('s') ? who + "'" : who + "'s";
+
+    /// <summary>What was measured for a use out of reach: the step it stops at and nothing beyond it.</summary>
+    public string Now(AccessUse use, string? cell, AccessStep step)
+    {
+        string at = At(use, cell), who = Who(use);
+        return step switch
+        {
+            AccessStep.WalkingGroundAtUsePoint => who.StartsWith("an NPC", StringComparison.Ordinal) ? $"The walk of {who} to {at} is blocked." : $"{Cap(Its(who))} walk to {at} is blocked.",
+            AccessStep.BodyRoomAtEntry => $"There is no room left for {who} to stand where they step up to {at}.",
+            AccessStep.SweepIntoSeat => $"There is no room left for {who} to move into {at} from where they step up to it.",
+            AccessStep.StanceReached => $"There is nowhere left to stand within the player's reach of {at}.",
+            AccessStep.AimLine => $"{Cap(at)} is covered from every position checked for the player.",
+            AccessStep.Start => $"The place where {who} would start toward {at} is blocked.",
+            _ => $"The approach of {who} to {at} is blocked.",
+        };
+    }
+
+    /// <summary>The sentence of a use measured whole again.</summary>
+    string Again(AccessUse use, string? cell) => use.Kind == AccessCheckKind.PlayerAccess
+        ? $"The player can reach {At(use, cell)} again." : $"{Cap(Who(use))} can walk to {At(use, cell)} again.";
+
+    static bool Solid(RepairUnit u) => u.Undo is UndoKind.ReferenceRemoved or UndoKind.ReferencePutBack or UndoKind.EnableParentRestored
+                                                 or UndoKind.BaseRecordBackToBaseline or UndoKind.MeshFileFromPreviousArm;
+
+    /// <summary>What the game was seen to do with an NPC stopped by such an obstacle (plan 13.44 (5), 13.140), or null: said only
+    /// where solid objects alone block the way and the navmesh is whole. The obstacles that were tested are named, because no other shape was.</summary>
+    static string? SeenInGame(AccessUse use, AccessStep step, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs) =>
+        use.Kind != AccessCheckKind.NpcAccess || repairs.Count == 0 || !repairs.All(r => r.All(Solid)) ? null
+        : step == AccessStep.WalkingGroundAtUsePoint
+            ? "In SkyWright's test game, Skyrim itself moved NPCs past a wall, a low beam or a narrow gap that had stopped them, and they then sat down; whether it does so here depends on the game."
+        : step is AccessStep.BodyRoomAtEntry or AccessStep.SweepIntoSeat
+            ? "At the one chair tested in SkyWright's test game, an NPC sat down through a box standing in front of it; whether one does so here depends on the game."
+        : null;
+
+    IReadOnlyList<string> Notes(AccessUse use, string? cell, AccessOutcome o, IReadOnlyList<AccessOutcome> bySetup, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, int listedUnder)
+    {
+        var notes = new List<string>();
+        if (SeenInGame(use, o.Step, repairs) is { } seen) notes.Add(seen);
+        if (o.Kind == AccessOutcomeKind.ClosedByEachAlone && o.Words(At(use, cell)) is { } each) notes.Add(each);
+        foreach (var s in bySetup.Where(s => s.Kind == AccessOutcomeKind.Accessible))
+            foreach (var c in s.Conditions.Where(c => c.Kind == AccessConditionKind.MovementSetup))
+                notes.Add(s.Move == AccessMove.Jump ? $"With {c.Label ?? c.Subject} the player gets there by a jump." : $"With {c.Label ?? c.Subject} the approach is clear.");
+        if (listedUnder > 1) notes.Add($"Listed under {listedUnder} changes and counted once.");
+        return notes.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    public AccessImpactWords Impact(AccessImpact i) => new(_names.Object(i.Use.Target), i.Cell is null ? "" : _names.Place(i.Cell), Cap(Who(i.Use)),
+        Now(i.Use, i.Cell, i.Outcome.Step), Clear("The approach", Condition(i.Repairs)), Notes(i.Use, i.Cell, i.Outcome, i.BySetup, i.Repairs, i.ListedUnder));
+
+    static string Clear(string what, string condition) => condition.Length == 0 ? "" : $"{what} is clear again once you {condition}.";
+
+    /// <summary>A measured loss with no proved repair (13.117 (7): never hidden): the reason no change was singled out stands in
+    /// the place of the repair.</summary>
+    public AccessImpactWords Unattributed(AccessUseResult u)
+    {
+        var likely = u.Repairs.Where(r => r.Strength == RepairStrength.Likely && r.Unknown is not null).OrderBy(r => string.Join("\n", r.Units.Select(x => x.Identity)), StringComparer.Ordinal).FirstOrDefault();
+        string why = likely is not null ? $"The approach may be clear again once you {Condition([likely.Units])}. {_names.Plain(likely.Unknown!.Sentence)}"
+            : u.Search?.StoppedAt is { } stopped ? _names.Plain(stopped.Sentence)
+            : u.Search?.NotIsolatedAmong is { } n ? $"The scan stopped at its limit before it could tell which of {n} changes on the way blocks it."
+            : u.Search?.UntestedUndos.FirstOrDefault() is { } untested ? _names.Plain(untested.Sentence)
+            : "Which change blocks it is still open, because undoing changes one by one and together gave no set that was measured to clear it.";
+        return new(_names.Object(u.Use.Target), _names.Place(u.Cell), Cap(Who(u.Use)), Now(u.Use, u.Cell, u.Outcome.Step), why,
+                   Notes(u.Use, u.Cell, u.Outcome, u.BySetup, [], 1));
+    }
+
+    /// <summary>A use that changed and is no warning, or null for an outcome that is one.</summary>
+    public string? NotLost(AccessUseResult u)
+    {
+        string at = At(u.Use, u.Cell);
+        return u.Outcome.Kind switch
+        {
+            AccessOutcomeKind.StateChanged => $"{_names.Mod(u.Outcome.Mod!)} switches {at} off or changes what switches it on, so this is not a blocked approach.",
+            AccessOutcomeKind.PreservedWithLostOption => $"One way to use {at} is blocked and another is still clear.",
+            _ => u.Outcome.Words(at) is { } w ? w + " It is not counted as a warning." : null,
+        };
+    }
+
+    // ---- one warning -----------------------------------------------------------------------------------------------------
+
+    static string N(int n, string one) => $"{n} {one}{(n == 1 ? "" : "s")}";
+
+    static string Blocked(IReadOnlyList<AccessImpact> impacts, bool several)
+    {
+        string verb = several ? "block" : "blocks";
+        var npc = impacts.Where(i => i.Use.Kind == AccessCheckKind.NpcAccess).ToList();
+        int player = impacts.Count - npc.Count;
+        string? a = npc.Count == 0 ? null : (npc.All(i => i.Outcome.Step == AccessStep.WalkingGroundAtUsePoint) ? $"{verb} the walk to " : verb + " ") + N(npc.Count, "NPC interaction");
+        string? b = player == 0 ? null : $"{verb} {N(player, "player interaction")}";
+        return a is null ? b! : b is null ? a : $"{a} and {b}";
+    }
+
+    /// <summary>The uses by name (the same name said once with its count), or how many of them there are.</summary>
+    string Whom(IReadOnlyList<AccessUse> uses)
+    {
+        if (uses.Count > NamedAtMost) return $"{uses.Count} of these interactions";
+        return And(uses.Select(u => _names.Object(u.Target)).GroupBy(x => x, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
+                       .Select(g => g.Count() == 1 ? g.Key : $"{g.Key} ({g.Count()} interactions)").ToList());
+    }
+
+    public AccessWarningWords Warning(AccessFinding f, IReadOnlyList<AccessFinding> all, IReadOnlyList<OtherCheckRow> otherRows)
+    {
+        bool joint = f.Shape == FindingShape.Alternatives;
+        string change = And(f.Units.Select(Change).ToList());
+        string title = Cap(change) + (joint ? " together " : " ") + Blocked(f.Impacts, joint) + ".";
+
+        // the warning's own condition, then for each group of interactions what their repairs hold besides it
+        IReadOnlyList<IReadOnlyList<RepairUnit>> own = joint ? f.Alternatives : [f.Units];
+        string Further(AccessImpact i)
+        {
+            var more = new List<IReadOnlyList<RepairUnit>>();
+            foreach (var r in i.Repairs)
+                foreach (var o in own.Where(o => o.All(x => r.Any(u => u.Identity == x.Identity))))
+                    more.Add(r.Where(u => o.All(x => x.Identity != u.Identity)).ToList());
+            return Condition(more);
+        }
+        var groups = f.Impacts.GroupBy(Further, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
+        string mine = Condition(own);
+        string repair = groups.Count == 1 && groups[0].Key.Length > 0 ? Clear("The approach", $"{mine}, and also {groups[0].Key}")
+            : string.Join(" ", new[] { Clear("The approach", mine) }.Concat(groups.Where(g => g.Key.Length > 0).Select(g => $"For {Whom(g.Select(i => i.Use).ToList())}, also {g.Key}.")));
+
+        var notes = new List<string>();
+        if (f.Shape == FindingShape.RecordLevelCausesNotSeparated)
+            notes.Add("These interactions are listed under the whole edit, because no single broken connection was shown to be shared by all of them; whether separate parts of the edit block them is still open.");
+        var byKey = f.Impacts.DistinctBy(i => AccessIdentity.Use(i.Use)).ToDictionary(i => AccessIdentity.Use(i.Use), i => i.Use, AccessIdentity.Same);
+        foreach (var p in f.PartialRepairs)
+        {
+            var uses = p.Uses.Where(byKey.ContainsKey).Select(k => byKey[k]).ToList();
+            if (uses.Count > 0) notes.Add($"To clear the approach to {Whom(uses)} alone, it is enough to {Condition([p.Units])}.");
+        }
+        foreach (var o in f.RefersTo.Select(id => all.FirstOrDefault(x => x.FindingId == id)).OfType<AccessFinding>())
+            notes.Add($"Some of these interactions are also listed under {And(o.Units.Select(Change).ToList())}.");
+        if (f.HostedBy is { } host)
+            notes.Add(otherRows.FirstOrDefault(r => r.Identity == host)?.Title is { Length: > 0 } hostTitle
+                ? $"Counted under another check's warning about the same broken connection: {hostTitle.TrimEnd('.')}."
+                : "Counted under another check's warning about the same broken connection.");
+        return new(title, Cap(change), repair, notes);
+    }
+
+    // ---- the view ----------------------------------------------------------------------------------------------------------
+
+    /// <summary>The count sentence of a whole or filtered view (plan 13.129 ruling 3: the two checks' lines and the total are
+    /// reconciled by the warnings they share; a check not in the view gets no number).</summary>
+    public static string Counts(AccessCounts c)
+    {
+        string text = $"{N(c.Warnings, "warning")} {(c.Warnings == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}";
+        if (c.Warnings + c.HostedElsewhere == 0) text = "No warning lists an interaction";
+        if (c.HostedElsewhere > 0) text = $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
+        text += c switch
+        {
+            { Npc: not null, Player: not null, Interactions: 0 } => ".",
+            { Npc: { } n, Player: { } p } => $": {n} by NPCs and {p} by the player.",
+            { Npc: not null } => " by NPCs; the player check is not in this view.",
+            { Player: not null } => " by the player; the NPC check is not in this view.",
+            _ => "; neither check is in this view.",
+        };
+        if (c is { WithNpc: { } wn, WithPlayer: { } wp, WithBoth: > 0 })
+            text += $" {wn} of the warnings {(wn == 1 ? "lists" : "list")} NPC interactions and {wp} {(wp == 1 ? "lists" : "list")} player interactions; {c.WithBoth} {(c.WithBoth == 1 ? "is" : "are")} in both numbers.";
+        if (c.ListedUnderSeveral > 0) text += $" {N(c.ListedUnderSeveral, "interaction")} {(c.ListedUnderSeveral == 1 ? "is" : "are")} listed under more than one warning and counted once.";
+        if (c.NotAttributed > 0) text += $" {c.NotAttributed} more {(c.NotAttributed == 1 ? "is" : "are")} blocked with no single change found for {(c.NotAttributed == 1 ? "it" : "them")}.";
+        if (c.OutsideFilter > 0) text += $" {c.OutsideFilter} more of these warnings' interactions {(c.OutsideFilter == 1 ? "lies" : "lie")} outside this filter.";
+        return text;
+    }
+
+    public static AccessViewWords View(AccessJoinResult j)
+    {
+        var parts = new List<string>();
+        if (j.Checks.Contains(AccessCheckKind.NpcAccess)) parts.Add(N(j.Totals.NpcAccessible, "NPC interaction"));
+        if (j.Checks.Contains(AccessCheckKind.PlayerAccess)) parts.Add(N(j.Totals.PlayerAccessible, "player interaction"));
+        int open = j.NotSettled.Count;
+        return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
+                   parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}.",
+                   open == 0 ? "" : $"{N(open, "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, "reason")} listed with {(open == 1 ? "it" : "them")}.");
+    }
+
+    // ---- not settled -------------------------------------------------------------------------------------------------------
+
+    static readonly string[] Sharing = ["object", "unit", "place", "file", "layer", "mod", "mods", "start", "part"];
+
+    /// <summary>The uses not settled, grouped by what they share (13.116 ruling 3): the same reason with every value the same
+    /// but the target and the NPC. A group's sentence names its one target, or counts them.</summary>
+    public static IReadOnlyList<AccessNotSettledGroup> NotSettled(IReadOnlyList<AccessUseResult> uses, AccessNames names)
+    {
+        static string Rest(NotAssessedReason r) => AccessCanonical.Of("reason", r.Parts.Where(p => p.Key is not ("target" or "actor")).OrderBy(p => p.Key, StringComparer.Ordinal).SelectMany(p => new[] { p.Key, p.Value }));
+        return uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => (u.Use.Kind, u.Outcome.Reason!.Code, Others: Rest(u.Outcome.Reason!)))
+            .Select(g =>
+            {
+                var members = g.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
+                var first = members[0].Outcome.Reason!;
+                string One(string part, string many)
+                {
+                    var said = members.Select(m => m.Outcome.Reason!.Parts[part]).Distinct(StringComparer.Ordinal).ToList();
+                    return said.Count == 1 ? said[0] : many;
+                }
+                var words = NotAssessedReason.Of(g.Key.Code, first.Parts.Select(p => (p.Key, p.Key switch
+                {
+                    "target" => One("target", $"these {members.Count} objects"),
+                    "actor" => One("actor", "each NPC here"),
+                    _ => p.Value,
+                })).ToArray()).Words;
+                string shared = Sharing.Select(s => first.Parts.GetValueOrDefault(s)).FirstOrDefault(s => s is not null) ?? "";
+                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, names.Plain(shared), new(names.Plain(words.Established), names.Plain(words.StillOpen)),
+                                                 members.Select(m => AccessIdentity.Use(m.Use)).ToList());
+            })
+            .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal).ToList();
+    }
+
+    // ---- a recheck -----------------------------------------------------------------------------------------------------------
+
+    /// <summary>One earlier interaction at a recheck. The four ways not to come back are four sentences (13.117 (9)); an earlier
+    /// change that no longer blocks is said apart from what still does, and both reasons stand where they differ.</summary>
+    public string Member(AccessRow row, RowStatus status, AccessMemberState state, AccessOutcome? now, string? notUsed)
+    {
+        string at = At(row.Use, row.Cell), before = Now(row.Use, row.Cell, row.Outcome.Step);
+        switch (state)
+        {
+            case AccessMemberState.ClearAgain: return Again(row.Use, row.Cell);
+            case AccessMemberState.StillBlocked:
+                string today = now is null ? status.UseWhy is { Length: > 0 } w ? Sentence(w) : before : Now(row.Use, row.Cell, now.Step);
+                return status.Cause == CauseStatus.Cleared ? $"The earlier change no longer blocks {at}, but another one does: {today}"
+                     : today == before ? $"Still blocked: {before}" : $"Still blocked, now at another step: {today} Before: {before}";
+            case AccessMemberState.NoLongerPresent: return $"{Cap(at)} is no longer there to use in the same way: {Sentence(status.UseWhy!)}";
+            case AccessMemberState.MissingFromLaterScan: return $"The later scan holds no result for {at}, which does not show that its approach was cleared.";
+            default:
+                string cleared = status.Cause == CauseStatus.Cleared ? "The earlier change no longer blocks it. " : "";
+                return $"{Cap(at)} was not measured to the end this time. {cleared}{Sentence(status.UseWhy ?? notUsed ?? "The later result gives no reason, so whether the approach is clear is still open.")}";
+        }
+    }
+
+    string Sentence(string s) { s = _names.Plain(s.Trim()); return Cap(s.EndsWith('.') ? s : s + "."); }
+
+    /// <summary>One earlier warning at a recheck: whether its change still blocks, how many interactions are clear again, and each
+    /// that is not with its own reason.</summary>
+    public string Rechecked(AccessFinding f, bool cleared, int again, IReadOnlyList<string> notBack)
+    {
+        int all = f.Impacts.Count;
+        string change = f.Words?.Change ?? Cap(And(f.Units.Select(Change).ToList()));
+        bool several = f.Units.Count > 1;
+        string lead = cleared ? $"{change} no longer {(several ? "block" : "blocks")} any of these interactions."
+                              : $"{change} still {(several ? "block" : "blocks")} some of these interactions, or some were not measured to the end.";
+        string count = $" {again} of {N(all, "interaction")} {(again == 1 ? "is" : "are")} clear again.";
+        string rest = string.Concat(notBack.Take(NamedAtMost).Select(x => " " + x));
+        return lead + count + rest + (notBack.Count > NamedAtMost ? $" {notBack.Count - NamedAtMost} more did not come back; each is listed with its reason." : "");
+    }
+}

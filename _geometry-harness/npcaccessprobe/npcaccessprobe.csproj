@@ -19,7 +19,15 @@
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <Compile Include="..\_shared\AccessOrderRead.cs" Link="AccessOrderRead.cs" />
     <Compile Include="..\_shared\AccessArms.cs" Link="AccessArms.cs" />
+    <Compile Include="..\_shared\AccessArmOpen.cs" Link="AccessArmOpen.cs" />
+    <Compile Include="..\_shared\AccessRealScenes.cs" Link="AccessRealScenes.cs" />
+    <Compile Include="..\_shared\AccessJudgedRooms.cs" Link="AccessJudgedRooms.cs" />
+    <Compile Include="..\_shared\AccessRoomsReading.cs" Link="AccessRoomsReading.cs" />
+    <Compile Include="..\_shared\AccessCheckLines.cs" Link="AccessCheckLines.cs" />
     <Compile Include="..\_shared\PluginOpen.cs" Link="PluginOpen.cs" />
+    <Compile Include="..\_shared\AccessPluginReads.cs" Link="AccessPluginReads.cs" />
+    <Compile Include="..\_shared\AccessSavedResults.cs" Link="AccessSavedResults.cs" />
+    <Compile Include="..\_shared\AccessSavedRun.cs" Link="AccessSavedRun.cs" />
     <Compile Include="..\_shared\LastSighting.cs" Link="LastSighting.cs" />
     <Compile Include="..\_shared\NavViews.cs" Link="NavViews.cs" />
     <Compile Include="..\_shared\BaseGamePlugins.cs" Link="BaseGamePlugins.cs" />

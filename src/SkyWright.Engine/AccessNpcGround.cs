@@ -59,7 +59,9 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
             if (a.RaceHeight is not { } race || a.OwnHeight is not { } own) return new(open, a, NotAssessedCode.NpcHeightUnread);
             var body = new AccessActorScope(a.Body, race, own, a.PlacedScale, AccessUnderside.Flat, AccessGait.Walk);
             band = cal.ForScope(id, new AccessScopeClaim(body));
-            if (cal.Entry(id).AppliesTo?.Actor is { } measured && !measured.Matches(body)) return new(band, a, NotAssessedCode.NpcHeadRoomUnmeasured);
+            // the row's scope lists every NPC body its trials measured, each on its own counts
+            if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } measured && !measured.Actors.Any(m => m.Matches(body)))
+                return new(band, a, NotAssessedCode.NpcHeadRoomUnmeasured);
         }
         return new(band!, null, null);
     }

@@ -106,6 +106,7 @@ public static class EvalCommands
                 case "--reader-env": a.ReaderEnv.Add(Value()); break;
                 case "--mod-name": a.ModName.Add(Value()); break;
                 case "--no-names" when joined == null: a.NoNames = true; break;
+                case "--access-base": a.AccessBase = Value(); break;
                 default: throw new Refusal($"bundle does not take {flag}.");
             }
         }

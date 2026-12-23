@@ -351,6 +351,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [What does an app scan list as a lighting clash (the lighting check behind the registry's environment.lighting row)?](#tool-lightprobe) — `lightprobe`
 - [What does each candidate mod touch, which edit kinds does it and its key patches make, and which assets does it override?](#tool-modcensus.run) — `modcensus.run`
 - [What does each edited plane hide, by owner, in each rendered view of a plane-patch group?](#tool-planeassess.score) — `planeassess.score`
+- [What does the NPC access check say about each NPC use of an evaluation's arms, and what does it cost per room?](#tool-npcaccessprobe) — `npcaccessprobe`
 - [What does the game do when this block's switch flips run under one lock?](#tool-switchflip.batch) — `switchflip.batch`
 - [What does the geometry around a subject look like when every eye-level camera is refused?](#tool-shotplan.fallback) — `shotplan.fallback`
 - [What does the geometry detector report on the vanilla calibration population?](#tool-navprobe) — `navprobe`
@@ -5184,35 +5185,58 @@ Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprob
 
 **Which interior cells would the player and NPC access checks measure on this load order, with which uses, baselines and shapes?**
 
+**What does the NPC access check say about each NPC use of an evaluation's arms, and what does it cost per room?**
+
 Before a reach run: count the cells whose combined order differs from a use's baseline, the uses and exclusions, and the shapes that could not be read; with --arm-orders, count the same between an evaluation's own two arms, with the measured set, previous states, candidates per cell and locks the blame budget needs. It measures no reach and gives no verdict.
 
 Inputs: Explicit mod instance, profile, game and output folder; optionally a candidate load order and the measured marker table, or an arm-orders file naming an evaluation's previous and candidate arms.
 
-Outputs: census.json and census.md in the output folder: differing cells by unit kind, uses by kind and evidence class, exclusions by reason, baselines that qualify structurally, unread shapes by reason, shapes by collision layer, providers outside a baseline, and time and memory per cell.; With --arm-orders: arm-census.json and arm-census.md: cells differing between the arms, the measured set by reason, uses by class and by previous state, targets the evaluated mods place or move, candidates per cell for the previous arm and the synthesised arms, model files differing, locks, time and peak memory.
+Outputs: census.json and census.md in the output folder: differing cells by unit kind, uses by kind and evidence class, exclusions by reason, baselines that qualify structurally, unread shapes by reason, shapes by collision layer, providers outside a baseline, and time and memory per cell.; With --arm-orders: arm-census.json and arm-census.md: cells differing between the arms, the measured set by reason, uses by class and by previous state, targets the evaluated mods place or move, candidates per cell for the previous arm and the synthesised arms, model files differing, locks, time and peak memory.; With --check: npc-access.json (the NPC check's result as saved) and npc-access.md (uses judged, outcomes, not assessed by reason, the arms built, the rooms read, time per room and in total, peak memory).; With --rooms-to-judge: rooms-to-judge.tsv (the list --check --cells-file reads) and rooms-to-judge.md (rooms measured, rooms added by doors and actors, uses in each).
 
 Limit: A census only: no route, reach or access verdict is measured. Which way a furniture marker's heading points in game is assumed, not measured.
+
+Limit: --check builds no setup with changes undone yet, so no cause is isolated: such measurements are reported as not built, with that reason.
 
 Source: [src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs](../src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs) — `public class AccessOrderReadTests`
 
 Source: [src/SkyWright.Engine.Tests/Access/AccessArmsTests.cs](../src/SkyWright.Engine.Tests/Access/AccessArmsTests.cs) — `public class AccessArmsTests`
 
+Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs) — `public class AccessRealScenesTests`
+
+Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessJudgedRoomsTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessJudgedRoomsTests.cs) — `public class AccessJudgedRoomsTests`
+
+Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRoomsReadingTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessRoomsReadingTests.cs) — `public class AccessRoomsReadingTests`
+
 
 Modifiers (do not select a separate mode):
 
 - `--arm-orders` — With --census: an arm-orders file naming the evaluation's previous and candidate arms and the selection; compares those two arms instead of --order.
+- `--budget` — With --check: seconds after which the check stops and prints what it did so far; uses not reached are not assessed.
+- `--calibration` — With --check: the access calibration file; default the build's shipped Data\access-calibration.json.
 - `--candidates` — With --write-arm-orders: the run's candidates folder holding candidate-00-baseline.json and candidate-01.json, read only.
 - `--cells` — Only these interior cells (editor ids or FormKeys, comma-separated).
+- `--cells-file` — With --check: judge the rooms of a list file (its first column; # starts a comment), as --rooms-to-judge writes it.
 - `--census` — Walk the order (or, with --arm-orders, both arms) and write the census.
+- `--check` — Run the NPC access check on the arms an --arm-orders file names and write npc-access.json and npc-access.md.
 - `--entry` — With --write-arm-orders: the evaluation entry's entry.json, read only.
 - `--game` — Skyrim game folder, read only.
+- `--heartbeat` — With --check: seconds between the check's heartbeat lines (default 10).
 - `--help` — Show supported options.
+- `--inputs-only` — With --check: write inputs.txt (each judged room's inputs in every setup the check builds without an undo set: the combined, the previous and each selected mod on its own) and inputs.md (time and memory) instead of running the check, so two readings can be compared.
 - `--instance` — Mod Organizer instance folder, read only.
 - `--motion-cache` — With --arm-orders: the folder where each model file's access content (collision, layers, furniture markers) is kept by its hash and the engine build; default SKYWRIGHT_MOTION_CACHE_DIR or the local application data folder.
 - `--no-motion-cache` — With --arm-orders: keep no model access content on disk.
+- `--open-cost` — Write open-cost.md: the seconds, counts and held memory of each pass opening the candidate arm whole makes, and of reading the named rooms' placements alone; it measures and changes no reading.
 - `--order` — Optional candidate load order (the combined order), resolved by the shared load-order reader.
 - `--output` — Work folder for census.json and census.md; must be outside the instance and game.
 - `--primitive-solidity` — The measured marker table; without it every box marker is counted as unsettled.
 - `--profile` — Profile name in that instance, read only.
+- `--reading` — With --check or --census --arm-orders: whole reads each arm's order whole; rooms (the default for --check with named rooms) reads the named rooms' walking ground during the walk and any other room's when first asked, and keeps of the outdoors only load doors and placed actors (the census keeps the outdoors whole).
+- `--rooms-to-judge` — Write rooms-to-judge.tsv and rooms-to-judge.md: the rooms the evaluation's scan measured, every room behind their load doors up to the NPC check's door depth in either arm, each named actor's own room for a use in a listed room, and the uses in each.
+- `--saved-results` — With --check: a folder of saved results; each room whose key (its inputs in every setup, the rooms joined to it by doors, its model files' bytes, the builds, calibration, marker table and options) matches a complete saved result is reused, the rest are judged and saved, and each room's line and reuse.tsv say reused or judged again and why.
+- `--saved-verify` — With --saved-results: judge every room afresh and say whether each result is byte-equal to the saved one it would have reused.
+- `--scan` — With --rooms-to-judge: the evaluation's route-cut output for the candidate; default beside its candidates folder.
+- `--setups` — With --check: separate (the default) reads each setup's plugins for that setup; shared reads each plugin file once in the run and replays it in every setup's own order.
 - `--whole-synthetic-arms` — With --arm-orders: resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk (for timing the two).
 - `--write-arm-orders` — Write an arm-orders file from an evaluation run on disk (with --entry, --candidates, --instance and --output).
 
@@ -6409,7 +6433,7 @@ Modifiers (do not select a separate mode):
 
 Evaluate a mod from census to a verified evidence bundle, qualify a change against the known answers, or print the identity an evaluation plan would freeze for a build folder.
 
-Inputs: A selection entry and a machine file for run and arms; a run folder for status; a registry, a candidates folder and a new run folder for plan; an evaluation's RUN folder (--run) for run, resume, status, import-results, finalize and bundle; an import document (--file) for import-results; a bundle folder for verify-bundle; plugin paths for population; ordersweep.py's arguments for ordersweep. Nothing for --self-test (the known answers are built in; Python on PATH adds the live cases with the Python tools that remain). A build folder for identity. A JSON document on standard input for canon. bundle takes, besides --run and --out: --registry, --scope, --search, --reader-cmd, --reader-env NAME=VALUE, --mod-name PLUGIN=NAME and --no-names.
+Inputs: A selection entry and a machine file for run and arms; a run folder for status; a registry, a candidates folder and a new run folder for plan; an evaluation's RUN folder (--run) for run, resume, status, import-results, finalize and bundle; an import document (--file) for import-results; a bundle folder for verify-bundle; plugin paths for population; ordersweep.py's arguments for ordersweep. Nothing for --self-test (the known answers are built in; Python on PATH adds the live cases with the Python tools that remain). A build folder for identity. A JSON document on standard input for canon. bundle takes, besides --run and --out: --registry, --scope, --search, --reader-cmd, --reader-env NAME=VALUE, --mod-name PLUGIN=NAME, --no-names and --access-base FILE (an earlier bundle's enrichment/access-join/access-join.json: the access join step also writes access-recheck.json, the answer to each of its rows and warnings, or says in one sentence why the earlier file was refused).
 
 Outputs: For run with --entry: the run folder through the stage named (arms.json, stages.json, status.json, preparation-key.json, disk-forecast.json, census/, prepare/, scope/, plan/, evaluate/, records/, evaluation/, bundle/, names-instance/, runlog/), the same stage lines, exit 0, 2 or 3. For arms and status: one line per arm or stage. For plan, run, resume, import-results, finalize, bundle, verify-bundle, population and ordersweep: the files the evaluation bundle standard names for that command, and its lines. For --self-test: one GREEN, RED or SKIP line per case and a count, exit 0 or 1. A package identity as JSON; the sha256 of a document's two canonical forms.
 
@@ -6611,6 +6635,7 @@ Source: [_geometry-harness/runcontrol/VerifyBundle.cs](../_geometry-harness/runc
 
 Modifiers (do not select a separate mode):
 
+- `--access-join-self-test` — Run only the access join step's cases: the NPC and player checks' results joined into the bundle's access-join.json in every state of each check (ran, not planned, skipped, stopped, stale, absent, failed, refused), the verifier's rule for that file, and the recheck against an earlier joined file.
 - `--alt` — plan: evaluate only these candidate files (repeatable)
 - `--budget-minutes` — plan: the wall-time limit each run or resume of this plan gets (0 or absent: none); run --run and resume: this invocation's limit in place of the plan's
 - `--candidates` — plan: the folder of candidate-*.json files, exactly one of them the baseline

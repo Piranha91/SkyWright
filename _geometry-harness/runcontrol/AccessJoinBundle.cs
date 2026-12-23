@@ -1,0 +1,197 @@
+using SkyWright.Engine;
+
+namespace RunControl;
+
+/// <summary>The access join step of `bundle` (plan 2.9 "The join", 2.10), beside the names step: it reads the NPC and player
+/// checks' ledger entries, receipts and result files from the bundle, joins them through the engine's
+/// <see cref="AccessJoinStep"/> (which calls <see cref="AccessJoin"/> and <see cref="AccessCauses"/>; nothing is grouped or
+/// counted here) and writes the joined file into the bundle as the enrichment <c>access-join</c>, with its statement in the
+/// manifest. Given an earlier joined file (bundle --access-base), it writes the recheck of every earlier row and warning beside
+/// it. A run that planned neither check gets nothing; a check not planned, skipped, stopped, stale, absent or failed is stated
+/// with its reason and leaves the other's results in a view of one check only. <see cref="Verify"/> is verify-bundle's rule
+/// for the joined file.</summary>
+public static class AccessJoinBundle
+{
+    public const string Kind = "access-join";
+    public const string RecheckStatusKey = "access-recheck";
+    public const string NpcCheck = AccessKinds.NpcCheckId, PlayerCheck = AccessKinds.PlayerCheckId;
+    public const string FileRel = "enrichment/access-join/access-join.json", RecheckRel = "enrichment/access-join/access-recheck.json";
+
+    static (string Check, string Name, string Exe, string File) Of(AccessCheckKind kind) => kind == AccessCheckKind.NpcAccess
+        ? (NpcCheck, "NPC check", "npcaccessprobe", "npc-access.json")
+        : (PlayerCheck, "player check", "playeraccessprobe", "player-access.json");
+
+    static readonly AccessCheckKind[] Kinds = [AccessCheckKind.NpcAccess, AccessCheckKind.PlayerAccess];
+
+    /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it.</summary>
+    public static AccessCheckFile? FileOf(string d, AccessCheckKind kind)
+    {
+        var (check, name, exe, file) = Of(kind);
+        var ledger = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "ledger.json")));
+        var entries = Ev.OrEmpty(ledger.Get("entries")).Where(kv => Ev.Eq(Ev.G(kv.Value, "checkId"), check)).OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+        if (entries.Count == 0) return null;
+        if (entries.Count > 1)
+            return new(kind, AccessProgramState.Failed, "", "")
+            { Why = $"The {name} has {entries.Count} entries in this run's ledger, so which of its results to join was not established." };
+        var (key, e) = entries[0];
+        string arm = Ev.Str(Ev.G(e, "armId")), status = Ev.Str(Ev.G(e, "status"));
+        var receipt = EnrichCommit.Load(PyPath.Join(d, "receipts", $"{key}.json")) as PyDict;
+        string program = Ev.OrEmpty(receipt?.Get("adapter")).Get("exe") is string x && x.Length > 0 ? x : exe;
+        var plan = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "plan.json")));
+        string? programSha = Ev.OrEmpty(Ev.OrEmpty(plan.Get("tools")).Get(program)).Get("sha256") as string;
+        string digest = receipt?.Get("consumed") is { } consumed ? Hashing.Sha256Text(PyJson.Dumps(consumed)) : "";
+        var f = new AccessCheckFile(kind, AccessProgramState.Ran, arm, digest)
+        { ReceiptId = receipt?.Get("receiptId") as string, Program = program, ProgramSha256 = programSha };
+
+        if (!EvalStore.IsTerminalOk(status))
+        {
+            var (state, why) = status switch
+            {
+                "not-opted-in" or "skipped" or "not-applicable" or "unknown-applicability" or "excluded" =>
+                    (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
+                "planned" or "pending" or "running" or "interrupted" or "stopped" or "timed-out" =>
+                    (AccessProgramState.Stopped, $"The {name} did not finish in this run, so its uses are not in this view."),
+                _ when status.StartsWith("rejected(tool-changed", StringComparison.Ordinal) || status.StartsWith("rejected(evidence", StringComparison.Ordinal) =>
+                    (AccessProgramState.Stale, $"The {name}'s result was made by another build or from inputs that changed, so its uses are not in this view."),
+                _ => (AccessProgramState.Failed, $"The {name} failed in this run, so its uses are not in this view."),
+            };
+            return f with { State = state, Why = why };
+        }
+        var output = Ev.Items(receipt?.Get("outputs")).Select(PyValue.Dict)
+                       .FirstOrDefault(o => o.Get("path") is string p && (p == file || p.EndsWith("/" + file, StringComparison.Ordinal) || p.EndsWith("\\" + file, StringComparison.Ordinal)));
+        if (output == null)
+            return f with { State = AccessProgramState.Absent, Why = $"The {name}'s receipt names no {file}, so its uses are not in this view." };
+        string rel = VerifyBundle.ReceiptEvidenceRel(PyPath.AsPosix(Ev.Str(output["path"]))), path = PyPath.Join(d, rel);
+        if (!File.Exists(path))
+            return f with { State = AccessProgramState.Absent, ResultPath = rel, Why = $"The {name}'s {file} is not in the bundle, so its uses are not in this view." };
+        string sha = Hashing.Sha256File(path);
+        f = f with { ResultPath = rel, ResultSha256 = sha };
+        if (!Ev.Eq(output.Get("sha256"), sha))
+            return f with { State = AccessProgramState.Stale, Why = $"The {name}'s {file} does not hash as its receipt recorded, so it is not the result the check wrote." };
+        return f with { ResultText = File.ReadAllText(path) };
+    }
+
+    static AccessCheckFile NotPlanned(AccessCheckKind kind) =>
+        new(kind, AccessProgramState.Skipped, "", "") { Why = $"The {Of(kind).Name} was not planned in this run, so its uses are not in this view." };
+
+    /// <summary>The names the bundle's names step read for the access sentences; none when that step did not run or read none.</summary>
+    static AccessNames NamesOf(string d)
+    {
+        var doc = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "enrichment", "names", "names.json")));
+        var records = new Dictionary<string, AccessNamed>(StringComparer.Ordinal);
+        foreach (var (key, v) in Ev.OrEmpty(doc.Get("access"))) records[key] = new(Ev.G(v, "name") as string, Ev.G(v, "editorId") as string);
+        var mods = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (plugin, v) in Ev.OrEmpty(doc.Get("mods"))) if (Ev.G(v, "name") is string name) mods[plugin] = name;
+        return new AccessNames(records, mods);
+    }
+
+    /// <summary>Whether the run's ledger has an entry for either access check.</summary>
+    public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) != null);
+
+    static string Lower(string sentence) => sentence.Length == 0 ? sentence : char.ToLowerInvariant(sentence[0]) + sentence[1..];
+
+    /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run planned
+    /// neither access check and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
+    public static PyDict? Step(string d, string? earlier)
+    {
+        var found = Kinds.Select(k => FileOf(d, k)).ToList();
+        if (found.All(f => f == null) && earlier == null) return null;
+        var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess);
+        var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess);
+        var names = NamesOf(d);
+        var saved = AccessJoinStep.Make(npc, player, [], names);
+        PyDict manifest;
+        try { manifest = EnrichCommit.Guard(d, Kind); }
+        catch (EnrichRefused ex) { return new PyDict { ["status"] = "refused", ["sentence"] = $"The access join was refused: {ex.Message.TrimEnd('.')}." }; }
+
+        string file = PyPath.Join(d, FileRel);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, AccessJoinFile.Write(saved));
+        var derived = new List<object?>();
+        foreach (var f in new[] { npc, player })
+            if (f.ResultPath != null && f.ResultSha256 != null) derived.Add(new PyDict { ["path"] = f.ResultPath, ["sha256"] = f.ResultSha256 });
+        var outputs = new List<PyDict> { EnrichCommit.Row(FileRel, d, Kind, new PyDict { ["checkId"] = null, ["armId"] = null, ["derivedFrom"] = derived }) };
+
+        PyDict? recheckStatus = null;
+        if (earlier != null)
+        {
+            var before = AccessJoinFile.ReadFile(earlier);
+            if (before.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = before.Refusal };
+            else
+            {
+                var r = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, Hashing.Sha256File(earlier), names);
+                if (r.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = r.Refusal };
+                else
+                {
+                    File.WriteAllText(PyPath.Join(d, RecheckRel), AccessJoinFile.WriteRecheck(r.Saved));
+                    outputs.Add(EnrichCommit.Row(RecheckRel, d, Kind, new PyDict { ["role"] = "recheck", ["checkId"] = null, ["armId"] = null }));
+                    int cleared = r.Saved.Recheck.Warnings.Count(w => w.Cleared);
+                    recheckStatus = new PyDict
+                    {
+                        ["status"] = r.Saved.Recheck.Refusal != null ? "refused" : "rechecked",
+                        ["sentence"] = r.Saved.Recheck.Refusal != null
+                            ? $"The earlier joined access file was not compared with this one: {Lower(r.Saved.Recheck.Refusal.Established)}"
+                            : $"Every row and warning of the earlier joined access file was answered: {cleared} of {r.Saved.Recheck.Warnings.Count} warning(s) cleared.",
+                    };
+                }
+            }
+        }
+        EnrichCommit.Commit(d, manifest, Kind, outputs);
+
+        var j = saved.Join;
+        string status = j.Verified ? "joined" : j.Refusals.Count > 0 ? "refused" : "one-check";
+        var notIn = saved.Receipts.FirstOrDefault(r => r.State != AccessProgramState.Ran && r.Why != null);
+        string sentence = status switch
+        {
+            "joined" => $"The NPC and player checks were joined into one file: {j.Totals.Warnings} warning(s) over {j.Totals.LostUses} lost use(s).",
+            "refused" => "The NPC and player checks' results were not joined because they did not measure the same thing, and the joined file says what differs.",
+            _ when saved.Receipts.All(r => r.State != AccessProgramState.Ran) => "Neither access check left a result to join, so the joined access file lists no use.",
+            _ => $"The joined access file holds one check's results only and gives no combined warning count, because {Lower(notIn?.Why ?? "the other check is not in this view.")}",
+        };
+        var m = PyValue.Dict(EnrichCommit.Load(PyPath.Join(d, "manifest.json")));
+        if (!m.ContainsKey("enrichmentStatus")) m["enrichmentStatus"] = new PyDict();
+        var st = new PyDict
+        {
+            ["status"] = status, ["sentence"] = sentence,
+            ["counts"] = new PyDict { ["warnings"] = (long)j.Totals.Warnings, ["lostUses"] = (long)j.Totals.LostUses, ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null },
+        };
+        PyValue.Dict(m["enrichmentStatus"])[Kind] = st;
+        if (recheckStatus != null) PyValue.Dict(m["enrichmentStatus"])[RecheckStatusKey] = recheckStatus;
+        EnrichCommit.Write(PyPath.Join(d, "manifest.json"), m);
+        return st;
+    }
+
+    /// <summary>verify-bundle's rule for the joined file: present when an access check ran; readable as this version; its
+    /// totals equal its rows (<see cref="AccessJoinFile.TotalsDisagreement"/>); its receipts the ones the bundle holds now; and
+    /// a recheck beside it readable. <paramref name="pending"/>: the join step has still to run, so no file is missing yet.</summary>
+    public static void Verify(string d, PyDict manifest, Action<string, object?, string> defect, bool pending = false)
+    {
+        var found = Kinds.Select(k => FileOf(d, k)).ToList();
+        var rows = Ev.Items(manifest.Get("evidence")).Select(PyValue.Dict)
+                     .Where(e => Ev.Eq(e.Get("kind"), "enrichment") && Ev.Eq(e.Get("enrichment"), Kind)).ToList();
+        var row = rows.FirstOrDefault(e => !PyValue.Truthy(e.Get("role")));
+        if (row == null)
+        {
+            if (!pending && found.Any(f => f is { State: AccessProgramState.Ran }))
+                defect("access-join-missing", FileRel, "an access check ran in this run but the bundle holds no joined access file, so its warnings cannot be shown");
+            return;
+        }
+        string rel = Ev.Str(row["path"]);
+        var read = AccessJoinFile.ReadFile(PyPath.Join(d, rel));
+        if (read.Saved == null) { defect("access-join-unreadable", rel, read.Refusal!.TrimEnd('.')); return; }
+        if (AccessJoinFile.TotalsDisagreement(read.Saved) is { } totals) defect("access-join-totals", rel, totals.TrimEnd('.'));
+        var again = AccessJoinStep.Make(found[0] ?? NotPlanned(AccessCheckKind.NpcAccess), found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess), [], NamesOf(d));
+        var want = again.Receipts;
+        if (AccessJoinFile.Write(read.Saved) != AccessJoinFile.Write(again))
+            defect("access-join-content", rel, "the joined file is not what the two checks' results in this bundle give, so a use or a count in it may be wrong");
+        for (int i = 0; i < want.Count; i++)
+            if (i >= read.Saved.Receipts.Count || read.Saved.Receipts[i] != want[i])
+                defect("access-join-receipts", rel, $"the joined file's receipt of the {Of(Kinds[i]).Name} is not the one this bundle holds, so its warnings may rest on another result");
+        foreach (var r in rows.Where(e => Ev.Eq(e.Get("role"), "recheck")))
+        {
+            string p = PyPath.Join(d, Ev.Str(r["path"]));
+            if (!File.Exists(p) || AccessJoinFile.ReadRecheck(File.ReadAllText(p)) == null)
+                defect("access-recheck-unreadable", r["path"], "the recheck beside the joined access file cannot be read as this version");
+        }
+    }
+}

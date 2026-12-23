@@ -89,6 +89,32 @@ public class AccessJoinTests
     }
 
     [Fact]
+    public void Several_rows_naming_the_same_lost_connection_leave_one_warning_hosted_by_the_first_and_list_the_others_on_it()
+    {
+        // plan 13.110 ruling 5: the first by check and identity hosts; the others are cross-references on the finding
+        var (n, p) = Wall1();
+        OtherCheckRow[] rows =
+        [
+            new("route", "route-9", Edge(1, 2), null),
+            new("geometry.route-cut", "cut-2", Edge(1, 2), null),
+            new("route", "route-1", Edge(1, 2), null),
+            new("route", "route-5", Edge(3, 4), null),
+        ];
+        foreach (var order in new[] { rows, rows.Reverse().ToArray() })
+        {
+            var j = AccessJoin.Join(n, p, order);
+            var w = Assert.Single(j.Warnings);
+            Assert.Equal(1, j.Totals.Warnings);
+            Assert.Equal("cut-2", w.HostedBy);
+            Assert.Equal(["route-1", "route-9"], w.SameConnectionRows);
+            Assert.Empty(w.RefersTo);
+            Assert.Empty(w.Hosts);
+        }
+        // a single row naming it: it hosts and nothing else is listed
+        Assert.Empty(Assert.Single(AccessJoin.Join(n, p, [rows[2]]).Warnings).SameConnectionRows);
+    }
+
+    [Fact]
     public void A_finding_without_a_shared_lost_connection_is_never_hosted()
     {
         var n = Receipt(Npcs().Lost(Npc("000A01"), R(Wall)).Build());

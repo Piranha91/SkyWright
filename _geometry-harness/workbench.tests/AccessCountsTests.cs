@@ -2,6 +2,7 @@ using SkyWright.Engine;
 using Workbench;
 using Xunit;
 using static WorkbenchTests.AccessHand;
+using AccessCounts = Workbench.AccessCounts;
 
 namespace WorkbenchTests;
 

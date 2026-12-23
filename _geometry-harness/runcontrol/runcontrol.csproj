@@ -31,6 +31,7 @@
     <EmbeddedResource Include="known-answers\finalize.json" LogicalName="finalize.json" />
     <EmbeddedResource Include="known-answers\evaluate.json" LogicalName="evaluate.json" />
     <EmbeddedResource Include="known-answers\bundle.json" LogicalName="bundle.json" />
+    <EmbeddedResource Include="known-answers\access-join\npc-access.dengeir.json" LogicalName="access-join-npc-dengeir.json" />
     <EmbeddedResource Include="known-answers\rows.json" LogicalName="rows.json" />
     <EmbeddedResource Include="known-answers\boundary.json" LogicalName="boundary.json" />
   </ItemGroup>

@@ -120,11 +120,11 @@ sealed class ResultBuilder
     public static string Dump(AccessFinding x)
     {
         var sb = new StringBuilder();
-        sb.Append($"finding {x.FindingId} {x.Shape} [{string.Join(", ", x.Units.Select(u => u.Identity))}] refers [{string.Join(", ", x.RefersTo)}] hosted {x.HostedBy} hosts [{string.Join(", ", x.Hosts)}] inside {x.InsideOneMod}\n");
+        sb.Append($"finding {x.FindingId} {x.Shape} [{string.Join(", ", x.Units.Select(u => u.Identity))}] refers [{string.Join(", ", x.RefersTo)}] hosted {x.HostedBy} hosts [{string.Join(", ", x.Hosts)}] same-connection [{string.Join(", ", x.SameConnectionRows)}] inside {x.InsideOneMod}\n");
         foreach (var c in x.LostConnections) sb.Append($"  connection {c.Key}\n");
         foreach (var p in x.PartialRepairs) sb.Append($"  partial [{string.Join(", ", p.Units.Select(u => u.Identity))}] reopens [{string.Join(", ", p.Uses)}]\n");
         foreach (var i in x.Impacts)
-            sb.Append($"  impact {AccessIdentity.Use(i.Use)} {i.Outcome.Kind}@{i.Outcome.Step} by {i.RepairedBy} also [{string.Join(", ", i.AlsoNeeds.Select(u => u.Identity))}] listed {i.ListedUnder}\n");
+            sb.Append($"  impact {AccessIdentity.Use(i.Use)} {i.Outcome.Kind}@{i.Outcome.Step} by {i.RepairedBy} also [{string.Join(", ", i.AlsoNeeds.Select(u => u.Identity))}] also-findings [{string.Join(", ", i.AlsoNeedsFindings)}] with [{string.Join(", ", i.RepairedWith)}] listed {i.ListedUnder}\n");
         return sb.ToString();
     }
 

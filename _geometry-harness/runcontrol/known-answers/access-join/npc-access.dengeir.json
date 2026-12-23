@@ -1,0 +1,2758 @@
+{
+  "kind": "NpcAccess",
+  "implemented": true,
+  "configuration": null,
+  "uses": [
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "000803:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "000804:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "NobleBench02Front (000804:Snazzy Interiors - Falkreath AIO.esp)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleBench02Front (000804:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "NobleBench02Front (000804:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleBench02Front (000804:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "NobleBench02Front (000804:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to NobleBench02Front (000804:Snazzy Interiors - Falkreath AIO.esp) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "000806:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "NobleChair01 (000806:Snazzy Interiors - Falkreath AIO.esp)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleChair01 (000806:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "NobleChair01 (000806:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleChair01 (000806:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "NobleChair01 (000806:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to NobleChair01 (000806:Snazzy Interiors - Falkreath AIO.esp) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "000807:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "000845:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "idle",
+        "target": "000847:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+          },
+          "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "NpcWalkTarget",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "idle",
+        "target": "000848:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+          },
+          "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "NpcWalkTarget",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "000899:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "UpperChair01 (000899:Snazzy Interiors - Falkreath AIO.esp)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to UpperChair01 (000899:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "UpperChair01 (000899:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to UpperChair01 (000899:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "UpperChair01 (000899:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to UpperChair01 (000899:Snazzy Interiors - Falkreath AIO.esp) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "00091B:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "UpperChair01F (00091B:Snazzy Interiors - Falkreath AIO.esp)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to UpperChair01F (00091B:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "UpperChair01F (00091B:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to UpperChair01F (00091B:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "UpperChair01F (00091B:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to UpperChair01F (00091B:Snazzy Interiors - Falkreath AIO.esp) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "00091C:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "UpperChair01FR (00091C:Snazzy Interiors - Falkreath AIO.esp)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to UpperChair01FR (00091C:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "UpperChair01FR (00091C:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to UpperChair01FR (00091C:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "UpperChair01FR (00091C:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to UpperChair01FR (00091C:Snazzy Interiors - Falkreath AIO.esp) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "000921:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "NobleChair02Front (000921:Snazzy Interiors - Falkreath AIO.esp)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleChair02Front (000921:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "NobleChair02Front (000921:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleChair02Front (000921:Snazzy Interiors - Falkreath AIO.esp), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "NobleChair02Front (000921:Snazzy Interiors - Falkreath AIO.esp)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to NobleChair02Front (000921:Snazzy Interiors - Falkreath AIO.esp) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "0009A7:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "0009A9:Snazzy Interiors - Falkreath AIO.esp",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MissingTarget",
+          "step": null,
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "open",
+        "target": "014072:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+          },
+          "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "NpcWalkTarget",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Cities of the North - Falkreath"
+        ],
+        "key": "i:mod:35:sup cities of the north - falkreath;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:35:sup cities of the north - falkreath;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "0826DD:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Skyrim.esm",
+              "object": "FarmIntWallHearth02 (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "CommonChair01FL (0826DD:Skyrim.esm)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside FarmIntWallHearth02 (083238:Skyrim.esm) from Skyrim.esm, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to CommonChair01FL (0826DD:Skyrim.esm) depends on where the game puts an actor that starts inside an object."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "08270A:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "NobleChair01 (08270A:Skyrim.esm)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleChair01 (08270A:Skyrim.esm), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "NobleChair01 (08270A:Skyrim.esm)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleChair01 (08270A:Skyrim.esm), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoLoss",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "NobleChair01 (08270A:Skyrim.esm)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to NobleChair01 (08270A:Skyrim.esm) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "08270B:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "UpperChair01FL (08270B:Skyrim.esm)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to UpperChair01FL (08270B:Skyrim.esm), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "UpperChair01FL (08270B:Skyrim.esm)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to UpperChair01FL (08270B:Skyrim.esm), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Skyrim.esm",
+              "object": "FarmIntWallHearth02 (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "CommonChair01FL (08270B:Skyrim.esm)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside FarmIntWallHearth02 (083238:Skyrim.esm) from Skyrim.esm, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to CommonChair01FL (08270B:Skyrim.esm) depends on where the game puts an actor that starts inside an object."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "UpperChair01FL (08270B:Skyrim.esm)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to UpperChair01FL (08270B:Skyrim.esm) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "sit",
+        "target": "08323C:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "Start",
+        "reason": {
+          "code": "NpcHeightUnread",
+          "parts": {
+            "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+            "height": "230",
+            "mod": "COTN - Falkreath.esp",
+            "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+            "target": "NobleChair02Front (08323C:Skyrim.esm)"
+          },
+          "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleChair02Front (08323C:Skyrim.esm), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+          "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "Start",
+          "reason": {
+            "code": "NpcHeightUnread",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "height": "230",
+              "mod": "COTN - Falkreath.esp",
+              "object": "WallMountedElkMale (149CD5:COTN - Falkreath.esp)",
+              "target": "NobleChair02Front (08323C:Skyrim.esm)"
+            },
+            "established": "WallMountedElkMale (149CD5:COTN - Falkreath.esp) from COTN - Falkreath.esp is 230 units above the navmesh on an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)\u0027s way to NobleChair02Front (08323C:Skyrim.esm), and the height of an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) could not be read from the load order.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) walks under it depends on how tall an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) is."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Skyrim.esm",
+              "object": "FarmIntWallHearth02 (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "CommonChair01FR (08323C:Skyrim.esm)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside FarmIntWallHearth02 (083238:Skyrim.esm) from Skyrim.esm, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to CommonChair01FR (08323C:Skyrim.esm) depends on where the game puts an actor that starts inside an object."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": {
+            "code": "NpcStartObstructed",
+            "parts": {
+              "actor": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm)",
+              "mod": "Snazzy Interiors - Falkreath AIO.esp",
+              "object": "GM_farmintwallhearth02A (083238:Skyrim.esm)",
+              "start": "FalkreathDengeirsHall",
+              "target": "NobleChair02Front (08323C:Skyrim.esm)"
+            },
+            "established": "an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) starts at FalkreathDengeirsHall inside GM_farmintwallhearth02A (083238:Skyrim.esm) from Snazzy Interiors - Falkreath AIO.esp, on navmesh that is still there.",
+            "stillOpen": "Whether an NPC coming through FarmhouseLDoor01 (014072:Skyrim.esm) then walks to NobleChair02Front (08323C:Skyrim.esm) depends on where the game puts an actor that starts inside an object."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "lay",
+        "target": "08323D:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoLoss",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "lay",
+        "target": "08323F:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoLoss",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "lay",
+        "target": "083240:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+          },
+          "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that decides a use already out of reach before the selected mods (setup (ii))"
+            },
+            "established": "This version of SkyWright does not contain the access step that decides a use already out of reach before the selected mods (setup (ii)).",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "FurnitureInCellWithActors",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "NoLoss",
+          "noPreviousUse": null,
+          "step": "Start",
+          "open": null
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "NoPreviousUse",
+          "noPreviousUse": "MeasuredFailure",
+          "step": "Start",
+          "open": null
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "idle",
+        "target": "0CDEAF:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+          },
+          "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "NpcWalkTarget",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "idle",
+        "target": "0CDEB0:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+          },
+          "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "NpcWalkTarget",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "idle",
+        "target": "0CDEB1:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+          },
+          "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "NpcWalkTarget",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "idle",
+        "target": "0CDEB2:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+          },
+          "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "NpcWalkTarget",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    },
+    {
+      "use": {
+        "kind": "NpcAccess",
+        "action": "idle",
+        "target": "0CDEB3:Skyrim.esm",
+        "actorOrClass": "npcs-in-room",
+        "originOrPackage": null,
+        "class": "Npc"
+      },
+      "cell": "013A78:Skyrim.esm",
+      "outcome": {
+        "kind": "NotAssessed",
+        "step": "WalkingGroundAtUsePoint",
+        "reason": {
+          "code": "NotImplemented",
+          "parts": {
+            "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+          },
+          "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+          "stillOpen": "Whether uses are lost there depends on that step."
+        },
+        "mod": null,
+        "note": null,
+        "conditions": [],
+        "alsoWithheldBy": [],
+        "move": null,
+        "otherMod": null
+      },
+      "bySetup": [
+        {
+          "kind": "NotAssessed",
+          "step": "WalkingGroundAtUsePoint",
+          "reason": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          },
+          "mod": null,
+          "note": null,
+          "conditions": [],
+          "alsoWithheldBy": [],
+          "move": null,
+          "otherMod": null
+        }
+      ],
+      "repairs": [],
+      "needed": [],
+      "search": null,
+      "evidenceClass": "NpcWalkTarget",
+      "notes": [],
+      "workedTogether": [],
+      "previousState": {
+        "kind": "ModsOwnArm",
+        "arm": null,
+        "mods": [
+          "SUP Snazzy Falkreath AIO"
+        ],
+        "key": "i:mod:24:sup snazzy falkreath aio;"
+      },
+      "comparisons": [
+        {
+          "kind": "Literal",
+          "from": "arm:without-selection",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        },
+        {
+          "kind": "ViableVersion",
+          "from": "i:mod:24:sup snazzy falkreath aio;",
+          "to": "combined",
+          "verdict": "Open",
+          "noPreviousUse": null,
+          "step": "WalkingGroundAtUsePoint",
+          "open": {
+            "code": "NotImplemented",
+            "parts": {
+              "part": "that measures an NPC\u0027s walk to an idle marker, a door or a named reference"
+            },
+            "established": "This version of SkyWright does not contain the access step that measures an NPC\u0027s walk to an idle marker, a door or a named reference.",
+            "stillOpen": "Whether uses are lost there depends on that step."
+          }
+        }
+      ],
+      "reachedFrom": [],
+      "dependsOn": [],
+      "assessment": "Unassessed",
+      "originName": null,
+      "speaksFor": null,
+      "creaturesNotJudged": 0,
+      "mannequinsNotJudged": 0
+    }
+  ],
+  "coverage": [
+    {
+      "population": "NPC uses",
+      "judged": 0,
+      "notAssessed": {
+        "NotImplemented": 17,
+        "NpcHeightUnread": 9
+      },
+      "setAside": {}
+    }
+  ],
+  "baseAnswers": [],
+  "measurements": [],
+  "work": {
+    "earlierSetupsBuilt": 2,
+    "causeSearches": 0
+  },
+  "searchWork": {
+    "reaches": [
+      {
+        "setup": "arm:without-selection",
+        "cell": "013A78:Skyrim.esm",
+        "pass": "Strict",
+        "requests": 28,
+        "reaches": 1,
+        "startSets": 1,
+        "movesTested": 0,
+        "movesRepeated": 0,
+        "usesServed": 7,
+        "seconds": 0,
+        "usesPerReach": 7,
+        "secondsPerReach": 0
+      },
+      {
+        "setup": "arm:without-selection",
+        "cell": "013A78:Skyrim.esm",
+        "pass": "Generous",
+        "requests": 28,
+        "reaches": 4,
+        "startSets": 4,
+        "movesTested": 8804,
+        "movesRepeated": 0,
+        "usesServed": 7,
+        "seconds": 0.3182343,
+        "usesPerReach": 1.75,
+        "secondsPerReach": 0.079558575
+      },
+      {
+        "setup": "combined",
+        "cell": "013A78:Skyrim.esm",
+        "pass": "Strict",
+        "requests": 72,
+        "reaches": 1,
+        "startSets": 1,
+        "movesTested": 0,
+        "movesRepeated": 0,
+        "usesServed": 18,
+        "seconds": 0,
+        "usesPerReach": 18,
+        "secondsPerReach": 0
+      },
+      {
+        "setup": "combined",
+        "cell": "013A78:Skyrim.esm",
+        "pass": "Generous",
+        "requests": 72,
+        "reaches": 4,
+        "startSets": 4,
+        "movesTested": 10888,
+        "movesRepeated": 0,
+        "usesServed": 18,
+        "seconds": 2.8637178,
+        "usesPerReach": 4.5,
+        "secondsPerReach": 0.71592945
+      },
+      {
+        "setup": "i:mod:24:sup snazzy falkreath aio;",
+        "cell": "013A78:Skyrim.esm",
+        "pass": "Strict",
+        "requests": 72,
+        "reaches": 1,
+        "startSets": 1,
+        "movesTested": 0,
+        "movesRepeated": 0,
+        "usesServed": 18,
+        "seconds": 0,
+        "usesPerReach": 18,
+        "secondsPerReach": 0
+      },
+      {
+        "setup": "i:mod:24:sup snazzy falkreath aio;",
+        "cell": "013A78:Skyrim.esm",
+        "pass": "Generous",
+        "requests": 72,
+        "reaches": 4,
+        "startSets": 4,
+        "movesTested": 8804,
+        "movesRepeated": 0,
+        "usesServed": 18,
+        "seconds": 1.6411643,
+        "usesPerReach": 4.5,
+        "secondsPerReach": 0.410291075
+      }
+    ],
+    "roomsReadBeyond": [],
+    "evidenceSeconds": 0.17221010000000003
+  },
+  "reuse": [],
+  "meshComparisons": []
+}

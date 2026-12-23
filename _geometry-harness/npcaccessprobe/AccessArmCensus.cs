@@ -6,6 +6,8 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using SkyWright.Core;
 using SkyWright.Engine;
+using Arm = HarnessShared.AccessOpenArm;
+using Layout = HarnessShared.AccessArmOpen.Layout;
 
 // THE ARM CENSUS (stage S1b, plan section 10R.10): what the access checks would measure when they compare the evaluation's own
 // arms. Each arm is walked on its own with its own asset view (its candidate file's mods, as HarnessOrderCli builds a view from
@@ -16,60 +18,10 @@ public static class AccessArmCensus
 {
     public sealed record Input(AccessArmOrders Orders, string Instance, string Profile, string Game, IReadOnlySet<string>? Cells,
                                string Output, int WindowRadius = 1, int Depth = 4, string? OrdersPath = null, MotionDiskCache? Disk = null,
-                               bool WholeSyntheticArms = false);
+                               bool WholeSyntheticArms = false, AccessOrderRead.RoomsScope? Reading = null);
 
-    sealed class Arm : IDisposable
-    {
-        public required string Id;
-        public required ResolvedConfiguration Cfg;
-        public required CandidateFile Candidate;
-        public required List<string> Names;
-        public required List<ISkyrimModGetter> Mods;
-        public required AccessOrderRead Read;
-        public required AssetResolver Assets;
-        /// <summary>The plugins of <see cref="Read"/> this arm loads: all of them, or, for a synthesised arm read from the
-        /// candidate arm's walk, its own subset (null: all).</summary>
-        public AccessOrderRead.PluginSet? Set;
-        public AccessOrderRead.PluginSet View => Set ?? Read.Combined;
-        /// <summary>Whether this arm opened its plugins (a subset arm borrows the candidate arm's).</summary>
-        public bool OwnsRead = true;
-        /// <summary>The folders this arm reads files from, by name: overwrite, each enabled mod, the game's Data.</summary>
-        public required List<(string Name, string Folder)> Folders;
-        readonly Dictionary<string, PlacementSource?> _src = new(StringComparer.OrdinalIgnoreCase);
-        public IEnumerable<PlacementSource> SourcesRead => _src.Values.OfType<PlacementSource>();
-        public PlacementSource? Source(string model)
-        {
-            if (_src.TryGetValue(model, out var s)) return s;
-            var full = model.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? model : Path.Combine("meshes", model);
-            var res = Assets.ResolveForPlacement(full);
-            return _src[model] = res.Sources.Count == 0 ? null : res.Sources[0];
-        }
-        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>>? _named;
-        public IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> Named => _named ??= Read.NamedTargets(Set);
-        Func<AccessOrderRead.ViewRef, string?>? _inputs;
-        public Func<AccessOrderRead.ViewRef, string?> UseInputs => _inputs ??= AccessArmCompare.UseInputs(Read, Named, Set);
-        public void Dispose() { if (OwnsRead) foreach (var m in Mods) (m as IDisposable)?.Dispose(); Assets.Dispose(); }
-    }
-
-    sealed record Layout(string ProfilesDir, string ModsDir, string OverwriteDir, string DataDir);
-
-    static Arm Open(string id, string candidatePath, Input input, Layout lay, Action<string> log)
-    {
-        var sw = Stopwatch.StartNew();
-        var cand = CandidateFile.Read(candidatePath);
-        var cfg = HarnessOrderCli.Resolve(input.Profile, Path.Combine(lay.ProfilesDir, input.Profile), lay.ModsDir, lay.DataDir, lay.OverwriteDir, input.Game,
-                                          candidatePath, null, null);
-        if (cfg.Refused) throw new InvalidDataException($"The {id} arm's order could not be resolved: {cfg.RefusedReason}");
-        var names = cfg.OrderedPaths.Select(p => Path.GetFileName(p)!).ToList();
-        var mods = cfg.OrderedPaths.Select(p => (ISkyrimModGetter)PluginOpen.Open(p, "npcaccessprobe's arm walk")).ToList();
-        var read = AccessOrderRead.Walk(mods, names);
-        var assets = AssetResolver.Build(lay.OverwriteDir, lay.ModsDir, lay.DataDir, cfg.EnabledMods, cfg.Archives.Archives);
-        var folders = new List<(string, string)> { ("overwrite", lay.OverwriteDir) };
-        folders.AddRange(cfg.EnabledMods.Select(m => (m, Path.Combine(lay.ModsDir, m))));
-        folders.Add(("Data", lay.DataDir));
-        log($"   arm {id}: {names.Count} plugins, {cfg.EnabledMods.Count} mod folders, {read.InteriorCells:N0} interior cells, walked in {sw.Elapsed.TotalSeconds:0.0} s");
-        return new Arm { Id = id, Cfg = cfg, Candidate = cand, Names = names, Mods = mods, Read = read, Assets = assets, Folders = folders };
-    }
+    static Arm Open(string id, string candidatePath, Input input, Layout lay, Action<string> log) =>
+        AccessArmOpen.Open(id, candidatePath, input.Profile, input.Game, lay, log, input.Reading);
 
     /// <summary>Each model of one arm against another: its file's content id and its access content (AccessMeshContent), read
     /// once per source file and kept on disk by the file's hash and the engine build (MotionDiskCache), so a file is read for
@@ -843,13 +795,8 @@ public static class AccessArmCensus
                          Assets = assets, Folders = folders, Set = new AccessOrderRead.PluginSet(label, idx), OwnsRead = false };
     }
 
-    static Arm Synthesise(string label, string path, CandidateFile from, List<string> plugins, List<string> mods, Input input, Layout lay, Action<string> log)
-    {
-        var c = new CandidateFile(from.SchemaVersion, $"{from.Name}: {label}", from.BaseProfile, plugins, mods, [$"npcaccessprobe synthesised arm {label}"],
-                                  CandidateFile.TextProvenance(new Dictionary<string, string> { ["arm"] = label, ["role"] = "synthesised by npcaccessprobe for counting only" }));
-        c.Write(path);
-        return Open(label, path, input, lay, log);
-    }
+    static Arm Synthesise(string label, string path, CandidateFile from, List<string> plugins, List<string> mods, Input input, Layout lay, Action<string> log) =>
+        AccessArmOpen.Synthesise(label, path, from, plugins, mods, "synthesised by npcaccessprobe for counting only", input.Profile, input.Game, lay, log, input.Reading);
 
     /// <summary>The exterior squares (inside the windows) where the arms differ, with the number of differing units in each:
     /// references by placement content, worldspace and effective presence (an enable parent changed elsewhere counts), their

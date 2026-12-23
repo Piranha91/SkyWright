@@ -151,6 +151,7 @@ internal static class FenceGuard
         new("_geometry-harness/runcontrol/Program.cs", ["WB_HOUSECARL_LAUNCH"], "external server client launch", "retained"),
         new("_geometry-harness/runcontrol/RecordReader.cs", ["HOUSECARL_DATA_DIR"], "passes old-only setting to the owned reader's specific refusal", "retained"),
         new("_geometry-harness/runcontrol/SelfTestBundle.cs", ["HOUSECARL_DATA_DIR", "HOUSECARL_NEXUS_CATALOG_DIR"], "external reader/catalogue and dual environment producer assertions", "retained"),
+        new("_geometry-harness/runcontrol/SelfTestBundleAccess.cs", ["HOUSECARL_NEXUS_CATALOG_DIR"], "external catalogue fixture of the access join's bundle run", "retained"),
         new("_geometry-harness/runcontrol/SelfTestBundleDefault.cs", ["HOUSECARL_NEXUS_CATALOG_DIR"], "external catalogue fixture", "retained"),
         new("_geometry-harness/runcontrol/SelfTestIdentity.cs", ["HOUSECARL_DATA_DIR", "HOUSECARL_EVAL_SETTINGS"], "negative control proves module settings do not affect the owned identity", "retained"),
         new("_geometry-harness/runcontrol/known-answers/bundle.json", ["HOUSECARL_DATA_DIR"], "expected explicit external-reader environment", "retained"),
