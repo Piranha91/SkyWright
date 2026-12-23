@@ -19,8 +19,9 @@ public sealed record AccessViewWords(string Warnings, string KeepAccess, string 
 public sealed record AccessNotSettledGroup(AccessCheckKind Kind, NotAssessedCode Code, string Shared, AccessSentence Words, IReadOnlyList<string> Uses);
 
 /// <summary>The only code that writes the modder's sentences about access warnings (plan 13.116 rulings 1 and 2, 13.117): the
-/// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked;
-/// that an object can never be used is said nowhere, because the game was seen to move stopped NPCs past an obstacle.</summary>
+/// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked,
+/// whatever the game may do with an NPC it stops: that an object can never be used is said nowhere, and neither is that the
+/// game moves a stopped NPC on, because which obstacles it does that at was measured for a few only.</summary>
 public sealed class AccessWords
 {
     /// <summary>At most this many objects are named in one sentence; more are counted.</summary>
@@ -123,12 +124,10 @@ public sealed class AccessWords
     static bool Solid(RepairUnit u) => u.Undo is UndoKind.ReferenceRemoved or UndoKind.ReferencePutBack or UndoKind.EnableParentRestored
                                                  or UndoKind.BaseRecordBackToBaseline or UndoKind.MeshFileFromPreviousArm;
 
-    /// <summary>What the game was seen to do with an NPC stopped by such an obstacle (plan 13.44 (5), 13.140), or null: said only
-    /// where solid objects alone block the way and the navmesh is whole. The obstacles that were tested are named, because no other shape was.</summary>
+    /// <summary>What the game was seen to do with an NPC at a seat a solid object covers (plan 13.44 (5), 13.140), or null: said only
+    /// where solid objects alone block the way and the navmesh is whole. The one chair tested is named, because no other was.</summary>
     static string? SeenInGame(AccessUse use, AccessStep step, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs) =>
         use.Kind != AccessCheckKind.NpcAccess || repairs.Count == 0 || !repairs.All(r => r.All(Solid)) ? null
-        : step == AccessStep.WalkingGroundAtUsePoint
-            ? "In SkyWright's test game, Skyrim itself moved NPCs past a wall, a low beam or a narrow gap that had stopped them, and they then sat down; whether it does so here depends on the game."
         : step is AccessStep.BodyRoomAtEntry or AccessStep.SweepIntoSeat
             ? "At the one chair tested in SkyWright's test game, an NPC sat down through a box standing in front of it; whether one does so here depends on the game."
         : null;
