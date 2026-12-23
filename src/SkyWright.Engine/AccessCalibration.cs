@@ -45,6 +45,10 @@ public static class AccessBehaviours
     public const string NpcWallFreeEnds = "npc.wall-free-ends";
     public const string NpcMovedPastObstacle = "npc.moved-past-obstacle";
     public const string NpcThickSolid = "npc.thick-solid";
+    /// <summary>The step-up onto a ledge whose collision is open sheets; <see cref="PlayerStepUp"/> is the closed riser's (plan 13.140 B6).</summary>
+    public const string PlayerStepUpOpenSheet = "player.step-up.open-sheet";
+    /// <summary>High ledges at a running jump from take-offs that were not tried (plan 13.140 B3).</summary>
+    public const string PlayerJumpHighLedgeTakeOffs = "player.jump.high-ledge-take-offs";
     public const string PlayerStepUp = "player.step-up";
     public const string PlayerBodyRadius = "player.body-radius";
     public const string PlayerBodyHeight = "player.body-height";
@@ -102,7 +106,7 @@ public static class AccessBehaviours
     public static readonly IReadOnlyList<string> All =
     [
         NpcStepUp, NpcNarrowing, NpcCorridorGap, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWalkingGroundStrip, NpcWalkingGroundMissingTriangles, NpcWalkingGroundUnlinkedEdges,
-        NpcWallOnWalkingGround, NpcWallFreeEnds, NpcMovedPastObstacle, NpcThickSolid, NpcSeatUse, NpcSeatUseFrontBlocker, NpcSeatUseSideEntry,
+        PlayerStepUpOpenSheet, PlayerJumpHighLedgeTakeOffs, NpcWallOnWalkingGround, NpcWallFreeEnds, NpcMovedPastObstacle, NpcThickSolid, NpcSeatUse, NpcSeatUseFrontBlocker, NpcSeatUseSideEntry,
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
         PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerFloorSeam, PlayerFloorGap, PlayerJumpCeiling, PlayerJumpStepLanding, PlayerJumpStepRoof, PlayerJumpRoofedLedge, PlayerJumpRunUp, PlayerJumpGapRunUp, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
@@ -272,6 +276,10 @@ public static class AccessScopeConditions
     public const string ApproachOnCentreLine = "approach on the opening's centre line";
     /// <summary>The opening is in a flat-faced wall 32 u deep (the corridor games' cross walls; other depths were not measured).</summary>
     public const string FlatWall32Deep = "opening in a flat-faced wall 32 u deep";
+    /// <summary>The step's face is a closed riser: a solid box from the floor to the top.</summary>
+    public const string ClosedRiser = "step with a closed riser";
+    /// <summary>The step is a ledge of open mesh sheets with no side faces.</summary>
+    public const string OpenSheetLedge = "ledge of open mesh sheets with no side faces";
     /// <summary>The solid is one box with no collision layer, 32 u deep, from side to side of the only way (a static mesh, a wall
     /// with a way round it and a thicker one were not measured).</summary>
     public const string FullWidthBoxNoLayer = "solid is one box with no collision layer, 32 u deep, across the whole of the only way";
@@ -284,7 +292,7 @@ public static class AccessScopeConditions
     /// <summary>The NPC was stopped by a wall, beam or narrow opening of the corridor trials: boxes with no collision layer.</summary>
     public const string CorridorObstacle = "stopped by a wall, a beam or a narrow opening built as in the corridor trials, of boxes with no collision layer";
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
-        { TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle };
+        { TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
 
 /// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>

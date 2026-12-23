@@ -123,7 +123,7 @@ public partial class AccessCalibrationTests
 
     static readonly string[] PlayerBodyRows =
     [
-        AccessBehaviours.PlayerStepUp, AccessBehaviours.PlayerBodyHeight, AccessBehaviours.PlayerJumpStandingHeight, AccessBehaviours.PlayerJumpRunningHeight,
+        AccessBehaviours.PlayerStepUp, AccessBehaviours.PlayerStepUpOpenSheet, AccessBehaviours.PlayerBodyHeight, AccessBehaviours.PlayerJumpStandingHeight, AccessBehaviours.PlayerJumpRunningHeight,
         AccessBehaviours.PlayerJumpGap, AccessBehaviours.PlayerGapWithoutJump, AccessBehaviours.PlayerFloorSeam, AccessBehaviours.PlayerJumpCeiling,
         AccessBehaviours.PlayerJumpStepLanding, AccessBehaviours.PlayerJumpStepRoof, AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PlayerJumpGapRunUp,
         AccessBehaviours.PlayerFloorGap, AccessBehaviours.PlayerJumpRoofedLedge, AccessBehaviours.PlayerUseDoor, AccessBehaviours.PlayerUseSeat,
@@ -151,7 +151,7 @@ public partial class AccessCalibrationTests
             }
             foreach (var pace in new AccessPace?[] { null, AccessPace.Walk, AccessPace.Run, AccessPace.Sprint, AccessPace.Standing })
             {
-            var claim = new AccessScopeClaim(LedgeHeight: e.AppliesTo?.LedgeHeight?.Low, TopDepth: e.AppliesTo?.TopDepth?.Low, Pace: pace);
+            var claim = new AccessScopeClaim(Holds: AccessScopeConditions.All, LedgeHeight: e.AppliesTo?.LedgeHeight?.Low, TopDepth: e.AppliesTo?.TopDepth?.Low, Pace: pace);
             var none = cal.ForScope(id, claim);
             var same = cal.ForScope(id, claim with { Player = LabPlayer });
             var other = cal.ForScope(id, claim with { Player = LabPlayer with { Race = "High Elf", RaceForm = "0x00013743", Scale = 1.08f } });

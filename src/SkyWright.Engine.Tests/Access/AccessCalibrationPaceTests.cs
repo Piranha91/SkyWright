@@ -38,7 +38,7 @@ public partial class AccessCalibrationTests
         Assert.Equal((none, Open(AccessBehaviours.NpcHeadRoom, "strict", "136", "at a walk")), (head.Band, head.StrictHeldOpen));
         Assert.Equal(new AccessBand(128, false, 136, true), cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk)).Band);
         // an end that also rests on a count whose trials were not at one pace is no one pace's end, and stays
-        Assert.Equal(new AccessBand(48, false, 27, true), cal.ForVerdict(AccessBehaviours.PlayerStepUp).Band);
+        Assert.Equal(new AccessBand(null, false, 27, true), cal.ForScope(AccessBehaviours.PlayerStepUp, ClosedStep).Band);
         Assert.Equal(new AccessBand(140, false, 144, true), cal.ForVerdict(AccessBehaviours.PlayerBodyHeight).Band);
         // a row that follows an earlier source record names no pace, and stays
         Assert.Equal(new AccessBand(76, false, 64, true), cal.ForVerdict(AccessBehaviours.NpcStepUp).Band);

@@ -682,7 +682,7 @@
       "generousInclusive": false,
       "strict": 136,
       "strictInclusive": true,
-      "known": "Counted on the line only, by count B of lab/phaseD/THREEWAY-V4H4.md (plan 13.108, 13.118, 13.119): every head-room game (H1overhead, H2overhead, H3overheadN, V4H1, V4H2, V4H3, V4H4) without V4H3's round 3 and without the three attempts whose recording lost samples (V4H3 PD5S120 a2; V4H4 PD5N128 a2 and PD5S128 a2), which are kept as observations, not scored. An attempt counts only if the NPC stayed within 23 u of its lane's centre line up to the beam (lab/phaseD/RETAB-ONLINE.md; the v5 games by the same measure, SCORE-V5.md and SCORE-V5-V4H4.md). Scope of every end: a walking NPC of the bodies named; a solid flat beam across the whole lane; a level floor; the beam's underside height measured from the floor the NPC walks on. Settled, each body on its own counts at the end's own value (at least 4 attempts over at least 2 games, one outcome): the generous end 128 u (exclusive) and the strict end 136 u (inclusive) for four bodies. The standard body (an adult Nord of race height 1.03, own height setting 1.0, no placed scale; load-time scale 1.03) is stopped at 120 u (6 attempts over 4 games) and at 128 u (7 over 4) and walks under 136 u (8 over 4), and also 144 and 160 u (4 over 2 each). Own height 1.3 on the record (load-time scale 1.339) is stopped at 120 u (6 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each, V4H1 and V4H2). Placed scale 1.3 in the plugin (load-time scale 1.339) is stopped at 120 u (5 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each). Own height 1.3 and placed scale 1.3 are separate entries, never merged. Own height 0.9 on the record (GetScale 0.927) is stopped at 104, 112, 120 and 128 u (6 over 4 each) and walks under 136 and 144 u: 4 attempts over 2 games; 3 if the first game's second round is also set aside (V4H3's round 2), settled under the ruled count B, and both numbers are shown wherever this result is stated (plan 13.119). A detector states race height, own height and placed scale apart and gets the ends only for a body the list names exactly; nothing between or beyond the measured bodies is claimed (own height 1.15, for one, reads open). Open: No beam between 128 and 136 u was measured, for any body: a beam whose underside is over 128 u and under 136 u above the floor is neither credited nor lost. Head room at a run was not measured: every trial was a walking NPC (plan 13.90). A height changed while the game runs was measured in one game only: the standard record resized with SetScale 1.3 in game H3overheadN, so it settles nothing; a detector reads the plugins and judges such an NPC by the body its plugins give it. Own height 1.3 under 145.6, 166.4 and 187.2 u was measured in one game only (H3overheadN, 2 of 2 walked under each): observations, never an end. The standard body under 96, 104 and 112 u has 2 attempts on the line over two games at each value (H1overhead, H2overhead), all stopped, short of the lab's rule at those values; it reads as not walked under only through the settled generous end 128 u, because the row is a threshold (no reading credits a walk under a beam at or below its generous end). Not scored, with their reason, and counted nowhere: the three attempts whose recording lost samples and V4H3's wall control after the lanes (its recording lost samples; plan 13.107, 13.108); set aside by ruling: V4H3's round 3 (one attempt, the standard body at 128 u). The order effect (every second guest sent down a lane after a re-entry stayed on the line with the first guest's outcome, in both v5 games) is an observation with its source and no calibration use. Every second guest that followed a stopped first guest without a re-entry left the line (28 of 28 over the five earlier games) and is set apart as an observation that changes no count. Higher walks, as observations: placed scale 1.3 walked under 145.6, 166.4 and 187.2 u, 4 of 4 each (H1overhead, H2overhead). Controls: no beam, walked through 4 of 4 (H1overhead, H2overhead), 2 of 2 in H3overheadN, 4 of 4 over V4H1 and V4H2, and 4 of 4 over V4H3 and V4H4; a wall to the floor, stopped about 23 u short and moved by the game, never walked through (2 over H1overhead and H2overhead, 2 over V4H1 and V4H2, 3 over V4H3 and V4H4 with V4H3's second unrecorded); the beam heights read back 0.0 u off the manifest after every re-entry; the lab restored after every game. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and every body not listed. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20).",
+      "known": "Counted on the line only, by count B of lab/phaseD/THREEWAY-V4H4.md (plan 13.108, 13.118, 13.119): every head-room game (H1overhead, H2overhead, H3overheadN, V4H1, V4H2, V4H3, V4H4) without V4H3's round 3 and without the three attempts whose recording lost samples (V4H3 PD5S120 a2; V4H4 PD5N128 a2 and PD5S128 a2), which are kept as observations, not scored. An attempt counts only if the NPC stayed within 23 u of its lane's centre line up to the beam (lab/phaseD/RETAB-ONLINE.md; the v5 games by the same measure, SCORE-V5.md and SCORE-V5-V4H4.md). Scope of every end: a walking NPC of the bodies named; a solid flat beam across the whole lane; a level floor; the beam's underside height measured from the floor the NPC walks on. Settled, each body on its own counts at the end's own value (at least 4 attempts over at least 2 games, one outcome): the generous end 128 u (exclusive) and the strict end 136 u (inclusive) for four bodies. The standard body (an adult Nord of race height 1.03, own height setting 1.0, no placed scale; load-time scale 1.03) is stopped at 120 u (6 attempts over 4 games) and at 128 u (7 over 4) and walks under 136 u (8 over 4), and also 144 and 160 u (4 over 2 each). Own height 1.3 on the record (load-time scale 1.339) is stopped at 120 u (6 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each, V4H1 and V4H2). Placed scale 1.3 in the plugin (load-time scale 1.339) is stopped at 120 u (5 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each). Own height 1.3 and placed scale 1.3 are separate entries, never merged. Own height 0.9 on the record (GetScale 0.927) is stopped at 104, 112, 120 and 128 u (6 over 4 each) and walks under 136 and 144 u: 4 attempts over 2 games; 3 if the first game's second round is also set aside (V4H3's round 2), settled under the ruled count B, and both numbers are shown wherever this result is stated (plan 13.119). A detector states race height, own height and placed scale apart and gets the ends only for a body the list names exactly; nothing between or beyond the measured bodies is claimed (own height 1.15, for one, reads open). Open: No beam between 128 and 136 u was measured, for any body: a beam whose underside is over 128 u and under 136 u above the floor is neither credited nor lost. Head room at a run was not measured: every trial was a walking NPC (plan 13.90). A height changed while the game runs was measured in one game only: the standard record resized with SetScale 1.3 in game H3overheadN, so it settles nothing; a detector reads the plugins and judges such an NPC by the body its plugins give it. Own height 1.3 under 145.6, 166.4 and 187.2 u was measured in one game only (H3overheadN, 2 of 2 walked under each): observations, never an end. The standard body under 96, 104 and 112 u has 2 attempts on the line over two games at each value (H1overhead, H2overhead), all stopped, short of the lab's rule at those values; it reads as not walked under only through the settled generous end 128 u, because the row is a threshold (no reading credits a walk under a beam at or below its generous end). Not scored, with their reason, and counted nowhere: the three attempts whose recording lost samples and V4H3's wall control after the lanes (its recording lost samples; plan 13.107, 13.108); set aside by ruling: V4H3's round 3 (one attempt, the standard body at 128 u). The order effect (every second guest sent down a lane after a re-entry stayed on the line with the first guest's outcome, in both v5 games) is an observation with its source and no calibration use. Every second guest that followed a stopped first guest without a re-entry left the line (28 of 28 over the five earlier games) and is set apart as an observation that changes no count. Higher walks, as observations: placed scale 1.3 walked under 145.6, 166.4 and 187.2 u, 4 of 4 each (H1overhead, H2overhead). Controls: no beam, walked through 4 of 4 (H1overhead, H2overhead), 2 of 2 in H3overheadN, 4 of 4 over V4H1 and V4H2, and 4 of 4 over V4H3 and V4H4; a wall to the floor, stopped about 23 u short and moved by the game, never walked through (2 over H1overhead and H2overhead, 2 over V4H1 and V4H2, 3 over V4H3 and V4H4 with V4H3's second unrecorded); the beam heights read back 0.0 u off the manifest after every re-entry; the lab restored after every game. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and every body not listed. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20). Own height 1.3 under 136 and 144 u is settled as walked under, 4 attempts over two fresh games at each (coordinator, turn 14). For the standard body a beam at 96, 104 or 112 u reads as not walked under from the 128 u stop, because a solid beam across the lane lower than one that stops also stops: those three heights have 2 attempts each and settle nothing of their own.",
       "counts": [
         {
           "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 96 u above the feet, on the line (H1overhead 1, H2overhead 1): stopped short, then moved by the game",
@@ -2953,11 +2953,11 @@
       "favours": "higher",
       "unit": "u",
       "status": "band",
-      "generous": 48,
+      "generous": null,
       "generousInclusive": false,
       "strict": 27,
       "strictInclusive": true,
-      "known": "Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each). Game c1 (plan 13.42 (7)): closed mesh boxes of 36 and 40 u were climbed some of the time from a straight approach (36 u: 2 of 8 scored; 40 u: 4 of 6 scored; four more ended behind the box, unscored), the convex boxes were refused 9 of 9 each, and the 28 u tile from the 464 u run is mixed (c1s 1 of 1, c1 1 of 3). Mixed rungs settle nothing and stay inside the band. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open.",
+      "known": "This row speaks for one kind of step only: a closed riser, a solid box from the floor to the top, climbed every time up to 27.3 u. No failing height is settled for it: closed boxes were tried up to a nominal 40 u, and mesh ones of 36 and 40 u were climbed some of the time. A ledge of open sheets is player.step-up.open-sheet. Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each). Game c1 (plan 13.42 (7)): closed mesh boxes of 36 and 40 u were climbed some of the time from a straight approach (36 u: 2 of 8 scored; 40 u: 4 of 6 scored; four more ended behind the box, unscored), the convex boxes were refused 9 of 9 each, and the 28 u tile from the 464 u run is mixed (c1s 1 of 1, c1 1 of 3). Mixed rungs settle nothing and stay inside the band. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open.",
       "counts": [
         {
           "class": "closed box, nominal 16 u, stood 19.4 u up (b4; standing start and 464 u run-up)",
@@ -3148,6 +3148,247 @@
           }
         },
         {
+          "class": "player scale 0.95 and 1.08, one each: closed box, nominal 28 u",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: pace not determined 1 (measured 92.5 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1).",
+          "player": {
+            "note": "the lab's player, a Nord (race 0x00013746), resized to scale 0.95 for one attempt and to scale 1.08 for the other (game b6b, lab/RESULTS-tables.md), so no one body"
+          }
+        },
+        {
+          "class": "player scale 0.95 and 1.08, one each: closed box, nominal 32 u",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "games": [
+            {
+              "game": "b6b",
+              "trials": 2
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: no speed can be read 2 (approach shorter than 0.3 s: 2).",
+          "player": {
+            "note": "the lab's player, a Nord (race 0x00013746), resized to scale 0.95 for one attempt and to scale 1.08 for the other (game b6b, lab/RESULTS-tables.md), so no one body"
+          }
+        },
+        {
+          "class": "closed box K032m (mesh), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3).",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "closed box K036m (mesh), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 2, refused 6; 1 more ended on the floor behind the box, unscored",
+          "numerator": 2,
+          "denominator": 8,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 8
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 11 trials of its lane and start in c1 read there: run 6; pace not determined 2 (measured 92.9 to 93.8 u/s); no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 8 of them by game (c1 8), which ones not recorded here.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "closed box K040m (mesh), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 4, refused 2; 3 more ended on the floor behind the box, unscored",
+          "numerator": 4,
+          "denominator": 6,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 6
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 6 of them by game (c1 6), which ones not recorded here.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "closed box K032v (convex), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3).",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "closed box K036v (convex), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 11 trials of its lane and start in c1 read there: run 6; pace not determined 1 (measured 93.1 u/s); pace not determined (accelerating from a standing start) 1 (measured 91.2 u/s, which the rule reads as a walk; ruled after the data, plan 13.95 ruling 6); no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 9 of them by game (c1 9), which ones not recorded here.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "closed box K040v (convex), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "technique": "walked up from a standing start and from a run-up",
+          "start": [
+            64,
+            464
+          ],
+          "games": [
+            {
+              "game": "c1",
+              "trials": 9
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3).",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "the six closed boxes from 20 degrees oblique, 100 u out (c1 18): every trial ended beside the box past its face, unscored",
+          "numerator": 0,
+          "denominator": 18,
+          "scored": false,
+          "technique": "walked at it 20 degrees oblique",
+          "games": [
+            {
+              "game": "c1",
+              "trials": 18
+            }
+          ],
+          "paceRead": "Pace read from the recorded approach after the games: the 18 trials of its lane and start in c1 read there: no speed can be read 18 (approach shorter than 0.3 s: 18).",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (2a-2d, 2c-bis)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-step.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P1 step; Step table (row K))",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-b6-trace.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b1a",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b3",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b4",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/b6b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C1S.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/<game>/log.jsonl (each game's start-up step \"values\": race, scale, height)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Setup: the player)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.140: B3, B6)"
+      ],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "a closed compressed-mesh box against the open-sheet ledge at 32, 36 and 40 u; foot-node traces at tile 28, standing against 464 u run-up, 3 each",
+      "withholds": "player route over a rise above 27 u on a closed riser",
+      "appliesTo": {
+        "conditions": [
+          "step with a closed riser"
+        ]
+      }
+    },
+    {
+      "id": "player.step-up.open-sheet",
+      "row": "Player step-up onto a ledge of open sheets (B-10)",
+      "quantity": "the top of a ledge above the player's feet that the player walks up",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "band",
+      "generous": 48,
+      "generousInclusive": false,
+      "strict": 24,
+      "strictInclusive": true,
+      "known": "This row speaks for one kind of step only: a ledge built of open mesh sheets with no side faces (the wood tile). It was climbed every time at 20 to 24 u and never at 48 u or more; between them the outcome is mixed and jumps about (28 u 14 of 24, 32 u 0 of 26, 36 u 10 of 23, 40 u 22 of 22, 44 u 2 of 21), so nothing is read there. A closed riser is player.step-up. Measured on the standing surface the feet reached, not the nominal size: a box primitive stands 3.2-3.5 u above its nominal height (box 16 -> 19.4, 24 -> 27.3, 32 -> 35.2; tile ledges read exactly, 40 -> 40.0). Two constructions behave differently and are kept apart. A closed solid (box primitive) was climbed every time up to a 27.3 u surface (18 of 18), 5 of 6 at 31.2 u, 2 of 12 at 35.2 u and never from nominal 36 up (0 of 21). A ledge built of open mesh sheets (the wood tile, whose collision is two horizontal sheets with no side faces) was climbed every time at 20-24 u, at 28 u 14 of 24 (6 of 6 from a standing start, 1 of 6 from a 464 u run-up, at the same contact speed of 369-373 u/s), never at 32 u, 10 of 23 at 36 u, every time at 40 u, 2 of 21 at 44 u and never from 48 u up. Per-frame traces show why the outcome differs, not the cause: against the closed box the body is held 26.9-27.1 u short of the nominal face and falls back; against an open sheet it is held 11-22 u short and creeps up it (40 u: onto the top in 3 of 3). Whether the open-sheet behaviour comes from the open edges or from the mesh itself is open until a closed compressed-mesh box is run against the open-sheet ledge at 32, 36 and 40 u. Why the run-up lowers the 28 u result is open until the foot nodes are traced at contact. Player scale 0.95 and 1.08 left every borderline rung unchanged (one attempt each). Game c1 (plan 13.42 (7)): closed mesh boxes of 36 and 40 u were climbed some of the time from a straight approach (36 u: 2 of 8 scored; 40 u: 4 of 6 scored; four more ended behind the box, unscored), the convex boxes were refused 9 of 9 each, and the 28 u tile from the 464 u run is mixed (c1s 1 of 1, c1 1 of 3). Mixed rungs settle nothing and stay inside the band. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open.",
+      "counts": [
+        {
           "class": "open-sheet tile ledge (two horizontal sheets, open vertical face sheet), 20 u, row K (b3, b4)",
           "at": [
             20
@@ -3181,6 +3422,11 @@
           "numerator": 24,
           "denominator": 24,
           "scored": true,
+          "technique": "walked at it from row K's starts: standing 64 u from the face, run-ups of 200 and 464 u, and 20 degrees oblique",
+          "start": [
+            64,
+            464
+          ],
           "games": [
             {
               "game": "b3",
@@ -3913,38 +4159,6 @@
           }
         },
         {
-          "class": "player scale 0.95 and 1.08, one each: closed box, nominal 28 u",
-          "numerator": 2,
-          "denominator": 2,
-          "scored": true,
-          "games": [
-            {
-              "game": "b6b",
-              "trials": 2
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: pace not determined 1 (measured 92.5 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1).",
-          "player": {
-            "note": "the lab's player, a Nord (race 0x00013746), resized to scale 0.95 for one attempt and to scale 1.08 for the other (game b6b, lab/RESULTS-tables.md), so no one body"
-          }
-        },
-        {
-          "class": "player scale 0.95 and 1.08, one each: closed box, nominal 32 u",
-          "numerator": 0,
-          "denominator": 2,
-          "scored": true,
-          "games": [
-            {
-              "game": "b6b",
-              "trials": 2
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: no speed can be read 2 (approach shorter than 0.3 s: 2).",
-          "player": {
-            "note": "the lab's player, a Nord (race 0x00013746), resized to scale 0.95 for one attempt and to scale 1.08 for the other (game b6b, lab/RESULTS-tables.md), so no one body"
-          }
-        },
-        {
           "class": "player scale 0.95 and 1.08, one each: open-sheet tile ledge, 32 u",
           "numerator": 0,
           "denominator": 2,
@@ -4006,170 +4220,6 @@
           "paceRead": "Pace read from the recorded approach after the games: the 2 trials of its lane and start in b6b read there: pace not determined 1 (measured 92.4 u/s); no speed can be read 1 (approach shorter than 0.3 s: 1).",
           "player": {
             "note": "the lab's player, a Nord (race 0x00013746), resized to scale 0.95 for one attempt and to scale 1.08 for the other (game b6b, lab/RESULTS-tables.md), so no one body"
-          }
-        },
-        {
-          "class": "closed box K032m (mesh), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
-          "numerator": 0,
-          "denominator": 9,
-          "scored": true,
-          "technique": "walked up from a standing start and from a run-up",
-          "start": [
-            64,
-            464
-          ],
-          "games": [
-            {
-              "game": "c1",
-              "trials": 9
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3).",
-          "player": {
-            "race": "Nord",
-            "raceForm": "0x00013746",
-            "scale": 1.03,
-            "height": 128
-          }
-        },
-        {
-          "class": "closed box K036m (mesh), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 2, refused 6; 1 more ended on the floor behind the box, unscored",
-          "numerator": 2,
-          "denominator": 8,
-          "scored": true,
-          "technique": "walked up from a standing start and from a run-up",
-          "start": [
-            64,
-            464
-          ],
-          "games": [
-            {
-              "game": "c1",
-              "trials": 8
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 11 trials of its lane and start in c1 read there: run 6; pace not determined 2 (measured 92.9 to 93.8 u/s); no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 8 of them by game (c1 8), which ones not recorded here.",
-          "player": {
-            "race": "Nord",
-            "raceForm": "0x00013746",
-            "scale": 1.03,
-            "height": 128
-          }
-        },
-        {
-          "class": "closed box K040m (mesh), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): on top 4, refused 2; 3 more ended on the floor behind the box, unscored",
-          "numerator": 4,
-          "denominator": 6,
-          "scored": true,
-          "technique": "walked up from a standing start and from a run-up",
-          "start": [
-            64,
-            464
-          ],
-          "games": [
-            {
-              "game": "c1",
-              "trials": 6
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 6 of them by game (c1 6), which ones not recorded here.",
-          "player": {
-            "race": "Nord",
-            "raceForm": "0x00013746",
-            "scale": 1.03,
-            "height": 128
-          }
-        },
-        {
-          "class": "closed box K032v (convex), nominal 32 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
-          "numerator": 0,
-          "denominator": 9,
-          "scored": true,
-          "technique": "walked up from a standing start and from a run-up",
-          "start": [
-            64,
-            464
-          ],
-          "games": [
-            {
-              "game": "c1",
-              "trials": 9
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3).",
-          "player": {
-            "race": "Nord",
-            "raceForm": "0x00013746",
-            "scale": 1.03,
-            "height": 128
-          }
-        },
-        {
-          "class": "closed box K036v (convex), nominal 36 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
-          "numerator": 0,
-          "denominator": 9,
-          "scored": true,
-          "technique": "walked up from a standing start and from a run-up",
-          "start": [
-            64,
-            464
-          ],
-          "games": [
-            {
-              "game": "c1",
-              "trials": 9
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 11 trials of its lane and start in c1 read there: run 6; pace not determined 1 (measured 93.1 u/s); pace not determined (accelerating from a standing start) 1 (measured 91.2 u/s, which the rule reads as a walk; ruled after the data, plan 13.95 ruling 6); no speed can be read 3 (approach shorter than 0.3 s: 3); the count holds 9 of them by game (c1 9), which ones not recorded here.",
-          "player": {
-            "race": "Nord",
-            "raceForm": "0x00013746",
-            "scale": 1.03,
-            "height": 128
-          }
-        },
-        {
-          "class": "closed box K040v (convex), nominal 40 u, straight on from a standing start 64 u from the face and run-ups of 200 and 464 u, three each (c1): refused 9",
-          "numerator": 0,
-          "denominator": 9,
-          "scored": true,
-          "technique": "walked up from a standing start and from a run-up",
-          "start": [
-            64,
-            464
-          ],
-          "games": [
-            {
-              "game": "c1",
-              "trials": 9
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 9 trials of its lane and start in c1 read there: run 6; no speed can be read 3 (approach shorter than 0.3 s: 3).",
-          "player": {
-            "race": "Nord",
-            "raceForm": "0x00013746",
-            "scale": 1.03,
-            "height": 128
-          }
-        },
-        {
-          "class": "the six closed boxes from 20 degrees oblique, 100 u out (c1 18): every trial ended beside the box past its face, unscored",
-          "numerator": 0,
-          "denominator": 18,
-          "scored": false,
-          "technique": "walked at it 20 degrees oblique",
-          "games": [
-            {
-              "game": "c1",
-              "trials": 18
-            }
-          ],
-          "paceRead": "Pace read from the recorded approach after the games: the 18 trials of its lane and start in c1 read there: no speed can be read 18 (approach shorter than 0.3 s: 18).",
-          "player": {
-            "race": "Nord",
-            "raceForm": "0x00013746",
-            "scale": 1.03,
-            "height": 128
           }
         },
         {
@@ -4245,12 +4295,18 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-pace-reread.md (sha256 40aaaf96c4b8b8a8a7d09f35c900f97f0de9d6a4e5f5777f36e95293510abcc7; sections 1 to 4: approach speed over the last 0.3 s before the reading 32 u short of the feature line; bands from the seam trials of c3 and c3c and the sprint trials of c1 and c2, walk 80.0 to 83.3, run 358.1 to 378.4, sprint 496.6 to 519.3 u/s, each widened by 10 % of its edge to 72.0 to 91.6, 322.3 to 416.2 and 446.9 to 571.2 u/s; plan 13.95 B, ruling 6)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/<game>/log.jsonl (each game's start-up step \"values\": race, scale, height)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Setup: the player)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.140: B3, B6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
       "test": "a closed compressed-mesh box against the open-sheet ledge at 32, 36 and 40 u; foot-node traces at tile 28, standing against 464 u run-up, 3 each",
-      "withholds": "player route over a rise above 27 u on a closed solid, and above 24 u on an open-sheet ledge"
+      "withholds": "player route over a rise above 24 u on an open-sheet ledge",
+      "appliesTo": {
+        "conditions": [
+          "ledge of open mesh sheets with no side faces"
+        ]
+      }
     },
     {
       "id": "player.body-radius",
@@ -5543,11 +5599,11 @@
       "favours": "higher",
       "unit": "u",
       "status": "band",
-      "generous": 120,
+      "generous": null,
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Games c3 and c3c (plan 13.88) each landed the 112 u ledge from placed 96 and 128 u, once each: 112 u now stands at 8 of 8 over c1, c3 and c3c, settled at its own value. The row's strict end stays 64 u: from a placed start 96 u before the face the 88 and 96 u ledges were refused 0 of 5 each, so 112 u lends no end to the heights below it; it holds for the 112 u ledge and those starts only. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open. Player games c4a2 and c4b: onto a 64 u ledge with a sill 8 or 16 u high, at the take-off (the body stands on it, so the ledge is 56.15 or 48.15 u above its feet) or on the landing, a standing jump from 96 u reached the top and rested there 4 of 4 each. These are another condition and settle no end.",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). No failing height is settled: 120 u stays open, because only starts 96 and 128 u before the face were tried there. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Games c3 and c3c (plan 13.88) each landed the 112 u ledge from placed 96 and 128 u, once each: 112 u now stands at 8 of 8 over c1, c3 and c3c, settled at its own value. The row's strict end stays 64 u: from a placed start 96 u before the face the 88 and 96 u ledges were refused 0 of 5 each, so 112 u lends no end to the heights below it; it holds for the 112 u ledge and those starts only. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open. Player games c4a2 and c4b: onto a 64 u ledge with a sill 8 or 16 u high, at the take-off (the body stands on it, so the ledge is 56.15 or 48.15 u above its feet) or on the landing, a standing jump from 96 u reached the top and rested there 4 of 4 each. These are another condition and settle no end. Planning estimate, not an end: a jump's rise of 74 u and a step of 48 u add up to 122 u; no trial shows the game combines them, so nothing is refused by that figure.",
       "counts": [
         {
           "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4, c2 2)",
@@ -6001,7 +6057,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "From standing still no measured jump landed on a ledge 120 to 144 u high, from starts 96 and 128 u before the face; other starts were not tried, so whether the player can get up there is open."
         },
         {
           "class": "onto a 128 u tile ledge from a placed start 96 u and 128 u before the face (c2s 2, c2 2): refused, peak 73.6 to 73.7 u",
@@ -6032,7 +6089,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "From standing still no measured jump landed on a ledge 120 to 144 u high, from starts 96 and 128 u before the face; other starts were not tried, so whether the player can get up there is open."
         },
         {
           "class": "onto a 136 u tile ledge from a placed start 96 u and 128 u before the face (c2s 2, c2 2): refused, peak 73.6 to 73.7 u",
@@ -6063,7 +6121,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "From standing still no measured jump landed on a ledge 120 to 144 u high, from starts 96 and 128 u before the face; other starts were not tried, so whether the player can get up there is open."
         },
         {
           "class": "onto a 144 u tile ledge from a placed start 96 u and 128 u before the face (c2s 2, c2 2): refused, peak 73.6 to 73.7 u",
@@ -6094,7 +6153,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "From standing still no measured jump landed on a ledge 120 to 144 u high, from starts 96 and 128 u before the face; other starts were not tried, so whether the player can get up there is open."
         },
         {
           "class": "another condition, standing jump onto a 64 u ledge, a sill 8 u high at the take-off, the body standing on it: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top; a2 rested on the top; b1 rested on the top; b2 rested on the top",
@@ -6338,7 +6398,8 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4a2",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4b",
         "C:/hc-runs/2026-12-21-interaction-access/lab/fixture/out10d/manifest.json",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.147, 13.148)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.147, 13.148)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.140: B3, B6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -6353,7 +6414,7 @@
       "favours": "higher",
       "unit": "u",
       "status": "band",
-      "generous": 120,
+      "generous": null,
       "generousInclusive": false,
       "strict": 99,
       "strictInclusive": true,
@@ -6363,7 +6424,7 @@
           "strictInclusive": true
         }
       ],
-      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored). Game c1 added 2 of 2 onto the 99.3 u box (5 of 5 over b6b and c1, settled) and 0 of 2 onto the 120 u tile ledge (0 of 4 over b4 and c1). Until games c2s and c2 every running jump of the lab started 464 u before the face and took off about 200 to 214 u before it (the driver's take-off rule). In c2s and c2 the same start with the take-off near the face landed on the 104 u and the 112 u tile ledges 4 of 4 each (take-offs 90.5 to 125.5 and 92.7 to 126.8 u before the face). So the row has two strict entries, each settled with the scope of its own trials (plan 13.57): 99 u with the take-off 201.7 to 213.6 u before the face (the closed box), and 112 u with the take-off 92.7 to 126.8 u before the face (moreStrict; the tile ledge). A caller's scope decides which applies; neither replaces the other, and neither speaks for a take-off between the two bands or beyond them. The generous end, 120 u, is settled (plan 13.57): no technique tried reached it, each at 120 u itself with at least 4 attempts over 2 fresh games: the running jump taking off about 210 u before the face 0 of 6 (b4, c1, c2), the running jump taking off near the face 0 of 4 (c2s, c2), and the standing jump from a placed start 96 or 128 u before the face 0 of 4 (c2s, c2; player.jump.standing-height). The highest ledge reached is 112 u. Sprint jumps give no rise (b3 to b6b). The settled view names the count with the most attempts (the far take-off) as the end's scope; the end holds for every technique tried and for none other. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. The shorter-start landings on K096x (starts 374 and 294 u, c2s 2 and c2 2 each, take-off 207.0 to 213.7 u before the face; the same attempts player.jump.run-up counts) are counts of the 99 u entry with their own start; the entry's scope stays that of the count that settles it. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open.",
+      "known": "A running jump (run speed 370 u/s; no jump starts while sprinting, see player.jump.gap) landed and held on a closed box whose surface stood 67.5-99.3 u up every time and never on 107.5 or 115.5 u, where the player rose 74 u and stayed on the floor. On open-sheet tile ledges it landed once each at 68-96 u, never at 104 u (0 of 3), once at 112 u (1 of 3) and never at 120-144 u, so an open-sheet ledge can be reached higher than a closed solid; why is the step question (player.step-up). The results file's summary gives the box ledges as 15 of 15; its table gives 18 of 18, counting three b6 attempts, and the table is used here. After landing, walking to the chair and sitting worked whenever the jump landed (6 of 6 scored). Game c1 added 2 of 2 onto the 99.3 u box (5 of 5 over b6b and c1, settled) and 0 of 2 onto the 120 u tile ledge (0 of 4 over b4 and c1). Until games c2s and c2 every running jump of the lab started 464 u before the face and took off about 200 to 214 u before it (the driver's take-off rule). In c2s and c2 the same start with the take-off near the face landed on the 104 u and the 112 u tile ledges 4 of 4 each (take-offs 90.5 to 125.5 and 92.7 to 126.8 u before the face). So the row has two strict entries, each settled with the scope of its own trials (plan 13.57): 99 u with the take-off 201.7 to 213.6 u before the face (the closed box), and 112 u with the take-off 92.7 to 126.8 u before the face (moreStrict; the tile ledge). A caller's scope decides which applies; neither replaces the other, and neither speaks for a take-off between the two bands or beyond them. No failing height is settled: 120 u stays open, because the take-off decides and take-offs near 60, 150 and 180 u were not tried (player.jump.high-ledge-take-offs). No technique tried reached 120 u, each at 120 u itself with at least 4 attempts over 2 fresh games: the running jump taking off about 210 u before the face 0 of 6 (b4, c1, c2), the running jump taking off near the face 0 of 4 (c2s, c2), and the standing jump from a placed start 96 or 128 u before the face 0 of 4 (c2s, c2; player.jump.standing-height). The highest ledge reached is 112 u. Sprint jumps give no rise (b3 to b6b). Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. The shorter-start landings on K096x (starts 374 and 294 u, c2s 2 and c2 2 each, take-off 207.0 to 213.7 u before the face; the same attempts player.jump.run-up counts) are counts of the 99 u entry with their own start; the entry's scope stays that of the count that settles it. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open. Planning estimate, not an end: a jump's rise of 74 u and a step of 48 u add up to 122 u; no trial shows the game combines them, so nothing is refused by that figure.",
       "counts": [
         {
           "class": "closed box, surface 67.5 u",
@@ -6827,7 +6888,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "At a run no measured jump landed on a ledge 120 u high (take-offs 90 to 126.9 u and 201.8 to 213.6 u before the face) or 128 to 144 u high (84.4 to 128 u); take-offs near 60, 150 and 180 u were not tried, so whether the player can get up there is open."
         },
         {
           "class": "tile ledge 120 u, take-off near the face (c2s 2, c2 2)",
@@ -6863,7 +6925,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "At a run no measured jump landed on a ledge 120 u high (take-offs 90 to 126.9 u and 201.8 to 213.6 u before the face) or 128 to 144 u high (84.4 to 128 u); take-offs near 60, 150 and 180 u were not tried, so whether the player can get up there is open."
         },
         {
           "class": "tile ledge 128 u, take-off near the face (c2s 2, c2 2)",
@@ -6899,7 +6962,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "At a run no measured jump landed on a ledge 120 u high (take-offs 90 to 126.9 u and 201.8 to 213.6 u before the face) or 128 to 144 u high (84.4 to 128 u); take-offs near 60, 150 and 180 u were not tried, so whether the player can get up there is open."
         },
         {
           "class": "tile ledge 136 u, take-off near the face (c2s 2, c2 2)",
@@ -6935,7 +6999,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "At a run no measured jump landed on a ledge 120 u high (take-offs 90 to 126.9 u and 201.8 to 213.6 u before the face) or 128 to 144 u high (84.4 to 128 u); take-offs near 60, 150 and 180 u were not tried, so whether the player can get up there is open."
         },
         {
           "class": "tile ledge 144 u, take-off near the face (c2s 2, c2 2)",
@@ -6971,7 +7036,8 @@
             "raceForm": "0x00013746",
             "scale": 1.03,
             "height": 128
-          }
+          },
+          "heldOpen": "At a run no measured jump landed on a ledge 120 u high (take-offs 90 to 126.9 u and 201.8 to 213.6 u before the face) or 128 to 144 u high (84.4 to 128 u); take-offs near 60, 150 and 180 u were not tried, so whether the player can get up there is open."
         },
         {
           "class": "tile ledge 128 u",
@@ -7143,12 +7209,35 @@
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/<game>/log.jsonl (each game's start-up step \"values\": race, scale, height)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Setup: the player)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.140: B3, B6)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
       "test": "running jumps taking off between the two measured bands (128 to 200 u before the face) onto 104 to 120 u ledges, at least 4 attempts over 2 fresh games each",
       "withholds": "routes by a running jump"
+    },
+    {
+      "id": "player.jump.high-ledge-take-offs",
+      "row": "Player jump, ordinary game (B-12)",
+      "quantity": "the highest ledge a running jump lands on from a take-off that was not tried yet",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Not measured: running jumps onto a 120 u ledge taking off near 60, near 150 and near 180 u before the face, 0 attempts each. The take-offs tried onto 120 u are 90 to 126.9 u and 201.8 to 213.6 u (player.jump.running-height).",
+      "counts": [],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.140: B3, B6)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "running jumps onto the 120 u ledge from take-offs near 60, 150 and 180 u, at least 4 attempts over 2 fresh games each",
+      "withholds": "any claim that a ledge of 120 u or more cannot be reached by a jump"
     },
     {
       "id": "player.jump.gap",

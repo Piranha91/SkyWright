@@ -850,6 +850,26 @@
       "withholds": "player route over a rise above 27 u on a closed solid, and above 24 u on an open-sheet ledge"
     },
     {
+      "id": "player.step-up.open-sheet",
+      "row": "Player step-up onto a ledge of open sheets (B-10)",
+      "quantity": "the top of a ledge above the player's feet that the player walks up",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-21",
+      "owner": "Claude lab",
+      "test": "a closed compressed-mesh box against the open-sheet ledge at 32, 36 and 40 u; foot-node traces at tile 28, standing against 464 u run-up, 3 each",
+      "withholds": "player route over a rise above 24 u on an open-sheet ledge"
+    },
+    {
       "id": "player.body-radius",
       "row": "Player body radius and height; crouch not modelled",
       "quantity": "the radius of the player's body against walls",
@@ -1142,6 +1162,26 @@
       "owner": "Claude lab",
       "test": "running jumps onto closed boxes at 100-107 u and onto open-sheet ledges at 104-120 u, 3 each",
       "withholds": "routes by a running jump"
+    },
+    {
+      "id": "player.jump.high-ledge-take-offs",
+      "row": "Player jump, ordinary game (B-12)",
+      "quantity": "the highest ledge a running jump lands on from a take-off that was not tried yet",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "running jumps onto the 120 u ledge from take-offs near 60, 150 and 180 u, at least 4 attempts over 2 fresh games each",
+      "withholds": "any claim that a ledge of 120 u or more cannot be reached by a jump"
     },
     {
       "id": "player.jump.gap",
