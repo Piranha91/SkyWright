@@ -128,9 +128,14 @@ public sealed class AccessNpcPassWork
     public int MovesTested { get; internal set; }
     public int MovesRepeated { get; internal set; }
     public long SamplesExpanded { get; internal set; }
+    /// <summary>How often the body's space at a place or along a step was searched for solids.</summary>
+    public long BodyTests { get; internal set; }
     public double Seconds { get; internal set; }
     public HashSet<string> StartSets { get; } = new(StringComparer.Ordinal);
     readonly HashSet<(string, int, int)> _tested = new();
+
+    /// <summary>A move tested for the room table, which tests each once.</summary>
+    internal void Tested() => MovesTested++;
 
     internal void Tested(string rules, int from, int to)
     {
@@ -149,6 +154,8 @@ public sealed class AccessNpcMoveStore(AccessScene scene, AccessCalibration cali
     public AccessScene Scene { get; } = scene;
     public AccessCalibration Calibration { get; } = calibration;
     internal readonly Dictionary<AccessNpcMoveRules, int[]?[]> Moves = new();
+    /// <summary>The room tables of this scene, one per body and rules (<see cref="AccessNpcRoomTable"/>).</summary>
+    internal readonly Dictionary<AccessNpcMoveRules, AccessNpcRoomTable> Tables = new();
 }
 
 /// <summary>Everything besides the scene and the calibration that changes what a move may do, the key of the saved moves: the
@@ -171,20 +178,40 @@ public sealed class AccessNpcGround
     public IReadOnlyList<AccessGroundSample> Samples => _samples;
     /// <summary>How many times every sample's footing was tested for a pass (one table per pass and unread rule).</summary>
     internal int PassableBuilt { get; private set; }
-    readonly List<AccessGroundSample> _samples = new();
-    readonly Dictionary<(int, int), List<int>> _at = new();
+    readonly List<AccessGroundSample> _samples;
+    readonly Dictionary<(int, int), List<int>> _at;
     readonly float _minX, _minY, _maxX, _maxY;
     readonly Dictionary<NavGraph.TriRef, NavGraph.Node> _stored, _all;
-    readonly Dictionary<int, (Vector3 Min, Vector3 Max, string[] Layers)> _owners = new();
+    readonly Dictionary<int, (Vector3 Min, Vector3 Max, string[] Layers)> _owners;
     readonly AccessCalibration _cal;
     readonly Dictionary<AccessPass, AccessNpcBody> _body = new();
-    readonly Dictionary<(AccessPass, bool), bool[]> _passable = new();
+    readonly Dictionary<(AccessPass, bool), Footing> _passable = new();
     readonly HashSet<int> _portals;
     readonly AccessNpcMoveStore _moves;
 
     /// <summary>Whether reaches walk the saved moves (true) or test every move again in each walk (false: the reference the
     /// saved moves are proved equal to).</summary>
     public bool SavedMoves { get; init; } = true;
+
+    /// <summary>Whether uses are answered from the room table (true): each start's samples found once, reaches looked up by
+    /// piece, samples found through the raster and never by going over all of them. False: the path the table is proved equal
+    /// to, which walks from every start and goes over the room's samples for each question.</summary>
+    public bool Table { get; init; } = true;
+    bool Tabled => Table && SavedMoves;
+
+    /// <summary>How often a question went over every sample of the room.</summary>
+    internal int SampleScans { get; private set; }
+    IEnumerable<int> SamplesBeside(int owner, AccessPass pass)
+    {
+        if (!Tabled) return EverySample();
+        if (Bounds(owner) is not { } box) return [];
+        float r = Body(pass).Radius + 1;
+        int i0 = (int)MathF.Floor((box.Min.X - r - _minX) / Step) - 1, i1 = (int)MathF.Floor((box.Max.X + r - _minX) / Step) + 1;
+        int j0 = (int)MathF.Floor((box.Min.Y - r - _minY) / Step) - 1, j1 = (int)MathF.Floor((box.Max.Y + r - _minY) / Step) + 1;
+        return (long)(i1 - i0 + 1) * (j1 - j0 + 1) > _at.Count ? _at.Where(a => a.Key.Item1 >= i0 && a.Key.Item1 <= i1 && a.Key.Item2 >= j0 && a.Key.Item2 <= j1).SelectMany(a => a.Value)
+            : Enumerable.Range(i0, i1 - i0 + 1).SelectMany(i => Enumerable.Range(j0, j1 - j0 + 1).SelectMany(j => _at.TryGetValue((i, j), out var l) ? l : []));
+    }
+    IEnumerable<int> EverySample() { SampleScans++; return Enumerable.Range(0, _samples.Count); }
 
     /// <summary>The head-room row's band for the NPCs this ground's bodies are for (null: open, it speaks for none of them).</summary>
     public AccessBand? HeadRoomBand { get; }
@@ -195,6 +222,7 @@ public sealed class AccessNpcGround
             throw new ArgumentException("The saved NPC moves belong to another room or calibration; this is a fault in SkyWright, please report it.", nameof(moves));
         Scene = scene; _cal = cal; HeadRoomBand = headRoom;
         _moves = moves ?? new AccessNpcMoveStore(scene, cal);
+        _samples = new(); _at = new(); _owners = new();
         var navs = scene.Navmeshes.Where(n => !n.Geometry.Deleted).ToDictionary(n => n.Geometry.FormKey, n => n.Geometry);
         _stored = NavGraph.Build(navs, NavGraph.LinkPolicy.Default).Nodes;
         _all = NavGraph.Build(navs, NavGraph.LinkPolicy.AllLinks).Nodes;
@@ -231,6 +259,19 @@ public sealed class AccessNpcGround
         _plan = new AccessPlanTriangles(_stored.Values.Select(n => (n.A, n.B, n.C)));
     }
 
+    /// <summary>The same walking ground for NPCs of another head-room band: the samples, the navmesh, the thin strips and the
+    /// solids' owners are the room's and are shared; only what depends on the body is worked out again.</summary>
+    public AccessNpcGround(AccessNpcGround room, AccessBand? headRoom)
+    {
+        Scene = room.Scene; _cal = room._cal; HeadRoomBand = headRoom; _moves = room._moves;
+        _samples = room._samples; _at = room._at; _owners = room._owners; _stored = room._stored; _all = room._all;
+        (_minX, _minY, _maxX, _maxY) = (room._minX, room._minY, room._maxX, room._maxY);
+        _portals = room._portals; _plan = room._plan;
+        room.Strips();
+        (_adj, _comp, _comps, _byTri) = (room._adj, room._comp, room._comps, room._byTri);
+        SavedMoves = room.SavedMoves; Table = room.Table;
+    }
+
     static Vec3 V(Vector3 v) => new(v.X, v.Y, v.Z);
 
     static bool Inside(NavGraph.Node n, float x, float y) => InPlan(n.A, n.B, n.C, x, y);
@@ -253,6 +294,27 @@ public sealed class AccessNpcGround
     /// <summary>Whether no solid stops this pass, whatever its layer: the body's space is then not searched at all.</summary>
     bool NoSolidStops(AccessPass pass) => pass == AccessPass.Generous && !(_wallsStop ??= WallsStop);
     bool? _wallsStop;
+
+    /// <summary>What the calibration says of a reference's layers, as one word for a comparison between setups.</summary>
+    internal string LayerAnswers(int owner) =>
+        _owners.TryGetValue(owner, out var o) ? string.Join(",", o.Layers.Select(l => _cal.LayerEffect(l, AccessActorField.Npc, AccessLayerEffect.BlocksBody).ToString()).Distinct().Order(StringComparer.Ordinal)) : "";
+    internal bool IsLoadDoor(int owner) => _portals.Contains(owner);
+    internal Vector2 RasterOrigin => new(_minX, _minY);
+
+    Dictionary<NavGraph.TriRef, string>? _links;
+    /// <summary>The navmesh triangle at a point with every triangle it is linked to, written by their corners ("": no triangle
+    /// within half a unit of the point's height).</summary>
+    internal string LinksAt(Vector3 p)
+    {
+        _links ??= new();
+        var best = TrianglesUnder(p).Select(t => (T: t, D: MathF.Abs((RouteConnectivity.HeightAt(V(_stored[t].A), V(_stored[t].B), V(_stored[t].C), p.X, p.Y) ?? _stored[t].Centroid.Z) - p.Z)))
+                                    .Where(x => x.D < 0.5f).OrderBy(x => x.D).ThenBy(x => Corners(x.T), StringComparer.Ordinal).FirstOrDefault();
+        if (best.T == default) return "";
+        return _links.TryGetValue(best.T, out var s) ? s : _links[best.T] = Corners(best.T) + "|" + Beside(_stored) + "|" + Beside(_all);
+        string Beside(Dictionary<NavGraph.TriRef, NavGraph.Node> of) => string.Join(";", of[best.T].Links.Select(l => Corners(l.To)).Distinct().Order(StringComparer.Ordinal));
+        string Corners(NavGraph.TriRef t) => _all.TryGetValue(t, out var n)
+            ? string.Join(" ", new[] { n.A, n.B, n.C }.Select(v => FormattableString.Invariant($"{MathF.Round(v.X, 1)},{MathF.Round(v.Y, 1)},{MathF.Round(v.Z, 1)}")).Order(StringComparer.Ordinal)) : "?";
+    }
 
     /// <summary>Whether a point lies over an undeleted navmesh triangle (in plan).</summary>
     public bool OnNavmesh(Vector2 p) => _plan.Contains(p);
@@ -307,7 +369,9 @@ public sealed class AccessNpcGround
     /// a corner) separates nothing.</summary>
     public bool Separates(int owner, IReadOnlySet<int> inside, AccessPass pass)
     {
-        var under = Enumerable.Range(0, _samples.Count).Where(k => StoppersAt(_samples[k].P, pass, null, unread: false).Contains(owner)).ToHashSet();
+        // a solid stops a body only where its own triangles meet the body's column
+        IEnumerable<int> beside = SamplesBeside(owner, pass);
+        var under = beside.Where(k => StoppersAt(_samples[k].P, pass, null, unread: false).Contains(owner)).ToHashSet();
         return under.SelectMany(Neighbours).Any(n => !under.Contains(n) && !inside.Contains(n));
     }
 
@@ -340,7 +404,9 @@ public sealed class AccessNpcGround
         float r = MathF.Max(radius ?? Body(pass).Radius, 1e-3f);
         var key = (p, pass, except ?? -1, r);
         if (_runsAt.TryGetValue(key, out var hit)) return hit;
-        SpaceSearches++;
+        // an object left out that has no part in the body's space there changes nothing
+        if (Tabled && except is { } gone && RunsAt(p, pass, null, radius) is var whole && !whole.Any(x => x.Parts.Any(o => o.Owner == gone))) return _runsAt[key] = whole;
+        SpaceSearches++; _work[pass].BodyTests++;
         float round = MathF.Max(r, Round);
         var hits = Scene.Collision.Column(p.X, p.Y, round, p.Z, MathF.Max(High(p.Z, Body(AccessPass.Strict)), High(p.Z, Body(AccessPass.Generous))));
         Vector2[] Square(float w) => [new(p.X - w, p.Y - w), new(p.X + w, p.Y - w), new(p.X + w, p.Y + w), new(p.X - w, p.Y + w)];
@@ -356,7 +422,7 @@ public sealed class AccessNpcGround
         const float w = 1e-3f;
         float feet = MathF.Min(a.Z, b.Z);
         Vector2 a2 = new(a.X, a.Y), b2 = new(b.X, b.Y);
-        SpaceSearches++;
+        SpaceSearches++; _work[pass].BodyTests++;
         var hits = Scene.Collision.Sheet(a2, b2, w, feet, MathF.Max(High(feet, Body(AccessPass.Strict)), High(feet, Body(AccessPass.Generous))));
         var d = b2 - a2;
         Vector2[] strip;
@@ -582,16 +648,13 @@ public sealed class AccessNpcGround
     {
         (int Owner, float Height)? best = null;
         var body = Body(AccessPass.Strict);
-        foreach (var k in inside)
-            foreach (var n in Neighbours(k))
-            {
-                if (inside.Contains(n)) continue;
-                var s = _samples[k]; var t = _samples[n];
-                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp || !MayMove(s.Tri, t.Tri, AccessPass.Strict)) continue;
-                if (UnreadAt(t.P, body.Radius).Any()) continue;
-                if (HeadRoom(StrictRunsOn(s.P, t.P, except)) is { } h
-                    && (best is null || h.Height < best.Value.Height || h.Height == best.Value.Height && h.Owner < best.Value.Owner)) best = h;
-            }
+        foreach (var e in EdgeOf(inside, AccessPass.Strict))
+        {
+            (int Owner, float Height)? Lowest(int? x) => UnreadAt(_samples[e.To].P, body.Radius).Any() ? null : HeadRoom(StrictRunsOn(_samples[e.From].P, _samples[e.To].P, x));
+            if (Tabled && !e.Room.Known) e.Room = (Lowest(null), true);
+            if ((Tabled && (except is null || !Meets(e, AccessPass.Strict).Contains(except.Value)) ? e.Room.Lowest : Lowest(except)) is { } h
+                && (best is null || h.Height < best.Value.Height || h.Height == best.Value.Height && h.Owner < best.Value.Owner)) best = h;
+        }
         return best;
     }
 
@@ -621,12 +684,19 @@ public sealed class AccessNpcGround
             foreach (var o in StoppersAt(a, pass, except, unread).Concat(StoppersAt(b, pass, except, unread))) if (seen.Add(o)) yield return o;
     }
 
-    bool[] Passable(AccessPass pass, bool unread)
+    /// <summary>Whether a body may stand on each sample, each tested when it is first asked for.</summary>
+    sealed class Footing(int samples, Func<int, bool> stands)
+    {
+        readonly sbyte[] _known = new sbyte[samples];
+        public bool this[int k] => (_known[k] != 0 ? _known[k] : _known[k] = stands(k) ? (sbyte)1 : (sbyte)-1) > 0;
+    }
+
+    Footing Passable(AccessPass pass, bool unread)
     {
         if (_passable.TryGetValue((pass, unread), out var p)) return p;
         PassableBuilt++;
-        p = new bool[_samples.Count];
-        for (int k = 0; k < p.Length; k++) p[k] = !StoppersAt(_samples[k].P, pass, null, unread).Any();
+        p = new Footing(_samples.Count, k => !StoppersAt(_samples[k].P, pass, null, unread).Any());
+        if (!Tabled) for (int k = 0; k < _samples.Count; k++) _ = p[k];
         return _passable[(pass, unread)] = p;
     }
 
@@ -723,18 +793,26 @@ public sealed class AccessNpcGround
     /// <summary>The samples a generous body reaches from sample <paramref name="k"/> across a strip of thin walking ground: into
     /// the strip at a triangle beside or under the sample, through it while no solid stands at a strip triangle's centre, and out
     /// to the samples of each triangle the strip meets, each leg clear of solids.</summary>
-    IEnumerable<(int Sample, int Strip)> Bridged(int k, AccessPass pass, bool unread, bool[] ok)
+    IEnumerable<(int Sample, int Strip)> Bridged(int k, AccessPass pass, bool unread, Footing ok)
     {
-        var s = _samples[k];
         foreach (var id in StripsAt(k))
         {
-            var (tris, _) = _comps![id];
             var exits = ExitsOf(id, pass, unread, ok);
-            if (exits.Count == 0) continue;
-            var into = tris.Where(t => t == s.Tri || _adj![t].Contains(s.Tri)).Select(t => _stored[t].Centroid).ToList();
-            if (!into.Any(c => MathF.Abs(c.Z - s.P.Z) <= Body(pass).StepUp && !StoppersOn(s.P, c, pass, null, unread).Any())) continue;
+            if (exits.Count == 0 || !Enters(k, id, pass, unread)) continue;
             foreach (var n in exits) if (n != k) yield return (n, id);
         }
+    }
+
+    /// <summary>Whether a body steps from sample <paramref name="k"/> into strip <paramref name="id"/>: to the centre of a triangle
+    /// of the strip under the sample or beside its own triangle (joined triangles know each other, so those are read off the
+    /// sample's triangle and not looked for along the strip).</summary>
+    bool Enters(int k, int id, AccessPass pass, bool unread)
+    {
+        var s = _samples[k];
+        foreach (var t in _adj![s.Tri].Append(s.Tri))
+            if (_comp!.TryGetValue(t, out var c) && c == id && _stored[t].Centroid is var to
+                && MathF.Abs(to.Z - s.P.Z) <= Body(pass).StepUp && !StoppersOn(s.P, to, pass, null, unread).Any()) return true;
+        return false;
     }
 
     readonly Dictionary<(int Strip, AccessPass Pass, bool Unread), IReadOnlyList<int>> _exits = new();
@@ -742,7 +820,7 @@ public sealed class AccessNpcGround
     /// <summary>The samples a body of this pass steps out to from strip <paramref name="id"/>, in the strip's own order; none when
     /// a solid stands at the centre of one of its triangles. They depend on the strip alone, so they are worked out once for all
     /// the samples beside it.</summary>
-    IReadOnlyList<int> ExitsOf(int id, AccessPass pass, bool unread, bool[] ok)
+    IReadOnlyList<int> ExitsOf(int id, AccessPass pass, bool unread, Footing ok)
     {
         if (_exits.TryGetValue((id, pass, unread), out var hit)) return hit;
         StripExitsBuilt++;
@@ -827,16 +905,54 @@ public sealed class AccessNpcGround
     public IEnumerable<int> FrontierSolids(IReadOnlySet<int> inside, AccessPass pass, int? except)
     {
         var count = new Dictionary<int, int>();
+        foreach (var e in EdgeOf(inside, pass))
+        {
+            IEnumerable<int> met;
+            if (Tabled && (except is null || !Meets(e, pass).Contains(except.Value))) met = e.Stoppers ??= Stoppers(null);
+            else met = Stoppers(except);
+            foreach (var o in met) count[o] = count.GetValueOrDefault(o) + 1;
+            int[] Stoppers(int? x) => [.. StoppersAt(_samples[e.To].P, pass, x, unread: false).Concat(StoppersOn(_samples[e.From].P, _samples[e.To].P, pass, x, unread: false)).Distinct()];
+        }
+        return count.OrderByDescending(c => c.Value).ThenBy(c => c.Key).Select(c => c.Key);
+    }
+
+    /// <summary>One step out of a reach that the links and the step allow, with what stands on it (worked out when first asked
+    /// for, with nothing left out).</summary>
+    sealed class EdgeStep(int from, int to)
+    {
+        public int From => from;
+        public int To => to;
+        public HashSet<int>? Parts;
+        public int[]? Stoppers;
+        public ((int Owner, float Height)? Lowest, bool Known) Room;
+    }
+
+    readonly Dictionary<(IReadOnlySet<int>, AccessPass), List<EdgeStep>> _edges = new(EdgeKey.Same);
+    sealed class EdgeKey : IEqualityComparer<(IReadOnlySet<int> Reach, AccessPass Pass)>
+    {
+        public static readonly EdgeKey Same = new();
+        public bool Equals((IReadOnlySet<int> Reach, AccessPass Pass) x, (IReadOnlySet<int> Reach, AccessPass Pass) y) => ReferenceEquals(x.Reach, y.Reach) && x.Pass == y.Pass;
+        public int GetHashCode((IReadOnlySet<int> Reach, AccessPass Pass) x) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(x.Reach), x.Pass);
+    }
+
+    /// <summary>The steps from a sample of <paramref name="inside"/> to a neighbouring one outside it that the pass's links and step
+    /// allow (once per reach for the room table's reaches, which the uses of a room share).</summary>
+    List<EdgeStep> EdgeOf(IReadOnlySet<int> inside, AccessPass pass)
+    {
+        if (Tabled && _edges.TryGetValue((inside, pass), out var hit)) return hit;
+        var edge = new List<EdgeStep>(); float step = Body(pass).StepUp;
         foreach (var k in inside)
             foreach (var n in Neighbours(k))
-            {
-                if (inside.Contains(n)) continue;
-                var s = _samples[k]; var t = _samples[n];
-                if (MathF.Abs(t.P.Z - s.P.Z) > Body(pass).StepUp || !MayMove(s.Tri, t.Tri, pass)) continue;
-                foreach (var o in StoppersAt(t.P, pass, except, unread: false).Concat(StoppersOn(s.P, t.P, pass, except, unread: false)).Distinct())
-                    count[o] = count.GetValueOrDefault(o) + 1;
-            }
-        return count.OrderByDescending(c => c.Value).ThenBy(c => c.Key).Select(c => c.Key);
+                if (!inside.Contains(n) && MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= step && MayMove(_samples[k].Tri, _samples[n].Tri, pass)) edge.Add(new(k, n));
+        return Tabled ? _edges[(inside, pass)] = edge : edge;
+    }
+
+    /// <summary>Every reference with a part in the body's space on a step: leaving out any other changes nothing there.</summary>
+    HashSet<int> Meets(EdgeStep e, AccessPass pass)
+    {
+        if (e.Parts is { } known) return known;
+        var (a, b) = (_samples[e.From].P, _samples[e.To].P);
+        return e.Parts = RunsAlong(a, b, pass).Concat(RunsAt(a, pass)).Concat(RunsAt(b, pass)).SelectMany(r => r.Parts).Select(p => p.Owner).ToHashSet();
     }
 
     /// <summary>The plugin whose navmesh holds a triangle.</summary>
@@ -861,13 +977,16 @@ public sealed class AccessNpcGround
     {
         var ok = Passable(pass, true);
         var found = new Dictionary<int, (HashSet<NavGraph.TriRef> From, HashSet<NavGraph.TriRef> To)>();
+        var beyond = new Dictionary<int, HashSet<NavGraph.TriRef>>();
         foreach (var k in before.Order())
-            foreach (var (n, id) in Bridged(k, pass, true, ok))
-                if (!before.Contains(n) && after.Contains(n))
-                {
-                    var e = found.TryGetValue(id, out var v) ? v : found[id] = (new(), new());
-                    e.From.Add(_samples[k].Tri); e.To.Add(_samples[n].Tri);
-                }
+            foreach (var id in StripsAt(k))
+            {
+                // the ground the strip leads to that is reached only across it
+                if (!beyond.TryGetValue(id, out var to))
+                    beyond[id] = to = ExitsOf(id, pass, true, ok).Where(n => !before.Contains(n) && after.Contains(n)).Select(n => _samples[n].Tri).ToHashSet();
+                if (to.Count == 0 || !Enters(k, id, pass, true)) continue;
+                (found.TryGetValue(id, out var v) ? v : found[id] = (new(), to)).From.Add(_samples[k].Tri);
+            }
         return found.Select(f => (f.Key, f.Value.From, f.Value.To));
     }
 
@@ -886,13 +1005,14 @@ public sealed class AccessNpcGround
     public IReadOnlySet<int> Reach(IEnumerable<int> from, AccessPass pass, bool unread = true, AccessPass? links = null, bool? strips = null, bool gaps = true)
     {
         bool cross = strips ?? pass == AccessPass.Generous;
+        var w = _work[pass];
+        w.Requests++;
+        Requested?.Invoke(pass);
+        if (Tabled) return Looked(from as IReadOnlyList<int> ?? from.ToList(), pass, unread, links ?? pass, cross, gaps);
         var starts = from.Distinct().Order().ToList();
         // the uses of a room share their starts: each reach is walked once per ground
         string set = string.Join(",", starts);
         string key = $"{pass}|{unread}|{links}|{cross}|{gaps}|{set}";
-        var w = _work[pass];
-        w.Requests++;
-        Requested?.Invoke(pass);
         if (_reach.TryGetValue(key, out var hit)) return hit;
         w.Reaches++;
         w.StartSets.Add(set);
@@ -904,10 +1024,83 @@ public sealed class AccessNpcGround
         return _reach[key] = walked;
     }
 
+    readonly Dictionary<(object Starts, AccessNpcMoveRules Rules), AccessNpcReach> _looked = new();
+    readonly HashSet<(string Starts, AccessNpcMoveRules Rules)> _lookedSets = new();
+
+    /// <summary>A reach from the room table: the pieces the starts' own pieces lead to. A start whose own sample no body stands on
+    /// is dropped, as a walk drops it.</summary>
+    AccessNpcReach Looked(IReadOnlyList<int> from, AccessPass pass, bool unread, AccessPass links, bool cross, bool gaps)
+    {
+        var rules = new AccessNpcMoveRules(Body(pass), unread, links, cross, gaps);
+        // the starts of a room are the same lists use after use (each found once)
+        if (_looked.TryGetValue((from, rules), out var hit)) return hit;
+        var w = _work[pass];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Strips();
+        var table = _moves.Tables.TryGetValue(rules, out var t) ? t : _moves.Tables[rules] = new AccessNpcRoomTable(_samples.Count, _comps!.Count);
+        AccessNpcReach reach;
+        if (from.Count == 0) reach = table.From([], _ => []);
+        else
+        {
+            var ok = Passable(pass, unread);
+            reach = table.From(from.Where(k => ok[k]), node => OutOf(node, rules, ok));
+        }
+        // the same samples asked for again as another list are the same reach
+        var set = string.Join(",", from.Distinct().Order());
+        w.StartSets.Add(set);
+        if (_lookedSets.Add((set, rules))) w.Reaches++;
+        w.Seconds += clock.Elapsed.TotalSeconds;
+        return _looked[(from, rules)] = reach;
+    }
+
+    /// <summary>The moves out of a node of the room table: a sample's steps to its neighbours, into the strips of thin walking
+    /// ground it enters and across gaps; a strip's ways out. The samples led to are those <see cref="MovesOf"/> gives.</summary>
+    int[] OutOf(int node, AccessNpcMoveRules rules, Footing ok)
+    {
+        var pass = rules.Body.Pass;
+        if (node >= _samples.Count) return [.. ExitsOf(node - _samples.Count, pass, rules.Unread, ok)];
+        Check(pass);
+        var work = _work[pass];
+        var s = _samples[node];
+        var to = new List<int>(6);
+        foreach (var n in Neighbours(node))
+        {
+            if (!ok[n]) continue;
+            work.Tested();
+            var t = _samples[n];
+            // both ends are footing already: what is left to test is the line between them
+            if (MathF.Abs(t.P.Z - s.P.Z) <= rules.Body.StepUp && MayMove(s.Tri, t.Tri, rules.Links) && !RunsAlong(s.P, t.P, pass).Any(r => r.Stops)) to.Add(n);
+        }
+        if (rules.Strips)
+        {
+            work.Tested();
+            foreach (var id in StripsAt(node)) if (ExitsOf(id, pass, rules.Unread, ok).Count > 0 && Enters(node, id, pass, rules.Unread)) to.Add(_samples.Count + id);
+        }
+        if (rules.Gaps)
+        {
+            work.Tested();
+            foreach (var (n, _) in Gaps(node, pass, rules.Unread)) if (!to.Contains(n)) to.Add(n);
+        }
+        return to.ToArray();
+    }
+
+    /// <summary>The ground any of several reaches of this ground holds.</summary>
+    public IReadOnlySet<int> Union(IReadOnlyCollection<IReadOnlySet<int>> reaches) =>
+        reaches.Count == 1 ? reaches.First() : AccessNpcReach.Union(reaches) ?? (IReadOnlySet<int>)reaches.SelectMany(r => r).ToHashSet();
+
+    /// <summary>Roughly how many bytes the room's samples, tables and body tests take (their entries by their sizes; the
+    /// scene's own collision and navmesh are not counted).</summary>
+    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _reach.Values.Sum(v => v.Count * 16L);
+
+    /// <summary>The pieces, samples grouped and moves kept of the default rules of a pass in this ground's room table.</summary>
+    public (int Pieces, int Samples, long Moves) TableSize(AccessPass pass) =>
+        _moves.Tables.TryGetValue(new AccessNpcMoveRules(Body(pass), true, pass, pass == AccessPass.Generous, true), out var t) ? (t.Pieces, t.SamplesGrouped, t.Moves) : default;
+
     /// <summary>Of the samples of <paramref name="reach"/> (a whole reach of this pass, so no move leaves it), those from which a
     /// body of the pass gets to one of <paramref name="goal"/>, each move taken in its own direction (plan 13.111 ruling 2).</summary>
     public IReadOnlySet<int> LeadingTo(IReadOnlySet<int> reach, IEnumerable<int> goal, AccessPass pass)
     {
+        if (reach is AccessNpcReach looked) return looked.Table.LeadingTo(looked, goal);
         var ok = Passable(pass, true);
         var rules = new AccessNpcMoveRules(Body(pass), true, pass, pass == AccessPass.Generous, true);
         var saved = _moves.Moves.TryGetValue(rules, out var m) ? m : _moves.Moves[rules] = new int[]?[_samples.Count];
@@ -1025,7 +1218,7 @@ public sealed class AccessNpcGround
     /// <summary>The samples a body moves to from sample <paramref name="k"/> in one step under <paramref name="rules"/>: each
     /// neighbouring sample it may stand on within the step, on a joined triangle, with nothing stopping it on the way; then the
     /// samples across a strip of thin walking ground and across a gap, when the rules cross them. Every test is counted.</summary>
-    int[] MovesOf(int k, AccessNpcMoveRules rules, bool[] ok)
+    int[] MovesOf(int k, AccessNpcMoveRules rules, Footing ok)
     {
         var pass = rules.Body.Pass;
         var work = _work[pass];
@@ -1114,7 +1307,12 @@ public sealed class AccessNpcGround
     }
 
     /// <summary>The raster samples of one stored triangle.</summary>
-    public IEnumerable<int> SamplesOf(NavGraph.TriRef t) => Enumerable.Range(0, _samples.Count).Where(k => _samples[k].Tri == t);
+    public IEnumerable<int> SamplesOf(NavGraph.TriRef t)
+    {
+        if (!Tabled) return EverySample().Where(k => _samples[k].Tri == t);
+        Strips();
+        return _byTri!.TryGetValue(t, out var l) ? l : [];
+    }
 
     /// <summary>How wide a stored triangle is at its narrowest: its least height over a side.</summary>
     public float NarrowestAcross(NavGraph.TriRef t)
@@ -1125,30 +1323,129 @@ public sealed class AccessNpcGround
         return side <= 0 ? 0 : area2 / side;
     }
 
+    readonly Dictionary<(Vector3, AccessPass, int), IReadOnlyList<int>> _starts = new();
+    readonly Dictionary<(FormKey, Vector3, AccessPass, int), IReadOnlyList<int>> _beforeDoor = new();
+
+    /// <summary>How many places' samples were found (each once, whatever the number of uses that ask).</summary>
+    internal int StartsFound { get; private set; }
+
     public IReadOnlyList<int> StartAt(Vector3 p, AccessPass pass, int? except = null)
     {
-        var under = _samples.Select((s, k) => (s, k)).Where(x => _stored.TryGetValue(x.s.Tri, out var n) && Inside(n, p.X, p.Y)
-                                                               && MathF.Abs(x.s.P.Z - p.Z) <= Step * 4).ToList();
+        if (Tabled && _starts.TryGetValue((p, pass, except ?? -1), out var known)) return known;
+        StartsFound++;
+        // every triangle under the point, its samples on the point's storey, in the raster's order
+        var under = (Tabled ? TrianglesUnder(p).SelectMany(SamplesOf).Order() : EverySample().Where(k => _stored.TryGetValue(_samples[k].Tri, out var n) && Inside(n, p.X, p.Y)))
+            .Select(k => (s: _samples[k], k)).Where(x => MathF.Abs(x.s.P.Z - p.Z) <= Step * 4).ToList();
+        IReadOnlyList<int> found;
         if (under.Count > 0)
         {
             var tri = under.OrderBy(x => MathF.Abs(x.s.P.Z - p.Z)).First().s.Tri;
-            return under.Where(x => x.s.Tri == tri && Clear(p, x.s.P, pass, except)).Select(x => x.k).ToList();
+            found = under.Where(x => x.s.Tri == tri && Clear(p, x.s.P, pass, except)).Select(x => x.k).ToList();
         }
-        if (pass == AccessPass.Strict) return [];
-        return _samples.Select((s, k) => (s, k)).Where(x => Vector2.Distance(new(x.s.P.X, x.s.P.Y), new(p.X, p.Y)) <= Step && MathF.Abs(x.s.P.Z - p.Z) <= Step * 4
-                                                            && Clear(p, x.s.P, pass, except))
-                       .Select(x => x.k).ToList();
+        else if (pass == AccessPass.Strict) found = [];
+        else found = Near(p, Step, Step * 4).Where(k => Clear(p, _samples[k].P, pass, except)).ToList();
+        return Tabled ? _starts[(p, pass, except ?? -1)] = found : found;
     }
+
+    Dictionary<(int, int), List<NavGraph.TriRef>>? _trisNear;
+    /// <summary>The stored triangles that hold a point in plan, through a grid of the triangles' bounds.</summary>
+    IEnumerable<NavGraph.TriRef> TrianglesUnder(Vector3 p)
+    {
+        const float cell = 128;
+        static int C(float v) => (int)MathF.Floor(v / cell);
+        if (_trisNear is null)
+        {
+            _trisNear = new();
+            foreach (var (t, n) in _stored)
+            {
+                // Inside takes a point a little beyond an edge: one raster square covers what its tolerance can reach
+                float lx = MathF.Min(n.A.X, MathF.Min(n.B.X, n.C.X)) - Step, hx = MathF.Max(n.A.X, MathF.Max(n.B.X, n.C.X)) + Step;
+                float ly = MathF.Min(n.A.Y, MathF.Min(n.B.Y, n.C.Y)) - Step, hy = MathF.Max(n.A.Y, MathF.Max(n.B.Y, n.C.Y)) + Step;
+                for (int x = C(lx); x <= C(hx); x++) for (int y = C(ly); y <= C(hy); y++) (_trisNear.TryGetValue((x, y), out var l) ? l : _trisNear[(x, y)] = new()).Add(t);
+            }
+        }
+        return _trisNear.TryGetValue((C(p.X), C(p.Y)), out var near) ? near.Where(t => Inside(_stored[t], p.X, p.Y)) : [];
+    }
+
+    /// <summary>The samples of walking ground within <paramref name="band"/> of <paramref name="p"/> in plan and within
+    /// <paramref name="window"/> of its height, in the raster's order.</summary>
+    public List<int> Near(Vector3 p, float band, float window)
+    {
+        if (Tabled && float.IsPositiveInfinity(band)) return AtHeight(p.Z, window);
+        bool Is(int k) => Vector2.Distance(new(_samples[k].P.X, _samples[k].P.Y), new(p.X, p.Y)) <= band && MathF.Abs(_samples[k].P.Z - p.Z) <= window;
+        if (!Tabled || !(band < 64 * Step)) return EverySample().Where(Is).ToList();
+        int i0 = (int)MathF.Floor((p.X - band - _minX) / Step) - 1, i1 = (int)MathF.Floor((p.X + band - _minX) / Step) + 1;
+        int j0 = (int)MathF.Floor((p.Y - band - _minY) / Step) - 1, j1 = (int)MathF.Floor((p.Y + band - _minY) / Step) + 1;
+        var found = new List<int>();
+        for (int i = i0; i <= i1; i++) for (int j = j0; j <= j1; j++) if (_at.TryGetValue((i, j), out var l)) foreach (var k in l) if (Is(k)) found.Add(k);
+        found.Sort();
+        return found;
+    }
+
+    (float Z, int K)[]? _byHeight;
+    /// <summary>The samples within <paramref name="window"/> of a height, anywhere in the room, in the raster's order.</summary>
+    List<int> AtHeight(float z, float window)
+    {
+        var all = _byHeight ??= [.. _samples.Select((s, k) => (s.P.Z, k)).Order()];
+        int lo = 0, hi = all.Length;
+        // a hundredth of a unit wider than the window: the exact test below decides
+        while (lo < hi) { int m = (lo + hi) / 2; if (all[m].Z < z - window - 0.01f) lo = m + 1; else hi = m; }
+        var found = new List<int>();
+        for (; lo < all.Length && all[lo].Z <= z + window + 0.01f; lo++) if (MathF.Abs(all[lo].Z - z) <= window) found.Add(all[lo].K);
+        found.Sort();
+        return found;
+    }
+
+    readonly Dictionary<Vector3, List<int>> _nearest = new();
+    /// <summary>The walking ground nearest to <paramref name="p"/>: the samples no more than one raster square farther from it
+    /// than the nearest one (each place looked for once).</summary>
+    public List<int> Nearest(Vector3 p)
+    {
+        if (_samples.Count == 0) return [];
+        if (Tabled && _nearest.TryGetValue(p, out var known)) return known;
+        float far = _samples.Min(s => Vector3.Distance(s.P, p)) + Step;
+        return _nearest[p] = EverySample().Where(k => Vector3.Distance(_samples[k].P, p) <= far).ToList();
+    }
+
+    /// <summary>Whether <paramref name="reach"/> holds walking ground within <paramref name="band"/> of <paramref name="p"/> in plan and
+    /// within <paramref name="window"/> of its height. With no bound in plan the pieces answer it by their heights.</summary>
+    public bool Reaches(IReadOnlySet<int> reach, Vector3 p, float band, float window) =>
+        Tabled && float.IsPositiveInfinity(band) && reach is AccessNpcReach r ? r.AtHeight(p.Z, window, _samples) : Near(p, band, window).Any(reach.Contains);
+
+    /// <summary>The height of the walking ground nearest a point in plan (0: the room has none).</summary>
+    public float NearestHeight(Vector2 p)
+    {
+        if (_samples.Count == 0) return 0;
+        float D(int k) => Vector2.DistanceSquared(new(_samples[k].P.X, _samples[k].P.Y), p);
+        if (Tabled)
+        {
+            int ci = (int)MathF.Floor((p.X - _minX) / Step), cj = (int)MathF.Floor((p.Y - _minY) / Step), best = -1; float bd = float.MaxValue;
+            for (int ring = 0; ring <= 64; ring++)
+            {
+                // no sample of this ring or a later one is nearer than the ring's inner side (a hundredth of a unit allowed for rounding)
+                float inner = MathF.Max(0, (ring - 0.5f) * Step - 0.01f);
+                if (best >= 0 && inner * inner > bd) return _samples[best].P.Z;
+                for (int i = ci - ring; i <= ci + ring; i++)
+                    for (int j = cj - ring; j <= cj + ring; j += i == ci - ring || i == ci + ring || ring == 0 ? 1 : 2 * ring)
+                        if (_at.TryGetValue((i, j), out var l)) foreach (var k in l) if (D(k) is var d && (d < bd || d == bd && k < best)) { bd = d; best = k; }
+            }
+        }
+        return _samples[EverySample().MinBy(D)].P.Z;
+    }
+
+    ILookup<int, AccessWorldTriangle>? _byOwner;
+    /// <summary>A reference's collision triangles, in the scene's order.</summary>
+    public IReadOnlyList<AccessWorldTriangle> TrianglesOf(int owner) =>
+        Tabled ? [.. (_byOwner ??= Scene.Collision.Triangles.ToLookup(t => t.Owner))[owner]] : Scene.Collision.Triangles.Where(t => t.Owner == owner).ToList();
 
     /// <summary>The samples in the triangles the navmesh's door table puts before <paramref name="door"/> that have a clear line
     /// to <paramref name="at"/>, the place an actor comes through the door on this side (plan 13.17 (2)).</summary>
     public IReadOnlyList<int> BeforeDoor(FormKey door, Vector3 at, AccessPass pass, int? except = null)
     {
-        var tris = new HashSet<NavGraph.TriRef>();
-        foreach (var n in Scene.Navmeshes)
-            foreach (var d in n.Geometry.DoorTriangles ?? [])
-                if (d.Door == door) tris.Add(new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor));
-        return _samples.Select((s, k) => (s, k)).Where(x => tris.Contains(x.s.Tri) && Clear(at, x.s.P, pass, except)).Select(x => x.k).ToList();
+        var key = (door, at, pass, except ?? -1);
+        if (Tabled && _beforeDoor.TryGetValue(key, out var known)) return known;
+        var found = BeforeDoor(door).Where(k => Clear(at, _samples[k].P, pass, except)).ToList();
+        return Tabled ? _beforeDoor[key] = found : found;
     }
 
     /// <summary>Whether the navmesh's door table names a triangle before <paramref name="door"/> in this room.</summary>
@@ -1160,7 +1457,7 @@ public sealed class AccessNpcGround
     {
         var tris = Scene.Navmeshes.SelectMany(n => (n.Geometry.DoorTriangles ?? []).Where(d => d.Door == door)
                                                   .Select(d => new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor))).ToHashSet();
-        return Enumerable.Range(0, _samples.Count).Where(k => tris.Contains(_samples[k].Tri)).ToList();
+        return Tabled ? tris.SelectMany(SamplesOf).Order().ToList() : EverySample().Where(k => tris.Contains(_samples[k].Tri)).ToList();
     }
 
     internal bool Clear(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => !StoppersOn(a, b, pass, except).Any();

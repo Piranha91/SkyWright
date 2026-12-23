@@ -34,9 +34,16 @@ public sealed record AccessShapeChange(string? Whole, IReadOnlyList<AccessTriang
         if (!before.Collision.Select(b => (b.Layer, b.Filter)).ToHashSet().SetEquals(after.Collision.Select(b => (b.Layer, b.Filter)))
             && before.Collision.Concat(after.Collision).Any(b => b.Filter is not null)) return new("its collision filter differs", []);
         var a = Surface(before); var b2 = Surface(after);
+        return new(null, Between(a, b2, tolerance));
+    }
+
+    /// <summary>The parts of either surface the other has nothing within the tolerance of (the layer word of a triangle is part of
+    /// what it is).</summary>
+    internal static List<AccessTriangle> Between(List<AccessTriangle> a, List<AccessTriangle> b, float tolerance = Tolerance)
+    {
         var pieces = new List<AccessTriangle>();
-        Uncovered(a, b2, tolerance, pieces); Uncovered(b2, a, tolerance, pieces);
-        return new(null, pieces);
+        Uncovered(a, b, tolerance, pieces); Uncovered(b, a, tolerance, pieces);
+        return pieces;
     }
 
     static string Markers(AccessMeshFacts f) => string.Join(";", f.Entries.Select(e =>

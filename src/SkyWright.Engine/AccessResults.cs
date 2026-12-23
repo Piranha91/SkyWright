@@ -67,6 +67,9 @@ public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCal
     /// <summary>Run the cause search without narrowing it to the use's route (plan 13.5: the narrowed search is compared
     /// against this one).</summary>
     public bool UnfilteredCauseSearch { get; init; }
+
+    /// <summary>Also measure every NPC use by walking from every start, and fail where any answer differs from the room table's.</summary>
+    public bool CompareWalks { get; init; }
 }
 
 /// <summary>One use's result in one check: the outcome under the active setup (or, when no setup is identified, the outcome

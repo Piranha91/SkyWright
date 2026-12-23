@@ -74,6 +74,21 @@ public sealed record AccessReachWork(string Setup, string Cell, AccessPass Pass,
     public double SecondsPerReach => Reaches == 0 ? 0 : Seconds / Reaches;
 }
 
+/// <summary>One room's table in one setup and pass (plan 13.168): its samples, the places whose samples were found
+/// (<paramref name="Starts"/>), the pieces and moves of the pass's own rules with the samples grouped into them, the searches of a
+/// body's space, the seconds working the table out, how often a question went over every sample, and, where the room was
+/// released before the end of the run, roughly the bytes let go.</summary>
+public sealed record AccessRoomTableWork(string Setup, string Cell, AccessPass Pass, int Samples, int Starts, int Pieces, int SamplesGrouped, long Moves, long BodyTests,
+                                         double TableSeconds, int SampleScans, long BytesReleased);
+
+/// <summary>What the uses of one judged room cost: all their seconds, of these the seconds reading rooms and setups, working
+/// tables out and naming reasons, and the seconds of the slowest use after the first.</summary>
+public sealed record AccessRoomCost(string Cell, int Uses, double Seconds, double ReadingSeconds, double TableSeconds, double NamingSeconds, double SlowestLaterUse)
+{
+    /// <summary>Seconds per use beside reading, tables and naming.</summary>
+    public double SecondsPerUse => Uses == 0 ? 0 : Math.Max(0, Seconds - ReadingSeconds - TableSeconds - NamingSeconds) / Uses;
+}
+
 /// <summary>The NPC check's progress as it goes (coordinator, turn 10): <paramref name="UsesDone"/> of <paramref name="UsesTotal"/>
 /// uses finished (judged, or left open at the run's budget), the room in progress and the use; <paramref name="Judged"/> false
 /// before the use is measured and when it was left open at the budget.</summary>
@@ -104,6 +119,15 @@ public sealed record AccessRoomRead(string Setup, string Cell);
 public sealed record AccessSearchWork(IReadOnlyList<AccessReachWork> Reaches, IReadOnlyList<AccessRoomRead> RoomsReadBeyond, double EvidenceSeconds)
 {
     public static readonly AccessSearchWork None = new([], [], 0);
+
+    /// <summary>What each room's table cost and held, per setup and pass.</summary>
+    public IReadOnlyList<AccessRoomTableWork> Tables { get; init; } = [];
+    /// <summary>What the uses of each judged room cost.</summary>
+    public IReadOnlyList<AccessRoomCost> Rooms { get; init; } = [];
+    /// <summary>Per judged room, the share of samples whose surroundings differ between the setups (only when asked for).</summary>
+    public IReadOnlyList<AccessInputShare> Shares { get; init; } = [];
+    /// <summary>Rooms read again after they had been released (a cost, never another answer).</summary>
+    public int RoomsReadAgain { get; init; }
 }
 
 /// <summary>The three outcomes of plan 13.7, kept apart: not assessed, assessed with the same result in both setups, assessed

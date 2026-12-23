@@ -26,8 +26,8 @@ sealed partial class NpcAccessRun
 
     AccessWork Work()
     {
-        var re = _grounds.Where(g => g.Value is not null && _undo.ContainsKey(g.Key.Item1))
-                         .SelectMany(g => new[] { AccessPass.Strict, AccessPass.Generous }.Where(p => g.Value!.Work[p].Requests > 0).Select(p => (Cell: g.Key.Item2, Pass: p, Arm: g.Key.Item1)))
+        var re = Worked().Where(g => _undo.ContainsKey(g.Arm))
+                         .SelectMany(g => new[] { AccessPass.Strict, AccessPass.Generous }.Where(p => g.Work[p].Requests > 0).Select(p => (g.Cell, Pass: p, g.Arm)))
                          .GroupBy(x => (x.Cell, x.Pass))
                          .Select(g => new AccessRemeasurement(g.Key.Cell, g.Key.Pass, g.Select(x => x.Arm).Distinct().Count()))
                          .OrderBy(r => r.Cell, StringComparer.Ordinal).ThenBy(r => r.Pass).ToList();
