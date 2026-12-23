@@ -267,13 +267,19 @@ public static class AccessSceneBuilder
 
     static void AddBox(List<AccessWorldTriangle> tris, int owner, AccessBox box, Func<Vector3, Vector3> w)
     {
+        foreach (var t in BoxFaces(box)) tris.Add(new AccessWorldTriangle(w(t.A), w(t.B), w(t.C), owner, box.Layer));
+    }
+
+    /// <summary>A box's six faces as twelve triangles in its own space, each wound counter-clockwise seen from outside (its normal
+    /// points out, so the top face reads as a floor facing up and the bottom face as an underside).</summary>
+    public static IEnumerable<AccessTriangle> BoxFaces(AccessBox box)
+    {
         var c = new Vector3[8];
         for (int i = 0; i < 8; i++)
-            c[i] = w(new Vector3((i & 1) == 0 ? box.Min.X : box.Max.X, (i & 2) == 0 ? box.Min.Y : box.Max.Y, (i & 4) == 0 ? box.Min.Z : box.Max.Z));
-        // the box's six faces as twelve triangles, each wound counter-clockwise seen from outside (its normal points out, so the
-        // top face reads as a floor facing up and the bottom face as an underside); corner i is (x bit 0, y bit 1, z bit 2)
+            c[i] = new Vector3((i & 1) == 0 ? box.Min.X : box.Max.X, (i & 2) == 0 ? box.Min.Y : box.Max.Y, (i & 4) == 0 ? box.Min.Z : box.Max.Z);
+        // corner i is (x bit 0, y bit 1, z bit 2)
         int[] f = [0, 2, 3, 0, 3, 1,   4, 5, 7, 4, 7, 6,   0, 1, 5, 0, 5, 4,   2, 6, 7, 2, 7, 3,   0, 4, 6, 0, 6, 2,   1, 3, 7, 1, 7, 5];
-        for (int i = 0; i < f.Length; i += 3) tris.Add(new AccessWorldTriangle(c[f[i]], c[f[i + 1]], c[f[i + 2]], owner, box.Layer));
+        for (int i = 0; i < f.Length; i += 3) yield return new AccessTriangle(c[f[i]], c[f[i + 1]], c[f[i + 2]], box.Layer);
     }
 
     /// <summary>A seat's entries: each NIF marker position under the reference's transform, its heading turned with the
