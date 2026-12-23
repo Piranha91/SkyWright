@@ -74,6 +74,23 @@ public class AccessRealScenesTests
         Assert.Contains("\"Lost\"", want);
     }
 
+    /// <summary>The run's own rule for a use whose object a selected mod took away or brought decides the uses of the combined
+    /// setup, and of no other.</summary>
+    [Fact]
+    public void The_runs_rule_for_a_changed_presence_decides_the_combined_setups_uses_alone()
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var (_, _, source, _) = Inputs(s, [s.F.Master, strip]);
+        string gone = chairs[0].Key.ToString(), cell = hall.Cell.ToString();
+        source.StateChange = _ => v => v.Ref.FormKey.ToString() == gone ? "Strip" : null;
+        HashSet<string> Listed(string arm) => source.Build(arm, []).View!.Uses(cell).Select(u => u.Use.Target).ToHashSet();
+        var combined = Listed(AccessArms.Combined);
+        Assert.DoesNotContain(gone, combined);
+        Assert.Contains(chairs[1].Key.ToString(), combined);
+        Assert.Contains(gone, Listed(AccessArms.WithoutSelection));
+    }
+
     [Fact]
     public void A_moved_chair_and_a_named_sitter_give_the_same_npc_result_through_the_real_source()
     {

@@ -105,6 +105,8 @@ public class AccessEvaluatedRoomsTests
         { "the guest made taller", "Den", "Den" },
         { "the guest's package pointed at a chair in Barn", "Barn,Den", "Barn,Den" },
         { "Hall's door brings NPCs elsewhere into Den", "Hall", "Hall,Den" },
+        // Hall holds no use named for anyone, so only the changed arrival puts it in question
+        { "Den's door brings NPCs elsewhere into Hall", "Den", "Den,Hall" },
     };
 
     const string Narrowed = "Loft's doorway narrowed inside equal bounds", Recut = "Loft's doorway cut into other triangles", Crested = "a crest put on Loft's doorway, above every head";
@@ -134,6 +136,7 @@ public class AccessEvaluatedRoomsTests
                 pack.Data[0] = new PackageDataTarget { Name = "Target", Target = to };
                 v.Sel.Mod.Packages.Add(pack); break;
             case "Hall's door brings NPCs elsewhere into Den": v.Sel.Redirect(v.HallToDen, v.DenToHall, new(900, 500, 0)); break;
+            case "Den's door brings NPCs elsewhere into Hall": v.Sel.Redirect(v.DenToHall, v.HallToDen, new(900, 500, 0)); break;
             default: throw new ArgumentException(change);
         }
         return v;
@@ -158,8 +161,8 @@ public class AccessEvaluatedRoomsTests
         Assert.Equal(whole.Keys.Order(StringComparer.Ordinal), r.Differing.Keys.Order(StringComparer.Ordinal));
         foreach (var (c, units) in whole) Assert.Equal(units, r.Differing[c]);
         Assert.Equal(4, r.RoomsInOrder);
-        // and no room the change cannot reach is viewed; Den is, for a door in it that leads to the door the mod changed
-        Assert.Equal(whole.Count + (change.StartsWith("Hall's door", StringComparison.Ordinal) ? 1 : 0), r.RoomsCompared);
+        // and no room the change cannot reach is viewed; the room behind a changed door is, for its door that leads to that one
+        Assert.Equal(whole.Count + (change.Contains("door brings", StringComparison.Ordinal) ? 1 : 0), r.RoomsCompared);
     }
 
     [Theory, MemberData(nameof(Changes))]

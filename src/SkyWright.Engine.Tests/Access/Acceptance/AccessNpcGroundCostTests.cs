@@ -46,6 +46,16 @@ public class AccessNpcGroundCostTests
         Assert.True(on > 0, "no point of the test lies over a triangle");
     }
 
+    /// <summary>The triangles are filed in squares of 64 units. This one ends just short of a square's side, and its edge's tolerance
+    /// holds points just past that side, in a square its corners do not touch.</summary>
+    [Fact]
+    public void A_point_held_by_a_triangles_edge_is_found_across_the_side_of_a_grid_square()
+    {
+        var t = T(63, 10, 63.9998f, 10, 63.9998f, 11);
+        Assert.True(AccessNpcGround.InPlan(t.Item1, t.Item2, t.Item3, 64.0002f, 10.5f), "the edge's tolerance no longer reaches past the side of the square");
+        Assert.True(new AccessPlanTriangles([t]).Contains(new(64.0002f, 10.5f)));
+    }
+
     [Theory]
     [InlineData(16)] [InlineData(64)]
     public void Asking_for_walking_ground_tests_the_triangles_near_the_point_however_large_the_room(int side)
@@ -84,6 +94,19 @@ public class AccessNpcGroundCostTests
         var g = RealShapes.Ground(s, room);
         Assert.Contains(g.Reach(West(g), AccessPass.Generous), k => g.Samples[k].P.X > 400);
         Assert.DoesNotContain(g.Reach(West(g), AccessPass.Generous, strips: false), k => g.Samples[k].P.X > 262);
+    }
+
+    [Fact]
+    public void Each_strip_has_its_own_ways_out()
+    {
+        // three grounds in a row, each joined to the next by a thin strip of its own
+        using var s = new Scene("Gc4");
+        var room = s.F.Room("Yard");
+        s.F.Master.Floor(room, 0, 0, 1024, 512);
+        s.F.Master.Navmesh(room, NavShape.Grid(0, 0, 256, 512, 0).AddGrid(256, 0, 262, 512, 0).AddGrid(262, 0, 518, 512, 0)
+                                         .AddGrid(518, 0, 524, 512, 0).AddGrid(524, 0, 780, 512, 0));
+        var g = RealShapes.Ground(s, room);
+        Assert.Contains(g.Reach(West(g), AccessPass.Generous), k => g.Samples[k].P.X > 700);
     }
 
     [Fact]
