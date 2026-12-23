@@ -58,56 +58,22 @@ public static class AccessSavedResults
         string text = JsonSerializer.Serialize(new JsonObject { ["sha256"] = AccessSavedKey.Of(body), ["body"] = body }, Options);
         string folder = FolderOf(dir, room.Room);
         Directory.CreateDirectory(folder);
-        // each writer its own temporary file in the room's folder, put in place in one step: a reader sees the old file or the new
-        // one, never part of one; of two writers of one key the last to finish wins, and both write a valid result for the key
-        string path = Path.Combine(folder, key + ".json"), tmp = Path.Combine(folder, $"{key}.json.{Environment.ProcessId}-{Guid.NewGuid():N}{TempSuffix}");
-        try
-        {
-            File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            for (int tries = 0; ; tries++)
-                try { File.Move(tmp, path, overwrite: true); break; }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && tries < 40) { Thread.Sleep(5 + tries * 5); }
-        }
-        finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+        // each writer its own temporary file in the room's folder, put in place in one step (AccessSavedFile.Replace): a reader sees
+        // the old file or the new one, never part of one; of two writers of one key the last to finish wins
+        string path = Path.Combine(folder, key + ".json");
+        AccessSavedFile.Replace(path, new UTF8Encoding(false).GetBytes(text));
         return path;
     }
 
     /// <summary>The end of a writer's temporary file name; reads never look at such files.</summary>
-    public const string TempSuffix = ".saving";
+    public const string TempSuffix = AccessSavedFile.TempSuffix;
 
     /// <summary>Remove the temporary files a stopped writer left in the room's folder: only files named as <see cref="Save"/> names
     /// them (a 64-digit key, ".json.", a process id, "-", 32 hex digits, <see cref="TempSuffix"/>) whose process is not running
     /// and that were last written before this process started. Nothing else is touched. Returns how many were removed.</summary>
-    public static int CleanStale(string dir, string room)
-    {
-        string folder = FolderOf(dir, room);
-        int n = 0;
-        try
-        {
-            if (!Directory.Exists(folder)) return 0;
-            DateTime started;
-            using (var me = System.Diagnostics.Process.GetCurrentProcess()) started = me.StartTime.ToUniversalTime();
-            foreach (var f in Directory.GetFiles(folder, "*" + TempSuffix))
-            {
-                var m = StaleName.Match(Path.GetFileName(f));
-                if (!m.Success || !int.TryParse(m.Groups[1].Value, out int pid) || Running(pid) || File.GetLastWriteTimeUtc(f) >= started) continue;
-                try { File.Delete(f); n++; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return n;
-    }
+    public static int CleanStale(string dir, string room) => AccessSavedFile.CleanStale(FolderOf(dir, room), StaleName);
 
     static readonly System.Text.RegularExpressions.Regex StaleName = new(@"^[0-9a-f]{64}\.json\.(\d+)-[0-9a-f]{32}\.saving$");
-
-    static bool Running(int pid)
-    {
-        if (pid == Environment.ProcessId) return true;
-        try { using var p = System.Diagnostics.Process.GetProcessById(pid); return !p.HasExited; }
-        catch (ArgumentException) { return false; }
-        catch (InvalidOperationException) { return false; }
-        catch (System.ComponentModel.Win32Exception) { return true; }
-    }
 
     /// <summary>The saved result of <paramref name="room"/> for <paramref name="key"/>: a hit only when a file of that key
     /// exists, is whole, is of that key and room, and is complete. Otherwise the reason in one sentence ending in "the room is
