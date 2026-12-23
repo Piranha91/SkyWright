@@ -1,0 +1,139 @@
+using System.Text.RegularExpressions;
+using System.Windows.Controls;
+using SkyWright.Engine;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>The access section of the "In the world" list prints the joined file's sentences and composes none (plan 13.116
+/// ruling 1).</summary>
+[Collection("Shell")]
+public class AccessLinesTests
+{
+    static readonly HashSet<string> Nothing = [];
+
+    /// <summary>Every sentence the saved join and recheck hold, and the engine's own count sentence.</summary>
+    static HashSet<string> Sentences(AccessJoinResult j, AccessRecheckResult? r = null)
+    {
+        var all = new HashSet<string>(StringComparer.Ordinal) { j.View };
+        if (AccessCounting.Of(j) is { } c) all.Add(AccessWords.Counts(c));
+        foreach (var w in j.Warnings)
+        {
+            all.UnionWith([w.Words!.Title, w.Words.Repair, .. w.Words.Notes]);
+            foreach (var i in w.Impacts) all.UnionWith([i.Words!.Now, i.Words.Repair, .. i.Words.Notes]);
+        }
+        foreach (var x in j.Rows.Where(x => x.Words is not null)) all.UnionWith([x.Words!.Now, x.Words.Repair, .. x.Words.Notes]);
+        all.UnionWith(j.NotLostWords.Select(x => x.Words));
+        all.UnionWith(j.NotSettledGroups.Select(g => g.Words.Text));
+        if (j.Words is { } v) all.UnionWith([v.Warnings, v.KeepAccess, v.NotSettled]);
+        foreach (var one in j.CheckViews) all.UnionWith(Sentences(one));
+        if (r is not null) all.UnionWith([.. r.Warnings.Select(w => w.Words), .. r.Members.Select(m => m.Words)]);
+        return all;
+    }
+
+    [Theory]
+    [InlineData("both"), InlineData("npc"), InlineData("refused"), InlineData("recheck")]
+    public void Every_line_is_a_sentence_of_the_joined_file(string what)
+    {
+        var saved = what switch { "npc" => AccessSaved.NpcOnly(), "refused" => AccessSaved.OtherInputs(), _ => AccessSaved.Both() };
+        var recheck = what == "recheck" ? AccessSaved.Recheck().Recheck : null;
+        var lines = AccessLines.Of(AccessRows.Of(saved) with { Recheck = recheck }, Nothing);
+        var known = Sentences(saved.Join, recheck);
+        known.UnionWith(saved.Receipts.Select(x => x.Why).OfType<string>());
+        known.UnionWith([AccessLines.Heading, AccessLines.ShowAll]);
+        Assert.Empty(lines.Select(l => l.Text).Where(t => !known.Contains(t)));
+        // and what a modder must see is there: each warning's title and repair, each interaction, the count, what is not settled
+        var shown = lines.Select(l => l.Text).ToHashSet(StringComparer.Ordinal);
+        foreach (var j in saved.Join.CheckViews.Count > 0 ? saved.Join.CheckViews : [saved.Join])
+        {
+            Assert.NotEmpty(j.Warnings);
+            foreach (var w in j.Warnings)
+            {
+                Assert.Contains(w.Words!.Title, shown);
+                Assert.Contains(w.Words.Repair, shown);
+                Assert.All(w.Impacts, i => Assert.Contains(lines, l => l.Text == i.Words!.Now && l.Target == i.Use.Target && l.Cell == i.Cell));
+            }
+            Assert.Contains(j.Words!.Warnings, shown);
+            Assert.All(j.NotSettledGroups, g => Assert.Contains(g.Words.Text, shown));
+        }
+        if (what == "npc") Assert.Contains(AccessSaved.PlayerSkipped, shown);
+        if (recheck is not null) Assert.All(recheck.Members, m => Assert.Contains(m.Words, shown));
+    }
+
+    [Fact]
+    public void A_warnings_other_interactions_fold_and_open_and_a_scan_without_either_check_draws_nothing()
+    {
+        var v = AccessRows.Of(AccessHand.TwentyChairs());
+        Assert.Equal(AccessLines.FoldAt, AccessLines.Of(v, Nothing).Count(l => l.Kind == AccessLineKind.Interaction));
+        Assert.Equal(AccessHand.Route, Assert.Single(AccessLines.Of(v, Nothing), l => l.Kind == AccessLineKind.Fold).Finding);
+        var open = AccessLines.Of(v, new HashSet<string> { AccessHand.Route });
+        Assert.Equal(20, open.Count(l => l.Kind == AccessLineKind.Interaction));
+        Assert.DoesNotContain(open, l => l.Kind == AccessLineKind.Fold);
+        Assert.Empty(AccessLines.Of(AccessRows.Of(AccessSaved.Neither()), Nothing));
+        Assert.Equal("no joined file", Assert.Single(AccessLines.Of(AccessRows.Missing("no joined file"), Nothing), l => l.Kind == AccessLineKind.View).Text);
+    }
+
+    [Fact]
+    public void The_window_lists_every_line_and_the_counts_above_the_list_hold_the_access_warnings()
+    {
+        using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessSaved.Both()));
+        var whole = AccessSaved.Open(f);
+        using var g = new FindingsBundle();
+        var plain = AccessSaved.Open(g).In(ReportMode.LoadOrder);
+        var list = (ListBox)typeof(Shell).GetField("ConflictList", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        Exception? failed = null; List<string> drawn = []; Shell.ListAccount? there = null, gone = null; IReadOnlyList<AccessLine> lines = [];
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var before = (Shell.Bundle, Shell.Ranked, Shell.Findings);
+            try
+            {
+                Shell.Bundle = whole.In(ReportMode.LoadOrder);
+                Shell.Ranked = []; Shell.Findings = [];
+                there = Shell.AccountNow();
+                lines = AccessLines.Of(Shell.Bundle.Access!, Nothing);
+                Shell.FillConflicts();
+                drawn = list.Items.OfType<ListBoxItem>().Where(i => i.Tag is AccessLine).Select(i => ((TextBlock)i.Content).Text).ToList();
+                Shell.Bundle = plain;
+                gone = Shell.AccountNow();
+            }
+            catch (Exception ex) { failed = ex; }
+            finally { (Shell.Bundle, Shell.Ranked, Shell.Findings) = before; Shell.FillConflicts(); }
+        });
+        Assert.True(failed is null, "the list did not draw: " + failed);
+        Assert.Equal(lines.Where(l => l.Kind != AccessLineKind.Heading).Select(l => l.Text), drawn);
+        Assert.Equal((3, 3), (there!.Found - gone!.Found, there.Listed - gone.Listed));
+    }
+
+    /// <summary>The parts the access sentences are made of (the findings lane's list, "Sentences, each once"): none may be
+    /// written in the app's own code, where it would be a second owner of the sentence.</summary>
+    static readonly string[] Parts =
+    [
+        " the walk to ", "clear again once", "'s walk to ", "The walk of ", "There is no room left for",
+        "nowhere left to stand", "is covered from every position", "would start toward", "The approach", "Skyrim itself moved NPCs",
+        "the one chair tested", "the player gets there by a jump", "and counted once", "listed under the whole edit", "are also listed under",
+        "Counted under another check", "Which change blocks it", "so this is not a blocked approach", "another is still clear",
+        "It is not counted as a warning", "No warning lists", "counted under other checks", "with no single change found",
+        "outside this filter", "was measured clear for", "could not be settled", "can walk to", "The player can reach", "Still blocked",
+        "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use",
+        "some of these interactions", "did not come back", "NPC interaction", "player interaction", "in both numbers", "is not in this view",
+        "one check only", "Neither access check",
+    ];
+
+    [Fact]
+    public void No_access_sentence_is_written_in_the_apps_sources()
+    {
+        var root = ReviewSpeedPart2Tests.RepoRoot();
+        // the parts are the engine's: each is in its sources, so a reworded sentence fails here instead of passing unseen
+        var engine = string.Join("\n", Directory.EnumerateFiles(Path.Combine(root, "src", "SkyWright.Engine"), "Access*.cs").Select(File.ReadAllText));
+        Assert.Empty(Parts.Where(p => !engine.Contains(p, StringComparison.Ordinal)));
+        var files = Directory.EnumerateFiles(Path.Combine(root, "_geometry-harness", "workbench"), "*.cs").ToList();
+        Assert.Contains(files, f => Path.GetFileName(f) == "AccessLines.cs");
+        var found = new List<string>();
+        foreach (var f in files)
+            foreach (var (line, n) in File.ReadLines(f).Select((l, i) => (l, i + 1)))
+                if (!Regex.IsMatch(line, @"^\s*//"))
+                    found.AddRange(Parts.Where(p => line.Contains(p, StringComparison.OrdinalIgnoreCase)).Select(p => $"{Path.GetFileName(f)}:{n} '{p}'"));
+        Assert.True(found.Count == 0, "access sentences written in the app: " + string.Join("; ", found));
+    }
+}

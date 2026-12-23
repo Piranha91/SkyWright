@@ -121,6 +121,8 @@ internal static class Shell
     static readonly CheckBox FindingsOnlyRows = new() { Content = "show places with only other issues", Margin = new Thickness(6, 2, 6, 2),
         ToolTip = "places where the checks found other issues (Other issues tab) but no clash between mods" };
     static readonly HashSet<int> ExpandedScenes = new();
+    /// <summary>The access warnings whose every interaction is listed (their fold was clicked), by warning.</summary>
+    static readonly HashSet<string> ExpandedAccess = new(StringComparer.Ordinal);
     internal static string? PendingLand { get => SceneDirector.CurrentTicket.Land; set => SceneDirector.CurrentTicket.Land = value; }            // a reference to land on when the next scene arrives
     internal static Stopwatch? SwitchClock;         // runs from a cell switch's request to the next scene's arrival
     internal static string? SwitchCell;
@@ -442,6 +444,9 @@ internal static class Shell
                 case ListBoxItem { Tag: Scene sc } when sc.BestRank is { } best && Visible.FirstOrDefault(x => x.Rank == best) is { } row: OpenRow(row); break;
                 case ListBoxItem { Tag: RankedFinding f }: SetBanner(new LiveSurface().OpenFinding(f)); break;
                 case ListBoxItem { Tag: FoldTag fold }: ExpandedScenes.Add(fold.Scene); FillConflicts(); break;
+                case ListBoxItem { Tag: AccessLine { Kind: AccessLineKind.Fold, Finding: { } warning } }: ExpandedAccess.Add(warning); FillConflicts(); break;
+                // the object in its room; no route is drawn, because the result holds none
+                case ListBoxItem { Tag: AccessLine { Target: { } target } line }: CurrentRow = null; OpenRef(target, line.Cell); break;
                 case ListBoxItem { Tag: ClashEntry c }:
                     try { SetBanner(ClashList.OpenEntry(c)); } catch (InvalidOperationException ex) { SetBanner(ex.Message); }
                     break;
@@ -1010,6 +1015,8 @@ internal static class Shell
             said.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Why(ListedWhy(account))) { BaselineAlignment = BaselineAlignment.Center });
             ConflictList.Items.Add(new ListBoxItem { Content = said, Foreground = Brushes.DarkGray, Tag = "listed here", Focusable = false });
         }
+        if (Bundle?.Access is { } access)
+            foreach (var line in AccessLines.Of(access, ExpandedAccess)) ConflictList.Items.Add(AccessItem(line));
         if (built is { } view)
         {
             // Findings indexed by rank once; long runs folded; findings-only cells counted unless the toggle lists them
@@ -1031,6 +1038,22 @@ internal static class Shell
         foreach (var e in ReviewList.For(live, Visible, Standings, ShowDecided)) ConflictList.Items.Add(RowItem(e));
         AddOthers(live);
         ConflictsEmpty();
+    }
+
+    /// <summary>A line of the access section; one that opens an object or a fold answers a click, the others do not.</summary>
+    static ListBoxItem AccessItem(AccessLine l)
+    {
+        if (l.Kind == AccessLineKind.Heading) return SectionItem(l.Text);
+        bool opens = l.Kind == AccessLineKind.Fold || l.Target is not null;
+        var text = Wrapped(l.Text);
+        text.Margin = new Thickness(l.Kind switch { AccessLineKind.View => 0, AccessLineKind.Warning => 14, AccessLineKind.Detail when l.Finding is null => 14, _ => 28 }, 0, 0, 0);
+        return new ListBoxItem
+        {
+            Content = text, Tag = l, Focusable = opens, IsHitTestVisible = opens,
+            FontWeight = l.Kind == AccessLineKind.Warning ? FontWeights.SemiBold : FontWeights.Normal,
+            FontStyle = l.Kind == AccessLineKind.Fold ? FontStyles.Italic : FontStyles.Normal,
+            Foreground = l.Kind is AccessLineKind.View or AccessLineKind.Detail ? Brushes.DarkGray : Theme.Brush(Theme.Text),
+        };
     }
 
     /// <summary>A place's heading, with its note (W1i-3: why nothing is drawn under it) beside it in the list's grey note style.</summary>
@@ -1750,7 +1773,7 @@ internal static class Shell
             listedLine = account is null ? null : ListedLine(account), listedWhy = account is null || ListedLine(account) is null ? null : ListedWhy(account),
             // W1g (RW1f-2, WC-6): the Start tab's finished line, its "?" and N in total and per check, as the page draws them
             start = Launcher.FinishedNow(),
-            drawn, drawnFindings,
+            drawn, drawnFindings, access = Bundle?.Access is { } av ? AccessLines.Of(av, ExpandedAccess) : null,
             // RW1-4: the box's words and the other plugins' clashes it lists last (none while it is off)
             box = AllRowsLine(ShowAll && Bundle is not null, others.Count, othersHidden),
             others = others.Select(e => new { rank = e.Row.Rank, identity = e.Row.Row.Identity, check = e.Row.Row.CheckId, a = e.Row.Row.A, b = e.Row.Row.B, cell = e.Row.Row.Cell }).ToList(),
