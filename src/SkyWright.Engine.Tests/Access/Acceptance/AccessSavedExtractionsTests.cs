@@ -296,6 +296,29 @@ public class AccessSavedExtractionsTests
         }
     }
 
+    /// <summary>A loaded extraction reads a room's walking ground from the plugin later, and only while the file is the one that
+    /// was hashed: a plugin changed in between is refused in one sentence, never read as the old one.</summary>
+    [Fact]
+    public void A_plugin_changed_while_its_loaded_extraction_is_in_use_is_refused()
+    {
+        var (s, order, hall, side, _, _, _, _) = AccessRoomsReadingTests.Build();
+        using var _s = s;
+        var scope = ScopeOf("rooms", hall, side);
+        var store = new AccessExtractStore(StoreDir());
+        string path = s.Order.Paths[order[0].Key], name = order[0].FileName;
+        using (var r = new AccessPluginReads(store)) r.Extract(path, name, scope);
+        using (var r = new AccessPluginReads(store))
+        {
+            var e = r.Extract(path, name, scope);
+            Assert.Equal((0, 1), (r.Reads, r.Loaded));
+            int later = e.Cells.First(c => c.Later >= 0).Later;
+            File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+            var ex = Record.Exception(() => e.LaterCell(later));
+            Assert.True(ex is InvalidDataException, $"a plugin changed after it was hashed was read: {ex}");
+            Assert.Equal($"{name} changed on disk while this scan was reading it ({Path.GetFullPath(path)}); run the scan again.", ex.Message);
+        }
+    }
+
     /// <summary>Two writers of one plugin's extraction leave one whole file and a reader meanwhile sees one of the two whole
     /// extractions or none, never part of one; no temporary file is left.</summary>
     [Fact]
