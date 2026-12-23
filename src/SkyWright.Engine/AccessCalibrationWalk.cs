@@ -23,8 +23,62 @@ public sealed record AccessAttempt(string Game, string Round, int Guest, AccessA
 /// <summary>The row and lane whose attempts a count is over, so that no attempt is written twice.</summary>
 public sealed record AccessAttemptsIn(string Row, string Lane);
 
+/// <summary>Whether the NPC's ordinary walk gets through: open (not measured for this use), clear, or blocked. Blocked holds also
+/// where the game then moved the NPC past the obstacle and it sat.</summary>
+public enum AccessWalkAnswer { Open, Clear, Blocked }
+
+/// <summary>The walk's answer for one use, why it is open (null when it is not), and the counts whose trials had this use's own
+/// conditions or value (empty where the answer rests on an end instead of a trial at the value itself).</summary>
+public sealed record AccessWalkReading(AccessWalkAnswer Walk, string? Open, IReadOnlyList<AccessCount> Counts);
+
+/// <summary>What the lab recorded after the walk in one count, for the sentence that tells it: how many attempts, how many the game
+/// moved past the obstacle after a hold, how many it moved over the whole stretch at the start, how many NPCs sat, and in how many
+/// games. It never changes the walk's answer.</summary>
+public sealed record AccessAfterWalk(AccessCount Count, int Attempts, int MovedPastAfterHold, int MovedAtStart, int Sat, int Games);
+
 public sealed partial class AccessCalibration
 {
+    /// <summary>The rows that say whether an NPC's ordinary walk gets through, each with the yes/no answer that means blocked (null: a
+    /// row read at a width or height). The rows of what the game does next are not among them.</summary>
+    static readonly IReadOnlyDictionary<string, string?> WalkRows = new Dictionary<string, string?>(StringComparer.Ordinal)
+    {
+        [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcHeadRoom] = null,
+        [AccessBehaviours.NpcWalkingGroundStrip] = null, [AccessBehaviours.NpcWalkingGroundMissingTriangles] = null, [AccessBehaviours.NpcWalkingGroundGap] = null,
+    };
+
+    /// <summary>The one answer to "does this stop the NPC's walk" for a use: a yes/no row is read by the conditions the claim holds, a
+    /// row of widths or heights at the claim's value, pace and body. A walk that got on only because the game moved the NPC in one
+    /// frame is blocked; what followed is read apart (<see cref="AfterWalk"/>). A row that does not ask about the walk is refused.</summary>
+    public AccessWalkReading WalkFor(string id, AccessScopeClaim claim)
+    {
+        var e = Entry(id);
+        if (!WalkRows.TryGetValue(id, out var blocked)) throw new ArgumentException($"'{id}' does not say whether an NPC's walk gets through");
+        if (blocked is not null)
+        {
+            var holds = claim.Holds ?? new HashSet<string>();
+            var (answer, open) = AnswerFor(id, holds);
+            return new(answer is null ? AccessWalkAnswer.Open : answer == blocked ? AccessWalkAnswer.Blocked : AccessWalkAnswer.Clear, open,
+                       e.Counts.Where(k => k.Conditions.Count > 0 && k.Conditions.All(holds.Contains)).ToList());
+        }
+        if (claim.Value is not { } value || !float.IsFinite(value)) return new(AccessWalkAnswer.Open, Plain($"'{id}' is open for this use, because the use states no value of it."), []);
+        var v = ForScope(id, claim);
+        bool higher = e.Favours == AccessFavours.Higher;
+        // beyond the generous end in the hard direction every attempt failed; at the strict end, or on its easy side, every one passed
+        bool stops = v.Band.Generous is { } g && (SamePoint(value, g) ? !v.Band.GenerousInclusive : higher ? value > g : value < g);
+        bool passes = v.Band.Strict is { } s && (SamePoint(value, s) ? v.Band.StrictInclusive : higher ? value < s : value > s);
+        var at = e.Counts.Where(k => k.At.Count == 1 && SamePoint(k.At[0], value) && k.Scope?.Pace == claim.Pace
+                                     && (k.Actor is null || claim.Actor is { } a && k.Actor.Matches(a))).ToList();
+        if (stops != passes) return new(stops ? AccessWalkAnswer.Blocked : AccessWalkAnswer.Clear, null, at);
+        return new(AccessWalkAnswer.Open, v.StrictHeldOpen ?? v.GenerousHeldOpen
+                   ?? Plain($"'{id}' at {Num(value)} {e.Unit} is open for this use: it lies between the values its trials settled."), at);
+    }
+
+    /// <summary>What followed the walk in the counts behind an answer, one entry for each count whose attempts are listed. It is
+    /// evidence for the sentence that tells it and no answer: the walk stays blocked where the game moved the NPC past.</summary>
+    public IReadOnlyList<AccessAfterWalk> AfterWalk(AccessWalkReading walk) =>
+        walk.Counts.Where(k => k.Attempts.Count > 0).Select(k => new AccessAfterWalk(k, k.Attempts.Count, k.Attempts.Count(MovedPastAfterHold), k.Attempts.Count(a => a.Moves.Any(m => m.AtStart)),
+                                                                                    k.Attempts.Count(a => a.SatAt is not null), GamesOf([k]))).ToList();
+
     /// <summary>Whether a count settles its own case by the lab's rule: scored, not held open, at least four attempts over at least
     /// two games, every one with the same outcome.</summary>
     static bool OneOutcome(AccessCount k) =>
@@ -80,6 +134,11 @@ public sealed partial class AccessCalibration
             if (ats.ValueKind != JsonValueKind.Array || ats.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.Object)) throw Refuse(source, $"the attempts of {what} are not a list");
             if (other is not null || lane.Length == 0) throw Refuse(source, $"{what} lists its attempts without naming their lane, or beside another row that lists them");
             foreach (var a in ats.EnumerateArray()) attempts.Add(Attempt(a, id, what, source));
+            // a row counts what its own question asks, and a walk that needed the game's move is blocked whichever way it is counted
+            if (!WalkRows.TryGetValue(id.Split('@')[0], out var blocked)) throw Refuse(source, $"{what} lists attempts, and its row does not ask whether the walk gets through");
+            int through = attempts.Count(a => a.Walk == AccessAttemptWalk.Walked);
+            if (attempts.Count == denominator && numerator != (blocked == "yes" ? denominator - through : through))
+                throw Refuse(source, $"{what} counts {numerator} of {denominator}, and in its attempts {through} of {denominator} walked through");
             if (attempts.Count != denominator || games.Any(g => attempts.Count(a => a.Game == g.Game) != g.Trials))
                 throw Refuse(source, $"the attempts listed in {what} are not the {denominator} trials of its games");
             if (attempts.GroupBy(a => (a.Game, a.Round, a.Guest)).Any(g => g.Count() > 1)) throw Refuse(source, $"{what} lists one attempt twice");
@@ -105,6 +164,8 @@ public sealed partial class AccessCalibration
                 moves.Add(new AccessGameStep(Need(m, "at"), Need(m, "length"), Need(m, "ms"), Need(m, "sideways"), Need(m, "from"), Need(m, "to"), lands == "past", after == "start"));
             }
         }
+        if (walk != AccessAttemptWalk.Blocked && moves.Count > 0)
+            throw Refuse(source, $"an attempt of {what} records a move by the game and does not say the walk was blocked");
         return new AccessAttempt(Str(a, "game", source), Str(a, "round", source), Whole("guest"), walk, Number(a, "approachSpeed", what, source), Number(a, "contactToMove", what, source),
                                  Number(a, "farthestFromFace", what, source), Whole("skippedWhileHeld"), Whole("skippedInWatch"), moves, Number(a, "satAt", what, source));
     }
