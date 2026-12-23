@@ -20,9 +20,12 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
 
     /// <summary>The body of one pass for NPCs the head-room row's ends <paramref name="headRoom"/> speak for (from
     /// <see cref="HeadRoomSpeaksFor"/>; null: they speak for no NPC the use is for, so its head room is open).</summary>
-    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass, AccessBand? headRoom = null)
+    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass, AccessBand? headRoom = null) => Of(cal, pass, new AccessNpcWalker(headRoom));
+
+    /// <summary>The body of one pass for the NPCs <paramref name="who"/> states.</summary>
+    public static AccessNpcBody Of(AccessCalibration cal, AccessPass pass, AccessNpcWalker who)
     {
-        bool strict = pass == AccessPass.Strict;
+        bool strict = pass == AccessPass.Strict; var headRoom = who.HeadRoom;
         var step = cal.ForVerdict(AccessBehaviours.NpcStepUp).Band;
         var flt = cal.ForVerdict(AccessBehaviours.NpcFloatWall).Band;
         float stepUp = (strict ? step.Strict : step.Generous) ?? (strict ? 0 : float.PositiveInfinity);
@@ -36,9 +39,19 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         bool known = end is not null;
         float top = known ? end!.Value : strict ? float.PositiveInfinity : stepUp;
         bool under = !known || (strict ? headRoom!.StrictInclusive : headRoom!.GenerousInclusive);
-        float radius = strict ? cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, StrictPathLineRule) ?? 0 : 0;
+        // the opening a body needs comes from the two ends of npc.corridor-gap (the narrowest width walked through every time, the
+        // widest refused every time), read for this walk: its trials met the opening on its centre line, which no walk over a
+        // raster can state, so for a room the row is open and the generous body needs no width. The strict body never takes an
+        // opening narrower than the one the trials passed at their best, whatever the walk states
+        var gap = cal.ForScope(AccessBehaviours.NpcCorridorGap, new AccessScopeClaim(who.StandardBody ? Standard : null, Holds: who.Holds,
+                                                                                    Pace: cal.Entry(AccessBehaviours.NpcCorridorGap).UnderLabRule ? AccessPace.Walk : null)).Band;
+        float radius = !strict ? who.Point ? 0 : (gap.Generous ?? 0) / 2
+            : MathF.Max(cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, StrictPathLineRule) ?? 0, (gap.Strict ?? cal.Entry(AccessBehaviours.NpcCorridorGap).Band.Strict ?? 0) / 2);
         return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under);
     }
+
+    /// <summary>The standard adult body of the lab's trials, walking.</summary>
+    public static readonly AccessActorScope Standard = new(AccessNpcBodyKind.Adult, 1.03f, 1f, 1f, AccessUnderside.Flat, AccessGait.Walk);
 
     /// <summary>What the head-room row says for a use whose verdict speaks for <paramref name="actors"/> (plan 13.55 (1), 13.71
     /// (4)). THE ONE PLACE THE ROW'S SCOPE IS TESTED: each NPC's body is claimed through the calibration's
@@ -103,6 +116,34 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         top > feet && !WalksUnder(underside - feet) && (top - feet > StepUp || lowest - feet > FloatWall);
 }
 
+/// <summary>The NPCs one walk is for, as the calibration's rows ask about them: the head-room band that speaks for them (null: open),
+/// and whether every one of them is the standard adult body, or one of the bodies of the head-room trials, sent by its package.
+/// The other conditions of the lab's trials (a wall that is one box with no collision layer, the one chair) are never stated:
+/// a room's objects are not the trials'.</summary>
+public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = false, bool MeasuredBody = false)
+{
+    /// <summary>Not a body but a point, to tell a narrow opening from a closed one: the generous pass needs no width.</summary>
+    internal bool Point { get; init; }
+
+    public static readonly AccessNpcWalker Unknown = new((AccessBand?)null);
+
+    /// <summary>The conditions of the trials this walk meets, by the calibration's own names (<see cref="AccessScopeConditions"/>).</summary>
+    public IReadOnlySet<string> Holds => _holds ??= new[] { (StandardBody, AccessScopeConditions.StandardBodyWalking), (MeasuredBody, AccessScopeConditions.HeadRoomBodyWalking) }
+        .Where(x => x.Item1).Select(x => x.Item2).ToHashSet(StringComparer.Ordinal);
+    IReadOnlySet<string>? _holds;
+
+    public static AccessNpcWalker Of(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors, AccessHeadRoomScope head)
+    {
+        bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.RaceHeight is { } race && a.OwnHeight is { } own
+            && is_(new AccessActorScope(a.Body, race, own, a.PlacedScale, AccessUnderside.Flat, AccessGait.Walk)));
+        var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo?.Actors ?? [];
+        return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))));
+    }
+
+    public bool Equals(AccessNpcWalker? o) => o is not null && Equals(HeadRoom, o.HeadRoom) && StandardBody == o.StandardBody && MeasuredBody == o.MeasuredBody && Point == o.Point;
+    public override int GetHashCode() => HashCode.Combine(HeadRoom, StandardBody, MeasuredBody, Point);
+}
+
 /// <summary>What the head-room row says for one use (<see cref="AccessNpcBody.HeadRoomSpeaksFor"/>): the band its ends give,
 /// and where they do not speak for every NPC the use is for, the first such NPC (null: none, or no NPC listed) and the code of
 /// the reason.</summary>
@@ -162,7 +203,8 @@ public sealed class AccessNpcMoveStore(AccessScene scene, AccessCalibration cali
 /// body of the pass (the actor's movement profile: the pass, the path-line radius, the step, the floating-wall end and the
 /// head-room top, from the calibration's ends and the actor's standing height), whether unread shapes stop it, the links it
 /// may cross (the permissions: stored links only, or any link), and whether it crosses strips of thin walking ground and gaps.</summary>
-internal readonly record struct AccessNpcMoveRules(AccessNpcBody Body, bool Unread, AccessPass Links, bool Strips, bool Gaps);
+/// <paramref name="Solids"/>: what the calibration's yes/no rows answer for this walk (a wall, each layer).
+internal readonly record struct AccessNpcMoveRules(AccessNpcBody Body, bool Unread, AccessPass Links, bool Strips, bool Gaps, string Solids);
 
 /// <summary>One sample of walking ground: its raster square, its point on the navmesh and the triangle it lies in.</summary>
 public readonly record struct AccessGroundSample(int I, int J, Vector3 P, NavGraph.TriRef Tri);
@@ -214,13 +256,22 @@ public sealed class AccessNpcGround
     IEnumerable<int> EverySample() { SampleScans++; return Enumerable.Range(0, _samples.Count); }
 
     /// <summary>The head-room row's band for the NPCs this ground's bodies are for (null: open, it speaks for none of them).</summary>
-    public AccessBand? HeadRoomBand { get; }
+    public AccessBand? HeadRoomBand => Walker.HeadRoom;
+    /// <summary>This room walked by a point instead of the generous body.</summary>
+    public AccessNpcGround Slim => _slim ??= Body(AccessPass.Generous).Radius == 0 ? this : new AccessNpcGround(this, Walker with { Point = true });
+    AccessNpcGround? _slim;
+
+    /// <summary>The NPCs this ground's bodies are for.</summary>
+    public AccessNpcWalker Walker { get; }
 
     public AccessNpcGround(AccessScene scene, AccessCalibration cal, AccessBand? headRoom = null, AccessNpcMoveStore? moves = null)
+        : this(scene, cal, new AccessNpcWalker(headRoom), moves) { }
+
+    public AccessNpcGround(AccessScene scene, AccessCalibration cal, AccessNpcWalker walker, AccessNpcMoveStore? moves = null)
     {
         if (moves is not null && (!ReferenceEquals(moves.Scene, scene) || !ReferenceEquals(moves.Calibration, cal)))
             throw new ArgumentException("The saved NPC moves belong to another room or calibration; this is a fault in SkyWright, please report it.", nameof(moves));
-        Scene = scene; _cal = cal; HeadRoomBand = headRoom;
+        Scene = scene; _cal = cal; Walker = walker;
         _moves = moves ?? new AccessNpcMoveStore(scene, cal);
         _samples = new(); _at = new(); _owners = new();
         var navs = scene.Navmeshes.Where(n => !n.Geometry.Deleted).ToDictionary(n => n.Geometry.FormKey, n => n.Geometry);
@@ -259,11 +310,11 @@ public sealed class AccessNpcGround
         _plan = new AccessPlanTriangles(_stored.Values.Select(n => (n.A, n.B, n.C)));
     }
 
-    /// <summary>The same walking ground for NPCs of another head-room band: the samples, the navmesh, the thin strips and the
+    /// <summary>The same walking ground for other NPCs: the samples, the navmesh, the thin strips and the
     /// solids' owners are the room's and are shared; only what depends on the body is worked out again.</summary>
-    public AccessNpcGround(AccessNpcGround room, AccessBand? headRoom)
+    public AccessNpcGround(AccessNpcGround room, AccessNpcWalker walker)
     {
-        Scene = room.Scene; _cal = room._cal; HeadRoomBand = headRoom; _moves = room._moves;
+        Scene = room.Scene; _cal = room._cal; Walker = walker; _moves = room._moves;
         _samples = room._samples; _at = room._at; _owners = room._owners; _stored = room._stored; _all = room._all;
         (_minX, _minY, _maxX, _maxY) = (room._minX, room._minY, room._maxX, room._maxY);
         _portals = room._portals; _plan = room._plan;
@@ -289,7 +340,22 @@ public sealed class AccessNpcGround
     /// <summary>Whether the calibration settles that a solid standing on intact walking ground stops an NPC
     /// (npc.wall-on-walking-ground). While it is open the generous pass lets every solid stand aside (plan 2.4: unknowns
     /// resolve for access) and the strict pass keeps them.</summary>
-    public bool WallsStop => _cal.IsSettled(AccessBehaviours.NpcWallOnWalkingGround) && _cal.Entry(AccessBehaviours.NpcWallOnWalkingGround).Answer == "yes";
+    public bool WallsStop => _cal.AnswerFor(AccessBehaviours.NpcWallOnWalkingGround, Walker.Holds).Answer == "yes";
+
+    /// <summary>What the calibration answers for a collision layer and this walk: a row whose answer holds only under the
+    /// conditions of its trials is open for a walk that does not state them.</summary>
+    LayerAnswer LayerFor(string layer)
+    {
+        if (_layerFor.TryGetValue(layer, out var a)) return a;
+        var row = _cal.Entries.Values.FirstOrDefault(e => e.Layer == layer && e.Actor == AccessActorField.Npc && e.Effect == AccessLayerEffect.BlocksBody);
+        return _layerFor[layer] = row is null ? LayerAnswer.Open : _cal.AnswerFor(row.Id, Walker.Holds).Answer switch { "yes" => LayerAnswer.Yes, "no" => LayerAnswer.No, _ => LayerAnswer.Open };
+    }
+    readonly Dictionary<string, LayerAnswer> _layerFor = new(StringComparer.Ordinal);
+
+    /// <summary>The yes/no answers the moves of this walk rest on, and both passes' bodies (an object's joined shape is read over the
+    /// wider of the two): part of what saved moves are kept under.</summary>
+    string Solids => _solids ??= Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + WallsStop + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
+    string? _solids;
 
     /// <summary>Whether no solid stops this pass, whatever its layer: the body's space is then not searched at all.</summary>
     bool NoSolidStops(AccessPass pass) => pass == AccessPass.Generous && !(_wallsStop ??= WallsStop);
@@ -297,7 +363,7 @@ public sealed class AccessNpcGround
 
     /// <summary>What the calibration says of a reference's layers, as one word for a comparison between setups.</summary>
     internal string LayerAnswers(int owner) =>
-        _owners.TryGetValue(owner, out var o) ? string.Join(",", o.Layers.Select(l => _cal.LayerEffect(l, AccessActorField.Npc, AccessLayerEffect.BlocksBody).ToString()).Distinct().Order(StringComparer.Ordinal)) : "";
+        _owners.TryGetValue(owner, out var o) ? string.Join(",", o.Layers.Select(l => LayerFor(l).ToString()).Distinct().Order(StringComparer.Ordinal)) : "";
     internal bool IsLoadDoor(int owner) => _portals.Contains(owner);
     internal Vector2 RasterOrigin => new(_minX, _minY);
 
@@ -348,7 +414,7 @@ public sealed class AccessNpcGround
         return covered;
     }
 
-    public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass, HeadRoomBand);
+    public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass, Walker);
 
     /// <summary>Whether a reference's collision stops an NPC in this pass by its layers: a layer the calibration says blocks
     /// the body does in both passes; an open one only in the strict pass.</summary>
@@ -358,7 +424,7 @@ public sealed class AccessNpcGround
         if (NoSolidStops(pass)) return false;
         foreach (var layer in o.Layers)
         {
-            var a = _cal.LayerEffect(layer, AccessActorField.Npc, AccessLayerEffect.BlocksBody);
+            var a = LayerFor(layer);
             if (a == LayerAnswer.Yes || a == LayerAnswer.Open && pass == AccessPass.Strict) return true;
         }
         return false;
@@ -377,7 +443,7 @@ public sealed class AccessNpcGround
 
     /// <summary>Whether the calibration settles that a reference's collision stops an NPC by its layers.</summary>
     bool LayerSettled(int owner) => _owners.TryGetValue(owner, out var o) && !_portals.Contains(owner)
-        && o.Layers.Any(l => _cal.LayerEffect(l, AccessActorField.Npc, AccessLayerEffect.BlocksBody) == LayerAnswer.Yes);
+        && o.Layers.Any(l => LayerFor(l) == LayerAnswer.Yes);
 
     /// <summary>The underside and top of a reference's collision, and the middle of its plan (what a reason may state of the
     /// object; whether it stops a body is decided by the runs in the body's space, never by these bounds).</summary>
@@ -1031,7 +1097,7 @@ public sealed class AccessNpcGround
     /// is dropped, as a walk drops it.</summary>
     AccessNpcReach Looked(IReadOnlyList<int> from, AccessPass pass, bool unread, AccessPass links, bool cross, bool gaps)
     {
-        var rules = new AccessNpcMoveRules(Body(pass), unread, links, cross, gaps);
+        var rules = new AccessNpcMoveRules(Body(pass), unread, links, cross, gaps, Solids);
         // the starts of a room are the same lists use after use (each found once)
         if (_looked.TryGetValue((from, rules), out var hit)) return hit;
         var w = _work[pass];
@@ -1094,7 +1160,7 @@ public sealed class AccessNpcGround
 
     /// <summary>The pieces, samples grouped and moves kept of the default rules of a pass in this ground's room table.</summary>
     public (int Pieces, int Samples, long Moves) TableSize(AccessPass pass) =>
-        _moves.Tables.TryGetValue(new AccessNpcMoveRules(Body(pass), true, pass, pass == AccessPass.Generous, true), out var t) ? (t.Pieces, t.SamplesGrouped, t.Moves) : default;
+        _moves.Tables.TryGetValue(new AccessNpcMoveRules(Body(pass), true, pass, pass == AccessPass.Generous, true, Solids), out var t) ? (t.Pieces, t.SamplesGrouped, t.Moves) : default;
 
     /// <summary>Of the samples of <paramref name="reach"/> (a whole reach of this pass, so no move leaves it), those from which a
     /// body of the pass gets to one of <paramref name="goal"/>, each move taken in its own direction (plan 13.111 ruling 2).</summary>
@@ -1102,7 +1168,7 @@ public sealed class AccessNpcGround
     {
         if (reach is AccessNpcReach looked) return looked.Table.LeadingTo(looked, goal);
         var ok = Passable(pass, true);
-        var rules = new AccessNpcMoveRules(Body(pass), true, pass, pass == AccessPass.Generous, true);
+        var rules = new AccessNpcMoveRules(Body(pass), true, pass, pass == AccessPass.Generous, true, Solids);
         var saved = _moves.Moves.TryGetValue(rules, out var m) ? m : _moves.Moves[rules] = new int[]?[_samples.Count];
         var into = new Dictionary<int, List<int>>();
         foreach (var k in reach)
@@ -1201,7 +1267,7 @@ public sealed class AccessNpcGround
     {
         if (!SavedMoves) return WalkTestingEachMove(from, pass, unread, links, cross, gaps);
         var ok = Passable(pass, unread);
-        var rules = new AccessNpcMoveRules(Body(pass), unread, links ?? pass, cross, gaps);
+        var rules = new AccessNpcMoveRules(Body(pass), unread, links ?? pass, cross, gaps, Solids);
         var saved = _moves.Moves.TryGetValue(rules, out var m) ? m : _moves.Moves[rules] = new int[]?[_samples.Count];
         var seen = new HashSet<int>(); var q = new Queue<int>();
         foreach (var f in from) if (ok[f] && seen.Add(f)) q.Enqueue(f);

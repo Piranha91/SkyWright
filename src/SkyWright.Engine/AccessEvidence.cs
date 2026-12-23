@@ -86,6 +86,8 @@ public sealed record AccessRoomTableWork(string Setup, string Cell, AccessPass P
 public sealed record AccessRoomCost(string Cell, int Uses, double Seconds, double ReadingSeconds, double TableSeconds, double NamingSeconds, double SlowestLaterUse)
 {
     /// <summary>Seconds per use beside reading, tables and naming.</summary>
+    /// <summary>Of <see cref="TableSeconds"/>, what telling a narrow opening beside a seat from a closed side took.</summary>
+    public double NarrowOpeningSeconds { get; init; }
     public double SecondsPerUse => Uses == 0 ? 0 : Math.Max(0, Seconds - ReadingSeconds - TableSeconds - NamingSeconds) / Uses;
 }
 

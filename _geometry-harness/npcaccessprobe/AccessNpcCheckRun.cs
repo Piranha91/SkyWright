@@ -245,9 +245,9 @@ public static class AccessNpcCheckRun
         string I(IFormattable v, string f) => v.ToString(f, CultureInfo.InvariantCulture);
         foreach (var t in result.SearchWork.Tables)
             md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Setup}, {t.Pass} | {t.Samples:N0} | {t.Starts:N0} | {t.Pieces:N0} | {t.SamplesGrouped:N0} | {t.Moves:N0} | {t.BodyTests:N0} | {I(t.TableSeconds, "0.00")} | {t.SampleScans:N0} | {(t.BytesReleased == 0 ? "-" : I(t.BytesReleased / 1048576.0, "0.0"))} |");
-        md.AppendLine("\n| room | uses | s | reading s | tables s | naming why s | s per use beside these | slowest later use s |\n|---|---|---|---|---|---|---|---|");
+        md.AppendLine("\n| room | uses | s | reading s | tables s | of it, narrow openings s | naming why s | s per use beside these | slowest later use s |\n|---|---|---|---|---|---|---|---|---|");
         foreach (var t in result.SearchWork.Rooms)
-            md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Uses:N0} | {I(t.Seconds, "0.00")} | {I(t.ReadingSeconds, "0.00")} | {I(t.TableSeconds, "0.00")} | {I(t.NamingSeconds, "0.00")} | {I(t.SecondsPerUse, "0.0000")} | {I(t.SlowestLaterUse, "0.00")} |");
+            md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Uses:N0} | {I(t.Seconds, "0.00")} | {I(t.ReadingSeconds, "0.00")} | {I(t.TableSeconds, "0.00")} | {I(t.NarrowOpeningSeconds, "0.00")} | {I(t.NamingSeconds, "0.00")} | {I(t.SecondsPerUse, "0.0000")} | {I(t.SlowestLaterUse, "0.00")} |");
         if (result.SearchWork.Shares.Count > 0)
         {
             md.AppendLine("\n| room | samples | differ between the setups | share | surface | layer answer | load door | shape not read | navmesh link | same raster |\n|---|---|---|---|---|---|---|---|---|---|");

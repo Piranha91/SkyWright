@@ -1,0 +1,250 @@
+using System.Reflection;
+using System.Text.Json.Nodes;
+using System.Numerics;
+using SkyWright.Engine;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+// Brief S2 turn 14 items 7 to 10: the calibration's rows are asked with the conditions a walk really meets, each setup is measured
+// with its own NPCs, and an unknown entry side or an unknown start never makes a loss.
+
+public class AccessWalkerTests
+{
+    /// <summary>The diagnostic calibration, with a change to one row's JSON.</summary>
+    static AccessCalibration With(Action<Func<string, JsonObject>> change)
+    {
+        var path = Path.Combine(Path.GetDirectoryName(Contracts.AccessCalibrationTests.TestPath())!, "test-diagnostic-solids.json");
+        var doc = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        change(id => doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == id));
+        return AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-walker.json", allowTest: true);
+    }
+
+    static JsonObject Conditions(params string[] names) => new() { ["conditions"] = new JsonArray([.. names.Select(n => (JsonNode)n)]) };
+
+    /// <summary>The guest's task on a chair the hall's cross wall, a selected plugin's, cuts off.</summary>
+    static string Walled(string prefix, AccessCalibration cal, (float Race, float Own, AccessNpcBodyKind Body)? body = null)
+    {
+        var s = new Scene(prefix);
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var (npc, packs) = s.F.Npc("Guest", chair);
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        s.L(packs[0], "guest task");
+        if (body is { } b) s.Bodies[npc] = b;
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(600, 0), new Vector2(600, 512)), "wall");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, wall]) with { Calibration = cal });
+        return AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null));
+    }
+
+    [Fact]
+    public void A_wall_row_measured_on_the_standard_body_stops_that_body_and_is_open_for_another()
+    {
+        var cal = With(row => row(AccessBehaviours.NpcWallOnWalkingGround)["appliesTo"] = Conditions(AccessScopeConditions.StandardBodyWalking));
+        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Walled("Wk1", cal));
+        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk2", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
+    }
+
+    [Fact]
+    public void A_wall_row_measured_on_one_box_across_the_only_way_is_open_for_every_wall_of_a_room()
+    {
+        var cal = With(row => row(AccessBehaviours.NpcWallOnWalkingGround)["appliesTo"] =
+            Conditions(AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.StandardBodyWalking));
+        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk3", cal));
+    }
+
+    [Fact]
+    public void A_layer_row_measured_on_the_standard_body_is_open_for_another()
+    {
+        var cal = With(row => row("layers.static.blocks-npc-body")["appliesTo"] = Conditions(AccessScopeConditions.StandardBodyWalking));
+        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Walled("Wk4", cal));
+        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk5", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
+    }
+
+    [Theory]
+    [InlineData(60, 56)]
+    [InlineData(48, 44)]
+    public void The_opening_each_body_needs_is_read_from_the_corridor_rows_two_ends(float passed, float refused)
+    {
+        var cal = With(row =>
+        {
+            var gap = row(AccessBehaviours.NpcCorridorGap);
+            gap["status"] = "band"; gap["strict"] = passed; gap["strictInclusive"] = true; gap["generous"] = refused; gap["generousInclusive"] = false;
+            gap.Remove("appliesTo");
+            if (gap["evidence"] is JsonArray ev && ev.Count == 0) ev.Add("test: ends declared");
+        });
+        Assert.Equal(passed, 2 * AccessNpcBody.Of(cal, AccessPass.Strict).Radius);
+        Assert.Equal(refused, 2 * AccessNpcBody.Of(cal, AccessPass.Generous).Radius);
+    }
+
+    [Fact]
+    public void The_shipped_corridor_row_gives_the_strict_body_48_and_no_width_a_room_could_lose_a_use_on()
+    {
+        var shipped = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath);
+        Assert.Equal(48, 2 * AccessNpcBody.Of(shipped, AccessPass.Strict).Radius);
+        Assert.Equal(0, AccessNpcBody.Of(shipped, AccessPass.Generous).Radius);
+    }
+
+    /// <summary>A scene source whose earlier setup gives a use's NPCs as <paramref name="then"/> makes them.</summary>
+    sealed class ThenActors(IAccessSceneSource inner, Func<AccessUseActor, AccessUseActor> then) : IAccessSceneSource
+    {
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => Hook(arm, inner.Build(arm, undo));
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => Hook(arm, inner.Build(arm, undo, baseline));
+        AccessArmBuild Hook(string arm, AccessArmBuild b) => b.View is null || arm == AccessArms.Combined ? b : b with { View = new View(b.View, then) };
+
+        sealed class View(IAccessArmView v, Func<AccessUseActor, AccessUseActor> then) : IAccessArmView
+        {
+            public IReadOnlyList<string> Cells => v.Cells;
+            public AccessScene? Scene(string cell) => v.Scene(cell);
+            public IReadOnlyList<AccessCandidateUse> Uses(string cell) => [.. v.Uses(cell).Select(u => u with { Actors = u.Actors?.Select(then).ToList() })];
+            public IReadOnlyList<AccessArrival> Arrivals(string cell) => v.Arrivals(cell);
+            public string? CellOf(Mutagen.Bethesda.Plugins.FormKey reference) => v.CellOf(reference);
+            public string Name(Mutagen.Bethesda.Plugins.FormKey reference) => v.Name(reference);
+            public string Place(string cell) => v.Place(cell);
+        }
+    }
+
+    [Fact]
+    public void The_earlier_setup_is_measured_with_the_earlier_setups_own_body()
+    {
+        // A beam of the master's 150 u over the hall; the head room is known for the standard body alone. A mod makes the guest taller
+        // and shuts the hall. Before the mod the guest was the standard body and walked under the beam, so the walk is lost. With
+        // the taller guest put into the earlier setup nothing would be known of the way there, and the loss would be missed.
+        var s = new Scene("Wk6");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var (npc, packs) = s.F.Npc("Guest", chair);
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        s.L(packs[0], "guest task");
+        s.Bodies[npc] = (1.03f, 1.15f, AccessNpcBodyKind.Adult);
+        s.L(s.F.Master.Solid(hall, new Vector3(600, 256, 150), new Vector3(32, 512, 16)), "beam");
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(700, 0), new Vector2(700, 512)), "wall");
+        var input = s.Input(Cal.Test, [s.F.Master, wall]) with { Calibration = HeadRoom.Given(scoped: true) };
+        string Line(AccessCheckInput i) => AccessHeadRoomTests.Line(s, NpcAccessCheck.Run(i).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null));
+        Assert.StartsWith("NotAssessed", Line(input));
+        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Line(input with { Scenes = new ThenActors(input.Scenes!, a => a with { OwnHeight = 1f }) }));
+    }
+
+    /// <summary>One room's own use of a chair with the given entries, its front closed off by a selected plugin's walls where
+    /// <paramref name="front"/>, else the hall cut across.</summary>
+    static string Seat(string prefix, AccessCalibration cal, string? sides, bool front)
+    {
+        var s = new Scene(prefix);
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 300, s.F.Chair("Seat", sides is null ? [] : [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", sides)]))[0];
+        s.Focus(chair);
+        var mod = s.F.Plugin("Mod");
+        if (front)
+        {
+            // a solid that fills the ground before the seat and just round it: nobody gets within the entry band of its front, and
+            // the ground behind it stays open, near enough for a side entry
+            s.L(mod.Solid(hall, new Vector3(960, 258, 0), new Vector3(120, 144, 256)), "front block");
+        }
+        else s.L(mod.Wall(hall, new Vector2(600, 0), new Vector2(600, 512)), "wall");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod]) with { Calibration = cal });
+        return string.Join(" / ", r.Uses.Where(x => s.InFocus(x.Use.Target)).Select(u => AccessHeadRoomTests.Line(s, u)));
+    }
+
+    static AccessCalibration SidesOpen() => With(row =>
+    {
+        var e = row(AccessBehaviours.SeatEntrySideSense);
+        e["status"] = "open"; e.Remove("answer");
+    });
+
+    [Fact]
+    public void A_seat_whose_only_entry_side_is_unknown_is_not_settled_and_not_out_of_reach_before()
+    {
+        var line = Seat("Wk7", SidesOpen(), "Left", front: false);
+        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint: EntrySideSenseUnmeasured", line);
+    }
+
+    [Fact]
+    public void A_seat_that_names_no_entry_side_is_not_settled_with_a_reason_of_its_own()
+    {
+        var line = Seat("Wk8", With(_ => { }), null, front: false);
+        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint: SeatNamesNoEntrySide", line);
+    }
+
+    [Fact]
+    public void A_seat_whose_front_is_closed_and_whose_other_side_is_unknown_is_not_lost()
+    {
+        var line = Seat("Wk9", SidesOpen(), "Front, Left", front: true);
+        Assert.True(line.StartsWith("NotAssessed at WalkingGroundAtUsePoint: EntrySideSenseUnmeasured", StringComparison.Ordinal), line);
+        // where nobody gets near the seat at all, the unknown side changes nothing: the loss stands
+        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Seat("Wka", SidesOpen(), "Front, Left", front: false));
+    }
+
+    [Fact]
+    public void A_use_whose_only_NPC_now_starts_inside_an_object_is_not_lost()
+    {
+        var s = new Scene("Wkb");
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room");
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest");
+        s.L(s.F.Master.Actor(room, npc, new Vector3(96, 128, 0)), "guest");
+        var cover = s.F.Plugin("Cover");
+        s.L(cover.Solid(room, new Vector3(96, 128, 0), new Vector3(96, 96, 128)), "cover");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, cover]));
+        var line = AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is null));
+        Assert.StartsWith("NotAssessed at Start: NpcStartObstructed actor=guest", line);
+        Assert.Contains("object=cover", line);
+    }
+
+    [Fact]
+    public void A_front_entered_seat_replaced_by_one_entered_from_an_unknown_side_is_not_lost()
+    {
+        var s = new Scene("Wkd");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 300)[0];
+        s.Focus(chair);
+        AccessSavedMovesTests.Guest(s, hall, "Guest", new Vector3(200, 256, 0), chair);
+        var mod = s.F.Plugin("Mod");
+        mod.Rebase(chair, s.F.Chair("SideSeat", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Left")]));
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod]) with { Calibration = SidesOpen() });
+        Assert.All(r.Uses.Where(x => s.InFocus(x.Use.Target)), u => Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint: EntrySideSenseUnmeasured", AccessHeadRoomTests.Line(s, u)));
+    }
+
+    /// <summary>The uses of a chair in a plain room, a guest placed at <paramref name="guest"/> (null: none), beside a change that
+    /// has nothing to do with it.</summary>
+    static IReadOnlyList<(string Line, AccessOutcome Outcome)> PlainRoom(string prefix, Vector3? guest, bool wall = false, Func<AccessCandidateUse, AccessCandidateUse>? hook = null)
+    {
+        var s = new Scene(prefix);
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room");
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        if (guest is { } at) s.L(s.F.Master.Actor(room, s.F.Npc("Guest").Npc, at), "guest");
+        if (hook is not null) s.UseHook = hook;
+        var mod = s.F.Plugin("Mod");
+        if (wall) s.L(mod.Wall(room, new Vector2(200, 0), new Vector2(200, RealShapes.RoomY)), "wall");
+        else s.L(mod.Solid(room, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod]));
+        return r.Uses.Where(x => s.InFocus(x.Use.Target)).Select(u => (AccessHeadRoomTests.Line(s, u), u.Outcome)).ToList();
+    }
+
+    [Fact]
+    public void A_use_in_a_room_nobody_is_in_or_comes_into_is_not_settled_and_says_so()
+    {
+        var (line, _) = Assert.Single(PlainRoom("Wke", null));
+        Assert.StartsWith("NotAssessed at Start: NpcNoStart", line);
+    }
+
+    [Fact]
+    public void An_NPC_whose_start_has_no_navmesh_in_either_setup_does_not_make_the_use_out_of_reach_before()
+    {
+        var (line, _) = Assert.Single(PlainRoom("Wkf", new Vector3(5000, 128, 0)));
+        Assert.StartsWith("NotAssessed at Start: NpcStartOffWalkingGround", line);
+    }
+
+}
