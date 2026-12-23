@@ -19,6 +19,14 @@ public static class AccessUndoRun
         static string N(double s) => s.ToString("0.000", CultureInfo.InvariantCulture);
         static double Rooms(AccessRealScenes.UndoneSetup b) => b.RoomSeconds?.Values.Sum() ?? 0;
         var clock = Stopwatch.StartNew();
+        // what is still held, after a full collection, beside what the process has taken: the difference is memory not yet given back
+        var memory = new List<(string At, long HeldMb, long TakenMb)>();
+        void Held(string at)
+        {
+            long taken = Working();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            memory.Add((at, GC.GetTotalMemory(false) >> 20, taken));
+        }
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
         var calibration = AccessCalibration.ReadFile(input.Calibration, allowTest: true);
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
@@ -33,14 +41,23 @@ public static class AccessUndoRun
         if (named.Count == 0) throw new InvalidDataException($"No interior room of the combined setup is named {string.Join(", ", input.Cells)}; give editor ids or form keys of interior rooms.");
         var footprint = AccessFootprint.Of(source, calibration, AccessScreenRule.None, AccessLimits.Default.DoorFollowDepth, named, null, log);
         double opened = clock.Elapsed.TotalSeconds;
+        Held("the setups opened and compared");
 
         clock.Restart();
         var asked = footprint.Readable.Where(view.Cells.Contains).ToHashSet(StringComparer.Ordinal);
         var lines = new AccessCheckLines(Console.Out);
+        var options = lines.Options(TimeSpan.FromSeconds(10), input.Budget);
+        bool last = false;
         var result = NpcAccessCheck.Run(new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha, ActiveSetup.OrdinaryStated("not read by the NPC check"),
                                                              AccessLimits.Default, asked) { Arms = source.Selection, Scenes = source },
-                                        lines.Options(TimeSpan.FromSeconds(10), input.Budget));
+                                        options with { Progress = p =>
+                                        {
+                                            options.Progress?.Invoke(p);
+                                            // the check still holds every room of every setup it walked
+                                            if (p.Cost is not null && p.UsesDone >= p.UsesTotal - 1 && !last) { last = true; Held("the check at its last use, everything it walked still held"); }
+                                        } });
         double check = clock.Elapsed.TotalSeconds;
+        Held("the check finished and let go");
         var bySearch = source.Undone.ToList();
 
         var md = new StringBuilder("# Changes put back, and what that costs\n\n");
@@ -70,15 +87,27 @@ public static class AccessUndoRun
 
         md.AppendLine("\n## Each change of the rooms put back alone\n\n| room | change | kind | given in (s) | its room read in (s) | answer |\n|---|---|---|---|---|---|");
         var (_, combined) = source.Pair();
-        foreach (var cell in footprint.Judged)
-            foreach (var d in footprint.Rooms.Differing.GetValueOrDefault(cell) ?? [])
+        // one change of each room in turn, within the budget
+        var changes = footprint.Judged.SelectMany(cell => (footprint.Rooms.Differing.GetValueOrDefault(cell) ?? [])
+            .Select(d => UnitOf(d, combined.Read, FormKey.Factory(cell))).OfType<RepairUnit>().Select((unit, i) => (cell, unit, i))).OrderBy(x => x.i).ToList();
+        clock.Restart();
+        var kept = new List<AccessArmBuild>();
+        foreach (var (cell, unit, _) in changes)
             {
-                if (UnitOf(d, combined.Read, FormKey.Factory(cell)) is not { } unit) continue;
+                if (input.Budget is { } most && clock.Elapsed > most) break;
                 var b = source.Build(AccessArms.Combined, [unit], orders.Previous.Arm);
                 bool read = b.View?.Scene(cell) is not null;
-                md.AppendLine($"| {view.Place(cell)} | {d.Key} of {unit.Plugin} | {unit.Undo} | {N(source.Undone[^1].Seconds)} | {N(Rooms(source.Undone[^1]))} | {b.Failure ?? (read ? "given" : "given, and its room could not be read")} |");
+                md.AppendLine($"| {view.Place(cell)} | {unit.FormKey} of {unit.Plugin} | {unit.Undo} | {N(source.Undone[^1].Seconds)} | {N(Rooms(source.Undone[^1]))} | {b.Failure ?? (read ? "given" : "given, and its room could not be read")} |");
                 alone.Add((b.Built, source.Undone[^1].Seconds, Rooms(source.Undone[^1])));
+                // the first ten are held, as a cause search holds what it asks for, to say what each adds
+                if (kept.Count < 10 && b.Built) { kept.Add(b); if (kept.Count is 1 or 5 or 10) Held($"{kept.Count} setups with one change put back held, one room of each read"); }
             }
+        kept.Clear();
+        Held($"{alone.Count} setups asked for and let go");
+        md.AppendLine($"\nPut back alone: {alone.Count} of the rooms' {changes.Count} changes, {alone.Count(b => b.Given)} given{(alone.Count < changes.Count ? ", the rest left out at the budget" : "")}."
+                      + (alone.Count > 0 ? $" Giving one took {N(Median(alone.Select(b => b.Seconds)))} s (median), {N(alone.Max(b => b.Seconds))} s at most; reading its room {N(Median(alone.Select(b => b.Rooms)))} s and {N(alone.Max(b => b.Rooms))} s." : ""));
+        md.AppendLine($"\n## Memory\n\nServer collection {System.Runtime.GCSettings.IsServerGC}; peak working set {Peak():N0} MB.\n\n| at | still held (MB) | taken by the process (MB) |\n|---|---|---|");
+        foreach (var m in memory) md.AppendLine($"| {m.At} | {m.HeldMb:N0} | {m.TakenMb:N0} |");
         if (alone.Count > 0)
             log($"   {alone.Count} changes put back alone: {alone.Count(b => b.Given)} given; giving one {N(Median(alone.Select(b => b.Seconds)))} s, longest {N(alone.Max(b => b.Seconds))} s; reading its room {N(Median(alone.Select(b => b.Rooms)))} s");
         Save();
@@ -86,6 +115,7 @@ public static class AccessUndoRun
     }
 
     static double Median(IEnumerable<double> v) { var l = v.Order().ToList(); return l.Count == 0 ? 0 : l[l.Count / 2]; }
+    static long Working() { using var me = Process.GetCurrentProcess(); return me.WorkingSet64 >> 20; }
     static long Peak() { using var me = Process.GetCurrentProcess(); return me.PeakWorkingSet64 >> 20; }
 
     /// <summary>A record that differs, as the change the search would put back (null: not a placed object, a navmesh or a base record).</summary>
