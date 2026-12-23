@@ -27,7 +27,7 @@ public sealed record AccessInputShare(string Setup, string Against, string Cell,
             return g.Scene.Collision.Triangles.Select(t => new AccessTriangle(t.A, t.B, t.C, kinds.TryGetValue(t.Owner, out var k) ? k : kinds[t.Owner] = kind(t.Owner))).ToList();
         }
         PlanBoxes Pieces(Func<AccessNpcGround, int, string> kind) =>
-            new(AccessShapeChange.Between(Surface(a, o => kind(a, o)), Surface(b, o => kind(b, o))).Select(t => (Vector3.Min(t.A, Vector3.Min(t.B, t.C)), Vector3.Max(t.A, Vector3.Max(t.B, t.C)), (AccessTriangle?)t)));
+            new(Unshared(Surface(a, o => kind(a, o)), Surface(b, o => kind(b, o))).Select(t => (Vector3.Min(t.A, Vector3.Min(t.B, t.C)), Vector3.Max(t.A, Vector3.Max(t.B, t.C)), (AccessTriangle?)t)));
         var surface = Pieces((_, _) => "");
         var layer = Pieces(LayerOf);
         var door = Pieces((g, o) => g.IsLoadDoor(o) ? "door" : "");
@@ -46,6 +46,24 @@ public sealed record AccessInputShare(string Setup, string Against, string Cell,
             if (bs || bl || bd || bn || bk) differ++;
         }
         return new(setup, against, cell, a.Samples.Count, differ, s, l, d, n, k, a.RasterOrigin == b.RasterOrigin);
+    }
+
+    /// <summary>The parts of either surface the other lacks. Most of a room is the same triangles in both setups: they are set aside
+    /// first, and only what lies about the rest is compared by surface.</summary>
+    static List<AccessTriangle> Unshared(List<AccessTriangle> a, List<AccessTriangle> b)
+    {
+        var inA = a.ToHashSet(); var inB = b.ToHashSet();
+        Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
+        foreach (var t in a.Where(t => !inB.Contains(t)).Concat(b.Where(t => !inA.Contains(t))))
+        { lo = Vector3.Min(lo, Vector3.Min(t.A, Vector3.Min(t.B, t.C))); hi = Vector3.Max(hi, Vector3.Max(t.A, Vector3.Max(t.B, t.C))); }
+        if (lo.X > hi.X) return [];
+        lo -= new Vector3(1 + AccessShapeChange.Tolerance); hi += new Vector3(1 + AccessShapeChange.Tolerance);
+        bool About(AccessTriangle t)
+        {
+            var l = Vector3.Min(t.A, Vector3.Min(t.B, t.C)); var h = Vector3.Max(t.A, Vector3.Max(t.B, t.C));
+            return l.X <= hi.X && h.X >= lo.X && l.Y <= hi.Y && h.Y >= lo.Y && l.Z <= hi.Z && h.Z >= lo.Z;
+        }
+        return AccessShapeChange.Between(a.Where(About).ToList(), b.Where(About).ToList());
     }
 
     /// <summary>Pieces filed in a plan grid, asked whether one touches the space over a square of ground.</summary>

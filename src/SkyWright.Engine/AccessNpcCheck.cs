@@ -319,7 +319,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (i + 1 < all.Count && all[i + 1].Cell == c.Cell) continue;
             var whole = Since(roomFrom);
             _roomCosts.Add(new AccessRoomCost(c.Cell, i + 1 - first, whole.Seconds, _reading - room.Reading, TableSeconds() - room.Table, whole.NamingSeconds, room.Slowest) { NarrowOpeningSeconds = _pointSeconds - pointFrom });
-            if (Options.InputShares && !_stopped && Ground(AccessArms.Combined, c.Cell) is { } now && Ground(AccessArms.WithoutSelection, c.Cell) is { } was)
+            // the ground both setups were walked on already, where there is one, so nothing is built for the count alone
+            var who = _grounds.Keys.Where(k => k.Item1 == AccessArms.Combined && k.Item2 == c.Cell && _grounds.ContainsKey((AccessArms.WithoutSelection, c.Cell, k.Item3))).Select(k => k.Item3).FirstOrDefault();
+            if (Options.InputShares && !_stopped && Ground(AccessArms.Combined, c.Cell, who) is { } now && Ground(AccessArms.WithoutSelection, c.Cell, who) is { } was)
                 _shares.Add(AccessInputShare.Between(AccessArms.Combined, now, AccessArms.WithoutSelection, was, c.Cell));
             if (Table) LetGo(all.Skip(i + 1));
         }
