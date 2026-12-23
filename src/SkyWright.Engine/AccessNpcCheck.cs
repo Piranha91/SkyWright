@@ -273,7 +273,47 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, cs, cg);
         if (cg.Failed is null)
             return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, cs.Why), prev, cmp);
-        return Done(Earlier(cg.Failed.Value, cmp), prev, cmp);
+        return MastersAlone(c, cmp, prev, cs, cg, Done) ?? Done(Earlier(cg.Failed.Value, cmp), prev, cmp);
+    }
+
+    /// <summary>Plan 13.111 ruling 1 with 10R.5 (d): a use out of reach now that the setup without the evaluated mods never had
+    /// (one of them adds its target or its named NPC), or whose one version, a mod's own, is out of reach in that mod's setup
+    /// already, is decided by that mod with its masters alone. Out of reach there too: "out of reach with the mod and its
+    /// masters alone" for what the mod adds (shown, no warning). Within reach there: a clash, whose causes are searched among
+    /// the differences between those two setups; in a selection of several mods, where the mod's own setup has it out of reach
+    /// already, "already out of reach without the other mod". That setup not settled: not settled, with its reason. Null: the
+    /// rule does not apply (an existing use out of reach there too stays "already out of reach before these mods"; two mods
+    /// that each add a part of the use have no setup of one mod that holds it).</summary>
+    AccessUseResult? MastersAlone(AccessCandidateUse c, List<AccessComparison> cmp, AccessPreviousState prev, NpcStepResult cs, NpcStepResult cg,
+                                  Func<AccessOutcome, AccessPreviousState?, IReadOnlyList<AccessComparison>, AccessUseResult> done)
+    {
+        if (input.Arms is not { } arms || cmp[0].Verdict == AccessComparisonVerdict.Open) return null;
+        var adding = cmp[0].Verdict != AccessComparisonVerdict.NoPreviousUse ? []
+            : new[] { c.Use.Target, c.Use.ActorOrClass }.Where(x => !AccessActors.IsToken(x)).Select(x => FormKey.TryFactory(x, out var k) ? k.ModKey.FileName.String : null)
+                .SelectMany(p => arms.Selection.Where(m => p is not null && m.Plugins.Contains(p, StringComparer.OrdinalIgnoreCase)).Select(m => m.Mod))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (adding.Count > 1 || adding.Count == 0 && prev.Mods.Count != 1) return null;
+        string mod = adding.Count == 1 ? adding[0] : prev.Mods[0];
+        string own = AccessPreviousState.ModsOwnArm(mod).Key;
+        bool ownFails = cmp.Any(x => x.From == own && x.NoPreviousUse == NoPreviousUseKind.MeasuredFailure);
+        if (adding.Count == 0 && !ownFails) return null;
+        var state = AccessPreviousState.MastersAlone(mod);
+        var alone = Compare(AccessComparisonKind.ViableVersion, state, c, cs, cg);
+        var at = cg.Failed!.Value;
+        if (alone.Verdict == AccessComparisonVerdict.Open)
+            return done(new AccessOutcome(AccessOutcomeKind.NotAssessed, at, alone.Open
+                        ?? NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names why an earlier setup's strict pass stopped"))), state, [.. cmp, alone]);
+        if (alone.Verdict == AccessComparisonVerdict.Loss)
+        {
+            var others = arms.Selection.Select(m => m.Mod).Where(m => !string.Equals(m, mod, StringComparison.OrdinalIgnoreCase))
+                             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            if (ownFails && others.Count > 0)
+                return done(new AccessOutcome(AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod, at, Mod: mod) { OtherMod = string.Join(" and ", others) }, state, [.. cmp, alone]);
+            return Search(c, done(new AccessOutcome(AccessOutcomeKind.Lost, at), state, [.. cmp, alone]), alone.From, at, cs, cg);
+        }
+        // the state the row names is the measurement: out of reach (generous) with the mod and its masters alone
+        return adding.Count == 1 && alone.NoPreviousUse == NoPreviousUseKind.MeasuredFailure
+            ? done(new AccessOutcome(AccessOutcomeKind.OutOfReachWithItsMastersAlone, at, Mod: mod), state, cmp) : null;
     }
 
     /// <summary>THE EARLIER-SETUP STEP (brief S2 turn 12 item 2) for a use out of reach (generous) in the combined setup that no
