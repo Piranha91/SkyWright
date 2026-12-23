@@ -130,6 +130,9 @@ public sealed class AccessSavedRun
             var found = AccessSavedResults.Find(_store, room, _comb.Place(room), new AccessSavedKey(key));
             if (found.Hit is { } hit && ReadsBack(hit.Result) is null)
                 found = new(null, $"The saved result of {_comb.Place(room)} ({room}) could not be used (its uses do not read back the same); the room is judged afresh.");
+            // why a use was lost rests on the rooms its cause search looked in, which the key does not name, and its proofs are not saved
+            else if (found.Hit is { } searched && ReadsBack(searched.Result)!.Uses.Any(u => u.Search is not null))
+                found = new(null, $"The saved result of {_comb.Place(room)} ({room}) could not be used (it holds lost uses, whose causes rest on other rooms as well); the room is judged afresh.");
             if (found.Hit is { } h) _hits[room] = h; else _why[room] = found.Why;
         }
         // a room joined to a room judged again is judged again with it
@@ -206,19 +209,32 @@ public sealed class AccessSavedRun
         return key;
     }
 
-    /// <summary>A saved result's uses, or null when they do not write back to the same text.</summary>
-    static List<AccessUseResult>? ReadsBack(string result)
+    /// <summary>A room's result as saved: its uses, and the configuration they were measured under with the model files read for them
+    /// (each by path and content; the mod that provides it now is read afresh, and so are the mods compared).</summary>
+    public sealed record RoomAnswers(IReadOnlyList<AccessUseResult> Uses, AccessConfigurationIdentity? Configuration);
+
+    /// <summary>A saved result, or null when it does not write back to the same text.</summary>
+    static RoomAnswers? ReadsBack(string result)
     {
         try
         {
-            var uses = AccessJson.Read<List<AccessUseResult>>(result);
-            return AccessJson.Write(uses) == result ? uses : null;
+            var saved = AccessJson.Read<RoomAnswers>(result);
+            return saved is { Uses: not null } && AccessJson.Write(saved) == result ? saved : null;
         }
         catch (System.Text.Json.JsonException) { return null; }
     }
 
-    /// <summary>A room's result as saved: its uses as the check wrote them, in the check's order.</summary>
-    public static string RoomResult(IEnumerable<AccessUseResult> uses) => AccessJson.Write(uses.ToList());
+    /// <summary>A room's result as saved: its uses as the check wrote them, in the check's order, and the model files of the scenes the
+    /// check read in the combined setup, of the room and of the rooms its key names.</summary>
+    string RoomResult(string room, IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? run)
+    {
+        var shapes = KeyRooms(room).Where(_comb.SceneSeconds.ContainsKey).SelectMany(c => _comb.Scene(c)?.ShapesRead ?? []).Select(x => new ShapeDependency(x.Path, "", x.Sha256 ?? ""));
+        return AccessJson.Write(new RoomAnswers(uses, run is null ? null : run with { Arms = null, Shapes = Ordered(shapes) }));
+    }
+
+    /// <summary>Each file once, by path and provider, as the check lists the files of a run.</summary>
+    static List<ShapeDependency> Ordered(IEnumerable<ShapeDependency> shapes) =>
+        shapes.DistinctBy(x => (x.Model, x.Provider, x.ContentSha256.ToLowerInvariant())).OrderBy(x => x.Model, StringComparer.Ordinal).ThenBy(x => x.Provider, StringComparer.Ordinal).ToList();
 
     /// <summary>The answers of a result: everything but the work counters, which say what this run did rather than what it found.</summary>
     public static string Answers(AccessCheckResult r) => AccessJson.Write(r with { SearchWork = AccessSearchWork.None, Work = new AccessWork(0, 0) });
@@ -242,7 +258,7 @@ public sealed class AccessSavedRun
                 var uses = fresh.Uses.Where(u => u.Cell == room).ToList();
                 byRoom[room] = uses;
                 bool complete = !_joined[room].Any(stopped.Contains);
-                string text = RoomResult(uses);
+                string text = RoomResult(room, uses, fresh.Configuration);
                 var key = KeyOf(room, extras.Concat(LatestExtras(room)).Distinct(StringComparer.Ordinal));
                 bool savedNow = false;
                 if (SaveProblem is null)
@@ -257,9 +273,14 @@ public sealed class AccessSavedRun
                         { SameAsSaved = same, Saved = savedNow, Complete = complete, Providers = _providers[room] });
             }
         }
+        var configuration = fresh?.Configuration;
+        var shapes = new List<ShapeDependency>(configuration?.Shapes ?? []);
         foreach (var room in _rooms.Where(r => !Judge.Contains(r)))
         {
-            byRoom[room] = ReadsBack(_hits[room].Result)!;
+            var saved = ReadsBack(_hits[room].Result)!;
+            byRoom[room] = saved.Uses;
+            configuration ??= saved.Configuration;
+            shapes.AddRange((saved.Configuration?.Shapes ?? []).Select(x => x with { Provider = AccessModelIdentity.ProviderIn(_comb.ModelDigest(x.Model)) }));
             res.Add(new AccessRoomReuse(room, _comb.Place(room), true, null) { Saved = true, Complete = true, Providers = _providers[room] });
         }
         var order = _rooms.Select((r, i) => (r, i)).ToDictionary(x => x.r, x => x.i, StringComparer.Ordinal);
@@ -268,8 +289,13 @@ public sealed class AccessSavedRun
         // the coverage line as NpcAccessCheck writes it (a test pins the whole result equal to the check's own on a fresh run)
         var na = all.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", all.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
-        var result = new AccessCheckResult(AccessCheckKind.NpcAccess, true, null, all, [coverage], [])
-        { Work = fresh?.Work ?? new AccessWork(0, 0), SearchWork = fresh?.SearchWork ?? AccessSearchWork.None };
+        configuration = configuration is null ? null : configuration with { Arms = _source.Selection, Shapes = Ordered(shapes) };
+        var result = new AccessCheckResult(AccessCheckKind.NpcAccess, true, configuration, all, [coverage], [])
+        {
+            PaceClaim = AccessSentences.NpcPace, Work = fresh?.Work ?? new AccessWork(0, 0), SearchWork = fresh?.SearchWork ?? AccessSearchWork.None,
+            // a room with a cause search is always judged in this run, so every measurement a repair names is this run's
+            Measurements = fresh is null || configuration is null ? [] : fresh.Measurements.Select(m => m with { ConfigurationKey = configuration.Key }).ToList(),
+        };
         return (result, res);
     }
 }
