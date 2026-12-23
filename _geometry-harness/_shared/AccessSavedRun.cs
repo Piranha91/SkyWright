@@ -33,6 +33,9 @@ public sealed record AccessRoomReuse(string Room, string Place, bool Reused, str
     /// <summary>Whether the room's result was saved, and complete.</summary>
     public bool Saved { get; init; }
     public bool Complete { get; init; }
+    /// <summary>Who provides each model file the room's setups place, as this run's setups give it (setup and model, provider): read
+    /// again on every run, so a reused room never names the mod that provided the file when its result was saved.</summary>
+    public IReadOnlyDictionary<string, string> Providers { get; init; } = new Dictionary<string, string>();
 }
 
 public sealed class AccessSavedRun
@@ -43,6 +46,8 @@ public sealed class AccessSavedRun
     readonly List<string> _rooms;
     readonly List<string> _baseArms;
     readonly Dictionary<string, List<string>> _joined;
+    readonly IReadOnlyDictionary<string, IReadOnlySet<string>>? _ways;
+    readonly Dictionary<string, Dictionary<string, string>> _providers = new(StringComparer.Ordinal);
     readonly Dictionary<string, Dictionary<string, string>> _own = new(StringComparer.Ordinal);
     readonly Dictionary<string, Dictionary<string, string>> _keys = new(StringComparer.Ordinal);
     readonly Dictionary<string, AccessSavedRoom> _hits = new(StringComparer.Ordinal);
@@ -67,8 +72,13 @@ public sealed class AccessSavedRun
     public double LookupSeconds { get; }
 
     /// <param name="rooms">The rooms the check is asked to judge (null: every judged room of the combined setup).</param>
-    public AccessSavedRun(AccessRealScenes source, AccessArmOrders orders, IReadOnlySet<string>? rooms, AccessRunParts parts, string store, bool verify)
+    /// <param name="ways">For each room with uses named for an actor, the rooms on that actor's ways to it (AccessEvaluatedRooms):
+    /// a room's answers then rest on its own inputs, which hold where its doors bring people in, and on those rooms' inputs, and it
+    /// is judged on its own. Null: every room joined to another by a load door is judged with it.</param>
+    public AccessSavedRun(AccessRealScenes source, AccessArmOrders orders, IReadOnlySet<string>? rooms, AccessRunParts parts, string store, bool verify,
+                          IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null)
     {
+        _ways = ways;
         _source = source; _store = Path.GetFullPath(store); _verify = verify; _parts = parts;
         var clock = Stopwatch.StartNew();
         _comb = source.Build(AccessArms.Combined, []).View as AccessReadArmView
@@ -82,8 +92,9 @@ public sealed class AccessSavedRun
 
         // each room's own parts: its inputs in every setup, and each model file it places with its identity per setup
         double inputs = 0, models = 0;
-        foreach (var room in _rooms)
+        foreach (var room in _rooms.Concat(_rooms.SelectMany(WayRooms)).Distinct(StringComparer.Ordinal).ToList())
         {
+            var who = _providers[room] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var own = _own[room] = new Dictionary<string, string>(StringComparer.Ordinal);
             var modelIds = new SortedDictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var (arm, build) in views)
@@ -94,7 +105,11 @@ public sealed class AccessSavedRun
                 clock.Restart();
                 if (build.View is AccessReadArmView v && v.Cells.Contains(room))
                     foreach (var model in ModelsOf(v, room))
-                        (modelIds.TryGetValue(model, out var l) ? l : modelIds[model] = new()).Add($"{arm}={v.ModelDigest(model)}");
+                    {
+                        string id = v.ModelDigest(model);
+                        who[$"{arm} {model}"] = AccessModelIdentity.ProviderIn(id);
+                        (modelIds.TryGetValue(model, out var l) ? l : modelIds[model] = new()).Add($"{arm}={AccessModelIdentity.ContentOf(id)}");
+                    }
                 models += clock.Elapsed.TotalSeconds;
             }
             foreach (var (model, ids) in modelIds) own[$"model {model}"] = string.Join("; ", ids);
@@ -102,7 +117,8 @@ public sealed class AccessSavedRun
         InputSeconds = inputs; ModelSeconds = models;
 
         // rooms joined by a load door in any setup are judged together, and each one's key holds the others' parts
-        _joined = Joined(_rooms, views.Select(v => v.Build.View).OfType<AccessReadArmView>().ToList());
+        // (unless the ways to each room's named uses are given: then each room is judged on its own inputs and those rooms')
+        _joined = _ways is not null ? _rooms.ToDictionary(r => r, r => new List<string> { r }, StringComparer.Ordinal) : Joined(_rooms, views.Select(v => v.Build.View).OfType<AccessReadArmView>().ToList());
 
         clock.Restart();
         int stale = 0;
@@ -126,6 +142,10 @@ public sealed class AccessSavedRun
         LookupSeconds = clock.Elapsed.TotalSeconds;
         StaleRemoved = stale;
     }
+
+    IEnumerable<string> WayRooms(string room) => _ways is not null && _ways.TryGetValue(room, out var w) ? w.Where(r => r != room) : [];
+    /// <summary>The rooms whose inputs a room's key holds: those judged with it, and those on the ways to its named uses.</summary>
+    IEnumerable<string> KeyRooms(string room) => _joined[room].Concat(WayRooms(room)).Distinct(StringComparer.Ordinal);
 
     static string InputsPart(string arm, string room) => $"inputs {arm} {room}";
 
@@ -161,22 +181,25 @@ public sealed class AccessSavedRun
     /// <summary>The setups the room's last saved result named beyond those every lookup computes, with the rooms they were named for.</summary>
     IEnumerable<string> LatestExtras(string room) =>
         (AccessSavedResults.LatestParts(_store, room) ?? []).Where(n => n.StartsWith("inputs ", StringComparison.Ordinal))
-            .SelectMany(n => _joined[room].Where(r => n.EndsWith(" " + r, StringComparison.Ordinal)).Select(r => n["inputs ".Length..^(r.Length + 1)]))
+            .SelectMany(n => KeyRooms(room).Where(r => n.EndsWith(" " + r, StringComparison.Ordinal)).Select(r => n["inputs ".Length..^(r.Length + 1)]))
             .Where(arm => !_baseArms.Contains(arm)).Distinct(StringComparer.Ordinal);
 
     Dictionary<string, string> KeyOf(string room, IEnumerable<string> extraArms)
     {
         var key = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var r in _joined[room]) foreach (var (k, v) in _own[r]) key[k] = v;
+        // a model two of the rooms place has one identity text per setup that places it, so the texts are joined, not replaced
+        foreach (var r in KeyRooms(room))
+            foreach (var (k, v) in _own[r])
+                key[k] = !key.TryGetValue(k, out var had) || had == v ? v : string.Join("; ", had.Split("; ").Concat(v.Split("; ")).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
         // a setup built only when the check needed it: its inputs and the bytes of each model file it places in the rooms
         foreach (var arm in extraArms)
         {
             var build = _source.Build(arm, []);
-            foreach (var r in _joined[room])
+            foreach (var r in KeyRooms(room))
             {
                 key[InputsPart(arm, r)] = InputsOf(build, r);
                 if (build.View is AccessReadArmView v && v.Cells.Contains(r))
-                    foreach (var model in ModelsOf(v, r)) key[$"model {arm} {model}"] = v.ModelDigest(model);
+                    foreach (var model in ModelsOf(v, r)) key[$"model {arm} {model}"] = AccessModelIdentity.ContentOf(v.ModelDigest(model));
             }
         }
         foreach (var (k, v) in _parts.Parts) key[k] = v;
@@ -223,7 +246,7 @@ public sealed class AccessSavedRun
                 var key = KeyOf(room, extras.Concat(LatestExtras(room)).Distinct(StringComparer.Ordinal));
                 bool savedNow = false;
                 if (SaveProblem is null)
-                    try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, _joined[room].Where(r => r != room).ToList())); savedNow = true; }
+                    try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, KeyRooms(room).Where(r => r != room).ToList())); savedNow = true; }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                     {
                         // a store that cannot be written never costs the verdict: the result stands, and the run says so once
@@ -231,13 +254,13 @@ public sealed class AccessSavedRun
                     }
                 bool? same = _verify && _hits.TryGetValue(room, out var hit) ? hit.Result == text : null;
                 res.Add(new AccessRoomReuse(room, _comb.Place(room), false, _why.GetValueOrDefault(room) ?? (_hits.ContainsKey(room) ? "verifying: judged afresh to compare with its saved result" : null))
-                        { SameAsSaved = same, Saved = savedNow, Complete = complete });
+                        { SameAsSaved = same, Saved = savedNow, Complete = complete, Providers = _providers[room] });
             }
         }
         foreach (var room in _rooms.Where(r => !Judge.Contains(r)))
         {
             byRoom[room] = ReadsBack(_hits[room].Result)!;
-            res.Add(new AccessRoomReuse(room, _comb.Place(room), true, null) { Saved = true, Complete = true });
+            res.Add(new AccessRoomReuse(room, _comb.Place(room), true, null) { Saved = true, Complete = true, Providers = _providers[room] });
         }
         var order = _rooms.Select((r, i) => (r, i)).ToDictionary(x => x.r, x => x.i, StringComparer.Ordinal);
         res = res.OrderBy(r => order[r.Room]).ToList();

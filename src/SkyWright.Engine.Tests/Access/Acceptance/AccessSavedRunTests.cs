@@ -92,7 +92,8 @@ public class AccessSavedRunTests
     /// <summary>One run of the check over the saved results in <paramref name="store"/>, and the check's own answers on the same
     /// order without them.</summary>
     static Ran Go(Fixture f, IReadOnlyList<FixturePlugin> order, string store, AccessRunParts? parts = null, bool verify = false,
-                  Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null)
+                  Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
+                  IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null)
     {
         var s = f.S;
         var fixture = s.Input(Cal.Test, order);
@@ -109,7 +110,7 @@ public class AccessSavedRunTests
             return src;
         }
         var source = Source();
-        var run = new AccessSavedRun(source, orders, null, parts ?? Parts, store, verify);
+        var run = new AccessSavedRun(source, orders, null, parts ?? Parts, store, verify, ways);
         var input = fixture with { Scenes = source, Arms = source.Selection };
         var (result, rooms) = run.Finish(judge => fail ? throw new IOException("the check failed")
                                                        : NpcAccessCheck.Run(input with { Cells = judge }, new NpcAccessOptions { Budget = budget }));
@@ -289,12 +290,13 @@ public class AccessSavedRunTests
 
     // ---- Codex 18:21: four more identity cases ----
 
-    /// <summary>Case 1, the provider: a model file of the same path supplied by another mod, with the same bytes or other bytes,
-    /// judges again the rooms whose scenes read it, and the reason names the model; every other room is reused.</summary>
+    /// <summary>Case 1, the provider (plan 13.140 (1)): a model file of the same path supplied by another mod with other bytes judges
+    /// again the rooms whose scenes read it, and the reason names the model; with the same bytes every room is reused, and each
+    /// names the mod that provides the file now. Either way the answers are a fresh run's.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_model_supplied_by_another_mod_judges_again_the_rooms_that_read_it_and_names_it(bool otherBytes)
+    public void A_model_supplied_by_another_mod_is_judged_again_only_when_its_bytes_differ_and_is_named_by_its_provider_now(bool otherBytes)
     {
         using var f = Build();
         using var store = new StoreDir();
@@ -307,9 +309,52 @@ public class AccessSavedRunTests
         bool Is(string m) => string.Equals(m, path, StringComparison.OrdinalIgnoreCase);
         var run = Go(f, order, store, provider: m => Is(m) ? "AnotherMod" : null, changed: otherBytes ? Is : null);
         foreach (var r in run.Rooms)
-            if (scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)) { Assert.False(r.Reused, $"{r.Place} was reused with its model from another mod"); Assert.Contains("model " + path, r.Why); }
+            if (otherBytes && scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)) { Assert.False(r.Reused, $"{r.Place} was reused with its model from another mod"); Assert.Contains("model " + path, r.Why); }
             else Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}");
+        Assert.All(run.Rooms.Where(r => scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)),
+                   r => Assert.Equal("AnotherMod", r.Providers.Single(p => p.Key.Equals($"{AccessArms.Combined} {path}", StringComparison.OrdinalIgnoreCase)).Value));
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    /// <summary>With the ways to each room's named uses given, a room rests on its own inputs and on those rooms': a chair moved
+    /// in Hall judges Den again only when Hall is on a way to a use in Den, and the reason names Hall's inputs. Without them every
+    /// room joined by a door is judged with it. The answers are a fresh run's each time.</summary>
+    [Theory]
+    [InlineData("not given", false)]
+    [InlineData("none", true)]
+    [InlineData("Hall", false)]
+    public void A_room_is_judged_again_for_another_rooms_change_only_when_that_room_is_on_a_way_to_it(string given, bool denReused)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        f.S.F.Master.LoadDoors(f.Hall, new Vector3(1700, 32, 0), Scene.FacingYaw(new(0, 1)), new Vector3(1700, 96, 0),
+                               f.Den, new Vector3(600, 32, 0), Scene.FacingYaw(new(0, 1)), new Vector3(600, 96, 0));
+        var ways = given == "not given" ? null : new Dictionary<string, IReadOnlySet<string>>();
+        if (given == "Hall") ways![f.DenKey] = new HashSet<string> { f.HallKey };
+        Go(f, [f.S.F.Master, f.Sel], store, ways: ways);
+        var run = Go(f, [f.S.F.Master, f.Sel, f.Later], store, ways: ways);
+        Assert.False(run.Of(f.HallKey).Reused);
+        Assert.Equal(denReused, run.Of(f.DenKey).Reused);
+        if (!denReused) Assert.Contains(given == "Hall" ? $"inputs {AccessArms.Combined} {f.HallKey}" : f.HallKey, run.Of(f.DenKey).Why);
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    /// <summary>Plan 13.140 (1): a fresh run, a run reusing every room and a run reusing half of them give the same bytes.</summary>
+    [Fact]
+    public void All_rooms_reused_or_half_of_them_give_the_bytes_of_a_fresh_run()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel, f.Later };
+        var fresh = Go(f, order, store);
+        var all = Go(f, order, store);
+        Assert.All(all.Rooms, r => Assert.True(r.Reused));
+        Directory.Delete(AccessSavedResults.FolderOf(store.Path, f.HallKey), true);
+        var half = Go(f, order, store);
+        Assert.Equal((false, true), (half.Of(f.HallKey).Reused, half.Of(f.DenKey).Reused));
+        Assert.Equal(fresh.Fresh, AccessSavedRun.Answers(fresh.Result));
+        Assert.Equal(fresh.Fresh, AccessSavedRun.Answers(all.Result));
+        Assert.Equal(fresh.Fresh, AccessSavedRun.Answers(half.Result));
     }
 
     /// <summary>Case 1, the provider rule itself: the identity of a model file is the provider the check names and its bytes. A mod
@@ -404,12 +449,12 @@ public class AccessSavedRunTests
     }
 
     /// <summary>Case 3: the same plugin files in another order. Where the order changes a winner, the room is judged again and
-    /// the reason names its inputs. Where no winner changes, the rooms the two plugins' records stand in are judged again too,
-    /// because a room's inputs name each record's place in the order; a room neither plugin touches is reused.</summary>
+    /// the reason names its inputs. Where no winner changes, every room is reused: a room's inputs name the plugin a record comes
+    /// from, not its place in the order. Either way the answers are a fresh run's.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void The_same_plugins_in_another_order_judge_again_the_rooms_their_records_stand_in(bool bothMoveHall)
+    public void The_same_plugins_in_another_order_judge_again_only_the_rooms_where_a_winner_changes(bool bothMoveHall)
     {
         var (f, far) = Reordered(bothMoveHall);
         using var _f = f;
@@ -417,11 +462,9 @@ public class AccessSavedRunTests
         var m = f.S.F.Master;
         Go(f, [m, f.Sel, f.Later], store);
         var run = Go(f, [m, f.Later, f.Sel], store);
-        foreach (var room in new[] { f.HallKey, f.DenKey })
-        {
-            Assert.False(run.Of(room).Reused, $"{run.Of(room).Place} was reused in another order");
-            Assert.Contains($"inputs {AccessArms.Combined} {room}", run.Of(room).Why);
-        }
+        Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
+        Assert.Equal(!bothMoveHall, run.Of(f.HallKey).Reused);
+        if (bothMoveHall) Assert.Contains($"inputs {AccessArms.Combined} {f.HallKey}", run.Of(f.HallKey).Why);
         Assert.True(run.Of(far).Reused, $"Far was judged again: {run.Of(far).Why}");
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
         // the winner of Hall's first chair is the plugin later in the order

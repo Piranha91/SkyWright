@@ -23,7 +23,7 @@ public static class AccessRoomsReading
         var v = read.ViewOf(key, read.Combined);
         var lines = new List<string> { $"room {cell} {read.CellEditorId(key)}" };
         foreach (var r in v.Refs)
-            lines.Add($"ref {r.Ref.FormKey} p{r.P} {J(r.Ref)} base {(r.Base is null ? "-" : J(r.Base))} "
+            lines.Add($"ref {r.Ref.FormKey} {read.Names[r.P]} {J(r.Ref)} base {(r.Base is null ? "-" : J(r.Base))} "
                       + $"presence {r.Presence.Enabled}/{r.Presence.Resolved} lock {(r.Lock is null ? "-" : J(r.Lock))}");
         foreach (var s in read.SceneInputs(v)) lines.Add("input " + J(s));
         foreach (var n in v.Navmeshes) lines.Add($"navmesh {n.Geometry.FormKey} {n.Plugin} {AccessOrderRead.NavToken(n.Geometry)}");
