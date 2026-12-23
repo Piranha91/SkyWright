@@ -4,6 +4,24 @@ using ModelContextProtocol.Protocol;
 
 namespace Workbench;
 
+/// <summary>The clashes to review: <paramref name="Per"/> check, and their <paramref name="Total"/>, each clash once.</summary>
+internal readonly record struct ClashTally(Dictionary<string, int> Per, int Total)
+{
+    /// <summary>Access warnings with NPC and player interactions: on both access checks' lines and once in
+    /// <see cref="Total"/>, so the two lines less these are the access checks' part of the total.</summary>
+    internal int SharedAccess { get; init; }
+
+    /// <summary>Access warnings shown under another check's row: counted there, so on neither access line, not in
+    /// <see cref="SharedAccess"/> and not added to <see cref="Total"/> again.</summary>
+    internal int HostedAccess { get; init; }
+
+    /// <summary>The engine's sentence for the access checks' part, which names a check whose results are not in it; null
+    /// when they have no count.</summary>
+    internal string? AccessWords { get; init; }
+
+    public static implicit operator ClashTally((Dictionary<string, int> Per, int Total) t) => new(t.Per, t.Total);
+}
+
 /// <summary>One mod folder of the open profile, in MO2 priority order (strongest first).</summary>
 internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool Separator)
 {
@@ -1677,11 +1695,11 @@ internal sealed class Launcher : IAsyncDisposable
 
     /// <summary>The clashes to review per check once this scan's results are open in the window, and their total; null while
     /// they are not (the page then counts from the channel's own words).</summary>
-    internal (Dictionary<string, int> Per, int Total)? Clashes()
+    internal ClashTally? Clashes()
     {
         if (RunBundle is not { } rb || Shell.Bundle is not { } ob
             || !string.Equals(Path.GetFullPath(ob.Dir), Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
-        return ClashCounts(ob.Checks, Shell.HeldNow());
+        return ClashCounts(ob.Checks, Shell.HeldNow(), ob.Access);
     }
 
     // the checks of this scan's results when they are the ones open in the window
@@ -1701,8 +1719,10 @@ internal sealed class Launcher : IAsyncDisposable
     /// <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it. The NPC and player
     /// access checks never count their receipts' rows: their lines and their part of the total come from the joined
     /// <paramref name="access"/> view alone, in warnings, never interactions; a warning with NPC and player interactions is on
-    /// both lines and once in the total; a view with no count (refused, missing, unreadable, or none given) adds no line.</summary>
-    internal static (Dictionary<string, int> Per, int Total) ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held, AccessView? access = null)
+    /// both lines and once in the total, and <see cref="ClashTally.SharedAccess"/> says how many are; a warning shown under
+    /// another check's row is counted by that row; a view with no count (refused, missing, unreadable, or none given) adds no
+    /// line.</summary>
+    internal static ClashTally ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held, AccessView? access = null)
     {
         var away = held ?? new Dictionary<string, int>();
         var ran = checks.Where(c => c.State == "ran" && c.Rows is not null).ToList();
@@ -1714,8 +1734,9 @@ internal sealed class Launcher : IAsyncDisposable
             foreach (var line in AccessTally.PerCheck(access))
                 if (line.Warnings is { } n) per[line.CheckId] = n;
             total += counts.Warnings;
+            return new(per, total) { SharedAccess = counts.WithBoth, HostedAccess = counts.HostedElsewhere, AccessWords = AccessTally.CountWords(access) };
         }
-        return (per, total);
+        return new(per, total);
     }
 
     /// <summary>The checked mod's own issues the open results list (only under "Everything", items 61 (a) and 49), counted
@@ -1755,7 +1776,7 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 var cl = Clashes();
                 var (line, why) = StartPage.Finished(ScanMod ?? "the selected mod", Pipeline(cl?.Per), cl, OwnIssues());
-                return new { line, why, found = cl?.Total, perCheck = cl?.Per };
+                return new { line, why, found = cl?.Total, perCheck = cl?.Per, onBothAccessLines = cl?.SharedAccess, accessUnderOtherRows = cl?.HostedAccess };
             }
             catch (InvalidOperationException) { return null; }
         }

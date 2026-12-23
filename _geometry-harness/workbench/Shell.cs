@@ -339,17 +339,19 @@ internal static class Shell
     internal static ListAccount? AccountNow()
     {
         if (Bundle is null) return null;
-        int found = Launcher.ClashCounts(Bundle.Checks, HeldNow()).Total;
+        int found = Launcher.ClashCounts(Bundle.Checks, HeldNow(), Bundle.Access).Total;
+        // every access warning counted is listed, whatever the switches say (FillAccess)
+        int access = Bundle.Access is { } av ? AccessTally.Of(av)?.Warnings ?? 0 : 0;
         static bool Clash(FindingRow f) => f.Standing == RowScope.Conflict && f.Role != "counted, not a clash";
         if (ViewNow() is not { } v)
         {
             var shown = ReviewList.For(new LiveSurface(), Visible, Standings, ShowDecided);
             int rows = shown.Count(e => e.Row.Row.Standing == RowScope.Conflict);
-            return new(found, rows, Visible.Count(r => r.Row.Standing == RowScope.Conflict) - rows, 0, 0, 0);
+            return new(found, rows + access, Visible.Count(r => r.Row.Standing == RowScope.Conflict) - rows, 0, 0, 0);
         }
         var fByRank = Findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());
         var byRank = Ranked.GroupBy(r => r.Rank).ToDictionary(g => g.Key, g => g.First());
-        int listed = 0, intended = 0, folded = 0;
+        int listed = access, intended = 0, folded = 0;
         var inScenes = new HashSet<int>();
         foreach (var sv in v.Scenes)
         {

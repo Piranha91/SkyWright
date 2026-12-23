@@ -180,6 +180,35 @@ public class AccessCountsTests
         Assert.All(AccessTally.PerCheck(AccessRows.Missing("no joined file")), l => Assert.True(l.Warnings is null && l.NoNumber == "no joined file"));
     }
 
+    [Fact]
+    public void The_two_lines_less_the_shared_warnings_are_the_access_part_of_the_total()
+    {
+        var one = new CheckStatus("geometry.object-overlap", "ran", 3, null);
+        var tally = Launcher.ClashCounts([one], null, AccessRows.Of(TwoChairs(playerFirst: false)));
+        Assert.Equal((1, 2, 1), (tally.Per[AccessRows.NpcCheckId], tally.Per[AccessRows.PlayerCheckId], tally.SharedAccess));
+        Assert.Equal(tally.Total - 3, tally.Per[AccessRows.NpcCheckId] + tally.Per[AccessRows.PlayerCheckId] - tally.SharedAccess);
+        Assert.Contains("1 is in both numbers", tally.AccessWords);
+        var saved = AccessRows.Of(AccessSaved.Both());
+        var t2 = Launcher.ClashCounts([one], null, saved);
+        Assert.Equal((3, 1, 1, 6), (t2.Per[AccessRows.NpcCheckId], t2.Per[AccessRows.PlayerCheckId], t2.SharedAccess, t2.Total));
+        // and the page's "?" says them, in the engine's words
+        var m = new PipeModel("done", 0, "", [], 0, 0, null, 0);
+        Assert.Contains(t2.AccessWords!, StartPage.Finished("the mod", m, t2, null).Why);
+    }
+
+    [Fact]
+    public void A_hosted_warning_is_counted_apart_from_the_listed_and_the_shared_ones()
+    {
+        // the wall for both actors under another check's row, and the cupboard listed on its own
+        var npc = Npc(1); var player = Player(1); var other = Player(2);
+        var r = Join([Finding(Wall, FindingShape.OneUnit, [WallRef], [Impact(npc), Impact(player)], hostedBy: HostRow),
+                      Finding(Cupboard, FindingShape.OneUnit, [CupboardRef], [Impact(other)])],
+                     [Row(npc, WallRef, Wall), Row(player, WallRef, Wall), Row(other, CupboardRef, Cupboard)]);
+        var t = Launcher.ClashCounts([new CheckStatus("geometry.route-cut", "ran", 1, null)], null, AccessRows.Of(r));
+        Assert.Equal((0, 1, 0, 1, 2), (t.Per[AccessRows.NpcCheckId], t.Per[AccessRows.PlayerCheckId], t.SharedAccess, t.HostedAccess, t.Total));
+        Assert.Contains("1 counted under other checks", t.AccessWords);
+    }
+
     [Theory]
     [InlineData("both", true, true), InlineData("npc", true, false), InlineData("refused", true, true), InlineData("missing", true, true)]
     public void An_access_checks_line_in_the_results_prints_the_joined_files_words_never_nothing_found(string what, bool npcRan, bool playerRan)

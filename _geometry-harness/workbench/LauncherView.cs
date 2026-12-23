@@ -802,7 +802,7 @@ internal static class LauncherView
     static StartPage.Buttons Buttons(bool running, bool done, int clashes, bool one, string? blocked, int own) => StartPage.For(running, done, clashes, one, blocked, own);
 
     /// <summary>Clashes to review per check, from the scan's results when they are the ones open; null otherwise.</summary>
-    static (Dictionary<string, int> Per, int Total)? Clashes() => L.Clashes();
+    static ClashTally? Clashes() => L.Clashes();
 
     static Hyperlink Link(string text, Action act)
     {
@@ -1092,11 +1092,13 @@ internal static class StartPage
     /// <summary>W1g (RW1f-2, WC-6): the finished line as the page draws it (<see cref="FinishedLine"/>, then which choice of
     /// what a scan reports the results list, in a few words beside the headline, items 61 (a) and 49) and the words behind its
     /// "?" (<see cref="CountWhy"/>); the page and both state surfaces read this one answer.</summary>
-    internal static (string Line, string? Why) Finished(string mod, PipeModel m, (Dictionary<string, int> Per, int Total)? clashes, int? own)
+    internal static (string Line, string? Why) Finished(string mod, PipeModel m, ClashTally? clashes, int? own)
     {
         var line = FinishedLine(mod, m, WithClashes(m, clashes), clashes?.Total, own);
         if (clashes is not null && Shell.Bundle?.Mode is { } shown) line += " " + ReportChoice.Shown(shown) + ".";
-        return (line, CountWhy(mod, clashes?.Total));
+        // the access checks' part of the count, in the joined file's words: which check it is from, and the warnings on both lines
+        var why = string.Join(" ", new[] { CountWhy(mod, clashes?.Total), clashes?.AccessWords }.Where(s => s is { Length: > 0 }));
+        return (line, why.Length > 0 ? why : null);
     }
 
     internal static string? CountWhy(string mod, int? clashes)
@@ -1207,7 +1209,7 @@ internal static class StartPage
     /// check from the open results, sorted by the report's choice (ScanScope), when this scan's are open. Without them only
     /// 0 is known, when no finished check has a row at all; otherwise null: a row in the run's ledger may be the mod's own or
     /// one that cannot be sorted, so it is never counted as a clash (B2).</summary>
-    internal static int? WithClashes(PipeModel m, (Dictionary<string, int> Per, int Total)? clashes) =>
+    internal static int? WithClashes(PipeModel m, ClashTally? clashes) =>
         clashes is not null ? m.Checks.Count(c => c.State == "done" && ScanPipeline.ClassOf(c) == CheckStatusWords.CheckClass.Clashes)   // V3-1: the tube's class
         : m.Checks.Any(c => c.State == "done" && c.Result is not ("nothing found" or CheckCoverage.NothingCompared)) ? null : 0;
 
