@@ -11,7 +11,19 @@ internal sealed record AccessMemberChange(string Identity, AccessSentence Why);
 /// <paramref name="Changed"/> the members whose decision no longer fits; <paramref name="Verdict"/> the members' common
 /// verdict, null when they differ or none is decided.</summary>
 internal sealed record AccessWarningStanding(Standing Standing, string? Verdict, int Decided, int Members,
-                                             IReadOnlyList<AccessMemberRow> New, IReadOnlyList<AccessMemberChange> Changed);
+                                             IReadOnlyList<AccessMemberRow> New, IReadOnlyList<AccessMemberChange> Changed)
+{
+    /// <summary>How many members hold each verdict, in <see cref="Decisions.Verdicts"/>' order; a verdict none holds is left out.</summary>
+    public IReadOnlyList<(string Verdict, int Members)> Verdicts { get; init; } = [];
+
+    /// <summary>The members are decided differently, so the warning has no one verdict.</summary>
+    internal bool Mixed => Verdicts.Count > 1;
+}
+
+/// <summary>A warning's standing beside what a filter shows of it: <paramref name="Shown"/> is of the interactions inside the
+/// filter, <paramref name="Whole"/> of the warning, so a warning decided differently for its interactions still reads as mixed
+/// when the ones shown agree.</summary>
+internal sealed record AccessFilteredStanding(AccessWarningStanding Whole, AccessWarningStanding Shown);
 
 /// <summary>Decisions on access warnings, stored per member row (plan 2.9, 13.116 ruling 6, 13.117 items 1 to 4): deciding a
 /// warning writes one decision per member row under the row identity exactly as the result gives it (never lower-cased,
@@ -65,11 +77,30 @@ internal static class AccessWarningDecisions
     internal static AccessWarningStanding StandingOf(DecisionStore store, string instance, string profile, AccessWarningRow w, AccessImpactRow impact) =>
         Of(store, instance, profile, w.Members.Where(m => impact.Members.Contains(m.Identity, StringComparer.Ordinal)).ToList());
 
+    /// <summary>A warning as a filter shows it: the whole warning's standing and that of the interactions shown.</summary>
+    internal static AccessFilteredStanding StandingOf(DecisionStore store, string instance, string profile, AccessFilteredWarning f)
+    {
+        var shown = f.Shown.SelectMany(i => i.Members).ToHashSet(AccessIdentity.Same);
+        return new(StandingOf(store, instance, profile, f.Warning), Of(store, instance, profile, f.Warning.Members.Where(m => shown.Contains(m.Identity)).ToList()));
+    }
+
+    /// <summary>The standing in the review list's words; null for a warning with no decision.</summary>
+    internal static string? Words(AccessWarningStanding s)
+    {
+        if (s.Standing == Standing.Undecided) return null;
+        string verdict = s.Mixed ? "mixed decisions: " + string.Join(", ", s.Verdicts.Select(v => $"{v.Members} {v.Verdict}")) : s.Verdict!;
+        if (s.Standing == Standing.Applies) return verdict;
+        var why = new List<string>();
+        if (s.New.Count > 0) why.Add($"{s.New.Count} of {s.Members} not decided yet");
+        why.AddRange(s.Changed.Select(c => c.Why.Text).Distinct(StringComparer.Ordinal));
+        return $"{verdict} — reconsider: {string.Join("; ", why)}";
+    }
+
     static AccessWarningStanding Of(DecisionStore store, string instance, string profile, IReadOnlyList<AccessMemberRow> members)
     {
         var undecided = new List<AccessMemberRow>();
         var changed = new List<AccessMemberChange>();
-        var verdicts = new HashSet<string>(StringComparer.Ordinal);
+        var verdicts = new List<string>();
         foreach (var m in members)
         {
             if (store.FindExact(instance, profile, m.Identity) is not { } d) { undecided.Add(m); continue; }
@@ -80,9 +111,9 @@ internal static class AccessWarningDecisions
         }
         int decided = members.Count - undecided.Count;
         if (decided == 0) return new(Standing.Undecided, null, 0, members.Count, [], []);
-        string? verdict = verdicts.Count == 1 ? verdicts.First() : null;
-        return undecided.Count == 0 && changed.Count == 0
-            ? new(Standing.Applies, verdict, decided, members.Count, [], [])
-            : new(Standing.Reconsider, verdict, decided, members.Count, undecided, changed);
+        var held = verdicts.GroupBy(v => v, StringComparer.Ordinal).Select(g => (Verdict: g.Key, Members: g.Count()))
+                           .OrderBy(v => Array.IndexOf(Decisions.Verdicts, v.Verdict)).ToList();
+        string? verdict = held.Count == 1 ? held[0].Verdict : null;
+        return new(undecided.Count == 0 && changed.Count == 0 ? Standing.Applies : Standing.Reconsider, verdict, decided, members.Count, undecided, changed) { Verdicts = held };
     }
 }

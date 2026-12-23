@@ -3,8 +3,9 @@ using SkyWright.Engine;
 namespace Workbench;
 
 /// <summary>What a line of the access section is: its heading, a sentence about the view, a warning, one interaction under a
-/// warning, a sentence about the interaction or warning above it, or the fold that shows a warning's other interactions.</summary>
-internal enum AccessLineKind { Heading, View, Warning, Interaction, Detail, Fold }
+/// warning, the modder's decision on the warning above it, a sentence about the interaction or warning above it, or the fold
+/// that shows a warning's other interactions.</summary>
+internal enum AccessLineKind { Heading, View, Warning, Decision, Interaction, Detail, Fold }
 
 /// <summary>One line of the access section. <paramref name="Finding"/>: the warning it belongs to; <paramref name="Target"/>
 /// and <paramref name="Cell"/>: the object and room it opens, null when it opens nothing.</summary>
@@ -24,11 +25,12 @@ internal static class AccessLines
     internal static bool Shown(AccessView v) =>
         v.Recheck is not null || !(v.Banner == AccessBanner.NoCheck && v.NotInView.Count > 0 && v.NotInView.All(x => x.State == AccessProgramState.Skipped));
 
-    internal static IReadOnlyList<AccessLine> Of(AccessView v, IReadOnlySet<string> expanded)
+    /// <param name="decided">The modder's decision on a warning in words, or null; none is asked for when it is not given.</param>
+    internal static IReadOnlyList<AccessLine> Of(AccessView v, IReadOnlySet<string> expanded, Func<AccessWarningRow, string?>? decided = null)
     {
         if (!Shown(v)) return [];
         var lines = new List<AccessLine> { new(AccessLineKind.Heading, Heading) };
-        View(v, expanded, lines);
+        View(v, expanded, decided ?? (_ => null), lines);
         if (v.Recheck is { } r)
         {
             if (r.Refusal is { } refused) lines.Add(new(AccessLineKind.View, refused.Text));
@@ -38,26 +40,27 @@ internal static class AccessLines
         return lines;
     }
 
-    static void View(AccessView v, IReadOnlySet<string> expanded, List<AccessLine> lines)
+    static void View(AccessView v, IReadOnlySet<string> expanded, Func<AccessWarningRow, string?> decided, List<AccessLine> lines)
     {
         void Say(string? text) { if (text is { Length: > 0 }) lines.Add(new(AccessLineKind.View, text)); }
         Say(v.Reason);
         foreach (var x in v.NotInView) Say(x.Why);
         Say(AccessTally.CountWords(v));
-        foreach (var w in v.Warnings.Concat(v.HostedUnder.OrderBy(h => h.Key, StringComparer.Ordinal).SelectMany(h => h.Value))) Warning(w, expanded, lines);
+        foreach (var w in v.Warnings.Concat(v.HostedUnder.OrderBy(h => h.Key, StringComparer.Ordinal).SelectMany(h => h.Value))) Warning(w, expanded, decided, lines);
         foreach (var u in v.NotAttributed) Interaction(u.Words, u.Use.Target, u.Cell, null, null, lines);
         foreach (var n in v.NotLost)
             if (n.Words is { Length: > 0 } said) lines.Add(new(AccessLineKind.Interaction, said, null, n.Use.Target, n.Cell));
         Say(v.Words?.KeepAccess);
         Say(v.Words?.NotSettled);
         foreach (var g in v.NotSettled) lines.Add(new(AccessLineKind.Detail, g.Words.Text));
-        foreach (var one in v.CheckViews) View(one, expanded, lines);
+        foreach (var one in v.CheckViews) View(one, expanded, decided, lines);
     }
 
-    static void Warning(AccessWarningRow w, IReadOnlySet<string> expanded, List<AccessLine> lines)
+    static void Warning(AccessWarningRow w, IReadOnlySet<string> expanded, Func<AccessWarningRow, string?> decided, List<AccessLine> lines)
     {
         // a file of this format always has the words; its own id stands in for a hand-made one that has none
         lines.Add(new(AccessLineKind.Warning, w.Words?.Title ?? w.FindingId, w.FindingId));
+        if (decided(w) is { Length: > 0 } verdict) lines.Add(new(AccessLineKind.Decision, verdict, w.FindingId));
         if (w.Words is { } said)
             foreach (var t in said.Notes.Prepend(said.Repair)) lines.Add(new(AccessLineKind.Detail, t, w.FindingId));
         bool all = w.Impacts.Count <= FoldAt || expanded.Contains(w.FindingId);

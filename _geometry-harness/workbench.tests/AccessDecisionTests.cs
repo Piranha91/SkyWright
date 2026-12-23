@@ -140,6 +140,42 @@ public sealed class AccessDecisionTests : IDisposable
     }
 
     [Fact]
+    public void Members_decided_differently_read_as_mixed_also_when_the_filter_shows_only_one_verdict()
+    {
+        var r = RouteChairs(3);
+        r = r with { Warnings = r.Warnings.Select(w => w with { Impacts = w.Impacts.Select((i, k) => i with { Cell = k < 2 ? "00A001:Hall.esp" : "00A002:Cellar.esp" }).ToList() }).ToList() };
+        var v = AccessRows.Of(r); var w = v.Warnings.Single();
+        AccessWarningDecisions.Decide(Store(), I, P, w, "intentional", "", When);
+        Assert.False(AccessWarningDecisions.StandingOf(Store(), I, P, w).Mixed);
+        Store().Put(Own(AccessIdentity.Row(Npc(3), Nav.Cause), "real problem"));
+        var whole = AccessWarningDecisions.StandingOf(Store(), I, P, w);
+        Assert.True(whole.Mixed);
+        Assert.Null(whole.Verdict);
+        Assert.Equal((Standing.Applies, 3), (whole.Standing, whole.Decided));
+        Assert.Equal([("real problem", 1), ("intentional", 2)], whole.Verdicts);
+        var hall = AccessWarningDecisions.StandingOf(Store(), I, P, AccessTally.Filter(v, "00A001:Hall.esp", null).Warnings.Single());
+        Assert.Equal((false, "intentional", 2), (hall.Shown.Mixed, hall.Shown.Verdict, hall.Shown.Members));
+        Assert.True(hall.Whole.Mixed);                                           // the warning is not "intentional" because its hall chairs are
+        Assert.Equal("mixed decisions: 1 real problem, 2 intentional", AccessWarningDecisions.Words(hall.Whole));
+        var drawn = AccessLines.Of(v, new HashSet<string>(), x => AccessWarningDecisions.Words(AccessWarningDecisions.StandingOf(Store(), I, P, x)));
+        Assert.Equal("mixed decisions: 1 real problem, 2 intentional", Assert.Single(drawn, l => l.Kind == AccessLineKind.Decision).Text);
+    }
+
+    [Fact]
+    public void Deciding_again_with_a_member_gone_reads_as_mixed_when_it_comes_back()
+    {
+        var both = W(RouteChairs(2), Route); var aOnly = W(RouteChairs(1), Route);
+        AccessWarningDecisions.Decide(Store(), I, P, both, "intentional", "", When);
+        AccessWarningDecisions.Decide(Store(), I, P, aOnly, "real problem", "", When.AddHours(1));
+        Assert.Equal("real problem", AccessWarningDecisions.StandingOf(Store(), I, P, aOnly).Verdict);
+        var back = AccessWarningDecisions.StandingOf(Store(), I, P, both);
+        Assert.True(back.Mixed);
+        Assert.Null(back.Verdict);
+        Assert.Equal(2, AccessWarningDecisions.Undo(Store(), I, P, aOnly));      // both rows were written by decisions on this warning
+        Assert.Empty(Store().All);
+    }
+
+    [Fact]
     public void Undo_in_one_profile_touches_no_other_profile()
     {
         var w = W(RouteChairs(2), Route);

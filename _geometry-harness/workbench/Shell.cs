@@ -1016,7 +1016,7 @@ internal static class Shell
             ConflictList.Items.Add(new ListBoxItem { Content = said, Foreground = Brushes.DarkGray, Tag = "listed here", Focusable = false });
         }
         if (Bundle?.Access is { } access)
-            foreach (var line in AccessLines.Of(access, ExpandedAccess)) ConflictList.Items.Add(AccessItem(line));
+            foreach (var line in AccessLinesNow(access)) ConflictList.Items.Add(AccessItem(line, access));
         if (built is { } view)
         {
             // Findings indexed by rank once; long runs folded; findings-only cells counted unless the toggle lists them
@@ -1041,19 +1041,56 @@ internal static class Shell
     }
 
     /// <summary>A line of the access section; one that opens an object or a fold answers a click, the others do not.</summary>
-    static ListBoxItem AccessItem(AccessLine l)
+    static ListBoxItem AccessItem(AccessLine l, AccessView view)
     {
         if (l.Kind == AccessLineKind.Heading) return SectionItem(l.Text);
-        bool opens = l.Kind == AccessLineKind.Fold || l.Target is not null;
+        bool opens = l.Kind is AccessLineKind.Fold or AccessLineKind.Warning || l.Target is not null;
         var text = Wrapped(l.Text);
-        text.Margin = new Thickness(l.Kind switch { AccessLineKind.View => 0, AccessLineKind.Warning => 14, AccessLineKind.Detail when l.Finding is null => 14, _ => 28 }, 0, 0, 0);
+        text.Margin = new Thickness(l.Kind switch { AccessLineKind.View => 0, AccessLineKind.Decision => 28, AccessLineKind.Warning => 14, AccessLineKind.Detail when l.Finding is null => 14, _ => 28 }, 0, 0, 0);
         return new ListBoxItem
         {
             Content = text, Tag = l, Focusable = opens, IsHitTestVisible = opens,
+            ContextMenu = l.Kind == AccessLineKind.Warning && AllWarnings(view).FirstOrDefault(w => w.FindingId == l.Finding) is { } warning ? AccessMenu(warning) : null,
             FontWeight = l.Kind == AccessLineKind.Warning ? FontWeights.SemiBold : FontWeights.Normal,
             FontStyle = l.Kind == AccessLineKind.Fold ? FontStyles.Italic : FontStyles.Normal,
             Foreground = l.Kind is AccessLineKind.View or AccessLineKind.Detail ? Brushes.DarkGray : Theme.Brush(Theme.Text),
         };
+    }
+
+    static IEnumerable<AccessWarningRow> AllWarnings(AccessView v) => v.All.Concat(v.CheckViews.SelectMany(x => x.All));
+
+    /// <summary>The access section's lines now, each decided warning with the modder's decision under it.</summary>
+    static IReadOnlyList<AccessLine> AccessLinesNow(AccessView access)
+    {
+        var live = new LiveSurface();
+        Func<AccessWarningRow, string?>? decided = DecisionStore.For(live.WorkFolder) is { } store && live.Binding is { } b
+            ? w => AccessWarningDecisions.Words(AccessWarningDecisions.StandingOf(store, b.Instance, b.Profile, w)) : null;
+        return AccessLines.Of(access, ExpandedAccess, decided);
+    }
+
+    /// <summary>A warning's right-click: decide it for every interaction it lists, or undo that.</summary>
+    static ContextMenu AccessMenu(AccessWarningRow w)
+    {
+        var menu = new ContextMenu();
+        void Add(string header, Action<DecisionStore, string, string> act)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) =>
+            {
+                var live = new LiveSurface();
+                if (DecisionStore.For(live.WorkFolder) is not { } store) { SetBanner("No Work Folder is set, so a decision cannot be kept; set one on Start."); return; }
+                if (live.Binding is not { } b) { SetBanner("No instance and profile are open, so a decision cannot say which load order it is about; open one on Start."); return; }
+                try { act(store, b.Instance, b.Profile); }
+                catch (IOException ex) { SetBanner($"The decisions file could not be written ({ex.Message.TrimEnd('.')}); close what holds it and try again."); return; }
+                FillConflicts();
+            };
+            menu.Items.Add(item);
+        }
+        foreach (var v in Decisions.Verdicts)
+            Add(char.ToUpperInvariant(v[0]) + v[1..], (store, instance, profile) => AccessWarningDecisions.Decide(store, instance, profile, w, v, "", DateTimeOffset.UtcNow));
+        menu.Items.Add(new Separator());
+        Add("Undo decision", (store, instance, profile) => AccessWarningDecisions.Undo(store, instance, profile, w));
+        return menu;
     }
 
     /// <summary>A place's heading, with its note (W1i-3: why nothing is drawn under it) beside it in the list's grey note style.</summary>
@@ -1773,7 +1810,7 @@ internal static class Shell
             listedLine = account is null ? null : ListedLine(account), listedWhy = account is null || ListedLine(account) is null ? null : ListedWhy(account),
             // W1g (RW1f-2, WC-6): the Start tab's finished line, its "?" and N in total and per check, as the page draws them
             start = Launcher.FinishedNow(),
-            drawn, drawnFindings, access = Bundle?.Access is { } av ? AccessLines.Of(av, ExpandedAccess) : null,
+            drawn, drawnFindings, access = Bundle?.Access is { } av ? AccessLinesNow(av) : null,
             // RW1-4: the box's words and the other plugins' clashes it lists last (none while it is off)
             box = AllRowsLine(ShowAll && Bundle is not null, others.Count, othersHidden),
             others = others.Select(e => new { rank = e.Row.Rank, identity = e.Row.Row.Identity, check = e.Row.Row.CheckId, a = e.Row.Row.A, b = e.Row.Row.B, cell = e.Row.Row.Cell }).ToList(),
