@@ -162,7 +162,25 @@ public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string R
 /// <paramref name="HostedBy"/>: another check's row identity that hosts it (its saved proof names the same lost connection).
 /// <paramref name="InsideOneMod"/>: the plugin when every impact is blocked inside that one mod (counted, no warning).</summary>
 public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOnlyList<RepairUnit> Units, IReadOnlyList<AccessImpact> Impacts,
-                                   IReadOnlyList<string> RefersTo, string? HostedBy, string? InsideOneMod);
+                                   IReadOnlyList<string> RefersTo, string? HostedBy, string? InsideOneMod)
+{
+    /// <summary>Repairs that reopen only some of this warning's uses (plan 13.35 (6)): listed under it with the uses each
+    /// reopens, never a warning of their own.</summary>
+    public IReadOnlyList<AccessPartialRepair> PartialRepairs { get; init; } = [];
+
+    /// <summary>The lost connections every impact's repair restores (plan 9.4, 13.5): the shared edge or cut that makes one
+    /// warning of a navmesh record's impacts, and what another check's row must name to host the finding. Empty when no
+    /// connection is common to every impact.</summary>
+    public IReadOnlyList<AccessConnection> LostConnections { get; init; } = [];
+
+    /// <summary>Identities of other checks' rows that are leads and name this finding's lost connection: hosted under it
+    /// (plan 2.9 "The join" (b): a lead is hosted by the proven finding and never hosts it).</summary>
+    public IReadOnlyList<string> Hosts { get; init; } = [];
+}
+
+/// <summary>A repair that reopens only some of a warning's uses (plan 13.35 (6)): its units and the use keys
+/// (<see cref="AccessIdentity.Use"/>) it reopens.</summary>
+public sealed record AccessPartialRepair(IReadOnlyList<RepairUnit> Units, IReadOnlyList<string> Uses);
 
 /// <summary>One saved row: (lost use, cause), its identity written by <see cref="AccessIdentity.Row"/>, its finding, its
 /// outcome and, after --base or a recheck, its two statuses.</summary>
@@ -170,6 +188,10 @@ public sealed record AccessRow(string Identity, AccessUse Use, string Cause, str
 {
     /// <summary>The previous state the row was decided against (plan 10R.4), stored with the row.</summary>
     public AccessPreviousState? PreviousState { get; init; }
+
+    /// <summary>The other units of the verified repair this row's cause belongs to (empty: the cause alone repaired the use).
+    /// A recheck credits the cause as cleared from the use passing its failed step only when the cause was a repair alone.</summary>
+    public IReadOnlyList<RepairUnit> OtherUnits { get; init; } = [];
 }
 
 /// <summary>What AccessCauses returns for one or more check results: the findings and the rows they own.</summary>
@@ -205,7 +227,12 @@ public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState Stat
 /// <summary>Another check's row the join may attach a finding to: its check, identity, the lost connection its saved proof
 /// names (null when it names none; it hosts only when <see cref="AccessConnections.Resolve"/> finds exactly one), and the
 /// navmesh record it is about, if any.</summary>
-public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnection? LostConnection, string? NavmeshRecord);
+public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnection? LostConnection, string? NavmeshRecord)
+{
+    /// <summary>The row is a lead (a speculative obstacle, as <c>geometry.route-cut</c> reports): it may be hosted under a proven
+    /// finding and never hosts one.</summary>
+    public bool IsLead { get; init; }
+}
 
 /// <summary>Totals of a join: warnings by distinct finding id, lost uses counted once, impacts per class, uses listed under
 /// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.</summary>
@@ -215,14 +242,29 @@ public sealed record AccessTotals(int Warnings, int LostUses, int NpcImpacts, in
 /// <summary>The join's output, written into the verified bundle. <paramref name="Verified"/> is true only when both programs
 /// ran and agree; otherwise <paramref name="View"/> labels the view as one check only and says why.</summary>
 public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<AccessFinding> Warnings, AccessTotals Totals,
-                                      IReadOnlyList<AccessUseResult> NotLost, IReadOnlyList<string> Refusals);
+                                      IReadOnlyList<AccessUseResult> NotLost, IReadOnlyList<string> Refusals)
+{
+    /// <summary>Every row (lost use, cause) of the joined view, each with its finding id (null for a cause not isolated): what a
+    /// recheck answers row by row.</summary>
+    public IReadOnlyList<AccessRow> Rows { get; init; } = [];
+
+    /// <summary>The configuration identities of the NPC and player results in this view (null where that check is not in it),
+    /// so a recheck refuses a comparison across identities.</summary>
+    public AccessConfigurationIdentity? NpcConfiguration { get; init; }
+    public AccessConfigurationIdentity? PlayerConfiguration { get; init; }
+}
 
 /// <summary>One warning after a recheck: cleared only when every member's cause is measured cleared; its members' uses
 /// reported beside it.</summary>
 public sealed record WarningRecheck(string FindingId, bool Cleared, int UsesWorkAgain, int UsesStillOut, int UsesNotMeasured, string Words);
 
 /// <summary>A recheck: every earlier row's two statuses by identity, and every earlier warning.</summary>
-public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> Rows, IReadOnlyList<WarningRecheck> Warnings);
+public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> Rows, IReadOnlyList<WarningRecheck> Warnings)
+{
+    /// <summary>Why a comparison was refused for some or all rows (another configuration identity), in two parts; those rows
+    /// are answered not measured, never cleared.</summary>
+    public AccessSentence? Refusal { get; init; }
+}
 
 /// <summary>How an older saved result reads when reopened (plan 2.10): distance evidence only, never rechecked by the access
 /// programs.</summary>
