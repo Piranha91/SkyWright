@@ -12,24 +12,6 @@ public static class PlayerAccessCheck
     public static AccessCheckResult Run(AccessCheckInput input) => AccessStub.Result(AccessCheckKind.PlayerAccess);
 }
 
-/// <summary>A recheck of an earlier join (plan 2.10): per row the cause and the use apart, per warning cleared only when every
-/// member's cause is measured cleared.</summary>
-public static class AccessRecheck
-{
-    public static AccessRecheckResult Of(AccessJoinResult before, AccessCheckResult? npcAfter, AccessCheckResult? playerAfter) =>
-        new(new Dictionary<string, RowStatus>(), []);
-
-    /// <summary>A recheck refused across configuration identities (plan 2.10): the two-part sentence of
-    /// <see cref="AccessConfigurationIdentity.RefuseComparison"/>, or null when it may run.</summary>
-    public static AccessSentence? Refusal(AccessCheckResult before, AccessCheckResult after) => null;
-}
-
-/// <summary>How an older saved result of another kind reads when reopened beside the access checks (plan 2.10).</summary>
-public static class AccessOlderResults
-{
-    public static OlderResultLabel Label(string savedKind) => new(false, false, NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that labels older results")).Sentence);
-}
-
 static class AccessStub
 {
     public static readonly AccessTotals NoTotals = new(0, 0, 0, 0, 0, 0, new Dictionary<NotAssessedCode, int>());
