@@ -781,6 +781,11 @@ public static class AccessSentences
     public const string LabEnclosure =
         "inside a 370 by 370 unit box enclosing it the player was offered no use on four approaches and the NPC had not sat down after 30 seconds";
 
+    /// <summary>What an outcome says beside itself for a use no NPC placed in the room, no owner and no package is tied to.</summary>
+    public static AccessSentence NoNpcTied(string target) => new(
+        $"No NPC is tied to {target} in the records read.",
+        $"Who uses {target}, if anyone, depends on which NPCs come to it.");
+
     /// <summary>The note of plan 11.7 on a use whose remaining steps pass in their own right: an object stands in front of the
     /// seat and a side is physically open. It names the open space and claims nothing else: no way to that side, no prompt and
     /// no sit. A use whose only support is this open space is not accessible; it carries

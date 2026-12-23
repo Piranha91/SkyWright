@@ -412,9 +412,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var use = c.Use;
         var comb = Measure(AccessArms.Combined, c);
         var basic = Whom(new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName }, c);
+        // a use no record ties an NPC to says so, whatever its outcome
+        string? nobody = AccessActors.IsToken(c.Use.ActorOrClass) && c.Actors is { Count: 0 } && FormKey.TryFactory(c.Use.Target, out var its) && Arm(AccessArms.Combined).View is { } all
+            ? AccessSentences.NoNpcTied(all.Name(its)).Text : null;
         AccessUseResult Done(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
-            Outcome = o, PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
+            Outcome = nobody is { } said ? o with { TiedToNobody = said } : o, PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
             Notes = o.Kind == AccessOutcomeKind.Accessible ? comb.Strict?.Notes ?? [] : [],
             Assessment = o.Kind switch
             {

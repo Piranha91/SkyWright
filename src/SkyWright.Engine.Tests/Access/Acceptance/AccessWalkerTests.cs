@@ -247,4 +247,17 @@ public class AccessWalkerTests
         Assert.StartsWith("NotAssessed at Start: NpcStartOffWalkingGround", line);
     }
 
+    [Fact]
+    public void Every_outcome_of_a_use_no_NPC_is_tied_to_says_so()
+    {
+        static AccessCandidateUse Nobody(AccessCandidateUse c) => c.Use.OriginOrPackage is null ? c with { Actors = [] } : c;
+        foreach (var (prefix, wall, kind) in new[] { ("Wkg", false, AccessOutcomeKind.Accessible), ("Wkh", true, AccessOutcomeKind.Lost) })
+        {
+            var (_, o) = Assert.Single(PlainRoom(prefix, new Vector3(96, 128, 0), wall, Nobody));
+            Assert.Equal(kind, o.Kind);
+            Assert.True(o.TiedToNobody?.StartsWith("No NPC is tied to", StringComparison.Ordinal) == true, $"{kind}: the outcome says \"{o.TiedToNobody}\"");
+        }
+        Assert.Null(Assert.Single(PlainRoom("Wki", new Vector3(96, 128, 0))).Outcome.TiedToNobody);
+    }
+
 }
