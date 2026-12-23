@@ -3,10 +3,10 @@ using SkyWright.Engine;
 namespace Workbench;
 
 /// <summary>What the banner above the NPC and player access warnings stands on: a verified join of both checks; a view of one
-/// check only (the other was skipped, stopped, stale, absent or failed); a refused join; a scan whose joined result is
-/// missing; one whose joined result could not be read. Only the first two carry a count (plan 13.117 item 7: none of the
-/// last three reads as zero).</summary>
-internal enum AccessBanner { Joined, OneCheckOnly, Refused, Missing, Unreadable }
+/// check only (the other was skipped, stopped, stale, absent or failed); a view with neither check in it; a refused join; a
+/// scan whose joined result is missing; one whose joined result could not be read. Only the first two carry a count (plan
+/// 13.117 item 7: none of the others reads as zero).</summary>
+internal enum AccessBanner { Joined, OneCheckOnly, NoCheck, Refused, Missing, Unreadable }
 
 /// <summary>What the access count counts: warnings of a verified join, or findings of one check only. No count at all is
 /// <see cref="None"/> (refused, missing, unreadable): never shown as a zero.</summary>
@@ -65,6 +65,9 @@ internal sealed record AccessNotLostRow(string UseKey, AccessUse Use, string Cel
 /// never hidden.</summary>
 internal sealed record AccessUnattributedRow(string Identity, string UseKey, AccessUse Use, AccessOutcome Outcome);
 
+/// <summary>A check whose results are not in the view, how its program stood, and why, in the sentence the saved file gives.</summary>
+internal sealed record AccessAbsentCheck(AccessCheckKind Kind, AccessProgramState State, string? Why);
+
 /// <summary>The joined access result as the "In the world" list shows it. <paramref name="Reason"/>: the engine's view or
 /// refusal sentence, or the reader's sentence for a missing or unreadable result. <paramref name="Warnings"/>: the warnings
 /// listed on their own; <paramref name="HostedUnder"/>: the warnings shown under another check's row, by that row's identity.</summary>
@@ -74,23 +77,33 @@ internal sealed record AccessView(AccessBanner Banner, AccessCountKind CountKind
                                   IReadOnlyList<AccessNotLostRow> NotLost, IReadOnlyList<AccessWarningRow> InsideOneMod,
                                   IReadOnlyList<AccessUnattributedRow> NotAttributed)
 {
+    /// <summary>For a refused join: each check's own findings, in a view of that check only (plan 13.117 item 7); no combined
+    /// list and no combined count.</summary>
+    public IReadOnlyList<AccessView> CheckViews { get; init; } = [];
+
+    /// <summary>The checks whose results are not in the view, each with why.</summary>
+    public IReadOnlyList<AccessAbsentCheck> NotInView { get; init; } = [];
+
     /// <summary>Every warning of the view, listed or hosted, in finding id order.</summary>
     internal IEnumerable<AccessWarningRow> All => Warnings.Concat(HostedUnder.Values.SelectMany(v => v)).OrderBy(w => w.FindingId, StringComparer.Ordinal);
 }
 
-/// <summary>Reads an <see cref="AccessJoinResult"/> into warning rows (plan 2.9, 2.11; 13.116 rulings 1 and 6; 13.117). One row
+/// <summary>Reads the bundle's saved joined file (through the engine's <see cref="AccessJoinFile"/>, which owns its format
+/// versions and its refusals) and an <see cref="AccessJoinResult"/> into warning rows (plan 2.9, 2.11; 13.116 rulings 1 and 6; 13.117). One row
 /// per warning, keyed by its finding id, never one per interaction or per row; the grouping is the engine's (AccessCauses) and
 /// is never redone here. No sentence is composed: every row holds fields and says its words are pending. The rows come out in
 /// one order whatever order the result lists its findings, impacts and rows in.</summary>
 internal static class AccessRows
 {
-    internal const string NpcCheckId = "functional.npc-interaction-access";
-    internal const string PlayerCheckId = "functional.player-interaction-access";
+    internal const string NpcCheckId = AccessKinds.NpcCheckId, PlayerCheckId = AccessKinds.PlayerCheckId;
+
+    /// <summary>The joined file's place in a bundle (runcontrol's access join step writes it).</summary>
+    internal const string FileRel = "enrichment/access-join/access-join.json";
 
     internal static bool IsAccessCheck(string? checkId) =>
         string.Equals(checkId, NpcCheckId, StringComparison.OrdinalIgnoreCase) || string.Equals(checkId, PlayerCheckId, StringComparison.OrdinalIgnoreCase);
 
-    internal static string CheckOf(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? NpcCheckId : PlayerCheckId;
+    internal static string CheckOf(AccessCheckKind k) => AccessKinds.CheckId(k);
 
     static readonly IReadOnlyDictionary<string, IReadOnlyList<AccessWarningRow>> NoHosts = new Dictionary<string, IReadOnlyList<AccessWarningRow>>();
 
@@ -100,12 +113,29 @@ internal static class AccessRows
     /// <summary>A joined result that could not be read: no warning, no count, the reader's reason.</summary>
     internal static AccessView Unreadable(string why) => new(AccessBanner.Unreadable, AccessCountKind.None, why, [], [], NoHosts, [], [], []);
 
+    /// <summary>The joined file at <paramref name="path"/>. A file that is not there, is of another format version, is damaged
+    /// or whose totals are not what its own rows give lists nothing and counts nothing: the engine's one sentence says why.</summary>
+    internal static AccessView Read(string path)
+    {
+        var read = AccessJoinFile.ReadFile(path);
+        if (read.Saved is { } saved) return AccessJoinFile.TotalsDisagreement(saved) is { } wrong ? Unreadable(wrong) : Of(saved);
+        return File.Exists(path) ? Unreadable(read.Refusal!) : Missing(read.Refusal!);
+    }
+
+    /// <summary>A saved join: its result, and the checks not in it with why, from the file's own receipts.</summary>
+    internal static AccessView Of(AccessJoinSaved saved) => Of(saved.Join) with
+    {
+        NotInView = saved.Receipts.Where(x => x.State != AccessProgramState.Ran).Select(x => new AccessAbsentCheck(x.Kind, x.State, x.Why)).ToList(),
+    };
+
     internal static AccessView Of(AccessJoinResult r)
     {
-        // a refused join: no joined warning is listed or counted (each check's own findings under its own label need a member
-        // the result does not have yet, a request to the findings lane)
+        // a refused join: no joined warning is listed or counted; each check's own findings stand in a view of that check
         if (r.Refusals.Count > 0)
-            return new(AccessBanner.Refused, AccessCountKind.None, r.View, r.Refusals, [], NoHosts, [], [], []);
+            return new(AccessBanner.Refused, AccessCountKind.None, r.View, r.Refusals, [], NoHosts, [], [], []) { CheckViews = r.CheckViews.Select(Of).ToList() };
+        // neither check left a result: nothing was measured, so nothing is counted
+        if (r.Checks.Count == 0)
+            return new(AccessBanner.NoCheck, AccessCountKind.None, r.View, [], [], NoHosts, [], [], []);
 
         var byFinding = r.Rows.Where(x => x.FindingId is not null).GroupBy(x => x.FindingId!, StringComparer.Ordinal)
                               .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Identity, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);

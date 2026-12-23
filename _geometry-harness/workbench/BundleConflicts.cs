@@ -345,6 +345,9 @@ internal sealed class BundleConflicts
     internal IReadOnlyList<PhysicalCoverage> Coverage { get; init; } = [];
     /// <summary>The Findings tab's rows: every other check's accepted receipt outputs on the arm.</summary>
     internal IReadOnlyList<FindingRow> Findings { get; init; } = Array.Empty<FindingRow>();
+    /// <summary>The NPC and player access checks' joined result, read from the bundle's one joined file and never from the
+    /// checks' own results; null when the scan planned neither check.</summary>
+    internal AccessView? Access { get; init; }
     /// <summary>Each ticked check on the arm: ran with its row count, or why it did not (rejected, blocked, not applicable).</summary>
     internal IReadOnlyList<CheckStatus> Checks { get; init; } = Array.Empty<CheckStatus>();
     internal bool OcclusionPending { get; init; }
@@ -368,6 +371,8 @@ internal sealed class BundleConflicts
         static bool Counted(FindingRow f) => f.Role != "counted, not a clash";
         var checks = whole.Checks.Select(c =>
         {
+            // the access checks' warnings come from the joined file, not from rows a choice sorts
+            if (AccessRows.IsAccessCheck(c.CheckId)) return c;
             var untested = whole.Findings.Where(f => f.CheckId == c.CheckId && f.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)
                 .Concat(whole.Rows.Where(r => r.CheckId == c.CheckId && r.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)).ToList();
             var why = untested.Count == 0 ? null : string.Join("; ", untested.GroupBy(w => w).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()}: {g.Key}"));
@@ -392,7 +397,7 @@ internal sealed class BundleConflicts
         return new BundleConflicts
         {
             Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, VerifyPath = whole.VerifyPath,
-            VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Checks = checks, OcclusionPending = whole.OcclusionPending,
+            VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Access = whole.Access, Checks = checks, OcclusionPending = whole.OcclusionPending,
             PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore, PlacedBefore = whole.PlacedBefore,
             PlacementHistory = whole.PlacementHistory, Coverage = whole.Coverage,
             Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole, ModeRecorded = recorded,
@@ -640,16 +645,21 @@ internal sealed class BundleConflicts
             .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).ToHashSet(StringComparer.Ordinal);
         listed.ExceptWith(imported);
         var unlisted = Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json")
-            .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).Where(id => !listed.Contains(id)).ToList();
+            .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).Where(id => !listed.Contains(id) && !AccessRows.IsAccessCheck(id)).ToList();
         if (unlisted.Count > 0)
             notes.Add($"{unlisted.Count} receipt(s) are of checks this SkyWright does not list ({string.Join(", ", unlisted.Distinct().OrderBy(x => x, StringComparer.Ordinal))}): an AI-side evaluation's rows, not shown here.");
+        // the NPC and player access checks: one joined file for both, whichever of them ran
+        var accessFile = Path.Combine(dir, AccessRows.FileRel.Replace('/', Path.DirectorySeparatorChar));
+        bool accessPlanned = File.Exists(accessFile)
+            || Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json").Any(f => AccessRows.IsAccessCheck(Path.GetFileNameWithoutExtension(f).Split("__")[0]));
+        var access = accessPlanned ? AccessRows.Read(accessFile) : null;
         var contacts = new Dictionary<string, CoverageLine?>(StringComparer.OrdinalIgnoreCase);
         var surfaces = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var findings = new List<FindingRow>(lightCounted);
         foreach (var c in plan.GetProperty("checks").EnumerateArray())
         {
             var check = c.GetProperty("checkId").GetString()!;
-            if (PlacedChecks.Contains(check) || !listed.Contains(check)) continue;
+            if (PlacedChecks.Contains(check) || !listed.Contains(check) || AccessRows.IsAccessCheck(check)) continue;
             var key = ReceiptKey(check, arm);
             if (key is null) continue;
             bool conflictFile;
@@ -734,7 +744,7 @@ internal sealed class BundleConflicts
             using var rd = ReceiptJson(f);
             var r = rd.RootElement;
             var check = name.Split("__")[0];
-            if (!listed.Contains(check)) continue;   // said once in the notes
+            if (!listed.Contains(check) && !AccessRows.IsAccessCheck(check)) continue;   // said once in the notes
             var exec = r.TryGetProperty("result", out var res) && res.TryGetProperty("execution", out var ex) && ex.ValueKind == JsonValueKind.String ? ex.GetString()! : "";
             if (exec is "skipped-user" or "not-opted-in" or "held-back" || checks.Any(c => c.CheckId == check)) continue;   // not ticked, or already listed
             bool accepted = r.TryGetProperty("validation", out var val) && val.TryGetProperty("accepted", out var acc) && acc.ValueKind == JsonValueKind.True;
@@ -776,6 +786,11 @@ internal sealed class BundleConflicts
                         lines.Add($"{Path.GetFileName(path)} — {detail}");
                 lines.AddRange(surfaces.Values);
             }
+            if (AccessRows.IsAccessCheck(check))
+            {
+                checks.Add(new CheckStatus(check, state, null, state == "ran" ? null : why) { Execution = exec });   // its count is the joined file's (Access)
+                continue;
+            }
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, showBefore ? before : null)
                        { Lines = lines, Execution = exec,
                          ExclusionReason = state == "rejected" && v.TryGetProperty("recordExclusions", out var reasons)
@@ -811,7 +826,7 @@ internal sealed class BundleConflicts
             Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
             PlacedBefore = placedBefore,
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
-            Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
+            Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Access = access, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
         };
     }
 

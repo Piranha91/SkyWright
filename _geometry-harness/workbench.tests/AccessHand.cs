@@ -42,7 +42,8 @@ static class AccessHand
     /// zero here can never show through).</summary>
     public static AccessJoinResult Join(IReadOnlyList<AccessFinding> findings, IReadOnlyList<AccessRow> rows, bool verified = true,
                                         IReadOnlyList<AccessUseResult>? notLost = null, IReadOnlyList<string>? refusals = null, string view = "NPC and player checks joined.") =>
-        new(verified, view, findings, new AccessTotals(0, 0, 0, 0, 0, 0, new Dictionary<NotAssessedCode, int>()), notLost ?? [], refusals ?? []) { Rows = rows };
+        new(verified, view, findings, new AccessTotals(0, 0, 0, 0, 0, 0, new Dictionary<NotAssessedCode, int>()), notLost ?? [], refusals ?? [])
+        { Rows = rows, Checks = [AccessCheckKind.NpcAccess, AccessCheckKind.PlayerAccess] };
 
     /// <summary>Delivery case 1: one broken navmesh connection strands 20 chairs; the player can still sit (no player loss).</summary>
     public static AccessJoinResult TwentyChairs() => RouteChairs(20);
@@ -121,7 +122,7 @@ static class AccessHand
 
     /// <summary>A view of the NPC check only: the player check was skipped.</summary>
     public static AccessJoinResult OneCheckOnly() =>
-        TwentyChairs() with { Verified = false, View = "This view holds the NPC check's results, one check only: the player check was skipped." };
+        TwentyChairs() with { Verified = false, Checks = [AccessCheckKind.NpcAccess], View = "This view holds the NPC check's results, one check only: the player check was skipped." };
 
     /// <summary>A refused join that (wrongly) still carries findings: nothing may be listed or counted from it as joined.</summary>
     public static AccessJoinResult Refused() =>
