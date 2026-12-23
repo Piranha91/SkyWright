@@ -333,6 +333,55 @@ public class AccessSavedRunTests
         Assert.NotEqual(AccessModelIdentity.Of("ModA", null, "the file could not be read (gone)"), AccessModelIdentity.Of("ModA", null, "the file could not be read (locked)"));
     }
 
+    /// <summary>A hall stranded by Strip (its walking ground cut between the door and the chairs) in which Strip also takes the
+    /// first chair's placement and places a decoration chair, Skin overrides the chair base and the decoration's model, and Late
+    /// (selected too) overrides the decoration's model again. The first chair's previous state is then (i) Strip + Skin, a setup
+    /// the check builds only when it needs it, and Skin's decoration model is placed in that setup alone.</summary>
+    static (Fixture F, FixturePlugin[] Order) OnDemand()
+    {
+        var s = new Scene("Sv3");
+        var hall = s.BuildChairHall("Hall");
+        var chairs = s.Chairs(hall, count: 3);
+        var den = s.BuildChairHall("Den");
+        s.Chairs(den, count: 2);
+        var deco = s.F.Chair("Deco");
+        var entries = new[] { new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front") };
+        var strip = s.F.Plugin("Strip");
+        strip.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        strip.Move(chairs[0], chairs[0].Position);
+        strip.Place(hall, deco, new Vector3(1300, 400, 0));
+        var skin = s.F.Plugin("Skin");
+        s.F.OverrideChair(skin, chairs[0].Base, "ChairSkin", entries);
+        s.F.OverrideChair(skin, deco, "DecoSkin", entries);
+        var late = s.F.Plugin("Late");
+        s.F.OverrideChair(late, deco, "DecoLate", entries);
+        s.Focus(chairs);
+        return (new Fixture(s, strip, late, hall, den), [s.F.Master, strip, skin, late]);
+    }
+
+    /// <summary>Case 2: a model file changed only in a setup the check built on demand judges its room again, and the reason
+    /// names that setup's model part; the key holds that setup's model bytes, not only its records.</summary>
+    [Fact]
+    public void A_model_changed_only_in_a_setup_built_on_demand_judges_its_room_again_and_names_it()
+    {
+        var (f, order) = OnDemand();
+        using var _f = f;
+        using var store = new StoreDir();
+        var first = Go(f, order, store);
+        var parts = AccessSavedResults.LatestParts(store, f.HallKey)!;
+        Assert.Contains(parts, p => p.StartsWith("inputs i:", StringComparison.Ordinal) && p.Contains("strip", StringComparison.OrdinalIgnoreCase) && p.Contains("skin", StringComparison.OrdinalIgnoreCase));
+        string part = Assert.Single(parts, p => p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(parts, p => p.StartsWith("model ", StringComparison.Ordinal) && !p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        var again = Go(f, order, store);
+        Assert.All(again.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
+        var run = Go(f, order, store, changed: m => m.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        Assert.False(run.Of(f.HallKey).Reused, "the hall was reused after a model only its on-demand setup places changed");
+        Assert.Contains(part, run.Of(f.HallKey).Why);
+        Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+        Assert.Equal(first.Fresh, run.Fresh);
+    }
+
     /// <summary>Case 4: a saved result naming a property twice, in its outer object or in its body (whose checksum is right), is
     /// a miss with its reason like any other damaged file; neither the first nor the last of the two values is taken, and no
     /// exception escapes.</summary>

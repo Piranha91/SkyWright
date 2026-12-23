@@ -168,10 +168,16 @@ public sealed class AccessSavedRun
     {
         var key = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var r in _joined[room]) foreach (var (k, v) in _own[r]) key[k] = v;
+        // a setup built only when the check needed it: its inputs and the bytes of each model file it places in the rooms
         foreach (var arm in extraArms)
         {
             var build = _source.Build(arm, []);
-            foreach (var r in _joined[room]) key[InputsPart(arm, r)] = InputsOf(build, r);
+            foreach (var r in _joined[room])
+            {
+                key[InputsPart(arm, r)] = InputsOf(build, r);
+                if (build.View is AccessReadArmView v && v.Cells.Contains(r))
+                    foreach (var model in ModelsOf(v, r)) key[$"model {arm} {model}"] = v.ModelDigest(model);
+            }
         }
         foreach (var (k, v) in _parts.Parts) key[k] = v;
         return key;
