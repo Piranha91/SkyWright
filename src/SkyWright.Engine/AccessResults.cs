@@ -155,6 +155,18 @@ public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string R
 {
     /// <summary>The use's conditional outcomes per calibrated setup ("reachable by a jump with C1").</summary>
     public IReadOnlyList<AccessOutcome> BySetup { get; init; } = [];
+
+    /// <summary>The finding ids of the warnings holding what this use also needs (codex 18:20): the warning of each unit in
+    /// <see cref="AlsoNeeds"/>, and, on a unit common to every repair of a choice, the joint warning of the choice that remains
+    /// (each repair's proof shows the common units alone do not reopen the use).</summary>
+    public IReadOnlyList<string> AlsoNeedsFindings { get; init; } = [];
+
+    /// <summary>The finding ids of every other warning that holds part of the same repairs of this use, needed or not, so the
+    /// two can be shown linked (codex 18:20); never a claim that the other change is needed.</summary>
+    public IReadOnlyList<string> RepairedWith { get; init; } = [];
+
+    /// <summary>The room of the use (its cell form key), so the app can open the impact in the 3D view (plan 13.116 ruling 3).</summary>
+    public string? Cell { get; init; }
 }
 
 /// <summary>One warning (plan 2.9): a unit or a set of alternatives with its impacts. <paramref name="RefersTo"/>: other finding
@@ -176,6 +188,16 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// <summary>Identities of other checks' rows that are leads and name this finding's lost connection: hosted under it
     /// (plan 2.9 "The join" (b): a lead is hosted by the proven finding and never hosts it).</summary>
     public IReadOnlyList<string> Hosts { get; init; } = [];
+
+    /// <summary>Identities of other checks' proven rows that name the same lost connection as <see cref="HostedBy"/> and do not
+    /// host this finding (plan 13.110 ruling 5): the first by check and identity hosts, these are listed on it as
+    /// cross-references, so there is one warning and no row is hidden.</summary>
+    public IReadOnlyList<string> SameConnectionRows { get; init; } = [];
+
+    /// <summary>For a joint finding: the choice of repairs that remains once the units common to every repair are taken out
+    /// (codex 18:20), each a list of units in identity order, so no reader parses <see cref="AccessImpact.RepairedBy"/>
+    /// (plan 13.116 ruling 3). Empty for a finding of one unit.</summary>
+    public IReadOnlyList<IReadOnlyList<RepairUnit>> Alternatives { get; init; } = [];
 }
 
 /// <summary>A repair that reopens only some of a warning's uses (plan 13.35 (6)): its units and the use keys

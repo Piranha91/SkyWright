@@ -85,6 +85,7 @@ public static class AccessJoin
     {
         string? host = null;
         var hosts = new List<string>();
+        var sameConnection = new List<string>();
         var refers = new List<string>(f.RefersTo);
         foreach (var row in otherRows.OrderBy(r => r.CheckId, StringComparer.Ordinal).ThenBy(r => r.Identity, StringComparer.Ordinal))
         {
@@ -92,8 +93,10 @@ public static class AccessJoin
             if (same)
             {
                 // a lead is hosted under the proven finding; a proven row of another check hosts it (the first in order, only one)
+                // 13.110 ruling 5: further proven rows naming the same connection are listed on it as cross-references
                 if (row.IsLead) hosts.Add(row.Identity);
-                else host ??= row.Identity;
+                else if (host is null) host = row.Identity;
+                else sameConnection.Add(row.Identity);
                 continue;
             }
             // another edit of the same navmesh record: a cross-reference, never a merge
@@ -105,12 +108,17 @@ public static class AccessJoin
             HostedBy = host,
             Hosts = hosts.Distinct().Order(StringComparer.Ordinal).ToList(),
             RefersTo = refers.Distinct().Order(StringComparer.Ordinal).ToList(),
+            SameConnectionRows = sameConnection.Distinct().Order(StringComparer.Ordinal).ToList(),
         };
     }
 
     static bool SameRecord(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    static AccessTotals Totals(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows, IReadOnlyList<AccessUseResult> uses)
+    /// <summary>The totals of a view: warnings by distinct finding id, lost uses from the rows, impacts per class, uses listed
+    /// under several, and from <paramref name="uses"/> those blocked inside one mod and those not assessed by code. The saved
+    /// file's check (<see cref="AccessJoinFile.TotalsDisagreement"/>) recomputes them here, from the warnings, rows and uses
+    /// not lost it holds.</summary>
+    internal static AccessTotals Totals(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows, IReadOnlyList<AccessUseResult> uses)
     {
         var impacts = warnings.SelectMany(f => f.Impacts).GroupBy(i => AccessIdentity.Use(i.Use)).Select(g => g.First()).ToList();
         var notAssessed = new SortedDictionary<NotAssessedCode, int>();

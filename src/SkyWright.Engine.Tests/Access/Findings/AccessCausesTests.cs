@@ -86,6 +86,117 @@ public class AccessCausesTests
     }
 
     [Fact]
+    public void Each_impact_of_a_pair_both_needed_identifies_the_other_changes_warning_both_ways()
+    {
+        // codex 18:20 on Ag4: "also needs" names the other change's warning, so the two can be linked
+        var f = Group(Npcs().Lost(Chair(1), new Rep([BoxA, BoxB], Needed: [BoxA, BoxB])).Build());
+        var a = Of(f, BoxA); var b = Of(f, BoxB);
+        Assert.Equal([b.FindingId], Assert.Single(a.Impacts).AlsoNeedsFindings);
+        Assert.Equal([a.FindingId], Assert.Single(b.Impacts).AlsoNeedsFindings);
+        Assert.Equal([b.FindingId], Assert.Single(a.Impacts).RepairedWith);
+        Assert.Equal([a.FindingId], Assert.Single(b.Impacts).RepairedWith);
+    }
+
+    static readonly RepairUnit Box = Ref("000B11", "Box.esp"), North = Ref("000E01", "Doors.esp"), South = Ref("000E02", "Doors.esp");
+    static readonly RepairUnit East = Ref("000E03", "Doors.esp"), West = Ref("000E04", "Doors.esp"), Pillar = Ref("000B12", "Pillar.esp");
+
+    static string[][] Choice(AccessFinding f) => f.Alternatives.Select(x => x.Select(u => u.Identity).ToArray()).ToArray();
+
+    [Fact]
+    public void A_choice_of_three_doors_after_the_common_box_is_one_joint_warning_of_three()
+    {
+        // 13.117 A (1)
+        var f = Group(Npcs().Lost(Chair(1), R(Box, North), R(Box, South), R(Box, East)).Build());
+        Assert.Equal(2, f.Findings.Count);
+        var box = Of(f, Box);
+        var doors = Assert.Single(f.Findings.Where(x => x.Shape == FindingShape.Alternatives));
+        Assert.Equal([[North.Identity], [South.Identity], [East.Identity]], Choice(doors));
+        Assert.Equal([North.Identity, South.Identity, East.Identity], doors.Units.Select(u => u.Identity));
+        Assert.Equal((2, 2), (Assert.Single(box.Impacts).ListedUnder, Assert.Single(doors.Impacts).ListedUnder));
+        Assert.Equal([doors.FindingId], box.Impacts[0].AlsoNeedsFindings);
+    }
+
+    [Fact]
+    public void An_alternative_of_two_edits_together_keeps_them_as_one_set_once_the_common_box_is_out()
+    {
+        // 13.117 A (2): {box, north door} or {box, east door + west door}
+        var f = Group(Npcs().Lost(Chair(1), R(Box, North), R(Box, East, West)).Build());
+        Assert.Equal(2, f.Findings.Count);
+        var box = Of(f, Box);
+        var doors = Assert.Single(f.Findings.Where(x => x.Shape == FindingShape.Alternatives));
+        Assert.Equal([[North.Identity], [East.Identity, West.Identity]], Choice(doors));
+        Assert.Single(box.Units);
+        Assert.Equal([box.FindingId], Assert.Single(doors.Impacts).RepairedWith);
+    }
+
+    [Fact]
+    public void A_use_listed_under_three_changes_is_counted_once()
+    {
+        // 13.117 A (3): {box, pillar, north door} or {box, pillar, south door}: the box, the pillar and the choice of doors
+        var b = Npcs().Lost(Chair(1), R(Box, Pillar, North), R(Box, Pillar, South));
+        var f = Group(b.Build());
+        Assert.Equal(3, f.Findings.Count);
+        Assert.All(f.Findings, x => Assert.Equal(3, Assert.Single(x.Impacts).ListedUnder));
+        var doors = Assert.Single(f.Findings.Where(x => x.Shape == FindingShape.Alternatives));
+        Assert.Equal([[North.Identity], [South.Identity]], Choice(doors));
+        Assert.Equal([Of(f, Box).FindingId, Of(f, Pillar).FindingId], doors.Impacts[0].RepairedWith);
+        var t = AccessJoin.Join(Receipt(b.Build()), Receipt(Players().Build()), []).Totals;
+        Assert.Equal((3, 1, 1, 1), (t.Warnings, t.LostUses, t.NpcImpacts, t.ListedUnderSeveral));
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void A_unit_in_every_repair_of_a_choice_gets_its_own_warning_and_the_choice_that_remains_is_one_joint_warning(bool boxNeeded)
+    {
+        // codex 18:20 (a), (c): the chair's repairs are {box, north door} or {box, south door}
+        RepairUnit[]? needed = boxNeeded ? [Box] : null;
+        var f = Group(Npcs().Lost(Chair(1), new Rep([Box, North], Needed: needed), new Rep([Box, South], Needed: needed)).Build());
+        Assert.Equal(2, f.Findings.Count);
+        var box = Of(f, Box);
+        var doors = Assert.Single(f.Findings.Where(x => x.Shape == FindingShape.Alternatives));
+        Assert.Equal((FindingShape.OneUnit, Box.Identity), (box.Shape, Assert.Single(box.Units).Identity));
+        Assert.Equal([North.Identity, South.Identity], doors.Units.Select(u => u.Identity));
+        // the choice that remains, as units (13.116 ruling 3); the box's warning is no choice
+        Assert.Equal([[North.Identity], [South.Identity]], doors.Alternatives.Select(x => x.Select(u => u.Identity).ToArray()).ToArray());
+        Assert.Empty(box.Alternatives);
+        var bi = Assert.Single(box.Impacts); var di = Assert.Single(doors.Impacts);
+        Assert.Equal((2, 2), (bi.ListedUnder, di.ListedUnder));
+        // the box's impact also needs one of the doors (each repair's proof shows the box alone does not reopen it)
+        Assert.Equal([doors.FindingId], bi.AlsoNeedsFindings);
+        Assert.Empty(bi.AlsoNeeds);
+        // the doors' impact names the box as needed only where the check proved it
+        Assert.Equal(boxNeeded ? [Box.Identity] : [], di.AlsoNeeds.Select(u => u.Identity));
+        Assert.Equal(boxNeeded ? [box.FindingId] : [], di.AlsoNeedsFindings);
+        // linked both ways whether or not the box is proved needed
+        Assert.Equal([doors.FindingId], bi.RepairedWith);
+        Assert.Equal([box.FindingId], di.RepairedWith);
+        Assert.Equal($"[{Box.FormKey} + {North.FormKey}] or [{Box.FormKey} + {South.FormKey}]", di.RepairedBy);
+        Assert.Equal(box.FindingId, f.Rows.Single(r => r.Cause == Box.Cause).FindingId);
+        Assert.All(f.Rows.Where(r => r.Cause != Box.Cause), r => Assert.Equal(doors.FindingId, r.FindingId));
+        var t = AccessJoin.Join(Receipt(Npcs().Lost(Chair(1), new Rep([Box, North], Needed: needed), new Rep([Box, South], Needed: needed)).Build()), Receipt(Players().Build()), []).Totals;
+        Assert.Equal((2, 1, 1, 1), (t.Warnings, t.LostUses, t.NpcImpacts, t.ListedUnderSeveral));
+    }
+
+    [Fact]
+    public void A_use_repaired_by_the_doors_alone_joins_the_same_joint_warning_and_not_the_box()
+    {
+        // codex 18:20 (b): a second chair whose repairs are {north door} or {south door}
+        var f = Group(Npcs().Lost(Chair(1), new Rep([Box, North]), new Rep([Box, South])).Lost(Chair(2), R(North), R(South)).Build());
+        Assert.Equal(2, f.Findings.Count);
+        var box = Of(f, Box);
+        var doors = Assert.Single(f.Findings.Where(x => x.Shape == FindingShape.Alternatives));
+        Assert.Equal([AccessIdentity.Use(Chair(1)), AccessIdentity.Use(Chair(2))], doors.Impacts.Select(i => AccessIdentity.Use(i.Use)));
+        Assert.Equal([AccessIdentity.Use(Chair(1))], box.Impacts.Select(i => AccessIdentity.Use(i.Use)));
+        var second = doors.Impacts.Single(i => i.Use == Chair(2));
+        Assert.Equal(1, second.ListedUnder);
+        Assert.Empty(second.RepairedWith);
+        Assert.Equal($"[{North.FormKey}] or [{South.FormKey}]", second.RepairedBy);
+        // the two warnings share chair 1 and list different uses: they refer to each other
+        Assert.Equal([doors.FindingId], box.RefersTo);
+        Assert.Equal([box.FindingId], doors.RefersTo);
+    }
+
+    [Fact]
     public void Alternatives_that_reopen_the_same_uses_are_one_joint_finding_naming_each_once()
     {
         var f = Group(Npcs().Lost(Chair(1), R(BoxA), R(BoxB, BoxC)).Lost(Chair(2), R(BoxA), R(BoxB, BoxC)).Build(),
