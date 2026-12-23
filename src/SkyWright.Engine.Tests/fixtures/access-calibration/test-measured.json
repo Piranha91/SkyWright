@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "test",
-  "about": "TEST FILE, never shipped: declares the behaviours the access acceptance cases need as measured, with chosen values, and calibrates one jump-mod setup C1. layers.other stays open. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file. player.floor-seam, added after it, is open as the shipped file's other lab rows are here. player.jump.step-landing, added after it, is open as well. player.jump.step-roof, added after it, is open as well.",
+  "about": "TEST FILE, never shipped: declares the behaviours the access acceptance cases need as measured, with chosen values, and calibrates one jump-mod setup C1. layers.other stays open. The rows added from the lab's B games (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) stay open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file. player.floor-seam, added after it, is open as the shipped file's other lab rows are here. player.jump.step-landing, added after it, is open as well. player.jump.step-roof, added after it, is open as well. npc.corridor-gap, added after npc.narrowing, is open as well.",
   "behaviours": [
     {
       "id": "npc.step-up",
@@ -47,6 +47,26 @@
       "owner": "test",
       "test": "none",
       "withholds": "baselines whose only way has a cut path line; NPC losses short of a full-width cut"
+    },
+    {
+      "id": "npc.corridor-gap",
+      "row": "NPC walking through an opening in a wall: the width it needs",
+      "quantity": "the narrowest opening in a flat-faced wall 32 u deep that a walking NPC passes through, approaching on its centre line",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "openings 45 to 47 u wide; another body, a run, other wall depths and an approach off the centre line",
+      "withholds": "a route through an opening between 44 and 48 u wide, and any opening outside the measured body, walk, centre line and 32 u wall"
     },
     {
       "id": "npc.body-radius",

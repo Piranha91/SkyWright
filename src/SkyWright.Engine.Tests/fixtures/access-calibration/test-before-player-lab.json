@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "test",
-  "about": "TEST FILE, never shipped: the calibration before the player lab games (B1-B6, 2026-12-21), frozen so that the acceptance cases whose expectation is 'this row is not measured, so no verdict' keep reading a file in which it is not measured (plan 13.13). Every row is the shipped file's at 5216d289, where the nine rows the lab measured next (player.step-up, player.slope-mesh, the three jump rows, player.pick-length and the three SKYL_STATIC player rows) were still open or observed; player.body-radius, player.body-height and player.drop-no-damage are as they were before the lab (73daae7b, open), and the seven rows the lab added (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) are open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file. player.floor-seam, added after it, is open as the shipped file's other lab rows are here. player.jump.step-landing, added after it, is open as well. player.jump.step-roof, added after it, is open as well.",
+  "about": "TEST FILE, never shipped: the calibration before the player lab games (B1-B6, 2026-12-21), frozen so that the acceptance cases whose expectation is 'this row is not measured, so no verdict' keep reading a file in which it is not measured (plan 13.13). Every row is the shipped file's at 5216d289, where the nine rows the lab measured next (player.step-up, player.slope-mesh, the three jump rows, player.pick-length and the three SKYL_STATIC player rows) were still open or observed; player.body-radius, player.body-height and player.drop-no-damage are as they were before the lab (73daae7b, open), and the seven rows the lab added (player.slope-mesh-stand, player.gap-without-jump, player.jump.ceiling, player.aim-line-slit, player.prompt-needs-collision, player.lock.key-only, player.lock.pickable) are open. npc.head-room is open, in u above the feet, with the one earlier trial as observations. player.jump.run-up, added after it, is open as in the shipped file. player.floor-seam, added after it, is open as the shipped file's other lab rows are here. player.jump.step-landing, added after it, is open as well. player.jump.step-roof, added after it, is open as well. npc.corridor-gap, added after npc.narrowing, is open as well.",
   "behaviours": [
     {
       "id": "npc.step-up",
@@ -117,6 +117,26 @@
       "owner": "Claude lab phase D",
       "test": "passage ladder 44, 48, 56, 64, 80, 96 u, five repeats each",
       "withholds": "baselines whose only way has a cut path line; NPC losses short of a full-width cut"
+    },
+    {
+      "id": "npc.corridor-gap",
+      "row": "NPC walking through an opening in a wall: the width it needs",
+      "quantity": "the narrowest opening in a flat-faced wall 32 u deep that a walking NPC passes through, approaching on its centre line",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "openings 45 to 47 u wide; another body, a run, other wall depths and an approach off the centre line",
+      "withholds": "a route through an opening between 44 and 48 u wide, and any opening outside the measured body, walk, centre line and 32 u wall"
     },
     {
       "id": "npc.body-radius",

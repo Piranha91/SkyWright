@@ -851,7 +851,7 @@ public class AccessCalibrationTests
         Assert.Null(cal.StrictEnd(id));
         Assert.Null(cal.GenerousEnd(id));
         // a condition the reader does not know is refused: a detector could never state it
-        Assert.Equal(Because("the behaviour 'player.pick-side-reach' states a condition of its trials that is not one of 'stretch between the aim line and the body unobstructed', 'target in view at the distance of its trials'"),
+        Assert.Equal(Because("the behaviour 'player.pick-side-reach' states a condition of its trials that is not one of 'approach on the opening's centre line', 'opening in a flat-faced wall 32 u deep', 'stretch between the aim line and the body unobstructed', 'target in view at the distance of its trials'"),
                      Refused(ShippedWith(id, o => o["appliesTo"]!["conditions"]!.AsArray().Add("lit"))));
 
         // once a second game's scans are in, the matching scope gets both ends and nothing else does
@@ -1593,6 +1593,8 @@ public class AccessCalibrationTests
         var paces = new Dictionary<string, AccessPace>(StringComparer.Ordinal)
         {
             ["the default walk to a chair at walking pace"] = AccessPace.Walk,
+            // lab/phaseD/HANDBACK-V4G2.md: the package held on every sample of every attempt
+            ["the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)"] = AccessPace.Walk,
             ["standing jump from rest (forward and jump pressed together)"] = AccessPace.Standing,
             ["running jump"] = AccessPace.Run, ["running jump with the take-off near the face"] = AccessPace.Run,
             ["running jump onto a 64 u ledge under the ceiling"] = AccessPace.Run, ["running jump from rest"] = AccessPace.Run,
@@ -1627,6 +1629,48 @@ public class AccessCalibrationTests
         // the NPC head room: its walk
         Assert.Equal(136f, cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk)).Band.Strict);
         Assert.Null(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Run)).Band.Strict);
+    }
+    [Fact]
+    public void The_corridor_gap_settles_44_u_blocked_and_48_u_passed_for_the_centred_standard_body_walking_through_a_32_u_wall_only()
+    {
+        // games V4G1 and V4G2 (lab/phaseD/HANDBACK-V4G2.md section 3; plan 13.100, agreed in 13.101), on-line attempts only
+        var cal = ReadOrFail(File.ReadAllText(ShippedPath));
+        const string id = "npc.corridor-gap";
+        var e = cal.Entry(id);
+        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+        var holds = new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.ApproachOnCentreLine, AccessScopeConditions.FlatWall32Deep };
+        Assert.Equal([24f, 28f, 32f, 36f, 40f, 44f, 48f, 56f, 64f], e.Counts.Select(k => k.At.Single()));
+        Assert.Equal([0, 0, 0, 0, 0, 0, 4, 4, 4], e.Counts.Select(k => k.Numerator));
+        Assert.All(e.Counts, k => Assert.Equal((4, AccessPace.Walk), (k.Denominator, k.Scope!.Pace!.Value)));
+        Assert.All(e.Counts.Take(6), k => Assert.Equal([("V4G1", 1), ("V4G2", 3)], k.Games.Select(g => (g.Game, g.Trials))));
+        Assert.All(e.Counts.Skip(6), k => Assert.Equal([("V4G1", 2), ("V4G2", 2)], k.Games.Select(g => (g.Game, g.Trials))));
+        var v = cal.ForScope(id, new AccessScopeClaim(nord, Holds: holds, Pace: AccessPace.Walk));
+        Assert.Equal(new AccessBand(44, false, 48, true), v.Band);
+        Assert.Equal(((string?)null, (string?)null), (v.GenerousHeldOpen, v.StrictHeldOpen));
+        // 44 to 48 stays open inside those bounds: a width over 44 and under 48 u is neither credited nor lost
+        static bool Passes(AccessVerdictBand b, float w) => b.Band.Strict is { } s && w >= s;
+        static bool Blocks(AccessVerdictBand b, float w) => b.Band.Generous is { } g && w <= g;
+        Assert.True(Blocks(v, 44f) && Passes(v, 48f));
+        Assert.False(Passes(v, 46f) || Blocks(v, 46f) || Passes(v, 47.9f) || Blocks(v, 44.1f));
+        Assert.Contains("Openings between 44 and 48 u wide were not measured.", e.Known, StringComparison.Ordinal);
+        // any other body, a run, another wall or an off-centre approach reads open, naming what was not measured
+        var taller = cal.ForScope(id, new AccessScopeClaim(nord with { OwnHeight = 1.3f }, Holds: holds, Pace: AccessPace.Walk));
+        Assert.Equal(new AccessBand(null, false, null, false), taller.Band);
+        Assert.Contains("this NPC's body was not measured", taller.StrictHeldOpen, StringComparison.Ordinal);
+        var run = cal.ForScope(id, new AccessScopeClaim(nord, Holds: holds, Pace: AccessPace.Run));
+        Assert.Equal(new AccessBand(null, false, null, false), run.Band);
+        Assert.Equal("The strict end 48 u of 'npc.corridor-gap' is open for this use: its trials were at a walk, and this use is at a run.", run.StrictHeldOpen);
+        foreach (var (missing, other) in new[] { (AccessScopeConditions.ApproachOnCentreLine, AccessScopeConditions.FlatWall32Deep), (AccessScopeConditions.FlatWall32Deep, AccessScopeConditions.ApproachOnCentreLine) })
+        {
+            var off = cal.ForScope(id, new AccessScopeClaim(nord, Holds: new HashSet<string>(StringComparer.Ordinal) { other }, Pace: AccessPace.Walk));
+            Assert.Equal(new AccessBand(null, false, null, false), off.Band);
+            Assert.Equal($"The ends of 'npc.corridor-gap' hold only under the condition of its trials '{missing}'; that was not stated for this use, so neither end is settled for it.", off.StrictHeldOpen);
+        }
+        // the six swerves of V4G1's guest 1 are listed apart, count for nothing and are no finding; the drift is an observation only
+        Assert.Equal(36, e.Counts.Sum(k => k.Denominator));
+        Assert.Empty(e.Observations);
+        Assert.Contains("the cause of each swerve is unresolved", e.Known, StringComparison.Ordinal);
+        Assert.Contains("1.2 to 4.8 u", e.Known, StringComparison.Ordinal);
     }
     [Fact]
     public void A_count_whose_trials_have_no_one_pace_says_how_their_pace_was_read()

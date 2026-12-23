@@ -21,6 +21,7 @@ public static class AccessBehaviours
 {
     public const string NpcStepUp = "npc.step-up";
     public const string NpcNarrowing = "npc.narrowing";
+    public const string NpcCorridorGap = "npc.corridor-gap";
     public const string NpcBodyRadius = "npc.body-radius";
     public const string NpcPathLineModelRadius = "npc.path-line-model-radius";
     public const string NpcFloatWall = "npc.float-wall";
@@ -82,7 +83,7 @@ public static class AccessBehaviours
 
     public static readonly IReadOnlyList<string> All =
     [
-        NpcStepUp, NpcNarrowing, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
+        NpcStepUp, NpcNarrowing, NpcCorridorGap, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWallOnWalkingGround, NpcSeatUse,
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
         PlayerJumpRunningHeight, PlayerJumpGap, PlayerGapWithoutJump, PlayerFloorSeam, PlayerJumpCeiling, PlayerJumpStepLanding, PlayerJumpStepRoof, PlayerJumpRunUp, PlayerJumpGapRunUp, PlayerJumpSetups, PlayerDropNoDamage, PlayerPickLength,
@@ -201,7 +202,13 @@ public static class AccessScopeConditions
     /// <summary>The straight stretch from the aim line's nearest point to the body is itself unobstructed (whether a static
     /// wall there cuts the reach is not measured).</summary>
     public const string AimLineToBodyUnobstructed = "stretch between the aim line and the body unobstructed";
-    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { TargetInViewAtTrialDistance, AimLineToBodyUnobstructed };
+    /// <summary>The NPC approaches the opening on its centre line (the corridor games' attempts within 2 u of it at first
+    /// contact; an off-centre approach was not measured).</summary>
+    public const string ApproachOnCentreLine = "approach on the opening's centre line";
+    /// <summary>The opening is in a flat-faced wall 32 u deep (the corridor games' cross walls; other depths were not measured).</summary>
+    public const string FlatWall32Deep = "opening in a flat-faced wall 32 u deep";
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+        { TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep };
 }
 
 /// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>

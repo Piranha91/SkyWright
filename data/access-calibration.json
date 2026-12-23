@@ -191,6 +191,318 @@
       "withholds": "baselines whose only way has a cut path line; NPC losses short of a full-width cut"
     },
     {
+      "id": "npc.corridor-gap",
+      "row": "NPC walking through an opening in a wall: the width it needs",
+      "quantity": "the narrowest opening in a flat-faced wall 32 u deep that a walking NPC passes through, approaching on its centre line",
+      "type": "threshold",
+      "favours": "lower",
+      "unit": "u",
+      "status": "band",
+      "generous": 44,
+      "generousInclusive": false,
+      "strict": 48,
+      "strictInclusive": true,
+      "known": "The standard NPC body (a Nord adult, GetScale 1.030: race height 1.03, own height 1.0, placed scale 1) walking on its default package to a chair on the far side, on the opening's centre line, through a gap in a flat-faced cross wall 32 u deep, games V4G1 and V4G2 (lab/phaseD/HANDBACK-V4G2.md section 3; lab/phaseD/V4G2-TABLES.md), on-line attempts only (within 2 u of the centre line at first contact). Gaps of 24, 28, 32, 36, 40 and 44 u were not passed, 4 of 4 each (V4G1 1, V4G2 3); gaps of 48, 56 and 64 u were walked through, 4 of 4 each (2 and 2). So for that body, at a walk, on the centre line, through a 32 u deep flat-faced opening only (plan 13.100, agreed in 13.101): an opening 44 u wide or narrower blocks it, one 48 u wide or wider lets it through. Openings between 44 and 48 u wide were not measured. The controls (open lane, closed lane) settle no value. Listed apart, counting for nothing: the six attempts of V4G1's guest 1 at 24 to 44 u, 57.7 to 59.1 u off the line at first contact; the cause of each swerve is unresolved. An observation only, outside the scored window: after the halt, before the game moved it, the blocked NPC's largest offset from the line was 1.2 to 4.8 u. Running, other bodies, other wall depths and approaches off the centre line were not measured.",
+      "appliesTo": {
+        "actor": [
+          {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        ],
+        "conditions": [
+          "approach on the opening's centre line",
+          "opening in a flat-faced wall 32 u deep"
+        ]
+      },
+      "counts": [
+        {
+          "class": "opening 24 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "at": [
+            24
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 1
+            },
+            {
+              "game": "V4G2",
+              "trials": 3
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "opening 28 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "at": [
+            28
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 1
+            },
+            {
+              "game": "V4G2",
+              "trials": 3
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "opening 32 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "at": [
+            32
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 1
+            },
+            {
+              "game": "V4G2",
+              "trials": 3
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "opening 36 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "at": [
+            36
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 1
+            },
+            {
+              "game": "V4G2",
+              "trials": 3
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "opening 40 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "at": [
+            40
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 1
+            },
+            {
+              "game": "V4G2",
+              "trials": 3
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "opening 44 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "at": [
+            44
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 1
+            },
+            {
+              "game": "V4G2",
+              "trials": 3
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "opening 48 u wide, on-line attempts (V4G1 2, V4G2 2): walked through 4 of 4",
+          "at": [
+            48
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 2
+            },
+            {
+              "game": "V4G2",
+              "trials": 2
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "opening 56 u wide, on-line attempts (V4G1 2, V4G2 2): walked through 4 of 4",
+          "at": [
+            56
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 2
+            },
+            {
+              "game": "V4G2",
+              "trials": 2
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "opening 64 u wide, on-line attempts (V4G1 2, V4G2 2): walked through 4 of 4",
+          "at": [
+            64
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "the default walk to a chair on the far side, on the opening's centre line (within 2 u at first contact)",
+          "target": "a gap in a flat-faced cross wall of tile, 32 u deep",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "V4G1",
+              "trials": 2
+            },
+            {
+              "game": "V4G2",
+              "trials": 2
+            }
+          ],
+          "actor": {
+            "body": "adult",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-V4G2.md (section 3)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-TABLES.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-V4G1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.63, 13.64, 13.100, 13.101)"
+      ],
+      "date": "2026-12-22",
+      "owner": "the NPC lab lane",
+      "test": "openings 45 to 47 u wide; another body, a run, other wall depths and an approach off the centre line",
+      "withholds": "a route through an opening between 44 and 48 u wide, and any opening outside the measured body, walk, centre line and 32 u wall"
+    },
+    {
       "id": "npc.body-radius",
       "row": "NPC body radius",
       "quantity": "the radius of a walking humanoid NPC's body against walls",
