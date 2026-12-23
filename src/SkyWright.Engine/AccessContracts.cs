@@ -789,6 +789,12 @@ public sealed record AccessRepair(string UseKey, string Setup, AccessStep Claime
     /// before any subset is formed.</summary>
     public const int MaxUnits = 3;
 
+    /// <summary>The lost connections this repair restores, as the search measured them (the navmesh edge or obstacle whose
+    /// transition the use's path takes once the units are undone and did not take before). Plan 13.5: impacts of one navmesh
+    /// record are one cause only when they share one; plan 2.9 "The join" (b): another check's row hosts a finding only when it
+    /// names one of them. Empty when the search recorded none.</summary>
+    public IReadOnlyList<AccessConnection> Restores { get; init; } = [];
+
     /// <summary>The tested combination, as the row states it: the units' FormKeys in the order the search undid them.</summary>
     public string Combination => string.Join(" + ", Units.Select(u => u.FormKey));
 
