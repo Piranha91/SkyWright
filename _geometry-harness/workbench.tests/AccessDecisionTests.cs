@@ -73,7 +73,8 @@ public sealed class AccessDecisionTests : IDisposable
         AccessWarningDecisions.Decide(Store(), I, P, route, "intentional", "", When.AddHours(1));
         Assert.Equal(20, AccessWarningDecisions.Undo(Store(), I, P, route));
         var back = Store();
-        var restored = back.FindExact(I, P, own)!;
+        var restored = back.FindExact(I, P, own);
+        Assert.NotNull(restored);
         Assert.Equal(("unsure", (string?)null, "decided on its own"), (restored.Verdict, restored.Group, restored.Reason));
         Assert.Equal(2, back.All.Count);                                        // the restored one and the cupboard's
         Assert.Equal(Cupboard, back.FindExact(I, P, cupboard.Members[0].Identity)!.Group);
