@@ -382,6 +382,66 @@ public class AccessSavedRunTests
         Assert.Equal(first.Fresh, run.Fresh);
     }
 
+    /// <summary>Three chair halls; Sel (selected) moves Den's third chair and Later (not selected) moves Hall's first chair, and
+    /// with <paramref name="bothMoveHall"/> Sel moves Hall's first chair elsewhere too, so the order of the two decides its winner.
+    /// Far is touched by neither.</summary>
+    static (Fixture F, string Far) Reordered(bool bothMoveHall)
+    {
+        var s = new Scene("Sv4");
+        var hall = s.BuildChairHall("Hall");
+        var hallChairs = s.Chairs(hall, count: 3);
+        var den = s.BuildChairHall("Den");
+        var denChairs = s.Chairs(den, count: 3);
+        var far = s.BuildChairHall("Far");
+        s.Chairs(far, count: 2);
+        var sel = s.F.Plugin("Sel");
+        sel.Move(denChairs[2], new Vector3(1300, 600, 0));
+        if (bothMoveHall) sel.Move(hallChairs[0], new Vector3(1250, 650, 0));
+        var later = s.F.Plugin("Later");
+        later.Move(hallChairs[0], new Vector3(1100, 700, 0));
+        s.NotSelected.Add(later);
+        return (new Fixture(s, sel, later, hall, den), far.Cell.ToString());
+    }
+
+    /// <summary>Case 3: the same plugin files in another order. Where the order changes a winner, the room is judged again and
+    /// the reason names its inputs. Where no winner changes, the rooms the two plugins' records stand in are judged again too,
+    /// because a room's inputs name each record's place in the order; a room neither plugin touches is reused.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_same_plugins_in_another_order_judge_again_the_rooms_their_records_stand_in(bool bothMoveHall)
+    {
+        var (f, far) = Reordered(bothMoveHall);
+        using var _f = f;
+        using var store = new StoreDir();
+        var m = f.S.F.Master;
+        Go(f, [m, f.Sel, f.Later], store);
+        var run = Go(f, [m, f.Later, f.Sel], store);
+        foreach (var room in new[] { f.HallKey, f.DenKey })
+        {
+            Assert.False(run.Of(room).Reused, $"{run.Of(room).Place} was reused in another order");
+            Assert.Contains($"inputs {AccessArms.Combined} {room}", run.Of(room).Why);
+        }
+        Assert.True(run.Of(far).Reused, $"Far was judged again: {run.Of(far).Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+        // the winner of Hall's first chair is the plugin later in the order
+        var hallLines = AccessRoomsReading.Digest((AccessReadArmView)SceneView(f, [m, f.Later, f.Sel]), f.HallKey);
+        if (bothMoveHall) Assert.Contains(hallLines, l => l.StartsWith("ref ", StringComparison.Ordinal) && l.Contains("1250", StringComparison.Ordinal));
+    }
+
+    static object SceneView(Fixture f, IReadOnlyList<FixturePlugin> order)
+    {
+        var s = f.S;
+        var selected = s.Selected(order);
+        var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
+                                         new AccessArmRef(AccessArms.Combined, "candidate.json"),
+                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
+        var src = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
+                                       order.Select(p => p.FileName).ToList(), [], new Opener(s), null, null);
+        s.Opened.Add(src);
+        return src.Build(AccessArms.Combined, []).View!;
+    }
+
     /// <summary>Case 4: a saved result naming a property twice, in its outer object or in its body (whose checksum is right), is
     /// a miss with its reason like any other damaged file; neither the first nor the last of the two values is taken, and no
     /// exception escapes.</summary>
