@@ -27,7 +27,7 @@ public class AccessWalkToPointTests
     /// guest names) and chair stand at (960, 440) in the north-east corner, which <see cref="Scene.CornerWall"/> closes off;
     /// the beam lies across the hall at x 600. For the load door (the hall's own door, west) the guest stands at x 600 and the
     /// wall and the beam lie across the hall at x 300. Returns the target's use as one line.</summary>
-    static string Run(string prefix, Kind kind, Setup setup)
+    static string Run(string prefix, Kind kind, Setup setup, bool guest = true)
     {
         var s = new Scene(prefix);
         using var _s = s;
@@ -48,7 +48,7 @@ public class AccessWalkToPointTests
         }
         if (kind != Kind.Named) npc = s.F.Npc("Guest").Npc;
         s.Focus(target);
-        s.L(s.F.Master.Actor(hall, npc, new Vector3(door ? 600 : 200, 256, 0)), "guest");
+        if (guest) s.L(s.F.Master.Actor(hall, npc, new Vector3(door ? 600 : 200, 256, 0)), "guest");
         void Close(FixturePlugin p)
         {
             if (door) s.L(p.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
@@ -110,5 +110,14 @@ public class AccessWalkToPointTests
         // the hall door brings visitors in at x 64, on the door's side of the wall at x 300: an NPC arriving there is at the door
         // already, so only the guest's walk counts, and the wall the selected plugin stands across the hall takes it away
         Assert.Equal("Lost at WalkingGroundAtUsePoint", Run("Wd", Kind.Door, Setup.ClosedByMod));
+    }
+
+    [Fact]
+    public void A_load_door_no_NPC_starts_away_from_is_not_settled_and_never_out_of_reach()
+    {
+        // with no guest placed, the only NPCs at the hall door are those arriving through it: no walk to the door is measured,
+        // so the use is not settled in either setup, never "already out of reach before these mods"
+        var line = Run("Wo", Kind.Door, Setup.Clear, guest: false);
+        Assert.True(line.StartsWith("NotAssessed at Start: NotImplemented part=that judges a load door no NPC starts away from", StringComparison.Ordinal), line);
     }
 }

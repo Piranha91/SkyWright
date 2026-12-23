@@ -420,6 +420,11 @@ sealed class NpcAccessRun(AccessCheckInput input)
             // plan 13.28 (3): an actor whose start is outdoors, where this scan does not follow it, leaves the generous pass
             // open: never a measured loss against an interior that worked before
             if (startWhy is not null) return pass == AccessPass.Generous ? new(null, AccessStep.Start, null, []) : new(AccessStep.Start, AccessStep.Start, startWhy, []);
+            // a load door whose only NPCs arrive through it: no walk to it is measured, so neither pass fails (the use stays
+            // not settled, never out of reach)
+            if (point?.Kind == AccessTargetKind.LoadDoor && mine.Count == 0)
+                return pass == AccessPass.Generous ? new(null, AccessStep.Start, null, [])
+                    : new(AccessStep.Start, AccessStep.Start, NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that judges a load door no NPC starts away from")), []);
             var r = mine.All(s => s.Samples.Count == 0)
                 ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : Evidence(() => StrictStartWhy(view, ground, cell!, target, use, point?.Kind == AccessTargetKind.LoadDoor)), [])
                 : point is not null ? PointSteps(ground, view, target, point, reach, pass, ReachWith, actorWord)
