@@ -639,53 +639,75 @@ public class AccessCalibrationTests
     const string SetApart = "set apart, changes no count";
 
     [Fact]
-    public void An_NPCs_head_room_counts_attempts_on_the_line_only_and_settles_the_strict_end_for_three_measured_bodies()
+    public void An_NPCs_head_room_counts_count_B_on_the_line_and_settles_both_ends_for_four_measured_bodies()
     {
-        // plan 13.66, 13.67, 13.69: lab/phaseD/RETAB-ONLINE.md re-counts games H1overhead, H2overhead, H3overheadN, V4H1 and
-        // V4H2 with the on-the-line check (23 u); every second guest that followed a stopped first guest left the line
+        // plan 13.108, 13.118, 13.119: count B of lab/phaseD/THREEWAY-V4H4.md, every head-room game without V4H3's round 3 and
+        // without the three attempts whose recording lost samples; on the line only (RETAB-ONLINE.md, SCORE-V5*.md)
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string id = AccessBehaviours.NpcHeadRoom;
         var e = cal.Entry(id);
         Assert.Equal(("band", AccessEntryType.Threshold, (AccessFavours?)AccessFavours.Lower, "u"), (e.Status, e.Type, e.Favours, e.Unit));
         Assert.Equal(new AccessBand(128, false, 136, true), e.Band);
         Assert.True(e.UnderLabRule);
-        // the counts: one per body and value, attempts on the line only
-        (string, int)[] h1 = [("H1overhead", 1), ("H2overhead", 1)], h2 = [("H1overhead", 2), ("H2overhead", 2)];
-        (string, int)[] v1 = [("V4H1", 1), ("V4H2", 1)], v2 = [("V4H1", 2), ("V4H2", 2)];
+        // the counts: one per body and value, attempts on the line only, games as count B gives them
+        (string, int)[] h1 = [("H1overhead", 1), ("H2overhead", 1)], h2 = [("H1overhead", 2), ("H2overhead", 2)], v2 = [("V4H1", 2), ("V4H2", 2)];
         var expected = new List<(string Body, float At, int N, int D, (string, int)[] Games)>();
-        foreach (var at in new[] { 96f, 104f, 112f, 120f, 128f }) expected.Add((StdBody, at, 0, 2, h1));
-        foreach (var at in new[] { 136f, 144f, 160f }) expected.Add((StdBody, at, 4, 4, h2));
-        foreach (var body in new[] { Own13Body, Placed13Body })
-        {
-            foreach (var at in new[] { 120f, 128f }) expected.Add((body, at, 0, 2, v1));
-            foreach (var at in new[] { 136f, 144f }) expected.Add((body, at, 4, 4, v2));
-        }
+        foreach (var at in new[] { 96f, 104f, 112f }) expected.Add((StdBody, at, 0, 2, h1));
+        expected.Add((StdBody, 120f, 0, 6, [("H1overhead", 1), ("H2overhead", 1), ("V4H3", 2), ("V4H4", 2)]));
+        expected.Add((StdBody, 128f, 0, 7, [("H1overhead", 1), ("H2overhead", 1), ("V4H3", 2), ("V4H4", 3)]));
+        expected.Add((StdBody, 136f, 8, 8, [("H1overhead", 2), ("H2overhead", 2), ("V4H3", 2), ("V4H4", 2)]));
+        foreach (var at in new[] { 144f, 160f }) expected.Add((StdBody, at, 4, 4, h2));
+        expected.Add((Own13Body, 120f, 0, 6, [("V4H1", 1), ("V4H2", 1), ("V4H3", 2), ("V4H4", 2)]));
+        expected.Add((Own13Body, 128f, 0, 5, [("V4H1", 1), ("V4H2", 1), ("V4H3", 2), ("V4H4", 1)]));
+        foreach (var at in new[] { 136f, 144f }) expected.Add((Own13Body, at, 4, 4, v2));
+        expected.Add((Placed13Body, 120f, 0, 5, [("V4H1", 1), ("V4H2", 1), ("V4H3", 1), ("V4H4", 2)]));
+        expected.Add((Placed13Body, 128f, 0, 5, [("V4H1", 1), ("V4H2", 1), ("V4H3", 2), ("V4H4", 1)]));
+        foreach (var at in new[] { 136f, 144f }) expected.Add((Placed13Body, at, 4, 4, v2));
+        foreach (var at in new[] { 104f, 112f, 120f, 128f }) expected.Add((Own09Body, at, 0, 6, [("V4H1", 1), ("V4H2", 1), ("V4H3", 2), ("V4H4", 2)]));
+        foreach (var at in new[] { 136f, 144f }) expected.Add((Own09Body, at, 4, 4, [("V4H3", 2), ("V4H4", 2)]));
         Assert.Equal(expected.Select(x => (x.Body, x.At, x.N, x.D, string.Join(" ", x.Games))),
                      e.Counts.Where(c => c.At.Count > 0).Select(c => (c.Class[..c.Class.IndexOf(':')], c.At.Single(), c.Numerator, c.Denominator,
                                                                       string.Join(" ", c.Games.Select(g => (g.Game, g.Trials))))));
         Assert.All(e.Counts, c => Assert.Equal(ChairWalk, c.Scope?.Technique));
+        // item 1f: the scope of the trials, carried by every count at a value and so by every settled end
+        Assert.All(e.Counts.Where(c => c.At.Count > 0), c => Assert.Equal(BeamTarget, c.Scope?.Target));
+        // the attempts that lost samples, V4H3's unrecorded wall control and V4H3's round 3 are cited by no count
+        foreach (var name in new[] { "PD5S120", "PD5N128", "PD5S128", "PD5Wall a2", "round 3", "a2", "a3", "re-entered", "order effect" })
+            Assert.All(e.Counts, c => Assert.DoesNotContain(name, c.Class, StringComparison.Ordinal));
+        var lost = e.Observations.Where(o => o.Context.StartsWith(LostSamples, StringComparison.Ordinal)).ToList();
+        Assert.Equal([("V4H3 PD5S120 a2", 120f), ("V4H4 PD5N128 a2", 128f), ("V4H4 PD5S128 a2", 128f), ("V4H3 PD5Wall a2", 0f)],
+                     lost.Select(o => (o.Context.Substring(LostSamples.Length + 2, 15), o.Low)));
+        Assert.All(lost, o => Assert.False(o.Scored));
+        Assert.Single(e.Observations, o => o.Context.Contains("V4H3's round 3, PD5H128 a3", StringComparison.Ordinal) && o.Low == 128 && o.Denominator == 1);
+        // item 1e: the order effect is an observation with its source and no calibration use
+        var order = Assert.Single(e.Observations, o => o.Context.StartsWith("the order effect", StringComparison.Ordinal));
+        Assert.Contains("no calibration use", order.Context, StringComparison.Ordinal);
+        Assert.Contains("HANDBACK-V4H4.md", order.Context, StringComparison.Ordinal);
         // the controls are counts of another condition: no value, so they settle nothing
-        var noBeam = e.Counts.Single(c => c.Class.StartsWith("no beam (control)", StringComparison.Ordinal));
-        Assert.Equal((4, 4, 0), (noBeam.Numerator, noBeam.Denominator, noBeam.At.Count));
-        var wall = e.Counts.Single(c => c.Class.StartsWith("wall to the floor (control)", StringComparison.Ordinal));
-        Assert.Equal((0, 2, 0), (wall.Numerator, wall.Denominator, wall.At.Count));
+        Assert.Equal([(4, 4), (0, 2), (4, 4), (0, 3)], e.Counts.Where(c => c.At.Count == 0).Select(c => (c.Numerator, c.Denominator)));
 
-        // each measured body: the strict end 136 u, settled on its own count; the generous end open with the ruled reason
-        string kept = "The generous end 128 u of 'npc.head-room' is open for verdicts. It rests on 2 attempts on the line over two games, both stopped; the other 2 followed a stopped NPC and left the line.";
-        foreach (var body in new[] { LadderNpc, OwnHeight13, PlacedScale13 })
+        // each measured body: both ends settled on its own counts, with the scope of its trials
+        foreach (var body in new[] { LadderNpc, OwnHeight13, PlacedScale13, OwnHeight09 })
         {
             var v = cal.ForScope(id, new AccessScopeClaim(body));
-            Assert.True(new AccessBand(null, false, 136, true) == v.Band, $"{body}: the head room reads as {v.Band}");
-            Assert.Equal(((string?)kept, (string?)null), (v.GenerousHeldOpen, v.StrictHeldOpen));
-            Assert.Equal(ChairWalk, v.StrictScope?.Technique);
-            Assert.Null(v.GenerousScope);
+            Assert.True(new AccessBand(128, false, 136, true) == v.Band, $"{body}: the head room reads as {v.Band}");
+            Assert.Equal(((string?)null, (string?)null), (v.GenerousHeldOpen, v.StrictHeldOpen));
+            Assert.Equal((ChairWalk, BeamTarget, ChairWalk, BeamTarget), (v.StrictScope?.Technique, v.StrictScope?.Target, v.GenerousScope?.Technique, v.GenerousScope?.Target));
         }
+        // item 1c: own height 0.9 under 136 and 144 u is settled and carries both counts in what a caller reads
+        foreach (var at in new[] { 136f, 144f })
+        {
+            var c = e.Counts.Single(k => k.Actor is { } a && a.Matches(OwnHeight09) && k.At.Single() == at);
+            Assert.Contains("4 attempts over 2 games; 3 if the first game's second round is also set aside", c.Class, StringComparison.Ordinal);
+        }
+        Assert.Contains("4 attempts over 2 games; 3 if the first game's second round is also set aside", e.Known, StringComparison.Ordinal);
 
         // every other body, and a caller that states none, gets the row open: race height, own height and placed scale apart
         string why = "The ends of 'npc.head-room' hold only for the NPC bodies its trials measured, each on its own counts ("
                      + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
                      + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 1 and placed scale 1.3, so load-time scale 1.339, under a flat underside, walking"
+                     + "an adult of race height 1.03, own height setting 1 and placed scale 1.3, so load-time scale 1.339, under a flat underside, walking; "
+                     + "an adult of race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking"
                      + "); this NPC's body was not measured, so neither end is settled for it.";
         var others = new (string Name, AccessScopeClaim? Claim)[]
         {
@@ -693,7 +715,7 @@ public class AccessCalibrationTests
             ("no body", new AccessScopeClaim()),
             ("own height 1.15", new(LadderNpc with { OwnHeight = 1.15f })),
             ("placed scale 1.15", new(LadderNpc with { PlacedScale = 1.15f })),
-            ("own height 0.9", new(LadderNpc with { OwnHeight = 0.9f })),
+            ("placed scale 0.9", new(LadderNpc with { PlacedScale = 0.9f })),
             ("own height 1.3 and placed scale 1.3 together", new(LadderNpc with { OwnHeight = 1.3f, PlacedScale = 1.3f })),
             ("race height 1.0", new(LadderNpc with { RaceHeight = 1.0f })),
             ("race 1.0, own 1.03: the standard load-time scale", new(LadderNpc with { RaceHeight = 1.0f, OwnHeight = 1.03f })),
@@ -712,7 +734,7 @@ public class AccessCalibrationTests
         }
         // a measured body at a run, or fighting: the sentence names the gait that was not measured (plan 13.90 ruling 2)
         foreach (var (name, body, words) in new[] { ("running", LadderNpc with { Gait = AccessGait.Run }, "at a run"),
-                                                    ("own height 1.3, running", OwnHeight13 with { Gait = AccessGait.Run }, "at a run"),
+                                                    ("own height 0.9, running", OwnHeight09 with { Gait = AccessGait.Run }, "at a run"),
                                                     ("fighting", LadderNpc with { Gait = AccessGait.Fight }, "while fighting") })
         {
             var v = cal.ForScope(id, new AccessScopeClaim(body));
@@ -720,9 +742,23 @@ public class AccessCalibrationTests
             Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{name}: the head room reads as {v.Band}");
             Assert.Equal((gait, gait), (v.GenerousHeldOpen, v.StrictHeldOpen));
         }
+        // a use at a run reads open through the pace as well
+        Assert.Null(cal.ForScope(id, new AccessScopeClaim(OwnHeight09, Pace: AccessPace.Run)).Band.Strict);
         Assert.Null(cal.StrictEnd(id));
         Assert.Null(cal.GenerousEnd(id));
         Assert.False(cal.IsSettled(id));
+
+        // item 1d: the open cases, each with the sentence a report shows; item 1f: the scope stated
+        foreach (var sentence in new[]
+        {
+            "No beam between 128 and 136 u was measured, for any body: a beam whose underside is over 128 u and under 136 u above the floor is neither credited nor lost.",
+            "Head room at a run was not measured: every trial was a walking NPC (plan 13.90).",
+            "A height changed while the game runs was measured in one game only: the standard record resized with SetScale 1.3 in game H3overheadN, so it settles nothing; a detector reads the plugins and judges such an NPC by the body its plugins give it.",
+            "Own height 1.3 under 145.6, 166.4 and 187.2 u was measured in one game only (H3overheadN, 2 of 2 walked under each): observations, never an end.",
+            "The standard body under 96, 104 and 112 u has 2 attempts on the line over two games at each value (H1overhead, H2overhead), all stopped, short of the lab's rule at those values; it reads as not walked under only through the settled generous end 128 u, because the row is a threshold (no reading credits a walk under a beam at or below its generous end).",
+            "Scope of every end: a walking NPC of the bodies named; a solid flat beam across the whole lane; a level floor; the beam's underside height measured from the floor the NPC walks on.",
+        })
+            Assert.Contains(sentence, e.Known, StringComparison.Ordinal);
 
         // the 28 attempts that left the line: observations set apart, 0 of n each, counted nowhere
         var apart = e.Observations.Where(o => o.Context.StartsWith(SetApart, StringComparison.Ordinal)).ToList();
@@ -740,14 +776,9 @@ public class AccessCalibrationTests
             Assert.Contains("left the line", apart[i].Context, StringComparison.Ordinal);
         }
         Assert.Equal(28, apart.Sum(o => o.Denominator));
-        // no count holds more attempts at a value than the attempts on the line: 2 at each stopped rung, 4 at each walked one
-        Assert.All(e.Counts.Where(c => c.At.Count > 0), c => Assert.Equal(c.Numerator == 0 ? 2 : 4, c.Denominator));
-
-        // own height 0.9 on the line over V4H1 and V4H2: observations, its body is not in the scope
-        foreach (var h in new[] { 104f, 112f, 120f, 128f })
-            Assert.Single(e.Observations.Where(o => o.Low == h && o.Context.StartsWith(Own09Body, StringComparison.Ordinal) && o.Numerator == 0 && o.Denominator == 2));
-        // game H3overheadN, revised to the attempts on the line: own height 1.3 higher walks; SetScale 1.3 one attempt on the
-        // line at each stopped rung
+        // own height 0.9 is in the scope now: no observation of it outside the set-apart ones
+        Assert.Empty(e.Observations.Where(o => o.Context.StartsWith(Own09Body, StringComparison.Ordinal)));
+        // game H3overheadN: own height 1.3 higher walks and SetScale 1.3, observations only
         foreach (var h in new[] { 145.6f, 166.4f, 187.2f })
             Assert.Single(e.Observations.Where(o => MathF.Abs(o.Low - h) < 1e-3f && o.Context.Contains("own height setting is 1.3", StringComparison.Ordinal) && o.Numerator == 2 && o.Denominator == 2));
         foreach (var (h, n, d) in new[] { (120f, 0, 1), (128f, 0, 1), (136f, 2, 2), (144f, 2, 2) })
@@ -755,16 +786,20 @@ public class AccessCalibrationTests
         // the placed reference's higher walks in H1overhead and H2overhead stay observations
         foreach (var h in new[] { 145.6f, 166.4f, 187.2f })
             Assert.Single(e.Observations.Where(o => MathF.Abs(o.Low - h) < 1e-3f && o.Context.Contains("placed reference carries scale 1.3", StringComparison.Ordinal) && o.Numerator == 4 && o.Denominator == 4));
-        Assert.Empty(e.Observations.Where(o => o.Context.StartsWith("game V4H1", StringComparison.Ordinal)));
         // the one earlier trial (Ratway hall)
         foreach (var (lo, hi, n) in new[] { (100f, 110f, 0), (120f, 130f, 1), (140f, 150f, 1), (160f, 170f, 1) })
             Assert.Contains(e.Observations, o => o.Low == lo && o.High == hi && o.Numerator == n && o.Denominator == 1);
-        Assert.Equal(4 + 3 + 3 + 4 + 4 + 15, e.Observations.Count);
-        foreach (var f in new[] { "RETAB-ONLINE.md", "RETAB-ONLINE.json", "HANDBACK-V4H2.md", "runs/V4H2/restoration.json", "HANDBACK-V4H1.md", "OVERHEAD-TOTALS-H1H2.md" })
+        Assert.Equal(3 + 4 + 3 + 4 + 15 + 4 + 1 + 1, e.Observations.Count);
+        foreach (var f in new[] { "RETAB-ONLINE.md", "THREEWAY-V4H4.md", "THREEWAY-V4H4.json", "SCORE-V5.md", "SCORE-V5-V4H4.md", "HANDBACK-V4H3.md", "HANDBACK-V4H4.md", "OVERHEAD-TOTALS-H1H2.md" })
             Assert.Contains(e.Evidence, x => x.StartsWith(LabPhaseD + f, StringComparison.Ordinal));
-        Assert.Contains("own height 1.3 and placed scale 1.3 are separate entries", e.Known, StringComparison.Ordinal);
+        Assert.Contains("own height 1.3 and placed scale 1.3 are separate entries", e.Known, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("standing height", e.Quantity, StringComparison.Ordinal);
     }
+
+    /// <summary>Own height 0.9 on the record (GetScale 0.927), the fourth body the head-room games measured (V4H1 to V4H4).</summary>
+    static readonly AccessActorScope OwnHeight09 = LadderNpc with { OwnHeight = 0.9f };
+    const string BeamTarget = "a solid flat beam across the whole lane, over a level floor; its underside's height is measured from the floor the NPC walks on";
+    const string LostSamples = "not scored, the recording lost samples";
 
     const string LabPhaseD = "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/";
 
