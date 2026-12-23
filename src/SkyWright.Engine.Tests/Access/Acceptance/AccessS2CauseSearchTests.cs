@@ -254,6 +254,26 @@ public class AccessS2CauseSearchTests
     }
 
     [Fact]
+    public void Putting_the_target_back_is_no_repair_where_an_NPC_gets_to_it_and_cannot_use_it_and_nothing_is_built_on_that()
+    {
+        // As above, but what stands by the chair's old place is a thin post in the way of the body at its front: put back, the
+        // chair's ground is reached, which is the step that was lost, and an NPC has no room to sit. That is no repair. The
+        // chair and the post together are not offered either: with the chair alone put back the lost step is not out of reach,
+        // so the pair would have no proof.
+        var s = new Scene("Ac6p");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 320, 320, 256)[0];
+        var mover = s.F.Plugin("Mover"); mover.Move(chair, new Vector3(960, 440, 0));
+        var walls = LossBeforeMod.CornerWalls(s, hall);
+        var block = s.F.Plugin("Block"); s.L(block.Solid(hall, new Vector3(338, 208, 0), new Vector3(4, 4, 256)), "post");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover, walls, block]));
+        var u = Use(r, chair);
+        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [wall] Proved; needed: none; in every repair: wall; proofs: hold; tried chair01, post, wall",
+                     Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
+    }
+
+    [Fact]
     public void A_mod_that_only_replaces_a_mesh_is_named_by_its_file_and_left_untested()
     {
         // the master's crate is thin; a loose mod's replacement of its mesh fills the south opening
