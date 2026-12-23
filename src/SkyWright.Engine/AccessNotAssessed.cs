@@ -84,6 +84,9 @@ public enum NotAssessedCode
     /// <summary>The navmesh's own triangle before a load door holds no place an NPC stands on (Codex 18:22 (b)): no other place
     /// is taken for it, so whether an NPC reaches the door is open.</summary>
     NpcDoorTriangleNoPlace,
+    /// <summary>An NPC who comes in through a load door reaches a target from which the navmesh's links lead no way back to that
+    /// door (Codex 18:21): whether the game walks an NPC back against a one-way link is not measured.</summary>
+    NpcWayBackOneWay,
     /// <summary>A named actor's way continues through a door outdoors (plan 13.23 (1)); the outdoor legs of plan 13.9 are not
     /// built yet, so the way is open, never skipped.</summary>
     OutdoorLegUnmeasured,
@@ -295,6 +298,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcStartObstructed] = ("that {actor} starts inside {object}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ("that {object} brings an NPC out where there is no navmesh", "name of the place", "where the door brings an NPC out"),
         [NotAssessedCode.NpcUsePointOffWalkingGround] = ("that {target} stands where there is no navmesh", "name of the place", "where {target} stands"),
+        [NotAssessedCode.NpcWayBackOneWay] = ("that the navmesh links from {object} lead no way back to {target}", "name of the place", "whether an NPC walks back to {target}"),
         [NotAssessedCode.NpcDoorTriangleNoPlace] = ("that the navmesh before {target} gives no place to stand", "name of the place", "where an NPC stands to use {target}"),
         [NotAssessedCode.NpcStartOnNarrowNavmesh] = ("that {actor} starts on a narrow piece of navmesh", "width", "how narrow the navmesh is where {actor} starts"),
         [NotAssessedCode.OutdoorLegUnmeasured] = ("that the way from {place} continues outdoors through {object}", "name of the door", "which door leads outdoors"),
@@ -390,6 +394,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ["object", "place"],
         [NotAssessedCode.NpcUsePointOffWalkingGround] = ["target", "place"],
         [NotAssessedCode.NpcDoorTriangleNoPlace] = ["target", "place"],
+        [NotAssessedCode.NpcWayBackOneWay] = ["object", "target", "place"],
         [NotAssessedCode.OutdoorLegUnmeasured] = ["place", "object"],
         [NotAssessedCode.DoorSceneUnread] = ["object", "place"],
         [NotAssessedCode.RoomNotScanned] = ["place"],
@@ -546,6 +551,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = (
             "{object} in {place} brings an NPC out where there is no navmesh.",
             "Whether an NPC then gets to {target} depends on where the game puts it."),
+        [NotAssessedCode.NpcWayBackOneWay] = (
+            "In {place}, an NPC who comes in through {target} walks to {object}, but the navmesh has no way back from there to {target}.",
+            "Whether the NPC still gets back to {target} depends on whether the game walks it against a navmesh link that leads one way."),
         [NotAssessedCode.NpcDoorTriangleNoPlace] = (
             "The navmesh triangle in front of {target}, in {place}, is too small to hold a place where an NPC stands.",
             "Whether an NPC reaches {target} depends on where the game lets it stand to use the door."),
@@ -603,7 +611,7 @@ public static class NotAssessedOrder
     [
         NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
-        NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
+        NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,
@@ -732,6 +740,9 @@ public static class AccessSeatSides
 /// established, then what is open or what the lab saw), made only here.</summary>
 public static class AccessSentences
 {
+    /// <summary>The pace an NPC access result speaks for, said once per result (plan 13.111 ruling 4).</summary>
+    public const string NpcPace = "These results are for NPCs at a walk; nothing is said here for an NPC that runs.";
+
     /// <summary>What the lab saw at its one front-only chair with a box in front (layout F, games useF1 and useF2b), stated
     /// once for every sentence that cites it: the lab's own box, not a fixture's.</summary>
     public const string LabFrontBox =
@@ -740,9 +751,6 @@ public static class AccessSentences
         "and moved through the box as it sat down";
 
     /// <summary>What the lab saw at the same chair shape allowing both side entries, with the same box (layout S, games useS1
-    /// <summary>The pace an NPC access result speaks for, said once per result (plan 13.111 ruling 4).</summary>
-    public const string NpcPace = "These results are for NPCs at a walk; nothing is said here for an NPC that runs.";
-
     /// and useS2b).</summary>
     public const string LabSideEntries =
         "with both side entries allowed and the same box, the player sat down from the west and the NPC came in from the east";

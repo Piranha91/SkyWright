@@ -118,4 +118,65 @@ public class AccessS2RulingsTests
         Assert.All(r.Uses, u => Assert.DoesNotContain("at a walk", string.Join(" ", u.Notes) + u.Outcome.Reason?.Sentence));
         Assert.True(chairs.Count == 3 && r.Uses.Count >= 3);
     }
+
+    // ---- item 4 with Codex 18:21: the way back to a load door ----------------------------------------------------------------
+
+    /// <summary>The hall with its west door, a chair at x 800 and a second load door in the east wall; an evaluated plugin's
+    /// navmesh makes the links across x = 576 lead east only (or leaves them both ways).</summary>
+    static (Scene S, AccessCheckResult R, FixtureRef West, FixtureRef East, FixtureRef Chair, string? Guest) TwoDoors(string prefix, bool oneWay, bool guest = false)
+    {
+        var s = new Scene(prefix);
+        var m = s.F.Master;
+        var hall = s.BuildHall();
+        var annex = s.L(s.F.Room("Annex"));
+        m.Floor(annex, 0, 0, 512, 512); m.Navmesh(annex, NavShape.Grid(0, 0, 512, 512, 0));
+        var (east, _) = m.LoadDoors(hall, new Vector3(1016, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(950, 256, 0),
+                                    annex, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
+        s.L(east, "east door");
+        var chair = s.Chairs(hall, 1, 800, 800, 440)[0];
+        s.Focus(chair, east, s.HallDoor!);
+        string? cook = null;
+        if (guest)
+        {
+            var (npc, _) = s.F.Npc("Cook", s.HallDoor!);
+            cook = s.L(m.Actor(hall, npc, new Vector3(320, 256, 0)), "cook").Key.ToString();
+        }
+        var nav = s.HallNavWithDoor().DoorAt(new Vector2(992, 256), east.Key);
+        if (oneWay) nav.OneWayAtX(576, eastward: true);
+        var p = s.F.Plugin("Nav"); p.Navmesh(hall, nav);
+        return (s, NpcAccessCheck.Run(s.Input(Cal.Test, [m, p])), s.HallDoor!, east, chair, cook);
+    }
+
+    [Fact]
+    public void A_door_NPCs_only_come_in_through_is_within_reach_when_they_get_back_from_every_place_they_reach()
+    {
+        var (s, r, west, east, chair, _) = TwoDoors("Ar6", oneWay: false);
+        using var _s = s;
+        Assert.Equal("Accessible", Line(s, r, west));
+        Assert.Equal("Accessible", Line(s, r, east));
+        Assert.Equal("Accessible", Line(s, r, chair));
+    }
+
+    [Fact]
+    public void An_NPC_that_reaches_its_chair_and_has_no_way_back_to_its_door_leaves_that_door_open_naming_both_and_the_other_exit_reachable()
+    {
+        var (s, r, west, east, chair, _) = TwoDoors("Ar7", oneWay: true);
+        using var _s = s;
+        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (NpcWayBackOneWay Ar7Chair (chair01))", Line(s, r, west));
+        Assert.Equal("In Ar7Hall, an NPC who comes in through Ar7LoadDoor (hall door) walks to Ar7Chair (chair01), but the navmesh has no way back from there to Ar7LoadDoor (hall door). "
+                     + "Whether the NPC still gets back to Ar7LoadDoor (hall door) depends on whether the game walks it against a navmesh link that leads one way.",
+                     s.Sub(r.Uses.Single(u => u.Use.Target == west.Key.ToString()).Outcome.Reason!.Sentence));
+        Assert.Equal("Accessible", Line(s, r, east));
+        Assert.Equal("Accessible", Line(s, r, chair));
+    }
+
+    [Fact]
+    public void An_NPC_placed_on_the_doors_side_keeps_its_own_result_for_that_door()
+    {
+        var (s, r, west, east, _, cook) = TwoDoors("Ar8", oneWay: true, guest: true);
+        using var _s = s;
+        Assert.Equal("Accessible", Line(s, r, west, cook));
+        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (NpcWayBackOneWay Ar8Chair (chair01))", Line(s, r, west));
+        Assert.Equal("Accessible", Line(s, r, east));
+    }
 }

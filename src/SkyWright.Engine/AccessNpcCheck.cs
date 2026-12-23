@@ -478,8 +478,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             // a load door whose only NPCs arrive through it: no walk to it is measured, so neither pass fails (the use stays
             // not settled, never out of reach)
             if (point?.Kind == AccessTargetKind.LoadDoor && mine.Count == 0)
-                return pass == AccessPass.Generous ? new(null, AccessStep.Start, null, [])
-                    : new(AccessStep.Start, AccessStep.Start, NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that judges a load door no NPC starts away from")), []);
+            {
+                if (pass == AccessPass.Generous) return new(null, AccessStep.Start, null, []);
+                if (point.NoPlaceInDoorTriangle) return PointSteps(ground, view, target, point, reach, pass, ReachWith, actorWord);
+                if (back is null)
+                    return new(AccessStep.Start, AccessStep.Start, view.Arrivals(cell!).FirstOrDefault(a => a.Door == target) is { } own
+                        ? Evidence(() => ArrivalWhy(view, ground, target, own.Point, cell!, view.Name(target)))
+                        : NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that judges a load door no NPC starts away from")), []);
+                return back.Why is { } lost ? new(AccessStep.WalkingGroundAtUsePoint, AccessStep.Start, lost, [])
+                    : new(null, point.Last, null, [new AccessStart(AccessStartKind.DoorArrival, use.Target)]);
+            }
             var r = mine.All(s => s.Samples.Count == 0)
                 ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : Evidence(() => StrictStartWhy(view, ground, cell!, target, use, point?.Kind == AccessTargetKind.LoadDoor)), [])
                 : point is not null ? PointSteps(ground, view, target, point, reach, pass, ReachWith, actorWord)
@@ -511,6 +519,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (g0 is null || r0 is null) return ([], null);
         var arrived = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         var reached = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        // a load door's row also speaks for the way back of the NPCs who come in through it (plan 13.111 ruling 2)
+        var back = point?.Kind == AccessTargetKind.LoadDoor && AccessActors.IsToken(use.ActorOrClass) && !point.NoPlaceInDoorTriangle
+            ? WayBack(ground, view, cell!, target, point) : null;
         var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
         var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
         var unread = new List<(FormKey Door, string Cell)>();
@@ -528,6 +539,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var known = reached.TryGetValue(cell, out var k) ? k : reached[cell] = new HashSet<int>();
             if (samples.All(known.Contains)) continue;
             var g = Ground(arm, cell, h)!;
+            // a way back that is gone is what the row says wherever the strict pass speaks; a loss is still the generous pass's
+            if (pass == AccessPass.Strict && back?.Why is { } gone) return r with { Failed = AccessStep.WalkingGroundAtUsePoint, Why = gone };
             var fresh = g.Reach(samples, pass).Where(x => !known.Contains(x)).ToHashSet();
             known.UnionWith(fresh);
             foreach (var d in g.Scene.LoadDoors)
@@ -866,6 +879,39 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // beyond the seat's farthest corner plus the body's radius the body is clear of the seat
         float far = own.Count == 0 ? 0 : own.Max(x => MathF.Max(Vector3.Distance(x.A, from), MathF.Max(Vector3.Distance(x.B, from), Vector3.Distance(x.C, from)))) + radius + 1;
         Vector3? edge = null, stand = null;
+    /// <summary>The way back to a load door for the NPCs who come in through it: null where the door gives them no place to
+    /// stand; <c>Why</c> null when they get back from every place they reach.</summary>
+    sealed record NpcWayBack(NotAssessedReason? Why);
+    readonly Dictionary<(AccessNpcGround, FormKey), NpcWayBack?> _wayBack = new();
+
+    /// <summary>Plan 13.111 ruling 2, Codex 18:21: whether an NPC who comes in through <paramref name="door"/> walks back to it from
+    /// every seat, marker and named reference of the room it walks to (strict). Once per door and ground: its reach from the
+    /// arrival, and the places of that reach from which the door is reached by the moves' own directions. The first target (by
+    /// key) every reached use point of which is cut off from the door is named; another exit does not hide it. It is never a
+    /// loss: a walk back can stop only at a link the navmesh stores one way, and the generous pass takes such a link backwards,
+    /// since the lab's walk across a missing link refutes an automatic loss (<see cref="AccessNpcGround.MayMove"/>).</summary>
+    NpcWayBack? WayBack(AccessNpcGround g, IAccessArmView view, string cell, FormKey door, NpcPoint point)
+    {
+        if (_wayBack.TryGetValue((g, door), out var known)) return known;
+        var start = view.Arrivals(cell).Where(a => a.Door == door).SelectMany(a => g.StartAt(a.Point, AccessPass.Strict)).Distinct().ToList();
+        if (start.Count == 0) return _wayBack[(g, door)] = null;
+        var reached = g.Reach(start, AccessPass.Strict);
+        var returns = g.LeadingTo(reached, start.Concat(point.Strict), AccessPass.Strict);
+        if (returns.Count == reached.Count) return _wayBack[(g, door)] = new(null);
+        foreach (var u in view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess && u.TargetKind != AccessTargetKind.LoadDoor)
+                              .DistinctBy(u => u.Use.Target).OrderBy(u => u.Use.Target, StringComparer.Ordinal))
+        {
+            if (!FormKey.TryFactory(u.Use.Target, out var t) || g.Scene.Refs.FirstOrDefault(r => r.Key == t) is not { } placed) continue;
+            var seat = g.Scene.Seats.FirstOrDefault(s => s.Ref == placed.Index);
+            IEnumerable<int> at = u.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.NamedReference ? PointOf(g, u.TargetKind, placed.Index, t).Strict
+                : seat is null ? [] : UsePoint(g, Stands(g, seat, out _), AccessPass.Strict) ?? (IEnumerable<int>)[];
+            var here = at.Where(reached.Contains).ToList();
+            if (here.Count > 0 && !here.Any(returns.Contains))
+                return _wayBack[(g, door)] = new(NotAssessedReason.Of(NotAssessedCode.NpcWayBackOneWay, ("object", view.Name(t)), ("target", view.Name(door)), ("place", view.Place(cell))));
+        }
+        return _wayBack[(g, door)] = new(null);
+    }
+
         for (float t = 0; t <= far && stand is null; t += 1)
         {
             var p = new Vector3(from.X + dir.X * t, from.Y + dir.Y * t, floor);

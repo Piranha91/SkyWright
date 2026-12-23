@@ -807,6 +807,27 @@ public sealed class AccessNpcGround
         return _reach[key] = walked;
     }
 
+    /// <summary>Of the samples of <paramref name="reach"/> (a whole reach of this pass, so no move leaves it), those from which a
+    /// body of the pass gets to one of <paramref name="goal"/>, each move taken in its own direction (plan 13.111 ruling 2).</summary>
+    public IReadOnlySet<int> LeadingTo(IReadOnlySet<int> reach, IEnumerable<int> goal, AccessPass pass)
+    {
+        var ok = Passable(pass, true);
+        var rules = new AccessNpcMoveRules(Body(pass), true, pass, pass == AccessPass.Generous, true);
+        var saved = _moves.Moves.TryGetValue(rules, out var m) ? m : _moves.Moves[rules] = new int[]?[_samples.Count];
+        var into = new Dictionary<int, List<int>>();
+        foreach (var k in reach)
+        {
+            Check(pass);
+            foreach (var n in SavedMoves ? saved[k] ??= MovesOf(k, rules, ok) : MovesOf(k, rules, ok))
+                (into.TryGetValue(n, out var l) ? l : into[n] = new()).Add(k);
+        }
+        var seen = goal.Where(reach.Contains).ToHashSet();
+        var q = new Queue<int>(seen);
+        while (q.Count > 0)
+            if (into.TryGetValue(q.Dequeue(), out var from)) foreach (var k in from) if (seen.Add(k)) q.Enqueue(k);
+        return seen;
+    }
+
     /// <summary>The search work of each pass on this ground (plan 13.51, 13.54 (1)).</summary>
     public IReadOnlyDictionary<AccessPass, AccessNpcPassWork> Work => _work;
     readonly Dictionary<AccessPass, AccessNpcPassWork> _work = new() { [AccessPass.Strict] = new(), [AccessPass.Generous] = new() };
