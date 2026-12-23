@@ -149,7 +149,7 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
         var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, _judge, JudgeOrder)
         {
             Progress = Progress is { } p ? line => p($"   [{arm}] {line}") : null,
-            ModelDigest = a.ModelDigest ?? (model => a.Shape(model) is var r ? $"{r.Provider}|{r.ContentSha256 ?? "unread: " + r.UnreadWhy}" : ""),
+            ModelDigest = a.ModelDigest ?? (model => a.Shape(model) is var r ? AccessModelIdentity.Of(r.Provider, r.ContentSha256, r.UnreadWhy) : ""),
         };
         AccessMeshReader meshes = path => a.Shape(path).Facts;
         return (new AccessArmBuild(arm, [], a.Paths, meshes) { View = view }, how);

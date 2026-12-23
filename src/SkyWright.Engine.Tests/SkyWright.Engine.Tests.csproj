@@ -55,6 +55,7 @@
     <Compile Include="..\..\_geometry-harness\_shared\AccessPluginReads.cs" Link="Harness\AccessPluginReads.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessExtractStore.cs" Link="Harness\AccessExtractStore.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedFile.cs" Link="Harness\AccessSavedFile.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessModelIdentity.cs" Link="Harness\AccessModelIdentity.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedResults.cs" Link="Harness\AccessSavedResults.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedRun.cs" Link="Harness\AccessSavedRun.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\PluginOpen.cs" Link="Harness\PluginOpen.cs" />

@@ -154,12 +154,12 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
     {
         var src = arm.Source(model);
         if (src is null) return "no file of this path is in the load order";
-        string provider = src.OwningMod ?? (src.Kind == AssetKind.Bsa ? Path.GetFileName(src.ArchivePath ?? src.ProviderName) : src.ProviderName);
+        string provider = AccessModelIdentity.ProviderOf(src);
         string key = AccessArmCompare.Identity(src) + "|" + model;
         lock (_digests) if (_digests.TryGetValue(key, out var hit)) return hit;
         var sw = Stopwatch.StartNew();
         var (bytes, err) = AssetResolver.ReadPlacementSource(src);
-        string d = bytes is null ? $"{provider}|could not be read ({err})" : $"{provider}|{AccessSavedKey.Of(bytes)}";
+        string d = AccessModelIdentity.Of(provider, bytes is null ? null : AccessSavedKey.Of(bytes), $"the file could not be read ({err})");
         lock (_digests) { ModelsHashed++; HashSeconds += sw.Elapsed.TotalSeconds; return _digests[key] = d; }
     }
 
@@ -167,7 +167,7 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
     {
         var src = arm.Source(model);
         if (src is null) return new AccessShapeRead(model, null, null, null, "no file of this path is in the load order");
-        string provider = src.OwningMod ?? (src.Kind == AssetKind.Bsa ? Path.GetFileName(src.ArchivePath ?? src.ProviderName) : src.ProviderName);
+        string provider = AccessModelIdentity.ProviderOf(src);
         string key = AccessArmCompare.Identity(src) + "|" + model;
         lock (_shapes)
         {

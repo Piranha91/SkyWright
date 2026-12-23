@@ -1,6 +1,7 @@
 using System.Numerics;
 using HarnessShared;
 using Mutagen.Bethesda.Skyrim;
+using SkyWright.Core;
 using SkyWright.Engine;
 using SkyWright.Engine.Tests.Access.Contracts;
 using SkyWright.TestKit;
@@ -21,8 +22,9 @@ public class AccessSavedRunTests
     }
 
     /// <summary>Opens an arm's plugins from the fixture's folder; a model's identity is its shape's digest, with " changed"
-    /// added for the models <paramref name="changed"/> names (their bytes changed between runs).</summary>
-    sealed class Opener(Scene s, Func<string, bool>? changed = null) : IAccessArmOpener
+    /// added for the models <paramref name="changed"/> names (their bytes changed between runs). With <paramref name="provider"/>,
+    /// a model it names is supplied by that provider instead, and the identity is the one the real source writes.</summary>
+    sealed class Opener(Scene s, Func<string, bool>? changed = null, Func<string, string?>? provider = null) : IAccessArmOpener
     {
         public AccessOpenedArm Open(string label, IReadOnlyList<string> plugins, IReadOnlyList<string> mods, string? candidatePath)
         {
@@ -32,10 +34,12 @@ public class AccessSavedRunTests
             var read = AccessOrderRead.Walk(opened, plugins.ToList());
             var reader = s.ReaderFor(plugins.ToHashSet(StringComparer.OrdinalIgnoreCase));
             AccessShapeRead Shape(string path) => reader(path) is { } f
-                ? new AccessShapeRead(path, f.Provider, AccessSceneBuilder.FactsSha256(f), f, null)
+                ? new AccessShapeRead(path, provider?.Invoke(path) ?? f.Provider,
+                                      AccessSceneBuilder.FactsSha256(f) + (provider is not null && changed?.Invoke(path) == true ? "-changed" : ""), f, null)
                 : new AccessShapeRead(path, null, null, null, "no file of this path is in the load order");
-            return new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
-            { ModelDigest = m => $"{Shape(m).Provider}|{Shape(m).ContentSha256}{(changed?.Invoke(m) == true ? " changed" : "")}" };
+            return provider is not null ? new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
+                : new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
+                { ModelDigest = m => $"{Shape(m).Provider}|{Shape(m).ContentSha256}{(changed?.Invoke(m) == true ? " changed" : "")}" };
         }
     }
 
@@ -88,7 +92,7 @@ public class AccessSavedRunTests
     /// <summary>One run of the check over the saved results in <paramref name="store"/>, and the check's own answers on the same
     /// order without them.</summary>
     static Ran Go(Fixture f, IReadOnlyList<FixturePlugin> order, string store, AccessRunParts? parts = null, bool verify = false,
-                  Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false)
+                  Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null)
     {
         var s = f.S;
         var fixture = s.Input(Cal.Test, order);
@@ -100,7 +104,7 @@ public class AccessSavedRunTests
         AccessRealScenes Source()
         {
             var src = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
-                                           order.Select(p => p.FileName).ToList(), [], new Opener(s, changed), table, null);
+                                           order.Select(p => p.FileName).ToList(), [], new Opener(s, changed, provider), table, null);
             s.Opened.Add(src);
             return src;
         }
@@ -284,6 +288,50 @@ public class AccessSavedRunTests
     }
 
     // ---- Codex 18:21: four more identity cases ----
+
+    /// <summary>Case 1, the provider: a model file of the same path supplied by another mod, with the same bytes or other bytes,
+    /// judges again the rooms whose scenes read it, and the reason names the model; every other room is reused.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_model_supplied_by_another_mod_judges_again_the_rooms_that_read_it_and_names_it(bool otherBytes)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var scenes = Scenes(f, order);
+        string path = scenes(f.HallKey).First();
+        Go(f, order, store, provider: _ => null);
+        var same = Go(f, order, store, provider: _ => null);
+        Assert.All(same.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
+        bool Is(string m) => string.Equals(m, path, StringComparison.OrdinalIgnoreCase);
+        var run = Go(f, order, store, provider: m => Is(m) ? "AnotherMod" : null, changed: otherBytes ? Is : null);
+        foreach (var r in run.Rooms)
+            if (scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)) { Assert.False(r.Reused, $"{r.Place} was reused with its model from another mod"); Assert.Contains("model " + path, r.Why); }
+            else Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    /// <summary>Case 1, the provider rule itself: the identity of a model file is the provider the check names and its bytes. A mod
+    /// moving its file from loose to its own archive with the same bytes keeps the identity; the same bytes from another mod, or
+    /// from the game's Data folder against an archive there, are another identity.</summary>
+    [Fact]
+    public void A_model_files_identity_is_its_provider_as_the_check_names_it_and_its_bytes()
+    {
+        const string entry = @"meshes\sv\chair.nif", sha = "ab12";
+        var looseA = new PlacementSource("ModA", AssetKind.Loose, @"X:\mods\ModA\meshes\sv\chair.nif", null, entry);
+        var archiveA = new PlacementSource("ModA.bsa", AssetKind.Bsa, null, @"X:\mods\ModA\ModA.bsa", entry, OwningMod: "ModA");
+        var looseB = new PlacementSource("ModB", AssetKind.Loose, @"X:\mods\ModB\meshes\sv\chair.nif", null, entry);
+        var dataLoose = new PlacementSource("Data", AssetKind.Loose, @"X:\game\Data\meshes\sv\chair.nif", null, entry);
+        var dataArchive = new PlacementSource("Skyrim - Meshes0.bsa", AssetKind.Bsa, null, @"X:\game\Data\Skyrim - Meshes0.bsa", entry);
+        string Id(PlacementSource s, string digest = sha) => AccessModelIdentity.Of(AccessModelIdentity.ProviderOf(s), digest, null);
+        Assert.Equal(Id(looseA), Id(archiveA));
+        Assert.NotEqual(Id(looseA), Id(looseA, "cd34"));
+        Assert.NotEqual(Id(looseA), Id(looseB));
+        Assert.NotEqual(Id(dataLoose), Id(dataArchive));
+        Assert.NotEqual(Id(dataArchive), Id(archiveA));
+        Assert.NotEqual(AccessModelIdentity.Of("ModA", null, "the file could not be read (gone)"), AccessModelIdentity.Of("ModA", null, "the file could not be read (locked)"));
+    }
 
     /// <summary>Case 4: a saved result naming a property twice, in its outer object or in its body (whose checksum is right), is
     /// a miss with its reason like any other damaged file; neither the first nor the last of the two values is taken, and no
