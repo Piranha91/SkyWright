@@ -9,6 +9,14 @@ namespace HarnessShared;
 
 public static class AccessSavedFile
 {
+    static readonly System.Text.Json.JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
+
+    /// <summary>A saved JSON object as written: refused (a <see cref="System.Text.Json.JsonException"/>) when it is not one
+    /// object or names a property twice anywhere, so no reader takes the first or the last of two values.</summary>
+    public static System.Text.Json.Nodes.JsonObject ParseStrict(string json) =>
+        System.Text.Json.Nodes.JsonNode.Parse(json, null, Strict) as System.Text.Json.Nodes.JsonObject
+        ?? throw new System.Text.Json.JsonException("not one JSON object");
+
     /// <summary>The end of a writer's temporary file name; reads never look at such files.</summary>
     public const string TempSuffix = ".saving";
 

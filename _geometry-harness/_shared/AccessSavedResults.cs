@@ -131,18 +131,18 @@ public static class AccessSavedResults
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var sr = new StreamReader(fs, new UTF8Encoding(false)))
                 raw = sr.ReadToEnd();
-            var outer = JsonNode.Parse(raw)?.AsObject();
+            var outer = AccessSavedFile.ParseStrict(raw);
             string? sha = outer?["sha256"]?.GetValue<string>(), body = outer?["body"]?.GetValue<string>();
             if (sha is null || body is null) { damage = "its file is cut short or not a saved result"; return null; }
             if (AccessSavedKey.Of(body) != sha) { damage = "its file does not match its own checksum"; return null; }
-            var b = JsonNode.Parse(body)!.AsObject();
+            var b = AccessSavedFile.ParseStrict(body);
             string fileKey = b["key"]!.GetValue<string>();
             var parts = b["parts"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>(), StringComparer.Ordinal);
             if (new AccessSavedKey(parts).Digest != fileKey || Path.GetFileNameWithoutExtension(path) != fileKey) { damage = "its file belongs to another key"; return null; }
             return new AccessSavedRoom(b["room"]!.GetValue<string>(), b["place"]!.GetValue<string>(), parts, b["complete"]!.GetValue<bool>(),
                                        b["result"]!.GetValue<string>(), b["dependencies"]!.AsArray().Select(d => d!.GetValue<string>()).ToList());
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException or FormatException or KeyNotFoundException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException or FormatException or KeyNotFoundException or ArgumentException)
         {
             damage = "its file is cut short or not a saved result";
             return null;

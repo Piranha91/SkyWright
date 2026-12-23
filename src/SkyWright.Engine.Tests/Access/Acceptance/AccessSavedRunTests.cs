@@ -282,4 +282,42 @@ public class AccessSavedRunTests
         Assert.StartsWith($"The results of this scan could not be saved to {blocked} (", run.SaveProblem);
         Assert.EndsWith("), so the next scan will take as long as this one. Check that the folder exists and has free space.", run.SaveProblem);
     }
+
+    // ---- Codex 18:21: four more identity cases ----
+
+    /// <summary>Case 4: a saved result naming a property twice, in its outer object or in its body (whose checksum is right), is
+    /// a miss with its reason like any other damaged file; neither the first nor the last of the two values is taken, and no
+    /// exception escapes.</summary>
+    [Theory]
+    [InlineData("outer")]
+    [InlineData("body")]
+    public void A_saved_result_naming_a_property_twice_is_a_miss_with_its_reason(string where)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        Go(f, order, store);
+        foreach (var file in Directory.GetFiles(AccessSavedResults.FolderOf(store, f.HallKey), "*.json"))
+        {
+            string raw = File.ReadAllText(file);
+            Assert.StartsWith("{", raw);
+            string text;
+            if (where == "outer") text = "{\"sha256\":\"0\"," + raw[1..];
+            else
+            {
+                var outer = System.Text.Json.Nodes.JsonNode.Parse(raw)!.AsObject();
+                string body = outer["body"]!.GetValue<string>();
+                string twice = "{\"room\":\"another room\"," + body[1..];
+                text = System.Text.Json.JsonSerializer.Serialize(new System.Text.Json.Nodes.JsonObject { ["sha256"] = AccessSavedKey.Of(twice), ["body"] = twice });
+            }
+            File.WriteAllText(file, text);
+        }
+        Ran? run = null;
+        var ex = Record.Exception(() => run = Go(f, order, store));
+        Assert.True(ex is null, $"the run let an exception escape: {ex}");
+        Assert.False(run!.Of(f.HallKey).Reused, "a saved result naming a property twice was used");
+        Assert.Contains("cut short or not a saved result", run.Of(f.HallKey).Why);
+        Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
+        Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
 }
