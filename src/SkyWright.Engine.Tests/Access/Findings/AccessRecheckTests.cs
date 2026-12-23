@@ -40,7 +40,7 @@ public class AccessRecheckTests
         after.Lost(Chair(20), R(Hall));
         var r = AccessRecheck.Of(Before(), after.Build(), Players().Build());
         Assert.Equal("19 x cause Cleared, use WorksAgain\n1 x cause StillBlocks, use StillOutOfReach\nnot cleared, 19 work again, 1 still out, 0 not measured", Render(r));
-        Assert.Contains("19 work again; 1 still out of reach: 000A20:Chairs.esp", Assert.Single(r.Warnings).Words);
+        Assert.Contains("19 of 20 interactions are clear again. Still blocked: NPCs' walk to an object from Chairs.esp", Assert.Single(r.Warnings).Words);
     }
 
     [Fact]

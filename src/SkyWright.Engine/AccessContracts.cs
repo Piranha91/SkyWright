@@ -1002,7 +1002,13 @@ public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedRe
 
 /// <summary>The two statuses a row keeps apart after --base or a recheck (plan 2.10).</summary>
 public enum CauseStatus { StillBlocks, Cleared, NotMeasured, Reclassified }
-public enum UseStatus { WorksAgain, StillOutOfReach, NotMeasured }
+public enum UseStatus
+{
+    WorksAgain, StillOutOfReach, NotMeasured,
+    /// <summary>The object is no longer there in the same way; <see cref="RowStatus.UseWhy"/> holds the proof, and an answer
+    /// without one is read as not measured.</summary>
+    NoLongerPresent,
+}
 public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy = null)
 {
     /// <summary>The use's last failing step as the earlier result saved it, kept beside a use that is not measured now
