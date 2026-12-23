@@ -114,8 +114,8 @@ public partial class AccessCalibrationTests
             Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Player, effect));
         Assert.Equal([14, 95, 43], new[] { AccessBehaviours.LayerStaticBlocksPlayerBody, AccessBehaviours.LayerStaticSupportsPlayer, AccessBehaviours.LayerStaticStopsAim }
                      .Select(id => cal.Entry(id).Counts.Sum(c => c.Numerator)));
-        Assert.Equal(LayerAnswer.Open, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.BlocksBody));
-        Assert.Equal([AccessBehaviours.LayerStaticBlocksNpcBody], rows.Where(r => r.Status == "open").Select(r => r.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.BlocksBody));
+        Assert.DoesNotContain(rows, r => r.Status == "open");
     }
 
     [Fact]

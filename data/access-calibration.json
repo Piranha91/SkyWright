@@ -16283,18 +16283,47 @@
       "actor": "npc",
       "effect": "blocks-body",
       "unit": null,
-      "status": "open",
+      "status": "measured",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "No record isolates the layer: Q25's floating beams (0 of 14 passed at 22-32 u) and the passage study's full-width cuts (0 of 5) stopped walkers, but neither record states the collision layer of what stopped them.",
-      "counts": [],
-      "evidence": [],
-      "date": "2026-12-21",
+      "known": "Games W3 and W4: a box whose collision layer is stated as SKYL_STATIC, across the whole of the only way on intact walking ground, stopped the walking NPC in 6 of 6 attempts over two games. Without the attempt that stepped back 63.93571 u from the face, 0.06 u inside the 64 u rule, it is 5 of 5, still over two games. The game later moved the NPC past the box in one frame and it sat; the walk was blocked all the same. A wall of static meshes on the same layer stopped 8 of 8 (npc.wall-on-walking-ground, lane WMesh). It covers a fixed object on this layer and the standard adult body (race height 1.03) at a walk. It does not cover any other collision layer, an object that moves or that physics can push, or a body other than the one measured. Which shapes and depths stop the walk is the wall row's question (npc.wall-on-walking-ground). The older records, Q25's floating beams (0 of 14 passed at 22-32 u) and the passage study's full-width cuts (0 of 5), do not state their layer and count for nothing here.",
+      "counts": [
+        {
+          "class": "one box on collision layer 1 (SKYL_STATIC), 32 u deep, across the whole of the only way: stopped the walk; 5 without the attempt that stepped back 63.93571 u from the face (lane WLay: W3 3, W4 3)",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "W3",
+              "trials": 3
+            },
+            {
+              "game": "W4",
+              "trials": 3
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "WLay"
+          }
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-W34.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W34-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-W3.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-W4.md"
+      ],
+      "date": "2026-12-23",
       "owner": "Claude lab",
-      "test": "a SKYL_STATIC slab across a corridor, walker A to B",
-      "withholds": "NPC loss by a static solid"
+      "test": "the same box on other collision layers; an object that physics can push; another body",
+      "withholds": "NPC loss by a solid on any other collision layer",
+      "answer": "yes"
     },
     {
       "id": "layers.static.supports-npc",

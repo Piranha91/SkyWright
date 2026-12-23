@@ -185,8 +185,8 @@ public sealed partial class AccessCalibration
             throw Refuse(source, $"'{id}' is read by cases, and no case of it holds at least four attempts across at least two games with one outcome");
     }
 
-    /// <summary>A count over another row's attempts holds the same games, and what it counts, being moved past the obstacle by the
-    /// game after a hold, is what those attempts say.</summary>
+    /// <summary>A count over another row's attempts holds the same games, and what it counts is what those attempts say: on a layer's
+    /// row of what blocks a body the walks that were blocked, on any other row the NPCs the game moved past after a hold.</summary>
     static void CheckAttemptsIn(IReadOnlyDictionary<string, AccessCalibrationEntry> entries, string source)
     {
         foreach (var e in entries.Values)
@@ -194,7 +194,7 @@ public sealed partial class AccessCalibration
             {
                 var there = entries.GetValueOrDefault(k.AttemptsIn!.Row)?.Counts.Where(x => x.Lane == k.AttemptsIn.Lane && x.Attempts.Count > 0).ToList();
                 if (there is not { Count: 1 } || there[0].Denominator != k.Denominator || !there[0].Games.OrderBy(g => g.Game, StringComparer.Ordinal).SequenceEqual(k.Games.OrderBy(g => g.Game, StringComparer.Ordinal))
-                    || there[0].Attempts.Count(MovedPastAfterHold) != k.Numerator)
+                    || there[0].Attempts.Count(a => e.Effect == AccessLayerEffect.BlocksBody ? a.Walk == AccessAttemptWalk.Blocked : MovedPastAfterHold(a)) != k.Numerator)
                     throw Refuse(source, $"the count '{k.Class}' of '{e.Id}' does not agree with the attempts it names, lane {k.AttemptsIn.Lane} of '{k.AttemptsIn.Row}'");
             }
     }
