@@ -202,7 +202,19 @@ sealed class NpcAccessRun(AccessCheckInput input)
         }
         var na = uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", uses.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
-        return new AccessCheckResult(AccessCheckKind.NpcAccess, true, null, uses, [coverage], []) { Work = new AccessWork(_built, 0), SearchWork = SearchWork() };
+        return new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { Work = new AccessWork(_built, 0), SearchWork = SearchWork() };
+    }
+
+    /// <summary>The run's configuration identity (plan 2.10, brief S2 turn 13 item 1), made once from the run's own inputs: the
+    /// calibration file's hash, the movement setup, the marker table's hash, the model version, the arms and selection record,
+    /// and every shape the combined setup's rooms read in this run (path, provider, content hash), each once.</summary>
+    AccessConfigurationIdentity Identity()
+    {
+        var shapes = _grounds.Where(g => g.Key.Item1 == AccessArms.Combined && g.Value is not null).Select(g => g.Value!.Scene).Distinct()
+                             .SelectMany(sc => sc.ShapesRead).Select(x => new ShapeDependency(x.Path, x.Provider ?? "", x.Sha256 ?? ""))
+                             .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant()))
+                             .OrderBy(x => x.Path, StringComparer.Ordinal).ThenBy(x => x.Provider, StringComparer.Ordinal).ToList();
+        return new AccessConfigurationIdentity(_cal.Sha256, input.Setup, shapes, input.MarkerTableSha256, input.ModelVersion) { Arms = input.Arms };
     }
 
     /// <summary>A use the run did not finish because it stopped at its budget: open, never out of reach.</summary>
