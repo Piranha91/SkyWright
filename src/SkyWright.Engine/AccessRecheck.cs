@@ -60,7 +60,8 @@ public static class AccessRecheck
             else if (answers.TryGetValue(row.Identity, out var a)) { status = Proved(row, a.Status!); answered = true; }
             else status = now is null ? NotMeasured(row)
                 : Answer(row, now, afterRowIds.Contains(row.Identity),
-                         afterRows.Any(r => AccessIdentity.Same.Equals(AccessIdentity.Use(r.Use), useKey) && r.Cause != AccessIdentity.UnknownCause), words);
+                         afterRows.Any(r => AccessIdentity.Same.Equals(AccessIdentity.Use(r.Use), useKey) && r.Cause != AccessIdentity.UnknownCause),
+                         RestIsEnough(row, afterRows.Where(r => AccessIdentity.Same.Equals(AccessIdentity.Use(r.Use), useKey))), words);
             rows[row.Identity] = status;
             var state = status.Use switch
             {
@@ -96,7 +97,7 @@ public static class AccessRecheck
     static RowStatus NotMeasured(AccessRow row) =>
         new(CauseStatus.NotMeasured, UseStatus.NotMeasured) { LastFailingStep = row.Outcome.Step };
 
-    static RowStatus Answer(AccessRow row, AccessUseResult now, bool sameRowStill, bool nowHasIsolatedCause, AccessWords words)
+    static RowStatus Answer(AccessRow row, AccessUseResult now, bool sameRowStill, bool nowHasIsolatedCause, bool restIsEnough, AccessWords words)
     {
         var o = now.Outcome;
         string? Why(AccessOutcome x) => x.Kind switch
@@ -115,10 +116,19 @@ public static class AccessRecheck
         // the use now passes the step it was lost at, and the row's cause alone repaired it: that cause no longer blocks
         if (row.OtherUnits.Count == 0 && Passed(row.Use, row.Outcome.Step, o.Step))
             return new RowStatus(CauseStatus.Cleared, UseState(o), Why(o)) { LastFailingStep = o.Kind == AccessOutcomeKind.NotAssessed ? row.Outcome.Step : o.Step };
+        if (restIsEnough) return new RowStatus(CauseStatus.Cleared, UseState(o), Why(o)) { LastFailingStep = o.Step };
         return Unanswered();
 
         // the row's cause is not answered; the use is as measured now, with its reason
         RowStatus Unanswered() => new(CauseStatus.NotMeasured, UseState(o), Why(o)) { LastFailingStep = o.Kind == AccessOutcomeKind.NotAssessed ? row.Outcome.Step : o.Step };
+    }
+
+    /// <summary>Whether the later result proves that undoing only the other changes of the row's repair now clears the way: the
+    /// row's own change is then no longer in it, whether or not the way is clear.</summary>
+    static bool RestIsEnough(AccessRow row, IEnumerable<AccessRow> now)
+    {
+        var rest = row.OtherUnits.Select(u => u.Cause).ToHashSet(AccessIdentity.Same);
+        return now.Any(r => rest.Contains(r.Cause) && r.OtherUnits.All(u => rest.Contains(u.Cause)));
     }
 
     static UseStatus UseState(AccessOutcome o) =>
