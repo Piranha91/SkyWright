@@ -286,6 +286,13 @@ public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnec
 
     /// <summary>The row's own title as its check shows it, so a warning counted under it can name it.</summary>
     public string? Title { get; init; }
+
+    /// <summary>For a broken link: the navmesh it leads to, which a repair of the row may edit instead of
+    /// <see cref="NavmeshRecord"/>, the navmesh that stores the link.</summary>
+    public string? LinkedNavmesh { get; init; }
+
+    /// <summary>Why the row cannot be compared with a lost connection, as the end of "because ..."; null when it can.</summary>
+    public string? NotComparable { get; init; }
 }
 
 /// <summary>Totals of a join: warnings by distinct finding id, lost uses counted once, impacts per class, uses listed under

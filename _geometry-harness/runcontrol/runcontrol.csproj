@@ -15,6 +15,11 @@
     <!-- the patch layer, for the names read: the in-process binder (HousecarlCalls) and the records tool -->
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Patch\SkyWright.Patch.csproj" />
     <Compile Include="..\_shared\Configuration.cs" Link="Configuration.cs" />
+    <!-- the other checks' saved warnings, read by their own format and words for the access join -->
+    <Compile Include="..\_shared\ConflictReport.cs" Link="ConflictReport.cs" />
+    <Compile Include="..\_shared\DetectorModel.cs" Link="DetectorModel.cs" />
+    <Compile Include="..\_shared\NavmeshRowWords.cs" Link="NavmeshRowWords.cs" />
+    <Compile Include="..\_shared\NavmeshJoinRows.cs" Link="NavmeshJoinRows.cs" />
     <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
     <Compile Include="..\_shared\HousecarlLaunch.cs" Link="HousecarlLaunch.cs" />
