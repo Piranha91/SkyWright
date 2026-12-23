@@ -668,29 +668,7 @@ static class WorldReadFile
             w.Write((byte)((e.Persistent ? 1 : 0) | (e.Deleted ? 2 : 0) | (e.Ref is not null ? 4 : 0)));
             WriteKey(w, e.Key, t);
             if (e.Ref is not { } r) { WriteStr(w, e.RecordType); continue; }
-            w.Write(r.RecordType); WriteStr(w, r.EditorId);
-            WriteVec(w, r.Position); WriteVec(w, r.Rotation); w.Write(r.Scale);
-            WriteKey(w, r.Base, t);
-            w.Write((byte)((r.Persistent ? 1 : 0) | (r.InitiallyDisabled ? 2 : 0) | (r.Deleted ? 4 : 0) | (r.EnableParentOpposite ? 8 : 0) | (r.OpenByDefault ? 16 : 0)));
-            WriteKey(w, r.EnableParent, t);
-            w.Write(r.LinkedReferences?.Count ?? -1);
-            foreach (var l in r.LinkedReferences ?? Array.Empty<PlacedLink>()) { WriteKey(w, l.Reference, t); WriteKey(w, l.Keyword, t); }
-            w.Write(r.ActivateParents?.Count ?? -1);
-            foreach (var a in r.ActivateParents ?? Array.Empty<PlacedActivateParent>()) { WriteKey(w, a.Reference, t); w.Write(a.Delay); }
-            w.Write(r.Primitive is not null);
-            if (r.Primitive is { } pr) { w.Write(pr.Type); WriteVec(w, pr.Bounds); w.Write(pr.Colour is not null); if (pr.Colour is { } pc) WriteVec(w, pc); }
-            WriteKey(w, r.EncounterZone, t);
-            w.Write(r.CollisionLayerIndex is not null); if (r.CollisionLayerIndex is { } cl) w.Write(cl);
-            w.Write(r.RecordFlags);
-            w.Write(r.Scripts?.Count ?? -1);
-            foreach (var s in r.Scripts ?? Array.Empty<string>()) w.Write(s);
-            WriteKey(w, r.ArmBase, t); WriteStr(w, r.ArmBaseLink);
-            w.Write(r.Teleport is not null);
-            if (r.Teleport is { } teleport)
-            {
-                WriteKey(w, teleport.Door.IsNull ? (FormKey?)null : teleport.Door, t);
-                WriteVec(w, teleport.Arrival); WriteVec(w, teleport.Rotation); w.Write(teleport.NoAlarm);
-            }
+            PlacementCodec.WriteRef(w, r, k => WriteKey(w, k, t));
         }
     }
 
@@ -704,26 +682,7 @@ static class WorldReadFile
             byte f = rd.ReadByte();
             var key = ReadKey(rd, keys);
             if ((f & 4) == 0) { list.Add(new WorldEntry(key, null, (f & 1) != 0, (f & 2) != 0, ReadStr(rd))); continue; }
-            string type = rd.ReadString(); var edid = ReadStr(rd);
-            var pos = ReadVec(rd); var rot = ReadVec(rd); float scale = rd.ReadSingle();
-            var baseKey = ReadNKey(rd, keys);
-            byte b = rd.ReadByte();
-            var ep = ReadNKey(rd, keys);
-            int nl = rd.ReadInt32(); List<PlacedLink>? links = nl < 0 ? null : new List<PlacedLink>(nl);
-            for (int k = 0; k < nl; k++) links!.Add(new PlacedLink(ReadKey(rd, keys), ReadNKey(rd, keys)));
-            int na = rd.ReadInt32(); List<PlacedActivateParent>? aps = na < 0 ? null : new List<PlacedActivateParent>(na);
-            for (int k = 0; k < na; k++) aps!.Add(new PlacedActivateParent(ReadKey(rd, keys), rd.ReadSingle()));
-            PlacedPrimitiveInfo? prim = rd.ReadBoolean() ? new PlacedPrimitiveInfo(rd.ReadString(), ReadVec(rd), rd.ReadBoolean() ? ReadVec(rd) : null) : null;
-            var ez = ReadNKey(rd, keys);
-            uint? cl = rd.ReadBoolean() ? rd.ReadUInt32() : null;
-            uint rf = rd.ReadUInt32();
-            int ns = rd.ReadInt32(); List<string>? scripts = ns < 0 ? null : new List<string>(ns);
-            for (int k = 0; k < ns; k++) scripts!.Add(rd.ReadString());
-            var armBase = ReadNKey(rd, keys); var armLink = ReadStr(rd);
-            PlacedTeleport? teleport = rd.ReadBoolean()
-                ? new PlacedTeleport(ReadNKey(rd, keys) ?? FormKey.Null, ReadVec(rd), ReadVec(rd), rd.ReadBoolean()) : null;
-            var r = new PlacedRef(key, type, edid, pos, rot, scale, baseKey, (b & 1) != 0, (b & 2) != 0, (b & 4) != 0, ep, (b & 8) != 0,
-                                  links, aps, prim, ez, cl, (b & 16) != 0, rf, scripts, armBase, armLink, teleport);
+            var r = PlacementCodec.ReadRef(rd, key, () => ReadKey(rd, keys), () => ReadNKey(rd, keys));
             list.Add(new WorldEntry(key, r, (f & 1) != 0, (f & 2) != 0));
         }
         return list;
@@ -732,17 +691,7 @@ static class WorldReadFile
     static void EncodeCellData(BinaryWriter w, CellPlacements cp, KeyTable t)
     {
         w.Write(cp.Navmeshes.Count);
-        foreach (var n in cp.Navmeshes)
-        {
-            WriteKey(w, n.FormKey, t); w.Write(n.Deleted); WriteVec(w, n.Min); WriteVec(w, n.Max);
-            w.Write(n.Vertices.Count); foreach (var v in n.Vertices) WriteVec(w, v);
-            w.Write(n.Triangles.Count);
-            foreach (var tr in n.Triangles) { w.Write(tr.A); w.Write(tr.B); w.Write(tr.C); w.Write(tr.Flags); w.Write(tr.EdgeLink01); w.Write(tr.EdgeLink12); w.Write(tr.EdgeLink20); }
-            w.Write(n.EdgeLinks?.Count ?? -1);
-            foreach (var e in n.EdgeLinks ?? Array.Empty<NavEdgeLink>()) { WriteKey(w, e.Mesh, t); w.Write(e.TriangleIndex); w.Write(e.Type); }
-            w.Write(n.DoorTriangles?.Count ?? -1);
-            foreach (var d in n.DoorTriangles ?? Array.Empty<NavDoorTriangle>()) { WriteKey(w, d.Door, t); w.Write(d.TriangleBeforeDoor); }
-        }
+        foreach (var n in cp.Navmeshes) PlacementCodec.WriteNavmesh(w, n, k => WriteKey(w, k, t));
         w.Write(cp.Land is not null);
         if (cp.Land is { } land)
         {
@@ -759,18 +708,7 @@ static class WorldReadFile
         var rd = new BinaryReader(new MemoryStream(blob, writable: false), Encoding.UTF8);
         int nn = rd.ReadInt32();
         var navs = new List<NavmeshGeometry>(nn);
-        for (int i = 0; i < nn; i++)
-        {
-            var key = ReadKey(rd, keys); bool del = rd.ReadBoolean(); var min = ReadVec(rd); var max = ReadVec(rd);
-            int nv = rd.ReadInt32(); var verts = new List<Vec3>(nv); for (int k = 0; k < nv; k++) verts.Add(ReadVec(rd));
-            int nt = rd.ReadInt32(); var tris = new List<NavTri>(nt);
-            for (int k = 0; k < nt; k++) tris.Add(new NavTri(rd.ReadInt16(), rd.ReadInt16(), rd.ReadInt16(), rd.ReadInt32(), rd.ReadInt16(), rd.ReadInt16(), rd.ReadInt16()));
-            int ne = rd.ReadInt32(); List<NavEdgeLink>? links = ne < 0 ? null : new List<NavEdgeLink>(ne);
-            for (int k = 0; k < ne; k++) links!.Add(new NavEdgeLink(ReadKey(rd, keys), rd.ReadInt16(), rd.ReadInt32()));
-            int nd = rd.ReadInt32(); List<NavDoorTriangle>? doors = nd < 0 ? null : new List<NavDoorTriangle>(nd);
-            for (int k = 0; k < nd; k++) doors!.Add(new NavDoorTriangle(ReadKey(rd, keys), rd.ReadInt16()));
-            navs.Add(new NavmeshGeometry(key, verts, tris, min, max, links, doors, del));
-        }
+        for (int i = 0; i < nn; i++) navs.Add(PlacementCodec.ReadNavmesh(rd, () => ReadKey(rd, keys)));
         float[,]? land = null;
         if (rd.ReadBoolean())
         {
