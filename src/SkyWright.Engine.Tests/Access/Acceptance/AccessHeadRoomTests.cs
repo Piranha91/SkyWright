@@ -182,7 +182,7 @@ public class AccessHeadRoomScopeTests
         Assert.True(line == start + " held=" + Scope + " " + rest, line);
     static void Ends(string line) => Assert.True(line.Contains(" held=" + Scope + " ", StringComparison.Ordinal), line);
 
-    const string Scope = "The ends of 'npc.head-room' hold only for the NPC body its trials measured (an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking); " + NotMeasured;
+    static readonly string Scope = $"The ends of '{HeadRoom.Given(scoped: true).Entry(AccessBehaviours.NpcHeadRoom).Quantity}' hold only for the NPC body its trials measured (an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking); " + NotMeasured;
 
     const string NotMeasured = "this NPC's body was not measured, so neither end is settled for it.";
 
@@ -222,7 +222,7 @@ public class AccessHeadRoomScopeTests
         var me = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Null, "guest", 1.03f, 1f, 1f, AccessActorTie.Placed);
         var hr = AccessNpcBody.HeadRoomSpeaksFor(shipped, [me]);
         Assert.Equal(((NotAssessedCode?)null, (AccessUseActor?)null), (hr.Code, hr.Outside));
-        Assert.Equal(shipped.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(HeadRoom.Standard)).Band, hr.Band.Band);
+        Assert.Equal(shipped.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(HeadRoom.Standard, Pace: AccessPace.Walk)).Band, hr.Band.Band);
         Assert.Equal(136f, hr.Band.Band.Strict);
         var line = Beam150("Hs6", shipped);
         Assert.True(!line.Contains("NpcHeadRoom", StringComparison.Ordinal), line);
