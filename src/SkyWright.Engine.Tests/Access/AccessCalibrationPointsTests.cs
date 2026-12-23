@@ -56,7 +56,7 @@ public partial class AccessCalibrationTests
         Assert.Equal(NoEnd, GapAt(cal, 64, AccessPace.Walk).Band);
         // no pace, another pace, no value, another player and the view that states nothing
         Assert.Contains("the pace was not stated, and its trials were at a walk and at a run", GapAt(cal, 80, null).StrictHeldOpen, StringComparison.Ordinal);
-        foreach (var v in new[] { GapAt(cal, 80, null), GapAt(cal, 80, AccessPace.Sprint), cal.ForVerdict(id), cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run)),
+        foreach (var v in new[] { GapAt(cal, 80, null), GapAt(cal, 80, AccessPace.Sprint), GapAt(cal, 112, AccessPace.Sprint), cal.ForVerdict(id), cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run)),
                                   cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, Value: 80, Player: LabPlayer with { Scale = 1.1f })) })
         {
             Assert.Equal(NoEnd, v.Band);
