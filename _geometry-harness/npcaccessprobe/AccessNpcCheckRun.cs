@@ -43,6 +43,14 @@ public static class AccessNpcCheckRun
         public string? SavedResults { get; init; }
         /// <summary>Judge every room afresh and say, per room, whether the result is byte-equal to the saved one it would have reused.</summary>
         public bool SavedVerify { get; init; }
+        /// <summary>Answer each room's uses from its table (true) or by walking from every start (false).</summary>
+        public bool RoomTable { get; init; } = true;
+        /// <summary>Also count, per judged room, the walking-ground samples whose surroundings differ between the setups.</summary>
+        public bool InputShares { get; init; }
+        /// <summary>Do both and stop where any answer differs.</summary>
+        public bool CompareWalks { get; init; }
+        /// <summary>Allow a calibration that is a test file; every number of the run is then labelled so.</summary>
+        public bool Diagnostic { get; init; }
     }
 
     public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
@@ -54,7 +62,8 @@ public static class AccessNpcCheckRun
         double startup;
         using (var me = Process.GetCurrentProcess()) startup = (DateTime.Now - me.StartTime).TotalSeconds;
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
-        var calibration = AccessCalibration.ReadFile(input.Calibration, allowTest: input.ScreenCoverage);
+        var calibration = AccessCalibration.ReadFile(input.Calibration, allowTest: input.ScreenCoverage || input.Diagnostic);
+        if (input.Diagnostic) log("   diagnostic: test calibration. Nothing here says what the game does.");
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
         // with saved results each plugin's reading is saved as well, under the plugin file's digest (AccessExtractStore)
@@ -107,7 +116,7 @@ public static class AccessNpcCheckRun
                   : input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal);
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
                                               ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default, asked)
-        { Arms = source.Selection, Scenes = source };
+        { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks };
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
         AccessSavedRun? saved = null;
         if (input.SavedResults is { } store)
@@ -145,7 +154,7 @@ public static class AccessNpcCheckRun
         var checkClock = Stopwatch.StartNew();
         AccessCheckResult Check(AccessCheckInput ci)
         {
-            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget));
+            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget, input.RoomTable, input.InputShares));
             lines.Counters(r.SearchWork, r.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
             return r;
         }
@@ -189,6 +198,7 @@ public static class AccessNpcCheckRun
         md.AppendLine();
         md.AppendLine($"Arm orders: `{input.ArmOrders}`; profile `{input.Profile}`; calibration `{input.Calibration}`; marker table `{input.MarkerTable}` ({tableSha[..Math.Min(12, tableSha.Length)]}).");
         md.AppendLine($"Rooms judged, in this order: {(footprint is not null ? $"the {footprint.Judged.Count:N0} rooms rooms.tsv marks" : input.Cells is null ? "every interior cell of the combined arm, in form key order" : string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}.");
+        if (input.Diagnostic) md.AppendLine("**diagnostic: test calibration.** Nothing here says what the game does; never put these numbers beside a run with the shipped calibration.");
         md.AppendLine("Times were taken beside other work on a shared machine and are provisional.");
         foreach (var line in sharedNames) md.AppendLine(line);
         md.AppendLine();
@@ -230,6 +240,20 @@ public static class AccessNpcCheckRun
         md.AppendLine();
         md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
         foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");
+        md.AppendLine();
+        md.AppendLine("## Each judged room's work" + (input.Diagnostic ? " (diagnostic: test calibration)" : "") + "\n\n| room | setup, pass | samples | starts found | pieces | samples grouped | moves | body tests | table s | searches over every sample | MB let go |\n|---|---|---|---|---|---|---|---|---|---|---|");
+        string I(IFormattable v, string f) => v.ToString(f, CultureInfo.InvariantCulture);
+        foreach (var t in result.SearchWork.Tables)
+            md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Setup}, {t.Pass} | {t.Samples:N0} | {t.Starts:N0} | {t.Pieces:N0} | {t.SamplesGrouped:N0} | {t.Moves:N0} | {t.BodyTests:N0} | {I(t.TableSeconds, "0.00")} | {t.SampleScans:N0} | {(t.BytesReleased == 0 ? "-" : I(t.BytesReleased / 1048576.0, "0.0"))} |");
+        md.AppendLine("\n| room | uses | s | reading s | tables s | naming why s | s per use beside these | slowest later use s |\n|---|---|---|---|---|---|---|---|");
+        foreach (var t in result.SearchWork.Rooms)
+            md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Uses:N0} | {I(t.Seconds, "0.00")} | {I(t.ReadingSeconds, "0.00")} | {I(t.TableSeconds, "0.00")} | {I(t.NamingSeconds, "0.00")} | {I(t.SecondsPerUse, "0.0000")} | {I(t.SlowestLaterUse, "0.00")} |");
+        if (result.SearchWork.Shares.Count > 0)
+        {
+            md.AppendLine("\n| room | samples | differ between the setups | share | surface | layer answer | load door | shape not read | navmesh link | same raster |\n|---|---|---|---|---|---|---|---|---|---|");
+            foreach (var t in result.SearchWork.Shares)
+                md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Samples:N0} | {t.Differ:N0} | {I(100 * t.Share, "0.0")} % | {t.Surface:N0} | {t.Layer:N0} | {t.Door:N0} | {t.Unread:N0} | {t.Links:N0} | {(t.SameRaster ? "yes" : "no")} |");
+        }
         md.AppendLine();
         md.AppendLine("## Time per judged room (from its uses being listed to the next room's; scene reads of other rooms fall in it)\n\n| room | uses | s |\n|---|---|---|");
         for (int i = 0; i < view.UsesAsked.Count; i++)

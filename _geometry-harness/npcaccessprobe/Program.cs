@@ -54,6 +54,10 @@ using SkyWright.RunLog;
 //              Each plugin file's reading is saved there too (DIR/plugins, by the file's SHA-256, its name and the reading), so a
 //              later scan parses only plugins whose bytes changed; it implies --setups shared
 //   --saved-verify  with --saved-results: judge every room afresh and say whether each result is byte-equal to the saved one
+//   --no-room-table  answer each use by walking from every start instead of from its room's table (the same answers, slower)
+//   --compare-walks  do both and stop where any answer differs
+//   --input-shares  also count, per judged room, the walking-ground samples whose surroundings differ between the setups
+//   --diagnostic-calibration  allow --calibration to be a test file; every page of the run is labelled "diagnostic: test calibration"
 //   --inputs-only  write inputs.txt (each judged room's inputs in the combined and the previous arm, AccessRoomsReading) and
 //              inputs.md (time and memory) instead of running the check, so two readings can be compared
 //   An undo set (the cause search) is not built in this version: such a measurement is said to be not built, with that reason.
@@ -87,6 +91,7 @@ try
 {
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
     bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, inputsOnly = false, savedVerify = false, evaluated = false, roomsOnly = false, coverage = false;
+    var extra = new HashSet<string>(StringComparer.Ordinal);
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
@@ -99,6 +104,7 @@ try
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag == "--inputs-only") { inputsOnly = true; continue; }
         if (flag == "--saved-verify") { savedVerify = true; continue; }
+        if (flag is "--no-room-table" or "--input-shares" or "--compare-walks" or "--diagnostic-calibration") { extra.Add(flag); continue; }
         if (flag == "--evaluated-rooms") { evaluated = true; continue; }
         if (flag == "--screen-coverage") { coverage = true; continue; }
         if (flag == "--rooms-only") { roomsOnly = true; continue; }
@@ -174,6 +180,8 @@ try
         : double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s
         : throw new InvalidDataException($"{key} takes a number of seconds above 0, not '{v}'.");
     if (!check && (values.ContainsKey("--heartbeat") || values.ContainsKey("--budget"))) throw new InvalidDataException("--heartbeat and --budget go with --check; leave them out of this run.");
+    if (extra.Count > 0 && !check) throw new InvalidDataException($"{extra.First()} goes with --check; leave it out of this run.");
+    if (extra.Contains("--compare-walks") && extra.Contains("--no-room-table")) throw new InvalidDataException("--compare-walks compares the room table with the walks, so it cannot go with --no-room-table; leave one out.");
     string setups = values.GetValueOrDefault("--setups") ?? (values.ContainsKey("--saved-results") ? "shared" : "separate");
     if (setups is not ("separate" or "shared")) throw new InvalidDataException($"--setups takes separate or shared, not '{setups}'.");
     if (!check && values.ContainsKey("--setups")) throw new InvalidDataException("--setups goes with --check; leave it out of this run.");
@@ -194,7 +202,9 @@ try
                                                                     scope, inputsOnly, cellOrder)
                                         { HeartbeatInterval = TimeSpan.FromSeconds(Seconds("--heartbeat") ?? 10), Budget = Seconds("--budget") is { } b ? TimeSpan.FromSeconds(b) : null,
                                           SharedReads = setups == "shared", SavedResults = savedDir, SavedVerify = savedVerify,
-                                          Evaluated = evaluated, Screen = screen, RoomsOnly = roomsOnly, ScreenCoverage = coverage },
+                                          Evaluated = evaluated, Screen = screen, RoomsOnly = roomsOnly, ScreenCoverage = coverage,
+                                          RoomTable = !extra.Contains("--no-room-table"), InputShares = extra.Contains("--input-shares"),
+                                          CompareWalks = extra.Contains("--compare-walks"), Diagnostic = extra.Contains("--diagnostic-calibration") },
                                         Console.WriteLine);
         if (coverage) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses; {sum.Seconds:0.0} s; {Path.Combine(output, "screen-coverage.md")}"); return 0; }
         if (roomsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses in the judged rooms; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "footprint.md")}"); return 0; }

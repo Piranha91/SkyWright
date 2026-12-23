@@ -18,8 +18,8 @@ public sealed class AccessCheckLines
     public AccessCheckLines(TextWriter writer, Func<DateTime>? now = null) { _w = writer; _now = now ?? (() => DateTime.Now); }
 
     /// <summary>The check's options with the heartbeat and progress written here.</summary>
-    public NpcAccessOptions Options(TimeSpan heartbeatInterval, TimeSpan? budget) =>
-        new() { Heartbeat = Heartbeat, Progress = Progress, HeartbeatInterval = heartbeatInterval, Budget = budget };
+    public NpcAccessOptions Options(TimeSpan heartbeatInterval, TimeSpan? budget, bool roomTable = true, bool inputShares = false) =>
+        new() { Heartbeat = Heartbeat, Progress = Progress, HeartbeatInterval = heartbeatInterval, Budget = budget, Table = roomTable, InputShares = inputShares };
 
     public void Heartbeat(AccessCheckHeartbeat h) =>
         Line(string.Create(CultureInfo.InvariantCulture,
@@ -35,6 +35,10 @@ public sealed class AccessCheckLines
     {
         Line($"counters {state}: {work.Reaches.Count} reach rows, {work.RoomsReadBeyond.Count} rooms read beyond those asked");
         foreach (var r in work.Reaches) Line("counter reach " + JsonSerializer.Serialize(r, Compact));
+        foreach (var r in work.Tables) Line("counter room-table " + JsonSerializer.Serialize(r, Compact));
+        foreach (var r in work.Rooms) Line("counter room-cost " + JsonSerializer.Serialize(r, Compact));
+        foreach (var r in work.Shares) Line("counter input-share " + JsonSerializer.Serialize(r, Compact));
+        if (work.RoomsReadAgain > 0) Line($"counter rooms-read-again {work.RoomsReadAgain}");
         foreach (var r in work.RoomsReadBeyond) Line("counter room-read-beyond " + JsonSerializer.Serialize(r, Compact));
         Line(string.Create(CultureInfo.InvariantCulture, $"counter evidence-seconds {work.EvidenceSeconds:0.###}"));
     }
