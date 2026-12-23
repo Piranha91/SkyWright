@@ -14,7 +14,7 @@ public static class AccessJoinBundle
 {
     public const string Kind = "access-join";
     public const string RecheckStatusKey = "access-recheck";
-    public const string NpcCheck = "functional.npc-interaction-access", PlayerCheck = "functional.player-interaction-access";
+    public const string NpcCheck = AccessKinds.NpcCheckId, PlayerCheck = AccessKinds.PlayerCheckId;
     public const string FileRel = "enrichment/access-join/access-join.json", RecheckRel = "enrichment/access-join/access-recheck.json";
 
     static (string Check, string Name, string Exe, string File) Of(AccessCheckKind kind) => kind == AccessCheckKind.NpcAccess
@@ -74,6 +74,17 @@ public static class AccessJoinBundle
     static AccessCheckFile NotPlanned(AccessCheckKind kind) =>
         new(kind, AccessProgramState.Skipped, "", "") { Why = $"The {Of(kind).Name} was not planned in this run, so its uses are not in this view." };
 
+    /// <summary>The names the bundle's names step read for the access sentences; none when that step did not run or read none.</summary>
+    static AccessNames NamesOf(string d)
+    {
+        var doc = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "enrichment", "names", "names.json")));
+        var records = new Dictionary<string, AccessNamed>(StringComparer.Ordinal);
+        foreach (var (key, v) in Ev.OrEmpty(doc.Get("access"))) records[key] = new(Ev.G(v, "name") as string, Ev.G(v, "editorId") as string);
+        var mods = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (plugin, v) in Ev.OrEmpty(doc.Get("mods"))) if (Ev.G(v, "name") is string name) mods[plugin] = name;
+        return new AccessNames(records, mods);
+    }
+
     /// <summary>Whether the run's ledger has an entry for either access check.</summary>
     public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) != null);
 
@@ -87,7 +98,8 @@ public static class AccessJoinBundle
         if (found.All(f => f == null) && earlier == null) return null;
         var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess);
         var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess);
-        var saved = AccessJoinStep.Make(npc, player, []);
+        var names = NamesOf(d);
+        var saved = AccessJoinStep.Make(npc, player, [], names);
         PyDict manifest;
         try { manifest = EnrichCommit.Guard(d, Kind); }
         catch (EnrichRefused ex) { return new PyDict { ["status"] = "refused", ["sentence"] = $"The access join was refused: {ex.Message.TrimEnd('.')}." }; }
@@ -107,7 +119,7 @@ public static class AccessJoinBundle
             if (before.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = before.Refusal };
             else
             {
-                var r = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, Hashing.Sha256File(earlier));
+                var r = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, Hashing.Sha256File(earlier), names);
                 if (r.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = r.Refusal };
                 else
                 {
@@ -151,8 +163,8 @@ public static class AccessJoinBundle
 
     /// <summary>verify-bundle's rule for the joined file: present when an access check ran; readable as this version; its
     /// totals equal its rows (<see cref="AccessJoinFile.TotalsDisagreement"/>); its receipts the ones the bundle holds now; and
-    /// a recheck beside it readable.</summary>
-    public static void Verify(string d, PyDict manifest, Action<string, object?, string> defect)
+    /// a recheck beside it readable. <paramref name="pending"/>: the join step has still to run, so no file is missing yet.</summary>
+    public static void Verify(string d, PyDict manifest, Action<string, object?, string> defect, bool pending = false)
     {
         var found = Kinds.Select(k => FileOf(d, k)).ToList();
         var rows = Ev.Items(manifest.Get("evidence")).Select(PyValue.Dict)
@@ -168,7 +180,7 @@ public static class AccessJoinBundle
         var read = AccessJoinFile.ReadFile(PyPath.Join(d, rel));
         if (read.Saved == null) { defect("access-join-unreadable", rel, read.Refusal!.TrimEnd('.')); return; }
         if (AccessJoinFile.TotalsDisagreement(read.Saved) is { } totals) defect("access-join-totals", rel, totals.TrimEnd('.'));
-        var again = AccessJoinStep.Make(found[0] ?? NotPlanned(AccessCheckKind.NpcAccess), found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess), []);
+        var again = AccessJoinStep.Make(found[0] ?? NotPlanned(AccessCheckKind.NpcAccess), found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess), [], NamesOf(d));
         var want = again.Receipts;
         if (AccessJoinFile.Write(read.Saved) != AccessJoinFile.Write(again))
             defect("access-join-content", rel, "the joined file is not what the two checks' results in this bundle give, so a use or a count in it may be wrong");

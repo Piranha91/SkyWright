@@ -41,6 +41,24 @@ public static class NamesEnrichment
     // (doc.get(key) if doc is a dict else None) or [].
     static IEnumerable<object?> Rows(object? doc, string key) => doc is PyDict dict ? Ev.Items(dict.Get(key)) : [];
 
+    // What the access sentences name (AccessNames): the object, room and NPC of every use that is not simply clear, and each
+    // placed object or base record of its repairs. A navmesh has no name and a mesh file is no record.
+    static IEnumerable<string> AccessKeys(object? doc)
+    {
+        if (doc is not PyDict r || r.Get("kind") is not string kind || !AccessResultKinds.Contains(kind)) yield break;
+        foreach (var u in Ev.Items(r.Get("uses")))
+        {
+            if (Ev.Eq(Ev.OrEmpty(Ev.G(u, "outcome")).Get("kind"), nameof(SkyWright.Engine.AccessOutcomeKind.Accessible))) continue;
+            var use = Ev.OrEmpty(Ev.G(u, "use"));
+            foreach (var v in new[] { use.Get("target"), Ev.G(u, "cell"), use.Get("actorOrClass") })
+                if (IsFormKey(v)) yield return (string)v!;
+            foreach (var unit in Ev.Items(Ev.G(u, "repairs")).SelectMany(p => Ev.Items(Ev.G(p, "units"))))
+                if (!Ev.Eq(Ev.G(unit, "kind"), nameof(SkyWright.Engine.RepairUnitKind.NavmeshRecord)) && IsFormKey(Ev.G(unit, "formKey"))) yield return (string)Ev.G(unit, "formKey")!;
+        }
+    }
+
+    static readonly string[] AccessResultKinds = [nameof(SkyWright.Engine.AccessCheckKind.NpcAccess), nameof(SkyWright.Engine.AccessCheckKind.PlayerAccess)];
+
     // The Nexus catalogue cache's name for a mod id, read offline, and the file it came from.
     static (string? name, PyDict? source) CatalogueName(object? nexusId)
     {
@@ -96,8 +114,10 @@ public static class NamesEnrichment
         var fks = new HashSet<string>(StringComparer.Ordinal);
         var placementFks = new HashSet<string>(StringComparer.Ordinal);   // the references of placement rows
         var stateSwitches = new HashSet<string>(StringComparer.Ordinal);
+        var accessFks = new HashSet<string>(StringComparer.Ordinal);      // what the access results name
         foreach (var doc in RowDocs(d, manifest))
         {
+            accessFks.UnionWith(AccessKeys(doc));
             foreach (var c in Rows(doc, "Conflicts"))
             {
                 // a row's own object and its partner (an overlap's other object, a contact's host)
@@ -114,6 +134,7 @@ public static class NamesEnrichment
                 foreach (string k in new[] { "FormKey", "Other" })
                     if (p is PyDict row && IsFormKey(row.Get(k))) fks.Add((string)row[k]!);
         }
+        fks.UnionWith(accessFks);
         // the quests those switches are triggered by (switch census): editor id to the fragment's FormID, low 24 bits
         var questEdids = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var doc in RowDocs(d, manifest))
@@ -339,7 +360,7 @@ public static class NamesEnrichment
         // what could not be read: an object no plugin read carries, a base no plugin read carries
         var unreadObjects = PyOrder.SortedByCodePoint(fks.Where(fk => !found.ContainsKey(fk)));
         var unreadBases = PyOrder.SortedByCodePoint(baseSet.Where(fk => !(found.TryGetValue(fk, out var r) && PyValue.Truthy(r.Type))));
-        EnrichCommit.Write(PyPath.Join(d, outRel), new PyDict
+        var names = new PyDict
         {
             ["schema"] = "names-v1", ["places"] = places, ["objects"] = objects, ["mods"] = mods, ["refs"] = refs, ["bases"] = baseRows,
             ["quests"] = quests,
@@ -352,7 +373,21 @@ public static class NamesEnrichment
             },
             ["limits"] = "each place or object is read from its defining master, the evaluated mods and "
                 + "the patches; a name another mod in the order gives it is not read",
-        });
+        };
+        // the access sentences' names by form key: a placed object by its base's name; only in a run with an access check
+        if (accessFks.Count > 0)
+        {
+            var access = new PyDict();
+            foreach (string fk in PyOrder.SortedByCodePoint(accessFks))
+            {
+                var own = found.GetValueOrDefault(fk);
+                var b = bases.Get(fk) is string baseFk ? found.GetValueOrDefault(baseFk) : null;
+                object? First(params object?[] v) => v.FirstOrDefault(PyValue.Truthy);
+                access[fk] = new PyDict { ["name"] = First(own?.Name, b?.Name), ["editorId"] = First(b?.EditorId, own?.EditorId) };
+            }
+            names["access"] = access;
+        }
+        EnrichCommit.Write(PyPath.Join(d, outRel), names);
         var outputs = new List<PyDict>
         {
             EnrichCommit.Row(outRel, d, "names", new PyDict { ["checkId"] = null, ["armId"] = null, ["derivedFrom"] = derived }),
