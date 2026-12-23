@@ -41,10 +41,12 @@ public sealed class AccessOpenArm : IDisposable
             return _src[model] = res.Sources.Count == 0 ? null : res.Sources[0];
         }
     }
+    /// <summary>How this arm reads a file's bytes (each archive's table once for all the arms of a run that share it).</summary>
+    public AccessArchiveReads Archives = new();
     /// <summary>The arm's winning file of a model, for comparing two arms (null: no file of that path).</summary>
     public AccessModelFile? File(string model) => Source(model) is not { } s ? null
         : new AccessModelFile(AccessArmCompare.Identity(s), s.OwningMod ?? s.ProviderName,
-                              () => AssetResolver.ReadPlacementSource(s) is var (bytes, err) ? (bytes, err) : default,
+                              () => Archives.Read(s),
                               bytes => AccessOrderRead.ReadShape(model, bytes, s.ProviderName));
     /// <summary>The arm as the comparison of two arms reads it.</summary>
     public AccessArmSide Side => _side ??= new(Id, Read, Cfg.OrderedPaths.ToList(), File);
@@ -54,6 +56,14 @@ public sealed class AccessOpenArm : IDisposable
     Func<AccessOrderRead.ViewRef, string?>? _inputs;
     public Func<AccessOrderRead.ViewRef, string?> UseInputs => _inputs ??= AccessArmCompare.UseInputs(Read, Named, Set);
     public void Dispose() { if (OwnsRead) foreach (var m in Mods) (m as IDisposable)?.Dispose(); Assets.Dispose(); }
+}
+
+/// <summary>The model files of one run read through one ArchiveReadScope: an archive's table is read on its first use instead of
+/// for every file taken from it. An archive that changes during the run is reported as not read, never read at stale places.</summary>
+public sealed class AccessArchiveReads
+{
+    readonly ArchiveReadScope _scope = new();
+    public (byte[]? Bytes, string? Error) Read(PlacementSource s) { lock (_scope) return _scope.ReadPlacementSource(s); }
 }
 
 public static class AccessArmOpen
@@ -123,6 +133,7 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
                                        AccessOrderRead.RoomsScope? reading = null, AccessPluginReads? shared = null) : IAccessArmOpener
 {
     readonly Dictionary<string, AccessShapeRead> _shapes = new(StringComparer.OrdinalIgnoreCase);
+    readonly AccessArchiveReads _archives = new();
     long _cachedTriangles;
     CandidateFile? _template;
 
@@ -146,6 +157,7 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
             arm = AccessArmOpen.Synthesise(label, Path.Combine(workDir, safe + ".json"), _template, plugins.ToList(), mods.ToList(),
                                            "synthesised by npcaccessprobe --check", profile, game, lay, log, reading, shared);
         }
+        arm.Archives = _archives;
         var providers = arm.Cfg.Plugins.ToDictionary(p => p.Name, p => p.Provider, StringComparer.OrdinalIgnoreCase);
         return new AccessOpenedArm(arm.Read, arm.Mods, arm.Cfg.OrderedPaths.ToList(), model => Shape(arm, model),
                                    p => providers.TryGetValue(p, out var pv) ? pv : null, arm)
@@ -167,7 +179,7 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
         string key = AccessArmCompare.Identity(src) + "|" + model;
         lock (_digests) if (_digests.TryGetValue(key, out var hit)) return hit;
         var sw = Stopwatch.StartNew();
-        var (bytes, err) = AssetResolver.ReadPlacementSource(src);
+        var (bytes, err) = _archives.Read(src);
         string d = AccessModelIdentity.Of(provider, bytes is null ? null : AccessSavedKey.Of(bytes), $"the file could not be read ({err})");
         lock (_digests) { ModelsHashed++; HashSeconds += sw.Elapsed.TotalSeconds; return _digests[key] = d; }
     }
@@ -183,7 +195,7 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
             if (_shapes.TryGetValue(key, out var hit)) return hit;
         }
         var sw = Stopwatch.StartNew();
-        var (bytes, err) = AssetResolver.ReadPlacementSource(src);
+        var (bytes, err) = _archives.Read(src);
         var r = bytes is null ? new AccessShapeRead(model, provider, null, null, $"the file could not be read ({err})")
               : AccessOrderRead.ReadShape(model, bytes, provider);
         lock (_shapes)
