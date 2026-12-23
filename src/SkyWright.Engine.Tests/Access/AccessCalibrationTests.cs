@@ -1619,6 +1619,57 @@ public class AccessCalibrationTests
         Assert.Equal(136f, cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk)).Band.Strict);
         Assert.Null(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Run)).Band.Strict);
     }
+    [Fact]
+    public void A_count_held_open_settles_no_end_and_a_use_at_its_pace_is_shown_why()
+    {
+        // plan 13.95, 13.96: a count whose trials say nothing of the end's kind is held open with one sentence; the rule settles
+        // no end on it, and a use at its pace that reads an end open is shown that sentence after the reason
+        string id = AccessBehaviours.PlayerGapWithoutJump;
+        const string why = "The measured sprints held the forward key past the far edge; a shorter press was not measured.";
+        var cal = ReadOrFail(ShippedWith(id, o =>
+        {
+            foreach (var c in o["counts"]!.AsArray().Select(c => c!.AsObject()).Where(c => c["at"]!.AsArray().Select(v => (float)v!).SequenceEqual([128f])))
+                c["heldOpen"] = why;
+            // a walk count settles the same end, so the end stands for a walk and the sprint reads it open
+            o["counts"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
+            {
+                ["class"] = "walk test at 128 u", ["at"] = new System.Text.Json.Nodes.JsonArray(128), ["numerator"] = 4, ["denominator"] = 4, ["scored"] = true,
+                ["technique"] = "walked across with no jump", ["pace"] = "walk", ["games"] = Games(("w1", 2), ("w2", 2)),
+            });
+        }));
+        Assert.Equal(why, cal.Entry(id).Counts.Single(k => k.HeldOpen is not null).HeldOpen);
+        var sprint = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Sprint));
+        Assert.Null(sprint.Band.Strict);
+        Assert.Empty(sprint.StrictSettledBy);
+        Assert.Equal("The strict end 128 u of 'player.gap-without-jump' is open for this use: its trials were at a walk, and this use is at a sprint. " + why, sprint.StrictHeldOpen);
+        Assert.Equal([AccessPace.Walk], cal.ForVerdict(id).StrictSettledBy.Select(s => s.Pace!.Value));
+        // a use at another pace is not shown it
+        var walk = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk));
+        Assert.Equal(((float?)128f, (string?)null), (walk.Band.Strict, walk.StrictHeldOpen));
+        // without the mark the same count settles the end
+        Assert.Equal(128f, ReadOrFail(File.ReadAllText(ShippedPath)).ForScope(id, new AccessScopeClaim(Pace: AccessPace.Sprint)).Band.Strict);
+    }
+
+    [Fact]
+    public void A_second_fact_of_a_counts_trials_is_read_beside_its_own_and_never_merged_into_it()
+    {
+        // plan 13.95 A: "rose above the top over the top" beside "came to rest on the top", over the same attempts
+        string id = AccessBehaviours.PlayerGapWithoutJump;
+        System.Text.Json.Nodes.JsonObject At160(System.Text.Json.Nodes.JsonObject o) =>
+            o["counts"]!.AsArray().Select(c => c!.AsObject()).Single(c => c["at"]!.AsArray().Select(v => (float)v!).SequenceEqual([160f]));
+        var cal = ReadOrFail(ShippedWith(id, o => At160(o)["alsoCounted"] = new System.Text.Json.Nodes.JsonObject { ["outcome"] = "left the runway", ["numerator"] = 8 }));
+        var k = cal.Entry(id).Counts.Single(c => c.At.SequenceEqual([160f]));
+        Assert.Equal((0, 8), (k.Numerator, k.Denominator));
+        Assert.Equal(new AccessAlsoCounted("left the runway", 8), k.AlsoCounted);
+        Assert.Equal(160f, cal.Band(id).Generous);
+        Assert.All(cal.Entry(id).Counts.Where(c => c != k), c => Assert.Null(c.AlsoCounted));
+        // more than the count's trials, or no outcome, is refused in one sentence
+        Assert.Equal(Because("the count '" + k.Class + "' of 'player.gap-without-jump' counts a second fact without its outcome and a whole number of its 8 trials"),
+                     Refused(ShippedWith(id, o => At160(o)["alsoCounted"] = new System.Text.Json.Nodes.JsonObject { ["outcome"] = "left the runway", ["numerator"] = 9 })));
+        Assert.Equal(Because("the count '" + k.Class + "' of 'player.gap-without-jump' counts a second fact without its outcome and a whole number of its 8 trials"),
+                     Refused(ShippedWith(id, o => At160(o)["alsoCounted"] = new System.Text.Json.Nodes.JsonObject { ["numerator"] = 2 })));
+    }
+
     static readonly AccessScopeClaim OnLedge64 = new(LedgeHeight: 64);
     /// <summary>The band a detector reads for <paramref name="id"/> in the shipped file at the trials' own scope: the ceiling's
     /// jump onto a 64 u ledge (plan 13.72 B), every other row as it reads for verdicts.</summary>

@@ -107,7 +107,18 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// <summary>The NPC body the count's trials ran on ("actor" in the file), one of the bodies the row's scope lists; null
     /// for a count that names none, which in a row of one body is that body's and in a row of several is no body's.</summary>
     public AccessActorScope? Actor { get; init; }
+    /// <summary>A second fact counted over the same trials ("alsoCounted" in the file; plan 13.95 A), never merged with the
+    /// count's own: for the 60 u step, whether each attempt rose above the top over the top beside whether it came to rest on
+    /// it. The lab's rule never reads it; null where the count states none.</summary>
+    public AccessAlsoCounted? AlsoCounted { get; init; }
+    /// <summary>Why this count settles no end ("heldOpen" in the file; plan 13.95, 13.96): one plain sentence. The lab's rule
+    /// never settles an end on it, and a use at the count's pace that reads an end open is shown the sentence.</summary>
+    public string? HeldOpen { get; init; }
 }
+
+/// <summary>A second fact of a count's trials: <paramref name="Numerator"/> of the count's own denominator did
+/// <paramref name="Outcome"/>.</summary>
+public sealed record AccessAlsoCounted(string Outcome, int Numerator);
 
 /// <summary>A distance the trials of a count were run over, in u, low first.</summary>
 public sealed record AccessSpan(float Low, float High);
@@ -320,13 +331,14 @@ public sealed class AccessCalibration
         var v = e.AppliesTo is null ? e.Verdict
             : OutsideScope(id, e.AppliesTo, claim) is { } outside ? HeldForScope(outside, e.MoreStrict)
             : e.AppliesTo.Actors.Count == 0 ? e.ScopedVerdict : e.BodyVerdicts.First(b => b.Actor.Matches(claim.Actor!)).Verdict;
-        return claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace) : v;
+        return claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace, HeldAt(e, pace)) : v;
     }
 
     /// <summary>The band for a use that needs <paramref name="pace"/> (plan 13.61 (2)): an end stays when a count at that pace
     /// settles it on its own (an end settled at two paces, each on its own count, holds for either; turn 11); an end whose
-    /// trials ran at another pace, or whose pace was not recorded, is open with one plain sentence.</summary>
-    static AccessVerdictBand AtPace(string id, string unit, AccessVerdictBand v, AccessPace pace)
+    /// trials ran at another pace, or whose pace was not recorded, is open with one plain sentence, followed by the sentence of
+    /// every count at that pace that is held open (<paramref name="held"/>), which says what its trials did show.</summary>
+    static AccessVerdictBand AtPace(string id, string unit, AccessVerdictBand v, AccessPace pace, IReadOnlyList<string> held)
     {
         // the scopes that settled an end: every count that settles it on its own, else the one scope the view carries
         static IReadOnlyList<AccessTrialScope> By(IReadOnlyList<AccessTrialScope> all, AccessTrialScope? one) =>
@@ -337,7 +349,8 @@ public sealed class AccessCalibration
             if (At(by) is not null) return null;
             var paces = by.Where(s => s.Pace is not null).Select(s => s.Pace!.Value).Distinct().ToList();
             return $"The {side} end {Num(end)} {unit} of '{id}' is open for this use: "
-                   + (paces.Count > 0 ? $"its trials were {string.Join(" and ", paces.Select(PaceWords))}" : "pace not recorded for its trials") + $", and this use is {PaceWords(pace)}.";
+                   + (paces.Count > 0 ? $"its trials were {string.Join(" and ", paces.Select(PaceWords))}" : "pace not recorded for its trials") + $", and this use is {PaceWords(pace)}."
+                   + string.Concat(held.Select(h => " " + h));
         }
         var gBy = By(v.GenerousSettledBy, v.GenerousScope); var sBy = By(v.StrictSettledBy, v.StrictScope);
         string? gw = v.Band.Generous is { } g ? Why("generous", g, gBy) : null;
@@ -355,6 +368,10 @@ public sealed class AccessCalibration
             MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more,
         };
     }
+
+    /// <summary>The sentences of the row's counts at <paramref name="pace"/> that are held open, in the file's order.</summary>
+    static IReadOnlyList<string> HeldAt(AccessCalibrationEntry e, AccessPace pace) =>
+        e.Counts.Where(k => k.HeldOpen is not null && k.Scope?.Pace == pace).Select(k => k.HeldOpen!).Distinct(StringComparer.Ordinal).ToList();
 
     static string PaceWords(AccessPace p) => p switch
     {
@@ -649,7 +666,19 @@ public sealed class AccessCalibration
             }
             else if (appliesTo is { Actors.Count: > 1 } && at.Count > 0)
                 throw Refuse(source, $"the count '{cls}' of '{id}' does not name which of the row's NPC bodies its trials ran on");
-            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source)) { At = at, Games = games, Scope = trialScope, Actor = countBody });
+            // a second fact over the same trials, never merged with the count's own (plan 13.95 A)
+            AccessAlsoCounted? also = null;
+            if (c.TryGetProperty("alsoCounted", out var ac) && ac.ValueKind != JsonValueKind.Null)
+            {
+                if (ac.ValueKind != JsonValueKind.Object || Str(ac, "outcome", source, optional: true).Length == 0
+                    || !ac.TryGetProperty("numerator", out var an) || an.ValueKind != JsonValueKind.Number || !an.TryGetInt32(out int ani) || ani < 0 || ani > di)
+                    throw Refuse(source, $"the count '{cls}' of '{id}' counts a second fact without its outcome and a whole number of its {di} trials");
+                also = new AccessAlsoCounted(Str(ac, "outcome", source), ani);
+            }
+            // a count that settles no end, with the sentence a use at its pace is shown (plan 13.95, 13.96)
+            string held = Str(c, "heldOpen", source, optional: true);
+            counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source))
+                       { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null });
         }
         var observations = new List<AccessObservation>();
         if (el.TryGetProperty("observations", out var os) && os.ValueKind != JsonValueKind.Null)
@@ -711,10 +740,10 @@ public sealed class AccessCalibration
                 bool higher = favours == AccessFavours.Higher;
                 if (s is { } sEnd)
                     (sHeld, sAll) = HeldOpenAll(id, unit, "strict", sEnd, true,
-                        counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)).ToList());
+                        counts.Where(k => MaySettle(k) && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)).ToList());
                 if (g is { } gEnd)
                     (gHeld, gAll) = HeldOpenAll(id, unit, "generous", gEnd, false,
-                        counts.Where(k => k.Scored && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)).ToList());
+                        counts.Where(k => MaySettle(k) && k.Numerator == 0 && OnlyAt(k, gEnd, higher ? MathF.Ceiling : MathF.Floor)).ToList());
                 (gBy, sBy) = (gAll.FirstOrDefault(), sAll.FirstOrDefault());
                 // a settled end carries the scope its trials had (plan 13.42 (1)), so a verdict can credit it only inside that scope
                 foreach (var (side, by) in new[] { ("generous", gBy), ("strict", sBy) })
@@ -729,7 +758,7 @@ public sealed class AccessCalibration
             foreach (var (mv, mi) in more)
             {
                 bool higher = favours == AccessFavours.Higher;
-                var atEnd = counts.Where(k => k.Scored && k.Numerator == k.Denominator && OnlyAt(k, mv, higher ? MathF.Floor : MathF.Ceiling)).ToList();
+                var atEnd = counts.Where(k => MaySettle(k) && k.Numerator == k.Denominator && OnlyAt(k, mv, higher ? MathF.Floor : MathF.Ceiling)).ToList();
                 var (held, by) = underLabRule ? HeldOpen(id, unit, "strict", mv, true, atEnd) : ((string?)null, atEnd.FirstOrDefault());
                 if (underLabRule && by is { Scope: null })
                     throw Refuse(source, $"the count '{by.Class}' of '{id}' settles its other strict end {Num(mv)} and does not state the technique its trials used");
@@ -852,6 +881,10 @@ public sealed class AccessCalibration
 
     /// <summary>Whether every value of a count is the end itself, or rounds to it on the end's side: only then are all its
     /// trials attempts at that end's own value.</summary>
+    /// <summary>Whether the lab's rule may settle an end on <paramref name="k"/>: a scored count that is not held open (plan 13.95,
+    /// 13.96: a count whose trials say nothing of the end's kind, such as a jump that came down beyond the top, settles none).</summary>
+    static bool MaySettle(AccessCount k) => k.Scored && k.HeldOpen is null;
+
     static bool OnlyAt(AccessCount k, float end, Func<float, float> round) =>
         k.At.Count > 0 && k.At.All(v => Same(v, end) || Same(round(v), end));
 
