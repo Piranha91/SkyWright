@@ -31,6 +31,11 @@ using SkyWright.RunLog;
 //   not-assessed by reason, the arms built, the rooms read, time per room and in total, peak memory) in --output.
 //   --cells    judge only the uses of these interior cells (editor ids or form keys), in the order given; every other cell stays readable, so the
 //              walks through doors still follow into them
+//   --evaluated-rooms  judge the rooms this evaluation's own two setups put in question (footprint.md, rooms.tsv); with --cells,
+//               those of them it names, a sample, the rest counted as left open. --screen says which rooms that differ only in
+//               replaced models are left out: shape (the default: where the collision differs an NPC does not walk), none, or
+//               bounds (outer bounds that do not grow; for comparison only, it can miss a loss). --rooms-only stops before the check;
+//               --screen-coverage judges without a screen and counts the losses each screen would have missed
 //   --cells-file FILE  the same, from a list file (the first column of each line; # starts a comment), as --rooms-to-judge writes
 //   --calibration, --primitive-solidity  default: the build's shipped Data\access-calibration.json and Data\primitive-solidity.json
 //   --reading whole|rooms  how each arm's order is read: rooms (the default with --cells or --cells-file) reads the named rooms'
@@ -72,7 +77,7 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 {
     Console.WriteLine("npcaccessprobe --census [--order FILE | --arm-orders FILE] --instance DIR --profile NAME --game DIR --output DIR [--primitive-solidity FILE] [--cells A,B]");
     Console.WriteLine("    with --arm-orders: [--motion-cache DIR | --no-motion-cache] [--whole-synthetic-arms] [--reading whole|rooms]");
-    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--reading whole|rooms] [--inputs-only] [--heartbeat SECONDS] [--budget SECONDS] [--setups separate|shared] [--saved-results DIR [--saved-verify]]");
+    Console.WriteLine("npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE] [--calibration FILE] [--primitive-solidity FILE] [--reading whole|rooms] [--inputs-only] [--heartbeat SECONDS] [--budget SECONDS] [--setups separate|shared] [--saved-results DIR [--saved-verify]] [--evaluated-rooms [--screen shape|bounds|none] [--rooms-only] [--screen-coverage]]");
     Console.WriteLine("npcaccessprobe --rooms-to-judge --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--scan FILE]");
     Console.WriteLine("npcaccessprobe --open-cost --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]");
     Console.WriteLine("npcaccessprobe --write-arm-orders --entry ENTRY.json --candidates DIR --instance DIR --output FILE");
@@ -81,7 +86,7 @@ if (args.Length == 0 || args.Length == 1 && args[0] == "--help")
 try
 {
     var values = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, inputsOnly = false, savedVerify = false;
+    bool census = false, check = false, writeArms = false, noCache = false, wholeArms = false, rooms = false, openCost = false, inputsOnly = false, savedVerify = false, evaluated = false, roomsOnly = false, coverage = false;
     for (int i = 0; i < args.Length; i++)
     {
         string flag = args[i];
@@ -94,8 +99,11 @@ try
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag == "--inputs-only") { inputsOnly = true; continue; }
         if (flag == "--saved-verify") { savedVerify = true; continue; }
+        if (flag == "--evaluated-rooms") { evaluated = true; continue; }
+        if (flag == "--screen-coverage") { coverage = true; continue; }
+        if (flag == "--rooms-only") { roomsOnly = true; continue; }
         if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--order" or "--primitive-solidity" or "--cells"
-                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan" or "--reading" or "--heartbeat" or "--budget" or "--setups" or "--saved-results")
+                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan" or "--reading" or "--heartbeat" or "--budget" or "--setups" or "--saved-results" or "--screen")
             || i + 1 >= args.Length || args[i + 1].StartsWith("--") || !values.TryAdd(flag, args[++i]))
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
@@ -132,7 +140,19 @@ try
     if (reading == "rooms" && !(check || census && values.ContainsKey("--arm-orders")))
         throw new InvalidDataException("--reading rooms applies to --check and to --census --arm-orders; leave it out of this run.");
     if (inputsOnly && !check) throw new InvalidDataException("--inputs-only goes with --check; leave it out of this run.");
-    AccessOrderRead.RoomsScope? scope = reading == "rooms" ? new AccessOrderRead.RoomsScope(cells!, ExteriorWhole: census) : null;
+    if (evaluated && !check) throw new InvalidDataException("--evaluated-rooms goes with --check; leave it out of this run.");
+    if (roomsOnly && !evaluated) throw new InvalidDataException("--rooms-only lists the evaluation's own rooms; give --evaluated-rooms with it.");
+    if (values.ContainsKey("--screen") && !evaluated) throw new InvalidDataException("--screen goes with --evaluated-rooms; leave it out of this run.");
+    if (coverage && (!evaluated || roomsOnly || values.ContainsKey("--saved-results") || values.ContainsKey("--screen")))
+        throw new InvalidDataException("--screen-coverage compares the screens over an unscreened run, so it goes with --evaluated-rooms and without --rooms-only, --saved-results and --screen.");
+    var screen = coverage ? AccessScreenRule.None : (values.GetValueOrDefault("--screen") ?? "shape") switch
+    {
+        "none" => AccessScreenRule.None, "shape" => AccessScreenRule.Shape, "bounds" => AccessScreenRule.BoundsGrow,
+        var other => throw new InvalidDataException($"--screen takes none, shape or bounds, not '{other}'."),
+    };
+    // the evaluation's rooms are not known before its setups are read: every room's walking ground is left until a room is asked for
+    AccessOrderRead.RoomsScope? scope = evaluated ? new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase), ExteriorWhole: true)
+        : reading == "rooms" ? new AccessOrderRead.RoomsScope(cells!, ExteriorWhole: census) : null;
 
     if (openCost)
     {
@@ -173,8 +193,11 @@ try
                                                                     values.GetValueOrDefault("--primitive-solidity") ?? Path.Combine(data, "primitive-solidity.json"), cells,
                                                                     scope, inputsOnly, cellOrder)
                                         { HeartbeatInterval = TimeSpan.FromSeconds(Seconds("--heartbeat") ?? 10), Budget = Seconds("--budget") is { } b ? TimeSpan.FromSeconds(b) : null,
-                                          SharedReads = setups == "shared", SavedResults = savedDir, SavedVerify = savedVerify },
+                                          SharedReads = setups == "shared", SavedResults = savedDir, SavedVerify = savedVerify,
+                                          Evaluated = evaluated, Screen = screen, RoomsOnly = roomsOnly, ScreenCoverage = coverage },
                                         Console.WriteLine);
+        if (coverage) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses; {sum.Seconds:0.0} s; {Path.Combine(output, "screen-coverage.md")}"); return 0; }
+        if (roomsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses in the judged rooms; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "footprint.md")}"); return 0; }
         if (inputsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} uses listed; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "inputs.md")}"); return 0; }
         Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses judged ({string.Join(", ", sum.Outcomes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value:N0}"))}); "
                           + $"{sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "npc-access.md")}");

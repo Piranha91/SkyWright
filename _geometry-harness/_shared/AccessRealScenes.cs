@@ -46,16 +46,32 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     readonly (IReadOnlyList<string> Plugins, IReadOnlyList<string> Mods) _prev, _cand;
     readonly IAccessArmOpener _opener;
     readonly IReadOnlyList<PrimitiveMeasurement>? _markers;
-    readonly IReadOnlySet<string>? _judge;
     readonly Dictionary<string, AccessArmBuild> _built = new(StringComparer.Ordinal);
     readonly Dictionary<string, AccessArmBuild> _byIdentity = new(StringComparer.Ordinal);
     readonly List<IDisposable> _owners = new();
-    AccessOpenedArm? _combined;
+    AccessOpenedArm? _combined, _previousArm;
     AccessArmBuild? _previous;
 
     /// <summary>Every arm asked for, in order: the key, how it was answered (opened with so many plugins, the same as another
     /// arm, or why it was not built) and the seconds it took.</summary>
     public readonly List<(string Arm, string How, double Seconds)> Log = new();
+
+    /// <summary>The interior cells whose uses are judged (form keys or editor ids; null: every cell). It may be set after the
+    /// setups are opened: which rooms an evaluation puts in question is read from the two setups themselves.</summary>
+    public IReadOnlySet<string>? Judge { get; set; }
+
+    /// <summary>For a room of the combined setup, the plugin that changed whether an object is there when the room loads (null: each
+    /// use is held against the plugin that first placed it). Set with <see cref="Judge"/> from the two setups compared.</summary>
+    public Func<string, Func<AccessOrderRead.ViewRef, string?>>? StateChange { get; set; }
+
+    /// <summary>The previous and the combined setup as opened, for comparing them.</summary>
+    public (AccessOpenedArm Previous, AccessOpenedArm Combined) Pair()
+    {
+        foreach (var arm in new[] { AccessArms.Combined, _o.Previous.Arm })
+            if (Build(arm, []) is { Built: false } b)
+                throw new InvalidDataException($"The setup {arm} could not be read ({b.Failure}), so the rooms the selected mods change cannot be listed; check that every plugin of its candidate file opens.");
+        return (_previousArm!, Combined());
+    }
 
     /// <summary>The order the judged rooms are judged in (null: form key order); every arm's view lists them first, in it.</summary>
     public IReadOnlyList<string>? JudgeOrder { get; init; }
@@ -70,7 +86,7 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
                             IReadOnlyList<PrimitiveMeasurement>? markers, IReadOnlySet<string>? judge)
     {
         _o = orders; _prev = (prevPlugins, prevMods); _cand = (candPlugins, candMods);
-        _opener = opener; _markers = markers; _judge = judge;
+        _opener = opener; _markers = markers; Judge = judge;
     }
 
     /// <summary>The source of an evaluation on disk: the two arms' lists are their candidate files'.</summary>
@@ -118,7 +134,7 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
         if (arm == _o.Previous.Arm || prevState is { Kind: AccessPreviousKind.Arm } pa && pa.Arm == _o.Previous.Arm)
         {
             if (_previous is { } known) return (known with { Arm = arm }, $"the same as {known.Arm}");
-            var opened = Keep(_opener.Open(_o.Previous.Arm, _prev.Plugins, _prev.Mods, _o.Previous.Candidate));
+            var opened = _previousArm = Keep(_opener.Open(_o.Previous.Arm, _prev.Plugins, _prev.Mods, _o.Previous.Candidate));
             var r = Opened(arm, opened, $"opened, {opened.Paths.Count} plugins");
             _previous = r.Item1;
             return r;
@@ -154,8 +170,10 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
 
     (AccessArmBuild, string) Opened(string arm, AccessOpenedArm a, string how)
     {
-        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, _judge, JudgeOrder)
+        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, Judge, JudgeOrder)
         {
+            JudgeNow = () => Judge,
+            StateChange = arm == AccessArms.Combined ? cell => StateChange?.Invoke(cell) : null,
             Progress = Progress is { } p ? line => p($"   [{arm}] {line}") : null,
             ModelDigest = a.ModelDigest ?? (model => a.Shape(model) is var r ? AccessModelIdentity.Of(r.Provider, r.ContentSha256, r.UnreadWhy) : ""),
         };
@@ -244,7 +262,12 @@ public sealed class AccessReadArmView : IAccessArmView
 
     /// <summary>Whether the cell's uses are judged: no cell named, or the cell named by its form key or its editor id.</summary>
     public bool Judged(string cell) =>
-        _judge is null || _judge.Contains(cell) || _read.CellEditorId(FormKey.Factory(cell)) is { } e && _judge.Contains(e);
+        (JudgeNow is { } now ? now() : _judge) is not { } judge || judge.Contains(cell) || _read.CellEditorId(FormKey.Factory(cell)) is { } e && judge.Contains(e);
+
+    /// <summary>The judged rooms as the source holds them now (null: those the view was made with).</summary>
+    public Func<IReadOnlySet<string>?>? JudgeNow { get; init; }
+    /// <summary>The source's rule for a use whose presence a mod changed, per room (AccessRealScenes.StateChange).</summary>
+    public Func<string, Func<AccessOrderRead.ViewRef, string?>?>? StateChange { get; init; }
 
     AccessOrderRead.View View(FormKey cell) => _views.TryGetValue(cell, out var v) ? v : _views[cell] = _read.ViewOf(cell, _set);
 
@@ -284,7 +307,7 @@ public sealed class AccessReadArmView : IAccessArmView
     public IReadOnlyList<AccessCandidateUse> Uses(string cell)
     {
         if (!_cellSet.Contains(cell) || !Judged(cell)) return [];
-        var uses = _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set)).Uses;
+        var uses = _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell)).Uses;
         UsesAsked.Add((cell, uses.Count, Clock.Elapsed));
         Listed[cell] = uses;
         Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: judging {uses.Count} uses in {Place(cell)}");

@@ -213,6 +213,36 @@ public class AccessEvaluatedRoomsTests
         Assert.Equal(judgedByShape, shape.Kept.ContainsKey(room));
     }
 
+    /// <summary>The replaced wall blocks nothing new in each of these, and the room is judged all the same: its file was not read in
+    /// full, or a selected plugin holds a record the uses there rest on, unchanged as it is (an earlier setup of the use may then be
+    /// another than the previous one).</summary>
+    [Theory]
+    [InlineData("the file not read in full", "could not be read in full")]
+    [InlineData("a chair saved again where it stands", "a selected mod has a record in it")]
+    [InlineData("the chairs' base saved again as it was", "stands on a selected mod's base record")]
+    [InlineData("the guest saved again where it stands", "named for an actor a selected mod places")]
+    public void A_room_is_never_screened_out_past_what_was_read_or_past_a_selected_mods_record(string also, string why)
+    {
+        using var v = new Village(); var s = v.S;
+        s.F.Master.Place(v.Den, v.Partition, new(800, 512, 0));
+        s.LooseMods.Add("Recut");
+        s.ArmMeshes.Add((v.PartitionModel, Village.Recut(64, false) with { Complete = also != "the file not read in full" }, "Recut"));
+        var room = v.Loft;
+        switch (also)
+        {
+            case "a chair saved again where it stands": v.Sel.Move(v.LoftChairs[0], v.LoftChairs[0].Position); break;
+            case "the chairs' base saved again as it was":
+                v.Sel.Mod.Furniture.Add((Furniture)s.F.Master.Mod.Furniture.Single(f => f.FormKey == v.LoftChair).DeepCopy()); break;
+            case "the guest saved again where it stands": v.Sel.Cell(v.Hall).Persistent.Add((PlacedNpc)s.F.Master.Cell(v.Hall).Persistent.Single(r => r.FormKey == v.Guest.Key).DeepCopy()); room = v.Den; break;
+        }
+        var r = Screened(v, AccessScreenRule.Shape);
+        string cell = room.Cell.ToString();
+        Assert.True(r.Npc[cell] == AccessNpcRoomReason.Differs, $"{r.Npc[cell]}: {r.Screened.GetValueOrDefault(cell)}");
+        Assert.Contains(why, r.Kept[cell]);
+        // control: the same replacement in Den, where no such record is, is screened out
+        if (room == v.Loft && also != "the file not read in full") Assert.Equal(AccessNpcRoomReason.ScreenedOut, r.Npc[v.Den.Cell.ToString()]);
+    }
+
     [Theory, MemberData(nameof(Changes))]
     public void Every_loss_found_without_the_screen_is_found_with_it(string change, string differ, string judged)
     {
@@ -224,6 +254,25 @@ public class AccessEvaluatedRoomsTests
         Assert.Subset(Screened(v, AccessScreenRule.Shape).NpcRooms.ToHashSet(), lost.ToHashSet());
         // control: the screen by outer bounds drops the narrowed doorway, a real loss
         if (change == Narrowed) Assert.Empty(Screened(v, AccessScreenRule.BoundsGrow).NpcRooms);
+    }
+
+    /// <summary>A use counts as changed on purpose when the selected mod changed whether its object is there: a chair Sel takes away
+    /// from the start is no lost way to it, and a chair another mod changed before the selection stays in the population.</summary>
+    [Fact]
+    public void A_use_is_dropped_for_a_changed_presence_only_when_the_selected_mod_changed_it()
+    {
+        using var v = new Village();
+        v.Sel.Disable(v.BarnChairs[0], v.Lever, opposite: true);        // was there; now hung on a lever, not there at load
+        v.Sel.Move(v.BarnChairs[1], new(1100, 700, 0));                 // still there
+        var d = v.Compare();
+        var read = d.Candidate.Read;
+        var view = read.ViewOf(v.Barn.Cell, read.Combined, only: _ => true);
+        var change = d.StateChange(v.Barn.Cell);
+        Assert.Equal(v.Sel.FileName, change(view.Of(v.BarnChairs[0].Key)!));
+        Assert.Null(change(view.Of(v.BarnChairs[1].Key)!));
+        var uses = read.Population(view, d.Candidate.Named, change).Uses.Select(u => u.Use.Target).ToHashSet();
+        Assert.DoesNotContain(v.BarnChairs[0].Key.ToString(), uses);
+        Assert.Contains(v.BarnChairs[1].Key.ToString(), uses);
     }
 
     [Fact]

@@ -182,6 +182,16 @@ public sealed class AccessArmDifferences
             if (NamedToken(previous, k) != NamedToken(candidate, k) || previous.HeightsToken(k) != candidate.HeightsToken(k)) _useInputsDiffer.Add(k);
     }
 
+    /// <summary>For a room's uses in the candidate setup: the plugin that changed whether an object is there when the room loads
+    /// between the two setups (its own record, or the first one up its enable chain that differs), or null. A use whose presence
+    /// the selected mods changed on purpose is not a lost way to it.</summary>
+    public Func<AccessOrderRead.ViewRef, string?> StateChange(FormKey cell)
+    {
+        var before = Previous.Read.ViewOf(cell, Previous.Read.Combined, only: _ => true).Refs.ToDictionary(r => r.Ref.FormKey, r => r.Presence.Enabled);
+        return v => before.TryGetValue(v.Ref.FormKey, out bool was) && was != v.Presence.Enabled
+                    && AccessArmCompare.PresenceCause(Previous.Read, Candidate.Read, v.Ref.FormKey) is { Plugin: >= 0 } cause ? Candidate.Read.Names[cause.Plugin] : null;
+    }
+
     static string NamedToken(AccessArmSide s, FormKey k) => AccessArmCompare.NamedToken(s.Named, k) ?? "";
 
     /// <summary>Every interior cell of either setup, in form key order.</summary>
