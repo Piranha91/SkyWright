@@ -1698,13 +1698,25 @@ internal sealed class Launcher : IAsyncDisposable
 
     /// <summary>The clashes to review per check and their total: each check's conflicts with the load order (its rows less
     /// the mod's own issues, items 61 (a) and 49, and rows that cannot be sorted, B1) less those held inside another check's row (item 34,
-    /// <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it.</summary>
-    internal static (Dictionary<string, int> Per, int Total) ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held)
+    /// <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it. The NPC and player
+    /// access checks never count their receipts' rows: their lines and their part of the total come from the joined
+    /// <paramref name="access"/> view alone, in warnings, never interactions; a warning with NPC and player interactions is on
+    /// both lines and once in the total; a view with no count (refused, missing, unreadable, or none given) adds no line.</summary>
+    internal static (Dictionary<string, int> Per, int Total) ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held, AccessView? access = null)
     {
         var away = held ?? new Dictionary<string, int>();
-        var per = checks.Where(c => c.State == "ran" && c.Rows is not null)
-                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0) - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
-        return (per, per.Values.Sum());
+        var ran = checks.Where(c => c.State == "ran" && c.Rows is not null).ToList();
+        var per = ran.Where(c => !AccessRows.IsAccessCheck(c.CheckId))
+                     .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0) - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
+        int total = per.Values.Sum();
+        if (access is not null && AccessTally.Of(access) is { } counts)
+        {
+            var lines = AccessTally.PerCheck(access);
+            foreach (var c in ran.Where(c => AccessRows.IsAccessCheck(c.CheckId)))
+                per[c.CheckId] = lines.GetValueOrDefault(c.CheckId);
+            total += counts.Warnings;
+        }
+        return (per, total);
     }
 
     /// <summary>The checked mod's own issues the open results list (only under "Everything", items 61 (a) and 49), counted
