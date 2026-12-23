@@ -261,7 +261,7 @@ public static class AccessCauses
     }
 
     static AccessImpact Impact(LostUse u, string repairedBy, IEnumerable<RepairUnit> alsoNeeds) =>
-        new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1) { BySetup = u.Result.BySetup, Cell = u.Result.Cell };
+        new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1) { BySetup = u.Result.BySetup, Cell = u.Result.Cell, TargetPlugin = u.Result.TargetPlugin };
 
     /// <summary>The valid lost connections every list holds (by <see cref="AccessConnection.Same"/>), in key order.</summary>
     static IReadOnlyList<AccessConnection> Common(IReadOnlyList<IReadOnlyList<AccessConnection>> lists)

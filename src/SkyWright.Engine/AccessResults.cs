@@ -110,6 +110,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
 
     /// <summary>Mannequins placed in the use's room that the verdict does not speak for and that were not judged (plan 13.70 (4)).</summary>
     public int MannequinsNotJudged { get; init; }
+
+    /// <summary>The plugin whose version of the target the combined setup uses (the mod B of plan 2.10's entry); null when the
+    /// check did not give it.</summary>
+    public string? TargetPlugin { get; init; }
 }
 
 /// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
@@ -167,6 +171,9 @@ public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string R
 
     /// <summary>The room of the use (its cell form key), so the app can open the impact in the 3D view (plan 13.116 ruling 3).</summary>
     public string? Cell { get; init; }
+
+    /// <summary>The plugin whose version of the target the combined setup uses (<see cref="AccessUseResult.TargetPlugin"/>).</summary>
+    public string? TargetPlugin { get; init; }
 }
 
 /// <summary>One warning (plan 2.9): a unit or a set of alternatives with its impacts. <paramref name="RefersTo"/>: other finding
