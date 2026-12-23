@@ -260,4 +260,21 @@ public class AccessWalkerTests
         Assert.Null(Assert.Single(PlainRoom("Wki", new Vector3(96, 128, 0))).Outcome.TiedToNobody);
     }
 
+    /// <summary>Fails until the comparison itself is told which plugins are the fix (the findings lane's
+    /// <see cref="AccessConfigurationIdentity.RefuseComparison"/>): a recheck compares the same selection apart from them, and any
+    /// other difference refuses it with a sentence that names it.</summary>
+    [Fact]
+    public void Two_results_whose_selections_differ_only_by_the_plugins_named_as_the_fix_are_comparable()
+    {
+        var by = typeof(AccessConfigurationIdentity).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .SingleOrDefault(m => m.Name == nameof(AccessConfigurationIdentity.RefuseComparison) && m.GetParameters().Length == 3);
+        Assert.True(by is not null, "RefuseComparison takes no list of the plugins named as the fix, so a recheck with a fix added is refused");
+        using var s = new Scene("Wkc");
+        s.BuildHall();
+        var mod = s.F.Plugin("Mod"); var fix = s.F.Plugin("Fix"); var other = s.F.Plugin("Other");
+        AccessConfigurationIdentity Of(params FixturePlugin[] order) => NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, .. order])).Configuration!;
+        string? Refused(AccessConfigurationIdentity a, AccessConfigurationIdentity b) => ((AccessSentence?)by!.Invoke(null, [a, b, new[] { fix.FileName }]))?.Text;
+        Assert.Null(Refused(Of(mod), Of(mod, fix)));
+        Assert.Contains(other.FileName, Refused(Of(mod), Of(mod, other, fix)));
+    }
 }

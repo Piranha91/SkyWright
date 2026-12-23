@@ -336,8 +336,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     IReadOnlyList<AccessRow> Answers(AccessCheckResult earlier, IReadOnlyList<AccessUseResult> uses)
     {
         var rows = AccessCauses.Findings([earlier]).Rows.Where(r => r.Use.Kind == AccessCheckKind.NpcAccess).ToList();
-        // the mods compared are what a recheck changes (a fix added to them), so they alone never refuse it
-        var refused = earlier.Configuration is { } was ? AccessConfigurationIdentity.RefuseComparison(was with { Arms = null }, Identity() with { Arms = null })?.Text
+        // any difference refuses, the mods compared among them; a fix added to them is comparable once the comparison itself is
+        // told which plugins are the fix
+        var refused = earlier.Configuration is { } was ? AccessConfigurationIdentity.RefuseComparison(was, Identity())?.Text
             : "The earlier result does not name the configuration it ran on.";
         var now = uses.GroupBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var units = earlier.Uses.SelectMany(u => u.Repairs).SelectMany(r => r.Units).GroupBy(u => u.Cause, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
