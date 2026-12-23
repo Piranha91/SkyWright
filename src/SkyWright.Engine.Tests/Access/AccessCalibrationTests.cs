@@ -1998,7 +1998,14 @@ public partial class AccessCalibrationTests
                      + " At a run onto a top 79.985 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press
                      + " At a run onto a top 127.977 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press,
                      running.StrictHeldOpen);
-        Assert.Equal(standing.GenerousHeldOpen, running.GenerousHeldOpen);
+        // the generous end is open at any pace for the row's own reason; each pace also reads what its own held-open counts showed
+        string rowReason = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 60)).GenerousHeldOpen!;
+        foreach (var (v, pace, n) in new[] { (standing, AccessPace.Standing, 1), (running, AccessPace.Run, 4) })
+        {
+            var held = e.Counts.Where(k => k.HeldOpen is not null && k.Scope!.Pace == pace).Select(k => " " + k.HeldOpen).ToList();
+            Assert.Equal(n, held.Count);
+            Assert.Equal(rowReason + string.Concat(held), v.GenerousHeldOpen);
+        }
         Assert.Null(cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Standing, LedgeHeight: 64)).Band.Strict);
         Assert.Null(cal.ForVerdict(id).Band.Strict);
         // game c1 released the key by time: observations of one game, joining no count
@@ -2152,7 +2159,9 @@ public partial class AccessCalibrationTests
         Assert.True(checkedSides >= 6, $"only {checkedSides} held sentences were checked");
         // a caller stating no pace reads the row's own reason alone, as before
         var none = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60));
-        Assert.Equal(cal.ForVerdict(AccessBehaviours.PlayerJumpStepLanding).GenerousHeldOpen, none.GenerousHeldOpen);
+        Assert.Equal(cal.Entry(AccessBehaviours.PlayerJumpStepLanding).ScopedVerdict.GenerousHeldOpen, none.GenerousHeldOpen);
+        Assert.All(cal.Entry(AccessBehaviours.PlayerJumpStepLanding).Counts.Where(k => k.HeldOpen is not null),
+                   k => Assert.DoesNotContain(k.HeldOpen!, none.GenerousHeldOpen, StringComparison.Ordinal));
     }
 
     /// <summary>The words a sentence names a shipped row by: what it measures.</summary>
