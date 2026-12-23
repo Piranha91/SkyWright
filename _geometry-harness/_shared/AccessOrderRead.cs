@@ -49,7 +49,7 @@ public sealed partial class AccessOrderRead
     // what a placed actor's height is read from (plan 13.55 (3)): every plugin's version of each NPC's traits, race heights
     // and levelled NPC lists, so a subset of the plugins reads its own winners
     readonly Dictionary<FormKey, List<(int P, NpcTraits N)>> _npcTraits = new();
-    readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords)>> _races = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child)>> _races = new();
     // whom a use by the room's NPCs speaks for (plan 13.70 (3), (4)): each plugin's owner of each placed object (XOWN), the
     // factions by editor id, and the keywords named ActorTypeNPC (a humanoid's race carries one; stateprobe's humanoid rule)
     readonly Dictionary<(int P, FormKey Ref), FormKey> _owners = new();
@@ -172,7 +172,7 @@ public sealed partial class AccessOrderRead
     }
 
     internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
-    internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords);
+    internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child);
     internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId);
     internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
     internal sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages);
@@ -236,7 +236,7 @@ public sealed partial class AccessOrderRead
                     break;
                 case IRaceGetter race:
                     e.Records.Add(new RaceRecord(race.FormKey, race.EditorID, race.Height.Male, race.Height.Female, race.IsDeleted,
-                                                 race.Keywords?.Select(k => k.FormKey).ToList() ?? []));
+                                                 race.Keywords?.Select(k => k.FormKey).ToList() ?? [], race.Flags.HasFlag(Race.Flag.Child)));
                     break;
                 case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID)); break;
                 case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): e.Records.Add(new NpcKeywordRecord(kw.FormKey)); break;
@@ -274,7 +274,7 @@ public sealed partial class AccessOrderRead
             switch (rec)
             {
                 case NpcRecord n: Note(_npcPackages, n.Key, (p, n.Packages)); Note(_npcTraits, n.Key, (p, n.Traits)); break;
-                case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords)); break;
+                case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child)); break;
                 case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); break;
                 case NpcKeywordRecord k: _actorTypeNpc.Add(k.Key); break;
                 case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId)); break;
@@ -646,6 +646,7 @@ public sealed partial class AccessOrderRead
                 continue;
             }
             string animation = b.Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation ?? "Sit";
+            AccessSpeaksFor? whom = null;
             foreach (var (check, kind, ev, why) in kinds)
             {
                 string action = AccessActions.For(kind, animation);
@@ -653,15 +654,21 @@ public sealed partial class AccessOrderRead
                     uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.Player), cell, kind, why, ev));
                 else
                 {
+                    whom ??= SpeaksFor(combined, v, names);
                     uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, AccessActors.NpcsInRoom), cell, kind,
                                                     why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev)
-                             { SpeaksFor = SpeaksFor(combined, v, names) });
+                             {
+                                 SpeaksFor = whom,
+                                 Actors = whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(a => a.ForCheck()).ToList(),
+                                 CreaturesNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Creature),
+                                 MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),
+                             });
                     foreach (var n in names ?? [])
                         if (n.Actor is { } a)
                             uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Package?.ToString()), cell, kind,
                                                             $"{n.Origin} names it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
                                                             n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed")
-                                     { Package = n.Package, OriginName = n.Origin });
+                                     { Package = n.Package, OriginName = n.Origin, Actors = [NamedActor(a, n.Origin, combined.Set)] });
                 }
             }
         }
@@ -830,6 +837,24 @@ public sealed partial class AccessOrderRead
         return (race.Keywords.Any(_actorTypeNpc.Contains) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
     }
 
+    /// <summary>One placed actor a use speaks for, with its kind, its heights and its body (<paramref name="why"/>: what keeps
+    /// it from being read whatever its records say).</summary>
+    AccessSpokenFor Spoken(PlacedRef r, string tie, AccessActorTie by, PluginSet set, string? why = null)
+    {
+        var (kind, kwhy) = KindOf(r, set);
+        if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);
+        var (n, _, _, _) = TraitsOf(r, set);
+        bool child = n is not null && Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
+        return new AccessSpokenFor(r.FormKey.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, kind, kwhy, ActorHeightOf(r, set))
+        { TiedBy = by, Body = kind == AccessSpokenForKind.Creature ? AccessNpcBodyKind.Creature : child ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult };
+    }
+
+    /// <summary>The one actor a named use speaks for, wherever it is placed.</summary>
+    AccessUseActor NamedActor(FormKey actor, string origin, PluginSet set) =>
+        PlacedActors(set).TryGetValue(actor, out var r) ? Spoken(r, origin, AccessActorTie.Named, set).ForCheck()
+            : new AccessUseActor(actor, actor.ToString(), null, null, 1, AccessActorTie.Named)
+              { NotReadWhy = $"No plugin of this load order places the actor {actor} that {origin} names, so its height is not read." };
+
     /// <summary>Whom a use by the room's NPCs of <paramref name="target"/> speaks for in <paramref name="view"/> (plan 13.70 (3),
     /// (4)): the actors placed in the room and there when it loads, the actors of the NPC that owns the target (its own owner
     /// record), and every actor a package or quest alias names for it (<paramref name="names"/>), each read from its own
@@ -872,11 +897,8 @@ public sealed partial class AccessOrderRead
         foreach (var (key, (r, ties, why, label)) in found)
         {
             string tie = string.Join("; ", ties);
-            if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null)); continue; }
-            string name = r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString();
-            var (kind, kwhy) = KindOf(r, set);
-            if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);
-            list.Add(new AccessSpokenFor(key, name, tie, kind, kwhy, ActorHeightOf(r, set)));
+            if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null) { TiedBy = AccessActorTie.Named }); continue; }
+            list.Add(Spoken(r, tie, ties.Contains("placed in the room") ? AccessActorTie.Placed : AccessActorTie.Named, set, why));
         }
         return new AccessSpeaksFor(list);
     }

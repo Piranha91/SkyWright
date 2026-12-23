@@ -122,4 +122,61 @@ public class AccessSpeaksForTests
         // the room's check inputs carry the list
         Assert.Contains("\"speaksFor\"", AccessJson.Write(uses.Single(u => u.Use.Target == chair.Key.ToString() && u.Use.ActorOrClass == AccessActors.NpcsInRoom)));
     }
+
+    [Fact]
+    public void The_reader_gives_the_npc_check_every_actor_a_use_speaks_for_with_its_heights_and_body()
+    {
+        var f = new AccessFixture("Sg");
+        var hall = f.Room("Hall"); var yard = f.Room("Yard"); var m = f.Master;
+        m.Navmesh(hall, NavShape.Grid(0, 0, 512, 512, 0));
+        m.Navmesh(yard, NavShape.Grid(0, 0, 512, 512, 0));
+        var npcType = m.NewKey();
+        m.Mod.Keywords.Add(new Keyword(npcType, AccessFixture.Rel) { EditorID = "ActorTypeNPC" });
+        FormKey Race(string edid, bool humanoid, bool child = false)
+        {
+            var r = new Race(m.NewKey(), AccessFixture.Rel) { EditorID = edid, Height = new GenderedItem<float>(1.03f, 1f) };
+            if (humanoid) r.Keywords = new ExtendedList<IFormLinkGetter<IKeywordGetter>> { new FormLink<IKeywordGetter>(npcType) };
+            if (child) r.Flags |= Mutagen.Bethesda.Skyrim.Race.Flag.Child;
+            m.Mod.Races.Add(r);
+            return r.FormKey;
+        }
+        var nord = Race("SgNordRace", true); var small = Race("SgSmallRace", true, child: true); var goatRace = Race("SgGoatRace", false); var manakin = Race("ManakinRace", true);
+        FormKey Person(string name, FormKey race, float height, params FixtureRef[] targets)
+        {
+            var (k, _) = f.Npc(name, targets);
+            NpcOf(m, k).Race.SetTo(race); NpcOf(m, k).Height = height;
+            return k;
+        }
+        var chair = m.Place(hall, f.Chair(), new Vector3(256, 256, 0));
+        var ann = m.Actor(hall, Person("Ann", nord, 0.95f), new Vector3(100, 100, 0));
+        var kid = m.Actor(hall, Person("Kid", small, 1f), new Vector3(120, 100, 0));
+        m.Actor(hall, Person("Goat", goatRace, 1f), new Vector3(150, 100, 0));
+        m.Actor(hall, Person("Dummy", manakin, 1f), new Vector3(200, 100, 0));
+        var list = new LeveledNpc(m.NewKey(), AccessFixture.Rel) { EditorID = "SgBandits" };
+        m.Mod.LeveledNpcs.Add(list);
+        var banditNpc = Person("Bandit", nord, 1f);
+        var bn = NpcOf(m, banditNpc); bn.Template = new FormLinkNullable<INpcSpawnGetter>(list.FormKey); bn.Configuration.TemplateFlags = NpcConfiguration.TemplateFlag.Traits;
+        var bandit = m.Actor(hall, banditNpc, new Vector3(250, 100, 0));
+        var cat = m.Actor(yard, Person("Cat", nord, 1f, chair), new Vector3(200, 100, 0));
+
+        using var o = new Opened(f, m);
+        var uses = o.Read.Population(o.Read.ViewOf(hall.Cell, o.Read.Combined), o.Read.NamedTargets()).Uses.Where(u => u.Use.Target == chair.Key.ToString() && u.Use.Kind == AccessCheckKind.NpcAccess).ToList();
+        var room = uses.Single(u => u.Use.ActorOrClass == AccessActors.NpcsInRoom);
+        Assert.NotNull(room.Actors);
+        AccessUseActor A(FixtureRef a) => room.Actors!.Single(x => x.Actor == a.Key);
+        Assert.Equal(new[] { ann, kid, bandit, cat }.Select(a => a.Key.ToString()).Order(StringComparer.Ordinal), room.Actors!.Select(a => a.Actor.ToString()));
+        // the race's height, the NPC's own and the placed scale, each on its own
+        Assert.Equal((1.03f, 0.95f, 1f), (A(ann).RaceHeight!.Value, A(ann).OwnHeight!.Value, A(ann).PlacedScale));
+        Assert.Equal((AccessActorTie.Placed, AccessNpcBodyKind.Adult), (A(ann).Tie, A(ann).Body));
+        // a child is never claimed with an adult's measured body, whatever its heights
+        Assert.Equal(AccessNpcBodyKind.Child, A(kid).Body);
+        Assert.Equal(AccessActorTie.Named, A(cat).Tie);
+        // an actor whose kind the records do not tell stays on the list, unread with its reason, so nothing is settled for it
+        Assert.Null(A(bandit).RaceHeight); Assert.Null(A(bandit).OwnHeight);
+        Assert.Contains("levelled list SgBandits", A(bandit).NotReadWhy);
+        Assert.Equal((1, 1), (room.CreaturesNotJudged, room.MannequinsNotJudged));
+        // a use named for one actor speaks for that actor alone, wherever it is placed
+        var named = Assert.Single(uses.Single(u => u.Use.ActorOrClass == cat.Key.ToString()).Actors!);
+        Assert.Equal((cat.Key, 1.03f, AccessActorTie.Named), (named.Actor, named.RaceHeight!.Value, named.Tie));
+    }
 }

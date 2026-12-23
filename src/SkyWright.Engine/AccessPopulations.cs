@@ -97,7 +97,20 @@ public enum AccessSpokenForKind { Npc, Creature, Mannequin, NotRead }
 /// <summary>One actor the records tie to a use by the room's NPCs: the placed actor's form key, its name (the NPC record's
 /// editor id and form key), how the records tie it to the use (placed in the room, owner of the target, a package or a quest
 /// alias, several joined by "; "), its kind, why it is not read (one sentence; null when read) and its heights.</summary>
-public sealed record AccessSpokenFor(string Actor, string Name, string Tie, AccessSpokenForKind Kind, string? NotReadWhy, AccessActorHeight? Height);
+public sealed record AccessSpokenFor(string Actor, string Name, string Tie, AccessSpokenForKind Kind, string? NotReadWhy, AccessActorHeight? Height)
+{
+    /// <summary>Its body: a child when its race's record says so, else an adult; a creature's is a creature's.</summary>
+    public AccessNpcBodyKind Body { get; init; } = AccessNpcBodyKind.Adult;
+    /// <summary>Whether it is placed in the use's room (else a record names it for the use).</summary>
+    public AccessActorTie TiedBy { get; init; } = AccessActorTie.Placed;
+
+    /// <summary>The actor as the NPC check takes it (plan 13.71 (4)). Where the records do not say who or whether, its heights
+    /// are left unread with the reason, so no measured end is claimed for it.</summary>
+    public AccessUseActor ForCheck() =>
+        new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
+            Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
+        { Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy };
+}
 
 /// <summary>Whom a use by the room's NPCs speaks for: every actor the records tie to it, in form key order. NPCs who arrive
 /// through doors and whom no record names are not among them, and nothing is said about them.</summary>
