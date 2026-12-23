@@ -126,6 +126,7 @@ public partial class AccessCalibrationTests
         AccessBehaviours.PlayerStepUp, AccessBehaviours.PlayerBodyHeight, AccessBehaviours.PlayerJumpStandingHeight, AccessBehaviours.PlayerJumpRunningHeight,
         AccessBehaviours.PlayerJumpGap, AccessBehaviours.PlayerGapWithoutJump, AccessBehaviours.PlayerFloorSeam, AccessBehaviours.PlayerJumpCeiling,
         AccessBehaviours.PlayerJumpStepLanding, AccessBehaviours.PlayerJumpStepRoof, AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PlayerJumpGapRunUp,
+        AccessBehaviours.PlayerFloorGap, AccessBehaviours.PlayerJumpRoofedLedge,
     ];
 
     [Fact]
@@ -184,7 +185,7 @@ public partial class AccessCalibrationTests
         var step = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60, Pace: AccessPace.Standing));
         var stepSame = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60, Pace: AccessPace.Standing, Player: LabPlayer));
         Assert.Equal((64f, 64f), (step.Band.Strict, stepSame.Band.Strict));
-        Assert.Equal($"The lab's player in the trials of '{Q("player.jump.step-landing")}': {LabPlayerWords} (games c3, c3c).", step.PlayerBody);
+        Assert.Equal($"The lab's player in the trials of '{Q("player.jump.step-landing")}': {LabPlayerWords} (games c3, c3c, c4a2, c4b).", step.PlayerBody);
         // the 0.95 and 1.08 attempts are named apart in the step-up row's answer
         Assert.Contains("resized to scale 0.95", cal.ForScope(AccessBehaviours.PlayerStepUp, new AccessScopeClaim()).PlayerBody, StringComparison.Ordinal);
         // the gap and the body height's generous end rest on the lab's player: as before for that body

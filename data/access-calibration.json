@@ -4683,7 +4683,7 @@
       "generousInclusive": false,
       "strict": 64,
       "strictInclusive": true,
-      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Games c3 and c3c (plan 13.88) each landed the 112 u ledge from placed 96 and 128 u, once each: 112 u now stands at 8 of 8 over c1, c3 and c3c, settled at its own value. The row's strict end stays 64 u: from a placed start 96 u before the face the 88 and 96 u ledges were refused 0 of 5 each, so 112 u lends no end to the heights below it; it holds for the 112 u ledge and those starts only. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open.",
+      "known": "A standing jump rises 73.7 u on flat ground (B3; 69.4-74.1 in earlier games; fJumpHeightMin read 76). Onto a 64 u tile ledge it landed from 96 and 128 u back (6 of 6) and never from 32 u (0 of 3); from 64 u in front of the face it failed at 64, 68, 76 and 80 u (0 of 12) and landed once at 72 u (1 of 3), because the player meets the face while still rising. After landing, walking to the chair and sitting worked whenever the jump landed. Game c1 ran the ladder from 96 and 128 u before the face: every rung from 64 to 112 u was landed at least once (104 u 2 of 2, 112 u 4 of 4, all in c1; 76, 88 and 96 u each missed once from 96 u), and no failing height was found up to 112 u. Games c2s and c2 ran the ladder on from 120 to 144 u from the same placed starts: refused 0 of 4 at each of 120, 128, 136 and 144 u (peaks 73.6 to 73.7 u, the flat rise). So the row's own generous end is 120 u, settled by its own count at 120 u (plan 13.57); it is the standing jump's, never another row's. The scope of the strict end is the placed start, 96 to 128 u before the face (its counts' start), on clear level floor for the whole of it; displacement at the first airborne reading 56.5 to 75.9 u forward of the placed spot (58 of 58 standing jumps before c2's race block); the take-off was not recorded, so no count of this row states one (plan 13.57 (3) as corrected by 13.59). From a placed start 96 u before the face a standing jump was refused at 88 and 96 u, 0 of 5 each over c1, c2s and c2, though 104 and 112 u landed from there in c1: which rungs a standing jump reaches depends on the start as well as the height (observations; plan 13.57). A detector credits a standing jump at 76 to 96 u only where the start the row's counts name for that height holds, and no count holds 88 or 96 u from 96 u alone. Game c2's ten standing jumps after its race block (P5d 112 u x2, the second ladder P5e x8) are set apart as changed player state (plan 13.57): their displacement at the first airborne reading was 0.1 to 3.2 u forward of the placed spot (10 of 10) against 56.5 to 75.9 u before the block (58 of 58); they stay observations and count neither for nor against any value, so 112 u stays at c1's 4 of 4 in one game. The 60 u step's 32 attempts of c2 are set apart the same way; no row of this file counts the 60 u step, so they appear nowhere here. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Games c3 and c3c (plan 13.88) each landed the 112 u ledge from placed 96 and 128 u, once each: 112 u now stands at 8 of 8 over c1, c3 and c3c, settled at its own value. The row's strict end stays 64 u: from a placed start 96 u before the face the 88 and 96 u ledges were refused 0 of 5 each, so 112 u lends no end to the heights below it; it holds for the 112 u ledge and those starts only. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open. Player games c4a2 and c4b: onto a 64 u ledge with a sill 8 or 16 u high, at the take-off (the body stands on it, so the ledge is 56.15 or 48.15 u above its feet) or on the landing, a standing jump from 96 u reached the top and rested there 4 of 4 each. These are another condition and settle no end.",
       "counts": [
         {
           "class": "onto a 64 u tile ledge from 96 u and 128 u back (b6b 6, c1 4, c2 2)",
@@ -5231,6 +5231,122 @@
             "scale": 1.03,
             "height": 128
           }
+        },
+        {
+          "class": "another condition, standing jump onto a 64 u ledge, a sill 8 u high at the take-off, the body standing on it: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top; a2 rested on the top; b1 rested on the top; b2 rested on the top",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge, the forward key held",
+          "target": "a 64 u ledge with a sill",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, standing jump onto a 64 u ledge, a sill 16 u high at the take-off, the body standing on it: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top; a2 rested on the top; b1 rested on the top; b2 rested on the top",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge, the forward key held",
+          "target": "a 64 u ledge with a sill",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, standing jump onto a 64 u ledge, a sill 8 u high on the landing, 16 to 48 u past the face: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top; a2 rested on the top; b1 rested on the top; b2 rested on the top",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge, the forward key held",
+          "target": "a 64 u ledge with a sill",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, standing jump onto a 64 u ledge, a sill 16 u high on the landing, 16 to 48 u past the face: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top; a2 rested on the top; b1 rested on the top; b2 rested on the top",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge, the forward key held",
+          "target": "a 64 u ledge with a sill",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
         }
       ],
       "observations": [
@@ -5351,7 +5467,14 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c3-rescored.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/<game>/log.jsonl (each game's start-up step \"values\": race, scale, height)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Setup: the player)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C4B.md (sections 2, 3, 5 and 6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4a2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/fixture/out10d/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.147, 13.148)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -6175,7 +6298,7 @@
       "generousInclusive": false,
       "strict": 320,
       "strictInclusive": true,
-      "known": "A running jump between two 96 u high tops crossed and landed on every gap from 96 to 320 u (320 u: 3 of 3 over 2 games; the others once each) and never on 384 or 512 u. With W held, a jump from the edge with no run-up reaches run speed and landed at 64-320 u (once each). No jump starts while the player is sprinting: with IsSprinting true the rise was 0 in 9 of 9, with it false the rise was 74 u in 9 of 9; letting go of Alt does not end a sprint, tapping it again does. So every crossing that needs a jump is made at run speed, and B1b-B4's 17 sprint jumps (no rise) are explained. A crossing without a jump is player.gap-without-jump. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open.",
+      "known": "A running jump between two 96 u high tops crossed and landed on every gap from 96 to 320 u (320 u: 3 of 3 over 2 games; the others once each) and never on 384 or 512 u. With W held, a jump from the edge with no run-up reaches run speed and landed at 64-320 u (once each). No jump starts while the player is sprinting: with IsSprinting true the rise was 0 in 9 of 9, with it false the rise was 74 u in 9 of 9; letting go of Alt does not end a sprint, tapping it again does. So every crossing that needs a jump is made at run speed, and B1b-B4's 17 sprint jumps (no rise) are explained. A crossing without a jump is player.gap-without-jump. Game c2 added its attempts at the settled ends, all run before its race block (lab/HANDBACK-C2.md, RESULTS-c2.md, short ends; ruling (4) of the calibration brief, turn 10); none went the other way. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open. Player games c4a2 and c4b: from 700 u before the edge the far top was reached 4 of 4 at 256 and at 320 u with no sill; at 320 u with a sill 8 u high at the take-off, and with one 8 or 16 u high on the landing; and at 256 u with one 16 u high on the landing. The sill counts are another condition and settle no end. A sill 16 u high at the take-off was not measured: the running body left the ground 2.5 to 2.9 u lower than it rests on that sill (one attempt of eight counted). Sill heights are the heights a body rests at; the built strips are 4.7 and 12.7 u high.",
       "counts": [
         {
           "class": "gap 320 u (b3 1, b4 2, c1 2, c2 2)",
@@ -6650,6 +6773,186 @@
             "scale": 1.03,
             "height": 128
           }
+        },
+        {
+          "class": "running jump, level gap 256 u, no sill: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far top; a2 reached the far top; b1 reached the far top; b2 reached the far top",
+          "at": [
+            256
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump across the gap, the jump key 40 u before the edge, the forward key held",
+          "target": "gap G256, 256 u",
+          "pace": "run",
+          "start": [
+            700,
+            700
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump, level gap 320 u, no sill: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far top; a2 reached the far top; b1 reached the far top; b2 reached the far top",
+          "at": [
+            320
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump across the gap, the jump key 40 u before the edge, the forward key held",
+          "target": "gap G320, 320 u",
+          "pace": "run",
+          "start": [
+            700,
+            700
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, running jump, level gap 320 u, a sill 8 u high at the take-off: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far top; a2 reached the far top; b1 reached the far top; b2 reached the far top",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump across the gap, the jump key 40 u before the edge, the forward key held",
+          "target": "a level gap of 320 u with a sill",
+          "pace": "run",
+          "start": [
+            700,
+            700
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, running jump, level gap 320 u, a sill 8 u high on the landing: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far top; a2 reached the far top; b1 reached the far top; b2 reached the far top",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump across the gap, the jump key 40 u before the edge, the forward key held",
+          "target": "a level gap of 320 u with a sill",
+          "pace": "run",
+          "start": [
+            700,
+            700
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, running jump, level gap 320 u, a sill 16 u high on the landing: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far top; a2 reached the far top; b1 reached the far top; b2 reached the far top",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump across the gap, the jump key 40 u before the edge, the forward key held",
+          "target": "a level gap of 320 u with a sill",
+          "pace": "run",
+          "start": [
+            700,
+            700
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, running jump, level gap 256 u, a sill 16 u high on the landing: the far top was reached (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far top; a2 reached the far top; b1 reached the far top; b2 reached the far top",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump across the gap, the jump key 40 u before the edge, the forward key held",
+          "target": "a level gap of 256 u with a sill",
+          "pace": "run",
+          "start": [
+            700,
+            700
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
         }
       ],
       "evidence": [
@@ -6665,7 +6968,14 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c2.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/<game>/log.jsonl (each game's start-up step \"values\": race, scale, height)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Setup: the player)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C4B.md (sections 2, 3, 5 and 6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4a2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/fixture/out10d/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.147, 13.148)"
       ],
       "date": "2026-12-21",
       "owner": "Claude lab",
@@ -7718,6 +8028,362 @@
       "withholds": "a walk or run across a gap between floor pieces wider than 32 u, and a gap crossed at another pace"
     },
     {
+      "id": "player.floor-gap",
+      "row": "Player gap in the floor crossed without a jump, at a walk and at a run",
+      "quantity": "the level gap between two floors that the player crosses without jumping",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "points",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Player games c4a2 and c4b, pooled: a level gap between two flat floors 192 u above the floor below, met straight on with no jump, 2 attempts a game at each width; a run (367 to 375 u/s) starts 480 u before the edge and a walk (82 to 83 u/s) 160 u before it. At a run the player reached the far floor 4 of 4 at 80, 96 and 112 u and fell 4 of 4 at 192 u. 112 u is the widest gap confirmed crossed in that setup, never a general bound. At 128 u the body was held short when forward input ended, 4 of 4, and at 144 u it reached the far floor 3 of 4, so 128 to 144 u is open: the body catches the far edge low, and whether it comes up with the key held was not measured. A gap under 80 u at a run was not tried and reads open. At a walk the player did not cross 40, 48 or 80 u, 4 of 4 each: into the 80 u gap it fell, and at 40 and 48 u it was held between the floors when forward input ended, which does not say it is stuck there. A 64 u gap at a walk has 3 counted attempts, all fell, one short of the lab's rule. A 384 u gap was walked and run at, and none of the four attempts counts, because the resting height of its two floors was not read (as recorded, all four ended on the floor below, 507 to 516 u past the edge). Each value holds only for itself: nothing is read between two widths or beyond the last. Player body: each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128; a caller stating another body reads this row open.",
+      "counts": [
+        {
+          "class": "walking, no jump, level gap 40 u (measured 39.998 u): crossed (c4a2 2, c4b 2): 0 of 4; by attempt: a1 held between the two floors when forward input ended; a2 held between the two floors when forward input ended; b1 held between the two floors when forward input ended; b2 held between the two floors when forward input ended",
+          "at": [
+            39.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 40 u gap, 192 u above the floor below",
+          "pace": "walk",
+          "start": [
+            160,
+            160
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "limits": "At a walk the player did not cross: the body dropped between the two floors and was held 32.4 to 32.5 u under them when forward input ended, 2.4 to 2.8 s into the attempt. That does not say the player is stuck there: a longer press, a run or a jump from that place was not measured.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "walking, no jump, level gap 48 u (measured 47.998 u): crossed (c4a2 2, c4b 2): 0 of 4; by attempt: a1 held between the two floors when forward input ended; a2 held between the two floors when forward input ended; b1 held between the two floors when forward input ended; b2 held between the two floors when forward input ended",
+          "at": [
+            47.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 48 u gap, 192 u above the floor below",
+          "pace": "walk",
+          "start": [
+            160,
+            160
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "limits": "At a walk the player did not cross: the body dropped between the two floors and was held 40.9 u under them when forward input ended, 2.4 to 2.8 s into the attempt. That does not say the player is stuck there: a longer press, a run or a jump from that place was not measured.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "walking, no jump, level gap 64 u (measured 63.998 u): crossed (c4a2 1, c4b 2): 0 of 3; by attempt: a2 fell into the gap; b1 fell into the gap; b2 fell into the gap; not counted either way: a1 (pace pace not determined (70.6 u/s), not walk)",
+          "at": [
+            63.998
+          ],
+          "numerator": 0,
+          "denominator": 3,
+          "scored": true,
+          "technique": "walked straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 64 u gap, 192 u above the floor below",
+          "pace": "walk",
+          "start": [
+            160,
+            160
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 1
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "walking, no jump, level gap 80 u (measured 79.998 u): crossed (c4a2 2, c4b 2): 0 of 4; by attempt: a1 fell into the gap; a2 fell into the gap; b1 fell into the gap; b2 fell into the gap",
+          "at": [
+            79.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 80 u gap, 192 u above the floor below",
+          "pace": "walk",
+          "start": [
+            160,
+            160
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running, no jump, level gap 80 u (measured 79.998 u): crossed (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far piece; a2 reached the far piece; b1 reached the far piece; b2 reached the far piece",
+          "at": [
+            79.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 80 u gap, 192 u above the floor below",
+          "pace": "run",
+          "start": [
+            480,
+            480
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "limits": "In that setup 112 u is the widest gap confirmed crossed at a run, which is no general bound.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running, no jump, level gap 96 u (measured 95.998 u): crossed (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far piece; a2 reached the far piece; b1 reached the far piece; b2 reached the far piece",
+          "at": [
+            95.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 96 u gap, 192 u above the floor below",
+          "pace": "run",
+          "start": [
+            480,
+            480
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "limits": "In that setup 112 u is the widest gap confirmed crossed at a run, which is no general bound.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running, no jump, level gap 112 u (measured 111.998 u): crossed (c4a2 2, c4b 2): 4 of 4; by attempt: a1 reached the far piece; a2 reached the far piece; b1 reached the far piece; b2 reached the far piece",
+          "at": [
+            111.998
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 112 u gap, 192 u above the floor below",
+          "pace": "run",
+          "start": [
+            480,
+            480
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "limits": "In that setup 112 u is the widest gap confirmed crossed at a run, which is no general bound.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running, no jump, level gap 128 u (measured 127.998 u): crossed (c4a2 2, c4b 2): 0 of 4; by attempt: a1 held short when forward input ended, and only then fell; a2 held short when forward input ended, and only then fell; b1 held short when forward input ended, and only then fell; b2 held short when forward input ended, and only then fell",
+          "at": [
+            127.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 128 u gap, 192 u above the floor below",
+          "pace": "run",
+          "start": [
+            480,
+            480
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "At a run the body was held short when forward input ended, 4 of 4: it hung against the far floor's edge 32 to 35 u under the floor, the test's own rule for a body that has stopped then let go of the forward key, and only 1.05 to 1.32 s later was it 48 u down. Whether it comes up with the key held longer was not measured, so this is no 'cannot cross'. In that setup 112 u is the widest gap confirmed crossed at a run, which is no general bound.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running, no jump, level gap 144 u (measured 143.998 u): crossed (c4a2 2, c4b 2): 3 of 4; by attempt: a1 reached the far piece; a2 held short when forward input ended, and only then fell; b1 reached the far piece; b2 reached the far piece",
+          "at": [
+            143.998
+          ],
+          "numerator": 3,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 144 u gap, 192 u above the floor below",
+          "pace": "run",
+          "start": [
+            480,
+            480
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "At a run 3 of 4 attempts reached the far floor, catching its edge low and coming up after 0.91 to 1.41 s in the gap, and one fell after forward input had ended: a frequency that settles nothing. In that setup 112 u is the widest gap confirmed crossed at a run, which is no general bound.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running, no jump, level gap 192 u (measured 191.998 u): crossed (c4a2 2, c4b 2): 0 of 4; by attempt: a1 fell into the gap; a2 fell into the gap; b1 fell into the gap; b2 fell into the gap",
+          "at": [
+            191.998
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "ran straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving",
+          "target": "the far floor of a level 192 u gap, 192 u above the floor below",
+          "pace": "run",
+          "start": [
+            480,
+            480
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C4B.md (sections 2, 3, 5 and 6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4a2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/fixture/out10d/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.147, 13.148)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the 128 and 144 u gaps at a run and the 40 and 48 u gaps at a walk with the forward key held for a fixed time, and a jump press from the held position; 40, 48 and 64 u at a run; one more walk at 64 u",
+      "withholds": "player routes at a walk or a run across a floor gap of any width not measured, and at 128 and 144 u at a run"
+    },
+    {
       "id": "player.jump.ceiling",
       "row": "Player jump, ordinary game (B-12)",
       "quantity": "the head room above the approach, from the floor, that a running jump onto a 64 u ledge needs",
@@ -7876,10 +8542,10 @@
       "status": "band",
       "generous": 47.991,
       "generousInclusive": false,
-      "generousKeptOpen": "No count of this row is a 'the player cannot get onto this top' (plan 13.95 rulings 2 and 3, agreed in 13.96): at a run every measured jump at every depth (48, 64, 80 and 128 u) rose above the top over the top, 16 of 16, and every one that did not come to rest on it came down beyond its far edge; from standing still the 48 u top was risen above 4 of 4 and come to rest on 1 of 4. Whether the player can stop on a top that shallow is open: the test held the forward key until the player was past the top; a shorter press was not measured.",
+      "generousKeptOpen": "No count of this row is a 'the player cannot get onto this top' (plan 13.95 rulings 2 and 3, agreed in 13.96): at a run every measured jump at every depth (48, 64, 80 and 128 u) rose above the top over the top, 16 of 16, and every one that did not come to rest on it came down beyond its far edge; from standing still the 48 u top was risen above 4 of 4 and come to rest on 1 of 4. Whether the player can stop on a top that shallow is open: the test held the forward key until the player was past the top; shorter presses are counts of their own (games c4a2 and c4b).",
       "strict": 64,
       "strictInclusive": true,
-      "known": "Jumps onto a 60 u step whose top is 48, 64, 80 or 128 u deep (open-sheet tile, no roof; lane T060dNNN: step 60 u high, its top 59.65 u above the placed feet, NNN u deep, read from lab/runs/c3c/manifest.json), standing from a placed start 112 u before the face and running from 464 u, 2 attempts each in games c3 and c3c. Where each attempt ended was re-read from the recorded samples by a rule written before it was applied (lab/RESULTS-c3c-release-stop.md, plan 13.95 A, agreed with limits in 13.96, corrected in 13.97). Each count holds two facts of the same attempts, never merged: whether it came to rest on the top (the count's own) and whether it rose above the top over the top (alsoCounted). Standing: the 64, 80 and 128 u tops were come to rest on 4 of 4, so the strict end 64 u is settled for a standing jump from 112 u onto a 60 u step. Running: every attempt rose above the top; it came to rest on it 1 of 4 at 64, 80 and 128 u and 0 of 4 at 48 u, the others coming down beyond the far edge (one at 64 u and one at 128 u after a level stay on the top). Mixed outcomes give no frequency and no end; an attempt that came down beyond the top is never a 'cannot get up'. The forward key was let go on a request made when a reading showed the player level on the top, or at the time limit, which ran on the sampling clock (3.5 s running, 2.5 s standing, 2.69 to 2.72 s real for a standing hold; plan 13.97 ruling 5); nothing is concluded from where the key came up or from the scorer's 'released on top', which means the on-top stop fired on a reading (13.97 ruling 1). The roofed lanes are in player.jump.step-roof. Game c1's passes 1 and 2 released the key by time, another press, so they are observations of one game that settle nothing alone (plan 13.99 ruling 4). The ends hold only for a 60 u step (appliesTo.ledgeHeight), the starts and the press of the counts. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open.",
+      "known": "Jumps onto a 60 u step whose top is 48, 64, 80 or 128 u deep (open-sheet tile, no roof; lane T060dNNN: step 60 u high, its top 59.65 u above the placed feet, NNN u deep, read from lab/runs/c3c/manifest.json), standing from a placed start 112 u before the face and running from 464 u, 2 attempts each in games c3 and c3c. Where each attempt ended was re-read from the recorded samples by a rule written before it was applied (lab/RESULTS-c3c-release-stop.md, plan 13.95 A, agreed with limits in 13.96, corrected in 13.97). Each count holds two facts of the same attempts, never merged: whether it came to rest on the top (the count's own) and whether it rose above the top over the top (alsoCounted). Standing: the 64, 80 and 128 u tops were come to rest on 4 of 4, so the strict end 64 u is settled for a standing jump from 112 u onto a 60 u step. Running: every attempt rose above the top; it came to rest on it 1 of 4 at 64, 80 and 128 u and 0 of 4 at 48 u, the others coming down beyond the far edge (one at 64 u and one at 128 u after a level stay on the top). Mixed outcomes give no frequency and no end; an attempt that came down beyond the top is never a 'cannot get up'. The forward key was let go on a request made when a reading showed the player level on the top, or at the time limit, which ran on the sampling clock (3.5 s running, 2.5 s standing, 2.69 to 2.72 s real for a standing hold; plan 13.97 ruling 5); nothing is concluded from where the key came up or from the scorer's 'released on top', which means the on-top stop fired on a reading (13.97 ruling 1). The roofed lanes are in player.jump.step-roof. Game c1's passes 1 and 2 released the key by time, another press, so they are observations of one game that settle nothing alone (plan 13.99 ruling 4). The ends hold only for a 60 u step (appliesTo.ledgeHeight), the starts and the press of the counts. Player body (plan 13.105 ruling 2): each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128 in every game this row counts; a caller stating another body reads this row open. Player games c4a2 and c4b tried the same steps with another press, entered as counts that settle no end of this row (its ends are for the key held). Forward key let go at take-off: came down short of the top 4 of 4 at 48, 64, 80 and 128 u running and at 48 u standing. Let go at the top of the jump: came to rest on it 4 of 4 at 80 and 128 u running and at 48 u standing; 3 of 4 at 64 u running, where one jump overshot; at 48 u running 3 of 3 counted, the fourth attempt's recording having ended before its stay did.",
       "appliesTo": {
         "ledgeHeight": [
           60,
@@ -7916,7 +8582,7 @@
             "outcome": "rose above the top over the top",
             "numerator": 4
           },
-          "heldOpen": "From standing still onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top from standing still is open: the test held the forward key until the player was past the top; a shorter press was not measured.",
+          "heldOpen": "From standing still onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top from standing still is open: the test held the forward key until the player was past the top; shorter presses are counts of their own (games c4a2 and c4b).",
           "player": {
             "race": "Nord",
             "raceForm": "0x00013746",
@@ -7957,7 +8623,7 @@
             "outcome": "rose above the top over the top",
             "numerator": 4
           },
-          "heldOpen": "At a run onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 0 of 4 over games c3 and c3c, each coming down beyond its far edge, which is never a 'the player cannot get up here'; whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; a shorter press was not measured.",
+          "heldOpen": "At a run onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 0 of 4 over games c3 and c3c, each coming down beyond its far edge, which is never a 'the player cannot get up here'; whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; shorter presses are counts of their own (games c4a2 and c4b).",
           "player": {
             "race": "Nord",
             "raceForm": "0x00013746",
@@ -8034,7 +8700,7 @@
             "outcome": "rose above the top over the top",
             "numerator": 4
           },
-          "heldOpen": "At a run onto a top 63.988 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; a shorter press was not measured.",
+          "heldOpen": "At a run onto a top 63.988 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; shorter presses are counts of their own (games c4a2 and c4b).",
           "player": {
             "race": "Nord",
             "raceForm": "0x00013746",
@@ -8111,7 +8777,7 @@
             "outcome": "rose above the top over the top",
             "numerator": 4
           },
-          "heldOpen": "At a run onto a top 79.985 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; a shorter press was not measured.",
+          "heldOpen": "At a run onto a top 79.985 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; shorter presses are counts of their own (games c4a2 and c4b).",
           "player": {
             "race": "Nord",
             "raceForm": "0x00013746",
@@ -8188,7 +8854,388 @@
             "outcome": "rose above the top over the top",
             "numerator": 4
           },
-          "heldOpen": "At a run onto a top 127.977 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; a shorter press was not measured.",
+          "heldOpen": "At a run onto a top 127.977 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: the test held the forward key until the player was past the top; shorter presses are counts of their own (games c4a2 and c4b).",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go as the player left the ground, running jump onto a 60 u step, top 47.991 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, the forward key let go as the player left the ground",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 47.991
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go at the top of the jump, running jump onto a 60 u step, top 47.991 u deep, no roof: came to rest on the top (c4a2 2, c4b 1): 3 of 3; by attempt: a1 rested on the top, highest over it 69.56 u; a2 rested on the top, highest over it 69.4 u; b1 rested on the top, highest over it 68.23 u; not counted either way: b2 (apex press not delivered: press not associated with frames)",
+          "numerator": 3,
+          "denominator": 3,
+          "scored": true,
+          "technique": "running jump onto the step, the forward key let go at the top of the jump",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 1
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 3
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 47.991
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go as the player left the ground, running jump onto a 60 u step, top 63.988 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, the forward key let go as the player left the ground",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go at the top of the jump, running jump onto a 60 u step, top 63.988 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 3 of 4; by attempt: a1 rested on the top, highest over it 69.3 u; a2 did not come to rest on the top, highest over it 73.72 u; b1 rested on the top, highest over it 68.21 u; b2 rested on the top, highest over it 67.93 u",
+          "numerator": 3,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, the forward key let go at the top of the jump",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 63.988
+          },
+          "heldOpen": "With the forward key let go at the top of the jump, 3 of 4 running jumps came to rest on a top 63.988 u deep and one passed over it: a frequency that settles nothing.",
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go as the player left the ground, running jump onto a 60 u step, top 79.985 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, the forward key let go as the player left the ground",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 79.985
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go at the top of the jump, running jump onto a 60 u step, top 79.985 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 73.71 u; a2 rested on the top, highest over it 73.68 u; b1 rested on the top, highest over it 73.66 u; b2 rested on the top, highest over it 68.29 u",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, the forward key let go at the top of the jump",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 79.985
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go as the player left the ground, running jump onto a 60 u step, top 127.977 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, the forward key let go as the player left the ground",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 127.977
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go at the top of the jump, running jump onto a 60 u step, top 127.977 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 73.72 u; a2 rested on the top, highest over it 73.71 u; b1 rested on the top, highest over it 66.58 u; b2 rested on the top, highest over it 69.51 u",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the step, the forward key let go at the top of the jump",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 127.977
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go as the player left the ground, standing jump onto a 60 u step, top 47.991 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the step, the forward key let go as the player left the ground",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 47.991
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "forward key let go at the top of the jump, standing jump onto a 60 u step, top 47.991 u deep, no roof: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 61.38 u; a2 rested on the top, highest over it 61.05 u; b1 rested on the top, highest over it 62.5 u; b2 rested on the top, highest over it 61.34 u",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the step, the forward key let go at the top of the jump",
+          "target": "a 60 u step of open-sheet tile, 128 u wide or wider",
+          "pace": "standing",
+          "start": [
+            112,
+            112
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "step",
+            "height": 60,
+            "depth": 47.991
+          },
           "player": {
             "race": "Nord",
             "raceForm": "0x00013746",
@@ -8338,7 +9385,14 @@
         "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.57, 13.73 to 13.75, 13.88, 13.91, 13.95 to 13.99)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/runs/<game>/log.jsonl (each game's start-up step \"values\": race, scale, height)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-interim.md (Setup: the player)",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.105 ruling 2)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C4B.md (sections 2, 3, 5 and 6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4a2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/fixture/out10d/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.147, 13.148)"
       ],
       "date": "2026-12-22",
       "owner": "the player lab lane",
@@ -8718,6 +9772,1181 @@
       "owner": "the player lab lane",
       "test": "roofs between 191.65 and 207.65 u, and above 223.65 u, with predictions of the highest foot height written before the game; a shorter forward press at a run (plan 13.95 rulings 4 and 5)",
       "withholds": "any running jump onto a 60 u step under a roof, and any jump under a roof lower than 207.65 u above the feet"
+    },
+    {
+      "id": "player.jump.roofed-ledge",
+      "row": "Player jump onto a ledge under a low roof",
+      "quantity": "the head room above a ledge's top, up to the roof over it, with which a jump onto that ledge comes to rest on it",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "points",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Player games c4a2 and c4b, pooled: jumps onto ledges 32, 48, 60, 99.3 and 112 u high under a flat roof that covers 192 u before the face to 320 u past it, 2 attempts a game at each value, the forward key held; a run starts 464 u before the face, a standing jump 96 u before it. Head room is the roof's underside minus the height a body rests at on the ledge. The 60 u ledge is 63.988 u deep, the others 768 u. Came to rest on the top 4 of 4: with 146 and 154 u on the 32 and 48 u ledges at a run and from standing still; with 146 u at a run and 154 u from standing still on the 60 u ledge; with 138, 146 and 154 u at a run on the 99.3 u ledge; with 146 and 154 u from standing still on the 112 u ledge. Did not come to rest on the top, 0 of 4: with 138 u on the 32, 48 and 60 u ledges at either pace; one of those bodies, from standing still at the 60 u ledge, passed over it. With 154 u at a run on the 60 u ledge every jump rose 71.3 u and came down beyond the short top, which is no loss. None of these zeros is an end. Mixed, a frequency: 146 u from standing still on the 60 u ledge (3 of 4) and 138 u from standing still on the 112 u ledge (1 of 4). A roof over only the run-up or only the top is another condition and gives no value here. Each value holds only for its own ledge height, top depth and pace: nothing is read between two values or beyond the last. Player body: each count names the lab's player its trials ran with, from each game's own start-up record (lab/runs/<game>/log.jsonl, step values): a Nord (race 0x00013746) at scale 1.03 and height 128; a caller stating another body reads this row open.",
+      "counts": [
+        {
+          "class": "running jump onto a 32 u ledge, 768 u deep, under a roof 138 u above its top: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "at": [
+            138.001
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 32 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "At a run the player did not come to rest on the top, 4 of 4 (furthest forward 2.8 to 6.0 u before the face); that is where these jumps ended, not a 'cannot get up'.",
+          "landing": {
+            "kind": "ledge",
+            "height": 32,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 32 u ledge, 768 u deep, under a roof 138 u above its top: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "at": [
+            138.001
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 32 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "From standing still the player did not come to rest on the top, 4 of 4 (furthest forward 3.2 to 4.0 u before the face); that is where these jumps ended, not a 'cannot get up'.",
+          "landing": {
+            "kind": "ledge",
+            "height": 32,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 32 u ledge, 768 u deep, under a roof 146 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 33.02 u; a2 rested on the top, highest over it 33.95 u; b1 rested on the top, highest over it 33.95 u; b2 rested on the top, highest over it 32.95 u",
+          "at": [
+            146.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 32 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 32,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 32 u ledge, 768 u deep, under a roof 146 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 32.92 u; a2 rested on the top, highest over it 32 u; b1 rested on the top, highest over it 35.3 u; b2 rested on the top, highest over it 32.47 u",
+          "at": [
+            146.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 32 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 32,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 32 u ledge, 768 u deep, under a roof 154 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 43.11 u; a2 rested on the top, highest over it 43.11 u; b1 rested on the top, highest over it 43.11 u; b2 rested on the top, highest over it 43.1 u",
+          "at": [
+            154.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 32 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 32,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 32 u ledge, 768 u deep, under a roof 154 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 40.98 u; a2 rested on the top, highest over it 41.78 u; b1 rested on the top, highest over it 40.95 u; b2 rested on the top, highest over it 40.96 u",
+          "at": [
+            154.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 32 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 32,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 48 u ledge, 768 u deep, under a roof 138 u above its top: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "at": [
+            138.001
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 48 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "At a run the player did not come to rest on the top, 4 of 4 (furthest forward 0.9 to 6.1 u before the face); that is where these jumps ended, not a 'cannot get up'.",
+          "landing": {
+            "kind": "ledge",
+            "height": 48,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 48 u ledge, 768 u deep, under a roof 138 u above its top: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "at": [
+            138.001
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 48 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "From standing still the player did not come to rest on the top, 4 of 4 (furthest forward 2.3 to 6.5 u before the face); that is where these jumps ended, not a 'cannot get up'.",
+          "landing": {
+            "kind": "ledge",
+            "height": 48,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 48 u ledge, 768 u deep, under a roof 146 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 49.95 u; a2 rested on the top, highest over it 49.96 u; b1 rested on the top, highest over it 49.93 u; b2 rested on the top, highest over it 49.97 u",
+          "at": [
+            146.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 48 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 48,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 48 u ledge, 768 u deep, under a roof 146 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 51.12 u; a2 rested on the top, highest over it 51.11 u; b1 rested on the top, highest over it 51.1 u; b2 rested on the top, highest over it 51.11 u",
+          "at": [
+            146.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 48 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 48,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 48 u ledge, 768 u deep, under a roof 154 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 59.3 u; a2 rested on the top, highest over it 59.3 u; b1 rested on the top, highest over it 59.3 u; b2 rested on the top, highest over it 59.11 u",
+          "at": [
+            154.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 48 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 48,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 48 u ledge, 768 u deep, under a roof 154 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 55.58 u; a2 rested on the top, highest over it 55.48 u; b1 rested on the top, highest over it 53.16 u; b2 rested on the top, highest over it 55.51 u",
+          "at": [
+            154.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 48 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 48,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 60 u ledge, 63.988 u deep, under a roof 138 u above its top: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "at": [
+            138.001
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 60 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "At a run the player did not come to rest on the top, 4 of 4 (furthest forward 4.6 to 5.0 u before the face); that is where these jumps ended, not a 'cannot get up'.",
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 60 u ledge, 63.988 u deep, under a roof 138 u above its top: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, highest over it 58.34 u; b2 did not come to rest on the top, never over it",
+          "at": [
+            138.001
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 60 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "heldOpen": "From standing still the player did not come to rest on the top, 4 of 4 (three were furthest forward 3.3 to 3.5 u before the face, and one passed over the top 57.6 to 58.7 u up and landed on the floor 832 u past the face); that is where these jumps ended, not a 'cannot get up'.",
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 60 u ledge, 63.988 u deep, under a roof 146 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 61.95 u; a2 rested on the top, highest over it 61.98 u; b1 rested on the top, highest over it 62.66 u; b2 rested on the top, highest over it 62.67 u",
+          "at": [
+            146.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 60 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 60 u ledge, 63.988 u deep, under a roof 146 u above its top: came to rest on the top (c4a2 2, c4b 2): 3 of 4; by attempt: a1 rested on the top, highest over it 60.55 u; a2 did not come to rest on the top, highest over it 57.36 u; b1 rested on the top, highest over it 60.23 u; b2 rested on the top, highest over it 59.93 u",
+          "at": [
+            146.001
+          ],
+          "numerator": 3,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 60 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 3
+          },
+          "heldOpen": "From standing still the player came to rest on the top 3 of 4 times, a frequency that settles nothing; the other jump passed over the top 57.4 u up and landed on the floor beyond.",
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 60 u ledge, 63.988 u deep, under a roof 154 u above its top: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, highest over it 71.3 u; a2 did not come to rest on the top, highest over it 71.3 u; b1 did not come to rest on the top, highest over it 71.3 u; b2 did not come to rest on the top, highest over it 71.3 u",
+          "at": [
+            154.001
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 60 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "heldOpen": "At a run the player rose 71.3 u and passed over this 63.988 u deep top, 4 of 4, and came down on the floor beyond it: the jump clears the ledge, and whether a shorter press stops on the top was not measured.",
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 60 u ledge, 63.988 u deep, under a roof 154 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 60.03 u; a2 rested on the top, highest over it 59.99 u; b1 rested on the top, highest over it 60.55 u; b2 rested on the top, highest over it 59.96 u",
+          "at": [
+            154.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 60 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 99.3 u ledge, 768 u deep, under a roof 138 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 99.08 u; a2 rested on the top, highest over it 99.07 u; b1 rested on the top, highest over it 99.07 u; b2 rested on the top, highest over it 99.08 u",
+          "at": [
+            138.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 99.3 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "closed box",
+            "height": 99.3,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 99.3 u ledge, 768 u deep, under a roof 146 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 99.08 u; a2 rested on the top, highest over it 99.07 u; b1 rested on the top, highest over it 99.08 u; b2 rested on the top, highest over it 99.08 u",
+          "at": [
+            146.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 99.3 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "closed box",
+            "height": 99.3,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "running jump onto a 99.3 u ledge, 768 u deep, under a roof 154 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 99.08 u; a2 rested on the top, highest over it 99.08 u; b1 rested on the top, highest over it 99.08 u; b2 rested on the top, highest over it 99.08 u",
+          "at": [
+            154.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge under the roof, the forward key held",
+          "target": "a 99.3 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "closed box",
+            "height": 99.3,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 112 u ledge, 768 u deep, under a roof 138 u above its top: came to rest on the top (c4a2 2, c4b 2): 1 of 4; by attempt: a1 rested on the top, highest over it 111.88 u; a2 did not come to rest on the top, highest over it 109.69 u; b1 did not come to rest on the top, highest over it 109.69 u; b2 did not come to rest on the top, highest over it 110.82 u",
+          "at": [
+            138.001
+          ],
+          "numerator": 1,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 112 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 1
+          },
+          "heldOpen": "From standing still the player came to rest on the top 1 of 4 times, a frequency that settles nothing; the other three were over the top at the end, under the roof, but 2 to 4 u lower than a body at rest on it.",
+          "landing": {
+            "kind": "ledge",
+            "height": 112,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 112 u ledge, 768 u deep, under a roof 146 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 111.96 u; a2 rested on the top, highest over it 111.95 u; b1 rested on the top, highest over it 111.96 u; b2 rested on the top, highest over it 111.97 u",
+          "at": [
+            146.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 112 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 112,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "standing jump onto a 112 u ledge, 768 u deep, under a roof 154 u above its top: came to rest on the top (c4a2 2, c4b 2): 4 of 4; by attempt: a1 rested on the top, highest over it 111.96 u; a2 rested on the top, highest over it 111.97 u; b1 rested on the top, highest over it 111.97 u; b2 rested on the top, highest over it 111.97 u",
+          "at": [
+            154.001
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge under the roof, the forward key held",
+          "target": "a 112 u ledge under a roof from 192 u before its face to 320 u past it",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 4
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 112,
+            "depth": 768
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, running jump onto a 60 u ledge, 63.988 u deep, under a roof 138 u above its top over the run-up only: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge, the forward key held, the roof over the run-up only",
+          "target": "a 60 u ledge with a roof over the run-up only",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, standing jump onto a 60 u ledge, 63.988 u deep, under a roof 138 u above its top over the run-up only: came to rest on the top (c4a2 2, c4b 2): 3 of 4; by attempt: a1 rested on the top, highest over it 59.98 u; a2 rested on the top, highest over it 59.99 u; b1 did not come to rest on the top, never over it; b2 rested on the top, highest over it 60.72 u",
+          "numerator": 3,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge, the forward key held, the roof over the run-up only",
+          "target": "a 60 u ledge with a roof over the run-up only",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 3
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, running jump onto a 60 u ledge, 63.988 u deep, under a roof 138 u above its top over the top only: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, never over it; a2 did not come to rest on the top, never over it; b1 did not come to rest on the top, never over it; b2 did not come to rest on the top, never over it",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "running jump onto the ledge, the forward key held, the roof over the top only",
+          "target": "a 60 u ledge with a roof over the top only",
+          "pace": "run",
+          "start": [
+            464,
+            464
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 0
+          },
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        },
+        {
+          "class": "another condition, standing jump onto a 60 u ledge, 63.988 u deep, under a roof 138 u above its top over the top only: came to rest on the top (c4a2 2, c4b 2): 0 of 4; by attempt: a1 did not come to rest on the top, highest over it 57.06 u; a2 did not come to rest on the top, highest over it 57.45 u; b1 did not come to rest on the top, highest over it 56.87 u; b2 did not come to rest on the top, highest over it 59.57 u",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "standing jump onto the ledge, the forward key held, the roof over the top only",
+          "target": "a 60 u ledge with a roof over the top only",
+          "pace": "standing",
+          "start": [
+            96,
+            96
+          ],
+          "games": [
+            {
+              "game": "c4a2",
+              "trials": 2
+            },
+            {
+              "game": "c4b",
+              "trials": 2
+            }
+          ],
+          "alsoCounted": {
+            "outcome": "rose above the top over the top",
+            "numerator": 1
+          },
+          "heldOpen": "From standing still under a roof 138 u above the top over the top only, one body rose above the top and none came to rest on it; a roof over part of the way is another condition.",
+          "landing": {
+            "kind": "ledge",
+            "height": 60,
+            "depth": 63.988
+          },
+          "player": {
+            "race": "Nord",
+            "raceForm": "0x00013746",
+            "scale": 1.03,
+            "height": 128
+          }
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-c4.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/HANDBACK-C4B.md (sections 2, 3, 5 and 6)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4a2",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/runs/c4b",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/fixture/out10d/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.147, 13.148)"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "from standing still, head room between 146 and 154 u over a 60 u ledge and between 138 and 146 u over a 112 u ledge; a shorter forward press onto the 60 u ledge at a run",
+      "withholds": "player jumps onto a roofed ledge at any head room, ledge height, top depth or pace not measured"
     },
     {
       "id": "player.jump.run-up",

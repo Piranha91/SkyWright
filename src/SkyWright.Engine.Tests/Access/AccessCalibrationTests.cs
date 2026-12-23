@@ -1287,7 +1287,7 @@ public partial class AccessCalibrationTests
         // plan 13.57 (3) as corrected by 13.59: placement stays placement; nothing in a standing row is a take-off
         var cal = AccessCalibration.ReadFile(ShippedPath);
         var e = cal.Entry(AccessBehaviours.PlayerJumpStandingHeight);
-        var withTechnique = e.Counts.Where(c => c.Scope is not null).ToList();
+        var withTechnique = e.Counts.Where(c => c.Scope is not null && !c.Class.StartsWith("another condition", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(withTechnique);
         Assert.Empty(withTechnique.Where(c => c.Scope!.TakeOff is not null).Select(c => c.Class));
         Assert.All(withTechnique, c => Assert.Equal(new AccessSpan(96, 128), c.Scope!.Start));
@@ -1645,6 +1645,21 @@ public partial class AccessCalibrationTests
             ["sprinted across with no jump"] = AccessPace.Sprint,
             ["walked straight across the seam with no jump key (W with Left Shift)"] = AccessPace.Walk,
             ["ran straight across the seam with no jump key (W alone)"] = AccessPace.Run,
+            // games c4a2 and c4b (turn 14)
+            ["standing jump onto the ledge, the forward key held"] = AccessPace.Standing,
+            ["standing jump onto the step, the forward key let go as the player left the ground"] = AccessPace.Standing,
+            ["standing jump onto the step, the forward key let go at the top of the jump"] = AccessPace.Standing,
+            ["standing jump onto the ledge under the roof, the forward key held"] = AccessPace.Standing,
+            ["standing jump onto the ledge, the forward key held, the roof over the run-up only"] = AccessPace.Standing,
+            ["standing jump onto the ledge, the forward key held, the roof over the top only"] = AccessPace.Standing,
+            ["running jump across the gap, the jump key 40 u before the edge, the forward key held"] = AccessPace.Run,
+            ["ran straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving"] = AccessPace.Run,
+            ["running jump onto the step, the forward key let go as the player left the ground"] = AccessPace.Run,
+            ["running jump onto the step, the forward key let go at the top of the jump"] = AccessPace.Run,
+            ["running jump onto the ledge under the roof, the forward key held"] = AccessPace.Run,
+            ["running jump onto the ledge, the forward key held, the roof over the run-up only"] = AccessPace.Run,
+            ["running jump onto the ledge, the forward key held, the roof over the top only"] = AccessPace.Run,
+            ["walked straight off the edge with no jump, the forward key held until the player was across, had fallen, or had stopped moving"] = AccessPace.Walk,
             ["standing jump from rest onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 2.5 s (2.69 to 2.72 s real) on the sampling clock"] = AccessPace.Standing,
             ["running jump onto the step, the forward key held until a reading showed the player level on the top (a release request: where the player was when the key came up was not recorded), or until the player stopped moving, or for at most 3.5 s on the sampling clock"] = AccessPace.Run,
         };
@@ -1967,13 +1982,15 @@ public partial class AccessCalibrationTests
         var e = cal.Entry(id);
         Assert.Equal(new AccessSpan(60, 60), e.AppliesTo?.LedgeHeight);
         // each count: came to rest on the top (its own), rose above the top (a second fact), never merged
-        Assert.Equal(8, e.Counts.Count);
+        // (the jumps of games c4a2 and c4b with the forward key let go early are counts of their own, at no value)
+        var byDepth = e.Counts.Where(k => k.At.Count > 0).ToList();
+        Assert.Equal((8, 10), (byDepth.Count, e.Counts.Count - byDepth.Count));
         var expected = new Dictionary<(float, AccessPace), (int Landed, int Rose)>
         {
             [(47.991f, AccessPace.Standing)] = (1, 4), [(47.991f, AccessPace.Run)] = (0, 4), [(63.988f, AccessPace.Standing)] = (4, 4), [(63.988f, AccessPace.Run)] = (1, 4),
             [(79.985f, AccessPace.Standing)] = (4, 4), [(79.985f, AccessPace.Run)] = (1, 4), [(127.977f, AccessPace.Standing)] = (4, 4), [(127.977f, AccessPace.Run)] = (1, 4),
         };
-        foreach (var k in e.Counts)
+        foreach (var k in byDepth)
         {
             var (rest, rose) = expected[(k.At.Single(), k.Scope!.Pace!.Value)];
             Assert.Equal((rest, 4, "rose above the top over the top", rose), (k.Numerator, k.Denominator, k.AlsoCounted?.Outcome, k.AlsoCounted?.Numerator));
@@ -1991,20 +2008,21 @@ public partial class AccessCalibrationTests
         Assert.Equal((new AccessSpan(112, 112), AccessPace.Standing), (standing.StrictScope?.Start, standing.StrictScope?.Pace));
         Assert.Null(standing.Band.Generous);
         Assert.StartsWith($"The generous end 47.991 u of '{Q("player.jump.step-landing")}' is open for verdicts. No count of this row is a 'the player cannot get onto this top'", standing.GenerousHeldOpen, StringComparison.Ordinal);
-        Assert.EndsWith("the test held the forward key until the player was past the top; a shorter press was not measured.", standing.GenerousHeldOpen, StringComparison.Ordinal);
+        Assert.EndsWith("the test held the forward key until the player was past the top; shorter presses are counts of their own (games c4a2 and c4b).", standing.GenerousHeldOpen, StringComparison.Ordinal);
         // running: both ends open; the reader names, per depth, what the running jumps did
         var running = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, LedgeHeight: 60));
         Assert.Equal(new AccessBand(null, false, null, false), running.Band);
-        const string press = "the test held the forward key until the player was past the top; a shorter press was not measured.";
+        const string press = "the test held the forward key until the player was past the top; shorter presses are counts of their own (games c4a2 and c4b).";
         Assert.Equal($"The strict end 64 u of '{Q("player.jump.step-landing")}' is open for this use: its trials were from standing still, and this use is at a run."
                      + " At a run onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 0 of 4 over games c3 and c3c, each coming down beyond its far edge, which is never a 'the player cannot get up here'; whether the player can stop on that top at a run is open: " + press
                      + " At a run onto a top 63.988 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press
                      + " At a run onto a top 79.985 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press
-                     + " At a run onto a top 127.977 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press,
+                     + " At a run onto a top 127.977 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press
+                     + " " + Assert.Single(e.Counts, k => k.At.Count == 0 && k.HeldOpen is not null).HeldOpen,
                      running.StrictHeldOpen);
         // the generous end is open at any pace for the row's own reason; each pace also reads what its own held-open counts showed
         string rowReason = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 60)).GenerousHeldOpen!;
-        foreach (var (v, pace, n) in new[] { (standing, AccessPace.Standing, 1), (running, AccessPace.Run, 4) })
+        foreach (var (v, pace, n) in new[] { (standing, AccessPace.Standing, 1), (running, AccessPace.Run, 5) })
         {
             var held = e.Counts.Where(k => k.HeldOpen is not null && k.Scope!.Pace == pace).Select(k => " " + k.HeldOpen).ToList();
             Assert.Equal(n, held.Count);
@@ -2205,7 +2223,7 @@ public partial class AccessCalibrationTests
             foreach (var c in claims)
             {
                 foreach (var claim in new[] { c, c with { LedgeHeight = ledge }, c with { LedgeHeight = 500 }, c with { Actor = other }, c with { Actor = other with { Gait = AccessGait.Run } },
-                                              c with { LedgeHeight = ledge, Player = LabPlayer with { Scale = 0.9f } }, c with { LedgeHeight = ledge, Player = LabPlayer }, c with { Layer = "SKYL_CLUTTER" } })
+                                              c with { LedgeHeight = ledge, Player = LabPlayer with { Scale = 0.9f } }, c with { LedgeHeight = ledge, Player = LabPlayer }, c with { Layer = "SKYL_CLUTTER" }, c with { Value = 128 }, c with { Value = 138, LedgeHeight = 60, TopDepth = 63.988f }, c with { Value = 146, LedgeHeight = 32, TopDepth = 768 } })
                     CheckBand($"{e.Id} for {claim}", cal.ForScope(e.Id, claim));
                 foreach (var a in bodies)
                     foreach (var g in Enum.GetValues<AccessGait>())

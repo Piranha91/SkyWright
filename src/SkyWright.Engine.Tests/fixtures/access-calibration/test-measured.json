@@ -676,6 +676,26 @@
       "withholds": "a walk or run across a gap between floor pieces wider than 32 u, and a gap crossed at another pace"
     },
     {
+      "id": "player.floor-gap",
+      "row": "Player gap in the floor crossed without a jump, at a walk and at a run",
+      "quantity": "the level gap between two floors that the player crosses without jumping",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "the 128 and 144 u gaps at a run and the 40 and 48 u gaps at a walk with the forward key held for a fixed time, and a jump press from the held position; 40, 48 and 64 u at a run; one more walk at 64 u",
+      "withholds": "player routes at a walk or a run across a floor gap of any width not measured, and at 128 and 144 u at a run"
+    },
+    {
       "id": "player.jump.ceiling",
       "row": "Player jump, ordinary game (B-12)",
       "quantity": "the head room above the approach, from the floor, that a running jump onto a 64 u ledge needs",
@@ -734,6 +754,26 @@
       "owner": "the player lab lane",
       "test": "roofs between 191.65 and 207.65 u, and above 223.65 u, with predictions of the highest foot height written before the game; a shorter forward press at a run (plan 13.95 rulings 4 and 5)",
       "withholds": "any running jump onto a 60 u step under a roof, and any jump under a roof lower than 207.65 u above the feet"
+    },
+    {
+      "id": "player.jump.roofed-ledge",
+      "row": "Player jump onto a ledge under a low roof",
+      "quantity": "the head room above a ledge's top, up to the roof over it, with which a jump onto that ledge comes to rest on it",
+      "type": "threshold",
+      "favours": "higher",
+      "unit": "u",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-22",
+      "owner": "the player lab lane",
+      "test": "from standing still, head room between 146 and 154 u over a 60 u ledge and between 138 and 146 u over a 112 u ledge; a shorter forward press onto the 60 u ledge at a run",
+      "withholds": "player jumps onto a roofed ledge at any head room, ledge height, top depth or pace not measured"
     },
     {
       "id": "player.jump.run-up",
