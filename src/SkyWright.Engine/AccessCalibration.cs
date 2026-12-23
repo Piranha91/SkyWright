@@ -358,7 +358,42 @@ public sealed class AccessCalibration
     public string Purpose { get; }
     public IReadOnlyDictionary<string, AccessCalibrationEntry> Entries { get; }
 
-    AccessCalibration(string sha, string purpose, IReadOnlyDictionary<string, AccessCalibrationEntry> entries) { Sha256 = sha; Purpose = purpose; Entries = entries; }
+    AccessCalibration(string sha, string purpose, IReadOnlyDictionary<string, AccessCalibrationEntry> entries)
+    {
+        Sha256 = sha; Purpose = purpose;
+        Names = entries.Values.OrderByDescending(e => e.Id.Length).ThenBy(e => e.Id, StringComparer.Ordinal)
+                       .Select(e => (e.Id, Words: NameOf(e))).ToList();
+        Entries = entries.ToDictionary(kv => kv.Key, kv => Plain(kv.Value), StringComparer.Ordinal);
+    }
+
+    /// <summary>Each row's id and the words a caller reads for it, longest id first.</summary>
+    readonly IReadOnlyList<(string Id, string Words)> Names;
+
+    /// <summary>The words a sentence names a row by (reviewer, turn 13 item 5 point 2): what it measures, and for a jump-mod setup's
+    /// row the setup too; never the row's id.</summary>
+    static string NameOf(AccessCalibrationEntry e) =>
+        e.Id.IndexOf('@') is var at and >= 0 ? $"{e.Quantity}, with the jump-mod setup {e.Id[(at + 1)..]}" : e.Quantity;
+
+    /// <summary>A sentence a caller reads, with every row named in quotes by its id named instead by <see cref="NameOf"/>.</summary>
+    string? Plain(string? s)
+    {
+        if (s is null || s.IndexOf('\'') < 0) return s;
+        foreach (var (id, words) in Names) s = s.Replace("'" + id + "'", "'" + words + "'", StringComparison.Ordinal);
+        return s;
+    }
+
+    AccessVerdictBand Plain(AccessVerdictBand v) => v with
+    {
+        GenerousHeldOpen = Plain(v.GenerousHeldOpen), StrictHeldOpen = Plain(v.StrictHeldOpen), PlayerBody = Plain(v.PlayerBody),
+        MoreStrict = v.MoreStrict.Count == 0 ? v.MoreStrict : v.MoreStrict.Select(m => m with { HeldOpen = Plain(m.HeldOpen) }).ToList(),
+    };
+
+    AccessCalibrationEntry Plain(AccessCalibrationEntry e) => e with
+    {
+        Verdict = Plain(e.Verdict), ScopedVerdict = Plain(e.ScopedVerdict), PlayerBody = Plain(e.PlayerBody),
+        BodyVerdicts = e.BodyVerdicts.Count == 0 ? e.BodyVerdicts : e.BodyVerdicts.Select(b => b with { Verdict = Plain(b.Verdict) }).ToList(),
+        MoreStrict = e.MoreStrict.Count == 0 ? e.MoreStrict : e.MoreStrict.Select(m => m with { HeldOpen = Plain(m.HeldOpen) }).ToList(),
+    };
 
     public AccessCalibrationEntry Entry(string id) => Entries.TryGetValue(id, out var e) ? e
         : throw new ArgumentException($"the access calibration has no behaviour '{id}'");
@@ -381,7 +416,7 @@ public sealed class AccessCalibration
             : e.AppliesTo.Actors.Count == 0 ? e.ScopedVerdict : e.BodyVerdicts.First(b => b.Actor.Matches(claim.Actor!)).Verdict;
         if (claim?.Player is { } stated && e.PlayerBody is not null) v = ForPlayer(id, e.Unit ?? "", v, stated);
         if (e.PlayerBody is { } bodies) v = v with { PlayerBody = bodies };
-        return claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace, HeldAt(e, pace)) : v;
+        return Plain(claim?.Pace is { } pace ? AtPace(id, e.Unit ?? "", v, pace, HeldAt(e, pace)) : v);
     }
 
     /// <summary>The band for a use that needs <paramref name="pace"/> (plan 13.61 (2)): an end stays when a count at that pace
@@ -481,7 +516,7 @@ public sealed class AccessCalibration
             // a listed body in every field but its gait: that gait was not measured (plan 13.90 ruling 2)
             if (claim?.Actor is { } g && scope.Actors.All(a => a.Gait != g.Gait) && scope.Actors.Any(a => (a with { Gait = g.Gait }).Matches(g)))
                 return $"The ends of '{id}' were measured on {string.Join(" and ", scope.Actors.Select(a => a.Gait).Distinct().Select(GaitNoun))} only; "
-                       + $"{row} {GaitWords(g.Gait)} was not measured, so neither end is settled for it.";
+                       + $"an NPC {GaitWords(g.Gait)} was not measured, so neither end is settled for it.";
             return (scope.Actors.Count == 1 ? $"The ends of '{id}' hold only for the NPC body its trials measured ({Describe(scope.Actors[0])})"
                        : $"The ends of '{id}' hold only for the NPC bodies its trials measured, each on its own counts ({string.Join("; ", scope.Actors.Select(Describe))})")
                    + "; this NPC's body was not measured, so neither end is settled for it.";
@@ -885,7 +920,7 @@ public sealed class AccessCalibration
             // a model row is never two settled physical ends (plan 13.41 (3)): the settled view holds both ends open, and the one
             // rule it names reads its value through the scoped accessor (ModelValue) alone
             string? modelHeld = status == "model"
-                ? $"'{id}' is a model value that only the rule '{scope}' may use, through its scoped accessor, so it gives no settled end." : null;
+                ? $"'{id}' is a model value that only the rule '{scope}' may use, so it gives no settled end." : null;
             return modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
                 : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld)
                   {

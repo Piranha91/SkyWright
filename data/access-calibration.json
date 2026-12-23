@@ -641,7 +641,7 @@
     {
       "id": "npc.head-room",
       "row": "NPC head room",
-      "quantity": "the height of a solid flat beam's underside across the whole lane, measured from the level floor a walking humanoid NPC walks on, at or above which it walks under; the ends hold only for the NPC bodies the trials measured (appliesTo), each on its own counts",
+      "quantity": "the height of a solid flat beam's underside across the whole lane, measured from the level floor a walking humanoid NPC walks on, at or above which it walks under; the ends hold only for the NPC bodies the trials measured, each on its own counts",
       "type": "threshold",
       "favours": "lower",
       "unit": "u",

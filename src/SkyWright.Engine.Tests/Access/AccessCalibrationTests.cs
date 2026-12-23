@@ -436,7 +436,7 @@ public partial class AccessCalibrationTests
             generousCount ?? InGames(CountAt("corridor 44 u", 0, 4, 22), ("b1a", 1), ("b2", 3)), strictCount))), "rule.json");
 
     static string HeldOpen(string side, string end, string rest, string needs) =>
-        $"The {side} end {end} u of 'player.body-radius' is open for verdicts: it rests on {rest}, and the lab's rule asks for at least four attempts across at least two games, so it needs {needs}.";
+        $"The {side} end {end} u of '{Q("player.body-radius")}' is open for verdicts: it rests on {rest}, and the lab's rule asks for at least four attempts across at least two games, so it needs {needs}.";
 
     [Fact]
     public void Three_attempts_over_two_games_do_not_settle_an_end()
@@ -488,7 +488,7 @@ public partial class AccessCalibrationTests
         // the reviewer's fault (plan 13.20 C): 4 of 4 over corridors 46 and 48 u is not four attempts at 48 u
         var v = RadiusWith(InGames(CountAt("corridors 46 and 48 u", 4, 4, 23, 24), ("b1a", 1), ("b2", 3))).ForVerdict(AccessBehaviours.PlayerBodyRadius);
         Assert.Null(v.Band.Strict);
-        Assert.Equal("The strict end 24 u of 'player.body-radius' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.",
+        Assert.Equal($"The strict end 24 u of '{Q("player.body-radius")}' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.",
                      v.StrictHeldOpen);
         // the running jump's generous 120 u before game c1: 0 of 2 at 120 u alone, not the 0 of 8 at 120-144 u
         var running = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(AccessBehaviours.PlayerJumpRunningHeight, o =>
@@ -500,7 +500,7 @@ public partial class AccessCalibrationTests
             var c = counts.Select(n => n!.AsObject()).Single(c => (string?)c["class"] == "tile ledge 120 u (b4 2, c1 2, c2 2)");
             c["denominator"] = 2; c["games"]!.AsArray().RemoveAt(2); c["games"]!.AsArray().RemoveAt(1);
         })), "before-c1.json").ForVerdict(AccessBehaviours.PlayerJumpRunningHeight);
-        Assert.Equal("The generous end 120 u of 'player.jump.running-height' is open for verdicts: it rests on 2 attempts in one game, every one failed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game.",
+        Assert.Equal($"The generous end 120 u of '{Q("player.jump.running-height")}' is open for verdicts: it rests on 2 attempts in one game, every one failed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game.",
                      running.GenerousHeldOpen);
     }
 
@@ -606,7 +606,7 @@ public partial class AccessCalibrationTests
         })), "before-c1.json");
         Assert.Equal(144f, cal.Band(AccessBehaviours.PlayerBodyHeight).Strict);
         Assert.Null(cal.StrictEnd(AccessBehaviours.PlayerBodyHeight));
-        Assert.Equal("The strict end 144 u of 'player.body-height' is open for verdicts: it rests on 3 attempts in two games, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs one more attempt.",
+        Assert.Equal($"The strict end 144 u of '{Q("player.body-height")}' is open for verdicts: it rests on 3 attempts in two games, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs one more attempt.",
                      cal.ForVerdict(AccessBehaviours.PlayerBodyHeight).StrictHeldOpen);
         // its generous end, 0 of 5 at 140 u in b2 and b4, is settled
         Assert.Equal(140f, cal.GenerousEnd(AccessBehaviours.PlayerBodyHeight));
@@ -703,7 +703,7 @@ public partial class AccessCalibrationTests
         Assert.Contains("4 attempts over 2 games; 3 if the first game's second round is also set aside", e.Known, StringComparison.Ordinal);
 
         // every other body, and a caller that states none, gets the row open: race height, own height and placed scale apart
-        string why = "The ends of 'npc.head-room' hold only for the NPC bodies its trials measured, each on its own counts ("
+        string why = $"The ends of '{Q("npc.head-room")}' hold only for the NPC bodies its trials measured, each on its own counts ("
                      + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
                      + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking; "
                      + "an adult of race height 1.03, own height setting 1 and placed scale 1.3, so load-time scale 1.339, under a flat underside, walking; "
@@ -738,7 +738,7 @@ public partial class AccessCalibrationTests
                                                     ("fighting", LadderNpc with { Gait = AccessGait.Fight }, "while fighting") })
         {
             var v = cal.ForScope(id, new AccessScopeClaim(body));
-            string gait = $"The ends of 'npc.head-room' were measured on walking NPCs only; NPC head room {words} was not measured, so neither end is settled for it.";
+            string gait = $"The ends of '{Q("npc.head-room")}' were measured on walking NPCs only; an NPC {words} was not measured, so neither end is settled for it.";
             Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{name}: the head room reads as {v.Band}");
             Assert.Equal((gait, gait), (v.GenerousHeldOpen, v.StrictHeldOpen));
         }
@@ -881,15 +881,15 @@ public partial class AccessCalibrationTests
         // one game: the settled view holds both ends open for the matching scope, by the lab's rule
         var v = cal.ForScope(id, AnimStaticPick);
         Assert.True(new AccessBand(null, false, null, false) == v.Band, $"the side reach reads as {v.Band}");
-        Assert.Equal("The strict end 16 u of 'player.pick-side-reach' is open for verdicts: it rests on 192 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs a second game.", v.StrictHeldOpen);
+        Assert.Equal($"The strict end 16 u of '{Q("player.pick-side-reach")}' is open for verdicts: it rests on 192 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs a second game.", v.StrictHeldOpen);
         Assert.EndsWith("no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.", v.GenerousHeldOpen);
         // a caller that states no scope, a static body, an unsampled layer or one missing condition reads it open with its reason
-        string layerWhy(string stated) => $"The ends of 'player.pick-side-reach' hold only on bodies of the collision layer SKYL_ANIMSTATIC, the one its trials measured; {stated}, so neither end is settled for it.";
+        string layerWhy(string stated) => $"The ends of '{Q("player.pick-side-reach")}' hold only on bodies of the collision layer SKYL_ANIMSTATIC, the one its trials measured; {stated}, so neither end is settled for it.";
         Assert.Equal(layerWhy("no layer was stated"), cal.ForVerdict(id).StrictHeldOpen);
         Assert.Equal(layerWhy("the layer SKYL_STATIC was not measured"), cal.ForScope(id, AnimStaticPick with { Layer = "SKYL_STATIC" }).StrictHeldOpen);
         Assert.Equal(layerWhy("the layer SKYL_CLUTTER was not measured"), cal.ForScope(id, AnimStaticPick with { Layer = "SKYL_CLUTTER" }).GenerousHeldOpen);
         var noWall = AnimStaticPick with { Holds = new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.TargetInViewAtTrialDistance } };
-        Assert.Equal("The ends of 'player.pick-side-reach' hold only under the condition of its trials 'stretch between the aim line and the body unobstructed'; that was not stated for this use, so neither end is settled for it.",
+        Assert.Equal($"The ends of '{Q("player.pick-side-reach")}' hold only under the condition of its trials 'stretch between the aim line and the body unobstructed'; that was not stated for this use, so neither end is settled for it.",
                      cal.ForScope(id, noWall).StrictHeldOpen);
         Assert.Null(cal.StrictEnd(id));
         Assert.Null(cal.GenerousEnd(id));
@@ -967,7 +967,7 @@ public partial class AccessCalibrationTests
             Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{name}: the model row reads as {v.Band} for verdicts");
             Assert.Null(cal.StrictEnd(id));
             Assert.Null(cal.GenerousEnd(id));
-            string why = "'npc.path-line-model-radius' is a model value that only the rule 'strict path-line test' may use, through its scoped accessor, so it gives no settled end.";
+            string why = $"'{Q("npc.path-line-model-radius")}' is a model value that only the rule 'strict path-line test' may use, so it gives no settled end.";
             Assert.Equal((why, why), (v.GenerousHeldOpen, v.StrictHeldOpen));
             // the scoped accessor is unchanged: the row's own one value, for its own rule only
             Assert.Equal(e.Band.Strict, e.Band.Generous);
@@ -1203,7 +1203,7 @@ public partial class AccessCalibrationTests
         })), "one-game.json");
         var held = Assert.Single(oneGame.ForVerdict(id).MoreStrict);
         Assert.Equal(new AccessScopedEnd(null, false, null,
-            "The strict end 112 u of 'player.jump.running-height' is open for verdicts: it rests on 2 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game."), held);
+            $"The strict end 112 u of '{Q("player.jump.running-height")}' is open for verdicts: it rests on 2 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game."), held);
         Assert.Equal([99f], oneGame.ForVerdict(id).StrictEntries.Select(x => x.Value!.Value));
         // no count at the value, the row's own value repeated, or past the generous end: refused
         Assert.Equal(Because("the strict end 108 of 'player.jump.running-height' rests on no scored count at that value in which every one of at least two trials did what its quantity names"),
@@ -1259,7 +1259,7 @@ public partial class AccessCalibrationTests
         string id = AccessBehaviours.PlayerJumpRunningHeight;
         var kept = AccessCalibration.Parse(Encoding.UTF8.GetBytes(ShippedWith(id, o => o["generousKeptOpen"] = "One technique was tried.")), "kept.json");
         Assert.Null(kept.GenerousEnd(id));
-        Assert.Equal("The generous end 120 u of 'player.jump.running-height' is open for verdicts. One technique was tried.", kept.ForVerdict(id).GenerousHeldOpen);
+        Assert.Equal($"The generous end 120 u of '{Q("player.jump.running-height")}' is open for verdicts. One technique was tried.", kept.ForVerdict(id).GenerousHeldOpen);
         Assert.Equal(Because("the behaviour 'player.jump.running-height' keeps its generous end open without one plain sentence that says why"),
                      Refused(ShippedWith(id, o => o["generousKeptOpen"] = " ")));
         Assert.Equal(Because("the behaviour 'player.jump.gap-run-up' keeps its generous end open but states no generous end"),
@@ -1416,7 +1416,7 @@ public partial class AccessCalibrationTests
                          e.Observations.Where(o => o.Context.StartsWith(target + ", game c1: looks whose aim line passed", StringComparison.Ordinal)).Select(o => (o.Low, o.Numerator, o.Denominator)));
         // the generous end stays open: three looks in one game near it
         var v = cal.ForScope(AccessBehaviours.PlayerPickSideReach, new AccessScopeClaim(Layer: "SKYL_ANIMSTATIC", Holds: AccessScopeConditions.All, EyeDistance: 100));
-        Assert.Equal("The generous end 17.3 u of 'player.pick-side-reach' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.", v.GenerousHeldOpen);
+        Assert.Equal($"The generous end 17.3 u of '{Q("player.pick-side-reach")}' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.", v.GenerousHeldOpen);
         Assert.Contains("looks aimed 17.3 to 18.0 u to the side of each target", e.Known, StringComparison.Ordinal);
     }
 
@@ -1432,7 +1432,7 @@ public partial class AccessCalibrationTests
         {
             var v = cal.ForScope(id, new AccessScopeClaim(Layer: "SKYL_ANIMSTATIC", Holds: all, EyeDistance: eye));
             Assert.Equal(new AccessBand(null, false, null, false), v.Band);
-            Assert.Equal($"The ends of '{id}' hold only for an eye 76.3 to 157.1 u from the target, the distances its trials looked from; {says}, so neither end is settled for it.", v.StrictHeldOpen);
+            Assert.Equal($"The ends of '{Q(id)}' hold only for an eye 76.3 to 157.1 u from the target, the distances its trials looked from; {says}, so neither end is settled for it.", v.StrictHeldOpen);
             Assert.Equal(v.StrictHeldOpen, v.GenerousHeldOpen);
         }
         // inside the range the row reads as its own settled view (both ends open on the lab's rule, not on the scope)
@@ -1506,7 +1506,7 @@ public partial class AccessCalibrationTests
             Assert.Equal("the default walk to a chair at walking pace", v.StrictScope?.Technique);
         }
         // a body the row does not list gets the row open, even one between the listed bodies or with the same load-time scale
-        string why = "The ends of 'npc.head-room' hold only for the NPC bodies its trials measured, each on its own counts ("
+        string why = $"The ends of '{Q("npc.head-room")}' hold only for the NPC bodies its trials measured, each on its own counts ("
                      + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
                      + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking"
                      + "); this NPC's body was not measured, so neither end is settled for it.";
@@ -1521,10 +1521,10 @@ public partial class AccessCalibrationTests
         Assert.Equal(136f, one.ForScope(id, new AccessScopeClaim(LadderNpc)).Band.Strict);
         var ov = one.ForScope(id, new AccessScopeClaim(own));
         Assert.Null(ov.Band.Strict);
-        Assert.Equal("The strict end 136 u of 'npc.head-room' is open for verdicts: it rests on 2 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game.",
+        Assert.Equal($"The strict end 136 u of '{Q("npc.head-room")}' is open for verdicts: it rests on 2 attempts in one game, every one passed, and the lab's rule asks for at least four attempts across at least two games, so it needs two more attempts and a second game.",
                      ov.StrictHeldOpen);
         // a listed body with no count of its own
-        Assert.Equal("The strict end 136 u of 'npc.head-room' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.",
+        Assert.Equal($"The strict end 136 u of '{Q("npc.head-room")}' is open for verdicts: no count of this lab's games holds attempts at that value alone, and the lab's rule asks for at least four attempts across at least two games.",
                      ReadOrFail(HeadRoomListing(two)).ForScope(id, new AccessScopeClaim(own)).StrictHeldOpen);
     }
 
@@ -1608,14 +1608,14 @@ public partial class AccessCalibrationTests
         // a walking use gets both ends open, each with one sentence
         var walking = sprint.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk));
         Assert.True(new AccessBand(null, false, null, false) == walking.Band, $"a walking use reads {walking.Band}");
-        Assert.Equal($"The strict end {settled.Band.Strict} u of 'player.gap-without-jump' is open for this use: its trials were at a sprint, and this use is at a walk.", walking.StrictHeldOpen);
+        Assert.Equal($"The strict end {settled.Band.Strict} u of '{Q("player.gap-without-jump")}' is open for this use: its trials were at a sprint, and this use is at a walk.", walking.StrictHeldOpen);
         Assert.Equal(((AccessTrialScope?)null, (AccessTrialScope?)null), (walking.GenerousScope, walking.StrictScope));
         // a row whose pace was not recorded: open for any use that needs a pace
         var none = AccessCalibration.Parse(Encoding.UTF8.GetBytes(WithPace(id, null)), "nopace.json");
         Assert.Null(none.ForVerdict(id).StrictScope?.Pace);
         var running = none.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
         Assert.Null(running.Band.Strict);
-        Assert.Equal($"The strict end {settled.Band.Strict} u of 'player.gap-without-jump' is open for this use: pace not recorded for its trials, and this use is at a run.", running.StrictHeldOpen);
+        Assert.Equal($"The strict end {settled.Band.Strict} u of '{Q("player.gap-without-jump")}' is open for this use: pace not recorded for its trials, and this use is at a run.", running.StrictHeldOpen);
         Assert.Equal(settled.Band, none.ForScope(id, new AccessScopeClaim()).Band);
         // an unknown pace, or a pace without a technique, is refused in one sentence
         Assert.Equal(Because("the behaviour 'player.gap-without-jump' states the pace 'jog', which is not one of walk, run, sprint, standing"),
@@ -1702,12 +1702,12 @@ public partial class AccessCalibrationTests
         Assert.Contains("this NPC's body was not measured", taller.StrictHeldOpen, StringComparison.Ordinal);
         var run = cal.ForScope(id, new AccessScopeClaim(nord, Holds: holds, Pace: AccessPace.Run));
         Assert.Equal(new AccessBand(null, false, null, false), run.Band);
-        Assert.Equal("The strict end 48 u of 'npc.corridor-gap' is open for this use: its trials were at a walk, and this use is at a run.", run.StrictHeldOpen);
+        Assert.Equal($"The strict end 48 u of '{Q("npc.corridor-gap")}' is open for this use: its trials were at a walk, and this use is at a run.", run.StrictHeldOpen);
         foreach (var (missing, other) in new[] { (AccessScopeConditions.ApproachOnCentreLine, AccessScopeConditions.FlatWall32Deep), (AccessScopeConditions.FlatWall32Deep, AccessScopeConditions.ApproachOnCentreLine) })
         {
             var off = cal.ForScope(id, new AccessScopeClaim(nord, Holds: new HashSet<string>(StringComparer.Ordinal) { other }, Pace: AccessPace.Walk));
             Assert.Equal(new AccessBand(null, false, null, false), off.Band);
-            Assert.Equal($"The ends of 'npc.corridor-gap' hold only under the condition of its trials '{missing}'; that was not stated for this use, so neither end is settled for it.", off.StrictHeldOpen);
+            Assert.Equal($"The ends of '{Q("npc.corridor-gap")}' hold only under the condition of its trials '{missing}'; that was not stated for this use, so neither end is settled for it.", off.StrictHeldOpen);
         }
         // the six swerves of V4G1's guest 1 are listed apart, count for nothing and are no finding; the drift is an observation only
         Assert.Equal(36, e.Counts.Sum(k => k.Denominator));
@@ -1731,7 +1731,7 @@ public partial class AccessCalibrationTests
         Assert.Equal((read, read, (AccessPace?)null), (k.PaceRead, k.Scope?.PaceRead, k.Scope?.Pace));
         var walking = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk));
         Assert.Null(walking.Band.Strict);
-        Assert.Equal("The strict end 128 u of 'player.gap-without-jump' is open for this use: no one pace was read for its trials, and this use is at a walk. " + read,
+        Assert.Equal($"The strict end 128 u of '{Q("player.gap-without-jump")}' is open for this use: no one pace was read for its trials, and this use is at a walk. " + read,
                      walking.StrictHeldOpen);
         Assert.Null(cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Sprint)).Band.Strict);
     }
@@ -1772,12 +1772,12 @@ public partial class AccessCalibrationTests
             Assert.Equal((AccessPace.Run, AccessPace.Run), (run.StrictScope?.Pace, run.GenerousScope?.Pace));
             var walk = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk));
             Assert.Equal(new AccessBand(null, false, null, false), walk.Band);
-            Assert.StartsWith($"The strict end {band.Strict} u of '{id}' is open for this use: its trials were at a run, and this use is at a walk.", walk.StrictHeldOpen, StringComparison.Ordinal);
+            Assert.StartsWith($"The strict end {band.Strict} u of '{Q(id)}' is open for this use: its trials were at a run, and this use is at a walk.", walk.StrictHeldOpen, StringComparison.Ordinal);
         }
         // the head room: 140 u refused at a run every time; 144 u passed by trials of no one pace
         var hRun = cal.ForScope(AccessBehaviours.PlayerBodyHeight, new AccessScopeClaim(Pace: AccessPace.Run));
         Assert.Equal(((float?)140f, (float?)null), (hRun.Band.Generous, hRun.Band.Strict));
-        Assert.StartsWith("The strict end 144 u of 'player.body-height' is open for this use: no one pace was read for its trials, and this use is at a run. Pace read from the recorded approach after the games:", hRun.StrictHeldOpen, StringComparison.Ordinal);
+        Assert.StartsWith($"The strict end 144 u of '{Q("player.body-height")}' is open for this use: no one pace was read for its trials, and this use is at a run. Pace read from the recorded approach after the games:", hRun.StrictHeldOpen, StringComparison.Ordinal);
         Assert.Contains("no speed can be read 1 (approach shorter than 0.3 s: 1)", hRun.StrictHeldOpen, StringComparison.Ordinal);
         // the step: 27 u passed from standing starts and run-ups, so no one pace; a use with no pace reads it as before
         var sWalk = cal.ForScope(AccessBehaviours.PlayerStepUp, new AccessScopeClaim(Pace: AccessPace.Walk));
@@ -1807,7 +1807,7 @@ public partial class AccessCalibrationTests
         var sprint = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Sprint));
         Assert.Null(sprint.Band.Strict);
         Assert.Empty(sprint.StrictSettledBy);
-        Assert.Equal("The strict end 128 u of 'player.gap-without-jump' is open for this use: its trials were at a walk, and this use is at a sprint. " + why, sprint.StrictHeldOpen);
+        Assert.Equal($"The strict end 128 u of '{Q("player.gap-without-jump")}' is open for this use: its trials were at a walk, and this use is at a sprint. " + why, sprint.StrictHeldOpen);
         Assert.Equal([AccessPace.Walk], cal.ForVerdict(id).StrictSettledBy.Select(s => s.Pace!.Value));
         // a use at another pace is not shown it
         var walk = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk));
@@ -1855,13 +1855,13 @@ public partial class AccessCalibrationTests
         Assert.Equal(band, cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 48)).Band);
         var higher = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 112));
         Assert.Equal(new AccessBand(null, false, null, false), higher.Band);
-        Assert.Equal("The ends of 'player.jump.ceiling' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
+        Assert.Equal($"The ends of '{Q("player.jump.ceiling")}' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
                      + "this use's ledge is 112 u, and jumps onto a ledge this high were not measured under a roof, so neither end is settled for it.", higher.StrictHeldOpen);
         Assert.Equal(higher.StrictHeldOpen, higher.GenerousHeldOpen);
-        Assert.Equal("The ends of 'player.jump.ceiling' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
+        Assert.Equal($"The ends of '{Q("player.jump.ceiling")}' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
                      + "this use's ledge is 32 u, lower than any its trials jumped onto, so neither end is settled for it.",
                      cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 32)).StrictHeldOpen);
-        Assert.Equal("The ends of 'player.jump.ceiling' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
+        Assert.Equal($"The ends of '{Q("player.jump.ceiling")}' hold only for a jump onto a ledge 48 to 64 u high, the ledges its trials jumped onto; "
                      + "no ledge height was stated for this use, so neither end is settled for it.", cal.ForScope(id, new AccessScopeClaim()).StrictHeldOpen);
         Assert.Null(cal.ForVerdict(id).Band.Strict);
         // a ledge height given as something other than a low and a high is refused
@@ -1907,7 +1907,7 @@ public partial class AccessCalibrationTests
         }
         var run = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run));
         Assert.Null(run.Band.Strict);
-        Assert.Equal("The strict end 128 u of 'player.gap-without-jump' is open for this use: its trials were at a sprint and at a walk, and this use is at a run.", run.StrictHeldOpen);
+        Assert.Equal($"The strict end 128 u of '{Q("player.gap-without-jump")}' is open for this use: its trials were at a sprint and at a walk, and this use is at a run.", run.StrictHeldOpen);
         // a walk count short of the rule lends the walk nothing
         var short1 = ReadOrFail(ShippedWith(id, o => o["counts"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
         {
@@ -1944,8 +1944,8 @@ public partial class AccessCalibrationTests
         {
             var v = cal.ForScope(id, new AccessScopeClaim(Pace: pace));
             Assert.Equal(new AccessBand(null, false, null, false), v.Band);
-            Assert.Equal($"The strict end 31.998 u of 'player.floor-seam' is open for this use: its trials were at a walk and at a run, and this use is {words}.", v.StrictHeldOpen);
-            Assert.Equal($"The generous end 383.998 u of 'player.floor-seam' is open for this use: its trials were at a walk and at a run, and this use is {words}.", v.GenerousHeldOpen);
+            Assert.Equal($"The strict end 31.998 u of '{Q("player.floor-seam")}' is open for this use: its trials were at a walk and at a run, and this use is {words}.", v.StrictHeldOpen);
+            Assert.Equal($"The generous end 383.998 u of '{Q("player.floor-seam")}' is open for this use: its trials were at a walk and at a run, and this use is {words}.", v.GenerousHeldOpen);
         }
         // the walking dips are observations, never ends; the 0.35 u sheet radius is a recorded fixture fact, not an engine value
         Assert.Equal([7.998f, 15.998f, 23.998f, 31.998f], e.Observations.Where(o => o.Context.StartsWith("walk,", StringComparison.Ordinal)).Select(o => o.Low));
@@ -1986,13 +1986,13 @@ public partial class AccessCalibrationTests
         Assert.Equal(((float?)64f, true, (string?)null), (standing.Band.Strict, standing.Band.StrictInclusive, standing.StrictHeldOpen));
         Assert.Equal((new AccessSpan(112, 112), AccessPace.Standing), (standing.StrictScope?.Start, standing.StrictScope?.Pace));
         Assert.Null(standing.Band.Generous);
-        Assert.StartsWith("The generous end 47.991 u of 'player.jump.step-landing' is open for verdicts. No count of this row is a 'the player cannot get onto this top'", standing.GenerousHeldOpen, StringComparison.Ordinal);
+        Assert.StartsWith($"The generous end 47.991 u of '{Q("player.jump.step-landing")}' is open for verdicts. No count of this row is a 'the player cannot get onto this top'", standing.GenerousHeldOpen, StringComparison.Ordinal);
         Assert.EndsWith("the test held the forward key until the player was past the top; a shorter press was not measured.", standing.GenerousHeldOpen, StringComparison.Ordinal);
         // running: both ends open; the reader names, per depth, what the running jumps did
         var running = cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Run, LedgeHeight: 60));
         Assert.Equal(new AccessBand(null, false, null, false), running.Band);
         const string press = "the test held the forward key until the player was past the top; a shorter press was not measured.";
-        Assert.Equal("The strict end 64 u of 'player.jump.step-landing' is open for this use: its trials were from standing still, and this use is at a run."
+        Assert.Equal($"The strict end 64 u of '{Q("player.jump.step-landing")}' is open for this use: its trials were from standing still, and this use is at a run."
                      + " At a run onto a top 47.991 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 0 of 4 over games c3 and c3c, each coming down beyond its far edge, which is never a 'the player cannot get up here'; whether the player can stop on that top at a run is open: " + press
                      + " At a run onto a top 63.988 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press
                      + " At a run onto a top 79.985 u deep the measured jumps rose above the top 4 of 4 and came to rest on it 1 of 4 over games c3 and c3c, so whether the player can stop on that top at a run is open: " + press
@@ -2029,14 +2029,14 @@ public partial class AccessCalibrationTests
         foreach (var v in new[] { standing, running })
         {
             Assert.False(Lost(v, 191.65f) || Lost(v, 175.65f) || Lost(v, 200f));
-            Assert.StartsWith("The generous end 191.65 u of 'player.jump.step-roof' is open for verdicts. Under roofs 191.65 and 175.65 u above the placed feet the measured jumps", v.GenerousHeldOpen, StringComparison.Ordinal);
+            Assert.StartsWith($"The generous end 191.65 u of '{Q("player.jump.step-roof")}' is open for verdicts. Under roofs 191.65 and 175.65 u above the placed feet the measured jumps", v.GenerousHeldOpen, StringComparison.Ordinal);
             Assert.Contains("never rose above the top", v.GenerousHeldOpen, StringComparison.Ordinal);
             Assert.Contains("a jump that was not measured remains open, so these counts give no 'the player cannot get up here'", v.GenerousHeldOpen, StringComparison.Ordinal);
         }
         // running: no roof height is settled, and the reader says what the running jumps did under each roof
         Assert.Null(running.Band.Strict);
         Assert.False(Credited(running, 207.65f) || Credited(running, 300f));
-        Assert.Equal("The strict end 207.65 u of 'player.jump.step-roof' is open for this use: its trials were from standing still, and this use is at a run."
+        Assert.Equal($"The strict end 207.65 u of '{Q("player.jump.step-roof")}' is open for this use: its trials were from standing still, and this use is at a run."
                      + " At a run the measured jumps came to rest on the 64 u deep top under a roof 207.65 u above the placed feet 4 of 4, and under a roof 223.65 u rose above the top 4 of 4 and came down beyond it, over games c3 and c3c, so no roof height is settled for a running jump: the test held the forward key until the player was past the top; a shorter press was not measured."
                      + " Under a roof 191.65 u above the placed feet the measured jumps (this run-up from 464 u, the default body, this press) never rose above the top, 0 of 4 over games c3 and c3c; a jump that was not measured remains open, so this is no 'the player cannot get up here'."
                      + " Under a roof 175.65 u above the placed feet the measured jumps (this run-up from 464 u, the default body, this press) never rose above the top, 0 of 4 over games c3 and c3c; a jump that was not measured remains open, so this is no 'the player cannot get up here'.",
@@ -2153,5 +2153,57 @@ public partial class AccessCalibrationTests
         // a caller stating no pace reads the row's own reason alone, as before
         var none = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60));
         Assert.Equal(cal.ForVerdict(AccessBehaviours.PlayerJumpStepLanding).GenerousHeldOpen, none.GenerousHeldOpen);
+    }
+
+    /// <summary>The words a sentence names a shipped row by: what it measures.</summary>
+    static string Q(string id) => ShippedWords.Value.Entry(id).Quantity;
+    static readonly Lazy<AccessCalibration> ShippedWords = new(() => AccessCalibration.ReadFile(ShippedPath));
+
+    [Fact]
+    public void Every_sentence_a_caller_reads_for_an_open_end_names_no_row_id_and_no_file_field()
+    {
+        // reviewer, turn 13 item 5 point 2: the reason must survive to what a report shows, so it is in the modder's words
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var ids = cal.Entries.Keys.ToList();
+        var camel = new System.Text.RegularExpressions.Regex(@"\b[a-z]+[A-Z][A-Za-z]*\b");
+        var other = LadderNpc with { OwnHeight = 1.7f };
+        var claims = new List<AccessScopeClaim> { new() };
+        foreach (var pace in Enum.GetValues<AccessPace>()) claims.Add(new(Pace: pace));
+        int read = 0;
+        void Check(string where, string? s)
+        {
+            if (s is null) return;
+            read++;
+            foreach (var id in ids) Assert.False(s.Contains(id, StringComparison.Ordinal), $"{where} names the row id '{id}': {s}");
+            Assert.False(camel.IsMatch(s), $"{where} names a field '{camel.Match(s).Value}': {s}");
+        }
+        void CheckBand(string where, AccessVerdictBand v)
+        {
+            Check(where + " generous", v.GenerousHeldOpen); Check(where + " strict", v.StrictHeldOpen); Check(where + " player", v.PlayerBody);
+            foreach (var m in v.MoreStrict) Check(where + " other strict", m.HeldOpen);
+        }
+        foreach (var e in cal.Entries.Values)
+        {
+            CheckBand(e.Id + " verdict", e.Verdict); CheckBand(e.Id + " scoped", e.ScopedVerdict); Check(e.Id + " player", e.PlayerBody);
+            foreach (var b in e.BodyVerdicts) CheckBand(e.Id + " body", b.Verdict);
+            foreach (var m in e.MoreStrict) Check(e.Id + " other strict", m.HeldOpen);
+            float? ledge = e.AppliesTo?.LedgeHeight?.Low;
+            var bodies = e.AppliesTo?.Actors ?? [];
+            foreach (var c in claims)
+            {
+                foreach (var claim in new[] { c, c with { LedgeHeight = ledge }, c with { LedgeHeight = 500 }, c with { Actor = other }, c with { Actor = other with { Gait = AccessGait.Run } },
+                                              c with { LedgeHeight = ledge, Player = LabPlayer with { Scale = 0.9f } }, c with { LedgeHeight = ledge, Player = LabPlayer }, c with { Layer = "SKYL_CLUTTER" } })
+                    CheckBand($"{e.Id} for {claim}", cal.ForScope(e.Id, claim));
+                foreach (var a in bodies)
+                    foreach (var g in Enum.GetValues<AccessGait>())
+                        CheckBand($"{e.Id} for {a with { Gait = g }}", cal.ForScope(e.Id, c with { Actor = a with { Gait = g }, Holds = e.AppliesTo!.Conditions.ToHashSet() }));
+            }
+        }
+        Assert.True(read > 500, $"only {read} sentences were read");
+        // pins: the row is named by what it measures
+        var roof = cal.ForScope(AccessBehaviours.PlayerJumpStepRoof, new AccessScopeClaim(LedgeHeight: 60, Pace: AccessPace.Run));
+        Assert.StartsWith($"The strict end 207.65 u of '{cal.Entry(AccessBehaviours.PlayerJumpStepRoof).Quantity}' is open for this use", roof.StrictHeldOpen);
+        var corridor = cal.ForScope(AccessBehaviours.NpcCorridorGap, new AccessScopeClaim());
+        Assert.StartsWith("The ends of 'the narrowest opening in a flat-faced wall 32 u deep that a walking NPC passes through, approaching on its centre line' hold only", corridor.GenerousHeldOpen);
     }
 }
