@@ -71,20 +71,31 @@ public sealed class AccessOrderRead
 
     /// <summary>Walk <paramref name="mods"/> (in load order; <paramref name="names"/> their file names). Masters are each
     /// plugin's declared masters as found in the order.</summary>
-    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names)
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names) => Walk(mods, names, null);
+
+    /// <summary>Walk <paramref name="mods"/> with some plugins' versions of some records left out (<paramref name="skip"/>: the
+    /// plugin's index in <paramref name="names"/> and the record's form key): the order as it reads with those changes undone
+    /// (plan 2.8, 10R.7). A left-out version is as if the plugin did not hold that record, so the record's winner is the
+    /// version before it; a record only that plugin holds is gone; a navmesh's links are matched again by the view.</summary>
+    public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, IReadOnlySet<(int P, FormKey Record)>? skip)
     {
         var index = names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i, StringComparer.OrdinalIgnoreCase);
         var direct = mods.Select((m, p) => (IReadOnlySet<int>)m.ModHeader.MasterReferences
             .Select(r => index.TryGetValue(r.Master.FileName.String, out var i) ? i : -1).Where(i => i >= 0 && i < p).ToHashSet()).ToList();
         var w = new AccessOrderRead(names, DetectorModel.MasterClosure(direct));
+        w._skip = skip;
         for (int p = 0; p < mods.Count; p++) w.Observe(p, mods[p]);
         return w;
     }
+
+    IReadOnlySet<(int P, FormKey Record)>? _skip;
+    bool Skip(int p, FormKey k) => _skip is { Count: > 0 } s && s.Contains((p, k));
 
     void Observe(int p, ISkyrimModGetter mod)
     {
         foreach (var rec in mod.EnumerateMajorRecords())
         {
+            if (Skip(p, rec.FormKey)) continue;
             if (Base(rec, Names[p]) is { } b) (_bases.TryGetValue(b.Key, out var l) ? l : _bases[b.Key] = new()).Add((p, b));
             else if (rec is not (IPlacedGetter or ICellGetter or INavigationMeshGetter or IWorldspaceGetter or IDialogResponsesGetter)) _otherBases.Add(rec.FormKey);
             switch (rec)
@@ -101,8 +112,15 @@ public sealed class AccessOrderRead
                     break;
             }
         }
-        foreach (var cp in LastSighting.Cells(mod))
+        foreach (var cp0 in LastSighting.Cells(mod))
         {
+            var cp = _skip is { Count: > 0 }
+                ? cp0 with
+                {
+                    Refs = cp0.Refs.Where(r => !Skip(p, r.FormKey)).ToList(), Navmeshes = cp0.Navmeshes.Where(n => !Skip(p, n.FormKey)).ToList(),
+                    DeletedRefs = cp0.DeletedRefs?.Where(d => !Skip(p, d.FormKey)).ToList(), DeletedNavmeshes = cp0.DeletedNavmeshes?.Where(d => !Skip(p, d.FormKey)).ToList(),
+                }
+                : cp0;
             foreach (var r in cp.Refs)
             {
                 _enable.Note(r); _last[r.FormKey] = (p, cp.Cell, cp.Interior);
@@ -134,7 +152,7 @@ public sealed class AccessOrderRead
         // lock records (XLOC) are not part of PlacementExtract's reference: read them off every placed object here, interior and
         // exterior (the exterior side of a load door carries the lock that keeps the player out of the interior)
         foreach (var r in mod.EnumerateMajorRecords<IPlacedObjectGetter>())
-            if (r.Lock is { } lk)
+            if (r.Lock is { } lk && !Skip(p, r.FormKey))
             {
                 var rec = Lock(lk);
                 _locks[(p, r.FormKey)] = rec;

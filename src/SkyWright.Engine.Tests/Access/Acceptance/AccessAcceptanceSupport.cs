@@ -457,8 +457,11 @@ public static class Say
 }
 
 /// <summary>The fixtures' scene source (plan 10R.7): each arm of an in-place entry, and (i) and (ii), as the fixture's own
-/// plugins in load order, with the fixture's mesh reader. The fixture plugins cannot yet be written with a unit undone, so an
-/// undo set is answered with the reason it was not built; the blame search (stage S2) extends this with the harness's undo.</summary>
+/// plugins in load order, with the fixture's mesh reader. An undo set is built by reading the arm's plugins with each unit's
+/// plugin's version of its record left out (the order reader's skip set), so the record's winner is the version before it
+/// (a record that plugin adds is gone; a removal or a move by it is undone; a navmesh's links are matched again by the view).
+/// A unit whose plugin is not in the arm, a unit that is not a record (a mesh file) or an undo the test sets in
+/// <see cref="Refuse"/> is answered with the reason it was not built.</summary>
 public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin> order, IReadOnlyList<FixturePlugin> selected,
                                        IReadOnlyList<PrimitiveMeasurement>? markers = null) : IAccessSceneSource
 {
@@ -470,10 +473,22 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
         Builds.Add((arm, undo.Count));
         var plugins = Plugins(arm);
         if (plugins is null) return new(arm, undo, [], null, $"the test scene has no setup named '{arm}'");
-        if (undo.Count > 0) return new(arm, undo, [], null, $"the test scene cannot write its plugins with {string.Join(" and ", undo.Select(u => u.Label ?? u.Cause))} undone");
+        var skip = new HashSet<(int P, Mutagen.Bethesda.Plugins.FormKey Record)>();
+        foreach (var u in undo)
+        {
+            if (Refuse.TryGetValue(u.FormKey, out var why)) return new(arm, undo, [], null, why);
+            int p = plugins.ToList().FindIndex(x => string.Equals(x.FileName, u.Plugin, StringComparison.OrdinalIgnoreCase));
+            if (u.Kind == RepairUnitKind.MeshFile || !Mutagen.Bethesda.Plugins.FormKey.TryFactory(u.FormKey, out var k))
+                return new(arm, undo, [], null, $"the test scene cannot read {u.Label ?? u.Cause} from the earlier setup's folders");
+            if (p < 0) return new(arm, undo, [], null, $"{u.Plugin} is not in this setup");
+            skip.Add((p, k));
+        }
         var reader = scene.ReaderFor(Providers(arm, plugins));
-        return new(arm, [], scene.Order.Of([.. plugins]), reader) { View = new FixtureArmView(scene, plugins, reader, markers) };
+        return new(arm, undo, scene.Order.Of([.. plugins]), reader) { View = new FixtureArmView(scene, plugins, reader, markers, skip) };
     }
+
+    /// <summary>Units (by form key) whose undo the test makes fail, with the clause the source gives.</summary>
+    public readonly Dictionary<string, string> Refuse = new(StringComparer.Ordinal);
 
     /// <summary>The providers an arm holds: its plugins' file names and the loose mods it carries.</summary>
     IReadOnlySet<string> Providers(string arm, IReadOnlyList<FixturePlugin> plugins)
