@@ -107,7 +107,7 @@ internal static class ProbeHelpPopup
             text.Children.Add(Para(help.What));
             var method = new StackPanel { Margin = new Thickness(12, 6, 0, 0) };
             foreach (var p in help.Paragraphs) method.Children.Add(Para(p));
-            text.Children.Add(new Expander { Header = "How it works", Content = method, Foreground = Theme.Brush(Theme.Text) });
+            if (help.Paragraphs.Count > 0) text.Children.Add(new Expander { Header = "How it works", Content = method, Foreground = Theme.Brush(Theme.Text) });
         }
         var scroll = new ScrollViewer { Content = text, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = true, Padding = new Thickness(0, 0, 6, 0) };
         AutomationProperties.SetName(scroll, "Help text");

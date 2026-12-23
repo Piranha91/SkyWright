@@ -38,6 +38,8 @@ internal static class ProbeNames
         "environment.occlusion" => "Wrongly hidden objects (experimental)",
         "geometry.terrain-support" => "Objects on reshaped ground",
         "functional.linked-dependencies" => "Links outside the mod's cells",
+        SkyWright.Engine.AccessKinds.NpcCheckId => "Objects NPCs can no longer reach",
+        SkyWright.Engine.AccessKinds.PlayerCheckId => "Objects the player can no longer reach",
         // the checks no scan runs (worked out from others, done by hand, or not built), titled the same way
         "functional.collective-route-connectivity" => "Pathing impediments",
         "environment.generated-output-regeneration" => "Generated files to rebuild",

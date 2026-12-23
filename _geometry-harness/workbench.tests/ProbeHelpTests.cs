@@ -29,6 +29,27 @@ public sealed class ProbeHelpTests
         Assert.True(missing.Count == 0, "no help written for: " + string.Join(", ", missing));
     }
 
+    /// <summary>The NPC access check's help before the registry lists it: what it asks, that a walk the game skips for the NPC
+    /// is a blocked walk, and what "not settled" means and why. The player check is deferred, and its help says only that.</summary>
+    [Fact]
+    public void The_NPC_access_checks_help_is_whole_and_the_player_checks_says_it_is_not_in_this_version()
+    {
+        var npc = ProbeHelp.Of(AccessRows.NpcCheckId);
+        Assert.True(npc is not null, "the NPC access check has no help");
+        Assert.StartsWith("Asks whether an NPC who could walk to", npc.What);
+        Assert.Contains("before a change can still do so after it", npc.What);
+        Assert.Contains("over the navmesh", npc.How);
+        Assert.Contains(npc.Paragraphs, p => p.StartsWith("A warning means the walk is blocked.", StringComparison.Ordinal) && p.Contains("in a single frame") && p.Contains("still counts that walk as blocked"));
+        Assert.Contains(npc.Paragraphs, p => p.StartsWith("\"Not settled\" means ", StringComparison.Ordinal) && p.Contains("The reason is listed"));
+        Assert.DoesNotContain("player", npc.What + npc.How, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(ProbeNames.Title(AccessRows.NpcCheckId));
+
+        var player = ProbeHelp.Of(AccessRows.PlayerCheckId);
+        Assert.True(player is not null, "the player access check has no help");
+        Assert.Equal(("This check is not part of this version of SkyWright.", 0), (player.What, player.Paragraphs.Count));
+        Assert.NotNull(ProbeNames.Title(AccessRows.PlayerCheckId));
+    }
+
     [Fact]
     public void Each_summary_is_at_most_two_sentences_and_each_method_is_a_short_read()
     {
@@ -36,6 +57,7 @@ public sealed class ProbeHelpTests
         {
             int n = Sentences(h.What);
             Assert.True(n is >= 1 and <= 2, $"{id}'s summary has {n} sentences: {h.What}");
+            if (id == AccessRows.PlayerCheckId) continue;                       // not in this version: it has no method to tell
             int words = Regex.Matches(h.How, @"\S+").Count;
             Assert.True(words is >= 80 and <= 260, $"{id}'s method is {words} words; it should be roughly 80 to 200");
         }
