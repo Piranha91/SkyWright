@@ -174,9 +174,10 @@ public class AccessSavedExtractionsTests
             {
                 var v = Walk(b, orderB, scope, r);
                 var (changed, same) = Changed(a, order, b, orderB);
-                Assert.Contains(orderB[0].FileName, changed);
-                Assert.True(same > 0, "every plugin's bytes changed, so nothing could be reused");
-                Assert.Equal((changed.Count, same), (r.Reads, r.Loaded));
+                // only the master's file changed: the dependents' saved extractions are the ones loaded
+                Assert.Equal([orderB[0].FileName], changed);
+                Assert.Equal(2, same);
+                Assert.Equal((1, 2), (r.Reads, r.Loaded));
                 var fresh = Reading(AccessRoomsReadingTests.Open(b, orderB, scope).View, hallB, sideB, farB);
                 Assert.Equal(fresh, Reading(v, hallB, sideB, farB));
                 Assert.NotEqual(before, fresh);
