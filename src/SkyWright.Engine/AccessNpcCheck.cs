@@ -58,7 +58,7 @@ sealed record NpcLead(NotAssessedReason? Open);
 /// <summary>A use measured in one setup: absent (the target or the named actor is not in it), or both passes.</summary>
 sealed record NpcUseMeasure(NoPreviousUseKind? Absent, NpcStepResult? Strict, NpcStepResult? Generous, string? Unbuilt = null);
 
-sealed class NpcAccessRun(AccessCheckInput input)
+sealed partial class NpcAccessRun(AccessCheckInput input)
 {
     readonly AccessCalibration _cal = input.Calibration;
     readonly Dictionary<string, AccessArmBuild> _arms = new(StringComparer.Ordinal);
@@ -114,7 +114,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         if (_arms.TryGetValue(key, out var b)) return b;
         var was = (_step, _stepArm, _stepCell);
         Step("building a setup", key, "");
-        try { b = input.Scenes!.Build(key, []); } finally { Step(was._step, was._stepArm, was._stepCell); }
+        try { b = _undo.TryGetValue(key, out var units) ? input.Scenes!.Build(AccessArms.Combined, units) : input.Scenes!.Build(key, []); } finally { Step(was._step, was._stepArm, was._stepCell); }
         if (AccessPreviousState.Parse(key)?.Kind is AccessPreviousKind.ModsOwnArm or AccessPreviousKind.MastersAlone) _built++;
         return _arms[key] = b;
     }
@@ -202,7 +202,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
         }
         var na = uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", uses.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
-        return new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { Work = new AccessWork(_built, 0), SearchWork = SearchWork() };
+        return new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { Work = Work(), SearchWork = SearchWork(), Measurements = Measurements() };
     }
 
     /// <summary>The run's configuration identity (plan 2.10, brief S2 turn 13 item 1), made once from the run's own inputs: the
@@ -268,8 +268,9 @@ sealed class NpcAccessRun(AccessCheckInput input)
         foreach (var m in StartMods(use).Where(m => !prev.Mods.Contains(m, StringComparer.OrdinalIgnoreCase)))
             cmp.Add(Compare(AccessComparisonKind.ViableVersion, AccessPreviousState.ModsOwnArm(m), c, cs, cg));
 
-        if (cg.Failed is { } lostAt && cmp.Any(x => x.Verdict == AccessComparisonVerdict.Loss))
-            return Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp);
+        // the cause search runs only on a loss already decided, and changes nothing of it (plan 13.2, 13.5)
+        if (cg.Failed is { } lostAt && cmp.FirstOrDefault(x => x.Verdict == AccessComparisonVerdict.Loss) is { } loss)
+            return Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, cs, cg);
         if (cg.Failed is null)
             return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, cs.Why), prev, cmp);
         return Done(Earlier(cg.Failed.Value, cmp), prev, cmp);
@@ -426,6 +427,7 @@ sealed class NpcAccessRun(AccessCheckInput input)
             starts.Where(s => s.Only is null || s.Only == pass).Select(s => (s.Start, ground.Reach(s.Samples, pass))).ToList();
         var reach = new Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>>
         { [AccessPass.Strict] = Reached(AccessPass.Strict), [AccessPass.Generous] = Reached(AccessPass.Generous) };
+        _reachOf[(arm, c.Use.ToString())] = (ground, reach.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value.SelectMany(x => x.Reach).ToHashSet()));
         NpcStepResult One(AccessPass pass)
         {
             var mine = starts.Where(s => s.Only is null || s.Only == pass).ToList();

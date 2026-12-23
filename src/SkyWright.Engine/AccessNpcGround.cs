@@ -294,6 +294,9 @@ public sealed class AccessNpcGround
 
     /// <summary>The underside and top of a reference's collision, and the middle of its plan (what a reason may state of the
     /// object; whether it stops a body is decided by the runs in the body's space, never by these bounds).</summary>
+    /// <summary>The world box of a reference's collision (null: it has none in this scene).</summary>
+    internal (Vector3 Min, Vector3 Max)? Bounds(int owner) => _owners.TryGetValue(owner, out var o) ? (o.Min, o.Max) : null;
+
     public (float Underside, float Top, Vector2 Middle) Extent(int owner) =>
         (_owners[owner].Min.Z, _owners[owner].Max.Z, new Vector2(_owners[owner].Min.X + _owners[owner].Max.X, _owners[owner].Min.Y + _owners[owner].Max.Y) / 2);
 

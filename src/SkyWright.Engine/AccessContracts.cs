@@ -986,6 +986,17 @@ public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedRe
 {
     /// <summary>When the budget ended before the cause was isolated (plan 13.5): among how many changes; the loss stands.</summary>
     public int? NotIsolatedAmong { get; init; }
+
+    /// <summary>The differing units the search undid, in the order it tried them (plan 2.8): those touching what the earlier
+    /// setup reached, those touching the combined setup's generous reach, then the rest.</summary>
+    public IReadOnlyList<RepairUnit> Candidates { get; init; } = [];
+
+    /// <summary>The units in every repair found, where "needed" is not proved for them (plan 2.8): "part of every repair found".</summary>
+    public IReadOnlyList<RepairUnit> InEveryRepair { get; init; } = [];
+
+    /// <summary>Where the search stopped at its budget after it had found repairs (plan 2.8: the repairs found so far are
+    /// listed and the row says where it stopped); null when it did not stop so.</summary>
+    public string? StoppedAfterRepairs { get; init; }
 }
 
 /// <summary>The two statuses a row keeps apart after --base or a recheck (plan 2.10).</summary>
