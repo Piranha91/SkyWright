@@ -24,7 +24,7 @@ namespace HarnessShared;
 // Only interior cells are walked in full: this version measures interiors (plan 2.2 "Scope"); a target outdoors is listed with
 // that reason. A reference moved out of a cell is followed by its last sighting in the combined order only; a baseline that
 // would keep a version the combined order moved elsewhere keeps it only when the mover is outside the baseline.
-public sealed class AccessOrderRead
+public sealed partial class AccessOrderRead
 {
     public IReadOnlyList<string> Names { get; }
     readonly HashSet<int>[] _closure;
@@ -56,7 +56,7 @@ public sealed class AccessOrderRead
     readonly Dictionary<FormKey, string?> _factions = new();
     readonly HashSet<FormKey> _actorTypeNpc = new();
     readonly Dictionary<FormKey, List<(int P, string? EditorId)>> _leveledNpcs = new();
-    sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted);
+    internal sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted);
     static void Note<K, V>(Dictionary<K, List<V>> d, K k, V v) where K : notnull { if (!d.TryGetValue(k, out var l)) d[k] = l = new(1); l.Add(v); }
     static bool Last<V>(List<V>? versions, Func<V, int> plugin, PluginSet? set, out V v)
     {
@@ -89,7 +89,7 @@ public sealed class AccessOrderRead
     public RoomsScope? Scope { get; }
 
     // a named-rooms reading: each interior cell's sightings whose navmeshes are read when the cell is first viewed
-    readonly Dictionary<FormKey, List<(int P, ICellGetter Cell)>> _navLater = new();
+    readonly Dictionary<FormKey, List<(int P, PluginExtract E, int Ordinal)>> _navLater = new();
     readonly object _navGate = new();
 
     /// <summary>Interior cells whose navmeshes have not been read yet (a named-rooms reading reads them when the cell is first
@@ -154,20 +154,30 @@ public sealed class AccessOrderRead
         internal readonly List<AccessBaseRecord> Bases = new();
         internal readonly List<FormKey> OtherBases = new();
         internal readonly List<object> Records = new();
-        internal readonly List<(CellPlacements Cp, ICellGetter? Later)> Cells = new();
+        /// <summary>Each cell's sighting, with the place of its cell record in the plugin (PlacementExtract.CellRecords' order)
+        /// when its navmeshes are read later (-1: read now, or never).</summary>
+        internal readonly List<(CellPlacements Cp, int Later)> Cells = new();
+        /// <summary>The cell records kept for their navmeshes, by place, while the plugin this was read from is open (null: an
+        /// extraction loaded from a saved file, which reopens the plugin through <see cref="Reopen"/>).</summary>
+        internal Dictionary<int, ICellGetter>? LaterCells;
+        /// <summary>For a loaded extraction: the plugin's cell record at a place, from the plugin file the extraction was saved for.</summary>
+        internal Func<int, ICellGetter>? Reopen;
+        internal ICellGetter LaterCell(int ordinal) =>
+            LaterCells is { } kept && kept.TryGetValue(ordinal, out var c) ? c
+            : Reopen?.Invoke(ordinal) ?? throw new InvalidOperationException($"The extraction of {Name} keeps no cell record at place {ordinal}.");
         internal bool WholeExterior;
         internal readonly List<((FormKey World, int X, int Y) Square, string Token)> Terrain = new();
         internal readonly List<(FormKey Ref, AccessLockRecord Lock, string LevelName)> Locks = new();
         internal readonly List<(FormKey Ref, FormKey Owner)> Owners = new();
     }
 
-    sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
-    sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords);
-    sealed record LeveledNpcRecord(FormKey Key, string? EditorId);
-    sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
-    sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages);
-    sealed record FactionRecord(FormKey Key, string? EditorId);
-    sealed record NpcKeywordRecord(FormKey Key);
+    internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
+    internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords);
+    internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId);
+    internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
+    internal sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages);
+    internal sealed record FactionRecord(FormKey Key, string? EditorId);
+    internal sealed record NpcKeywordRecord(FormKey Key);
 
     /// <summary>Read one plugin for <paramref name="scope"/>'s reading (null: whole).</summary>
     public static PluginExtract Extract(ISkyrimModGetter mod, string name, RoomsScope? scope)
@@ -177,7 +187,7 @@ public sealed class AccessOrderRead
         if (scope is null)
         {
             e.WholeExterior = true;
-            foreach (var cp in LastSighting.Cells(mod)) e.Cells.Add((cp, null));
+            foreach (var cp in LastSighting.Cells(mod)) e.Cells.Add((cp, -1));
             ExtractTerrain(e, mod);
             // lock records (XLOC) and owners (XOWN) are not part of PlacementExtract's reference: read them off every placed
             // object here, interior and exterior (the exterior side of a load door carries the lock that keeps the player out)
@@ -188,11 +198,15 @@ public sealed class AccessOrderRead
         // FromMod walks), each read for its references only unless the outdoors is kept whole, an interior cell kept for its
         // navmeshes later; locks and owners read off each cell's placed objects in the same pass
         e.WholeExterior = scope.ExteriorWhole;
+        e.LaterCells = new();
+        int place = 0;
         foreach (var (cell, world) in PlacementExtract.CellRecords(mod))
         {
             bool interior = cell.Flags.HasFlag(Cell.Flag.IsInteriorCell);
             var cp = PlacementExtract.FromCell(cell, world, referencesOnly: interior || !scope.ExteriorWhole);
-            e.Cells.Add((cp, cp.Interior ? cell : null));
+            if (cp.Interior) e.LaterCells[place] = cell;
+            e.Cells.Add((cp, cp.Interior ? place : -1));
+            place++;
             foreach (var r in cell.Persistent) if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o);
             foreach (var r in cell.Temporary) if (r is IPlacedObjectGetter o) ExtractRefRecord(e, o);
         }
@@ -270,7 +284,7 @@ public sealed class AccessOrderRead
         foreach (var (cp, later) in e.Cells)
         {
             ObserveCell(p, cp, e.WholeExterior);
-            if (later is not null) Note(_navLater, cp.Cell, (p, later));
+            if (later >= 0) Note(_navLater, cp.Cell, (p, e, later));
         }
         foreach (var (sq, token) in e.Terrain) _extLand[sq] = token;
         foreach (var (r, owner) in e.Owners) _owners[(p, r)] = owner;
@@ -282,7 +296,7 @@ public sealed class AccessOrderRead
     void ReadNavmeshes(FormKey cell)
     {
         if (!_navLater.Remove(cell, out var sightings)) return;
-        foreach (var (p, c) in sightings) _nav.Note(p, PlacementExtract.FromCell(c, FormKey.Null));
+        foreach (var (p, e, place) in sightings) _nav.Note(p, PlacementExtract.FromCell(e.LaterCell(place), FormKey.Null));
     }
 
     void ObserveCell(int p, CellPlacements cp, bool wholeExterior)

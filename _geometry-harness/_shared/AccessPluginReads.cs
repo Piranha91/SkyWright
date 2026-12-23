@@ -1,23 +1,43 @@
+using System.Diagnostics;
 using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
 
 namespace HarnessShared;
 
 // READING EACH PLUGIN FILE ONCE IN A RUN (plan 13.70 (1); stage S3 part a, turn 5): the arms of an evaluation share most of
 // their plugin files; each file is opened and read into its extraction (AccessOrderRead.Extract) once, and every arm replays the
-// extractions in its own order (AccessOrderRead.Walk).
+// extractions in its own order (AccessOrderRead.Walk). With a store (turn 7, item 1), a plugin whose bytes a saved extraction
+// was made from is not parsed at all: its extraction is loaded (AccessExtractStore).
 
 /// <summary>Each plugin file read once within a run and shared by every arm that loads that file (plan 13.70 (1)): the file
 /// opened once, and its extraction for a reading made once, by the file's resolved path and the name the order gives it. Each
 /// arm still replays the extractions in its own order with its own masters (AccessOrderRead.Walk), so an arm that loads a plugin
-/// from another file reads that file, and one that loads it in another place applies it there. Disposing closes the files.</summary>
-public sealed class AccessPluginReads : IDisposable
+/// from another file reads that file, and one that loads it in another place applies it there. Given a store, each extraction is
+/// first looked up by the file's SHA-256, its name and the reading, and one read afresh is saved there. Disposing closes the
+/// files.</summary>
+public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDisposable
 {
     readonly Dictionary<string, ISkyrimModGetter> _mods = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<(string Path, string Name, AccessOrderRead.RoomsScope? Scope), AccessOrderRead.PluginExtract> _ex = new();
+    readonly Dictionary<string, (string Digest, long Length, DateTime Written)> _digests = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (IEnumerator<ICellGetter> Next, List<ICellGetter> Seen)> _cells = new(StringComparer.OrdinalIgnoreCase);
+    bool _cleaned;
 
-    /// <summary>Extractions read, and asked for again and reused.</summary>
+    /// <summary>Extractions read from their plugin (parsed), asked for again in this run and reused, and loaded from the store.</summary>
     public int Reads { get; private set; }
     public int Reuses { get; private set; }
+    public int Loaded { get; private set; }
+    /// <summary>Extractions saved to the store in this run.</summary>
+    public int Saved { get; private set; }
+    /// <summary>Seconds spent hashing plugin files, loading saved extractions, parsing plugins and saving extractions.</summary>
+    public double DigestSeconds { get; private set; }
+    public double LoadSeconds { get; private set; }
+    public double ParseSeconds { get; private set; }
+    public double SaveSeconds { get; private set; }
+    /// <summary>Saved extractions that could not be used, each with why; the plugin was read again.</summary>
+    public List<AccessExtractMiss> Refused { get; } = new();
+    /// <summary>Why this run's extractions could not be saved, in one sentence (null: they were, or there is no store).</summary>
+    public string? SaveProblem { get; private set; }
 
     public ISkyrimModGetter Open(string path)
     {
@@ -26,19 +46,86 @@ public sealed class AccessPluginReads : IDisposable
             return _mods.TryGetValue(full, out var m) ? m : _mods[full] = PluginOpen.Open(full, "npcaccessprobe's arm walk");
     }
 
+    /// <summary>SHA-256 of a plugin file's bytes, hashed once per file in a run.</summary>
+    public string Digest(string path)
+    {
+        string full = Path.GetFullPath(path);
+        lock (_digests)
+        {
+            if (_digests.TryGetValue(full, out var d)) return d.Digest;
+            var sw = Stopwatch.StartNew();
+            var info = new FileInfo(full);
+            var res = (AccessExtractStore.FileDigest(full), info.Length, info.LastWriteTimeUtc);
+            DigestSeconds += sw.Elapsed.TotalSeconds;
+            return (_digests[full] = res).Item1;
+        }
+    }
+
     public AccessOrderRead.PluginExtract Extract(string path, string name, AccessOrderRead.RoomsScope? scope)
     {
-        var key = (Path.GetFullPath(path).ToLowerInvariant(), name.ToLowerInvariant(), scope);
+        string full = Path.GetFullPath(path);
+        var key = (full.ToLowerInvariant(), name.ToLowerInvariant(), scope);
         lock (_ex)
         {
             if (_ex.TryGetValue(key, out var hit)) { Reuses++; return hit; }
+            string? digest = null;
+            var sw = Stopwatch.StartNew();
+            if (store is not null)
+            {
+                digest = Digest(full);
+                sw.Restart();
+                var (saved, why) = store.Find(digest, name, scope, place => SavedCell(full, digest, name, place));
+                LoadSeconds += sw.Elapsed.TotalSeconds;
+                if (saved is not null) { Loaded++; return _ex[key] = saved; }
+                if (why is not null) Refused.Add(new AccessExtractMiss(name, why));
+            }
+            sw.Restart();
+            var e = AccessOrderRead.Extract(Open(full), name, scope);
+            ParseSeconds += sw.Elapsed.TotalSeconds;
             Reads++;
-            return _ex[key] = AccessOrderRead.Extract(Open(path), name, scope);
+            if (store is not null && SaveProblem is null)
+            {
+                sw.Restart();
+                try
+                {
+                    if (!_cleaned) { _cleaned = true; AccessSavedFile.CleanStale(Path.GetDirectoryName(store.PathOf(digest!, name, AccessOrderRead.ReadingKind(scope)))!, StaleName); }
+                    store.Save(digest!, e); Saved++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
+                {
+                    // a store that cannot be written never costs the reading: the extraction stands, and the run says so once
+                    SaveProblem = $"The plugin readings of this scan could not be saved to {store.Folder} ({ex.Message.TrimEnd('.')}), so the next scan reads these plugins again. Check that the folder exists and has free space.";
+                }
+                SaveSeconds += sw.Elapsed.TotalSeconds;
+            }
+            return _ex[key] = e;
+        }
+    }
+
+    static readonly System.Text.RegularExpressions.Regex StaleName = new(@"^.+\.extract\.(\d+)-[0-9a-f]{32}\.saving$");
+
+    /// <summary>A cell record of a plugin whose extraction was loaded, by its place in the plugin: the plugin is opened when a
+    /// walk first reads such a cell's navmeshes, and only when the file is still the one that was hashed.</summary>
+    ICellGetter SavedCell(string full, string digest, string name, int place)
+    {
+        lock (_cells)
+        {
+            var info = new FileInfo(full);
+            var was = _digests[full];
+            if (!info.Exists || info.Length != was.Length || info.LastWriteTimeUtc != was.Written)
+                throw new InvalidDataException($"{name} changed on disk while this scan was reading it ({full}); run the scan again.");
+            if (!_cells.TryGetValue(full, out var c))
+                _cells[full] = c = (PlacementExtract.CellRecords(Open(full)).Select(x => x.Cell).GetEnumerator(), new List<ICellGetter>());
+            while (c.Seen.Count <= place && c.Next.MoveNext()) c.Seen.Add(c.Next.Current);
+            if (place < 0 || place >= c.Seen.Count)
+                throw new InvalidDataException($"{name} holds no cell record at place {place}, which its saved extraction names (digest {digest[..12]}); run the scan again.");
+            return c.Seen[place];
         }
     }
 
     public void Dispose()
     {
+        lock (_cells) { foreach (var c in _cells.Values) c.Next.Dispose(); _cells.Clear(); }
         lock (_mods) { foreach (var m in _mods.Values) (m as IDisposable)?.Dispose(); _mods.Clear(); }
         lock (_ex) _ex.Clear();
     }

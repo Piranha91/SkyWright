@@ -47,10 +47,20 @@ public static class AccessNpcCheckRun
         var calibration = AccessCalibration.ReadFile(input.Calibration);
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
-        using var shared = input.SharedReads ? new AccessPluginReads() : null;
+        // with saved results each plugin's reading is saved as well, under the plugin file's digest (AccessExtractStore)
+        using var shared = input.SharedReads || input.SavedResults is not null
+            ? new AccessPluginReads(input.SavedResults is { } st ? new AccessExtractStore(Path.Combine(st, "plugins")) : null) : null;
         var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log, input.Reading, shared);
         using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log, input.CellOrder);
         var comb = source.Build(AccessArms.Combined, []);
+        void Reads(string when)
+        {
+            if (shared is null) return;
+            log($"   plugin readings {when}: {shared.Reads} parsed in {shared.ParseSeconds:0.0} s, {shared.Loaded} loaded from saved extractions in {shared.LoadSeconds:0.0} s, "
+                + $"{shared.Reuses} shared between setups; {shared.Saved} saved in {shared.SaveSeconds:0.0} s; plugin files hashed in {shared.DigestSeconds:0.0} s");
+            foreach (var m in shared.Refused) log($"   the saved extraction of {m.Plugin} was not used: {m.Why}; it was read again");
+            if (shared.SaveProblem is { } sp) log("   " + sp);
+        }
         if (!comb.Built || comb.View is not AccessReadArmView view)
             throw new InvalidDataException($"The combined arm could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
         var sharedNames = new List<string>();
@@ -84,6 +94,7 @@ public static class AccessNpcCheckRun
             log($"   saved results in {store}: keys of {saved.Rooms.Count} rooms made (setups opened {saved.OpenSeconds:0.0} s, inputs {saved.InputSeconds:0.0} s, "
                 + $"model files {saved.ModelSeconds:0.0} s ({opener.ModelsHashed:N0} hashed in {opener.HashSeconds:0.0} s), lookup {saved.LookupSeconds:0.0} s); "
                 + $"{saved.Rooms.Count - saved.Judge.Count} reused, {saved.Judge.Count} to judge{(input.SavedVerify ? " (verifying: every room judged)" : "")}");
+            Reads("for the keys");
         }
         // before the check, each judged room's walking ground in the combined arm: its samples, the seconds to build it, and the
         // seconds of one reach of each pass from all its starts, so a room the check spends long on can be told by its size
@@ -162,6 +173,12 @@ public static class AccessNpcCheckRun
             md.AppendLine($"| saved results: rooms reused / judged | {reuse.Count(r => r.Reused):N0} / {reuse.Count(r => !r.Reused):N0} |");
             md.AppendLine($"| keys: setups opened, inputs, model files ({opener.ModelsHashed:N0} hashed), lookup (s) | {N(saved.OpenSeconds)}, {N(saved.InputSeconds)}, {N(saved.ModelSeconds)} ({N(opener.HashSeconds)} reading and hashing), {N(saved.LookupSeconds)} |");
             if (saved.SaveProblem is { } sp) md.AppendLine($"| saved results not written | {sp} |");
+            if (shared is not null)
+            {
+                md.AppendLine($"| plugin readings: parsed, loaded from saved extractions, saved (s) | {shared.Reads} in {N(shared.ParseSeconds)}, {shared.Loaded} in {N(shared.LoadSeconds)}, {shared.Saved} in {N(shared.SaveSeconds)}; plugin files hashed in {N(shared.DigestSeconds)} |");
+                foreach (var m in shared.Refused) md.AppendLine($"| saved extraction not used | {m.Plugin}: {m.Why} |");
+                if (shared.SaveProblem is { } xp) md.AppendLine($"| plugin readings not saved | {xp} |");
+            }
             if (reuse.Any(r => r.SameAsSaved is not null))
                 md.AppendLine($"| verifying: fresh results byte-equal to the saved / differing | {reuse.Count(r => r.SameAsSaved == true):N0} / {reuse.Count(r => r.SameAsSaved == false):N0} |");
         }

@@ -45,7 +45,9 @@ using SkyWright.RunLog;
 //              the run and replayed in every setup's own order with its own masters
 //   --saved-results DIR  reuse each room's saved result whose key matches (its inputs in every setup, the rooms joined to it by
 //              doors, its model files' bytes, the builds, calibration, marker table and options) and save each room judged; each
-//              room's line says reused or judged again and why (also reuse.tsv); DIR must lie outside the instance and the game
+//              room's line says reused or judged again and why (also reuse.tsv); DIR must lie outside the instance and the game.
+//              Each plugin file's reading is saved there too (DIR/plugins, by the file's SHA-256, its name and the reading), so a
+//              later scan parses only plugins whose bytes changed; it implies --setups shared
 //   --saved-verify  with --saved-results: judge every room afresh and say whether each result is byte-equal to the saved one
 //   --inputs-only  write inputs.txt (each judged room's inputs in the combined and the previous arm, AccessRoomsReading) and
 //              inputs.md (time and memory) instead of running the check, so two readings can be compared
@@ -152,11 +154,12 @@ try
         : double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s
         : throw new InvalidDataException($"{key} takes a number of seconds above 0, not '{v}'.");
     if (!check && (values.ContainsKey("--heartbeat") || values.ContainsKey("--budget"))) throw new InvalidDataException("--heartbeat and --budget go with --check; leave them out of this run.");
-    string setups = values.GetValueOrDefault("--setups") ?? "separate";
+    string setups = values.GetValueOrDefault("--setups") ?? (values.ContainsKey("--saved-results") ? "shared" : "separate");
     if (setups is not ("separate" or "shared")) throw new InvalidDataException($"--setups takes separate or shared, not '{setups}'.");
     if (!check && values.ContainsKey("--setups")) throw new InvalidDataException("--setups goes with --check; leave it out of this run.");
     string? savedDir = values.TryGetValue("--saved-results", out var sd) ? Path.GetFullPath(sd) : null;
     if (!check && savedDir is not null || inputsOnly && savedDir is not null) throw new InvalidDataException("--saved-results goes with --check and not with --inputs-only; leave it out of this run.");
+    if (savedDir is not null && setups == "separate") throw new InvalidDataException("--saved-results saves each plugin's reading once for every setup, so it goes with --setups shared; leave out --setups separate.");
     if (savedVerify && savedDir is null) throw new InvalidDataException("--saved-verify compares with saved results; name their folder with --saved-results.");
     if (savedDir is not null && OutputFolderPolicy.ReadOnlyWorkRefusal(savedDir, layout) is { } savedRefusal) throw new InvalidDataException(savedRefusal);
     if (check)

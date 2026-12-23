@@ -20,7 +20,7 @@ public class AccessRoomsReadingTests
         public void Dispose() { foreach (var m in mods) (m as IDisposable)?.Dispose(); }
     }
 
-    static (AccessReadArmView View, AccessOrderRead Read) Open(Scene s, FixturePlugin[] order, AccessOrderRead.RoomsScope? scope)
+    internal static (AccessReadArmView View, AccessOrderRead Read) Open(Scene s, FixturePlugin[] order, AccessOrderRead.RoomsScope? scope)
     {
         var mods = order.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(s.Order.Paths[p.Key], AccessFixture.Rel)).ToList();
         s.Opened.Add(new Closer(mods));
@@ -35,8 +35,11 @@ public class AccessRoomsReadingTests
     /// side room's load door to a far room (not named) where a sitter for one of the hall's chairs stands, the hall's door
     /// outdoors, a solid outdoors, and an actor a later plugin moves outdoors. The later plugin moves a chair,
     /// removes another, replaces the side room's walking ground and disables the far room's door; a third plugin turns one of
-    /// the side room's outdoor doors into a plain door and deletes another.</summary>
-    static (Scene S, FixturePlugin[] Order, FixtureRoom Hall, FixtureRoom Side, FixtureRoom Far, FixtureRef SolidOut, FixtureRef ActorOut, FixtureRef Crate) Build()
+    /// the side room's outdoor doors into a plain door and deletes another. <paramref name="change"/>, when given, adds to the
+    /// master and the later plugin after everything else (so every other record keeps its key): another fixture of the same
+    /// plugins with one plugin's bytes changed.</summary>
+    internal static (Scene S, FixturePlugin[] Order, FixtureRoom Hall, FixtureRoom Side, FixtureRoom Far, FixtureRef SolidOut, FixtureRef ActorOut, FixtureRef Crate) Build(
+        Action<Scene, FixturePlugin, FixturePlugin, FixtureRoom>? change = null)
     {
         var s = new Scene("Rr1");
         var m = s.F.Master;
@@ -74,6 +77,7 @@ public class AccessRoomsReadingTests
         o.Base.SetTo(plain.Base);
         cell.Persistent.Add(o);
         cell.Persistent.Add(new PlacedObject(gone.Key, AccessFixture.Rel) { IsDeleted = true });
+        change?.Invoke(s, m, later, hall);
         return (s, [m, later, outdoors], hall, side, far, solidOut, actorOut, crate);
     }
 

@@ -81,7 +81,7 @@ public static class AccessArmOpen
         // each plugin read into its extraction (shared: once per plugin file in the run), then replayed in this arm's own order
         var read = shared is null ? AccessOrderRead.Walk(mods, names, reading)
                                   : AccessOrderRead.Walk(names, reading, p => shared.Extract(paths[p], names[p], reading));
-        Phase($"walk (read {read.ExtractSeconds:0.0} s, replay {read.ReplaySeconds:0.0} s{(shared is null ? "" : $"; shared reads so far: {shared.Reads} read, {shared.Reuses} reused")})");
+        Phase($"walk (read {read.ExtractSeconds:0.0} s, replay {read.ReplaySeconds:0.0} s{(shared is null ? "" : $"; shared reads so far: {shared.Reads} read, {shared.Reuses} reused, {shared.Loaded} loaded from saved extractions")})");
         var assets = AssetResolver.Build(lay.OverwriteDir, lay.ModsDir, lay.DataDir, cfg.EnabledMods, cfg.Archives.Archives);
         Phase("assets");
         var folders = new List<(string, string)> { ("overwrite", lay.OverwriteDir) };
