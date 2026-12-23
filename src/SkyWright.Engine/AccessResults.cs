@@ -235,15 +235,21 @@ public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState Stat
     /// the arms and selection, the inputs, the previous state, the movement setup and the evidence version.</summary>
     public static AccessSentence? Disagreement(AccessReceipt npc, AccessReceipt player)
     {
-        string? what = npc.Arm != player.Arm ? $"The NPC check measured {AccessArmSelection.Words(npc.Arm)} and the player check {AccessArmSelection.Words(player.Arm)}"
+        string? what = Unnamed(npc, "NPC") ?? Unnamed(player, "player") ?? (npc.Arm != player.Arm ? $"The NPC check measured {AccessArmSelection.Words(npc.Arm)} and the player check {AccessArmSelection.Words(player.Arm)}"
             : AccessArmSelection.Difference(npc.Arms, player.Arms, "the NPC check", "the player check") is { } arms ? arms
             : npc.InputDigest != player.InputDigest ? "The NPC check and the player check read other plugins or files"
             : npc.Baseline != player.Baseline ? "The NPC check and the player check compared against other previous load orders"
             : npc.Setup != player.Setup ? $"The NPC check ran with the movement setup {npc.Setup} and the player check with {player.Setup}"
             : npc.EvidenceVersion != player.EvidenceVersion ? $"The NPC check and the player check were made by two versions of the access checks ({npc.EvidenceVersion} and {player.EvidenceVersion})"
-            : null;
+            : null);
         return what is null ? null : new(what + ".", AccessConfigurationIdentity.SideBySideOpen);
     }
+
+    // a receipt whose result names no configuration identity leaves the previous state, the setup and the version unknown
+    static string? Unnamed(AccessReceipt r, string check) =>
+        string.IsNullOrEmpty(r.Baseline) || string.IsNullOrEmpty(r.Setup) || string.IsNullOrEmpty(r.EvidenceVersion)
+            ? $"The {check} check's result names no configuration identity, so whether the two checks measured the same load orders, movement setup and version was not established"
+            : null;
 }
 
 /// <summary>Another check's row the join may attach a finding to: its check, identity, the lost connection its saved proof
@@ -259,7 +265,16 @@ public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnec
 /// <summary>Totals of a join: warnings by distinct finding id, lost uses counted once, impacts per class, uses listed under
 /// several findings, uses blocked inside one mod, and not-assessed uses by code. Counts of uses and of warnings are separate.</summary>
 public sealed record AccessTotals(int Warnings, int LostUses, int NpcImpacts, int PlayerImpacts, int ListedUnderSeveral, int InsideOneMod,
-                                  IReadOnlyDictionary<NotAssessedCode, int> NotAssessed);
+                                  IReadOnlyDictionary<NotAssessedCode, int> NotAssessed)
+{
+    /// <summary>NPC and player uses that keep access (plan 2.10, 13.116 ruling 3).</summary>
+    public int NpcAccessible { get; init; }
+    public int PlayerAccessible { get; init; }
+
+    /// <summary>Findings hosted by another check's row (plan 2.9 (b)): counted by their host, so they are not in
+    /// <see cref="Warnings"/> (plan 13.116 ruling 3).</summary>
+    public int HostedElsewhere { get; init; }
+}
 
 /// <summary>The join's output, written into the verified bundle. <paramref name="Verified"/> is true only when both programs
 /// ran and agree; otherwise <paramref name="View"/> labels the view as one check only and says why.</summary>
@@ -274,6 +289,18 @@ public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<
     /// so a recheck refuses a comparison across identities.</summary>
     public AccessConfigurationIdentity? NpcConfiguration { get; init; }
     public AccessConfigurationIdentity? PlayerConfiguration { get; init; }
+
+    /// <summary>For a refused join (13.117 B): each check's own findings, NPC first, in a view of that check only, with no
+    /// combined count; empty otherwise.</summary>
+    public IReadOnlyList<AccessJoinResult> CheckViews { get; init; } = [];
+
+    /// <summary>Every use of the view that is not settled, with its room and its reason (plan 2.10, 11.1, 13.116 ruling 3), in
+    /// use identity order.</summary>
+    public IReadOnlyList<AccessUseResult> NotSettled { get; init; } = [];
+
+    /// <summary>Each check's coverage lines as its result wrote them (empty where that check is not in the view).</summary>
+    public IReadOnlyList<AccessCoverage> NpcCoverage { get; init; } = [];
+    public IReadOnlyList<AccessCoverage> PlayerCoverage { get; init; } = [];
 }
 
 /// <summary>One warning after a recheck: cleared only when every member's cause is measured cleared; its members' uses
