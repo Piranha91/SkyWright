@@ -120,4 +120,75 @@ public partial class AccessCalibrationTests
         });
         Assert.Equal(Because($"the count '{npcClass}' of 'npc.head-room' names both an NPC body and the lab's player"), Refused(both));
     }
+
+    static readonly string[] PlayerBodyRows =
+    [
+        AccessBehaviours.PlayerStepUp, AccessBehaviours.PlayerBodyHeight, AccessBehaviours.PlayerJumpStandingHeight, AccessBehaviours.PlayerJumpRunningHeight,
+        AccessBehaviours.PlayerJumpGap, AccessBehaviours.PlayerGapWithoutJump, AccessBehaviours.PlayerFloorSeam, AccessBehaviours.PlayerJumpCeiling,
+        AccessBehaviours.PlayerJumpStepLanding, AccessBehaviours.PlayerJumpStepRoof, AccessBehaviours.PlayerJumpRunUp, AccessBehaviours.PlayerJumpGapRunUp,
+    ];
+
+    [Fact]
+    public void The_jump_step_gap_and_head_room_rows_name_the_lab_player_each_game_recorded()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        // exactly these rows name the lab's player
+        Assert.Equal(PlayerBodyRows.Order(StringComparer.Ordinal), cal.Entries.Values.Where(e => e.PlayerBody is not null).Select(e => e.Id).Order(StringComparer.Ordinal));
+        foreach (var id in PlayerBodyRows)
+        {
+            var e = cal.Entry(id);
+            foreach (var c in e.Counts.Where(k => k.Games.Count > 0))
+            {
+                var games = c.Games.Select(g => g.Game).ToList();
+                if (c.Class.Contains("player scale 0.95 and 1.08", StringComparison.Ordinal))
+                {
+                    Assert.Null(c.Player);
+                    Assert.Contains("resized to scale 0.95 for one attempt and to scale 1.08 for the other", c.PlayerNote, StringComparison.Ordinal);
+                }
+                else Assert.Equal(LabPlayer, c.Player);
+            }
+            var claim = new AccessScopeClaim(LedgeHeight: e.AppliesTo?.LedgeHeight?.Low);
+            var none = cal.ForScope(id, claim);
+            var same = cal.ForScope(id, claim with { Player = LabPlayer });
+            var other = cal.ForScope(id, claim with { Player = LabPlayer with { Race = "High Elf", RaceForm = "0x00013743", Scale = 1.08f } });
+            Assert.Equal(e.PlayerBody, none.PlayerBody);
+            Assert.Equal(e.PlayerBody, same.PlayerBody);
+            // another body: every end open, with the sentence naming the body measured
+            Assert.True(other.Band.Generous is null && other.Band.Strict is null && other.StrictEntries.Count == 0, $"{id}: another body reads {other.Band}");
+            // the same body: an end settled on the lab's player's counts reads as before; one settled only on trials whose player was
+            // not recorded is open, and says why
+            foreach (var (side, end, by, one, sameEnd, sameHeld) in new[]
+            {
+                ("generous", none.Band.Generous, none.GenerousSettledBy, none.GenerousScope, same.Band.Generous, same.GenerousHeldOpen),
+                ("strict", none.Band.Strict, none.StrictSettledBy, none.StrictScope, same.Band.Strict, same.StrictHeldOpen),
+            })
+            {
+                if (end is null) { Assert.Null(sameEnd); continue; }
+                var scopes = by.Count > 0 ? by : one is null ? [] : new[] { one };
+                if (scopes.Any(s => s.Player == LabPlayer)) Assert.Equal(end, sameEnd);
+                else
+                {
+                    Assert.Null(sameEnd);
+                    Assert.Contains("its trials name no one recorded player body", sameHeld, StringComparison.Ordinal);
+                }
+                Assert.Contains("its trials", side == "generous" ? other.GenerousHeldOpen : other.StrictHeldOpen, StringComparison.Ordinal);
+            }
+        }
+        // pins: games c3 and c3c recorded the same body in their own start-up step, so the 60 u step reads as before for it
+        var step = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60));
+        var stepSame = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60, Player: LabPlayer));
+        Assert.Equal((64f, 64f), (step.Band.Strict, stepSame.Band.Strict));
+        Assert.Equal($"The lab's player in the trials of 'player.jump.step-landing': {LabPlayerWords} (games c3, c3c).", step.PlayerBody);
+        // the 0.95 and 1.08 attempts are named apart in the step-up row's answer
+        Assert.Contains("resized to scale 0.95", cal.ForScope(AccessBehaviours.PlayerStepUp, new AccessScopeClaim()).PlayerBody, StringComparison.Ordinal);
+        // the gap and the body height's generous end rest on the lab's player: as before for that body
+        foreach (var id in new[] { AccessBehaviours.PlayerJumpGap, AccessBehaviours.PlayerJumpRunningHeight })
+        {
+            var a = cal.ForScope(id, new AccessScopeClaim());
+            var b = cal.ForScope(id, new AccessScopeClaim(Player: LabPlayer));
+            Assert.Equal((a.Band, a.GenerousHeldOpen, a.StrictHeldOpen), (b.Band, b.GenerousHeldOpen, b.StrictHeldOpen));
+            Assert.StartsWith($"The lab's player in the trials of '{id}': {LabPlayerWords} (games ", a.PlayerBody);
+        }
+        Assert.Equal(140f, cal.ForScope(AccessBehaviours.PlayerBodyHeight, new AccessScopeClaim(Player: LabPlayer)).Band.Generous);
+    }
 }
