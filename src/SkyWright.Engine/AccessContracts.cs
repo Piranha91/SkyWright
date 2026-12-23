@@ -27,6 +27,10 @@ public static class AccessKinds
     public const string Player = "PLAYER-ACCESS";
     public static string Of(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? Npc : Player;
     public static ActorClass ClassOf(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? ActorClass.Npc : ActorClass.Player;
+    /// <summary>The registry id of each check, spelled here only.</summary>
+    public const string NpcCheckId = "functional.npc-interaction-access", PlayerCheckId = "functional.player-interaction-access";
+    public static string CheckId(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? NpcCheckId : PlayerCheckId;
+
     public static AccessCheckKind? Parse(string s) => s switch { Npc => AccessCheckKind.NpcAccess, Player => AccessCheckKind.PlayerAccess, _ => null };
 }
 
@@ -134,6 +138,22 @@ public static class AccessIdentity
         string path = RepairUnit.MeshPath(cause[MeshCausePrefix.Length..]);
         if (path.Length == 0 || path.Contains('|')) throw new ArgumentException($"the mesh cause '{cause}' of an access row identity names no path");
         return MeshCausePrefix + path;
+    }
+
+    /// <summary>Whether two row identities, or two use keys, name the same one: the only owner of that question (plan 13.117 (8)).
+    /// The text is stored and read exactly as written; compared, a plugin's file name counts in any case, as the game loads
+    /// it, and every other slot has one spelling. A text that is no whole identity equals only itself.</summary>
+    public static readonly IEqualityComparer<string> Same = new SameIdentity();
+
+    sealed class SameIdentity : IEqualityComparer<string>
+    {
+        static readonly System.Text.RegularExpressions.Regex Whole = new(
+            @"^(NPC-ACCESS|PLAYER-ACCESS)\|[a-z]+\|[0-9A-F]{6}:[^|:]+\|(player|npcs-in-room|[0-9A-F]{6}:[^|:]+)\|(-|[0-9A-F]{6}:[^|:]+)(\|(unknown|mesh:[^|]+|[0-9A-F]{6}:[^|:]+))?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        public bool Equals(string? a, string? b) =>
+            string.Equals(a, b, StringComparison.Ordinal)
+            || a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase) && Whole.IsMatch(a) && Whole.IsMatch(b);
+        public int GetHashCode(string s) => StringComparer.OrdinalIgnoreCase.GetHashCode(s);
     }
 
     /// <summary>The class a use key belongs to, or null when the key is not a whole access use key in its canonical form
