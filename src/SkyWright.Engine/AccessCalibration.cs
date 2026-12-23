@@ -410,12 +410,17 @@ public sealed class AccessCalibration
         string? gw = v.Band.Generous is { } g ? Why("generous", g, gBy) : null;
         string? sw = v.Band.Strict is { } st ? Why("strict", st, sBy) : null;
         var more = v.MoreStrict.Select(m => m.Value is { } mv && Why("strict", mv, By(Array.Empty<AccessTrialScope>(), m.Scope)) is { } w ? new AccessScopedEnd(null, false, null, w) : m).ToList();
+        // an end already open keeps its reason, and a caller at this pace also reads what each count at this pace that is held
+        // open did show (reviewer, turn 13 item 5 point 1)
+        string? WithHeld(string? reason) => held.Count == 0 ? reason
+            : reason is null ? string.Join(" ", held) : reason + string.Concat(held.Where(h => !reason.Contains(h, StringComparison.Ordinal)).Select(h => " " + h));
         static IReadOnlyList<AccessTrialScope> Only(IReadOnlyList<AccessTrialScope> by, AccessPace p) =>
             by.Where(s => s.Pace == p).ToList() is { Count: > 0 } l ? l : Array.Empty<AccessTrialScope>();
         return v with
         {
             Band = new AccessBand(gw is null ? v.Band.Generous : null, gw is null && v.Band.GenerousInclusive, sw is null ? v.Band.Strict : null, sw is null && v.Band.StrictInclusive),
-            GenerousHeldOpen = gw ?? v.GenerousHeldOpen, StrictHeldOpen = sw ?? v.StrictHeldOpen,
+            GenerousHeldOpen = gw ?? (v.Band.Generous is null ? WithHeld(v.GenerousHeldOpen) : v.GenerousHeldOpen),
+            StrictHeldOpen = sw ?? (v.Band.Strict is null ? WithHeld(v.StrictHeldOpen) : v.StrictHeldOpen),
             GenerousScope = gw is null && v.Band.Generous is not null ? At(gBy) : null, StrictScope = sw is null && v.Band.Strict is not null ? At(sBy) : null,
             GenerousSettledBy = gw is null ? Only(v.GenerousSettledBy, pace) : Array.Empty<AccessTrialScope>(),
             StrictSettledBy = sw is null ? Only(v.StrictSettledBy, pace) : Array.Empty<AccessTrialScope>(),

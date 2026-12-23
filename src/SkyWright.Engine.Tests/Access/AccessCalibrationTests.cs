@@ -2124,4 +2124,34 @@ public partial class AccessCalibrationTests
             }
         }
     }
+
+    [Fact]
+    public void A_caller_at_a_pace_reads_what_each_held_open_count_at_that_pace_showed_on_an_end_already_open()
+    {
+        // reviewer, turn 13 item 5 point 1: where a count at the caller's pace is held open and the end it bears on is already open
+        // (kept open by the row), the caller still reads the count's sentence on that side, after the row's own reason
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        int checkedSides = 0;
+        foreach (var id in new[] { AccessBehaviours.PlayerJumpStepLanding, AccessBehaviours.PlayerJumpStepRoof })
+        {
+            var e = cal.Entry(id);
+            var plain = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 60));
+            Assert.Null(plain.Band.Generous);
+            foreach (var pace in new[] { AccessPace.Run, AccessPace.Standing })
+            {
+                var held = e.Counts.Where(k => k.HeldOpen is not null && k.Scope?.Pace == pace).Select(k => k.HeldOpen!).Distinct().ToList();
+                Assert.NotEmpty(held);
+                var v = cal.ForScope(id, new AccessScopeClaim(LedgeHeight: 60, Pace: pace));
+                Assert.Null(v.Band.Generous);
+                Assert.StartsWith(plain.GenerousHeldOpen!, v.GenerousHeldOpen);
+                foreach (var h in held) { Assert.Contains(h, v.GenerousHeldOpen, StringComparison.Ordinal); checkedSides++; }
+                // each sentence once
+                foreach (var h in held) Assert.Equal(v.GenerousHeldOpen!.IndexOf(h, StringComparison.Ordinal), v.GenerousHeldOpen.LastIndexOf(h, StringComparison.Ordinal));
+            }
+        }
+        Assert.True(checkedSides >= 6, $"only {checkedSides} held sentences were checked");
+        // a caller stating no pace reads the row's own reason alone, as before
+        var none = cal.ForScope(AccessBehaviours.PlayerJumpStepLanding, new AccessScopeClaim(LedgeHeight: 60));
+        Assert.Equal(cal.ForVerdict(AccessBehaviours.PlayerJumpStepLanding).GenerousHeldOpen, none.GenerousHeldOpen);
+    }
 }
