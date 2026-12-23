@@ -15,7 +15,7 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 // result through it as through the fixtures' own source (FixtureSceneSource), which builds each arm from the fixture's plugin
 // lists directly.
 
-public class AccessRealScenesTests
+public partial class AccessRealScenesTests
 {
     // the answers as saved, without the search counters: how many reaches serve the uses depends on the order the source lists
     // them in, not on what either source reads
@@ -26,6 +26,8 @@ public class AccessRealScenesTests
     sealed class FixtureOpener(Scene s, bool shapesThrow = false) : IAccessArmOpener
     {
         public readonly List<string> Opened = new();
+        /// <summary>This opener cannot read a setup's plugins again with a change left out.</summary>
+        public bool NoSecondReading;
         public AccessOpenedArm Open(string label, IReadOnlyList<string> plugins, IReadOnlyList<string> mods, string? candidatePath)
         {
             Opened.Add(label);
@@ -33,12 +35,15 @@ public class AccessRealScenesTests
             var paths = plugins.Select(p => byName[p]).ToList();
             var opened = paths.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(p, AccessFixture.Rel)).ToList();
             var read = AccessOrderRead.Walk(opened, plugins.ToList());
-            var reader = s.ReaderFor(plugins.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            var reader = s.ReaderFor(plugins.Concat(mods).ToHashSet(StringComparer.OrdinalIgnoreCase));
             AccessShapeRead Shape(string path) => shapesThrow ? throw new IOException("the archive holding the model is damaged")
                 : reader(path) is { } f
                 ? new AccessShapeRead(path, f.Provider, AccessSceneBuilder.FactsSha256(f), f, null)
                 : new AccessShapeRead(path, null, null, null, "no file of this path is in the load order");
-            return new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened));
+            return new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
+            {
+                Undone = NoSecondReading ? null : skip => read.Undone(skip, p => AccessOrderRead.Extract(opened[p], plugins[p], null)),
+            };
         }
     }
 
@@ -54,11 +59,12 @@ public class AccessRealScenesTests
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
                                          new AccessArmRef(AccessArms.Combined, "candidate.json"),
-                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
+                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], []))
+                                                 .Concat(s.LooseMods.Select(m => new AccessArmSelectionMod(m, [], [m]))).ToList());
         var opener = new FixtureOpener(s, shapesThrow);
         var (table, _) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
         var source = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
-                                          order.Select(p => p.FileName).ToList(), [], opener, table, judge);
+                                          order.Select(p => p.FileName).ToList(), s.LooseMods, opener, table, judge);
         s.Opened.Add(source);
         return (fixture, fixture with { Scenes = source, Arms = source.Selection }, source, opener);
     }
@@ -256,7 +262,7 @@ public class AccessRealScenesTests
         var unit = RepairUnit.MeshFile(strip.FileName, "clutter\\chair.nif");
         var undone = source.Build(AccessArms.Combined, [unit]);
         Assert.False(undone.Built);
-        Assert.Contains("cannot yet rebuild a setup with", undone.Failure);
+        Assert.Contains("was not told which earlier setup to put", undone.Failure);
         var unknown = source.Build("ii:nosuchmod.esp", []);
         Assert.False(unknown.Built);
         Assert.Contains("selected no mod named", unknown.Failure);

@@ -29,8 +29,13 @@ public sealed class NavViews
         list.Add(new NavSighting(plugin, cp.Cell, cp.Navmeshes, cp.DeletedNavmeshes ?? (IReadOnlyList<DeletedNavmesh>)Array.Empty<DeletedNavmesh>()));
     }
 
-    /// <summary>The cell's navmesh as the plugins <paramref name="include"/> admits resolve it.</summary>
-    public NavView Make(FormKey cell, Func<int, bool> include)
+    /// <summary>The cells noted in which a plugin files <paramref name="navmesh"/> (or its deletion).</summary>
+    public IReadOnlyList<FormKey> CellsHolding(FormKey navmesh) =>
+        _obs.Where(c => c.Value.Any(o => o.Navs.Any(n => n.FormKey == navmesh) || o.Dels.Any(d => d.FormKey == navmesh))).Select(c => c.Key).ToList();
+
+    /// <summary>The cell's navmesh as the plugins <paramref name="include"/> admits resolve it, without the versions
+    /// <paramref name="without"/> names (a plugin and a navmesh: as if the plugin did not hold it; null: none).</summary>
+    public NavView Make(FormKey cell, Func<int, bool> include, Func<int, FormKey, bool>? without = null)
     {
         var map = new Dictionary<string, int>(StringComparer.Ordinal); var geo = new Dictionary<string, NavmeshGeometry>(StringComparer.Ordinal);
         var removed = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -39,11 +44,12 @@ public sealed class NavViews
             if (!include(o.Plugin)) continue;
             foreach (var n in o.Navs)
             {
+                if (without?.Invoke(o.Plugin, n.FormKey) == true) continue;
                 string key = n.FormKey.ToString();
                 if (n.Deleted) { map.Remove(key); geo.Remove(key); removed[key] = o.Plugin; }
                 else { map[key] = o.Plugin; geo[key] = n; removed.Remove(key); }
             }
-            foreach (var d in o.Dels) { string key = d.FormKey.ToString(); map.Remove(key); geo.Remove(key); removed[key] = o.Plugin; }
+            foreach (var d in o.Dels) { if (without?.Invoke(o.Plugin, d.FormKey) == true) continue; string key = d.FormKey.ToString(); map.Remove(key); geo.Remove(key); removed[key] = o.Plugin; }
         }
         var tris = new List<NavTriangle>();
         foreach (var nv in geo.Values)

@@ -194,6 +194,20 @@ public sealed partial class AccessOrderRead
             return e;
         }
 
+        /// <summary>The plugin's versions of <paramref name="records"/> among its placed references, navmeshes and base records
+        /// (navmeshes read later left out), without those <paramref name="skip"/> names: what decides these records in an order.</summary>
+        internal PluginExtract Only(IReadOnlySet<FormKey> records, Func<FormKey, bool> skip)
+        {
+            bool Not(FormKey k) => !records.Contains(k) || skip(k);
+            var e = new PluginExtract { Name = Name, Scope = Scope, Masters = Masters, WholeExterior = WholeExterior };
+            e.Bases.AddRange(Bases.Where(b => !Not(b.Key)));
+            foreach (var (cp, _) in Cells)
+                if (cp.Refs.Any(r => !Not(r.FormKey)) || cp.Navmeshes.Any(n => !Not(n.FormKey))
+                    || cp.DeletedRefs is { } dr && dr.Any(d => !Not(d.FormKey)) || cp.DeletedNavmeshes is { } dn && dn.Any(d => !Not(d.FormKey)))
+                    e.Cells.Add((Without(cp, Not), -1));
+            return e;
+        }
+
         /// <summary>The cell at a place read for its navmeshes, as this extraction holds it.</summary>
         internal CellPlacements LaterPlacements(int ordinal)
         {
@@ -201,7 +215,7 @@ public sealed partial class AccessOrderRead
             return _without is { } skip ? Without(cp, skip) : cp;
         }
 
-        static CellPlacements Without(CellPlacements cp, Func<FormKey, bool> skip) => cp with
+        internal static CellPlacements Without(CellPlacements cp, Func<FormKey, bool> skip) => cp with
         {
             Refs = cp.Refs.Where(r => !skip(r.FormKey)).ToList(), Navmeshes = cp.Navmeshes.Where(n => !skip(n.FormKey)).ToList(),
             DeletedRefs = cp.DeletedRefs?.Where(d => !skip(d.FormKey)).ToList(), DeletedNavmeshes = cp.DeletedNavmeshes?.Where(d => !skip(d.FormKey)).ToList(),
@@ -387,7 +401,7 @@ public sealed partial class AccessOrderRead
     public AccessLockRecord? LockOf(int p, FormKey reference) => _locks.GetValueOrDefault((p, reference));
 
     /// <summary>Where a reference's last sighting in this order stands (null: no plugin places it).</summary>
-    public (int P, FormKey Cell, bool Interior)? LastOf(FormKey reference) => _last.TryGetValue(reference, out var l) ? l : null;
+    public (int P, FormKey Cell, bool Interior)? LastOf(FormKey reference) => Of(reference)._last.TryGetValue(reference, out var l) ? l : null;
 
     /// <summary>A reference's winning record in the combined order, interior or exterior, with its plugin (null: no plugin
     /// places it, or it is deleted).</summary>
@@ -403,10 +417,11 @@ public sealed partial class AccessOrderRead
         (_interior.GetValueOrDefault(cell) ?? new()).SelectMany(x => x.Cp.Refs).Where(r => !r.Deleted);
 
     /// <summary>A base record's last version in this order, with its plugin (null: none the scene reads).</summary>
-    public (int P, AccessBaseRecord B)? BaseLastOf(FormKey baseKey) => _bases.TryGetValue(baseKey, out var l) ? l[^1] : null;
+    public (int P, AccessBaseRecord B)? BaseLastOf(FormKey baseKey) => Of(baseKey)._bases.TryGetValue(baseKey, out var l) ? l[^1] : null;
 
     /// <summary>The enable parent a reference's last version names (null: none, or no plugin places the reference).</summary>
-    public FormKey? EnableParentOf(FormKey reference) => _enable.Facts(reference)?.Parent;
+    public FormKey? EnableParentOf(FormKey reference) => EnableFactsOf(reference)?.Parent;
+    EnableFacts? EnableFactsOf(FormKey reference) => Of(reference)._enable.Facts(reference);
 
     /// <summary>Exterior references by their last sighting (R null: deleted).</summary>
     public IReadOnlyDictionary<FormKey, (int P, FormKey World, PlacedRef? R)> ExteriorRefs => _ext;
@@ -429,7 +444,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>Whether an exterior reference is there at load, by its enable chain in this order (Resolved false: the chain is
     /// not read to the end).</summary>
-    public EnableResolution PresenceOf(FormKey reference) => EnableState.Resolve(reference, _enable.Facts);
+    public EnableResolution PresenceOf(FormKey reference) => EnableState.Resolve(reference, EnableFactsOf);
 
     /// <summary>A lock record as stored: Mutagen's LockLevel carries the level byte (255 when it needs a key).</summary>
     public static AccessLockRecord Lock(ILockDataGetter l) =>
@@ -506,7 +521,7 @@ public sealed partial class AccessOrderRead
     public AccessBaseRecord? BaseIn(FormKey baseKey, PluginSet set)
     {
         AccessBaseRecord? b = null;
-        if (_bases.TryGetValue(baseKey, out var l)) foreach (var (p, rec) in l) if (set.Has(p)) b = rec;
+        if (Of(baseKey)._bases.TryGetValue(baseKey, out var l)) foreach (var (p, rec) in l) if (set.Has(p)) b = rec;
         return b;
     }
 
@@ -525,13 +540,13 @@ public sealed partial class AccessOrderRead
         }
         // a later plugin of the set that moved the reference to another cell takes it out here
         foreach (var k in refs.Keys.ToList())
-            if (_last.TryGetValue(k, out var last) && last.Cell != cell && set.Has(last.P) && last.P > refs[k].P) refs[k] = (last.P, null);
+            if (LastOf(k) is { } last && last.Cell != cell && set.Has(last.P) && last.P > refs[k].P) refs[k] = (last.P, null);
 
         var memo = new Dictionary<FormKey, EnableResolution>();
         EnableFacts? Facts(FormKey k)
         {
             if (refs.TryGetValue(k, out var v)) return v.R is { } r ? new EnableFacts(r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite) : null;
-            return _enable.Facts(k);
+            return EnableFactsOf(k);
         }
         var list = new List<ViewRef>();
         foreach (var (k, (p, r)) in refs.Where(x => x.Value.R is { } w && (only is null || only(w))).OrderBy(x => x.Key.ToString(), StringComparer.Ordinal))
@@ -539,14 +554,15 @@ public sealed partial class AccessOrderRead
             if (r is null) continue;
             var pres = EnableState.Resolve(k, Facts, memo);
             // a chain through a parent the set does not decide (its winning version is outside the set) is not settled
-            if (pres.ViaParent && r.EnableParent is { } parent && !refs.ContainsKey(parent) && _last.TryGetValue(parent, out var lp) && !set.Has(lp.P))
+            if (pres.ViaParent && r.EnableParent is { } parent && !refs.ContainsKey(parent) && LastOf(parent) is { } lp && !set.Has(lp.P))
                 pres = pres with { Resolved = false };
             list.Add(new ViewRef(r, p, r.Base is { } bk ? BaseIn(bk, set) : null, pres, _locks.GetValueOrDefault((p, k))));
         }
         if (only is not null) return new View(cell, set, list, NoNav, [], []);
         NavView nav;
-        if (Scope is null) nav = _nav.Make(cell, set.Has);
-        else lock (_navGate) { ReadNavmeshes(cell); nav = _nav.Make(cell, set.Has); }
+        Func<int, FormKey, bool>? without = _undo is { } u ? (p, k) => u.Skip.Contains((p, k)) : null;
+        if (Scope is null) nav = _nav.Make(cell, set.Has, without);
+        else lock (_navGate) { ReadNavmeshes(cell); nav = _nav.Make(cell, set.Has, without); }
         var (navs, why) = matchLinks ? MatchLinks(nav, set)
             : (nav.Geo.Values.Select(g => new AccessViewNavmesh(g, Names[nav.Map[g.FormKey.ToString()]])).ToList(), (IReadOnlyList<string>)[]);
         return new View(cell, set, list, nav, navs, why);
@@ -618,7 +634,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>Where a load door's last sighting among <paramref name="set"/>'s plugins stands (null: none of them places it).</summary>
     public (int P, FormKey Cell, bool Interior)? DoorLastOf(FormKey door, PluginSet? set) =>
-        set is null ? LastOf(door) : Last(_doorLast.GetValueOrDefault(door), x => x.P, set, out var v) ? v : null;
+        set is null ? LastOf(door) : Last(Of(door)._doorLast.GetValueOrDefault(door), x => x.P, set, out var v) ? v : null;
 
     /// <summary>The population of one cell in the combined view: every use with why it is in, every candidate left out.</summary>
     public (List<AccessCandidateUse> Uses, List<AccessExcludedCandidate> Out) Population(View combined,
@@ -747,9 +763,9 @@ public sealed partial class AccessOrderRead
     public IEnumerable<AccessExcludedCandidate> OutdoorNamed(IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named)
     {
         foreach (var (t, _) in named)
-            if (_last.TryGetValue(t, out var l) && !l.Interior)
+            if (LastOf(t) is { } l && !l.Interior)
                 yield return new AccessExcludedCandidate(AccessCheckKind.NpcAccess, t.ToString(), l.Cell.ToString(), AccessExclusionReason.OutdoorTarget, "the named reference is outdoors");
-            else if (!_last.ContainsKey(t))
+            else if (LastOf(t) is null)
                 yield return new AccessExcludedCandidate(AccessCheckKind.NpcAccess, t.ToString(), "-", AccessExclusionReason.NamedTargetNotPlaced, "no plugin of the order places the named reference");
     }
 

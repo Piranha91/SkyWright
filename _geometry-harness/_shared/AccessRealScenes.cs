@@ -12,8 +12,10 @@ namespace HarnessShared;
 // AccessArmSynthesis makes from them; each arm is opened whole by an IAccessArmOpener (npcaccessprobe opens it from the MO2
 // instance with the census's own code, AccessArmOpen; a test opens fixture plugins) and walked by AccessOrderRead, so a
 // synthesised arm's references, exterior doors and moved references are its own and never borrowed from the candidate's walk.
-// An arm it cannot build, and every undo set (not yet performed here), is answered through AccessArmBuild.Failure, the
-// interface's not-assessed route, with the reason; it never returns an empty arm as if it were read.
+// An undo set is answered over the arm it is asked of: that arm's own walk with each record put back to the version the earlier
+// setup has (AccessOrderRead.Undone) and each replaced model read from the earlier setup's files, and every change checked
+// against the earlier setup before the setup is given. An arm it cannot build, and an undo it cannot perform, is answered through
+// AccessArmBuild.Failure, the interface's not-assessed route, with the reason; it never returns an empty arm as if it were read.
 
 /// <summary>One arm opened whole: its walk, its plugins in load order (their paths), how it reads a model file (its own folders
 /// and archives), which folder provides each of its plugins, and what to close when the source is done.</summary>
@@ -27,6 +29,9 @@ public sealed record AccessOpenedArm(AccessOrderRead Read, IReadOnlyList<ISkyrim
     /// <summary>The setup's winning model files, for comparing two setups (null: each model as <see cref="Shape"/> reads it, the
     /// same file when its provider and content are the same).</summary>
     public Func<string, AccessModelFile?>? File { get; init; }
+
+    /// <summary>This setup's walk without some plugins' versions of some records (AccessOrderRead.Undone; null: the opener cannot).</summary>
+    public Func<IReadOnlySet<(int P, FormKey Record)>, AccessOrderRead>? Undone { get; init; }
 
     /// <summary>This setup as the comparison of two setups reads it.</summary>
     public AccessArmSide Side(string id) => new(id, Read, Paths, File ?? (model => Shape(model) is not { Provider: { } who } r ? null
@@ -49,6 +54,10 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     readonly Dictionary<string, AccessArmBuild> _built = new(StringComparer.Ordinal);
     readonly Dictionary<string, AccessArmBuild> _byIdentity = new(StringComparer.Ordinal);
     readonly List<IDisposable> _owners = new();
+    /// <summary>The setups opened, by the name they were asked for: what an undo starts from and goes back to.</summary>
+    readonly Dictionary<string, AccessOpenedArm> _opened = new(StringComparer.Ordinal);
+    /// <summary>Every setup asked for with changes put back, in order, and the seconds giving it took (its rooms are read after).</summary>
+    public readonly List<(AccessArmBuild Build, double Seconds)> Undone = new();
     AccessOpenedArm? _combined, _previousArm;
     AccessArmBuild? _previous;
 
@@ -112,8 +121,7 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
 
     public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo)
     {
-        if (undo.Count > 0)
-            return new(arm, undo, [], null, $"npcaccessprobe cannot yet rebuild a setup with {string.Join(" and ", undo.Select(u => u.Label ?? u.Cause))} undone");
+        if (undo.Count > 0) return new(arm, undo, [], null, $"the scan was not told which earlier setup to put {Words(undo)} back to");
         if (_built.TryGetValue(arm, out var b)) return b;
         var sw = Stopwatch.StartNew();
         string how;
@@ -127,13 +135,78 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
         return _built[arm] = b;
     }
 
+    static string Word(RepairUnit u) => u.Label ?? u.Cause;
+    static string Words(IEnumerable<RepairUnit> undo) => string.Join(" and ", undo.Select(Word));
+
+    /// <summary>The setup <paramref name="arm"/> with every change of <paramref name="undo"/> put back to what the earlier setup
+    /// <paramref name="baseline"/> has, everything else as in <paramref name="arm"/>: a record without the versions of the plugins
+    /// the earlier setup lacks, however many of them changed it; a replaced model read from the earlier setup's files. Refused as a
+    /// whole, naming the change and why, when one of them cannot be put back or does not then read as in the earlier setup.</summary>
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline)
+    {
+        if (undo.Count == 0) return Build(arm, undo);
+        var sw = Stopwatch.StartNew();
+        AccessArmBuild b;
+        try { b = PutBack(arm, undo, baseline); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { b = new(arm, undo, [], null, $"the plugins could not be read again ({ex.Message.TrimEnd('.')})"); }
+        Undone.Add((b, sw.Elapsed.TotalSeconds));
+        return b;
+    }
+
+    AccessArmBuild PutBack(string arm, IReadOnlyList<RepairUnit> undo, string baseline)
+    {
+        AccessArmBuild Refused(string why) => new(arm, undo, [], null, why);
+        if (undo.Select(u => u.Problem()).FirstOrDefault(p => p is not null) is { } problem) return Refused(problem.TrimEnd('.'));
+        if (Build(arm, []) is { Built: false } na) return Refused($"the setup itself could not be read: {na.Failure}");
+        if (Build(baseline, []) is { Built: false } nb) return Refused($"the earlier setup could not be read: {nb.Failure}");
+        AccessOpenedArm now = _opened[arm], was = _opened[baseline];
+        static string Id(string path) => Path.GetFullPath(path).ToLowerInvariant();
+        var theirs = was.Paths.Select(Id).ToHashSet(StringComparer.Ordinal);
+        var added = Enumerable.Range(0, now.Paths.Count).Where(i => !theirs.Contains(Id(now.Paths[i]))).ToList();
+
+        if (undo.FirstOrDefault(u => u.Kind != RepairUnitKind.MeshFile && !now.Read.Names.Contains(u.Plugin, StringComparer.OrdinalIgnoreCase)) is { } stray)
+            return Refused($"{stray.Plugin}, whose change {Word(stray)} is, is not in this setup");
+        var records = undo.Where(u => u.Kind != RepairUnitKind.MeshFile).Select(u => (Unit: u, Key: FormKey.TryFactory(u.FormKey, out var k) ? k : (FormKey?)null)).ToList();
+        if (records.FirstOrDefault(r => r.Key is null) is { Unit: { } nameless }) return Refused($"{nameless.FormKey} names no record");
+        var read = now.Read;
+        if (records.Count > 0)
+        {
+            if (now.Undone is null) return Refused("this setup's plugins cannot be read again with a change left out");
+            read = now.Undone(records.SelectMany(r => added.Select(p => (p, r.Key!.Value))).ToHashSet());
+        }
+        foreach (var (u, k) in records)
+        {
+            var rooms = u.Kind == RepairUnitKind.NavmeshRecord ? now.Read.RoomsOfNavmesh(k!.Value).Concat(was.Read.RoomsOfNavmesh(k.Value)).Distinct().ToList() : [];
+            if (u.Kind == RepairUnitKind.NavmeshRecord && rooms.Count == 0) return Refused($"no room this scan has read holds {Word(u)}");
+            var before = now.Read.Winning(u.Kind, k!.Value, rooms); var after = read.Winning(u.Kind, k.Value, rooms); var earlier = was.Read.Winning(u.Kind, k.Value, rooms);
+            if (before == earlier) return Refused($"{Word(u)} is the same in the earlier setup, so there is nothing to put back");
+            if (after != earlier)
+                return Refused($"{Word(u)} would then come from {after?.Plugin ?? "no plugin"}, and the earlier setup has {(earlier is { } e ? $"{e.Plugin}'s own version of it" : "none")}");
+        }
+
+        var files = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var u in undo.Where(u => u.Kind == RepairUnitKind.MeshFile))
+        {
+            string model = RepairUnit.MeshPath(u.FormKey);
+            var mine = now.Shape(model); var before = was.Shape(model);
+            if (!string.Equals(mine.Provider, u.Plugin, StringComparison.OrdinalIgnoreCase)) return Refused($"{model} comes from {mine.Provider ?? "no mod"} in this setup, not from {u.Plugin}");
+            if (before.Facts is null) return Refused($"the earlier setup's {model} could not be read ({before.UnreadWhy})");
+            if (before.ContentSha256 is { } sha && sha == mine.ContentSha256) return Refused($"{model} is the same file in the earlier setup, so there is nothing to put back");
+            files.Add(model);
+        }
+        AccessOpenedArm From(string model) => files.Contains(RepairUnit.MeshPath(model)) ? was : now;
+        static string DigestIn(AccessOpenedArm a, string model) => a.ModelDigest?.Invoke(model) ?? (a.Shape(model) is var r ? AccessModelIdentity.Of(r.Provider, r.ContentSha256, r.UnreadWhy) : "");
+        var undone = now with { Read = read, Undone = null, File = null, Shape = model => From(model).Shape(model), ModelDigest = model => DigestIn(From(model), model) };
+        return Over(arm, undone, quiet: true) with { Undone = undo };
+    }
+
     (AccessArmBuild, string) BuildArm(string arm)
     {
         if (arm == AccessArms.Combined) return Opened(arm, Combined(), $"opened, {Combined().Paths.Count} plugins");
         var prevState = AccessPreviousState.Parse(arm);
         if (arm == _o.Previous.Arm || prevState is { Kind: AccessPreviousKind.Arm } pa && pa.Arm == _o.Previous.Arm)
         {
-            if (_previous is { } known) return (known with { Arm = arm }, $"the same as {known.Arm}");
+            if (_previous is { } known) { _opened[arm] = _opened[known.Arm]; return (known with { Arm = arm }, $"the same as {known.Arm}"); }
             var opened = _previousArm = Keep(_opener.Open(_o.Previous.Arm, _prev.Plugins, _prev.Mods, _o.Previous.Candidate));
             var r = Opened(arm, opened, $"opened, {opened.Paths.Count} plugins");
             _previous = r.Item1;
@@ -157,7 +230,7 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
             ? AccessArmSynthesis.ArmI(_o, _prev.Plugins, _prev.Mods, _cand.Plugins, _cand.Mods, names, MastersOf, label)
             : AccessArmSynthesis.ArmII(_o.Selection.First(s => s.Mod == names[0]), _cand.Plugins, _cand.Mods, MastersOf, BaseGamePlugins.IsBaseGame, comb.ProviderOf, label);
         if (syn.Refusal is { } why) return (Failed(arm, why.TrimEnd('.')), "not built: " + why);
-        if (_byIdentity.TryGetValue(syn.Identity, out var same)) return (same with { Arm = arm }, $"the same plugins and folders as {same.Arm}");
+        if (_byIdentity.TryGetValue(syn.Identity, out var same)) { _opened[arm] = _opened[same.Arm]; return (same with { Arm = arm }, $"the same plugins and folders as {same.Arm}"); }
         var arms = Keep(_opener.Open(label, syn.Plugins, syn.Mods, null));
         var (built, how) = Opened(arm, arms, $"opened as {label}, {arms.Paths.Count} plugins");
         _byIdentity[syn.Identity] = built;
@@ -170,15 +243,24 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
 
     (AccessArmBuild, string) Opened(string arm, AccessOpenedArm a, string how)
     {
-        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, CollisionLayerTable.Of(a.Mods), _markers, Judge, JudgeOrder)
+        _opened[arm] = a;
+        return (Over(arm, a), how);
+    }
+
+    readonly Dictionary<IReadOnlyList<ISkyrimModGetter>, CollisionLayerTable> _layers = new(ReferenceEqualityComparer.Instance);
+
+    AccessArmBuild Over(string arm, AccessOpenedArm a, bool quiet = false)
+    {
+        if (!_layers.TryGetValue(a.Mods, out var layers)) layers = _layers[a.Mods] = CollisionLayerTable.Of(a.Mods);
+        var view = new AccessReadArmView(a.Read, a.Read.Combined, a.Shape, layers, _markers, Judge, JudgeOrder)
         {
             JudgeNow = () => Judge,
             StateChange = arm == AccessArms.Combined ? cell => StateChange?.Invoke(cell) : null,
-            Progress = Progress is { } p ? line => p($"   [{arm}] {line}") : null,
+            Progress = !quiet && Progress is { } p ? line => p($"   [{arm}] {line}") : null,
             ModelDigest = a.ModelDigest ?? (model => a.Shape(model) is var r ? AccessModelIdentity.Of(r.Provider, r.ContentSha256, r.UnreadWhy) : ""),
         };
         AccessMeshReader meshes = path => a.Shape(path).Facts;
-        return (new AccessArmBuild(arm, [], a.Paths, meshes) { View = view }, how);
+        return new AccessArmBuild(arm, [], a.Paths, meshes) { View = view };
     }
 
     static AccessArmBuild Failed(string arm, string why) => new(arm, [], [], null, why);
@@ -335,6 +417,9 @@ public sealed class AccessReadArmView : IAccessArmView
         }
         return _arrivals.TryGetValue(cell, out var res) ? res : [];
     }
+
+    /// <summary>The plugin whose version of a reference is its last in this setup, a removal included.</summary>
+    public string? WinnerPlugin(FormKey reference) => _read.LastOf(reference) is { } l ? _read.Names[l.P] : null;
 
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 

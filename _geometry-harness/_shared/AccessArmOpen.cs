@@ -161,7 +161,11 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
         var providers = arm.Cfg.Plugins.ToDictionary(p => p.Name, p => p.Provider, StringComparer.OrdinalIgnoreCase);
         return new AccessOpenedArm(arm.Read, arm.Mods, arm.Cfg.OrderedPaths.ToList(), model => Shape(arm, model),
                                    p => providers.TryGetValue(p, out var pv) ? pv : null, arm)
-        { ModelDigest = model => Digest(arm, model), File = arm.File };
+        {
+            ModelDigest = model => Digest(arm, model), File = arm.File,
+            Undone = skip => arm.Read.Undone(skip, p => shared is null ? AccessOrderRead.Extract(arm.Mods[p], arm.Names[p], reading)
+                                                                       : shared.Extract(arm.Cfg.OrderedPaths[p], arm.Names[p], reading)),
+        };
     }
 
     readonly Dictionary<string, string> _digests = new(StringComparer.OrdinalIgnoreCase);
