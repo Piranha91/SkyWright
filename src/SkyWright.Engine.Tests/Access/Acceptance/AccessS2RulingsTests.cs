@@ -69,4 +69,25 @@ public class AccessS2RulingsTests
     [Fact]
     public void A_new_chair_not_settled_with_its_mod_and_masters_alone_is_not_settled_with_that_setups_reason() =>
         Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (SeatOpenSideUnmeasured crate)", NewChair("Ar4", Closed.OutsideAndUnsettledAlone).Line);
+
+    // ---- Codex 18:22 (c): the same pattern at a seat -------------------------------------------------------------------------
+
+    [Fact]
+    public void Walking_ground_behind_a_wall_beside_a_seat_earns_no_credit_however_wide_the_entry_band_is()
+    {
+        // Two walls box the chair in the north-east corner in, 66 units in front of it. With an entry band of 110 units the hall
+        // beyond the wall lies in the band; no body walks from there to the chair.
+        var s = new Scene("Ar0");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        var p = s.F.Plugin("Walls");
+        p.Wall(hall, new Vector2(880, 512), new Vector2(880, 350)); p.Wall(hall, new Vector2(872, 350), new Vector2(1024, 350));
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.TestPath()))!.AsObject();
+        var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.SeatEntryOffWalkingGround);
+        row["strict"] = 110; row["generous"] = 110;
+        var cal = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-wide-entry-band.json", allowTest: true);
+        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p]) with { Calibration = cal }), chair));
+        Assert.Equal("Accessible", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]) with { Calibration = cal }), chair));
+    }
 }

@@ -1030,7 +1030,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     SeatSideOpening SideOpening(AccessNpcGround g, int seatRef, SeatApproach sd, Dictionary<AccessPass, List<(AccessStart Start, IReadOnlySet<int> Reach)>> reach)
     {
         var nearS = Near(g, sd.Edge, BandOf(AccessPass.Strict), g.Body(AccessPass.Strict).StepUp);
-        if (nearS.Any(k => reach[AccessPass.Strict].Any(r => r.Reach.Contains(k)))
+        if (nearS.Any(k => reach[AccessPass.Strict].Any(r => r.Reach.Contains(k)) && OnThisSide(g, k, sd, AccessPass.Strict, seatRef))
             && !g.StoppersAt(sd.Stand, AccessPass.Strict, seatRef).Any()
             && !g.StoppersOn(sd.Stand, new Vector3(sd.Marker.X, sd.Marker.Y, sd.Stand.Z), AccessPass.Strict, seatRef).Any())
             return SeatSideOpening.Open;
@@ -1060,6 +1060,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // whether a reach comes within one raster square of an allowed entry's edge (the use point reached at all)
         bool AtUse(HashSet<int> r, AccessPass pass) => stands.Any(a => Near(g, a.Edge, AccessNpcGround.Step, g.Body(pass).StepUp).Any(r.Contains));
         string place = view.Place(g.Scene.Cell.ToString());
+            var by = reached.Where(r => near.Any(k => r.Reach.Contains(k) && (stop >= 0 || OnThisSide(g, k, a, pass, seatRef)))).Select(r => r.Start).ToList();
+            if (by.Count == 0) continue;
         foreach (var u in g.Scene.Unread)
         {
             if (u.KnownBounds is null) continue;
@@ -1115,6 +1117,13 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (g.StoppersAt(a.Stand, AccessPass.Strict, seatRef, unread: false).Concat(g.StoppersAt(a.Edge, AccessPass.Strict, seatRef, unread: false))
                      .FirstOrDefault(-1) is var w && w >= 0)
                     return Wall(w);
+    /// <summary>Whether walking ground within the entry band is on the seat's side of anything between them (Codex 18:22 (c)): the
+    /// strict pass needs a clear way for the body from it to where the body stands at the entry, since a band wider than the
+    /// body reaches past a wall beside the seat. The generous pass takes any ground in the band: how an NPC crosses the stretch
+    /// off its walking ground is not measured, so it never claims a loss on it.</summary>
+    static bool OnThisSide(AccessNpcGround g, int sample, SeatApproach a, AccessPass pass, int seatRef) =>
+        pass == AccessPass.Generous || g.Clear(g.Samples[sample].P, a.Stand, pass, seatRef);
+
             // a solid across the route: the one standing most often on the edge of the strict reach
             if (g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).FirstOrDefault(-1) is var across && across >= 0)
                 return Wall(across);
