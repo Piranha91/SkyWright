@@ -15,7 +15,7 @@ static class AccessSaved
     public const string Hall = "000C01:Chairs.esp";
     const string Arm = AccessArms.Combined;
 
-    static AccessConfigurationIdentity Config() => Cfg() with { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Wall.esp"], [])) };
+    internal static AccessConfigurationIdentity Config() => Cfg() with { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Wall.esp"], [])) };
 
     public static AccessCheckResult NpcResult() => new ResultBuilder(AccessCheckKind.NpcAccess, Config())
         .Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])).Lost(Npc("000A02"), new Rep([Wall], Restores: [Edge(1, 2)]))

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Findings;
 using Workbench;
 using Xunit;
 
@@ -77,6 +78,19 @@ public sealed class AccessFilterTests : IDisposable
         var cellar = AccessLines.Of(v, Nothing, null, new(AccessSaved.Cellar, null)).Select(l => l.Text).ToList();
         Assert.Contains(cellar, t => t.StartsWith("1 interaction could not be settled, for 1 reason", StringComparison.Ordinal));
         Assert.Single(v.NotSettled, g => cellar.Contains(g.Words.Text));
+    }
+
+    [Fact]
+    public void Under_a_check_only_that_checks_interactions_not_settled_are_counted()
+    {
+        AccessCheckFile Checked(AccessCheckKind kind, params AccessUse[] open) => AccessSaved.File(kind,
+            open.Aggregate(new ResultBuilder(kind, AccessSaved.Config()), (r, use) => r.NotAssessedAt(use, ResultBuilder.First(kind))).Build());
+        var v = AccessRows.Of(AccessJoinStep.Make(Checked(AccessCheckKind.NpcAccess, ResultBuilder.Npc("000A01"), ResultBuilder.Npc("000A02")),
+                                                  Checked(AccessCheckKind.PlayerAccess, ResultBuilder.Player("000A03")), []));
+        string? Said(string? check) => AccessTally.NotSettled(v, new(null, check)).Words;
+        Assert.StartsWith("3 interactions could not be settled", Said(null));
+        Assert.StartsWith("2 interactions could not be settled", Said(AccessKinds.NpcCheckId));
+        Assert.StartsWith("1 interaction could not be settled", Said(AccessKinds.PlayerCheckId));
     }
 
     [Fact]
