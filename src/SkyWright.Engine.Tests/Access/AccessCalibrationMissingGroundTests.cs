@@ -5,31 +5,31 @@ using Xunit;
 namespace SkyWright.Engine.Tests.Access.Contracts;
 
 /// <summary>Missing or unlinked walking ground (turn 16 item 3): an NPC that stayed at its start says so for the layouts it was tried
-/// in, and nowhere else is a seat out of reach on foot because of it.</summary>
+/// in, and nowhere else is a seat out of reach on foot because of it; there the answer is one sentence that says what is not known.</summary>
 public partial class AccessCalibrationTests
 {
     /// <summary>The layout and the start of the reviewer's gap games.</summary>
     static readonly IReadOnlySet<string> ReviewersGap = Holding(AccessScopeConditions.SingleColumnGround, AccessScopeConditions.StartedWithAiOn);
-    const string FarGapOpen = "Not settled: an NPC was found across a 400 u gap in the lab; how is being measured.";
+    const string StartOpen = "Not settled: in one lab room an NPC that had just been enabled walked across 400 units with no navmesh, and one whose package a script call then re-evaluated stayed at its start; which of the two an NPC already in the room resembles is being measured.";
+    const string InRoomOpen = "Not settled: how an NPC that is in the room when it loads meets a break in the navmesh has not been measured yet, and the lab's other starts did not agree: in one lab room an NPC that had just been enabled walked across 400 units with no navmesh, and one whose package a script call then re-evaluated stayed at its start.";
+    const string StartsDisabledOpen = "Not settled: how an NPC that starts disabled and is enabled later in play meets a break in the navmesh has not been measured yet, and the lab's other starts did not agree: in one lab room an NPC that had just been enabled walked across 400 units with no navmesh, and one whose package a script call then re-evaluated stayed at its start.";
+    const string LayoutOpen = "Not settled: the lab tried broken navmesh in a few rooms only, and too few of its trials, or none, had this use's navmesh, pace and NPC; in one of those rooms an NPC that had just been enabled walked across 400 units with no navmesh, so the break alone does not show whether this NPC gets across.";
     static readonly string[] MissingGroundRows = [AccessBehaviours.NpcWalkingGroundMissingTriangles, AccessBehaviours.NpcWalkingGroundUnlinkedEdges, AccessBehaviours.NpcWalkingGroundGap];
 
     [Fact]
-    public void No_reader_gets_out_of_reach_for_missing_walking_ground_outside_the_measured_layouts()
+    public void Missing_walking_ground_is_answered_in_the_measured_layouts_alone_and_else_with_one_sentence_that_says_why()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string cut = AccessBehaviours.NpcWalkingGroundMissingTriangles, link = AccessBehaviours.NpcWalkingGroundUnlinkedEdges, gap = AccessBehaviours.NpcWalkingGroundGap;
-        void Open(string id, AccessScopeClaim claim, string use)
+        void Open(string id, AccessScopeClaim claim, string says, string use, int tried = 0)
         {
             var walk = cal.WalkFor(id, claim);
-            Assert.True(walk.Walk == AccessWalkAnswer.Open, $"'{id}' for {use} reads as {walk.Walk}");
-            Assert.StartsWith(FarGapOpen, walk.Open, StringComparison.Ordinal);
-            if (id == link) Assert.StartsWith(FarGapOpen, cal.AnswerFor(id, claim.Holds ?? NoConditions).Open, StringComparison.Ordinal);
+            Assert.True((walk.Walk, walk.Open, walk.Counts.Count) == (AccessWalkAnswer.Open, says, tried), $"'{id}' for {use} reads as {walk.Walk}: {walk.Open}");
+            if (id == link) Assert.Equal(((string?)null, says), cal.AnswerFor(id, claim.Holds ?? NoConditions));
             else
             {
                 var v = cal.ForScope(id, claim);
-                Assert.Equal(NoEnd, v.Band);
-                Assert.StartsWith(FarGapOpen, v.GenerousHeldOpen, StringComparison.Ordinal);
-                Assert.StartsWith(FarGapOpen, v.StrictHeldOpen, StringComparison.Ordinal);
+                Assert.Equal((NoEnd, says, says), (v.Band, v.GenerousHeldOpen, v.StrictHeldOpen));
             }
         }
         // the layout and the start of each row, and the values it was tried at
@@ -38,32 +38,105 @@ public partial class AccessCalibrationTests
             (cut, LabGround.ToArray(), [16, 64, 256]), (gap, ReviewersGap.ToArray(), [312]),
             (link, [AccessScopeConditions.LinksRemovedSharedVertices, StdWalker, .. LabGround], [null]), (link, [AccessScopeConditions.DoubledVerticesUnlinked, StdWalker, .. LabGround], [null]),
         ];
+        var starts = AccessScopeConditions.NpcStarts;
         foreach (var (id, holds, tried) in rows)
             foreach (var u in tried)
             {
                 AccessScopeClaim Use(IEnumerable<string> h) => new(Holds: Holding(h.ToArray()), Pace: AccessPace.Walk, Value: u);
-                Assert.Equal(AccessWalkAnswer.Blocked, cal.WalkFor(id, Use(holds)).Walk);
-                Open(id, new AccessScopeClaim(Pace: AccessPace.Walk, Value: u), $"{u} u with nothing stated");
-                Assert.Empty(cal.WalkFor(id, new AccessScopeClaim(Pace: AccessPace.Walk, Value: u)).Counts);
-                // each condition of the layout and of the start is needed, also when every other known one is stated
-                foreach (var missing in holds.Where(h => h != StdWalker))
-                    Open(id, Use(id == link ? holds.Where(h => h != missing) : AccessScopeConditions.All.Where(h => h != missing)), $"{u} u without '{missing}'");
+                Assert.Equal((AccessWalkAnswer.Blocked, (string?)null), (cal.WalkFor(id, Use(holds)).Walk, cal.WalkFor(id, Use(holds)).Open));
+                Open(id, new AccessScopeClaim(Pace: AccessPace.Walk, Value: u), StartOpen, $"{u} u with nothing stated");
+                // each condition of the layout and of the start is needed, also when every other known one that is no start is stated
+                foreach (var missing in holds.Where(h => id == link || h != StdWalker))
+                    Open(id, Use(id == link ? holds.Where(h => h != missing) : AccessScopeConditions.All.Where(h => h != missing && (!starts.Contains(h) || holds.Contains(h)))),
+                         starts.Contains(missing) ? StartOpen : LayoutOpen, $"{u} u without '{missing}'");
+                // the two starts no trial had, alone and beside the start of the trials; and a use that states two starts states none
+                string mine = holds.Single(starts.Contains);
+                foreach (var h in new[] { holds, holds.Where(h => h != mine) })
+                {
+                    Open(id, Use(h.Append(AccessScopeConditions.InRoomWhenLoaded)), InRoomOpen, "an NPC in the room when it loads");
+                    Open(id, Use(h.Append(AccessScopeConditions.StartsDisabled)), StartsDisabledOpen, "an NPC that starts disabled");
+                }
+                Open(id, Use(holds.Append(AccessScopeConditions.JustEnabledNoPackageEvaluation)), StartOpen, "two starts");
             }
-        // the width the NPC was found across, and any other that was not tried, in the measured layout too
+        // the width the NPC walked across, and any other that was not tried, in the measured layout too
         foreach (float u in new[] { 1f, 32, 100, 255, 313, 400, 1000 })
         {
-            Open(cut, new AccessScopeClaim(Holds: LabGround, Pace: AccessPace.Walk, Value: u), $"{u} u");
-            Open(gap, new AccessScopeClaim(Holds: ReviewersGap, Pace: AccessPace.Walk, Value: u), $"{u} u");
+            // 32 u was tried once in one older game, which settles nothing
+            Open(cut, new AccessScopeClaim(Holds: LabGround, Pace: AccessPace.Walk, Value: u), LayoutOpen, $"{u} u", u == 32 ? 1 : 0);
+            Open(gap, new AccessScopeClaim(Holds: ReviewersGap, Pace: AccessPace.Walk, Value: u), LayoutOpen, $"{u} u");
         }
-        // a reader that states nothing at all
+        // a reader that states nothing at all, or no width
         foreach (var id in new[] { cut, gap })
         {
             Assert.Equal((NoEnd, (float?)null, (float?)null), (cal.ForVerdict(id).Band, cal.GenerousEnd(id), cal.StrictEnd(id)));
-            Assert.StartsWith(FarGapOpen, cal.ForVerdict(id).GenerousHeldOpen, StringComparison.Ordinal);
-            Assert.StartsWith(FarGapOpen, cal.ForVerdict(id).StrictHeldOpen, StringComparison.Ordinal);
+            Assert.Equal((StartOpen, StartOpen), (cal.ForVerdict(id).GenerousHeldOpen, cal.ForVerdict(id).StrictHeldOpen));
+            Assert.Equal((AccessWalkAnswer.Open, StartOpen), (cal.WalkFor(id, new AccessScopeClaim()).Walk, cal.WalkFor(id, new AccessScopeClaim()).Open));
         }
         Assert.All(MissingGroundRows, id => Assert.False(cal.IsSettled(id)));
-        Assert.All(MissingGroundRows, id => Assert.Contains("The wider question is open: in one other layout an NPC that a script call had just enabled walked across a 400 u gap", cal.Entry(id).Known, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_two_starts_no_trial_had_are_fields_with_no_row_and_give_not_settled_for_the_island_layouts_too()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcWalkingGroundFarGap;
+        string[] future = [AccessScopeConditions.InRoomWhenLoaded, AccessScopeConditions.StartsDisabled];
+        Assert.All(future, f => Assert.True(AccessScopeConditions.All.Contains(f)));
+        Assert.All(cal.Entries.Values, e => Assert.DoesNotContain(e.Counts.SelectMany(c => c.Conditions).Concat(e.AppliesTo?.Conditions ?? []), future.Contains));
+        foreach (var (lane, layout, start, _, _) in IslandLanes)
+        {
+            void Open(string says, params string[] h)
+            {
+                var w = cal.WalkFor(id, new AccessScopeClaim(Holds: Holding(h), Pace: AccessPace.Walk));
+                Assert.True((w.Walk, w.Open, w.Counts.Count) == (AccessWalkAnswer.Open, says, 0), $"{lane} with {string.Join("; ", h)} reads as {w.Walk}: {w.Open}");
+            }
+            foreach (var h in new[] { new[] { layout, StdWalker }, [layout, StdWalker, start] })
+            {
+                Open(InRoomOpen, [.. h, future[0]]);
+                Open(StartsDisabledOpen, [.. h, future[1]]);
+            }
+            Open(StartOpen, layout, StdWalker);
+            Open(StartOpen, layout, StdWalker, AccessScopeConditions.StartedWithPackageEvaluation, AccessScopeConditions.JustEnabledNoPackageEvaluation);
+            Open(LayoutOpen, StdWalker, start);
+            Open(LayoutOpen, layout, start);
+        }
+    }
+
+    [Fact]
+    public void The_open_sentence_takes_no_other_evidence_with_it()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        // the broken link keeps its own trials and its own answer, and the sentence does not speak of it
+        var link = cal.Entry(AccessBehaviours.NpcWalkingGroundUnlinkedEdges);
+        Assert.Equal([(0, 6), (0, 4)], link.Counts.Where(c => c.Conditions.Count > 0).Select(c => (c.Numerator, c.Denominator)));
+        foreach (var s in new[] { StartOpen, InRoomOpen, StartsDisabledOpen, LayoutOpen })
+        {
+            Assert.DoesNotContain("link", s, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("console", s, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("up to", s, StringComparison.Ordinal);
+            Assert.True(s.StartsWith("Not settled: ", StringComparison.Ordinal) && s.IndexOf('.') == s.Length - 1, s);
+        }
+        // a measured obstruction of the walk blocks it on its own evidence, however the NPC started
+        string wall = AccessBehaviours.NpcWallOnWalkingGround;
+        foreach (var start in AccessScopeConditions.NpcStarts.Append(null))
+        {
+            var w = cal.WalkFor(wall, new AccessScopeClaim(Holds: Holding([AccessScopeConditions.FullWidthBoxNoLayer, StdWalker, .. start is null ? Array.Empty<string>() : [start]]), Pace: AccessPace.Walk));
+            Assert.Equal((AccessWalkAnswer.Blocked, (string?)null), (w.Walk, w.Open));
+            Assert.Contains(cal.AfterWalk(w), a => a.MovedPastAfterHold > 0);
+        }
+    }
+
+    [Fact]
+    public void The_sentences_stand_in_the_island_row_and_a_row_held_open_without_them_is_refused()
+    {
+        string far = AccessBehaviours.NpcWalkingGroundFarGap, cut = AccessBehaviours.NpcWalkingGroundMissingTriangles;
+        Assert.Equal(Because($"'{cut}' is held open by '{AccessBehaviours.NpcSeatUseSideEntry}', which does not say what is not settled"),
+                     Refused(ShippedWith(cut, o => o["openBecauseOf"] = AccessBehaviours.NpcSeatUseSideEntry)));
+        foreach (var part in new[] { "start", "inRoom", "startsDisabled", "layout" })
+        {
+            Assert.Contains("does not say in one sentence what is not settled", Refused(ShippedWith(far, o => o["notSettled"]!.AsObject().Remove(part))), StringComparison.Ordinal);
+            Assert.Contains("does not say in one sentence what is not settled", Refused(ShippedWith(far, o => o["notSettled"]![part] = "The NPC does not get across.")), StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -130,8 +203,6 @@ public partial class AccessCalibrationTests
         Assert.Equal((4, 4, 0, 0), (s.Numerator, s.Denominator, s.Conditions.Count, s.Attempts.Count));
         Assert.Equal([("S1", 2), ("S2", 2)], s.Games.Select(g => (g.Game, g.Trials)));
         Assert.NotNull(s.HeldOpen);
-        string cut = AccessBehaviours.NpcWalkingGroundMissingTriangles;
-        Assert.Contains($"'{cut}' is held open by '{AccessBehaviours.NpcSeatUseSideEntry}', which ", Refused(ShippedWith(cut, o => o["openBecauseOf"] = AccessBehaviours.NpcSeatUseSideEntry)), StringComparison.Ordinal);
         Assert.All(MissingGroundRows, r => Assert.Equal(e.Id, cal.Entry(r).OpenBecauseOf));
     }
 }

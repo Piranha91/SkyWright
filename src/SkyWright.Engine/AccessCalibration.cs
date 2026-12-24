@@ -346,6 +346,11 @@ public static class AccessScopeConditions
     /// <summary>The NPC was started by script calls: enabled, its AI switched on, then told by an explicit call to evaluate its package.
     /// Whether such a call equals the evaluation the game makes by itself is not known, so a check never states this for an NPC in play.</summary>
     public const string StartedWithPackageEvaluation = "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package";
+    /// <summary>The NPC is in the room when the room loads. No row has trials of it. A placed record's "starts disabled" flag alone cannot
+    /// establish how an NPC started in a save, so a check does not fill this field or the next from that flag.</summary>
+    public const string InRoomWhenLoaded = "the NPC is in the room when it loads";
+    /// <summary>The NPC starts disabled and is enabled in play. No row has trials of it; see <see cref="InRoomWhenLoaded"/> for the flag.</summary>
+    public const string StartsDisabled = "the NPC starts disabled and is enabled later in play";
     /// <summary>The walking ground is one column wide from side to side, as in every lane whose NPC stayed at its start.</summary>
     public const string SingleColumnGround = "the walking ground on both sides is a single column of triangle pairs from side to side";
     /// <summary>The NPC was started by script calls: enabled, then its AI switched on, and no call told it to evaluate its package.</summary>
@@ -358,14 +363,21 @@ public static class AccessScopeConditions
     public const string StartedWithAiOn = "the NPC's AI was already on when it was switched on, with no package evaluation";
     /// <summary>Lane S081: the NPC's sit began before the box and went through it.</summary>
     public const string BoxBeforeChair81 = "before the chair stands a box 160 u wide and 34 u deep, its outer face 81 u from the chair's centre";
+    /// <summary>The ways an NPC may have started. A use states one: a use that states two has not said how its NPC started.</summary>
+    public static readonly IReadOnlySet<string> NpcStarts = new HashSet<string>(StringComparer.Ordinal)
+        { StartedWithPackageEvaluation, JustEnabledNoPackageEvaluation, StartedWithAiOn, InRoomWhenLoaded, StartsDisabled };
     /// <summary>The layouts whose solid stands before the seat itself. Such a solid's depth is no depth of an obstacle across the way: the
     /// game's move may land inside it and the NPC still sit.</summary>
     public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
         { BoxBeforeChair81, MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
-        { TwoWidePieces400Apart, TwoNarrowPieces256Apart, JustEnabledNoPackageEvaluation, SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
+        { InRoomWhenLoaded, StartsDisabled, TwoWidePieces400Apart, TwoNarrowPieces256Apart, JustEnabledNoPackageEvaluation, SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
+
+/// <summary>What an open answer about missing walking ground says, one plain sentence for each reason: how the NPC started was not stated
+/// (or two starts were), it is in the room when it loads, it starts disabled, or too few trials, or none, had its layout, pace and body.</summary>
+public sealed record AccessNotSettled(string Start, string InRoom, string StartsDisabled, string Layout);
 
 /// <summary>One game of a count: its name (the lab's run tag, one launch of the game) and how many of the count's trials ran in it.</summary>
 public sealed record AccessGameTrials(string Game, int Trials);
@@ -446,9 +458,11 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     /// <summary>What the trials of a row resting on a single game saw ("seen"); never an answer, null for any other row.</summary>
     public string? Seen { get; init; }
     public string? Scope { get; init; }
-    /// <summary>The open row that keeps the wider question of this one open ("openBecauseOf" in the file); null where the row names none. Every
-    /// open answer of this row begins with that row's own sentence.</summary>
+    /// <summary>The row that keeps the wider question of this one open ("openBecauseOf" in the file); null where the row names none. Every
+    /// open answer of this row is one of that row's own sentences (<see cref="NotSettled"/>).</summary>
     public string? OpenBecauseOf { get; init; }
+    /// <summary>What an open answer of this row, and of every row it keeps open, says ("notSettled" in the file); null for any other row.</summary>
+    public AccessNotSettled? NotSettled { get; init; }
     public IReadOnlyList<AccessObservation> Observations { get; init; } = [];
     /// <summary>Whether the entry's ends rest on this lab's games and follow the lab's rule: a shipped threshold with an end
     /// that the file's "earlierSourceRows" does not name. Decided by that named source, never by the counts (plan 13.25 (1)).</summary>
@@ -503,18 +517,23 @@ public sealed partial class AccessCalibration
         Entries = entries.ToDictionary(kv => kv.Key, kv => Wider(Plain(kv.Value), entries), StringComparer.Ordinal);
     }
 
-    /// <summary>The sentence of the open row that keeps this row's wider question open, or null; the sentence stands in that row alone.</summary>
-    static string? WiderQuestion(AccessCalibrationEntry e, IReadOnlyDictionary<string, AccessCalibrationEntry> entries) =>
-        e.OpenBecauseOf is { } row ? entries[row].Counts.First(k => k.HeldOpen is not null).HeldOpen : null;
+    /// <summary>The one sentence an open answer of this row says for a use that states <paramref name="holds"/>, or null for a row that
+    /// has none: first what the use says of the NPC's start, or that it does not say it, then the layout. The sentences stand in one row alone.</summary>
+    static string? NotSettled(AccessCalibrationEntry e, IReadOnlyDictionary<string, AccessCalibrationEntry> entries, IReadOnlySet<string>? holds) =>
+        (e.OpenBecauseOf is { } row ? entries[row] : e).NotSettled is not { } s ? null
+        : holds is null ? s.Start : holds.Contains(AccessScopeConditions.InRoomWhenLoaded) ? s.InRoom : holds.Contains(AccessScopeConditions.StartsDisabled) ? s.StartsDisabled
+        : holds.Count(AccessScopeConditions.NpcStarts.Contains) == 1 ? s.Layout : s.Start;
 
-    static AccessCalibrationEntry Wider(AccessCalibrationEntry e, IReadOnlyDictionary<string, AccessCalibrationEntry> entries) => e with { Verdict = Lead(WiderQuestion(e, entries), e.Verdict) };
+    /// <summary>The sentence for a use that states more than one start of the NPC to a row whose answer hangs on it: no trial is that use's own.</summary>
+    string? TwoStarts(AccessCalibrationEntry e, IReadOnlySet<string>? holds) =>
+        holds is not null && holds.Count(AccessScopeConditions.NpcStarts.Contains) > 1 ? NotSettled(e, Entries, holds) : null;
 
-    /// <summary>An open answer of a row, led by the sentence of the row that keeps its wider question open.</summary>
-    string? Lead(AccessCalibrationEntry e, string? open) => open is not null && WiderQuestion(e, Entries) is { } wider ? $"{wider} {open}" : open;
+    static AccessCalibrationEntry Wider(AccessCalibrationEntry e, IReadOnlyDictionary<string, AccessCalibrationEntry> entries) =>
+        e.OpenBecauseOf is null ? e : e with { Verdict = Unsettled(NotSettled(e, entries, null), e.Verdict) };
 
-    /// <summary>A band open at both ends, each reason led by <paramref name="wider"/>; a band with an end is a measured answer and stays as it is.</summary>
-    static AccessVerdictBand Lead(string? wider, AccessVerdictBand v) => wider is null || v.Band is { Generous: not null } or { Strict: not null } ? v
-        : v with { GenerousHeldOpen = $"{wider} {v.GenerousHeldOpen}", StrictHeldOpen = $"{wider} {v.StrictHeldOpen}" };
+    /// <summary>A band open at both ends says <paramref name="sentence"/>; a band with an end is a measured answer and stays as it is.</summary>
+    static AccessVerdictBand Unsettled(string? sentence, AccessVerdictBand v) => sentence is null || v.Band is { Generous: not null } or { Strict: not null } ? v
+        : v with { GenerousHeldOpen = sentence, StrictHeldOpen = sentence };
 
     /// <summary>Each row's id and the words a caller reads for it, longest id first.</summary>
     readonly IReadOnlyList<(string Id, string Words)> Names;
@@ -566,9 +585,9 @@ public sealed partial class AccessCalibration
         if (e.Type == AccessEntryType.Category) return Plain(e.ScopedVerdict);
         if (e.Status == "points")
         {
-            var p = e.AppliesTo is not null && OutsideScope(id, e.Row, e.AppliesTo, claim) is { } unmet ? HeldForScope(unmet, e.MoreStrict) : AtPoint(e, claim);
+            var p = TwoStarts(e, claim?.Holds) is { } two ? HeldForScope(two, e.MoreStrict) : e.AppliesTo is not null && OutsideScope(id, e.Row, e.AppliesTo, claim) is { } unmet ? HeldForScope(unmet, e.MoreStrict) : AtPoint(e, claim);
             if (claim?.Player is { } body) p = ForPlayer(id, e.Unit ?? "", p, body);
-            return Lead(WiderQuestion(e, Entries), Plain(p with { PlayerBody = e.PlayerBody }));
+            return Unsettled(NotSettled(e, Entries, claim?.Holds), Plain(p with { PlayerBody = e.PlayerBody }));
         }
         var v = e.AppliesTo is null ? e.ScopedVerdict
             : OutsideScope(id, e.Row, e.AppliesTo, claim) is { } outside ? HeldForScope(outside, e.MoreStrict)
@@ -814,10 +833,11 @@ public sealed partial class AccessCalibration
             return (null, Plain($"'{id}' was seen as '{e.Seen}' in {Attempts(e)}, short of the lab's rule of at least four attempts across at least two games, so it is not settled."));
         if (e.Status == "cases")
         {
+            if (TwoStarts(e, holds) is { } two) return (null, two);
             var (answer, open) = AnswerOfCase(e, holds);
-            return (answer, answer is null ? Lead(e, Plain(open)) : open);
+            return (answer, answer is null ? NotSettled(e, Entries, holds) ?? Plain(open) : open);
         }
-        if (e.Status != "measured") return (null, Lead(e, Plain($"'{id}' has not been settled by the lab's trials.")));
+        if (e.Status != "measured") return (null, NotSettled(e, Entries, holds) ?? Plain($"'{id}' has not been settled by the lab's trials."));
         if (e.AppliesTo?.Conditions.FirstOrDefault(c => !holds.Contains(c)) is { } missing)
             return (null, Plain($"The answer to '{id}' holds only under the condition of its trials '{missing}'; that was not stated for this use, so it is open here."));
         return (e.ScopedAnswer, null);
@@ -914,8 +934,8 @@ public sealed partial class AccessCalibration
             var layerKeys = entries.Values.Where(e => e.Layer is not null).GroupBy(e => (e.Layer, e.Actor, e.Effect)).FirstOrDefault(g => g.Count() > 1);
             if (layerKeys is not null) throw Refuse(source, $"two behaviours state what {layerKeys.Key.Layer} does for one actor and effect");
             foreach (var e in entries.Values.Where(e => e.OpenBecauseOf is not null))
-                if (entries.GetValueOrDefault(e.OpenBecauseOf!) is not { Status: "open" or "cases" } wider || !wider.Counts.Any(k => k.HeldOpen is not null))
-                    throw Refuse(source, $"'{e.Id}' is held open by '{e.OpenBecauseOf}', which has no count that says why the wider question is open");
+                if (entries.GetValueOrDefault(e.OpenBecauseOf!) is not { NotSettled: not null })
+                    throw Refuse(source, $"'{e.Id}' is held open by '{e.OpenBecauseOf}', which does not say what is not settled");
             CheckAttemptsIn(entries, source);
             return new AccessCalibration(sha, purpose, entries);
         }
@@ -1295,7 +1315,7 @@ public sealed partial class AccessCalibration
                                           Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source))
         {
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 && appliesTo is null ? answer : null, ScopedAnswer = answer.Length > 0 ? answer : null, Seen = seen.Length > 0 ? seen : null,
-            Scope = scope.Length > 0 ? scope : null, OpenBecauseOf = Str(el, "openBecauseOf", source, optional: true) is { Length: > 0 } because ? because : null, Observations = observations, Verdict = verdict with { PlayerBody = playerWords }, UnderLabRule = underLabRule,
+            Scope = scope.Length > 0 ? scope : null, NotSettled = NotSettledOf(el, id, source), OpenBecauseOf = Str(el, "openBecauseOf", source, optional: true) is { Length: > 0 } because ? because : null, Observations = observations, Verdict = verdict with { PlayerBody = playerWords }, UnderLabRule = underLabRule,
             AppliesTo = appliesTo, ScopedVerdict = ruled with { PlayerBody = playerWords }, BodyVerdicts = bodyVerdicts, PlayerBody = playerWords,
             MoreStrict = moreMeasured.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreMeasured,
         };

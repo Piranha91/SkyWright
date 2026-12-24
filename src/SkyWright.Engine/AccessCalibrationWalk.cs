@@ -78,17 +78,18 @@ public sealed partial class AccessCalibration
         {
             var holds = claim.Holds ?? new HashSet<string>();
             var (answer, open) = AnswerFor(id, holds);
+            if (TwoStarts(e, holds) is not null) return new(AccessWalkAnswer.Open, open, []);
             return new(answer is null ? AccessWalkAnswer.Open : answer == blocked ? AccessWalkAnswer.Blocked : AccessWalkAnswer.Clear, open,
                        e.Counts.Where(k => k.Conditions.Count > 0 && k.Conditions.All(holds.Contains)).ToList());
         }
-        if (claim.Value is not { } value || !float.IsFinite(value)) return new(AccessWalkAnswer.Open, Plain($"'{id}' is open for this use, because the use states no value of it."), []);
+        if (claim.Value is not { } value || !float.IsFinite(value)) return new(AccessWalkAnswer.Open, NotSettled(e, Entries, claim.Holds) ?? Plain($"'{id}' is open for this use, because the use states no value of it."), []);
         var v = ForScope(id, claim);
         bool higher = e.Favours == AccessFavours.Higher;
         // beyond the generous end in the hard direction every attempt failed; at the strict end, or on its easy side, every one passed
         bool stops = v.Band.Generous is { } g && (SamePoint(value, g) ? !v.Band.GenerousInclusive : higher ? value > g : value < g);
         bool passes = v.Band.Strict is { } s && (SamePoint(value, s) ? v.Band.StrictInclusive : higher ? value < s : value > s);
         // trials of a layout, a start or a body this use does not state are not its own
-        var at = e.AppliesTo is not null && OutsideScope(id, e.Row, e.AppliesTo, claim) is not null ? [] : e.Counts.Where(k => k.At.Count == 1 && SamePoint(k.At[0], value) && k.Scope?.Pace == claim.Pace
+        var at = TwoStarts(e, claim.Holds) is not null || e.AppliesTo is not null && OutsideScope(id, e.Row, e.AppliesTo, claim) is not null ? [] : e.Counts.Where(k => k.At.Count == 1 && SamePoint(k.At[0], value) && k.Scope?.Pace == claim.Pace
                                      && (k.Actor is null || claim.Actor is { } a && k.Actor.Matches(a))).ToList();
         if (stops != passes) return new(stops ? AccessWalkAnswer.Blocked : AccessWalkAnswer.Clear, null, at);
         return new(AccessWalkAnswer.Open, v.StrictHeldOpen ?? v.GenerousHeldOpen
@@ -204,6 +205,15 @@ public sealed partial class AccessCalibration
         return new AccessAttempt(Str(a, "game", source), Str(a, "round", source), Whole("guest"), walk, Number(a, "approachSpeed", what, source), Number(a, "contactToMove", what, source),
                                  Number(a, "farthestFromFace", what, source), Counted("skippedWhileHeld"), Counted("skippedInWatch"), moves, Number(a, "satAt", what, source))
                { SitBeganAt = Number(a, "sitBeganAt", what, source), SitFrom = Number(a, "sitFrom", what, source), GapSpeed = Number(a, "gapSpeed", what, source), Side = SideOf(a, what, source) };
+    }
+
+    static AccessNotSettled? NotSettledOf(JsonElement el, string id, string source)
+    {
+        if (!el.TryGetProperty("notSettled", out var n) || n.ValueKind == JsonValueKind.Null) return null;
+        string Say(string part) => n.ValueKind == JsonValueKind.Object && n.TryGetProperty(part, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { } s
+            && s.StartsWith("Not settled: ", StringComparison.Ordinal) && s.IndexOf('.') == s.Length - 1 ? s
+            : throw Refuse(source, $"'{id}' does not say in one sentence what is not settled for the reason '{part}'");
+        return new(Say("start"), Say("inRoom"), Say("startsDisabled"), Say("layout"));
     }
 
     static string? SideOf(JsonElement a, string what, string source) =>
