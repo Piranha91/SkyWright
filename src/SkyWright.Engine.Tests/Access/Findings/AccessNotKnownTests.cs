@@ -53,12 +53,12 @@ public class AccessNotKnownTests
     {
         var said = AccessSentences.NoNpcTied("NobleChair01 (000A01:Chairs.esp)");
         Holds(said);
-        Assert.Equal("No NPC is tied to NobleChair01 (000A01:Chairs.esp) in the records read. Whether any NPC comes to it is not known, because no record of this load order says who does.", said.Text);
+        Assert.Equal("No NPC is tied to NobleChair01 (000A01:Chairs.esp) in the records read. Whether any NPC comes to NobleChair01 (000A01:Chairs.esp) is not known, because no record of this load order says who does.", said.Text);
         var wall = Ref("000B01", "Walls.esp");
         var npc = Npcs().Add(Npc("000A01"), LostAt(AccessStep.WalkingGroundAtUsePoint) with { TiedToNobody = said.Text }, [R(wall)]).Lost(Npc("000A02"), R(wall));
         var j = AccessJoin.Join(Receipt(npc.Build()), new AccessReceipt(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, null, "", "", "", "", ""), [], AccessWordsTests.Names);
         var impacts = Assert.Single(j.Warnings).Impacts;
-        Assert.Equal(["No NPC is tied to Noble Chair in the records read. Whether any NPC comes to it is not known, because no record of this load order says who does."], impacts[0].Words!.Notes);
+        Assert.Equal(["No NPC is tied to Noble Chair in the records read. Whether any NPC comes to Noble Chair is not known, because no record of this load order says who does."], impacts[0].Words!.Notes);
         Assert.Equal("NPCs' walk to Noble Chair in Dengeir's Hall is blocked.", impacts[0].Words!.Now);
         Assert.Empty(impacts[1].Words!.Notes);
     }

@@ -82,6 +82,20 @@ static class LabRule
             o["strict"] = strict; o["strictInclusive"] = true;
             o["generous"] = generous; o["generousInclusive"] = false;
             o["counts"] = new System.Text.Json.Nodes.JsonArray(Count($"{row} at {strict}", 3, 3, strict, "t1"), Count($"{row} at {generous}", 0, 3, generous, "t1"));
+            // a jump's counts say what they landed on
+            if (AccessBehaviours.StatesLanding.Contains(row))
+                foreach (var c in o["counts"]!.AsArray())
+                {
+                    c!["landing"] = new System.Text.Json.Nodes.JsonObject { ["kind"] = "step", ["height"] = 60, ["depth"] = 48 };
+                    c["technique"] = "running jump onto the step";
+                }
+            // the jump under a roof speaks for one depth of the top landed on
+            if (row == AccessBehaviours.PlayerJumpStepRoof)
+            {
+                var scope = o["appliesTo"] as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+                scope["topDepth"] = new System.Text.Json.Nodes.JsonArray(48, 48);
+                o["appliesTo"] = scope;
+            }
             // a row the test file leaves open has no evidence, and values or counts need some
             if (o["evidence"] is System.Text.Json.Nodes.JsonArray ev && ev.Count == 0) ev.Add("test: a short row");
         });

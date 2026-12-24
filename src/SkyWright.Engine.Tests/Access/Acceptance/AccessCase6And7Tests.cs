@@ -173,20 +173,38 @@ public class AccessCase7UnassessedAndRecheckTests
                 run, Show.Warnings | Show.Uses);
     }
 
-    [Fact]
-    public void A_search_stopped_by_its_limit_says_where_and_keeps_the_cause_unknown()
+    /// <summary>One use's repairs and what its search says of its end, in labels.</summary>
+    static string Search(Scene s, AccessCheckResult r, FixtureRef chair)
     {
+        var u = r.Uses.Single(x => x.Use.Target == chair.Key.ToString());
+        return s.Sub($"{u.Outcome.Kind}; repairs: {string.Join(" or ", u.Repairs.Select(x => $"[{x.Combination}] {x.Strength}"))}; needed: {u.Needed.Count}; complete: {u.Search!.Complete}; tried {u.Search.Measurements}")
+               + $"; stopped with repairs: {u.Search.StoppedAfterRepairs is not null}; stopped with none: {u.Search.StoppedAt?.Code}";
+    }
+
+    [Fact]
+    public void A_search_stopped_by_its_limit_keeps_the_repair_it_proved_says_it_stopped_and_leaves_what_is_needed_open()
+    {
+        // board ruling of December 23 (plan 13.170 point 1). Either box undone opens a way; the search may measure one undo set
         var (s, hall, chair) = DividedHall.Build("Ac7b");
         using var _s = s;
         var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
         var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
-        // the first search may measure one undo set and its own continuation two: two of the four sets of the two boxes
-        var run = s.Run(Cal.Test, [s.F.Master, north, south], limits: AccessLimits.Default with { MeasurementsPerCell = 1, ContinuedMeasurementsPerCell = 2 });
-        string stop = NotAssessedReason.Of(Code.BlameSearchLimit, ("place", hall.EditorId), ("tried", "2"), ("changes", "2"), ("target", s.Name(chair))).Sentence;
-        s.Check(new Expect()
-                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + $"; repairs: none; needed: none; search stopped: \"{stop}\""))
-                 .Row("NPC-ACCESS|sit|chair01|npcs-in-room|-|unknown")
-                 .Row("PLAYER-ACCESS|sit|chair01|player|-|unknown"), run, Show.NpcUses | Show.Repairs | Show.Rows);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, north, south], limits: AccessLimits.Default with { MeasurementsPerCell = 1, ContinuedMeasurementsPerCell = 1 }));
+        Assert.Matches(@"^Lost; repairs: \[(north|south) box\] Proved; needed: 0; complete: False; tried 1; stopped with repairs: True; stopped with none: $", Search(s, r, chair));
+    }
+
+    [Fact]
+    public void A_search_stopped_before_any_undo_worked_proves_nothing_credits_no_repair_and_says_where_it_stopped()
+    {
+        // the north opening is closed by the game's own file, the south one by two boxes of one plugin that each close it: only both
+        // undone open a way, and the search may measure the two single ones alone
+        var (s, hall, chair) = DividedHall.Build("Ac7e");
+        using var _s = s;
+        DividedHall.North(s, s.F.Master, hall, "master box");
+        var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box 1", 528); DividedHall.South(s, south, hall, "south box 2", 560);
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, south], limits: AccessLimits.Default with { MeasurementsPerCell = 1, ContinuedMeasurementsPerCell = 2 }));
+        Assert.Equal("Lost; repairs: ; needed: 0; complete: False; tried 2; stopped with repairs: False; stopped with none: BlameSearchLimit", Search(s, r, chair));
+        Assert.Equal(2, r.Uses.Single(x => x.Use.Target == chair.Key.ToString()).Search!.NotIsolatedAmong);
     }
 
     [Fact]

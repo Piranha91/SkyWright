@@ -787,7 +787,7 @@ public static class AccessSentences
     /// <summary>What is said beside an outcome for something no NPC placed in the room, no owner and no package is tied to.</summary>
     public static AccessSentence NoNpcTied(string target) => new(
         $"No NPC is tied to {target} in the records read.",
-        "Whether any NPC comes to it is not known, because no record of this load order says who does.");
+        $"Whether any NPC comes to {target} is not known, because no record of this load order says who does.");
 
     /// <summary>The reason head room is open for an NPC whose body the lab did not measure, naming the measured bodies nearest to it as
     /// <see cref="AccessCalibration.HeadRoomFor"/> gives them; null when that body was measured, whose reason is the row's own.</summary>

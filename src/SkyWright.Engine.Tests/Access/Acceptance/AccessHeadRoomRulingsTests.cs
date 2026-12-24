@@ -87,7 +87,7 @@ public class AccessHeadRoomRulingsTests
         var run = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "run-paced-head-room.json");
         var band = AccessNpcBody.HeadRoomSpeaksFor(run, [standard]).Band;
         Assert.Null(band.Band.Strict);
-        Assert.Equal("The strict end 136 u of 'npc.head-room' is open for this use: its trials were at a run, and this use is at a walk.", band.StrictHeldOpen);
+        Assert.Equal($"The strict end 136 u of '{run.Entry(AccessBehaviours.NpcHeadRoom).Quantity}' is open for this use: its trials were at a run, and this use is at a walk.", band.StrictHeldOpen);
     }
 
     [Fact]
