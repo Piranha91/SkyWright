@@ -20,6 +20,7 @@
     <Compile Include="..\_shared\DetectorModel.cs" Link="DetectorModel.cs" />
     <Compile Include="..\_shared\AccessArmOrders.cs" Link="AccessArmOrders.cs" />
     <Compile Include="..\_shared\NavmeshRowWords.cs" Link="NavmeshRowWords.cs" />
+    <Compile Include="..\_shared\AccessNamesFile.cs" Link="AccessNamesFile.cs" />
     <Compile Include="..\_shared\NavmeshJoinRows.cs" Link="NavmeshJoinRows.cs" />
     <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />

@@ -112,6 +112,9 @@ internal sealed record AccessView(AccessBanner Banner, AccessCountKind CountKind
     /// warning only; null for a missing or unreadable result.</summary>
     internal AccessJoinResult? Source { get; init; }
 
+    /// <summary>The names the scan read, for a sentence said again of part of what it was said of (<see cref="AccessTally.NotSettled"/>).</summary>
+    internal AccessNames Names { get; init; } = AccessNames.None;
+
     /// <summary>The view's own sentences (its count, the interactions measured clear, those not settled); null where the joined
     /// file gives none (a refused join, whose <see cref="CheckViews"/> have theirs).</summary>
     public AccessViewWords? Words { get; init; }
@@ -168,7 +171,9 @@ internal static class AccessRows
     internal static AccessView ReadBundle(string dir)
     {
         static string At(string dir, string rel) => Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
+        var names = HarnessShared.AccessNamesFile.In(dir);
         var view = Read(At(dir, FileRel));
+        view = view with { Names = names, CheckViews = view.CheckViews.Select(v => v with { Names = names }).ToList() };
         if (!File.Exists(At(dir, RecheckRel))) return view;
         if (AccessJoinFile.ReadRecheck(File.ReadAllText(At(dir, RecheckRel))) is not { } saved)
             throw new InvalidOperationException($"the bundle's answer to an earlier scan's access warnings ({RecheckRel}) is not readable by this SkyWright; make the bundle again to write it.");

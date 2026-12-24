@@ -50,17 +50,22 @@ internal static class AccessTally
         return new(shown, AccessCounting.Of(r, In));
     }
 
-    /// <summary>The rooms the room box offers: all of them, then each room a warning's or an unexplained blocked interaction is
-    /// in, by the name the joined file gives it (with its FormID when two rooms share a name). None when there is one room.</summary>
+    /// <summary>The words after a room in which nothing is blocked and something is not settled, so choosing it never reads as clear.</summary>
+    internal const string OnlyNotSettled = " (not settled)";
+
+    /// <summary>The rooms the room box offers: all of them, then each room a warning's, an unexplained blocked or a not settled
+    /// interaction is in, by the name the scan gives it (with its FormID when two rooms share a name). None when there is one room.</summary>
     internal static IReadOnlyList<AccessChoice> Rooms(AccessView v)
     {
         var rooms = v.CheckViews.Prepend(v)
-            .SelectMany(one => one.All.SelectMany(w => w.Impacts).Select(i => (i.Cell, i.Words)).Concat(one.NotAttributed.Select(u => (u.Cell, u.Words))))
-            .Where(x => x.Cell is not null).GroupBy(x => x.Cell!, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (g.Key, Name: g.Select(x => x.Words?.Place).FirstOrDefault(p => p is { Length: > 0 }) ?? g.Key)).ToList();
+            .SelectMany(one => one.All.SelectMany(w => w.Impacts).Select(i => (Cell: i.Cell, Name: i.Words?.Place, Open: false))
+                                  .Concat(one.NotAttributed.Select(u => (Cell: u.Cell, Name: u.Words?.Place, Open: false)))
+                                  .Concat((one.Source?.NotSettled ?? []).Select(u => (Cell: (string?)u.Cell, Name: (string?)one.Names.Place(u.Cell), Open: true))))
+            .Where(x => x.Cell is { Length: > 0 }).GroupBy(x => x.Cell!, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.Key, Name: g.Select(x => x.Name).FirstOrDefault(p => p is { Length: > 0 }) ?? g.Key, Open: g.All(x => x.Open))).ToList();
         if (rooms.Count < 2) return [];
         var shared = rooms.GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return rooms.Select(r => new AccessChoice(r.Key, shared.Contains(r.Name) && r.Name != r.Key ? $"{r.Name} ({r.Key})" : r.Name))
+        return rooms.Select(r => new AccessChoice(r.Key, (shared.Contains(r.Name) && r.Name != r.Key ? $"{r.Name} ({r.Key})" : r.Name) + (r.Open ? OnlyNotSettled : "")))
                     .OrderBy(r => r.Words, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Key, StringComparer.Ordinal).Prepend(new(null, AccessFilter.AllRooms)).ToList();
     }
 
@@ -72,14 +77,35 @@ internal static class AccessTally
     }
 
     /// <summary>What the view says of the interactions not settled that <paramref name="f"/> keeps, in the engine's words: how many
-    /// there are, and each reason one of them has.</summary>
+    /// there are, and each reason one of them has, said of the objects kept and of no other.</summary>
     internal static (string? Words, IReadOnlyList<AccessNotSettledGroup> Groups) NotSettled(AccessView v, AccessFilter f)
     {
-        if (!f.Any || v.Source is not { } r) return (v.Words?.NotSettled, v.NotSettled);
+        if (v.Source is not { } r) return (v.Words?.NotSettled, v.NotSettled);
         var kept = r.NotSettled.Where(u => f.Keeps(u.Use, u.Cell)).ToList();
-        var uses = kept.Select(u => AccessIdentity.Use(u.Use)).ToHashSet(AccessIdentity.Same);
-        var groups = v.NotSettled.Where(g => g.Uses.Any(uses.Contains)).ToList();
-        return (AccessWords.View(r with { NotSettled = kept, NotSettledGroups = groups }).NotSettled, groups);
+        var byUse = kept.GroupBy(u => AccessIdentity.Use(u.Use), AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First(), AccessIdentity.Same);
+        var groups = v.NotSettled.Select(g => Part(g, g.Uses.Where(byUse.ContainsKey).Select(k => byUse[k]).ToList(), v.Names)).OfType<AccessNotSettledGroup>().ToList();
+        return f.Any ? (AccessWords.View(r with { NotSettled = kept, NotSettledGroups = groups }).NotSettled, groups) : (v.Words?.NotSettled, groups);
+    }
+
+    /// <summary>One reason said of <paramref name="kept"/>, the members of its group a filter keeps; null when it keeps none. The
+    /// engine composes the sentence (<see cref="AccessWords.NotSettled"/>). It counts the interactions it is given as objects, so
+    /// of several objects it is given one interaction each, and the group still lists every interaction.</summary>
+    static AccessNotSettledGroup? Part(AccessNotSettledGroup g, IReadOnlyList<AccessUseResult> kept, AccessNames names)
+    {
+        if (kept.Count == 0) return null;
+        var byObject = kept.GroupBy(u => u.Use.Target, StringComparer.OrdinalIgnoreCase).Select(o => o.ToList()).ToList();
+        if (kept.Count == g.Uses.Count && (byObject.Count == 1 || byObject.Count == kept.Count)) return g;
+        var each = kept;
+        if (byObject.Count > 1)
+        {
+            static string? Actor(AccessUseResult u) => u.Outcome.Reason?.Parts.GetValueOrDefault("actor");
+            var one = byObject.Select(o => o[0]).ToList();
+            // the NPCs differ between the interactions kept: the ones given say so too
+            if (one.Select(Actor).Distinct().Count() == 1 && kept.FirstOrDefault(u => Actor(u) != Actor(one[0])) is { } other)
+                one[byObject.FindIndex(o => o.Contains(other))] = other;
+            each = one;
+        }
+        return AccessWords.NotSettled(each, names).Single() with { Uses = kept.Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal).ToList() };
     }
 
     /// <summary>Each access check's line, NPC first. A warning with NPC and player interactions is on both lines; the engine's

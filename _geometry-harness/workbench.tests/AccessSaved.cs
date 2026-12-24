@@ -70,6 +70,54 @@ static class AccessSaved
         return AccessJoinStep.Make(File(AccessCheckKind.NpcAccess, r), NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, PlayerSkipped), [], names);
     }
 
+    /// <summary>The six seats of the own mod scan's reason "EntrySideSenseUnmeasured (Right, Left)" with their rooms, as that
+    /// scan's result of December 2026 (own-new, SUP Cities of the North - Falkreath) names them; it had no warning itself.</summary>
+    public static readonly (string Target, string EditorId, string Action, string Cell)[] SixSeats =
+    [
+        ("081EAA:Skyrim.esm", "CommonChair01LR", "sit", "013A73:Skyrim.esm"), ("0821E2:Skyrim.esm", "CommonChair01LR", "sit", "013A73:Skyrim.esm"),
+        ("000807:Snazzy Interiors - Falkreath AIO.esp", "UpperChair01LR", "sit", "013A78:Skyrim.esm"), ("0EF42B:Skyrim.esm", "CommonChair01LR", "sit", "0EF324:Skyrim.esm"),
+        ("108580:COTN - Falkreath.esp", "CommonBed01", "lay", "108514:COTN - Falkreath.esp"), ("1085A3:COTN - Falkreath.esp", "CommonChair01LR", "sit", "108514:COTN - Falkreath.esp"),
+    ];
+    public const string TwoSeatsRoom = "013A73:Skyrim.esm", OneSeatRoom = "013A78:Skyrim.esm", OpenOnlyRoom = "0EF324:Skyrim.esm", TwoOpenOnlyRoom = "108514:COTN - Falkreath.esp";
+
+    static readonly Dictionary<string, AccessNamed> SeatRooms = new()
+    {
+        [TwoSeatsRoom] = new("Falkreath Lodge", null), [OneSeatRoom] = new("Falkreath Hall", null), [OpenOnlyRoom] = new("Falkreath Barracks", null), [TwoOpenOnlyRoom] = new("Falkreath Inn", null),
+        ["081EAA:Skyrim.esm"] = new("Oak Chair", null),
+    };
+
+    /// <summary>Those six seats, not settled for their one reason, and a wall that blocks one more chair in each of two of the
+    /// rooms; one more chair is clear. <paramref name="again"/>: the first seat is asked about a second time, for another package.</summary>
+    public static AccessJoinSaved Seats(bool named = false, bool again = false)
+    {
+        var b = new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])).Lost(Npc("000A02"), new Rep([Wall], Restores: [Edge(1, 2)]))
+            .Accessible(Npc("000A03"));
+        foreach (var (s, origin) in SixSeats.Select(s => (s, (string?)null)).Concat(again ? [(SixSeats[0], "0A0001:Chairs.esp")] : []))
+            b.Use(new(new AccessUse(AccessCheckKind.NpcAccess, s.Action, s.Target, AccessActors.NpcsInRoom, origin), s.Cell, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint,
+                NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right, Left"), ("target", $"{s.EditorId} ({s.Target})"))), [], [], [], null, "test", []));
+        var r = b.Build();
+        r = r with { Uses = r.Uses.Select(u => u.Use.Target switch { "000A01:Chairs.esp" => u with { Cell = TwoSeatsRoom }, "000A02:Chairs.esp" => u with { Cell = OneSeatRoom }, _ => u }).ToList() };
+        return AccessJoinStep.Make(File(AccessCheckKind.NpcAccess, r), NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, PlayerSkipped), [], named ? new AccessNames(SeatRooms) : null);
+    }
+
+    /// <summary><see cref="Seats"/> saved in a bundle with the names its scan read.</summary>
+    public static FindingsBundle SeatsBundle(bool again = false)
+    {
+        var f = Bundle(AccessJoinFile.Write(Seats(named: true, again)), playerRan: false);
+        var path = Path.Combine(f.Dir, "enrichment", "names", "names.json");
+        var doc = JsonNode.Parse(System.IO.File.ReadAllText(path))!;
+        doc["access"] = new JsonObject(SeatRooms.Select(n => KeyValuePair.Create(n.Key, (JsonNode?)new JsonObject { ["name"] = n.Value.Name })));
+        System.IO.File.WriteAllText(path, doc.ToJsonString());
+        return f;
+    }
+
+    /// <summary>That bundle's access view, read back from it.</summary>
+    public static AccessView SeatsReopened(bool again = false)
+    {
+        using var f = SeatsBundle(again);
+        return Open(f).In(ReportMode.LoadOrder).Access!;
+    }
+
     static AccessCheckFile NpcFile => File(AccessCheckKind.NpcAccess, NpcResult());
     static AccessCheckFile PlayerFile => File(AccessCheckKind.PlayerAccess, PlayerResult());
 

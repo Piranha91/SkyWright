@@ -123,17 +123,6 @@ public static class AccessJoinBundle
         }
     }
 
-    /// <summary>The names the bundle's names step read for the access sentences; none when that step did not run or read none.</summary>
-    static AccessNames NamesOf(string d)
-    {
-        var doc = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "enrichment", "names", "names.json")));
-        var records = new Dictionary<string, AccessNamed>(StringComparer.Ordinal);
-        foreach (var (key, v) in Ev.OrEmpty(doc.Get("access"))) records[key] = new(Ev.G(v, "name") as string, Ev.G(v, "editorId") as string);
-        var mods = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (plugin, v) in Ev.OrEmpty(doc.Get("mods"))) if (Ev.G(v, "name") is string name) mods[plugin] = name;
-        return new AccessNames(records, mods);
-    }
-
     /// <summary>Whether the run was to run either access check; a check left off is not one.</summary>
     public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) is { State: not AccessProgramState.Skipped });
 
@@ -151,7 +140,7 @@ public static class AccessJoinBundle
         if (found.Any(f => f == null)) registry ??= Registry.Load(Checkout.Registry);
         var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess, Has(registry!, AccessCheckKind.NpcAccess));
         var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess, Has(registry!, AccessCheckKind.PlayerAccess));
-        var names = NamesOf(d);
+        var names = AccessNamesFile.In(d);
         var (others, whyNone, otherFile) = OtherChecksOf(d, npc);
         var saved = AccessJoinStep.Make(npc, player, others, names, whyNone);
         PyDict manifest;
@@ -251,7 +240,7 @@ public static class AccessJoinBundle
         }
         var npc = found[0] ?? AsSaved(AccessCheckKind.NpcAccess);
         var (others, whyNone, _) = OtherChecksOf(d, npc);
-        var again = AccessJoinStep.Make(npc, found[1] ?? AsSaved(AccessCheckKind.PlayerAccess), others, NamesOf(d), whyNone);
+        var again = AccessJoinStep.Make(npc, found[1] ?? AsSaved(AccessCheckKind.PlayerAccess), others, AccessNamesFile.In(d), whyNone);
         var want = again.Receipts;
         if (AccessJoinFile.Write(read.Saved) != AccessJoinFile.Write(again))
             defect("access-join-content", rel, "the joined file is not what the checks' results in this bundle give, so a use or a count in it may be wrong");
