@@ -145,7 +145,7 @@ internal static class SelfTestAccessJoin
         public void Dispose() { try { Directory.Delete(D, true); } catch (IOException) { } }
     }
 
-    static string Npc(params string[] lost) => AccessJson.Write(Result(AccessCheckKind.NpcAccess, lost));
+    internal static string Npc(params string[] lost) => AccessJson.Write(Result(AccessCheckKind.NpcAccess, lost));
     static string Player(params string[] lost) => AccessJson.Write(Result(AccessCheckKind.PlayerAccess, lost));
 
     static string? Require(bool pass, string why) => pass ? null : why;

@@ -804,6 +804,62 @@
       "manualDecisionAllowed": false
     },
     {
+      "id": "functional.npc-interaction-access",
+      "family": "functional",
+      "title": "Objects an NPC could walk to and use before the selected mods, and cannot with them",
+      "required": false,
+      "optIn": true,
+      "heldWhy": "Off by default: its results have not yet been confirmed in the game on a real load order.",
+      "applicability": {
+        "trigger": {
+          "anyOf": [
+            {
+              "navmesh": true
+            },
+            {
+              "placed": true
+            }
+          ]
+        },
+        "note": "An NPC's walk to a chair, bed or other object is cut by what a mod places on the way, by an object it moves or replaces, or by the navmesh it changes."
+      },
+      "prerequisites": [
+        "loadability.masters-and-order"
+      ],
+      "inputs": {
+        "arms": "baseline",
+        "states": "baseline"
+      },
+      "adapter": {
+        "kind": "probe-json",
+        "exe": "npcaccessprobe",
+        "commonFlags": true,
+        "args": [
+          "--check",
+          "--arm-orders",
+          "{armOrders}",
+          "--output",
+          "{out}/{arm}"
+        ],
+        "reverse": false,
+        "output": "json",
+        "primitiveSolidityFlag": "--primitive-solidity",
+        "result": {
+          "kind": "detector",
+          "findings": null,
+          "judged": null,
+          "unjudgeable": null,
+          "note": "The check's uses are not warnings: the bundle's access join groups them by cause and counts them (enrichment/access-join), and the app lists that. No number of this file is a finding count."
+        }
+      },
+      "evidence": {
+        "strength": "calibrated-inference",
+        "claim": null,
+        "limits": "Held: no result on a real load order has been confirmed in the game, so the ledger has no row for it. Interior cells only, load-time state only, and an NPC's ordinary walk only: the previous load order without the selected mods against the one with them. A use whose start, walk, body room or use point could not be measured is not assessed, with its reason, and is never counted as reachable or blocked. The player's own reach is not checked."
+      },
+      "manualDecisionAllowed": false
+    },
+    {
       "id": "functional.linked-dependencies",
       "family": "functional",
       "title": "What the target reaches outside its own cells: door destinations, neighbouring cells, outbound links",

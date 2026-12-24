@@ -233,7 +233,7 @@ internal static class PipelineView
 
     /// <summary>"Not validated: why", for a check SkyWright holds back; null for any other.</summary>
     internal static string? HeldNote(string id) => ProbeNames.Says(id).Length > 0 && Launcher.IsHeld(id)
-        ? $"Not validated: {Launcher.HeldReasonOf(id)}." : null;
+        ? Launcher.HeldSentence("Not validated", Launcher.HeldReasonOf(id)) : null;
 
     /// <summary>What a check looks for, then a second paragraph when there is one.</summary>
     static string? Tip(string id, string? more) =>

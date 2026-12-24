@@ -62,6 +62,9 @@ internal static class ProbeNames
         _ => "is not built yet",
     };
 
+    /// <summary>How a reason that is a sentence of its own begins: it is shown as it is, with no lead before it.</summary>
+    internal const string OffByDefault = "Off by default: ";
+
     /// <summary>Why no scan runs a check the registry holds back, in one plain phrase for Details ("Title (why)"); null for a
     /// check with no reason written here, which Details then leaves out. A check that is not a probe at all says
     /// <see cref="NotAProbe"/> instead.</summary>
@@ -70,6 +73,7 @@ internal static class ProbeNames
         "loadability.dangling-references" or "loadability.missing-assets" or "records.registration-and-dialogue"
             => "held back until it has found a real clash between two mods",
         "geometry.stranded-object" => "all 10 earlier confirmations came from the mod pair used to develop the check and none of four new reports was confirmed",
+        SkyWright.Engine.AccessKinds.NpcCheckId => OffByDefault + "its results have not yet been confirmed in the game on a real load order",
         "geometry.load-door" => "held back until how characters arrive through a door has been confirmed in the game",
         "environment.occlusion" => "experimental: held back until it has been tested in the game and on load orders it was not built with; you can try it on its own",
         _ => null,

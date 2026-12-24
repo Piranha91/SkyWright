@@ -1049,7 +1049,7 @@ internal static class LauncherView
         if (!L.Mods.Any(m => m.Selected)) return "Tick the mod to check first.";
         if (L.RunBlocker?.Invoke() is not null) return StartPage.BlockedTip;          // the page's sentence, not the launcher's
         var c = Launcher.Registry().FirstOrDefault(x => x.Id == id);
-        return c is null ? "This is not a check a scan runs." : L.WhyNotHere(c) is { } why ? char.ToUpperInvariant(why[0]) + why[1..] + "." : null;
+        return c is null ? "This is not a check a scan runs." : L.WhyNotHere(c) is { } why ? char.ToUpperInvariant(why[0]) + why[1..].TrimEnd('.') + "." : null;
     }
 
     /// <summary>Details' sentence on the checks no scan runs here, each with its reason; null when there are none.</summary>

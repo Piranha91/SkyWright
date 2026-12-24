@@ -65,6 +65,8 @@ public static class GenericRows
         ["{dependencies}"] = LightingArrangements.Fill("dependencies"),
         ["{selection}"] = LightingArrangements.Fill("selection"),
         ["{rest}"] = LightingArrangements.Fill("rest"),
+        // the access check's two load orders and the selected mods (AccessArmsStage)
+        [AccessArmsStage.Token] = AccessArmsStage.Fill,
     };
 
     /// <summary>runcontrol's own rules over a built command line (each may add to it, or refuse the row with a status
@@ -77,7 +79,7 @@ public static class GenericRows
     public delegate List<string>? OutputsRule(PyDict plan, PyDict check, List<string> argv, string outDir);
 
     /// <summary>runcontrol's own output rules, asked after a caller's.</summary>
-    public static readonly IReadOnlyList<OutputsRule> OwnOutputRules = [LightingArrangements.Outputs, OcclusionRun.Outputs];
+    public static readonly IReadOnlyList<OutputsRule> OwnOutputRules = [LightingArrangements.Outputs, AccessArmsStage.Outputs, OcclusionRun.Outputs];
 
 
     public static void Build(Executor ex, PyDict check, PyDict arm, Action<List<string>, List<string>, object?> launch,
@@ -189,7 +191,8 @@ public static class GenericRows
             foreach (var st in states) args.AddRange([(string)statesFlag!, Ev.Str(st)]);
 
         var argv = new List<string>(prog);
-        if (kind is "scopeprobe" or "probe-emit" or "probe-json" or "probe-target" && !args.Contains("--order") && PyValue.Truthy(arm["candidatePath"]))
+        // a check handed the evaluation's two orders (--arm-orders) takes no single one
+        if (kind is "scopeprobe" or "probe-emit" or "probe-json" or "probe-target" && !args.Contains("--order") && !args.Contains("--arm-orders") && PyValue.Truthy(arm["candidatePath"]))
             argv.AddRange(["--order", (string)arm["candidatePath"]!]);
         if (Ev.Eq(kind, "scopeprobe") && !args.Contains("--target"))
         {
@@ -208,7 +211,7 @@ public static class GenericRows
         argv.AddRange(args);
         object? outKind = PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file";
         if (Ev.Eq(outKind, "conflict-file") && !argv.Contains("--emit")) argv.AddRange(["--emit", emit]);
-        else if (Ev.Eq(outKind, "json") && !argv.Contains("--json") && !argv.Contains("--out")) argv.AddRange(["--json", emit]);
+        else if (Ev.Eq(outKind, "json") && !argv.Contains("--json") && !argv.Contains("--out") && !argv.Contains("--output")) argv.AddRange(["--json", emit]);
         if (WantsCommonFlags(adapter)) argv.AddRange(ex.CommonFlags());
         if (PyValue.Truthy(ex.Opts.Get("probeArgs"))) argv.AddRange(PyText.Split((string)ex.Opts["probeArgs"]!));
         var population = Ev.OrEmpty(plan.Get("population"));

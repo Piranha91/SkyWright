@@ -18,6 +18,7 @@
     <!-- the other checks' saved warnings, read by their own format and words for the access join -->
     <Compile Include="..\_shared\ConflictReport.cs" Link="ConflictReport.cs" />
     <Compile Include="..\_shared\DetectorModel.cs" Link="DetectorModel.cs" />
+    <Compile Include="..\_shared\AccessArmOrders.cs" Link="AccessArmOrders.cs" />
     <Compile Include="..\_shared\NavmeshRowWords.cs" Link="NavmeshRowWords.cs" />
     <Compile Include="..\_shared\NavmeshJoinRows.cs" Link="NavmeshJoinRows.cs" />
     <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />

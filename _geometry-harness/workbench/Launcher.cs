@@ -206,7 +206,8 @@ internal sealed class Launcher : IAsyncDisposable
                 if (HeldCannotRun(c) is { } cannot) throw new InvalidOperationException($"\"{name}\" cannot be switched on: {cannot}.");
                 if (!on) { HeldOn.Remove(c.Id); return $"\"{name}\" is off."; }
                 HeldOn.Add(c.Id);
-                return $"\"{name}\" is on until SkyWright closes; it is not validated yet: {HeldReasonOf(c.Id)}.";
+                string why = HeldReasonOf(c.Id);
+                return $"\"{name}\" is on until SkyWright closes; {(why.StartsWith(ProbeNames.OffByDefault, StringComparison.Ordinal) ? why[ProbeNames.OffByDefault.Length..] : "it is not validated yet: " + why)}.";
             }
             if (on)
             {
@@ -244,6 +245,10 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Why a held-back check is held, in the modder's words: the one plain reason the page already gives
     /// (<see cref="ProbeNames.HeldWhy"/>), else that it is not confirmed yet.</summary>
     internal static string HeldReasonOf(string id) => ProbeNames.HeldWhy(id) ?? "held back until what it finds has been confirmed";
+
+    /// <summary>A held-back check's reason as the page says it: after <paramref name="lead"/> ("Skipped"), or alone when it is
+    /// a sentence of its own.</summary>
+    internal static string HeldSentence(string lead, string why) => why.StartsWith(ProbeNames.OffByDefault, StringComparison.Ordinal) ? why + "." : $"{lead}: {why}.";
 
     /// <summary>Why a held-back check cannot run from a scan at all, or null when its switch can turn it on: a check with no
     /// program a scan runs has a switch that would do nothing, so it is drawn greyed with this reason.</summary>
@@ -296,7 +301,7 @@ internal sealed class Launcher : IAsyncDisposable
             if (c.Held && !(ran ? RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase) : HeldOn.Contains(c.Id) && WhyNotHere(c) is null))
             {
                 list.Add(new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe, HeldBypass,
-                    "Skipped: " + (ProbeNames.HeldWhy(c.Id) ?? "held back") + "."));
+                    HeldSentence("Skipped", ProbeNames.HeldWhy(c.Id) ?? "held back")));
                 continue;
             }
             string? why = WhyNotHere(c) is null ? null : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : "cannot run here";
@@ -1045,7 +1050,7 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 if (!ProbeKinds.Contains(c.Kind))
                     throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" is not a check a scan runs (it {ProbeNames.NotAProbe(c.Kind)}), so it is not run from here.");
-                if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"'{c.Id}' cannot run here: {why}.");
+                if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"'{c.Id}' cannot run here: {why.TrimEnd('.')}.");
                 picked.Add(c.Id);
             }
         }
@@ -1187,7 +1192,7 @@ internal sealed class Launcher : IAsyncDisposable
         {
             var c = reg.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"'{id}' is not a check of the registry; read workbench_state project launcher for the checks.");
-            if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" cannot run here: {why}.");
+            if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" cannot run here: {why.TrimEnd('.')}.");
             list.Add(c.Id);
         }
         if (list.Contains("state.conditional-geometry") && !list.Contains("state.switch-census")) list.Add("state.switch-census");
