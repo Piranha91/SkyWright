@@ -133,6 +133,31 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
+    public void Walking_ground_that_ends_short_of_a_chair_is_answered_at_its_two_ends_and_open_between()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.SeatEntryOffWalkingGround;
+        string[] conditions = [AccessScopeConditions.GroundEndsBeforeChair, StdWalker, AccessScopeConditions.StartedWithPackageEvaluation];
+        var v = cal.ForScope(id, new AccessScopeClaim(Holds: Holding(conditions), Pace: AccessPace.Walk));
+        Assert.Equal(new AccessBand(150, false, 100, true), v.Band);
+        // no reader gets an end without each condition, or without the pace; a reader that states nothing reads the row open
+        foreach (var missing in conditions)
+            Assert.Equal(NoEnd, cal.ForScope(id, new AccessScopeClaim(Holds: Holding(conditions.Where(c => c != missing).ToArray()), Pace: AccessPace.Walk)).Band);
+        Assert.Equal(NoEnd, cal.ForScope(id, new AccessScopeClaim(Holds: Holding(conditions))).Band);
+        Assert.Equal((NoEnd, false), (cal.ForVerdict(id).Band, cal.IsSettled(id)));
+        foreach (var (lane, n, walk) in new[] { ("SEdge100", 4, AccessAttemptWalk.Walked), ("SEdge150", 0, AccessAttemptWalk.NoDeparture), ("SEdge200", 0, AccessAttemptWalk.NoDeparture) })
+        {
+            var c = Lane(cal, id, lane);
+            Assert.Equal((n, 4, 4), (c.Numerator, c.Denominator, c.Attempts.Count));
+            Assert.All(c.Attempts, a => Assert.Equal((walk, 0), (a.Walk, a.Moves.Count)));
+        }
+        Assert.Equal((106.467f, 108.477f), (Lane(cal, id, "SEdge100").Attempts.Min(a => a.SitFrom), Lane(cal, id, "SEdge100").Attempts.Max(a => a.SitFrom)));
+        Assert.Contains("Between 100 and 150 u the row stays open", cal.Entry(id).Known, StringComparison.Ordinal);
+        Assert.Contains("measured from the chair's centre as built", cal.Entry(id).Known, StringComparison.Ordinal);
+        Assert.All(cal.Entry(id).Counts, c => Assert.DoesNotContain("short of the entry", c.Class, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_seat_pair_names_both_driver_revisions_and_the_one_scorer()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);

@@ -59,7 +59,7 @@ public sealed partial class AccessCalibration
     };
 
     /// <summary>The rows that say whether an NPC uses a seat: their attempts are counted by who sat, and they never answer for the walk.</summary>
-    static readonly IReadOnlySet<string> SeatRows = new HashSet<string>(StringComparer.Ordinal) { AccessBehaviours.NpcSeatUse, AccessBehaviours.NpcSeatUseFrontBlocker };
+    static readonly IReadOnlySet<string> SeatRows = new HashSet<string>(StringComparer.Ordinal) { AccessBehaviours.NpcSeatUse, AccessBehaviours.NpcSeatUseFrontBlocker, AccessBehaviours.SeatEntryOffWalkingGround };
 
     /// <summary>The one answer to "does this stop the NPC's walk" for a use: a yes/no row is read by the conditions the claim holds, a
     /// row of widths or heights at the claim's value, pace and body. A walk that got on only because the game moved the NPC in one

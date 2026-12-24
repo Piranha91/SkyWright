@@ -108,7 +108,7 @@ public partial class AccessCalibrationTests
         Assert.Equal(new AccessBand(312, false, null, false), Gap(312).Band);
         Assert.Contains("throughout a 30-second watch", Gap(312).StrictHeldOpen, StringComparison.Ordinal);
         foreach (var v in new[] { Gap(256), Gap(313), Gap(400), Gap(312, null), Gap(312, AccessPace.Run) }) Assert.Equal(NoEnd, v.Band);
-        foreach (var id in new[] { AccessBehaviours.NpcWallFreeEnds, AccessBehaviours.SeatReservation, AccessBehaviours.SeatEntryOffWalkingGround })
+        foreach (var id in new[] { AccessBehaviours.NpcWallFreeEnds, AccessBehaviours.SeatReservation })
             Assert.Equal("open", cal.Entry(id).Status);
         // every count that holds one of the reviewer's games says so, and holds none of this lab's
         var reviewers = new[] { "useG1b", "useG2c", "useD1b", "useD2", "edge150a", "edge150b", "edge200a", "edge200b" };

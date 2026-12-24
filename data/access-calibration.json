@@ -6543,19 +6543,209 @@
     {
       "id": "seat.entry-off-walking-ground",
       "row": "Seat entry off walking ground at 100, 150, 200 u (B-4)",
-      "quantity": "how far a seat's entry may lie from NPC walking ground and still be used",
+      "quantity": "how far short of a chair's centre, as built, connected walking ground may end and the chair still be used by its NPC",
       "type": "threshold",
       "favours": "higher",
       "unit": "u",
-      "status": "open",
-      "generous": null,
+      "status": "band",
+      "generous": 150,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "The reviewer's instrument: with the walking ground ending 150 u and 200 u short of the chair's entry, the NPC stayed at its start with the chair claimed, 1 attempt in each of two games at each distance. Two attempts at a value are short of the lab's rule, so the row stays open.",
+      "strict": 100,
+      "strictInclusive": true,
+      "known": "Every distance is measured from the chair's centre as built, and none is the distance to an entry of the chair. Games S1 and S2, the floor intact: with the walking ground ending 100 u short the NPC walked up and sat, 4 of 4, the sit beginning 106.5 to 108.5 u out. At 150 u and at 200 u short it was not seen to leave its start in the 45-second watch, 0 of 4 each. Between 100 and 150 u the row stays open: nothing was tried there. Farther than 200 u was not tried. The NPCs of S1 and S2 were started with a package evaluation. The reviewer's instrument saw the same at 150 and 200 u: the NPC stayed at its start with the chair claimed, 1 attempt in each of two games at each distance.",
+      "appliesTo": {
+        "conditions": [
+          "connected walking ground ends in front of the chair, no more than 200 u short of the chair's centre, over an intact floor",
+          "NPC of the standard adult body, walking on its package",
+          "the NPC was started with a package evaluation"
+        ]
+      },
       "counts": [
         {
-          "class": "reviewer's instrument, walking ground 150 u short of the entry (edge150a 1, edge150b 1): the seat was used",
+          "class": "walking ground 100 u short of the chair's centre: the seat was used (lane SEdge100: S1 2, S2 2)",
+          "lane": "SEdge100",
+          "at": [
+            100
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The sit began 106.5 to 108.5 u from the chair's centre, just before the walking ground ends.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.07,
+              "sitFrom": 108.477,
+              "satAt": 16.922
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 13.932,
+              "sitFrom": 108.387,
+              "satAt": 16.949
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.109,
+              "sitFrom": 107.413,
+              "satAt": 17.074
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.058,
+              "sitFrom": 106.467,
+              "satAt": 16.781
+            }
+          ]
+        },
+        {
+          "class": "walking ground 150 u short of the chair's centre: the seat was used (lane SEdge150: S1 2, S2 2)",
+          "lane": "SEdge150",
+          "at": [
+            150
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The NPC was not seen to leave its start in the 45-second watch and did not sit; what it does later is not known.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            }
+          ]
+        },
+        {
+          "class": "walking ground 200 u short of the chair's centre: the seat was used (lane SEdge200: S1 2, S2 2)",
+          "lane": "SEdge200",
+          "at": [
+            200
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The NPC was not seen to leave its start in the 45-second watch and did not sit; what it does later is not known.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            }
+          ]
+        },
+        {
+          "class": "reviewer's instrument, walking ground 150 u short of the chair's centre (edge150a 1, edge150b 1): the seat was used",
           "at": [
             150
           ],
@@ -6576,7 +6766,7 @@
           "pace": "walk"
         },
         {
-          "class": "reviewer's instrument, walking ground 200 u short of the entry (edge200a 1, edge200b 1): the seat was used",
+          "class": "reviewer's instrument, walking ground 200 u short of the chair's centre (edge200a 1, edge200b 1): the seat was used",
           "at": [
             200
           ],
@@ -6602,12 +6792,19 @@
         "C:/hc-runs/2026-12-19-audit-finish/edges/edge150a/log.jsonl",
         "C:/hc-runs/2026-12-19-audit-finish/edges/edge150b/log.jsonl",
         "C:/hc-runs/2026-12-19-audit-finish/edges/edge200a/log.jsonl",
-        "C:/hc-runs/2026-12-19-audit-finish/edges/edge200b/log.jsonl"
+        "C:/hc-runs/2026-12-19-audit-finish/edges/edge200b/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
       "date": "2026-12-23",
       "owner": "Codex (agreed 2026-12-21)",
-      "test": "chair A at 100, 150, 200 u beyond connected walking ground on an intact floor",
-      "withholds": "no walking ground at the entry"
+      "test": "walking ground ending 110 to 140 u short of the chair's centre, two games",
+      "withholds": "a seat whose walking ground ends between 100 and 150 u, or more than 200 u, short of its centre"
     },
     {
       "id": "seat.entry-side-sense",

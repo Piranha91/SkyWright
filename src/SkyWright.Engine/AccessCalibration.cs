@@ -337,6 +337,12 @@ public static class AccessScopeConditions
     public const string RingRoundChair157 = "walls 34 u thick close the chair in on all four sides, 96 u clear of it, their outer face 157 u from the chair's centre";
     /// <summary>Lane SBox370: the chair inside one closed box.</summary>
     public const string BoxOverChair370 = "the chair stands inside one closed box 370 u wide and 370 u deep, its outer face 185 u from the chair's centre";
+    /// <summary>The connected walking ground ends on a straight line in front of the chair, at most 200 u short of the chair's centre as
+    /// built, and the floor goes on. The distance is measured to the centre, never to an entry of the chair.</summary>
+    public const string GroundEndsBeforeChair = "connected walking ground ends in front of the chair, no more than 200 u short of the chair's centre, over an intact floor";
+    /// <summary>The NPC was started with a package evaluation (switched on, its AI switched on, then told to evaluate its package). An NPC
+    /// started any other way may not behave as these trials did.</summary>
+    public const string StartedWithPackageEvaluation = "the NPC was started with a package evaluation";
     /// <summary>Lane S081: the NPC's sit began before the box and went through it.</summary>
     public const string BoxBeforeChair81 = "before the chair stands a box 160 u wide and 34 u deep, its outer face 81 u from the chair's centre";
     /// <summary>The layouts whose solid stands before the seat itself. Such a solid's depth is no depth of an obstacle across the way: the
@@ -344,7 +350,7 @@ public static class AccessScopeConditions
     public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
         { BoxBeforeChair81, MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
-        { NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
+        { GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
 

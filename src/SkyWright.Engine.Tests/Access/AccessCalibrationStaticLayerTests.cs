@@ -53,6 +53,7 @@ public partial class AccessCalibrationTests
         Row(AccessBehaviours.NpcSeatUse).Remove("appliesTo");
         // the static layer: settled in the shipped file already; the seat's entry: within 32 u of walking ground, never farther
         var entry = Row(AccessBehaviours.SeatEntryOffWalkingGround);
+        entry.Remove("appliesTo");
         entry["status"] = "measured"; entry["generous"] = 32; entry["generousInclusive"] = true; entry["strict"] = 32; entry["strictInclusive"] = true;
         return doc.ToJsonString();
     }
