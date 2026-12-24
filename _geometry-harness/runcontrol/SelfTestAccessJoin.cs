@@ -92,10 +92,11 @@ internal static class SelfTestAccessJoin
         }
 
         /// <summary>One access check's ledger entry with this status, and, for a result text, its receipt and its output.</summary>
-        public Bundle Check(string checkId, string status, string? resultText, string consumed = "inputs-1")
+        public Bundle Check(string checkId, string status, string? resultText, string consumed = "inputs-1", string? detail = null)
         {
             string key = Ledger.Key(checkId, Arm, null), exe = checkId == AccessJoinBundle.NpcCheck ? "npcaccessprobe" : "playeraccessprobe";
-            _entries[key] = new PyDict { ["checkId"] = checkId, ["armId"] = Arm, ["part"] = null, ["status"] = status };
+            _entries[key] = new PyDict { ["checkId"] = checkId, ["armId"] = Arm, ["part"] = null, ["status"] = status,
+                ["validation"] = new PyDict { ["rejections"] = detail == null ? new List<object?>() : new List<object?> { new PyDict { ["detail"] = detail } } } };
             _tools[exe] = new PyDict { ["sha256"] = exe == "npcaccessprobe" ? "11" : "22" };
             if (resultText != null)
             {
@@ -309,10 +310,16 @@ internal static class SelfTestAccessJoin
                     ?? Require(b.Defects().Count == 0, "the verifier found: " + string.Join("; ", b.Defects()));
             });
 
+        test("access join A10: an access check on a load order the scan was told to leave out writes no joined file and says nothing", () =>
+        {
+            using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "skipped-budget", null, detail: "arm combined was held back by --max-candidates 1: it was planned and not evaluated");
+            return Require(AccessJoinBundle.Step(b.D, null) == null && !b.HasJoined, "a check that was left out got an access join: " + Ev.Str(b.Status?.Get("sentence")));
+        });
+
         foreach (var (status, state, says) in new[]
         {
             ("rejected(stopped-by-you)", AccessProgramState.Stopped, "did not finish in this run"), ("stopped(deadline)", AccessProgramState.Stopped, "did not finish in this run"),
-            ("skipped-budget", AccessProgramState.Stopped, "did not finish in this run"), ("blocked(access-arms)", AccessProgramState.Failed, "could not be run in this run"),
+            ("blocked(access-arms)", AccessProgramState.Failed, "could not be run in this run"),
             ("rejected(exit-nonzero)", AccessProgramState.Failed, "failed in this run"),
         })
             test($"access join A11: an NPC check that ends {status} leaves no use and no count, and one sentence that says so", () =>
@@ -324,6 +331,61 @@ internal static class SelfTestAccessJoin
                     ?? Require(s!.Receipts[0].State == state && s.Receipts[0].Why == $"The NPC check {says}, so its uses are not in this view.", $"the NPC check reads {s.Receipts[0].State}: {s.Receipts[0].Why}")
                     ?? Require(s.Join.Rows.Count == 0 && s.CombinedWarnings == null, "a use or a combined count is in the view");
             });
+
+        // a check the scan ended before starting judged nothing: it is told from one cut short (A11) and from one left off (A10)
+        const string Budget = "this run's budget of 12.0 minute(s) was reached 12.0 minutes into this run, before this check launched: it was planned and not evaluated";
+        foreach (var (status, detail, says) in new[]
+        {
+            ("skipped-budget", Budget, "The scan reached its 12-minute limit before the NPC check started, so no NPC walk was judged."),
+            ("skipped-budget", Budget.Replace("12.0 minute(s)", "7.5 minute(s)"), "The scan reached its 7.5-minute limit before the NPC check started, so no NPC walk was judged."),
+            ("skipped-budget", null, "The scan ended before the NPC check started, so no NPC walk was judged."),
+            ("planned", null, "The scan ended before the NPC check started, so no NPC walk was judged."),
+        })
+            test($"access join A12: an NPC check the scan did not get to ({status}, {(detail == null ? "no detail" : detail[..34])}) is said not to have started", () =>
+            {
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, status, null, detail: detail);
+                AccessJoinBundle.Step(b.D, null);
+                var s = AccessJoinFile.Read(b.Joined).Saved;
+                string stated = Ev.Str(b.Status?.Get("sentence"));
+                return Expect(b, "one-check", true)
+                    ?? Require(s!.Receipts[0].State == AccessProgramState.NotStarted && s.Receipts[0].Why == says, $"the NPC check reads {s.Receipts[0].State}: {s.Receipts[0].Why}")
+                    ?? Require(s.Join.WithoutNumber[0] == "the NPC check had not started when the scan ended", "the counts say: " + s.Join.WithoutNumber[0])
+                    ?? Require(stated.Contains(says, StringComparison.Ordinal), "the run's statement says: " + stated);
+            });
+
+        // a bundle made before NotStarted existed says "was stopped" of such a check: undamaged, so verify-bundle accepts it, and what
+        // tells it from a damaged one is the receipt beside it
+        foreach (var (change, accepted) in new[] { ("nothing", true), ("the receipt's id", false), ("the check's status", false), ("the sentence", false) })
+            test($"access join A13: a bundle that saved a check that never started as stopped, with {change} changed since, is {(accepted ? "accepted" : "rejected")}", () =>
+            {
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "skipped-budget", null, detail: Budget);
+                string receipt = PyPath.Join(b.D, $"receipts/{Ledger.Key(AccessJoinBundle.NpcCheck, Arm, null)}.json");
+                Directory.CreateDirectory(Path.GetDirectoryName(receipt)!);
+                EnrichCommit.Write(receipt, new PyDict { ["receiptId"] = "receipt-npc", ["checkId"] = AccessJoinBundle.NpcCheck, ["armId"] = Arm });
+                AccessJoinBundle.Step(b.D, null);
+                if (b.Defects() is { Count: > 0 } now) return "the bundle of this version has defects: " + string.Join("; ", now);
+                var saved = AccessJoinFile.Read(b.Joined).Saved!;
+                var npc = AccessJoinBundle.FileOf(b.D, AccessCheckKind.NpcAccess)! with
+                { State = AccessProgramState.Stopped, Why = change == "the sentence" ? "The NPC check found every way clear." : "The NPC check did not finish in this run, so its uses are not in this view." };
+                string whyPlayer = saved.Receipts[1].Why!;
+                var player = new AccessCheckFile(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = whyPlayer, NotInThisVersion = whyPlayer.Contains("is not part of this version", StringComparison.Ordinal) };
+                var (others, whyNone, _) = AccessJoinBundle.OtherChecksOf(b.D, npc);
+                File.WriteAllText(PyPath.Join(b.D, AccessJoinBundle.FileRel), AccessJoinFile.Write(AccessJoinStep.Make(npc, player, others, AccessNamesFile.In(b.D), whyNone)));
+                if (change == "the receipt's id") EnrichCommit.Write(receipt, new PyDict { ["receiptId"] = "receipt-other", ["checkId"] = AccessJoinBundle.NpcCheck, ["armId"] = Arm });
+                if (change == "the check's status")
+                {
+                    // the ledger alone: Check would write the bundle's manifest anew, without the joined file's row
+                    var ledger = PyValue.Dict(EnrichCommit.Load(PyPath.Join(b.D, "ledger.json")));
+                    PyValue.Dict(PyValue.Dict(ledger["entries"])[Ledger.Key(AccessJoinBundle.NpcCheck, Arm, null)])["status"] = "rejected(exit-nonzero)";
+                    EnrichCommit.Write(PyPath.Join(b.D, "ledger.json"), ledger);
+                }
+                var found = b.Defects();
+                return accepted ? Require(found.Count == 0, "an undamaged older bundle was rejected: " + string.Join("; ", found))
+                                : Require(found.Any(f => f.StartsWith("access-join-receipts", StringComparison.Ordinal)), "the altered bundle was accepted: " + string.Join("; ", found));
+            });
+
+        test("access join A12: the scan's own sentence for its time limit is the one the join reads the limit from", () =>
+            Require(Executor.LimitIn(Budget) == "12.0" && Executor.LimitIn("arm candidate-02 was held back by --max-candidates 1: it was planned and not evaluated") == null, "the limit was not read"));
 
         test("access join A7: a result file changed after its receipt is stated as stale and its uses are not read", () =>
         {

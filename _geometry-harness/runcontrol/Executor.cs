@@ -183,6 +183,14 @@ public sealed class Executor
     /// <summary>Checked before a child launches, so an expired budget starts nothing.</summary>
     public bool BudgetLeft() => Deadline == null || ChildRunner.Now() < Deadline;
 
+    /// <summary>The time limit in minutes that a detail written by <see cref="BudgetSentence"/> states, or null for any other detail.</summary>
+    internal static string? LimitIn(string detail)
+    {
+        const string start = "this run's budget of ", end = " minute(s) was reached ";
+        int at = detail.IndexOf(end, StringComparison.Ordinal);
+        return detail.StartsWith(start, StringComparison.Ordinal) && at > 0 ? detail[start.Length..at] : null;
+    }
+
     public string BudgetSentence() =>
         $"this run's budget of {Ev.Str(BudgetMinutes)} minute(s) was reached "
         + $"{PyText.Fixed((ChildRunner.Now() - T0) / 60, 1)} minutes into this run, before this check "

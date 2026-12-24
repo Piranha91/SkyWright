@@ -284,8 +284,9 @@ public sealed record AccessFindings(IReadOnlyList<AccessFinding> Findings, IRead
     public IReadOnlyList<AccessRepair> Proved { get; init; } = [];
 }
 
-/// <summary>How a program's receipt stood when the bundle was made.</summary>
-public enum AccessProgramState { Ran, Skipped, Stopped, Stale, Absent, Failed }
+/// <summary>How a program's receipt stood when the bundle was made. Skipped: the scan was not to run it; NotStarted: the scan was to
+/// run it and ended first, so it judged nothing; Stopped: it started and was cut short.</summary>
+public enum AccessProgramState { Ran, Skipped, Stopped, Stale, Absent, Failed, NotStarted }
 
 /// <summary>One access program's receipt as the join reads it: state, result, and what both results must agree on before
 /// they are joined (plan 2.9 "The join").</summary>

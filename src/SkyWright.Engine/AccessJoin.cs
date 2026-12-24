@@ -58,6 +58,7 @@ public static class AccessJoin
     {
         AccessProgramState.Skipped => "did not run",
         AccessProgramState.Stopped => "was stopped before it finished",
+        AccessProgramState.NotStarted => "had not started when the scan ended",
         AccessProgramState.Stale => "holds a result saved for other inputs",
         AccessProgramState.Absent => "left no result",
         AccessProgramState.Failed => "failed",

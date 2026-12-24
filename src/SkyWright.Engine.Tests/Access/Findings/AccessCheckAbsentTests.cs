@@ -73,6 +73,7 @@ public class AccessCheckAbsentTests
     [Theory]
     [InlineData(AccessProgramState.Failed, "the player check failed")]
     [InlineData(AccessProgramState.Stopped, "the player check was stopped before it finished")]
+    [InlineData(AccessProgramState.NotStarted, "the player check had not started when the scan ended")]
     [InlineData(AccessProgramState.Absent, "the player check left no result")]
     [InlineData(AccessProgramState.Stale, "the player check holds a result saved for other inputs")]
     public void A_check_that_ran_and_left_nothing_to_count_is_not_said_not_to_have_run(AccessProgramState state, string said)

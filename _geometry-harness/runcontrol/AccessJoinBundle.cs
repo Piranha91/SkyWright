@@ -1,3 +1,4 @@
+using System.Globalization;
 using HarnessShared;
 using SkyWright.Engine;
 
@@ -27,6 +28,11 @@ public static class AccessJoinBundle
     // the statuses of a check the scan did not run: left off, left out, or nothing for it to check
     static bool NotRun(string status) => status is "not-opted-in" or "held-back" or "skipped" or "skipped-user" or "not-applicable" or "unknown-applicability" or "excluded";
 
+    static string CutShort(string name) => $"The {name} did not finish in this run, so its uses are not in this view.";
+
+    static string Minutes(string limit) =>
+        double.TryParse(limit, NumberStyles.Float, CultureInfo.InvariantCulture, out double m) ? m.ToString("0.##", CultureInfo.InvariantCulture) : limit;
+
     /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it. The check is
     /// planned on the scanned load order alone, so a scan leaves one entry.</summary>
     public static AccessCheckFile? FileOf(string d, AccessCheckKind kind)
@@ -50,12 +56,19 @@ public static class AccessJoinBundle
 
         if (!EvalStore.IsTerminalOk(status))
         {
+            string detail = Ev.Items(Ev.G(Ev.G(e, "validation"), "rejections")).Select(r => Ev.Str(Ev.G(r, "detail"))).FirstOrDefault() ?? "";
             var (state, why) = status switch
             {
                 _ when NotRun(status) =>
                     (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
-                "planned" or "pending" or "running" or "interrupted" or "stopped" or "stopped(deadline)" or "skipped-budget" or "timed-out" or "rejected(stopped-by-you)" =>
-                    (AccessProgramState.Stopped, $"The {name} did not finish in this run, so its uses are not in this view."),
+                // the same status for a load order that --max-candidates left out: the time did not run out for it
+                "skipped-budget" when detail.Contains("--max-candidates", StringComparison.Ordinal) =>
+                    (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
+                "planned" or "pending" or "skipped-budget" =>
+                    (AccessProgramState.NotStarted, $"The scan {(Executor.LimitIn(detail) is { } limit ? $"reached its {Minutes(limit)}-minute limit" : "ended")} before the {name} started, so "
+                        + (kind == AccessCheckKind.NpcAccess ? "no NPC walk was judged." : "nothing the player walks to was judged.")),
+                "running" or "interrupted" or "stopped" or "stopped(deadline)" or "timed-out" or "rejected(stopped-by-you)" =>
+                    (AccessProgramState.Stopped, CutShort(name)),
                 _ when status.StartsWith("rejected(tool-changed", StringComparison.Ordinal) || status.StartsWith("rejected(evidence", StringComparison.Ordinal) =>
                     (AccessProgramState.Stale, $"The {name}'s result was made by another build or from inputs that changed, so its uses are not in this view."),
                 _ when status.StartsWith("blocked", StringComparison.Ordinal) =>
@@ -202,7 +215,8 @@ public static class AccessJoinBundle
         {
             "joined" => $"The NPC and player checks were joined into one file: {Counted(j)}.",
             "refused" => "The NPC and player checks' results were not joined because they did not measure the same thing, and the joined file says what differs.",
-            _ when saved.Receipts.All(r => r.State != AccessProgramState.Ran) => "Neither access check left a result to join, so the joined access file lists no use.",
+            _ when saved.Receipts.All(r => r.State != AccessProgramState.Ran) =>
+                "Neither access check left a result to join, so the joined access file lists no use." + (notIn?.Why is { } first ? " " + first : ""),
             _ => $"The joined access file holds the {Of(j.Checks[0]).Name}'s results only: {Counted(j)}. {notIn?.Why ?? "The other check is not in this view."}",
         };
         // what could not be settled is said beside the warnings, so no number of them reads as a clear result
@@ -256,9 +270,17 @@ public static class AccessJoinBundle
             var gone = NotPlanned(kind, has: false);
             return read.Saved!.Receipts.Any(r => r.Kind == kind && r.Why == gone.Why) ? gone : NotPlanned(kind, has: true);
         }
-        var npc = found[0] ?? AsSaved(AccessCheckKind.NpcAccess);
+        // so is the word for a check that never started: a version before NotStarted saved it as one that did not finish. The receipt
+        // beside the file still says it never started, and every other field is compared as it stands
+        AccessCheckFile Held(AccessCheckKind kind, AccessCheckFile? f)
+        {
+            if (f is not { State: AccessProgramState.NotStarted }) return f ?? AsSaved(kind);
+            var older = f with { State = AccessProgramState.Stopped, Why = CutShort(Of(kind).Name) };
+            return read.Saved!.Receipts.Any(r => r.Kind == kind && r.State == older.State && r.Why == older.Why) ? older : f;
+        }
+        var npc = Held(AccessCheckKind.NpcAccess, found[0]);
         var (others, whyNone, _) = OtherChecksOf(d, npc);
-        var again = AccessJoinStep.Make(npc, found[1] ?? AsSaved(AccessCheckKind.PlayerAccess), others, AccessNamesFile.In(d), whyNone);
+        var again = AccessJoinStep.Make(npc, Held(AccessCheckKind.PlayerAccess, found[1]), others, AccessNamesFile.In(d), whyNone);
         var want = again.Receipts;
         if (AccessJoinFile.Write(read.Saved) != AccessJoinFile.Write(again))
             defect("access-join-content", rel, "the joined file is not what the checks' results in this bundle give, so a use or a count in it may be wrong");

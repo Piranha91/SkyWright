@@ -30,6 +30,9 @@ static class AccessSaved
         .Accessible(Npc("000A01")).NotAssessedAt(Npc("000A02"), AccessStep.WalkingGroundAtUsePoint)
         .Lost(Npc("000A03"), new Rep([BoxA, BoxB], Needed: [BoxA, BoxB])).Build();
 
+    /// <summary>An NPC result in which every way was measured clear.</summary>
+    public static AccessCheckResult NpcResultClear() => new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Accessible(Npc("000A01")).Accessible(Npc("000A02")).Build();
+
     public static AccessCheckFile File(AccessCheckKind kind, AccessCheckResult? r, string inputs = "inputs-1") =>
         new(kind, AccessProgramState.Ran, Arm, inputs)
         { ReceiptId = "receipt-" + kind, Program = "probe", ProgramSha256 = "11", ResultPath = "evidence/access.json", ResultSha256 = "aa", ResultText = r is null ? null : AccessJson.Write(r) };

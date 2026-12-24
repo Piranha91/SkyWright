@@ -87,6 +87,34 @@ public class AccessLinesTests
         Assert.Contains(AccessWords.Counts(c), lines.Select(l => l.Text));
     }
 
+    /// <summary>What a reopened scan says of an NPC check that did not start, was cut short, was left off, or ran and found nothing
+    /// lost: four different things, and only the last may speak of what was measured.</summary>
+    [Fact]
+    public void A_reopened_scan_tells_a_check_that_never_started_from_one_cut_short_one_left_off_and_one_that_found_nothing()
+    {
+        const string NotStarted = "The scan reached its 12-minute limit before the NPC check started, so no NPC walk was judged.";
+        const string CutShort = "The NPC check did not finish in this run, so its uses are not in this view.";
+        static AccessCheckFile Player() => AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        static string[] Reopened(AccessCheckFile npc)
+        {
+            using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessJoinStep.Make(npc, Player(), [])), npcRan: npc.State == AccessProgramState.Ran, playerRan: false);
+            return [.. AccessLines.Of(AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!, Nothing).Select(l => l.Text)];
+        }
+        var before = Reopened(AccessSaved.NotRun(AccessCheckKind.NpcAccess, AccessProgramState.NotStarted, NotStarted));
+        var cut = Reopened(AccessSaved.NotRun(AccessCheckKind.NpcAccess, AccessProgramState.Stopped, CutShort));
+        var off = Reopened(AccessSaved.NotRun(AccessCheckKind.NpcAccess, AccessProgramState.Skipped, AccessSaved.NpcSkipped));
+        var clear = Reopened(AccessSaved.File(AccessCheckKind.NpcAccess, AccessSaved.NpcResultClear()));
+        Assert.Contains(NotStarted, before);
+        Assert.Contains(before, t => t.Contains("the NPC check had not started when the scan ended"));
+        Assert.DoesNotContain(before, t => t.Contains("stopped before it finished"));
+        Assert.Contains(CutShort, cut);
+        Assert.DoesNotContain(cut, t => t.Contains("started"));
+        Assert.Empty(off);
+        Assert.DoesNotContain(clear, t => t.Contains("the NPC check"));
+        Assert.All([before, cut], lines => Assert.DoesNotContain(lines, t => t.Contains("was measured clear")));
+        Assert.Contains(clear, t => t.Contains("was measured clear"));
+    }
+
     [Fact]
     public void A_warnings_other_interactions_fold_and_open_and_a_scan_without_either_check_draws_nothing()
     {
