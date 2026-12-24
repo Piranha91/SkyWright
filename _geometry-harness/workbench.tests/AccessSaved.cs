@@ -39,6 +39,21 @@ static class AccessSaved
     public const string PlayerSkipped = "The player check was not run in this run, so its uses are not in this view.";
     public const string NpcSkipped = "The NPC check was not run in this run, so its uses are not in this view.";
 
+    /// <summary>Another check's warning about the hall's navmesh, whose landing links to a triangle that is not there; without
+    /// <paramref name="to"/> it was saved without that triangle.</summary>
+    public static OtherCheckRow Landing(int? to = 250) =>
+        new("geometry.navmesh-ownership", $"edge-idx|000D02:Strip.esp|000D01:Strip.esp|{to}",
+            to is { } t ? AccessConnections.NavmeshLink("000D02:Strip.esp", "000D01:Strip.esp", t, null) : null, "000D02:Strip.esp")
+        { LinkedNavmesh = "000D01:Strip.esp", Title = to is null ? "An edge of the hall's navmesh" : "The landing's link to the hall is broken",
+          NotComparable = to is null ? "that warning was saved without the triangle its link leads to" : null };
+
+    /// <summary>The NPC check alone, beside two warnings of the navmesh check: one warning counted under the first and not
+    /// comparable with the second, one of its own (a wall).</summary>
+    public static AccessJoinSaved Hosted() => AccessJoinStep.Make(File(AccessCheckKind.NpcAccess, new ResultBuilder(AccessCheckKind.NpcAccess, Config())
+            .Lost(Npc("000A01"), new Rep([Nav("000D01")], Restores: [AccessConnections.NavmeshLink("000D02:Strip.esp", "000D01:Strip.esp", 250, 5)]))
+            .Lost(Npc("000A02"), new Rep([Wall], Restores: [Edge(1, 2)])).Build()),
+        NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, PlayerSkipped), [Landing(), Landing(null)]);
+
     static AccessCheckFile NpcFile => File(AccessCheckKind.NpcAccess, NpcResult());
     static AccessCheckFile PlayerFile => File(AccessCheckKind.PlayerAccess, PlayerResult());
 

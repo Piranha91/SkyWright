@@ -62,6 +62,32 @@ public class AccessLinesTests
     }
 
     [Fact]
+    public void A_warning_counted_under_another_checks_warning_names_it_is_listed_and_is_counted_apart()
+    {
+        var saved = AccessSaved.Hosted();
+        using var f = AccessSaved.Bundle(AccessJoinFile.Write(saved), playerRan: false);
+        var v = AccessSaved.Open(f).Access!;
+        var hosted = Assert.Single(Assert.Single(v.HostedUnder).Value);
+        var own = Assert.Single(v.Warnings);
+        Assert.Equal((AccessSaved.Landing().Identity, AccessSaved.Landing().Title), (hosted.HostedBy, hosted.HostTitle));
+        Assert.Equal((AccessSaved.Landing(null).Identity, AccessSaved.Landing(null).Title, AccessSaved.Landing(null).NotComparable),
+                     hosted.NotCompared.Select(o => (o.Row, o.Title, (string?)o.Why)).SingleOrDefault());
+        Assert.Equal((null, 0), (own.HostTitle, own.NotCompared.Count));
+        // the list: its own warning first, then the one counted elsewhere, whose lines name the other check's warnings
+        var lines = AccessLines.Of(v, Nothing);
+        Assert.Equal([own.FindingId, hosted.FindingId], lines.Where(l => l.Kind == AccessLineKind.Warning).Select(l => l.Finding));
+        var under = lines.Where(l => l.Finding == hosted.FindingId && l.Kind == AccessLineKind.Detail).Select(l => l.Text).ToList();
+        Assert.Single(under, t => t.Contains(hosted.HostTitle!, StringComparison.Ordinal));
+        Assert.Single(under, t => t.Contains(hosted.NotCompared[0].Title!, StringComparison.Ordinal) && t.Contains(hosted.NotCompared[0].Why, StringComparison.Ordinal));
+        // the counts: one of its own, one apart, and no player number
+        var c = AccessTally.Of(v)!;
+        Assert.Equal((1, 1, 2, (int?)null, (int?)null), (c.Warnings, c.HostedElsewhere, c.Interactions, c.Player, c.WithPlayer));
+        var t = Launcher.ClashCounts([new CheckStatus(AccessKinds.NpcCheckId, "ran", 0, null)], null, v);
+        Assert.Equal((1, 1, 1), (t.Total, t.Per[AccessKinds.NpcCheckId], t.HostedAccess));
+        Assert.Contains(AccessWords.Counts(c), lines.Select(l => l.Text));
+    }
+
+    [Fact]
     public void A_warnings_other_interactions_fold_and_open_and_a_scan_without_either_check_draws_nothing()
     {
         var v = AccessRows.Of(AccessHand.TwentyChairs());

@@ -58,6 +58,14 @@ internal sealed record AccessWarningRow(string FindingId, FindingShape Shape, IR
     /// <summary>Other checks' rows that name the same broken connection and do not host this warning.</summary>
     public IReadOnlyList<string> SameConnectionRows { get; init; } = [];
 
+    /// <summary>The title of the other check's warning this one is counted under, as the joined file names it; null for a
+    /// warning counted here, or when the other row was saved without a title.</summary>
+    public string? HostTitle { get; init; }
+
+    /// <summary>Other checks' warnings about the same navmesh that could not be compared with this one, each with why: whether
+    /// they are the same problem is open, so this warning is counted on its own.</summary>
+    public IReadOnlyList<AccessNotCompared> NotCompared { get; init; } = [];
+
     /// <summary>What a modder reads of the warning, as the joined file gives it; the app composes none.</summary>
     public AccessWarningWords? Words { get; init; }
 }
@@ -221,7 +229,7 @@ internal static class AccessRows
             f.PartialRepairs.Select(p => new AccessPartialRow(Once(p.Units), p.Uses.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList())).ToList(),
             f.RefersTo.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), f.HostedBy,
             f.Hosts.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), f.LostConnections, members)
-        { Alternatives = f.Alternatives, SameConnectionRows = f.SameConnectionRows, Words = f.Words };
+        { Alternatives = f.Alternatives, SameConnectionRows = f.SameConnectionRows, HostTitle = f.HostTitle, NotCompared = f.NotCompared, Words = f.Words };
     }
 
     static AccessImpactRow Impact(string useKey, AccessImpact i, IReadOnlyList<AccessMemberRow> members) =>
