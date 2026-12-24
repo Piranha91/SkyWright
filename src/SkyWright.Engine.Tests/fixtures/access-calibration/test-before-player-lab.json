@@ -385,6 +385,24 @@
       "withholds": "NPC loss by unlinked walking ground"
     },
     {
+      "id": "npc.walking-ground.far-gap",
+      "row": "NPC and a wide stretch with no walking ground (B-5)",
+      "quantity": "whether a package NPC gets over 400 u with no walking ground, on an intact floor, to a seat beyond it, and how",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open in this test file, as the test cases need it; the shipped file holds the lab's counts.",
+      "counts": [],
+      "evidence": [],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the same lane with every position recorded, two starts, two games",
+      "withholds": "NPC loss by missing or unlinked walking ground outside the layouts of its trials"
+    },
+    {
       "id": "npc.wall-on-walking-ground",
       "row": "NPC physical wall on intact walking ground; enclosure; detour (B-6)",
       "quantity": "whether a solid wall standing on intact walking ground stops a package NPC, and whether it walks round",

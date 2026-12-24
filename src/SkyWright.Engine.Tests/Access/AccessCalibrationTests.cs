@@ -105,7 +105,7 @@ public partial class AccessCalibrationTests
         var rows = cal.Entries.Values.Where(e => e.Layer == "SKYL_STATIC").ToList();
         Assert.Equal(5, rows.Count);
         Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.Supports));
-        Assert.Equal([(12, 12)], cal.Entry(AccessBehaviours.LayerStaticSupportsNpc).Counts.Select(c => (c.Numerator, c.Denominator)));
+        Assert.Equal([(4, 4), (12, 12)], cal.Entry(AccessBehaviours.LayerStaticSupportsNpc).Counts.Select(c => (c.Numerator, c.Denominator)));
         // the player's three rows follow the lab (plan 13.13): blocks the body from
         // C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P2 corridor; P3 ceiling) and RESULTS-b5.md (Screens by
         // collision layer), 14 of 14 stopped; supports from RESULTS-tables.md (control: flat run; Running jump onto a box ledge)
@@ -214,7 +214,7 @@ public partial class AccessCalibrationTests
     {
         Assert.Equal(Because("the shipped behaviour 'npc.step-up' claims measured trials but gives no counts"),
                      Refused(ShippedWith("npc.step-up", o => o["counts"] = new System.Text.Json.Nodes.JsonArray())));
-        Assert.Equal(Because("the shipped behaviour 'layers.static.supports-npc' claims measured trials but gives no counts"),
+        Assert.Equal(Because("'layers.static.supports-npc' is marked settled, and no count of it holds at least four attempts across at least two games with the one outcome 'yes'"),
                      Refused(ShippedWith(AccessBehaviours.LayerStaticSupportsNpc, o => o["counts"] = new System.Text.Json.Nodes.JsonArray())));
     }
 
@@ -1644,8 +1644,10 @@ public partial class AccessCalibrationTests
             // the NPC games: every walk on its sit package
             ["stood at its start with its sit package running, the chair beyond the gap"] = AccessPace.Walk,
             ["stood at its start with its sit package running"] = AccessPace.Walk,
+            ["switched on with its sit package and no package evaluation, the chair beyond the gap"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair, watched for 45 s"] = AccessPace.Walk,
+            ["walked on its sit package from its start to the chair, watched for 60 s"] = AccessPace.Walk,
             ["walked on its sit package at a wall across the only way"] = AccessPace.Walk,
             ["walked on its sit package at the obstacle"] = AccessPace.Walk,
             ["walked on its sit package at a chair with a blocker before it"] = AccessPace.Walk,

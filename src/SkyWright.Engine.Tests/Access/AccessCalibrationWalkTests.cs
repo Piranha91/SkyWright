@@ -9,7 +9,7 @@ namespace SkyWright.Engine.Tests.Access.Contracts;
 public partial class AccessCalibrationTests
 {
     const string StdWalker = AccessScopeConditions.StandardBodyWalking;
-    static JsonObject LaneCount(JsonObject row, string lane) => row["counts"]!.AsArray().Select(n => n!.AsObject()).Single(c => (string?)c["lane"] == lane);
+    static JsonObject LaneCount(JsonObject row, string lane) => Assert.Single(row["counts"]!.AsArray().Select(n => n!.AsObject()), c => (string?)c["lane"] == lane);
     static AccessCount Lane(AccessCalibration cal, string id, string lane) => Assert.Single(cal.Entry(id).Counts, c => c.Lane == lane);
 
     [Fact]
@@ -31,7 +31,7 @@ public partial class AccessCalibrationTests
             (AccessBehaviours.NpcHeadRoom, "WMBeam120", 0, 6, 6, 3), (AccessBehaviours.NpcHeadRoom, "WMBeam136", 6, 6, 6, 3),
         ];
         Assert.Equal(lanes.Select(l => (l.Id, l.Lane)).Order(),
-                     cal.Entries.Values.SelectMany(e => e.Counts.Where(c => c.Lane is not null).Select(c => (e.Id, c.Lane!))).Order());
+                     cal.Entries.Values.SelectMany(e => e.Counts.Where(c => c.Lane is not null && c.Games.Any(g => g.Game == "W3")).Select(c => (e.Id, c.Lane!))).Order());
         foreach (var l in lanes)
         {
             var c = Lane(cal, l.Id, l.Lane);
@@ -39,10 +39,10 @@ public partial class AccessCalibrationTests
             Assert.Equal([("W3", l.PerGame), ("W4", l.PerGame)], c.Games.Select(g => (g.Game, g.Trials)));
             Assert.Null(c.HeldOpen);
         }
-        Assert.Equal(86, cal.Entries.Values.SelectMany(e => e.Counts).Sum(c => c.Attempts.Count));
+        Assert.Equal(86, cal.Entries.Values.SelectMany(e => e.Counts).SelectMany(c => c.Attempts).Count(a => a.Game is "W3" or "W4"));
         // the numbers of one attempt, as the lab recorded them
         var box = Lane(cal, AccessBehaviours.NpcWallOnWalkingGround, "WBox").Attempts[0];
-        Assert.Equal(("W3", "1", 1, AccessAttemptWalk.Blocked, (float?)83.5916f, (float?)14.594f, (float?)61.54553f, 0, 0, (float?)30.791f),
+        Assert.Equal(("W3", "1", 1, AccessAttemptWalk.Blocked, (float?)83.5916f, (float?)14.594f, (float?)61.54553f, (int?)0, (int?)0, (float?)30.791f),
                      (box.Game, box.Round, box.Guest, box.Walk, box.ApproachSpeed, box.ContactToMove, box.FarthestFromFace, box.SkippedWhileHeld, box.SkippedInWatch, box.SatAt));
         Assert.Equal(new AccessGameStep(21.966f, 101.729f, 17, -0.006f, -23.249f, 78.48f, true, false), Assert.Single(box.Moves));
         // the figures the classes rest on
@@ -87,7 +87,9 @@ public partial class AccessCalibrationTests
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string past = AccessBehaviours.NpcMovedPastObstacle, thick = AccessBehaviours.NpcThickSolid, wall = AccessBehaviours.NpcWallOnWalkingGround;
         Assert.Equal(new (AccessAttemptsIn?, int, int)[] { (null, 135, 135), (new AccessAttemptsIn(wall, "WBox"), 6, 6), (new AccessAttemptsIn(wall, "WLay"), 6, 6),
-                      (new AccessAttemptsIn(AccessBehaviours.NpcHeadRoom, "WMBeam120"), 6, 6), (new AccessAttemptsIn(wall, "WMesh"), 8, 8) },
+                      (new AccessAttemptsIn(AccessBehaviours.NpcHeadRoom, "WMBeam120"), 6, 6), (new AccessAttemptsIn(wall, "WMesh"), 8, 8), (new AccessAttemptsIn(wall, "SBox"), 4, 4),
+                      (new AccessAttemptsIn(wall, "S101M"), 4, 4), (new AccessAttemptsIn(wall, "S121T"), 4, 4), (new AccessAttemptsIn(wall, "S121D"), 4, 4),
+                      (new AccessAttemptsIn(wall, "S147"), 4, 4), (new AccessAttemptsIn(wall, "S167"), 4, 4), (new AccessAttemptsIn(wall, "SRing"), 4, 4) },
                      cal.Entry(past).Counts.Select(c => (c.AttemptsIn, c.Numerator, c.Denominator)));
         foreach (var solid in new[] { AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.FullWidthBoxStaticLayer, AccessScopeConditions.FullWidthMeshWall, AccessScopeConditions.FullWidthMeshBeamAt120 })
             Assert.Equal(("yes", (string?)null), cal.AnswerFor(past, Holding(solid, StdWalker)));
@@ -103,7 +105,7 @@ public partial class AccessCalibrationTests
     public void Walking_ground_is_answered_at_the_tested_widths_alone()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        AccessVerdictBand At(string id, float u) => cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk, Value: u));
+        AccessVerdictBand At(string id, float u) => cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk, Value: u, Holds: LabGround));
         string strip = AccessBehaviours.NpcWalkingGroundStrip, cut = AccessBehaviours.NpcWalkingGroundMissingTriangles;
         foreach (float u in new[] { 16f, 32, 48 }) Assert.Equal(new AccessBand(u, false, null, false), At(strip, u).Band);
         foreach (float u in new[] { 56f, 64 }) Assert.Equal(new AccessBand(null, false, u, true), At(strip, u).Band);
@@ -120,7 +122,7 @@ public partial class AccessCalibrationTests
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string id = AccessBehaviours.NpcWalkingGroundUnlinkedEdges;
         foreach (var form in new[] { AccessScopeConditions.LinksRemovedSharedVertices, AccessScopeConditions.DoubledVerticesUnlinked })
-            Assert.Equal(("no", (string?)null), cal.AnswerFor(id, Holding(form, StdWalker)));
+            Assert.Equal(("no", (string?)null), cal.AnswerFor(id, Holding([form, StdWalker, .. LabGround])));
         Assert.Null(cal.AnswerFor(id, Holding(StdWalker)).Answer);
         Assert.Contains("Doubled vertices alone are no evidence of a break", cal.Entry(id).Known, StringComparison.Ordinal);
         Assert.Contains("without it there are three, one short of the lab's rule", cal.Entry(id).Known, StringComparison.Ordinal);
@@ -136,8 +138,9 @@ public partial class AccessCalibrationTests
         var held = cal.Entry(AccessBehaviours.NpcWalkingGroundUnlinkedEdges).Counts.Where(c => c.HeldOpen is not null).ToList();
         Assert.Equal(2, held.Count);
         Assert.All(held, c => Assert.True(c.Class.StartsWith(apart, StringComparison.Ordinal) && c.Conditions.Count == 0 && c.Denominator == 1, c.Class));
-        // no count mixes that game with the pair
-        Assert.All(cal.Entries.Values.SelectMany(e => e.Counts).Where(c => c.Lane is not null || c.AttemptsIn is not null), c => Assert.Equal(["W3", "W4"], c.Games.Select(g => g.Game)));
+        // no count mixes that game, or the pairs and the island series, with one another
+        Assert.All(cal.Entries.Values.SelectMany(e => e.Counts).Where(c => c.Lane is not null || c.AttemptsIn is not null), 
+                   c => Assert.Contains(string.Join(" ", c.Games.Select(g => g.Game)), new[] { "W3 W4", "S1 S2", "V4G1 V4G2", "I1 I2 I3", "R1" }));
     }
 
     [Fact]

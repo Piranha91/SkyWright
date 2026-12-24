@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "shipped",
-  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts. A row may say what its ends were measured on in 'appliesTo': the NPC body ('actor': body adult, child or creature; raceHeight, ownHeight and placedScale, all applied when the NPC loads; underside flat or round; gait walk, run or fight), the collision 'layer' of the target, and 'conditions' every trial had. Such a row gives its ends only to a detector that states its own scope and matches every one of them (ForScope); any other caller reads the row as open, with the reason. A yes-or-no row with the status 'cases' gives no answer of its own: each count states the 'conditions' its trials had, and a use reads the answer of the counts whose every condition it states (AnswerFor). 'attempts' lists a count's trials one by one, with what the ordinary walk did ('walked', 'blocked', 'no departure'), the measured numbers, the frame numbers the recording misses and every move the game made in one frame; 'attemptsIn' names the row and lane that list them. A walk that needed such a move is blocked, whether or not the NPC then sat. 'depth' is how far along the way the obstacle reached, in u.",
+  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts. A row may say what its ends were measured on in 'appliesTo': the NPC body ('actor': body adult, child or creature; raceHeight, ownHeight and placedScale, all applied when the NPC loads; underside flat or round; gait walk, run or fight), the collision 'layer' of the target, and 'conditions' every trial had. Such a row gives its ends only to a detector that states its own scope and matches every one of them (ForScope); any other caller reads the row as open, with the reason. A yes-or-no row with the status 'cases' gives no answer of its own: each count states the 'conditions' its trials had, and a use reads the answer of the counts whose every condition it states (AnswerFor). 'attempts' lists a count's trials one by one, with what the ordinary walk did ('walked', 'blocked', 'no departure'), the measured numbers, the frame numbers the recording misses and every move the game made in one frame; 'attemptsIn' names the row and lane that list them. A walk that needed such a move is blocked, whether or not the NPC then sat. 'depth' is how far along the way the obstacle reached, in u. On the rows that say whether a seat is used, attempts are counted by who sat; a walk of 'sat through' got no farther than a solid at the seat, and the sit carried the NPC through it with no move by the game. 'sitBeganAt' is when a sit began and 'sitFrom' how far the NPC then stood from the chair's centre as built, which is never the distance to an entry. 'gapSpeed' is how fast the NPC walked over the stretch with no walking ground, in u/s. 'openBecauseOf' names the row that keeps a wider question open; every open answer of the row that names it is one of that row's own sentences ('notSettled'): how the NPC started was not stated, it is in the room when it loads, it starts disabled, or too few trials, or none, had the use's layout, pace and body. No row has trials of an NPC in the room when it loads or of one that starts disabled, and a placed record's starts-disabled flag alone cannot establish either.",
   "earlierSourceRows": [
     "npc.step-up",
     "npc.narrowing",
@@ -10,12 +10,10 @@
     "npc.path-line-model-radius",
     "npc.float-wall",
     "seat.last-stretch",
-    "seat.entry-side-sense",
     "seat.side-opening",
     "npc.navcut-box",
     "npc.closed-door",
-    "player.slope-terrain",
-    "layers.static.supports-npc"
+    "player.slope-terrain"
   ],
   "behaviours": [
     {
@@ -198,7 +196,7 @@
       "generousInclusive": false,
       "strict": 48,
       "strictInclusive": true,
-      "known": "The standard NPC body (a Nord adult, GetScale 1.030: race height 1.03, own height 1.0, placed scale 1) walking on its default package to a chair on the far side, on the opening's centre line, through a gap in a flat-faced cross wall 32 u deep, games V4G1 and V4G2 (lab/phaseD/HANDBACK-V4G2.md section 3; lab/phaseD/V4G2-TABLES.md), on-line attempts only (within 2 u of the centre line at first contact). Gaps of 24, 28, 32, 36, 40 and 44 u were not passed, 4 of 4 each (V4G1 1, V4G2 3); gaps of 48, 56 and 64 u were walked through, 4 of 4 each (2 and 2). So for that body, at a walk, on the centre line, through a 32 u deep flat-faced opening only (plan 13.100, agreed in 13.101): an opening 44 u wide or narrower blocks it, one 48 u wide or wider lets it through. Openings between 44 and 48 u wide were not measured. The controls (open lane, closed lane) settle no value. Listed apart, counting for nothing: the six attempts of V4G1's guest 1 at 24 to 44 u, 57.7 to 59.1 u off the line at first contact; the cause of each swerve is unresolved. An observation only, outside the scored window: after the halt, before the game moved it, the blocked NPC's largest offset from the line was 1.2 to 4.8 u. Running, other bodies, other wall depths and approaches off the centre line were not measured.",
+      "known": "The standard NPC body (a Nord adult, GetScale 1.030: race height 1.03, own height 1.0, placed scale 1) walking on its default package to a chair on the far side, on the opening's centre line, through a gap in a flat-faced cross wall 32 u deep, games V4G1 and V4G2 (lab/phaseD/HANDBACK-V4G2.md section 3; lab/phaseD/V4G2-TABLES.md), on-line attempts only (within 2 u of the centre line at first contact). Gaps of 24, 28, 32, 36, 40 and 44 u were not passed, 4 of 4 each (V4G1 1, V4G2 3); gaps of 48, 56 and 64 u were walked through, 4 of 4 each (2 and 2). So for that body, at a walk, on the centre line, through a 32 u deep flat-faced opening only (plan 13.100, agreed in 13.101): an opening 44 u wide or narrower blocks it, one 48 u wide or wider lets it through. Openings between 44 and 48 u wide were not measured. Each attempt is listed; at 44 u and under the walk was blocked, the game then moved the NPC past the wall in one frame and it sat. The missing frame numbers of these two games were not counted, and the time from contact to the move is not given because these games did not take it the way the later ones did. The controls (open lane, closed lane) settle no value. Listed apart, counting for nothing: the six attempts of V4G1's guest 1 at 24 to 44 u, 57.7 to 59.1 u off the line at first contact; the cause of each swerve is unresolved. An observation only, outside the scored window: after the halt, before the game moved it, the blocked NPC's largest offset from the line was 1.2 to 4.8 u. Running, other bodies, other wall depths and approaches off the centre line were not measured.",
       "appliesTo": {
         "actor": [
           {
@@ -218,6 +216,7 @@
       "counts": [
         {
           "class": "opening 24 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "lane": "PDVG024",
           "at": [
             24
           ],
@@ -244,10 +243,89 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.1,
+                  "length": 101.6,
+                  "ms": 18.0,
+                  "sideways": -0.1,
+                  "from": -18.9,
+                  "to": 82.8,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.071
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.187,
+                  "length": 101.5,
+                  "ms": 19.0,
+                  "sideways": -0.1,
+                  "from": -18.9,
+                  "to": 82.6,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.469
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.182,
+                  "length": 101.5,
+                  "ms": 18.0,
+                  "sideways": -0.1,
+                  "from": -18.9,
+                  "to": 82.6,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.231
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.15,
+                  "length": 101.5,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -18.9,
+                  "to": 82.6,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.046
+            }
+          ]
         },
         {
           "class": "opening 28 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "lane": "PDVG028",
           "at": [
             28
           ],
@@ -274,10 +352,89 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.126,
+                  "length": 101.5,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -18.0,
+                  "to": 83.5,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.169
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.137,
+                  "length": 101.5,
+                  "ms": 20.0,
+                  "sideways": -0.1,
+                  "from": -18.0,
+                  "to": 83.5,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.296
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.187,
+                  "length": 101.6,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -18.0,
+                  "to": 83.6,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.199
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.15,
+                  "length": 101.6,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -18.0,
+                  "to": 83.6,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.969
+            }
+          ]
         },
         {
           "class": "opening 32 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "lane": "PDVG032",
           "at": [
             32
           ],
@@ -304,10 +461,89 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.153,
+                  "length": 101.7,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -16.8,
+                  "to": 84.9,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.825
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.115,
+                  "length": 101.2,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -16.8,
+                  "to": 84.3,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.914
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.191,
+                  "length": 101.3,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -16.8,
+                  "to": 84.4,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.069
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.183,
+                  "length": 101.4,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -16.8,
+                  "to": 84.6,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.014
+            }
+          ]
         },
         {
           "class": "opening 36 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "lane": "PDVG036",
           "at": [
             36
           ],
@@ -334,10 +570,89 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.229,
+                  "length": 101.5,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -14.0,
+                  "to": 87.5,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.119
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.094,
+                  "length": 101.5,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -14.0,
+                  "to": 87.5,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.104
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.396,
+                  "length": 101.4,
+                  "ms": 20.0,
+                  "sideways": -0.1,
+                  "from": -14.0,
+                  "to": 87.4,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.389
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.234,
+                  "length": 101.0,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -14.0,
+                  "to": 87.0,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.07
+            }
+          ]
         },
         {
           "class": "opening 40 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "lane": "PDVG040",
           "at": [
             40
           ],
@@ -364,10 +679,89 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.107,
+                  "length": 101.2,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -9.2,
+                  "to": 92.1,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.104
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.227,
+                  "length": 101.8,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -9.2,
+                  "to": 92.6,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.222
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.172,
+                  "length": 101.1,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -9.2,
+                  "to": 91.9,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.953
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.176,
+                  "length": 101.6,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -9.2,
+                  "to": 92.4,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.974
+            }
+          ]
         },
         {
           "class": "opening 44 u wide, on-line attempts (V4G1 1, V4G2 3): not passed 4 of 4 (stopped and moved by the game)",
+          "lane": "PDVG044",
           "at": [
             44
           ],
@@ -394,10 +788,89 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.256,
+                  "length": 101.0,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -4.3,
+                  "to": 96.7,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.025
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.133,
+                  "length": 101.0,
+                  "ms": 16.0,
+                  "sideways": -0.1,
+                  "from": -4.3,
+                  "to": 96.7,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.802
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.27,
+                  "length": 101.3,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -4.3,
+                  "to": 96.9,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.927
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "moves": [
+                {
+                  "at": 22.19,
+                  "length": 101.8,
+                  "ms": 17.0,
+                  "sideways": -0.1,
+                  "from": -4.3,
+                  "to": 97.5,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.233
+            }
+          ]
         },
         {
           "class": "opening 48 u wide, on-line attempts (V4G1 2, V4G2 2): walked through 4 of 4",
+          "lane": "PDVG048",
           "at": [
             48
           ],
@@ -424,10 +897,41 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "satAt": 17.661
+            },
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "satAt": 17.736
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "satAt": 17.711
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "satAt": 17.912
+            }
+          ]
         },
         {
           "class": "opening 56 u wide, on-line attempts (V4G1 2, V4G2 2): walked through 4 of 4",
+          "lane": "PDVG056",
           "at": [
             56
           ],
@@ -454,10 +958,41 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "satAt": 17.643
+            },
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "satAt": 17.886
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "satAt": 17.481
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "satAt": 17.716
+            }
+          ]
         },
         {
           "class": "opening 64 u wide, on-line attempts (V4G1 2, V4G2 2): walked through 4 of 4",
+          "lane": "PDVG064",
           "at": [
             64
           ],
@@ -484,14 +1019,47 @@
             "placedScale": 1.0,
             "underside": "flat",
             "gait": "walk"
-          }
+          },
+          "attempts": [
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "satAt": 17.793
+            },
+            {
+              "game": "V4G1",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "satAt": 17.546
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "satAt": 17.803
+            },
+            {
+              "game": "V4G2",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "satAt": 17.732
+            }
+          ]
         }
       ],
       "evidence": [
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-V4G2.md (section 3)",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-TABLES.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-V4G1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.63, 13.64, 13.100, 13.101)"
+        "C:/hc-runs/2026-12-21-interaction-access/plan/PLAN.md (13.63, 13.64, 13.100, 13.101)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-V4G1-G2.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/V4G2/trials.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-DETAIL.json"
       ],
       "date": "2026-12-22",
       "owner": "the NPC lab lane",
@@ -2112,7 +2680,14 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "The reviewer's instrument: a 312 u gap between two disconnected strips of walking ground on an intact floor, two mirrored approaches a game (NPCs A and B). In 4 of 4 attempts over two games the NPC did not move from its start throughout the 30-second watch (649 samples), its package running and its chair claimed. That holds for 312 u alone: no other width of this kind was tried. Triangles missing from one piece, edges that are not linked, and a narrow strip are their own rows.",
+      "known": "Holds only for walking ground a single column wide with a gap of 312 u, and an NPC whose AI was already on when it was switched on. The wider question is open: in one other layout an NPC that a script call had just enabled walked across a 400 u gap (npc.walking-ground.far-gap). The reviewer's instrument: a 312 u gap between two disconnected strips of walking ground on an intact floor, two mirrored approaches a game (NPCs A and B). In 4 of 4 attempts over two games the NPC did not move from its start throughout the 30-second watch (649 samples), its package running and its chair claimed. That holds for 312 u alone: no other width of this kind was tried. Triangles missing from one piece, edges that are not linked, and a narrow strip are their own rows.",
+      "appliesTo": {
+        "conditions": [
+          "the walking ground on both sides is a single column of triangle pairs from side to side",
+          "the NPC's AI was already on when it was switched on, with no package evaluation"
+        ]
+      },
+      "openBecauseOf": "npc.walking-ground.far-gap",
       "counts": [
         {
           "class": "reviewer's instrument, 312 u gap between two disconnected strips, NPCs A and B (useG1b 2, useG2c 2): crossed (neither moved from its start in the 30-second watch)",
@@ -2140,7 +2715,8 @@
       "evidence": [
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Access-56.md (What can be counted from my games)",
         "C:/hc-runs/2026-12-19-audit-finish/interact/useG1b/log.jsonl",
-        "C:/hc-runs/2026-12-19-audit-finish/interact/useG2c/log.jsonl"
+        "C:/hc-runs/2026-12-19-audit-finish/interact/useG2c/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/reviews/opus56-sisland-gap-analysis.md"
       ],
       "date": "2026-12-23",
       "owner": "Codex",
@@ -2663,9 +3239,16 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Games W3 and W4, triangles removed across the way over an intact floor: at 16 u (0 of 6), 64 u (0 of 4) and 256 u (0 of 4) the NPC was not seen to leave its start in the 45-second watch, and none sat. One of the six at 16 u has missing frame numbers; without it 0 of 5. Each holds at that width alone. The older game D1Rroute1 is kept apart: one attempt a width, and at 16, 32, 64, 96, 128, 192 and 256 u the NPC never left its start in 90 s.",
+      "known": "Holds only for walking ground a single column wide with gaps of 16, 64 or 256 u, and an NPC enabled by a script call and then told by another to evaluate its package; whether such a call equals the evaluation the game makes by itself is not known. The wider question is open: in one other layout an NPC that a script call had just enabled walked across a 400 u gap (npc.walking-ground.far-gap). Games W3 and W4, triangles removed across the way over an intact floor: at 16 u (0 of 6), 64 u (0 of 4) and 256 u (0 of 4) the NPC was not seen to leave its start in the 45-second watch, and none sat. One of the six at 16 u has missing frame numbers; without it 0 of 5. Each holds at that width alone. The older game D1Rroute1 is kept apart: one attempt a width, and at 16, 32, 64, 96, 128, 192 and 256 u the NPC never left its start in 90 s.",
       "favours": "higher",
       "unit": "u",
+      "appliesTo": {
+        "conditions": [
+          "the walking ground on both sides is a single column of triangle pairs from side to side",
+          "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
+        ]
+      },
+      "openBecauseOf": "npc.walking-ground.far-gap",
       "counts": [
         {
           "class": "16 u of triangles removed: did not leave its start; 6 attempts, 5 with no missing frame number (lane WG016: W3 3, W4 3)",
@@ -2934,7 +3517,8 @@
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/NPC-W34.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W3-EXTRA.txt",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md",
+        "C:/hc-runs/2026-12-21-interaction-access/reviews/opus56-sisland-gap-analysis.md"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
@@ -2977,7 +3561,8 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Games W3 and W4: with the links across the line removed the NPC was not seen to leave its start in the 45-second watch, 0 of 6 crossed. With doubled vertices at the same places and no link between them, 0 of 4 crossed. One of those four has six single missing frame numbers with no motion across any of them; it counts, and without it there are three, one short of the lab's rule. Doubled vertices alone are no evidence of a break: the vertices here coincide and are not linked, and doubled vertices whose edges are linked were not tried. The older game D1Rroute1 is kept apart: one attempt of each form, and neither NPC left its start in 90 s.",
+      "known": "Holds only for two touching pieces of walking ground, each a single column wide, and an NPC enabled by a script call and then told by another to evaluate its package; whether such a call equals the evaluation the game makes by itself is not known. The wider question is open: in one other layout an NPC that a script call had just enabled walked across a 400 u gap (npc.walking-ground.far-gap). Games W3 and W4: with the links across the line removed the NPC was not seen to leave its start in the 45-second watch, 0 of 6 crossed. With doubled vertices at the same places and no link between them, 0 of 4 crossed. One of those four has six single missing frame numbers with no motion across any of them; it counts, and without it there are three, one short of the lab's rule. Doubled vertices alone are no evidence of a break: the vertices here coincide and are not linked, and doubled vertices whose edges are linked were not tried. The older game D1Rroute1 is kept apart: one attempt of each form, and neither NPC left its start in 90 s.",
+      "openBecauseOf": "npc.walking-ground.far-gap",
       "counts": [
         {
           "class": "shared vertices, links across the line removed: crossed (lane WLink: W3 3, W4 3)",
@@ -2987,7 +3572,9 @@
           "scored": true,
           "conditions": [
             "the two pieces share their vertices along the line and the links across it are removed",
-            "NPC of the standard adult body, walking on its package"
+            "NPC of the standard adult body, walking on its package",
+            "the walking ground on both sides is a single column of triangle pairs from side to side",
+            "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
           ],
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
@@ -3061,7 +3648,9 @@
           "scored": true,
           "conditions": [
             "the two pieces have doubled vertices at the same places along the line and no link joins them",
-            "NPC of the standard adult body, walking on its package"
+            "NPC of the standard adult body, walking on its package",
+            "the walking ground on both sides is a single column of triangle pairs from side to side",
+            "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
           ],
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
@@ -3150,7 +3739,8 @@
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/NPC-W34.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W3-EXTRA.txt",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md",
+        "C:/hc-runs/2026-12-21-interaction-access/reviews/opus56-sisland-gap-analysis.md"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
@@ -3158,9 +3748,402 @@
       "withholds": "NPC loss by doubled vertices whose edges may still be linked"
     },
     {
+      "id": "npc.walking-ground.far-gap",
+      "row": "NPC and a wide stretch with no walking ground (B-5)",
+      "quantity": "whether an NPC with a sit package walks across a stretch with no walking ground, over an intact floor, to a seat beyond it",
+      "type": "category",
+      "status": "cases",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Holds only for two whole layouts, the standard adult body at a walk, and the way each NPC was started. It is no rule for any other gap, width, layout or start. Every NPC of games I1, I2 and I3 had just been enabled by a script call and its AI switched on by another. First layout, two pieces 400 u apart, the chair on the far piece 400 u past its edge: with nothing more the NPC walked across, 4 of 4 over three games, at 82.67 to 82.82 u/s over the gap, no move by the game, every sit begun on the far piece; when another script call told it to evaluate its package it did not leave its start in the 45-second watch, 4 of 4 in each of two variants (one is the first start plus that one call, the other the start of the wall games). Second layout, two pieces 256 u apart, the chair on the far piece 472 u past its edge: it did not leave its start, 6 of 6 with that call and 6 of 6 without it. 'Did not leave its start' counts here because the NPC had the task: in every reading of every attempt, from at most 1.7 s after it was enabled to the end of the watch, its running package was the sit package of its lane and it held the claim on the chair. Open: whether such a call equals the evaluation the game makes by itself is not known, nor how an NPC behaves that is in the room when it loads, nor why the NPC of the second layout stayed without the call, for the two layouts differ in gap, width, distance to the chair and cell. Six attempts on NPCs used before in the same game are kept apart and counted in no row; each ended like the first uses with the same start. One second of keyboard or mouse input was logged at 02:23:56 in game I3, between its second and third attempts and 38 s before the third attempt's NPC was enabled; that attempt (first layout, start 3) stands, and without it that variant has three. One frame number is missing from one recording (game I2, attempt 3, at 32.0 s, 18 ms), with the NPC at the same place before and after. Games S1 and S2, the first layout and the start without the call: in 4 of 4 attempts the NPC was last read on the near piece and next read standing inside the gap about 13 s later, and it then went on to the far piece and sat. Times from the reply that it was switched on, last near and first in the gap: S1 round 1, 3.60 and 16.45 s; S1 round 2, 3.58 and 16.43 s; S2 round 1, 3.54 and 16.49 s; S2 round 2, 3.56 and 16.45 s. Where it was in between was not read in those two games, and the player sat on the chair before the NPC did, so they are kept as a count of their own that settles nothing.",
+      "notSettled": {
+        "start": "Not settled: in one lab room an NPC that had just been enabled walked across 400 units with no navmesh, and one whose package a script call then re-evaluated stayed at its start; which of the two an NPC already in the room resembles is being measured.",
+        "inRoom": "Not settled: how an NPC that is in the room when it loads meets a break in the navmesh has not been measured yet, and the lab's other starts did not agree: in one lab room an NPC that had just been enabled walked across 400 units with no navmesh, and one whose package a script call then re-evaluated stayed at its start.",
+        "startsDisabled": "Not settled: how an NPC that starts disabled and is enabled later in play meets a break in the navmesh has not been measured yet, and the lab's other starts did not agree: in one lab room an NPC that had just been enabled walked across 400 units with no navmesh, and one whose package a script call then re-evaluated stayed at its start.",
+        "layout": "Not settled: the lab tried broken navmesh in a few rooms only, and too few of its trials, or none, had this use's navmesh, pace and NPC; in one of those rooms an NPC that had just been enabled walked across 400 units with no navmesh, so the break alone does not show whether this NPC gets across."
+      },
+      "counts": [
+        {
+          "class": "two pieces 400 u apart, no call to evaluate its package: walked across (lane SIsland start 2: I1 1, I2 2, I3 1)",
+          "lane": "SIsland start 2",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "the walking ground is two pieces four columns of triangle pairs wide, 400 u apart with nothing linking them, over an intact floor, the chair on the far piece 400 u past its edge",
+            "NPC of the standard adult body, walking on its package",
+            "the NPC had just been enabled by a script call and its AI switched on by another, and nothing told it to evaluate its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "I1",
+              "trials": 1
+            },
+            {
+              "game": "I2",
+              "trials": 2
+            },
+            {
+              "game": "I3",
+              "trials": 1
+            }
+          ],
+          "attempts": [
+            {
+              "game": "I1",
+              "round": "attempt 3",
+              "guest": 0,
+              "walk": "walked",
+              "skippedInWatch": 0,
+              "gapSpeed": 82.82,
+              "satAt": 18.134
+            },
+            {
+              "game": "I2",
+              "round": "attempt 5",
+              "guest": 1,
+              "walk": "walked",
+              "skippedInWatch": 0,
+              "gapSpeed": 82.75,
+              "satAt": 18.746
+            },
+            {
+              "game": "I2",
+              "round": "attempt 8",
+              "guest": 3,
+              "walk": "walked",
+              "skippedInWatch": 0,
+              "gapSpeed": 82.67,
+              "satAt": 18.655
+            },
+            {
+              "game": "I3",
+              "round": "attempt 6",
+              "guest": 2,
+              "walk": "walked",
+              "skippedInWatch": 0,
+              "gapSpeed": 82.68,
+              "satAt": 18.202
+            }
+          ]
+        },
+        {
+          "class": "two pieces 400 u apart, told by a script call to evaluate its package, the start of the wall games: walked across (lane SIsland start 1: I1 1, I2 1, I3 2)",
+          "lane": "SIsland start 1",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "the walking ground is two pieces four columns of triangle pairs wide, 400 u apart with nothing linking them, over an intact floor, the chair on the far piece 400 u past its edge",
+            "NPC of the standard adult body, walking on its package",
+            "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "I1",
+              "trials": 1
+            },
+            {
+              "game": "I2",
+              "trials": 1
+            },
+            {
+              "game": "I3",
+              "trials": 2
+            }
+          ],
+          "limits": "The NPC did not leave its start in the 45-second watch and did not sit; what it does later is not known.",
+          "attempts": [
+            {
+              "game": "I1",
+              "round": "attempt 6",
+              "guest": 2,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I2",
+              "round": "attempt 3",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedInWatch": 1
+            },
+            {
+              "game": "I3",
+              "round": "attempt 5",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I3",
+              "round": "attempt 8",
+              "guest": 3,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            }
+          ]
+        },
+        {
+          "class": "two pieces 400 u apart, the start without the call plus that one call: walked across (lane SIsland start 3: I1 2, I2 1, I3 1)",
+          "lane": "SIsland start 3",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "the walking ground is two pieces four columns of triangle pairs wide, 400 u apart with nothing linking them, over an intact floor, the chair on the far piece 400 u past its edge",
+            "NPC of the standard adult body, walking on its package",
+            "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "I1",
+              "trials": 2
+            },
+            {
+              "game": "I2",
+              "trials": 1
+            },
+            {
+              "game": "I3",
+              "trials": 1
+            }
+          ],
+          "limits": "The NPC did not leave its start in the 45-second watch and did not sit; what it does later is not known.",
+          "attempts": [
+            {
+              "game": "I1",
+              "round": "attempt 5",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I1",
+              "round": "attempt 8",
+              "guest": 3,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I2",
+              "round": "attempt 6",
+              "guest": 2,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I3",
+              "round": "attempt 3",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            }
+          ]
+        },
+        {
+          "class": "two pieces 256 u apart, told by a script call to evaluate its package: walked across (lane WG256 start 1: I1 2, I2 2, I3 2)",
+          "lane": "WG256 start 1",
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true,
+          "conditions": [
+            "the walking ground is two pieces a single column of triangle pairs wide, 256 u apart with nothing linking them, over an intact floor, the chair on the far piece 472 u past its edge",
+            "NPC of the standard adult body, walking on its package",
+            "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "I1",
+              "trials": 2
+            },
+            {
+              "game": "I2",
+              "trials": 2
+            },
+            {
+              "game": "I3",
+              "trials": 2
+            }
+          ],
+          "limits": "The NPC did not leave its start in the 45-second watch and did not sit; what it does later is not known.",
+          "attempts": [
+            {
+              "game": "I1",
+              "round": "attempt 2",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I1",
+              "round": "attempt 7",
+              "guest": 2,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I2",
+              "round": "attempt 4",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I2",
+              "round": "attempt 9",
+              "guest": 3,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I3",
+              "round": "attempt 2",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I3",
+              "round": "attempt 7",
+              "guest": 2,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            }
+          ]
+        },
+        {
+          "class": "two pieces 256 u apart, no call to evaluate its package: walked across (lane WG256 start 2: I1 2, I2 2, I3 2)",
+          "lane": "WG256 start 2",
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true,
+          "conditions": [
+            "the walking ground is two pieces a single column of triangle pairs wide, 256 u apart with nothing linking them, over an intact floor, the chair on the far piece 472 u past its edge",
+            "NPC of the standard adult body, walking on its package",
+            "the NPC had just been enabled by a script call and its AI switched on by another, and nothing told it to evaluate its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "I1",
+              "trials": 2
+            },
+            {
+              "game": "I2",
+              "trials": 2
+            },
+            {
+              "game": "I3",
+              "trials": 2
+            }
+          ],
+          "limits": "The NPC did not leave its start in the 45-second watch and did not sit; what it does later is not known.",
+          "attempts": [
+            {
+              "game": "I1",
+              "round": "attempt 4",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I1",
+              "round": "attempt 9",
+              "guest": 3,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I2",
+              "round": "attempt 2",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I2",
+              "round": "attempt 7",
+              "guest": 2,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I3",
+              "round": "attempt 4",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            },
+            {
+              "game": "I3",
+              "round": "attempt 9",
+              "guest": 3,
+              "walk": "no departure",
+              "skippedInWatch": 0
+            }
+          ]
+        },
+        {
+          "class": "NPC of lane SIsland, last read on near ground, next read inside a 400 u gap, then sat beyond it (S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "switched on with its sit package and no package evaluation, the chair beyond the gap",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "Where the NPC was over the gap was not read in these two games, so they do not show that it walked; games I1 to I3 read it."
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228",
+        "C:/hc-runs/2026-12-21-interaction-access/reviews/opus56-sisland-gap-analysis.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-I123.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-I123.txt",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-I1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-I2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-I3.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/I1-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/I2-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/I3-CROSS.json",
+        "games I1, I2 and I3 ran on the files of lab/phaseD/HASHES-I.txt (sha256 d4d47a59d3cefa65258b352669369b148a2dd409626de01c1b4e80c9553287cf)",
+        "C:/hc-runs/2026-12-21-interaction-access/impl/Scal/t17/walks17.txt (package and claim in every reading)"
+      ],
+      "date": "2026-12-24",
+      "owner": "Claude lab",
+      "test": "the first layout with an NPC that is in the room when it loads, and with a change of package the game makes by itself, two games",
+      "withholds": "NPC loss by missing or unlinked walking ground outside the layouts of its trials"
+    },
+    {
       "id": "npc.wall-on-walking-ground",
       "row": "NPC solid across the only way on intact walking ground (B-6)",
-      "quantity": "whether a solid across the whole of the only way, on intact walking ground, stops a package NPC's ordinary walk, whatever the game does with the NPC afterwards",
+      "quantity": "whether a solid across the whole of the only way or right before the seat, on intact walking ground, stops a package NPC's ordinary walk, whatever the game does with the NPC afterwards",
       "type": "category",
       "unit": null,
       "status": "cases",
@@ -3168,7 +4151,7 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Settled for the standard adult body (race height 1.03) walking on its sit package, each solid 384 u wide from side wall to side wall on intact walking ground. Box with no collision layer, 32 u deep: the walk was stopped in 10 of 10 attempts over 8 earlier games, 23.2 u short of the face, and in 6 of 6 over games W3 and W4. (The second attempt in game V4H3 is not counted either way: its recording has a gap of 3.28 s.) Box on the static collision layer, 32 u deep: 6 of 6; one of them stepped back 63.93571 u from the face against the 64 u rule, and without it 5 of 5, still over two games. Static mesh wall, nine counters built into one wall 54.1 u deep: 8 of 8, 7 with no missing frame number. Its frozen class is 'moved past by the game', not 'held', because in each attempt one step back went more than 64 u from the face: 64.3938 to 65.9512 u. As description only: measured from where the NPC itself had halted, its steps back averaged 36.89 u at the mesh wall and 36.84 u at the box, and it halted about three units farther out at the mesh wall (26.4 against 23.25 u). No check measures from the halt. Box with no collision layer, 256 u deep: 4 of 4. Control with nothing across the way: 0 of 6 stopped. A walk that something stopped is blocked, also where the game later moved the NPC past and it sat (npc.moved-past-obstacle, npc.thick-solid). Still open: any other mesh, any other collision layer, a depth between or beyond those tested, another body, a run, and a wall that can be walked round (npc.wall-free-ends).",
+      "known": "Settled for the standard adult body (race height 1.03) walking on its sit package, each solid 384 u wide from side wall to side wall on intact walking ground. Box with no collision layer, 32 u deep: the walk was stopped in 10 of 10 attempts over 8 earlier games, 23.2 u short of the face, and in 6 of 6 over games W3 and W4. (The second attempt in game V4H3 is not counted either way: its recording has a gap of 3.28 s.) Box on the static collision layer, 32 u deep: 6 of 6; one of them stepped back 63.93571 u from the face against the 64 u rule, and without it 5 of 5, still over two games. Static mesh wall, nine counters built into one wall 54.1 u deep: 8 of 8, 7 with no missing frame number. Its frozen class is 'moved past by the game', not 'held', because in each attempt one step back went more than 64 u from the face: 64.3938 to 65.9512 u. As description only: measured from where the NPC itself had halted, its steps back averaged 36.89 u at the mesh wall and 36.84 u at the box, and it halted about three units farther out at the mesh wall (26.4 against 23.25 u). No check measures from the halt. Box with no collision layer, 256 u deep: 4 of 4. Control with nothing across the way: 0 of 6 stopped. Games S1 and S2, a chair with one solid before it or round it, the walking ground intact, distances from the chair's centre as built: the walk was stopped 4 of 4 in each of six lanes with the outer face 101 to 167 u out (S101M, S121T, S121D, S147, S167, SRing), 4 of 4 at a box with its outer face 187 u out (S187) and 6 of 6 at a closed box round the chair (SBox370). In two attempts at S101M one step back went 65.4 and 66.5 u from the solid's face, over the 64 u rule; measured from where the NPC itself had halted it was held in all four. Each holds for that one layout and none is a depth across the way. Their controls: the box of lane WBox again 4 of 4 stopped, the open lane 0 of 4. A walk that something stopped is blocked, also where the game later moved the NPC past and it sat (npc.moved-past-obstacle, npc.thick-solid). Still open: any other mesh, any other collision layer, a depth between or beyond those tested, another body, a run, and a wall that can be walked round (npc.wall-free-ends).",
       "counts": [
         {
           "class": "closed lanes, one attempt each (H1overhead, H2overhead: PDHWall g0; V4H1, V4H2: PDVWall g0; V4G1: PDVGClosed g0; V4G2: PDVGClosed g0 and g1; V4H3: PD5Wall g0; V4H4: PD5Wall g0 and g1): stopped 23.2 u short of the face",
@@ -4050,6 +5033,1452 @@
               "satAt": 17.786
             }
           ]
+        },
+        {
+          "class": "control, box with no collision layer, 32 u deep, as in lane WBox: stopped the walk (lane SBox: S1 2, S2 2)",
+          "lane": "SBox",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "solid is one box with no collision layer, 32 u deep, across the whole of the only way",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 32,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked. The game then moved the NPC past the obstacle in one frame, and it sat.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.0435,
+              "contactToMove": 14.626,
+              "farthestFromFace": 61.408,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.039,
+                  "length": 100.935,
+                  "ms": 16.0,
+                  "sideways": -0.006,
+                  "from": -23.249,
+                  "to": 77.686,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.05
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.7776,
+              "contactToMove": 14.656,
+              "farthestFromFace": 61.46813,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.041,
+                  "length": 101.754,
+                  "ms": 17.0,
+                  "sideways": -0.006,
+                  "from": -23.249,
+                  "to": 78.505,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.093
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 83.238,
+              "contactToMove": 14.618,
+              "farthestFromFace": 60.7976,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.039,
+                  "length": 101.18,
+                  "ms": 17.0,
+                  "sideways": -0.005,
+                  "from": -23.249,
+                  "to": 77.931,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.029
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.9589,
+              "contactToMove": 14.658,
+              "farthestFromFace": 59.14945,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.039,
+                  "length": 101.819,
+                  "ms": 16.0,
+                  "sideways": -0.005,
+                  "from": -23.249,
+                  "to": 78.57,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.014
+            }
+          ]
+        },
+        {
+          "class": "control, the same lane with nothing across it, as in lane WOpen: stopped the walk (lane SOpen: S1 2, S2 2)",
+          "lane": "SOpen",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "nothing stands across the only way",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 17.567
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 17.381
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 17.687
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 17.473
+            }
+          ]
+        },
+        {
+          "class": "static mesh before the chair, 54.1 u deep, outer face 101 u from its centre: stopped the walk (lane S101M: S1 2, S2 2)",
+          "lane": "S101M",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a static mesh 135.6 u wide and 54.1 u deep, its outer face 101 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked. The NPC was held 12.0 to 14.6 s from first contact; the game then moved it in one frame, landing inside the solid and not past it, and it sat. The round and the NPC changed together between the attempts, so the spread has no one cause.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.631,
+              "contactToMove": 14.577,
+              "farthestFromFace": 65.4188,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 28.158,
+                  "length": 63.117,
+                  "ms": 18.0,
+                  "sideways": 0.033,
+                  "from": -26.067,
+                  "to": 37.05,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.333,
+              "sitFrom": 67.396,
+              "satAt": 31.73
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 83.3641,
+              "contactToMove": 13.783,
+              "farthestFromFace": 66.49809,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.408,
+                  "length": 63.058,
+                  "ms": 16.0,
+                  "sideways": -0.799,
+                  "from": -25.952,
+                  "to": 37.101,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 27.846,
+              "sitFrom": 66.586,
+              "satAt": 30.673
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.543,
+              "contactToMove": 14.534,
+              "farthestFromFace": 63.10127,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 28.156,
+                  "length": 63.906,
+                  "ms": 17.0,
+                  "sideways": 0.022,
+                  "from": -26.856,
+                  "to": 37.05,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.434,
+              "sitFrom": 66.872,
+              "satAt": 31.308
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.5006,
+              "contactToMove": 12.01,
+              "farthestFromFace": 62.51014,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 25.625,
+                  "length": 65.83,
+                  "ms": 17.0,
+                  "sideways": -15.29,
+                  "from": -25.236,
+                  "to": 38.793,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 26.071,
+              "sitFrom": 69.118,
+              "satAt": 28.961
+            }
+          ]
+        },
+        {
+          "class": "box before the chair, 34 u deep, outer face 121 u from its centre: stopped the walk (lane S121T: S1 2, S2 2)",
+          "lane": "S121T",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 100 u wide and 34 u deep, its outer face 121 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked. The NPC was held 14.6 to 14.7 s from first contact; the game then moved it in one frame, past the solid, and it sat.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.1836,
+              "contactToMove": 14.569,
+              "farthestFromFace": 59.37839,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.987,
+                  "length": 80.198,
+                  "ms": 16.0,
+                  "sideways": 0.024,
+                  "from": -23.25,
+                  "to": 56.949,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.115,
+              "sitFrom": 61.138,
+              "satAt": 31.116
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.5974,
+              "contactToMove": 14.606,
+              "farthestFromFace": 62.46496,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.949,
+                  "length": 80.2,
+                  "ms": 17.0,
+                  "sideways": 0.027,
+                  "from": -23.251,
+                  "to": 56.949,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.095,
+              "sitFrom": 60.891,
+              "satAt": 31.51
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.4555,
+              "contactToMove": 14.634,
+              "farthestFromFace": 60.60138,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.983,
+                  "length": 80.198,
+                  "ms": 17.0,
+                  "sideways": -0.01,
+                  "from": -23.249,
+                  "to": 56.949,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.165,
+              "sitFrom": 60.897,
+              "satAt": 31.115
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.8503,
+              "contactToMove": 14.673,
+              "farthestFromFace": 60.93091,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 28.014,
+                  "length": 80.198,
+                  "ms": 16.0,
+                  "sideways": 0.022,
+                  "from": -23.25,
+                  "to": 56.949,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.385,
+              "sitFrom": 59.329,
+              "satAt": 31.19
+            }
+          ]
+        },
+        {
+          "class": "box before the chair, 94 u deep, outer face 121 u from its centre: stopped the walk (lane S121D: S1 2, S2 2)",
+          "lane": "S121D",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 160 u wide and 94 u deep, its outer face 121 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked. The NPC was held 14.6 to 14.6 s from first contact; the game then moved it in one frame, landing inside the solid and not past it, and it sat.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.7326,
+              "contactToMove": 14.633,
+              "farthestFromFace": 60.99719,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.987,
+                  "length": 80.198,
+                  "ms": 17.0,
+                  "sideways": -0.01,
+                  "from": -23.249,
+                  "to": 56.949,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.253,
+              "sitFrom": 53.492,
+              "satAt": 31.08
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.6795,
+              "contactToMove": 14.628,
+              "farthestFromFace": 63.87311,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 28.022,
+                  "length": 80.198,
+                  "ms": 17.0,
+                  "sideways": 0.023,
+                  "from": -23.25,
+                  "to": 56.949,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.176,
+              "sitFrom": 55.403,
+              "satAt": 31.341
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.8062,
+              "contactToMove": 14.58,
+              "farthestFromFace": 61.92492,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.954,
+                  "length": 80.198,
+                  "ms": 17.0,
+                  "sideways": 0.03,
+                  "from": -23.249,
+                  "to": 56.949,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.182,
+              "sitFrom": 54.785,
+              "satAt": 31.064
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 83.0282,
+              "contactToMove": 14.559,
+              "farthestFromFace": 61.62576,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.953,
+                  "length": 80.198,
+                  "ms": 17.0,
+                  "sideways": 0.025,
+                  "from": -23.249,
+                  "to": 56.949,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.348,
+              "sitFrom": 53.675,
+              "satAt": 31.171
+            }
+          ]
+        },
+        {
+          "class": "box before the chair, 100 u deep, outer face 147 u from its centre: stopped the walk (lane S147: S1 2, S2 2)",
+          "lane": "S147",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 100 u wide and 100 u deep, its outer face 147 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked. The NPC was held 14.6 to 14.7 s from first contact; the game then moved it in one frame, landing inside the solid and not past it, and it sat.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.3687,
+              "contactToMove": 14.652,
+              "farthestFromFace": 62.39248,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.686,
+                  "length": 99.561,
+                  "ms": 16.0,
+                  "sideways": 0.107,
+                  "from": -23.249,
+                  "to": 76.311,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.057,
+              "sitFrom": 55.929,
+              "satAt": 31.171
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.9634,
+              "contactToMove": 14.627,
+              "farthestFromFace": 62.31204,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.693,
+                  "length": 99.561,
+                  "ms": 16.0,
+                  "sideways": 0.107,
+                  "from": -23.249,
+                  "to": 76.311,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.085,
+              "sitFrom": 55.372,
+              "satAt": 31.136
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.7197,
+              "contactToMove": 14.598,
+              "farthestFromFace": 61.12213,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.647,
+                  "length": 99.561,
+                  "ms": 16.0,
+                  "sideways": 0.107,
+                  "from": -23.249,
+                  "to": 76.311,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.057,
+              "sitFrom": 54.265,
+              "satAt": 30.996
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.8654,
+              "contactToMove": 14.657,
+              "farthestFromFace": 60.0264,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.709,
+                  "length": 99.561,
+                  "ms": 17.0,
+                  "sideways": 0.027,
+                  "from": -23.25,
+                  "to": 76.311,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.023,
+              "sitFrom": 55.556,
+              "satAt": 31.277
+            }
+          ]
+        },
+        {
+          "class": "box before the chair, 140 u deep, outer face 167 u from its centre: stopped the walk (lane S167: S1 2, S2 2)",
+          "lane": "S167",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 160 u wide and 140 u deep, its outer face 167 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked. The NPC was held 14.6 to 14.7 s from first contact; the game then moved it in one frame, landing inside the solid and not past it, and it sat.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.4576,
+              "contactToMove": 14.629,
+              "farthestFromFace": 61.39734,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.443,
+                  "length": 100.566,
+                  "ms": 17.0,
+                  "sideways": 0.109,
+                  "from": -23.251,
+                  "to": 77.315,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.182,
+              "sitFrom": 55.747,
+              "satAt": 31.053
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.6772,
+              "contactToMove": 14.565,
+              "farthestFromFace": 60.35605,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.373,
+                  "length": 100.566,
+                  "ms": 17.0,
+                  "sideways": 0.098,
+                  "from": -23.251,
+                  "to": 77.315,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 27.961,
+              "sitFrom": 57.732,
+              "satAt": 31.046
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 83.3766,
+              "contactToMove": 14.657,
+              "farthestFromFace": 61.43323,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.476,
+                  "length": 100.564,
+                  "ms": 17.0,
+                  "sideways": 0.107,
+                  "from": -23.25,
+                  "to": 77.315,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.143,
+              "sitFrom": 58.697,
+              "satAt": 31.08
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.983,
+              "contactToMove": 14.586,
+              "farthestFromFace": 61.04251,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.434,
+                  "length": 100.566,
+                  "ms": 16.0,
+                  "sideways": 0.102,
+                  "from": -23.251,
+                  "to": 77.315,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 28.1,
+              "sitFrom": 58.234,
+              "satAt": 31.21
+            }
+          ]
+        },
+        {
+          "class": "ring of walls round the chair, 34 u thick, outer face 157 u from its centre: stopped the walk (lane SRing: S1 2, S2 2)",
+          "lane": "SRing",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "walls 34 u thick close the chair in on all four sides, 96 u clear of it, their outer face 157 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked. The NPC was held 14.5 to 14.6 s from first contact; the game then moved it in one frame, past the solid, and it sat.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.045,
+              "contactToMove": 14.642,
+              "farthestFromFace": 61.18438,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.546,
+                  "length": 100.77,
+                  "ms": 16.0,
+                  "sideways": 0.096,
+                  "from": -23.249,
+                  "to": 77.521,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 27.895,
+              "sitFrom": 63.101,
+              "satAt": 31.002
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.8204,
+              "contactToMove": 14.552,
+              "farthestFromFace": 60.97845,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.476,
+                  "length": 99.9,
+                  "ms": 17.0,
+                  "sideways": 0.109,
+                  "from": -23.25,
+                  "to": 76.65,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 27.93,
+              "sitFrom": 62.523,
+              "satAt": 30.753
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 83.1512,
+              "contactToMove": 14.578,
+              "farthestFromFace": 59.8692,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.531,
+                  "length": 100.694,
+                  "ms": 17.0,
+                  "sideways": 0.107,
+                  "from": -23.25,
+                  "to": 77.444,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 27.928,
+              "sitFrom": 63.116,
+              "satAt": 30.803
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.3659,
+              "contactToMove": 14.488,
+              "farthestFromFace": 59.99771,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.45,
+                  "length": 100.027,
+                  "ms": 16.0,
+                  "sideways": 0.098,
+                  "from": -23.25,
+                  "to": 76.777,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "sitBeganAt": 27.831,
+              "sitFrom": 62.463,
+              "satAt": 30.82
+            }
+          ]
+        },
+        {
+          "class": "box before the chair, 160 u deep, outer face 187 u from its centre: stopped the walk (lane S187: S1 2, S2 2)",
+          "lane": "S187",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 160 u wide and 160 u deep, its outer face 187 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 60 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked. The game moved the NPC three times an attempt and every move landed inside the solid; the NPC had not sat at 60 s, and whether it sits later is unknown: the watch ended at 60 s.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.5019,
+              "contactToMove": 14.547,
+              "farthestFromFace": 60.13949,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.115,
+                  "length": 100.513,
+                  "ms": 16.0,
+                  "sideways": 0.096,
+                  "from": -23.251,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.663,
+                  "length": 100.511,
+                  "ms": 16.0,
+                  "sideways": 0.023,
+                  "from": -23.25,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.252,
+                  "length": 100.511,
+                  "ms": 17.0,
+                  "sideways": 0.008,
+                  "from": -23.25,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.5899,
+              "contactToMove": 14.661,
+              "farthestFromFace": 61.02093,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.25,
+                  "length": 100.512,
+                  "ms": 16.0,
+                  "sideways": 0.104,
+                  "from": -23.25,
+                  "to": 77.261,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.835,
+                  "length": 100.511,
+                  "ms": 16.0,
+                  "sideways": 0.023,
+                  "from": -23.25,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.409,
+                  "length": 100.511,
+                  "ms": 17.0,
+                  "sideways": -0.027,
+                  "from": -23.249,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.6421,
+              "contactToMove": 14.548,
+              "farthestFromFace": 60.09234,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.136,
+                  "length": 100.513,
+                  "ms": 16.0,
+                  "sideways": 0.1,
+                  "from": -23.251,
+                  "to": 77.261,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.743,
+                  "length": 100.511,
+                  "ms": 16.0,
+                  "sideways": 0.023,
+                  "from": -23.249,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.253,
+                  "length": 100.511,
+                  "ms": 17.0,
+                  "sideways": 0.041,
+                  "from": -23.25,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.5867,
+              "contactToMove": 14.587,
+              "farthestFromFace": 61.40564,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.14,
+                  "length": 100.511,
+                  "ms": 17.0,
+                  "sideways": 0.1,
+                  "from": -23.249,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.703,
+                  "length": 100.511,
+                  "ms": 17.0,
+                  "sideways": 0.023,
+                  "from": -23.25,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.196,
+                  "length": 100.511,
+                  "ms": 17.0,
+                  "sideways": 0.008,
+                  "from": -23.25,
+                  "to": 77.262,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "class": "closed box round the chair, 370 u deep, outer face 185 u from its centre: stopped the walk (lane SBox370: S1 3, S2 3)",
+          "lane": "SBox370",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true,
+          "conditions": [
+            "the chair stands inside one closed box 370 u wide and 370 u deep, its outer face 185 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 60 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 3
+            },
+            {
+              "game": "S2",
+              "trials": 3
+            }
+          ],
+          "limits": "The walk was blocked. The game moved the NPC three times an attempt and every move landed inside the solid; the NPC had not sat at 60 s, and whether it sits later is unknown: the watch ended at 60 s.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.6759,
+              "contactToMove": 14.575,
+              "farthestFromFace": 62.03299,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 1,
+              "moves": [
+                {
+                  "at": 27.175,
+                  "length": 99.267,
+                  "ms": 17.0,
+                  "sideways": 0.09,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.686,
+                  "length": 99.267,
+                  "ms": 16.0,
+                  "sideways": 0.021,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.229,
+                  "length": 99.267,
+                  "ms": 17.0,
+                  "sideways": 0.01,
+                  "from": -23.249,
+                  "to": 76.018,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.8513,
+              "contactToMove": 14.675,
+              "farthestFromFace": 59.32642,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.279,
+                  "length": 99.266,
+                  "ms": 16.0,
+                  "sideways": 0.09,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.853,
+                  "length": 99.267,
+                  "ms": 16.0,
+                  "sideways": 0.061,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.441,
+                  "length": 99.267,
+                  "ms": 17.0,
+                  "sideways": 0.01,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            },
+            {
+              "game": "S1",
+              "round": "after",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.1385,
+              "contactToMove": 14.614,
+              "farthestFromFace": 62.25504,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.193,
+                  "length": 99.268,
+                  "ms": 17.0,
+                  "sideways": 0.117,
+                  "from": -23.251,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.811,
+                  "length": 99.267,
+                  "ms": 16.0,
+                  "sideways": 0.021,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.38,
+                  "length": 99.267,
+                  "ms": 17.0,
+                  "sideways": 0.006,
+                  "from": -23.249,
+                  "to": 76.018,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.8717,
+              "contactToMove": 14.655,
+              "farthestFromFace": 59.8295,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 1,
+              "moves": [
+                {
+                  "at": 27.26,
+                  "length": 99.267,
+                  "ms": 18.0,
+                  "sideways": 0.074,
+                  "from": -23.25,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.873,
+                  "length": 99.267,
+                  "ms": 16.0,
+                  "sideways": 0.021,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.411,
+                  "length": 99.267,
+                  "ms": 16.0,
+                  "sideways": 0.01,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.5949,
+              "contactToMove": 14.603,
+              "farthestFromFace": 62.5462,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.187,
+                  "length": 99.269,
+                  "ms": 18.0,
+                  "sideways": 0.096,
+                  "from": -23.251,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.746,
+                  "length": 99.267,
+                  "ms": 17.0,
+                  "sideways": 0.023,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.347,
+                  "length": 99.267,
+                  "ms": 16.0,
+                  "sideways": 0.01,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            },
+            {
+              "game": "S2",
+              "round": "after",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 83.1603,
+              "contactToMove": 14.514,
+              "farthestFromFace": 59.46988,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 27.095,
+                  "length": 99.267,
+                  "ms": 17.0,
+                  "sideways": 0.082,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 38.672,
+                  "length": 99.267,
+                  "ms": 17.0,
+                  "sideways": 0.021,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                },
+                {
+                  "at": 50.163,
+                  "length": 99.267,
+                  "ms": 17.0,
+                  "sideways": 0.01,
+                  "from": -23.249,
+                  "to": 76.017,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ]
+            }
+          ]
         }
       ],
       "evidence": [
@@ -4064,7 +6493,14 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-W4.md",
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/NPC-W34.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W34-BACKS.json",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W3-EXTRA.txt"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W3-EXTRA.txt",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
@@ -4074,14 +6510,14 @@
     {
       "id": "npc.wall-free-ends",
       "row": "NPC wall with free ends on intact walking ground: is it walked round (B-6)",
-      "quantity": "whether a package NPC walks round a wall that leaves a way round at its ends",
+      "quantity": "whether a package NPC walks round a wall or post that leaves a way round at its ends",
       "type": "category",
       "status": "open",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "The reviewer's instrument, one wall 600 u wide with both ends free, two mirrored approaches a game: both NPCs crossed through the wall and sat, and neither walked round, 0 of 4 over two games, while the player walked round both ends. This does not prove that every such detour is lost, so the row stays open.",
+      "known": "The reviewer's instrument, one wall 600 u wide with both ends free, two mirrored approaches a game: both NPCs crossed through the wall and sat, and neither walked round, 0 of 4 over two games, while the player walked round both ends. This does not prove that every such detour is lost, so the row stays open. This lab's game R1, one game, two attempts a lane, navmesh whole on both sides: walls 128, 256 and 600 u wide and a post 48 u wide standing across the straight way were not walked round, 8 of 8; the NPC was held at each and the game then moved it, past the post and into the walls. The same post 24 u to one side was met and then walked round, 2 of 2. So a solid met by a walking NPC does not show by itself that its walk is blocked.",
       "counts": [
         {
           "class": "reviewer's instrument, 600 u wall with free ends, NPCs A and B (useD1b 2, useD2 2): walked round (both crossed through the wall and sat; largest steps 100.1 to 110.3 u)",
@@ -4098,29 +6534,112 @@
               "trials": 2
             }
           ]
+        },
+        {
+          "class": "wall 128 u wide and 90 u deep across the straight way, both ends free (lane RW128, R1 2): walked round",
+          "lane": "RW128",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+        },
+        {
+          "class": "wall 256 u wide and 90 u deep across the straight way, both ends free (lane RW256, R1 2): walked round",
+          "lane": "RW256",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+        },
+        {
+          "class": "wall 600 u wide and 90 u deep across the straight way, both ends free (lane RW600, R1 2): walked round",
+          "lane": "RW600",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+        },
+        {
+          "class": "post 48 u square centred on the straight way (lane RPost, R1 2): walked round",
+          "lane": "RPost",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+        },
+        {
+          "class": "the same post 24 u to the east, met first (lane RPostSide, R1 2): walked round",
+          "lane": "RPostSide",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
         }
       ],
       "evidence": [
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Access-56.md (What can be counted from my games)",
         "C:/hc-runs/2026-12-19-audit-finish/interact/useD1b/log.jsonl",
-        "C:/hc-runs/2026-12-19-audit-finish/interact/useD2/log.jsonl"
+        "C:/hc-runs/2026-12-19-audit-finish/interact/useD2/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-R1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-R1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/fixture/out-v6r/manifest.json"
       ],
-      "date": "2026-12-23",
+      "date": "2026-12-24",
       "owner": "Claude lab",
-      "test": "shorter walls with free ends in this lab's instrument",
+      "test": "game R2, the same lanes again",
       "withholds": "whether an NPC takes another way round a solid"
     },
     {
       "id": "npc.moved-past-obstacle",
       "row": "NPC stopped by an obstacle: what the game does next (B-6)",
-      "quantity": "whether the game later moves a stopped package NPC past the obstacle, after which it reaches its seat and sits",
+      "quantity": "whether the game later moves a stopped package NPC on, past the obstacle or into a solid right before its seat, after which it sits",
       "type": "category",
       "status": "cases",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Every scored attempt that a wall, a beam or a narrow opening of the corridor and head-room games stopped was later moved past it by the game, and the NPC then sat: 135 of 135 over nine games, 17.2 to 36.5 s after the start. That time is from the start; from the moment the NPC came within 64 u of the obstacle it was 11.6 to 29.4 s, which is another measure. The ordinary walk was blocked all the same: a player sees the NPC wait at the obstacle and then appear beyond it. Games W3 and W4 saw the same at a box with no collision layer (6 of 6), a box on the static collision layer (6 of 6), a static mesh beam 120 u above the floor (6 of 6) and one static mesh wall (8 of 8): the game moved the NPC 100.2 to 101.7 u in one frame, 21.8 to 22.1 s after the start, and it sat. At a box 256 u deep it did not get past (npc.thick-solid). Nothing between 54.1 and 256 u deep was tried, and this is no promise that the game does it elsewhere.",
+      "known": "Every scored attempt that a wall, a beam or a narrow opening of the corridor and head-room games stopped was later moved past it by the game, and the NPC then sat: 135 of 135 over nine games, 17.2 to 36.5 s after the start. That time is from the start; from the moment the NPC came within 64 u of the obstacle it was 11.6 to 29.4 s, which is another measure. The ordinary walk was blocked all the same: a player sees the NPC wait at the obstacle and then appear beyond it. Games W3 and W4 saw the same at a box with no collision layer (6 of 6), a box on the static collision layer (6 of 6), a static mesh beam 120 u above the floor (6 of 6) and one static mesh wall (8 of 8): the game moved the NPC 100.2 to 101.7 u in one frame, 21.8 to 22.1 s after the start, and it sat. At a box 256 u deep it did not get past (npc.thick-solid). Games S1 and S2, a solid right before the chair or round it: in 24 of 24 attempts over six layouts the NPC was held 12.0 to 14.7 s from first contact, moved on by the game in one frame, and then sat. At two of them (S121T, SRing) the move landed past the solid; at four (S101M, S121D, S147, S167) it landed inside the solid and the NPC sat from there. At S101M the hold ran 12.0 to 14.6 s, a range and no single time; the round and the NPC changed together there. At two deeper ones it did not sit by 60 s (npc.thick-solid). No solid across the way between 54.1 and 256 u deep was tried, and this is no promise that the game does it elsewhere.",
       "counts": [
         {
           "class": "scored attempts stopped by a wall, beam or narrow opening (H1overhead 11, H2overhead 11, H3overheadN 4, V4G1 13, V4G2 20, V4H1 17, V4H2 17, V4H3 21, V4H4 21): moved past it by the game, then sat",
@@ -4275,6 +6794,194 @@
             "row": "npc.wall-on-walking-ground",
             "lane": "WMesh"
           }
+        },
+        {
+          "class": "control, box with no collision layer, 32 u deep: moved past it by the game, then sat (lane SBox: S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "solid is one box with no collision layer, 32 u deep, across the whole of the only way",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "SBox"
+          }
+        },
+        {
+          "class": "static mesh before the chair, 54.1 u deep, outer face 101 u from its centre: moved on by the game, then sat (lane S101M: S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a static mesh 135.6 u wide and 54.1 u deep, its outer face 101 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "S101M"
+          },
+          "limits": "The walk was blocked. The NPC was held 12.0 to 14.6 s from first contact; the game then moved it in one frame, landing inside the solid and not past it, and it sat. The round and the NPC changed together between the attempts, so the spread has no one cause."
+        },
+        {
+          "class": "box before the chair, 34 u deep, outer face 121 u from its centre: moved on by the game, then sat (lane S121T: S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 100 u wide and 34 u deep, its outer face 121 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "S121T"
+          },
+          "limits": "The walk was blocked. The NPC was held 14.6 to 14.7 s from first contact; the game then moved it in one frame, past the solid, and it sat."
+        },
+        {
+          "class": "box before the chair, 94 u deep, outer face 121 u from its centre: moved on by the game, then sat (lane S121D: S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 160 u wide and 94 u deep, its outer face 121 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "S121D"
+          },
+          "limits": "The walk was blocked. The NPC was held 14.6 to 14.6 s from first contact; the game then moved it in one frame, landing inside the solid and not past it, and it sat."
+        },
+        {
+          "class": "box before the chair, 100 u deep, outer face 147 u from its centre: moved on by the game, then sat (lane S147: S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 100 u wide and 100 u deep, its outer face 147 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "S147"
+          },
+          "limits": "The walk was blocked. The NPC was held 14.6 to 14.7 s from first contact; the game then moved it in one frame, landing inside the solid and not past it, and it sat."
+        },
+        {
+          "class": "box before the chair, 140 u deep, outer face 167 u from its centre: moved on by the game, then sat (lane S167: S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 160 u wide and 140 u deep, its outer face 167 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "S167"
+          },
+          "limits": "The walk was blocked. The NPC was held 14.6 to 14.7 s from first contact; the game then moved it in one frame, landing inside the solid and not past it, and it sat."
+        },
+        {
+          "class": "ring of walls round the chair, 34 u thick, outer face 157 u from its centre: moved on by the game, then sat (lane SRing: S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "walls 34 u thick close the chair in on all four sides, 96 u clear of it, their outer face 157 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "SRing"
+          },
+          "limits": "The walk was blocked. The NPC was held 14.5 to 14.6 s from first contact; the game then moved it in one frame, past the solid, and it sat."
         }
       ],
       "evidence": [
@@ -4288,7 +6995,14 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W34-CROSS.json",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-W3.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-W4.md",
-        "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/NPC-W34.md"
+        "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/NPC-W34.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
@@ -4297,15 +7011,15 @@
     },
     {
       "id": "npc.thick-solid",
-      "row": "NPC stopped by a thick solid across the only way (lane WThick)",
-      "quantity": "whether the game also moves a package NPC past a thick solid across the only way, so that it still sits",
+      "row": "NPC stopped by a thick solid across the only way or before its seat (lanes WThick, S187, SBox370)",
+      "quantity": "whether the game also moves a package NPC past a thick solid across the only way, or into a deep one right before its seat, so that it still sits",
       "type": "category",
       "status": "cases",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "A box with no collision layer, 256 u deep, across the only way, games W3 and W4: in 0 of 4 attempts did the NPC get past it or sit within the 45-second watch. The game moved the NPC in one frame eleven times and all eleven landed inside the box, ten of them 100.8 u straight on and one 184.77 u, mostly sideways; each time the NPC came back out in front. Whether it walked out or was pushed is not recorded. No thickness is named as a limit: nothing between 54.1 and 256 u deep was tried, and what happens after 45 s is not known.",
+      "known": "A box with no collision layer, 256 u deep, across the only way, games W3 and W4: in 0 of 4 attempts did the NPC get past it or sit within the 45-second watch. The game moved the NPC in one frame eleven times and all eleven landed inside the box, ten of them 100.8 u straight on and one 184.77 u, mostly sideways; each time the NPC came back out in front. Whether it walked out or was pushed is not recorded. No thickness is named as a limit: nothing between 54.1 and 256 u deep was tried, and what happens after 45 s is not known. Games S1 and S2, a box 160 u deep right before the chair (S187, 0 of 4) and a closed box 370 u deep round it (SBox370, 0 of 6): the walk was blocked, the game moved the NPC three times an attempt, every move landed inside the solid, and it was not seated at 60 s; whether it sits later is unknown: the watch ended at 60 s.",
       "counts": [
         {
           "class": "box with no collision layer, 256 u deep: moved past it by the game (lane WThick: W3 2, W4 2)",
@@ -4333,6 +7047,60 @@
             "lane": "WThick"
           },
           "limits": "The watch lasted 45 seconds; what happens later is not known."
+        },
+        {
+          "class": "box before the chair, 160 u deep, outer face 187 u from its centre: moved on by the game, then sat (lane S187: S1 2, S2 2)",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 160 u wide and 160 u deep, its outer face 187 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 60 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "S187"
+          },
+          "limits": "The walk was blocked. The game moved the NPC three times an attempt and every move landed inside the solid; the NPC had not sat at 60 s, and whether it sits later is unknown: the watch ended at 60 s."
+        },
+        {
+          "class": "closed box round the chair, 370 u deep, outer face 185 u from its centre: moved on by the game, then sat (lane SBox370: S1 3, S2 3)",
+          "numerator": 0,
+          "denominator": 6,
+          "scored": true,
+          "conditions": [
+            "the chair stands inside one closed box 370 u wide and 370 u deep, its outer face 185 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 60 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 3
+            },
+            {
+              "game": "S2",
+              "trials": 3
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "SBox370"
+          },
+          "limits": "The walk was blocked. The game moved the NPC three times an attempt and every move landed inside the solid; the NPC had not sat at 60 s, and whether it sits later is unknown: the watch ended at 60 s."
         }
       ],
       "evidence": [
@@ -4341,7 +7109,14 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-W3.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-W4.md",
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/NPC-W34.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W34-PATHS.json"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W34-PATHS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
@@ -4359,7 +7134,7 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Every scored walk of this lab's NPC games that reached the chair ended seated: 103 of 103 over 11 games. One chair model (NobleChair02Front, 0x0C2A01), approached from the front, on the one sit package used, by the bodies of the head-room trials. A chair with something before it and a side entry are their own rows; other seats were not tried. One earlier unscored pilot: three package NPCs walked to three chairs on a flat floor and sat.",
+      "known": "Every scored walk of this lab's NPC games that reached the chair ended seated: 103 of 103 over 11 games. One chair model (NobleChair02Front, 0x0C2A01), approached from the front, on the one sit package used, by the bodies of the head-room trials. A chair with something before it and a side entry are their own rows; other seats were not tried. One earlier unscored pilot: three package NPCs walked to three chairs on a flat floor and sat. Games S1 and S2, the same chair with nothing before it: 6 of 6 walked to it and sat, the sit beginning 61 to 63 u out. Distances are measured from the chair's centre as built, and none of them is the distance to an entry of the chair.",
       "counts": [
         {
           "class": "scored walks that reached the chair (H1overhead 14, H2overhead 14, H3overheadN 12, V4G1 8, V4G2 8, V4H1 10, V4H2 10, V4H3 8, V4H4 8, D1Rroute1 10, D2seatA1 1): seated",
@@ -4416,6 +7191,94 @@
           "pace": "walk"
         },
         {
+          "class": "control, the chair with nothing before it: walked to it and sat (lane SFree: S1 3, S2 3)",
+          "lane": "SFree",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 3
+            },
+            {
+              "game": "S2",
+              "trials": 3
+            }
+          ],
+          "limits": "The sit began 61 to 63 u from the chair's centre. Distances are measured from the chair's centre as built, and none of them is the distance to an entry of the chair.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.72,
+              "sitFrom": 61.225,
+              "satAt": 17.467
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.482,
+              "sitFrom": 63.056,
+              "satAt": 17.624
+            },
+            {
+              "game": "S1",
+              "round": "after",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.57,
+              "sitFrom": 61.981,
+              "satAt": 17.825
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.502,
+              "sitFrom": 62.304,
+              "satAt": 17.423
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.653,
+              "sitFrom": 62.248,
+              "satAt": 17.479
+            },
+            {
+              "game": "S2",
+              "round": "after",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.727,
+              "sitFrom": 60.9,
+              "satAt": 17.519
+            }
+          ]
+        },
+        {
           "class": "pilot try2, condition O, package NPC seated",
           "numerator": 3,
           "denominator": 3,
@@ -4431,7 +7294,14 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-DETAIL.json",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-V5-V4H4.json",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-SEATA1.json"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-SEATA1.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
@@ -4450,13 +7320,87 @@
       "row": "NPC seat use: something stands before the chair (B-7)",
       "quantity": "whether a package NPC still sits on a chair with a solid before its front",
       "type": "category",
-      "status": "open",
+      "status": "cases",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Game D2seatA1 tried ten blockers once each: PDFW160 sat, its sit carrying it through the blocker; PDFW240 sat, its sit carrying it through the blocker; PDFW320 sat, its sit carrying it through the blocker; PDFG00 sat, its sit carrying it through the blocker; PDFG60 sat after the game moved it past the blocker; PDFD100 sat after the game moved it past the blocker; PDFW160D160 was moved by the game and never sat; PDFUBack sat, its sit carrying it through the blocker; PDFUWest sat, its sit carrying it through the blocker; PDFMesh sat after the game moved it past the blocker. One attempt per shape in one game settles nothing.",
+      "known": "Games S1 and S2, a box 160 u wide and 34 u deep with its outer face 81 u from the chair's centre as built (lane S081): in 4 of 4 attempts the game made no move, the sit began 101 to 104 u from the chair's centre and carried the NPC through the box. That holds for this one layout. With the outer face at 101 u or farther the walk was blocked (npc.wall-on-walking-ground); the solids differed in more than their distance, so no cutoff is read between the two. Game D2seatA1 tried ten blockers once each: PDFW160 sat, its sit carrying it through the blocker; PDFW240 sat, its sit carrying it through the blocker; PDFW320 sat, its sit carrying it through the blocker; PDFG00 sat, its sit carrying it through the blocker; PDFG60 sat after the game moved it past the blocker; PDFD100 sat after the game moved it past the blocker; PDFW160D160 was moved by the game and never sat; PDFUBack sat, its sit carrying it through the blocker; PDFUWest sat, its sit carrying it through the blocker; PDFMesh sat after the game moved it past the blocker. One attempt per shape in one game settles nothing.",
       "counts": [
+        {
+          "class": "box before the chair, 34 u deep, outer face 81 u from its centre: sat, its sit going through the box (lane S081: S1 2, S2 2)",
+          "lane": "S081",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 160 u wide and 34 u deep, its outer face 81 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The game made no move. The sit began 101 to 104 u from the chair's centre, in front of the box, and went through it. It holds for this one layout; no distance is named at which this ends.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "sat through",
+              "approachSpeed": 83.0259,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 16.204,
+              "sitFrom": 101.377,
+              "satAt": 19.064
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "sat through",
+              "approachSpeed": 83.0068,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 15.937,
+              "sitFrom": 104.062,
+              "satAt": 19.023
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "sat through",
+              "approachSpeed": 82.6388,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 15.903,
+              "sitFrom": 104.062,
+              "satAt": 19.061
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "sat through",
+              "approachSpeed": 83.1348,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 16.065,
+              "sitFrom": 102.875,
+              "satAt": 18.936
+            }
+          ]
+        },
         {
           "class": "blocker PDFW160 (D2seatA1 1): sat, its sit carrying it through the blocker",
           "numerator": 1,
@@ -4469,7 +7413,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFW240 (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -4483,7 +7428,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFW320 (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -4497,7 +7443,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFG00 (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -4511,7 +7458,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFG60 (D2seatA1 1): sat after the game moved it past the blocker",
@@ -4525,7 +7473,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFD100 (D2seatA1 1): sat after the game moved it past the blocker",
@@ -4539,7 +7488,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFW160D160 (D2seatA1 1): was moved by the game and never sat",
@@ -4553,7 +7503,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFUBack (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -4567,7 +7518,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFUWest (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -4581,7 +7533,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFMesh (D2seatA1 1): sat after the game moved it past the blocker",
@@ -4595,10 +7548,18 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         }
       ],
       "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-SEATA1.json",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-SEATA1.md"
       ],
@@ -4648,19 +7609,209 @@
     {
       "id": "seat.entry-off-walking-ground",
       "row": "Seat entry off walking ground at 100, 150, 200 u (B-4)",
-      "quantity": "how far a seat's entry may lie from NPC walking ground and still be used",
+      "quantity": "how far short of a chair's centre, as built, connected walking ground may end and the chair still be used by its NPC",
       "type": "threshold",
       "favours": "higher",
       "unit": "u",
-      "status": "open",
-      "generous": null,
+      "status": "band",
+      "generous": 150,
       "generousInclusive": false,
-      "strict": null,
-      "strictInclusive": false,
-      "known": "The reviewer's instrument: with the walking ground ending 150 u and 200 u short of the chair's entry, the NPC stayed at its start with the chair claimed, 1 attempt in each of two games at each distance. Two attempts at a value are short of the lab's rule, so the row stays open.",
+      "strict": 100,
+      "strictInclusive": true,
+      "known": "Every distance is measured from the chair's centre as built, and none is the distance to an entry of the chair. Games S1 and S2, the floor intact: with the walking ground ending 100 u short the NPC walked up and sat, 4 of 4, the sit beginning 106.5 to 108.5 u out. At 150 u and at 200 u short it was not seen to leave its start in the 45-second watch, 0 of 4 each. Between 100 and 150 u the row stays open: nothing was tried there. Farther than 200 u was not tried. The NPCs of S1 and S2 were enabled by a script call and then told by another to evaluate their package. The reviewer's instrument saw the same at 150 and 200 u: the NPC stayed at its start with the chair claimed, 1 attempt in each of two games at each distance.",
+      "appliesTo": {
+        "conditions": [
+          "connected walking ground ends in front of the chair, no more than 200 u short of the chair's centre, over an intact floor",
+          "NPC of the standard adult body, walking on its package",
+          "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
+        ]
+      },
       "counts": [
         {
-          "class": "reviewer's instrument, walking ground 150 u short of the entry (edge150a 1, edge150b 1): the seat was used",
+          "class": "walking ground 100 u short of the chair's centre: the seat was used (lane SEdge100: S1 2, S2 2)",
+          "lane": "SEdge100",
+          "at": [
+            100
+          ],
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The sit began 106.5 to 108.5 u from the chair's centre, just before the walking ground ends.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.07,
+              "sitFrom": 108.477,
+              "satAt": 16.922
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 13.932,
+              "sitFrom": 108.387,
+              "satAt": 16.949
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.109,
+              "sitFrom": 107.413,
+              "satAt": 17.074
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.058,
+              "sitFrom": 106.467,
+              "satAt": 16.781
+            }
+          ]
+        },
+        {
+          "class": "walking ground 150 u short of the chair's centre: the seat was used (lane SEdge150: S1 2, S2 2)",
+          "lane": "SEdge150",
+          "at": [
+            150
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The NPC was not seen to leave its start in the 45-second watch and did not sit; what it does later is not known.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            }
+          ]
+        },
+        {
+          "class": "walking ground 200 u short of the chair's centre: the seat was used (lane SEdge200: S1 2, S2 2)",
+          "lane": "SEdge200",
+          "at": [
+            200
+          ],
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The NPC was not seen to leave its start in the 45-second watch and did not sit; what it does later is not known.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "no departure",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0
+            }
+          ]
+        },
+        {
+          "class": "reviewer's instrument, walking ground 150 u short of the chair's centre (edge150a 1, edge150b 1): the seat was used",
           "at": [
             150
           ],
@@ -4681,7 +7832,7 @@
           "pace": "walk"
         },
         {
-          "class": "reviewer's instrument, walking ground 200 u short of the entry (edge200a 1, edge200b 1): the seat was used",
+          "class": "reviewer's instrument, walking ground 200 u short of the chair's centre (edge200a 1, edge200b 1): the seat was used",
           "at": [
             200
           ],
@@ -4707,12 +7858,19 @@
         "C:/hc-runs/2026-12-19-audit-finish/edges/edge150a/log.jsonl",
         "C:/hc-runs/2026-12-19-audit-finish/edges/edge150b/log.jsonl",
         "C:/hc-runs/2026-12-19-audit-finish/edges/edge200a/log.jsonl",
-        "C:/hc-runs/2026-12-19-audit-finish/edges/edge200b/log.jsonl"
+        "C:/hc-runs/2026-12-19-audit-finish/edges/edge200b/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
       "date": "2026-12-23",
       "owner": "Codex (agreed 2026-12-21)",
-      "test": "chair A at 100, 150, 200 u beyond connected walking ground on an intact floor",
-      "withholds": "no walking ground at the entry"
+      "test": "walking ground ending 110 to 140 u short of the chair's centre, two games",
+      "withholds": "a seat whose walking ground ends between 100 and 150 u, or more than 200 u, short of its centre"
     },
     {
       "id": "seat.entry-side-sense",
@@ -4725,12 +7883,368 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Which side of a seat each entry flag names has not been measured; a use whose verdict turns on it is not assessed.",
-      "counts": [],
-      "evidence": [],
-      "date": "2026-12-21",
-      "owner": "lab owners (asked by the coordinator)",
-      "test": "a seat with one side entry, approached from each side",
+      "known": "Which side of a seat each entry flag names is not settled; a use whose verdict turns on it is not assessed. Games S1 and S2, five chair copies that each allow one entry, distances from the chair's centre as built: every NPC sat, 20 of 20. It stays open because three of the five have no side scored: with the front entry at heading 0 and at heading 90 the sit began 64.9 to 66.3 u out, outside the 64 u the scorer had frozen for reading a side, and with the right entry it began 54.7 to 57.2 u out, near the south-east diagonal between two sides. The left entry was entered from the west, 4 of 4. The behind entry was entered from the west too, 4 of 4 as scored and 3 without missing frame numbers; neither frozen rule predicted it, so it is an observation and supports no rule.",
+      "counts": [
+        {
+          "class": "chair copy that allows only its Left entry, heading 0: sat (lane SLeft: S1 2, S2 2)",
+          "lane": "SLeft",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "alsoCounted": {
+            "outcome": "was scored as entering from the west",
+            "numerator": 4
+          },
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "It entered from the west in every attempt.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.435,
+              "sitFrom": 51.288,
+              "side": "west",
+              "satAt": 10.402
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.588,
+              "sitFrom": 46.463,
+              "side": "west",
+              "satAt": 10.288
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.503,
+              "sitFrom": 49.654,
+              "side": "west",
+              "satAt": 10.453
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.316,
+              "sitFrom": 52.116,
+              "side": "west",
+              "satAt": 10.384
+            }
+          ]
+        },
+        {
+          "class": "chair copy that allows only its Behind entry, heading 0: sat (lane SBehind: S1 2, S2 2)",
+          "lane": "SBehind",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "alsoCounted": {
+            "outcome": "was scored as entering from the west",
+            "numerator": 4
+          },
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "An observation that supports no rule: it entered from the west in 4 of 4 attempts as scored, 3 of them with no missing frame number, and neither of the two rules frozen before the games predicted that.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.399,
+              "sitFrom": 51.825,
+              "side": "west",
+              "satAt": 10.341
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.421,
+              "sitFrom": 48.76,
+              "side": "west",
+              "satAt": 10.304
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 2,
+              "sitBeganAt": 8.485,
+              "sitFrom": 50.945,
+              "side": "west",
+              "satAt": 10.604
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.448,
+              "sitFrom": 49.267,
+              "side": "west",
+              "satAt": 10.386
+            }
+          ]
+        },
+        {
+          "class": "chair copy that allows only its Front entry, heading 0: sat (lane SFront: S1 2, S2 2)",
+          "lane": "SFront",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "It sat, and no side was scored: the sit began 64.9 to 65.2 u from the chair's centre, outside the 64 u the scorer had frozen for reading a side.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.406,
+              "sitFrom": 64.896,
+              "satAt": 15.596
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.552,
+              "sitFrom": 64.892,
+              "satAt": 15.601
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.676,
+              "sitFrom": 65.036,
+              "satAt": 15.876
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.504,
+              "sitFrom": 65.209,
+              "satAt": 15.514
+            }
+          ]
+        },
+        {
+          "class": "chair copy that allows only its Front entry, heading 90: sat (lane SFront90: S1 2, S2 2)",
+          "lane": "SFront90",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "It sat, and no side was scored: the sit began 65.4 to 66.3 u from the chair's centre, outside the 64 u the scorer had frozen for reading a side.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.326,
+              "sitFrom": 66.108,
+              "satAt": 15.686
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.517,
+              "sitFrom": 66.16,
+              "satAt": 15.56
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 2,
+              "sitBeganAt": 12.736,
+              "sitFrom": 65.389,
+              "satAt": 15.832
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.521,
+              "sitFrom": 66.321,
+              "satAt": 15.631
+            }
+          ]
+        },
+        {
+          "class": "chair copy that allows only its Right entry, heading 0: sat (lane SRight: S1 2, S2 2)",
+          "lane": "SRight",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "It sat, and no side was scored: the sit began 54.7 to 57.2 u from the chair's centre, near the south-east diagonal between two sides.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 9.593,
+              "sitFrom": 54.721,
+              "satAt": 11.617
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 9.71,
+              "sitFrom": 56.838,
+              "satAt": 11.614
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 9.573,
+              "sitFrom": 56.934,
+              "satAt": 11.562
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 9.53,
+              "sitFrom": 57.205,
+              "satAt": 11.785
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/ENTRY-S.json"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the front and right entries again, with a side read wherever the sit begins",
       "withholds": "uses that depend on a side entry"
     },
     {
@@ -16340,21 +19854,58 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Q25 Part B: with the Council layout enabled, the walker climbed Obscure's council dais, whose collision is one 48 u SKYL_STATIC slab (collprobe), and walked across it on every approach.",
+      "known": "Open lane of games S1 and S2: one floor tile of static collision (base 0985A2, top at floor height) was the only support under the line the NPC walked from y -483 to 285, and in 4 of 4 walks over two games it walked along that line at floor height. Read between y -450 and 250, every position farther on than the last, none more than 0.76 u off the line or 0.001 u off the floor, at most 0.34 s apart, no sit begun: S1 round 1, 29 positions at 82.7 u/s; S1 round 2, 29 at 82.9; S2 round 1, 31 at 82.7; S2 round 2, 29 at 82.9. Older record (Q25, section 6), with the Council layout switched on: an NPC reached the top of the dais over its lower tiers on 12 of 12 approaches in one game; the dais is one 48 u high body of static collision with tiers at 16 and 32 u. Only the routes that led through crossed the whole dais; the walks aimed at its centre stopped about 160 u short of the centre, on the dais. The row gives no height for a single step: these walks do not show a step of 48 u taken at once.",
       "counts": [
         {
-          "class": "council dais (SKYL_STATIC slab 48 u), approaches from the west, east and south-west",
+          "class": "one static floor tile as the only support, the open lane SOpen (S1 2, S2 2): walked over it",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "SOpen"
+          }
+        },
+        {
+          "class": "Q25, council dais (SKYL_STATIC, 48 u high, reached over its 16 and 32 u tiers), approaches from the west, east and south-west: reached the top",
           "numerator": 12,
           "denominator": 12,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "Q25 council",
+              "trials": 12
+            }
+          ]
         }
       ],
       "evidence": [
-        "research record FLOOR-OFFSET-IN-GAME-2026-09-05, section 6"
+        "research record FLOOR-OFFSET-IN-GAME-2026-09-05, section 6",
+        "X:/houseCARL-runs/2026-12-21-interaction-access/phaseD-runs/S1/log.jsonl",
+        "X:/houseCARL-runs/2026-12-21-interaction-access/phaseD-runs/S2/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/fixture/out-v6s/SW-Access21PhD.esp (sha256 cbda2b2d1e799a7cc4916b29f287c6f8cda1b3a7784ae4d9e85152f82b008403, the plugin both games ran on)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/fixture/out-v6s/build.log",
+        "C:/hc-runs/2026-12-21-interaction-access/impl/Scal/t17/walks17.txt (the walks read again from the two logs)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
-      "date": "2026-09-05",
+      "date": "2026-12-24",
       "owner": "Claude lab",
-      "test": "reuse Q25 Part B",
+      "test": "none planned; a step of one known height onto static collision would be a row of its own",
       "withholds": "none"
     },
     {
