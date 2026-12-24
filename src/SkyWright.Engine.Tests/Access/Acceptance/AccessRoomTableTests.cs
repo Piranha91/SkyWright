@@ -113,6 +113,28 @@ public class AccessRoomTableTests
         Assert.True(work.Tables.Count(t => t.BytesReleased > 0) >= 2, string.Join("\n", work.Tables));
     }
 
+    [Fact]
+    public void Counting_the_input_shares_builds_no_further_walking_ground()
+    {
+        // room 000A98 outgrew 6 GB while its shares were counted: the count built both setups' ground once more, for a body no use
+        // was measured with. Here the wall makes the check walk the earlier
+        // setup too, and what the rooms hold when they are let go is the same with the count and without it
+        long Held(string prefix, bool shares)
+        {
+            var s = new Scene(prefix);
+            using var _s = s;
+            var hall = s.BuildHall();
+            var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+            s.Focus(chair);
+            AccessSavedMovesTests.Guest(s, hall, "Guest", new Vector3(200, 256, 0), chair);
+            var mod = s.F.Plugin("Mod"); s.L(mod.Wall(hall, new Vector2(600, 0), new Vector2(600, 512)), "wall");
+            var work = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod]), new NpcAccessOptions { InputShares = shares }).SearchWork;
+            Assert.Equal(shares, work.Shares.Any(x => x.Cell == hall.Cell.ToString()));
+            return work.Tables.Where(t => t.Cell == hall.Cell.ToString()).Sum(t => t.Samples + t.Starts + t.BytesReleased);
+        }
+        Assert.Equal(Held("Rs8", false), Held("Rs9", true));
+    }
+
     static AccessInputShare Share(string prefix, Action<Scene, FixturePlugin, FixtureRoom> change)
     {
         var s = new Scene(prefix);
