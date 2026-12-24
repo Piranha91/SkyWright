@@ -137,10 +137,10 @@ internal static class AccessRows
     internal const string NpcCheckId = AccessKinds.NpcCheckId, PlayerCheckId = AccessKinds.PlayerCheckId;
 
     /// <summary>The joined file's place in a bundle (runcontrol's access join step writes it).</summary>
-    internal const string FileRel = "enrichment/access-join/access-join.json";
+    internal const string FileRel = AccessJoinFile.BundlePath;
 
     /// <summary>The recheck beside it, there only when the scan was given an earlier joined file to answer.</summary>
-    internal const string RecheckRel = "enrichment/access-join/access-recheck.json";
+    internal const string RecheckRel = AccessJoinFile.BundleRecheckPath;
 
     internal static bool IsAccessCheck(string? checkId) =>
         string.Equals(checkId, NpcCheckId, StringComparison.OrdinalIgnoreCase) || string.Equals(checkId, PlayerCheckId, StringComparison.OrdinalIgnoreCase);

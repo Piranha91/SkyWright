@@ -52,6 +52,10 @@ public static class AccessJoinFile
 {
     /// <summary>2: the uses that keep access are listed, the uses not settled grouped, and the sentences written in.</summary>
     public const int SchemaVersion = 2;
+    /// <summary>Where a bundle holds the joined file, and beside it the answer to an earlier scan's warnings (from the
+    /// bundle's folder, with forward slashes): the one place either path is written, for the program that writes them and the
+    /// app that reads them.</summary>
+    public const string BundlePath = "enrichment/access-join/access-join.json", BundleRecheckPath = "enrichment/access-join/access-recheck.json";
     public const string JoinKind = "ACCESS-JOIN";
     public const string RecheckKind = "ACCESS-RECHECK";
     public const string Verified = "warnings";
