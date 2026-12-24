@@ -6,8 +6,9 @@ namespace SkyWright.Engine;
 // facts: a walk that something stopped is blocked, also where the game then moved the NPC past in one frame and it sat.
 
 /// <summary>How the ordinary walk of one attempt ended: walked to the other side, stopped at the obstacle, or never set off while
-/// it was watched. A walk that went on only after the game moved the NPC in one frame is <see cref="Blocked"/>.</summary>
-public enum AccessAttemptWalk { Walked, Blocked, NoDeparture }
+/// it was watched. A walk that went on only after the game moved the NPC in one frame is <see cref="Blocked"/>. <see cref="SatThrough"/>:
+/// the walk got no farther than a solid at the seat, and the sit began there and carried the NPC through it with no move by the game.</summary>
+public enum AccessAttemptWalk { Walked, Blocked, NoDeparture, SatThrough }
 
 /// <summary>One move the game made with an NPC in a single frame: when (s after the NPC was switched on), how far and in how many
 /// ms, how much of it was sideways, where it began and ended along the way (u from the obstacle's near side), whether that was past
@@ -56,6 +57,9 @@ public sealed partial class AccessCalibration
         [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcHeadRoom] = null,
         [AccessBehaviours.NpcWalkingGroundStrip] = null, [AccessBehaviours.NpcWalkingGroundMissingTriangles] = null, [AccessBehaviours.NpcWalkingGroundGap] = null,
     };
+
+    /// <summary>The rows that say whether an NPC uses a seat: their attempts are counted by who sat, and they never answer for the walk.</summary>
+    static readonly IReadOnlySet<string> SeatRows = new HashSet<string>(StringComparer.Ordinal) { AccessBehaviours.NpcSeatUse, AccessBehaviours.NpcSeatUseFrontBlocker };
 
     /// <summary>The one answer to "does this stop the NPC's walk" for a use: a yes/no row is read by the conditions the claim holds, a
     /// row of widths or heights at the claim's value, pace and body. A walk that got on only because the game moved the NPC in one
@@ -120,7 +124,7 @@ public sealed partial class AccessCalibration
         return (here[0].Numerator > 0 ? "yes" : "no", null);
     }
 
-    static readonly Dictionary<string, AccessAttemptWalk> Walks = new() { ["walked"] = AccessAttemptWalk.Walked, ["blocked"] = AccessAttemptWalk.Blocked, ["no departure"] = AccessAttemptWalk.NoDeparture };
+    static readonly Dictionary<string, AccessAttemptWalk> Walks = new() { ["walked"] = AccessAttemptWalk.Walked, ["blocked"] = AccessAttemptWalk.Blocked, ["no departure"] = AccessAttemptWalk.NoDeparture, ["sat through"] = AccessAttemptWalk.SatThrough };
 
     /// <summary>A count's conditions, lane, depth and attempts, or the other row that lists its attempts.</summary>
     static (IReadOnlyList<string> Conditions, string? Lane, float? Depth, IReadOnlyList<AccessAttempt> Attempts, AccessAttemptsIn? In) CaseFields(
@@ -149,9 +153,16 @@ public sealed partial class AccessCalibration
             if (other is not null || lane.Length == 0) throw Refuse(source, $"{what} lists its attempts without naming their lane, or beside another row that lists them");
             foreach (var a in ats.EnumerateArray()) attempts.Add(Attempt(a, id, what, source));
             // a row counts what its own question asks, and a walk that needed the game's move is blocked whichever way it is counted
-            if (!WalkRows.TryGetValue(id.Split('@')[0], out var blocked)) throw Refuse(source, $"{what} lists attempts, and its row does not ask whether the walk gets through");
+            bool seat = SeatRows.Contains(id);
+            if (!WalkRows.TryGetValue(id.Split('@')[0], out var blocked) && !seat) throw Refuse(source, $"{what} lists attempts, and its row asks neither whether the walk gets through nor whether the NPC sits");
+            if (seat && attempts.Any(a => a.Walk == AccessAttemptWalk.Blocked))
+                throw Refuse(source, $"{what} lists an attempt whose walk was blocked, which belongs to the rows of the walk and is never counted as a seat used");
+            if (!seat && attempts.Any(a => a.Walk == AccessAttemptWalk.SatThrough))
+                throw Refuse(source, $"{what} lists an attempt whose sit went through a solid, which says nothing of whether the walk gets through");
+            if (seat && attempts.Count == denominator && attempts.Count(a => a.SatAt is not null) is var sat && sat != numerator)
+                throw Refuse(source, $"{what} counts {numerator} of {denominator}, and in its attempts {sat} of {denominator} sat");
             int through = attempts.Count(a => a.Walk == AccessAttemptWalk.Walked);
-            if (attempts.Count == denominator && numerator != (blocked == "yes" ? denominator - through : through))
+            if (!seat && attempts.Count == denominator && numerator != (blocked == "yes" ? denominator - through : through))
                 throw Refuse(source, $"{what} counts {numerator} of {denominator}, and in its attempts {through} of {denominator} walked through");
             if (attempts.Count != denominator || games.Any(g => attempts.Count(a => a.Game == g.Game) != g.Trials))
                 throw Refuse(source, $"the attempts listed in {what} are not the {denominator} trials of its games");

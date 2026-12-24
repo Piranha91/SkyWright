@@ -7,6 +7,9 @@ namespace SkyWright.Engine.Tests.Access.Contracts;
 /// <summary>The one answer to "does this stop the NPC's walk" (turn 15 item 2), apart from what the game did next.</summary>
 public partial class AccessCalibrationTests
 {
+    /// <summary>The rows that say whether a seat is used; they answer nothing about the walk.</summary>
+    static bool SeatRow(string id) => id.StartsWith("npc.seat-use", StringComparison.Ordinal) || id.StartsWith("seat.", StringComparison.Ordinal);
+
     /// <summary>The use a lane of the pair stood for: its conditions, or its value, body and pace.</summary>
     static AccessScopeClaim UseOf(AccessCount c) => c.Conditions.Count > 0
         ? new AccessScopeClaim(Holds: Holding(c.Conditions.ToArray())) : new AccessScopeClaim(c.Actor, Pace: AccessPace.Walk, Value: c.At.Single());
@@ -36,7 +39,7 @@ public partial class AccessCalibrationTests
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string[] clear = ["SOpen", "WMBeam136", "WOpen", "WS056", "WS064"];
-        foreach (var (id, c) in cal.Entries.Values.SelectMany(e => e.Counts.Where(c => c.Lane is not null).Select(c => (e.Id, c))))
+        foreach (var (id, c) in cal.Entries.Values.Where(e => !SeatRow(e.Id)).SelectMany(e => e.Counts.Where(c => c.Lane is not null).Select(c => (e.Id, c))))
         {
             var r = cal.WalkFor(id, UseOf(c));
             Assert.True((clear.Contains(c.Lane) ? AccessWalkAnswer.Clear : AccessWalkAnswer.Blocked) == r.Walk, $"{c.Lane}: the walk reads as {r.Walk}");

@@ -337,10 +337,12 @@ public static class AccessScopeConditions
     public const string RingRoundChair157 = "walls 34 u thick close the chair in on all four sides, 96 u clear of it, their outer face 157 u from the chair's centre";
     /// <summary>Lane SBox370: the chair inside one closed box.</summary>
     public const string BoxOverChair370 = "the chair stands inside one closed box 370 u wide and 370 u deep, its outer face 185 u from the chair's centre";
+    /// <summary>Lane S081: the NPC's sit began before the box and went through it.</summary>
+    public const string BoxBeforeChair81 = "before the chair stands a box 160 u wide and 34 u deep, its outer face 81 u from the chair's centre";
     /// <summary>The layouts whose solid stands before the seat itself. Such a solid's depth is no depth of an obstacle across the way: the
     /// game's move may land inside it and the NPC still sit.</summary>
     public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
-        { MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
+        { BoxBeforeChair81, MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
         { NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };

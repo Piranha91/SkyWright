@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "shipped",
-  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts. A row may say what its ends were measured on in 'appliesTo': the NPC body ('actor': body adult, child or creature; raceHeight, ownHeight and placedScale, all applied when the NPC loads; underside flat or round; gait walk, run or fight), the collision 'layer' of the target, and 'conditions' every trial had. Such a row gives its ends only to a detector that states its own scope and matches every one of them (ForScope); any other caller reads the row as open, with the reason. A yes-or-no row with the status 'cases' gives no answer of its own: each count states the 'conditions' its trials had, and a use reads the answer of the counts whose every condition it states (AnswerFor). 'attempts' lists a count's trials one by one, with what the ordinary walk did ('walked', 'blocked', 'no departure'), the measured numbers, the frame numbers the recording misses and every move the game made in one frame; 'attemptsIn' names the row and lane that list them. A walk that needed such a move is blocked, whether or not the NPC then sat. 'depth' is how far along the way the obstacle reached, in u.",
+  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts. A row may say what its ends were measured on in 'appliesTo': the NPC body ('actor': body adult, child or creature; raceHeight, ownHeight and placedScale, all applied when the NPC loads; underside flat or round; gait walk, run or fight), the collision 'layer' of the target, and 'conditions' every trial had. Such a row gives its ends only to a detector that states its own scope and matches every one of them (ForScope); any other caller reads the row as open, with the reason. A yes-or-no row with the status 'cases' gives no answer of its own: each count states the 'conditions' its trials had, and a use reads the answer of the counts whose every condition it states (AnswerFor). 'attempts' lists a count's trials one by one, with what the ordinary walk did ('walked', 'blocked', 'no departure'), the measured numbers, the frame numbers the recording misses and every move the game made in one frame; 'attemptsIn' names the row and lane that list them. A walk that needed such a move is blocked, whether or not the NPC then sat. 'depth' is how far along the way the obstacle reached, in u. On the rows that say whether a seat is used, attempts are counted by who sat; a walk of 'sat through' got no farther than a solid at the seat, and the sit carried the NPC through it with no move by the game. 'sitBeganAt' is when a sit began and 'sitFrom' how far the NPC then stood from the chair's centre as built, which is never the distance to an entry.",
   "earlierSourceRows": [
     "npc.step-up",
     "npc.narrowing",
@@ -6068,7 +6068,7 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Every scored walk of this lab's NPC games that reached the chair ended seated: 103 of 103 over 11 games. One chair model (NobleChair02Front, 0x0C2A01), approached from the front, on the one sit package used, by the bodies of the head-room trials. A chair with something before it and a side entry are their own rows; other seats were not tried. One earlier unscored pilot: three package NPCs walked to three chairs on a flat floor and sat.",
+      "known": "Every scored walk of this lab's NPC games that reached the chair ended seated: 103 of 103 over 11 games. One chair model (NobleChair02Front, 0x0C2A01), approached from the front, on the one sit package used, by the bodies of the head-room trials. A chair with something before it and a side entry are their own rows; other seats were not tried. One earlier unscored pilot: three package NPCs walked to three chairs on a flat floor and sat. Games S1 and S2, the same chair with nothing before it: 6 of 6 walked to it and sat, the sit beginning 61 to 63 u out. Distances are measured from the chair's centre as built, and none of them is the distance to an entry of the chair.",
       "counts": [
         {
           "class": "scored walks that reached the chair (H1overhead 14, H2overhead 14, H3overheadN 12, V4G1 8, V4G2 8, V4H1 10, V4H2 10, V4H3 8, V4H4 8, D1Rroute1 10, D2seatA1 1): seated",
@@ -6125,6 +6125,94 @@
           "pace": "walk"
         },
         {
+          "class": "control, the chair with nothing before it: walked to it and sat (lane SFree: S1 3, S2 3)",
+          "lane": "SFree",
+          "numerator": 6,
+          "denominator": 6,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 3
+            },
+            {
+              "game": "S2",
+              "trials": 3
+            }
+          ],
+          "limits": "The sit began 61 to 63 u from the chair's centre. Distances are measured from the chair's centre as built, and none of them is the distance to an entry of the chair.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.72,
+              "sitFrom": 61.225,
+              "satAt": 17.467
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.482,
+              "sitFrom": 63.056,
+              "satAt": 17.624
+            },
+            {
+              "game": "S1",
+              "round": "after",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.57,
+              "sitFrom": 61.981,
+              "satAt": 17.825
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.502,
+              "sitFrom": 62.304,
+              "satAt": 17.423
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.653,
+              "sitFrom": 62.248,
+              "satAt": 17.479
+            },
+            {
+              "game": "S2",
+              "round": "after",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 14.727,
+              "sitFrom": 60.9,
+              "satAt": 17.519
+            }
+          ]
+        },
+        {
           "class": "pilot try2, condition O, package NPC seated",
           "numerator": 3,
           "denominator": 3,
@@ -6140,7 +6228,14 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-DETAIL.json",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-V5-V4H4.json",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-SEATA1.json"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-SEATA1.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
@@ -6159,13 +6254,87 @@
       "row": "NPC seat use: something stands before the chair (B-7)",
       "quantity": "whether a package NPC still sits on a chair with a solid before its front",
       "type": "category",
-      "status": "open",
+      "status": "cases",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Game D2seatA1 tried ten blockers once each: PDFW160 sat, its sit carrying it through the blocker; PDFW240 sat, its sit carrying it through the blocker; PDFW320 sat, its sit carrying it through the blocker; PDFG00 sat, its sit carrying it through the blocker; PDFG60 sat after the game moved it past the blocker; PDFD100 sat after the game moved it past the blocker; PDFW160D160 was moved by the game and never sat; PDFUBack sat, its sit carrying it through the blocker; PDFUWest sat, its sit carrying it through the blocker; PDFMesh sat after the game moved it past the blocker. One attempt per shape in one game settles nothing.",
+      "known": "Games S1 and S2, a box 160 u wide and 34 u deep with its outer face 81 u from the chair's centre as built (lane S081): in 4 of 4 attempts the game made no move, the sit began 101 to 104 u from the chair's centre and carried the NPC through the box. That holds for this one layout. With the outer face at 101 u or farther the walk was blocked (npc.wall-on-walking-ground); the solids differed in more than their distance, so no cutoff is read between the two. Game D2seatA1 tried ten blockers once each: PDFW160 sat, its sit carrying it through the blocker; PDFW240 sat, its sit carrying it through the blocker; PDFW320 sat, its sit carrying it through the blocker; PDFG00 sat, its sit carrying it through the blocker; PDFG60 sat after the game moved it past the blocker; PDFD100 sat after the game moved it past the blocker; PDFW160D160 was moved by the game and never sat; PDFUBack sat, its sit carrying it through the blocker; PDFUWest sat, its sit carrying it through the blocker; PDFMesh sat after the game moved it past the blocker. One attempt per shape in one game settles nothing.",
       "counts": [
+        {
+          "class": "box before the chair, 34 u deep, outer face 81 u from its centre: sat, its sit going through the box (lane S081: S1 2, S2 2)",
+          "lane": "S081",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "before the chair stands a box 160 u wide and 34 u deep, its outer face 81 u from the chair's centre",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "The game made no move. The sit began 101 to 104 u from the chair's centre, in front of the box, and went through it. It holds for this one layout; no distance is named at which this ends.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "sat through",
+              "approachSpeed": 83.0259,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 16.204,
+              "sitFrom": 101.377,
+              "satAt": 19.064
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "sat through",
+              "approachSpeed": 83.0068,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 15.937,
+              "sitFrom": 104.062,
+              "satAt": 19.023
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "sat through",
+              "approachSpeed": 82.6388,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 15.903,
+              "sitFrom": 104.062,
+              "satAt": 19.061
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "sat through",
+              "approachSpeed": 83.1348,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 16.065,
+              "sitFrom": 102.875,
+              "satAt": 18.936
+            }
+          ]
+        },
         {
           "class": "blocker PDFW160 (D2seatA1 1): sat, its sit carrying it through the blocker",
           "numerator": 1,
@@ -6178,7 +6347,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFW240 (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -6192,7 +6362,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFW320 (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -6206,7 +6377,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFG00 (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -6220,7 +6392,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFG60 (D2seatA1 1): sat after the game moved it past the blocker",
@@ -6234,7 +6407,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFD100 (D2seatA1 1): sat after the game moved it past the blocker",
@@ -6248,7 +6422,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFW160D160 (D2seatA1 1): was moved by the game and never sat",
@@ -6262,7 +6437,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFUBack (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -6276,7 +6452,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFUWest (D2seatA1 1): sat, its sit carrying it through the blocker",
@@ -6290,7 +6467,8 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         },
         {
           "class": "blocker PDFMesh (D2seatA1 1): sat after the game moved it past the blocker",
@@ -6304,10 +6482,18 @@
               "trials": 1
             }
           ],
-          "pace": "walk"
+          "pace": "walk",
+          "heldOpen": "It is one attempt of its shape in one game, short of the lab's rule of at least four attempts across at least two games."
         }
       ],
       "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-SEATA1.json",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-SEATA1.md"
       ],

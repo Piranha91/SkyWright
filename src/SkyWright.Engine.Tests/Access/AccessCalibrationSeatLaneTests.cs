@@ -24,7 +24,7 @@ public partial class AccessCalibrationTests
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string wall = AccessBehaviours.NpcWallOnWalkingGround, past = AccessBehaviours.NpcMovedPastObstacle, thick = AccessBehaviours.NpcThickSolid;
-        Assert.Equal(AccessScopeConditions.SolidAtTheSeat.Order(StringComparer.Ordinal), StoppedAtTheSeat.Select(l => l.Layout).Order(StringComparer.Ordinal));
+        Assert.Equal(AccessScopeConditions.SolidAtTheSeat.Order(StringComparer.Ordinal), StoppedAtTheSeat.Select(l => l.Layout).Append(AccessScopeConditions.BoxBeforeChair81).Order(StringComparer.Ordinal));
         foreach (var (lane, layout, n, sat) in StoppedAtTheSeat)
         {
             var c = Lane(cal, wall, lane);
@@ -84,6 +84,52 @@ public partial class AccessCalibrationTests
         string wall = AccessBehaviours.NpcWallOnWalkingGround;
         Assert.Equal(Because($"the count '{Lane(cal, wall, "S147").Class}' of '{wall}' gives a depth across the way for a solid that stands at the seat itself"),
                      Refused(ShippedWith(wall, o => LaneCount(o, "S147")["depth"] = 100)));
+    }
+
+    [Fact]
+    public void The_free_chair_is_sat_on_and_its_distances_are_from_the_chairs_centre()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcSeatUse;
+        var c = Lane(cal, id, "SFree");
+        Assert.Equal((6, 6, 6), (c.Numerator, c.Denominator, c.Attempts.Count));
+        Assert.Equal([61.225f, 63.056f, 61.981f, 62.304f, 62.248f, 60.9f], c.Attempts.Select(a => a.SitFrom!.Value));
+        Assert.All(c.Attempts, a => Assert.Equal((AccessAttemptWalk.Walked, 0), (a.Walk, a.Moves.Count)));
+        const string from = "Distances are measured from the chair's centre as built, and none of them is the distance to an entry of the chair.";
+        Assert.Equal("The sit began 61 to 63 u from the chair's centre. " + from, c.Limits);
+        Assert.Contains(from, cal.Entry(id).Known, StringComparison.Ordinal);
+        Assert.Equal("yes", cal.AnswerFor(id, Holding(AccessScopeConditions.TrialChairFromFront, AccessScopeConditions.HeadRoomBodyWalking)).Answer);
+    }
+
+    [Fact]
+    public void A_sit_that_went_through_a_box_holds_for_that_box_alone()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcSeatUseFrontBlocker, wall = AccessBehaviours.NpcWallOnWalkingGround;
+        var c = Lane(cal, id, "S081");
+        Assert.Equal((4, 4), (c.Numerator, c.Denominator));
+        Assert.All(c.Attempts, a => Assert.True(a is { Walk: AccessAttemptWalk.SatThrough, Moves.Count: 0, SatAt: not null, SitFrom: > 101 and < 104.1f }, $"{a}"));
+        Assert.Equal(("yes", (string?)null), cal.AnswerFor(id, Holding(AccessScopeConditions.BoxBeforeChair81, StdWalker)));
+        // no layout farther out, and no layout not tried, borrows it
+        foreach (var other in AccessScopeConditions.All.Where(x => x != AccessScopeConditions.BoxBeforeChair81))
+            Assert.Null(cal.AnswerFor(id, Holding(other, StdWalker)).Answer);
+        Assert.Contains("no cutoff is read between the two", cal.Entry(id).Known, StringComparison.Ordinal);
+        // it is no walk that got through, and the wall row does not read it
+        Assert.Equal(AccessWalkAnswer.Open, cal.WalkFor(wall, new AccessScopeClaim(Holds: Holding(AccessScopeConditions.BoxBeforeChair81, StdWalker))).Walk);
+        Assert.Throws<ArgumentException>(() => cal.WalkFor(id, new AccessScopeClaim(Holds: Holding(AccessScopeConditions.BoxBeforeChair81, StdWalker))));
+    }
+
+    [Fact]
+    public void A_seat_row_that_counts_a_blocked_walk_as_a_seat_used_is_refused()
+    {
+        string id = AccessBehaviours.NpcSeatUseFrontBlocker, use = AccessBehaviours.NpcSeatUse, wall = AccessBehaviours.NpcWallOnWalkingGround;
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string s81 = Lane(cal, id, "S081").Class, free = Lane(cal, use, "SFree").Class;
+        Assert.Equal(Because($"the count '{s81}' of '{id}' lists an attempt whose walk was blocked, which belongs to the rows of the walk and is never counted as a seat used"),
+                     Refused(ShippedWith(id, o => LaneCount(o, "S081")["attempts"]![0]!["walk"] = "blocked")));
+        Assert.Equal(Because($"the count '{free}' of '{use}' counts 5 of 6, and in its attempts 6 of 6 sat"), Refused(ShippedWith(use, o => LaneCount(o, "SFree")["numerator"] = 5)));
+        Assert.Contains("lists an attempt whose sit went through a solid, which says nothing of whether the walk gets through",
+                        Refused(ShippedWith(wall, o => LaneCount(o, "SOpen")["attempts"]![0]!["walk"] = "sat through")), StringComparison.Ordinal);
     }
 
     [Fact]

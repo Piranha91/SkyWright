@@ -123,8 +123,10 @@ public partial class AccessCalibrationTests
     public void The_split_rows_of_the_seat_are_open()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        foreach (var id in new[] { AccessBehaviours.NpcSeatUseFrontBlocker, AccessBehaviours.NpcSeatUseSideEntry })
-            Assert.Equal("open", cal.Entry(id).Status);
-        Assert.Equal(1, cal.Entry(AccessBehaviours.NpcSeatUseFrontBlocker).Counts.Max(c => c.Denominator));
+        Assert.Equal("open", cal.Entry(AccessBehaviours.NpcSeatUseSideEntry).Status);
+        // the ten shapes tried once each settle nothing beside the one layout tried in both seat games
+        var once = cal.Entry(AccessBehaviours.NpcSeatUseFrontBlocker).Counts.Where(c => c.Games.Any(g => g.Game == "D2seatA1")).ToList();
+        Assert.Equal((10, 1), (once.Count, once.Max(c => c.Denominator)));
+        Assert.All(once, c => Assert.True(c.HeldOpen is not null && c.Conditions.Count == 0, c.Class));
     }
 }
