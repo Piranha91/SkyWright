@@ -15,6 +15,8 @@ public sealed partial class AccessCalibration
         var v = ForScope(id, claim);
         var measured = Entry(id).AppliesTo?.Actors ?? [];
         if (claim.Actor is { } own && measured.Any(a => a.Matches(own))) return new(v, true, v.StrictHeldOpen, [], []);
+        // a body told apart by its race or sex alone is not a question of height: the scope's own sentence says so
+        if (claim.Actor is { } stated && measured.Count > 0 && Identity(measured, stated) is not null) return new(v, false, v.StrictHeldOpen, [], []);
         // only bodies like this one in all but height are compared with it; for any other the scope's own sentence stands
         if (claim.Actor is not { } body || !float.IsFinite(body.LoadScale) || body.LoadScale <= 0) return new(v, false, v.StrictHeldOpen, [], []);
         var like = measured.Where(a => a.Body == body.Body && a.Underside == body.Underside && a.Gait == body.Gait).ToList();

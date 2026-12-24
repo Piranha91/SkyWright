@@ -196,11 +196,14 @@
       "generousInclusive": false,
       "strict": 48,
       "strictInclusive": true,
-      "known": "The standard NPC body (a Nord adult, GetScale 1.030: race height 1.03, own height 1.0, placed scale 1) walking on its default package to a chair on the far side, on the opening's centre line, through a gap in a flat-faced cross wall 32 u deep, games V4G1 and V4G2 (lab/phaseD/HANDBACK-V4G2.md section 3; lab/phaseD/V4G2-TABLES.md), on-line attempts only (within 2 u of the centre line at first contact). Gaps of 24, 28, 32, 36, 40 and 44 u were not passed, 4 of 4 each (V4G1 1, V4G2 3); gaps of 48, 56 and 64 u were walked through, 4 of 4 each (2 and 2). So for that body, at a walk, on the centre line, through a 32 u deep flat-faced opening only (plan 13.100, agreed in 13.101): an opening 44 u wide or narrower blocks it, one 48 u wide or wider lets it through. Openings between 44 and 48 u wide were not measured. Each attempt is listed; at 44 u and under the walk was blocked, the game then moved the NPC past the wall in one frame and it sat. The missing frame numbers of these two games were not counted, and the time from contact to the move is not given because these games did not take it the way the later ones did. The controls (open lane, closed lane) settle no value. Listed apart, counting for nothing: the six attempts of V4G1's guest 1 at 24 to 44 u, 57.7 to 59.1 u off the line at first contact; the cause of each swerve is unresolved. An observation only, outside the scored window: after the halt, before the game moved it, the blocked NPC's largest offset from the line was 1.2 to 4.8 u. Running, other bodies, other wall depths and approaches off the centre line were not measured.",
+      "known": "The standard NPC body (a Nord adult, GetScale 1.030: race height 1.03, own height 1.0, placed scale 1) walking on its default package to a chair on the far side, on the opening's centre line, through a gap in a flat-faced cross wall 32 u deep, games V4G1 and V4G2 (lab/phaseD/HANDBACK-V4G2.md section 3; lab/phaseD/V4G2-TABLES.md), on-line attempts only (within 2 u of the centre line at first contact). Gaps of 24, 28, 32, 36, 40 and 44 u were not passed, 4 of 4 each (V4G1 1, V4G2 3); gaps of 48, 56 and 64 u were walked through, 4 of 4 each (2 and 2). So for that body, at a walk, on the centre line, through a 32 u deep flat-faced opening only (plan 13.100, agreed in 13.101): an opening 44 u wide or narrower blocks it, one 48 u wide or wider lets it through. Openings between 44 and 48 u wide were not measured. Each attempt is listed; at 44 u and under the walk was blocked, the game then moved the NPC past the wall in one frame and it sat. The missing frame numbers of these two games were not counted, and the time from contact to the move is not given because these games did not take it the way the later ones did. The controls (open lane, closed lane) settle no value. Listed apart, counting for nothing: the six attempts of V4G1's guest 1 at 24 to 44 u, 57.7 to 59.1 u off the line at first contact; the cause of each swerve is unresolved. An observation only, outside the scored window: after the halt, before the game moved it, the blocked NPC's largest offset from the line was 1.2 to 4.8 u. Running, other bodies, other wall depths and approaches off the centre line were not measured. Every NPC tried was a man of NordRace; a woman, or another race with the same numbers, was not tried.",
       "appliesTo": {
         "actor": [
           {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -238,6 +241,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -347,6 +353,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -456,6 +465,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -565,6 +577,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -674,6 +689,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -783,6 +801,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -892,6 +913,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -953,6 +977,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1014,6 +1041,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1061,7 +1091,7 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/runs/V4G2/trials.jsonl",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/V4G2-DETAIL.json"
       ],
-      "date": "2026-12-22",
+      "date": "2026-12-24",
       "owner": "the NPC lab lane",
       "test": "openings 45 to 47 u wide; another body, a run, other wall depths and an approach off the centre line",
       "withholds": "a route through an opening between 44 and 48 u wide, and any opening outside the measured body, walk, centre line and 32 u wall"
@@ -1214,6 +1244,9 @@
         "actor": [
           {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1222,6 +1255,9 @@
           },
           {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.3,
             "placedScale": 1.0,
@@ -1230,6 +1266,9 @@
           },
           {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.3,
@@ -1238,6 +1277,9 @@
           },
           {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 0.9,
             "placedScale": 1.0,
@@ -1246,6 +1288,9 @@
           },
           {
             "body": "adult",
+            "race": "013749:Skyrim.esm",
+            "raceName": "WoodElfRace",
+            "sex": "male",
             "raceHeight": 0.98,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1255,6 +1300,9 @@
           },
           {
             "body": "adult",
+            "race": "013743:Skyrim.esm",
+            "raceName": "HighElfRace",
+            "sex": "male",
             "raceHeight": 1.08,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1264,6 +1312,9 @@
           },
           {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0485,
@@ -1277,7 +1328,7 @@
       "generousInclusive": false,
       "strict": 136,
       "strictInclusive": true,
-      "known": "Counted on the line only, by count B of lab/phaseD/THREEWAY-V4H4.md (plan 13.108, 13.118, 13.119): every head-room game (H1overhead, H2overhead, H3overheadN, V4H1, V4H2, V4H3, V4H4) without V4H3's round 3 and without the three attempts whose recording lost samples (V4H3 PD5S120 a2; V4H4 PD5N128 a2 and PD5S128 a2), which are kept as observations, not scored. An attempt counts only if the NPC stayed within 23 u of its lane's centre line up to the beam (lab/phaseD/RETAB-ONLINE.md; the v5 games by the same measure, SCORE-V5.md and SCORE-V5-V4H4.md). Scope of every end: a walking NPC of the bodies named; a solid flat beam across the whole lane; a level floor; the beam's underside height measured from the floor the NPC walks on. Settled, each body on its own counts at the end's own value (at least 4 attempts over at least 2 games, one outcome): the generous end 128 u (exclusive) and the strict end 136 u (inclusive) for four bodies. The standard body (an adult Nord of race height 1.03, own height setting 1.0, no placed scale; load-time scale 1.03) is stopped at 120 u (6 attempts over 4 games) and at 128 u (7 over 4) and walks under 136 u (8 over 4), and also 144 and 160 u (4 over 2 each). Own height 1.3 on the record (load-time scale 1.339) is stopped at 120 u (6 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each, V4H1 and V4H2). Placed scale 1.3 in the plugin (load-time scale 1.339) is stopped at 120 u (5 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each). Own height 1.3 and placed scale 1.3 are separate entries, never merged. Own height 0.9 on the record (GetScale 0.927) is stopped at 104, 112, 120 and 128 u (6 over 4 each) and walks under 136 and 144 u: 4 attempts over 2 games; 3 if the first game's second round is also set aside (V4H3's round 2), settled under the ruled count B, and both numbers are shown wherever this result is stated (plan 13.119). A detector states race height, own height and placed scale apart and gets the ends only for a body the list names exactly; nothing between or beyond the measured bodies is claimed (own height 1.15, for one, reads open). Open: No beam between 128 and 136 u was measured, for any body: a beam whose underside is over 128 u and under 136 u above the floor is neither credited nor lost. Head room at a run was not measured: every trial was a walking NPC (plan 13.90). A height changed while the game runs was measured in one game only: the standard record resized with SetScale 1.3 in game H3overheadN, so it settles nothing; a detector reads the plugins and judges such an NPC by the body its plugins give it. Own height 1.3 under 145.6, 166.4 and 187.2 u was measured in one game only (H3overheadN, 2 of 2 walked under each): observations, never an end. The standard body under 96, 104 and 112 u has 2 attempts on the line over two games at each value (H1overhead, H2overhead), all stopped, short of the lab's rule at those values; it reads as not walked under only through the settled generous end 128 u, because the row is a threshold (no reading credits a walk under a beam at or below its generous end). Not scored, with their reason, and counted nowhere: the three attempts whose recording lost samples and V4H3's wall control after the lanes (its recording lost samples; plan 13.107, 13.108); set aside by ruling: V4H3's round 3 (one attempt, the standard body at 128 u). The order effect (every second guest sent down a lane after a re-entry stayed on the line with the first guest's outcome, in both v5 games) is an observation with its source and no calibration use. Every second guest that followed a stopped first guest without a re-entry left the line (28 of 28 over the five earlier games) and is set apart as an observation that changes no count. Higher walks, as observations: placed scale 1.3 walked under 145.6, 166.4 and 187.2 u, 4 of 4 each (H1overhead, H2overhead). Controls: no beam, walked through 4 of 4 (H1overhead, H2overhead), 2 of 2 in H3overheadN, 4 of 4 over V4H1 and V4H2, and 4 of 4 over V4H3 and V4H4; a wall to the floor, stopped about 23 u short and moved by the game, never walked through (2 over H1overhead and H2overhead, 2 over V4H1 and V4H2, 3 over V4H3 and V4H4 with V4H3's second unrecorded); the beam heights read back 0.0 u off the manifest after every re-entry; the lab restored after every game. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and every body not listed. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20). Own height 1.3 under 136 and 144 u is settled as walked under, 4 attempts over two fresh games at each (coordinator, turn 14). For the standard body a beam at 96, 104 or 112 u reads as not walked under from the 128 u stop, because a solid beam across the lane lower than one that stops also stops: those three heights have 2 attempts each and settle nothing of their own. Games W3 and W4 tried one static mesh beam (three counters, 54.1 u deep) with the standard body: at 120 u it stopped the walk in 6 of 6 attempts, the game then moved the NPC past and it sat; at 136 u the NPC walked under in 6 of 6. No height between 128 and 136 u was tried. Games R1 and R2 tried the same mesh beam at 128 u, which stopped the standard body too, 4 of 4, and at 136 u, where it walked under 4 of 4. They tried three more bodies, each on its own counts, four attempts over the two games at each height. A Wood Elf man (race height 0.98, loaded at 0.98) was stopped at 128 u in 4 attempts; 3 if every attempt with a skipped frame number is left out: the first attempt of game R1 skips one number, 17518, at 19.24 s, over 18 ms and 0.013 u, while the NPC was held, and apart from the game's move of about 101 u between frames 17714 and 17715. It walked under 136 u 4 of 4. A High Elf (race height 1.08, loaded at 1.08) was stopped at 128 u 4 of 4 and walked under 136 u 4 of 4. At 128 u the game moved each of these NPCs past the beam in one frame and it sat; the walk was blocked all the same. A Nord placed at scale 1.0485 walked under 136 u 4 of 4 and was not tried at 128 u, so nothing says where it is stopped. Its placement and the scale the game loaded are two numbers and stay apart: the plugin holds 1.04849994, which times race height 1.03 gives 1.079955, and the game loaded 1.081499934 in all four attempts. 1.03 times 1.05 is 1.0815, as if the game kept the placed scale in hundredths; that is a reading of the numbers and not a measurement, and earlier guests placed at 1.30 fit both. Guests placed at 1.0485 and 1.05, each with its loaded scale read back, would settle it. No rule carries this row to another placed scale. Women, children, other races and larger scales were not tried in these games.",
+      "known": "Counted on the line only, by count B of lab/phaseD/THREEWAY-V4H4.md (plan 13.108, 13.118, 13.119): every head-room game (H1overhead, H2overhead, H3overheadN, V4H1, V4H2, V4H3, V4H4) without V4H3's round 3 and without the three attempts whose recording lost samples (V4H3 PD5S120 a2; V4H4 PD5N128 a2 and PD5S128 a2), which are kept as observations, not scored. An attempt counts only if the NPC stayed within 23 u of its lane's centre line up to the beam (lab/phaseD/RETAB-ONLINE.md; the v5 games by the same measure, SCORE-V5.md and SCORE-V5-V4H4.md). Scope of every end: a walking NPC of the bodies named; a solid flat beam across the whole lane; a level floor; the beam's underside height measured from the floor the NPC walks on. Settled, each body on its own counts at the end's own value (at least 4 attempts over at least 2 games, one outcome): the generous end 128 u (exclusive) and the strict end 136 u (inclusive) for four bodies. The standard body (an adult Nord of race height 1.03, own height setting 1.0, no placed scale; load-time scale 1.03) is stopped at 120 u (6 attempts over 4 games) and at 128 u (7 over 4) and walks under 136 u (8 over 4), and also 144 and 160 u (4 over 2 each). Own height 1.3 on the record (load-time scale 1.339) is stopped at 120 u (6 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each, V4H1 and V4H2). Placed scale 1.3 in the plugin (load-time scale 1.339) is stopped at 120 u (5 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each). Own height 1.3 and placed scale 1.3 are separate entries, never merged. Own height 0.9 on the record (GetScale 0.927) is stopped at 104, 112, 120 and 128 u (6 over 4 each) and walks under 136 and 144 u: 4 attempts over 2 games; 3 if the first game's second round is also set aside (V4H3's round 2), settled under the ruled count B, and both numbers are shown wherever this result is stated (plan 13.119). A detector states race height, own height and placed scale apart and gets the ends only for a body the list names exactly; nothing between or beyond the measured bodies is claimed (own height 1.15, for one, reads open). Open: No beam between 128 and 136 u was measured, for any body: a beam whose underside is over 128 u and under 136 u above the floor is neither credited nor lost. Head room at a run was not measured: every trial was a walking NPC (plan 13.90). A height changed while the game runs was measured in one game only: the standard record resized with SetScale 1.3 in game H3overheadN, so it settles nothing; a detector reads the plugins and judges such an NPC by the body its plugins give it. Own height 1.3 under 145.6, 166.4 and 187.2 u was measured in one game only (H3overheadN, 2 of 2 walked under each): observations, never an end. The standard body under 96, 104 and 112 u has 2 attempts on the line over two games at each value (H1overhead, H2overhead), all stopped, short of the lab's rule at those values; it reads as not walked under only through the settled generous end 128 u, because the row is a threshold (no reading credits a walk under a beam at or below its generous end). Not scored, with their reason, and counted nowhere: the three attempts whose recording lost samples and V4H3's wall control after the lanes (its recording lost samples; plan 13.107, 13.108); set aside by ruling: V4H3's round 3 (one attempt, the standard body at 128 u). The order effect (every second guest sent down a lane after a re-entry stayed on the line with the first guest's outcome, in both v5 games) is an observation with its source and no calibration use. Every second guest that followed a stopped first guest without a re-entry left the line (28 of 28 over the five earlier games) and is set apart as an observation that changes no count. Higher walks, as observations: placed scale 1.3 walked under 145.6, 166.4 and 187.2 u, 4 of 4 each (H1overhead, H2overhead). Controls: no beam, walked through 4 of 4 (H1overhead, H2overhead), 2 of 2 in H3overheadN, 4 of 4 over V4H1 and V4H2, and 4 of 4 over V4H3 and V4H4; a wall to the floor, stopped about 23 u short and moved by the game, never walked through (2 over H1overhead and H2overhead, 2 over V4H1 and V4H2, 3 over V4H3 and V4H4 with V4H3's second unrecorded); the beam heights read back 0.0 u off the manifest after every re-entry; the lab restored after every game. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and every body not listed. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20). Own height 1.3 under 136 and 144 u is settled as walked under, 4 attempts over two fresh games at each (coordinator, turn 14). For the standard body a beam at 96, 104 or 112 u reads as not walked under from the 128 u stop, because a solid beam across the lane lower than one that stops also stops: those three heights have 2 attempts each and settle nothing of their own. Games W3 and W4 tried one static mesh beam (three counters, 54.1 u deep) with the standard body: at 120 u it stopped the walk in 6 of 6 attempts, the game then moved the NPC past and it sat; at 136 u the NPC walked under in 6 of 6. No height between 128 and 136 u was tried. Games R1 and R2 tried the same mesh beam at 128 u, which stopped the standard body too, 4 of 4, and at 136 u, where it walked under 4 of 4. They tried three more bodies, each on its own counts, four attempts over the two games at each height. A Wood Elf man (race height 0.98, loaded at 0.98) was stopped at 128 u in 4 attempts; 3 if every attempt with a skipped frame number is left out: the first attempt of game R1 skips one number, 17518, at 19.24 s, over 18 ms and 0.013 u, while the NPC was held, and apart from the game's move of about 101 u between frames 17714 and 17715. It walked under 136 u 4 of 4. A High Elf (race height 1.08, loaded at 1.08) was stopped at 128 u 4 of 4 and walked under 136 u 4 of 4. At 128 u the game moved each of these NPCs past the beam in one frame and it sat; the walk was blocked all the same. A Nord placed at scale 1.0485 walked under 136 u 4 of 4 and was not tried at 128 u, so nothing says where it is stopped. Its placement and the scale the game loaded are two numbers and stay apart: the plugin holds 1.04849994, which times race height 1.03 gives 1.079955, and the game loaded 1.081499934 in all four attempts. 1.03 times 1.05 is 1.0815, as if the game kept the placed scale in hundredths; that is a reading of the numbers and not a measurement, and earlier guests placed at 1.30 fit both. Guests placed at 1.0485 and 1.05, each with its loaded scale read back, would settle it. No rule carries this row to another placed scale. Every NPC tried was a man of his race: NordRace, WoodElfRace or HighElfRace. Women use another skeleton file, so a woman of the same race with the same numbers is not settled by these games, and neither are children, other races and larger scales.",
       "counts": [
         {
           "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 96 u above the feet, on the line (H1overhead 1, H2overhead 1): stopped short, then moved by the game",
@@ -1302,6 +1353,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1332,6 +1386,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1362,6 +1419,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1400,6 +1460,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1438,6 +1501,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1476,6 +1542,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1506,6 +1575,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1536,6 +1608,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1568,6 +1643,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1747,6 +1825,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -1847,6 +1928,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.3,
             "placedScale": 1.0,
@@ -1885,6 +1969,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.3,
             "placedScale": 1.0,
@@ -1915,6 +2002,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.3,
             "placedScale": 1.0,
@@ -1945,6 +2035,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.3,
             "placedScale": 1.0,
@@ -1983,6 +2076,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.3,
@@ -2021,6 +2117,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.3,
@@ -2051,6 +2150,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.3,
@@ -2081,6 +2183,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.3,
@@ -2119,6 +2224,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 0.9,
             "placedScale": 1.0,
@@ -2157,6 +2265,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 0.9,
             "placedScale": 1.0,
@@ -2195,6 +2306,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 0.9,
             "placedScale": 1.0,
@@ -2233,6 +2347,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 0.9,
             "placedScale": 1.0,
@@ -2263,6 +2380,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 0.9,
             "placedScale": 1.0,
@@ -2293,6 +2413,9 @@
           ],
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 0.9,
             "placedScale": 1.0,
@@ -2325,6 +2448,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -2456,6 +2582,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -2530,6 +2659,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013749:Skyrim.esm",
+            "raceName": "WoodElfRace",
+            "sex": "male",
             "raceHeight": 0.98,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -2661,6 +2793,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013749:Skyrim.esm",
+            "raceName": "WoodElfRace",
+            "sex": "male",
             "raceHeight": 0.98,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -2735,6 +2870,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013743:Skyrim.esm",
+            "raceName": "HighElfRace",
+            "sex": "male",
             "raceHeight": 1.08,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -2866,6 +3004,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013743:Skyrim.esm",
+            "raceName": "HighElfRace",
+            "sex": "male",
             "raceHeight": 1.08,
             "ownHeight": 1.0,
             "placedScale": 1.0,
@@ -2940,6 +3081,9 @@
           "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
           "actor": {
             "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
             "raceHeight": 1.03,
             "ownHeight": 1.0,
             "placedScale": 1.0485,
@@ -3388,7 +3532,7 @@
       ],
       "date": "2026-12-24",
       "owner": "the NPC lab lane",
-      "test": "a beam between 128 and 136 u for every body; the Nord placed at 1.0485 at 128 u; the loaded scale of guests placed at 1.0485 and 1.05; the standard body at 96 to 112 u in two more games; own height 1.3 above 144 u in a second game; a height changed while the game runs in a second game; head room at a run (plan 13.90 ruling 2)",
+      "test": "women of NordRace, WoodElfRace and HighElfRace at 128 and 136 u; a beam between 128 and 136 u for every body; the Nord placed at 1.0485 at 128 u; the loaded scale of guests placed at 1.0485 and 1.05; the standard body at 96 to 112 u in two more games; own height 1.3 above 144 u in a second game; a height changed while the game runs in a second game; head room at a run (plan 13.90 ruling 2)",
       "withholds": "NPC ways under a beam between the generous end 128 u and the strict end 136 u, every way under a solid for an NPC body or gait the trials did not measure, and any claim from a height changed while the game runs"
     },
     {

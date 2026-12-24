@@ -121,14 +121,14 @@ public partial class AccessCalibrationTests
             Assert.Equal((NoEnd, false), (r.Verdict.Band, r.BodyMeasured));
             Assert.EndsWith(".", r.Open, StringComparison.Ordinal);
         }
-        Assert.Contains("its height, load-time scale 1.0815, was measured only on a body built up another way (an adult of race height 1.03, own height setting 1 and placed scale 1.0485, so load-time scale 1.07996 by these numbers and 1.0815 as the game loaded it, under a flat underside, walking), and one body lends another nothing.",
+        Assert.Contains("its height, load-time scale 1.0815, was measured only on a body built up another way (an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1.0485, so load-time scale 1.07996 by these numbers and 1.0815 as the game loaded it, under a flat underside, walking), and one body lends another nothing.",
                         For(1.05f).Open, StringComparison.Ordinal);
         Assert.Contains("no body of this height was measured", For(1.049f).Open, StringComparison.Ordinal);
         Assert.Contains("does not state its actor's loadedScale as a positive number", Assert.ThrowsAny<Exception>(() => WithLoadedScale(1.0485f, 0)).Message, StringComparison.Ordinal);
     }
 
-    static AccessActorScope WoodElf => LadderNpc with { RaceHeight = 0.98f };
-    static AccessActorScope HighElf => LadderNpc with { RaceHeight = 1.08f };
+    static AccessActorScope WoodElf => LadderNpc with { RaceHeight = 0.98f, Race = RaceOf(0x013749), RaceName = "WoodElfRace" };
+    static AccessActorScope HighElf => LadderNpc with { RaceHeight = 1.08f, Race = RaceOf(0x013743), RaceName = "HighElfRace" };
     static AccessActorScope PlacedLarger => LadderNpc with { PlacedScale = 1.0485f };
     // the same bodies as the row lists them, with the scale the game loaded
     static AccessActorScope WoodElfRead => WoodElf with { LoadedScale = 0.98f };
@@ -177,5 +177,91 @@ public partial class AccessCalibrationTests
         foreach (var says in new[] { "17518", "18 ms and 0.013 u", "a reading of the numbers and not a measurement", "Guests placed at 1.0485 and 1.05", "1.04849994" })
             Assert.Contains(says, e.Known, StringComparison.Ordinal);
         Assert.All(new[] { "RSh128", "RSh136", "RNo128", "RNo136", "RTa128", "RTa136", "RNs136" }, l => Assert.StartsWith("a static mesh beam", Lane(cal, e.Id, l).Scope!.Target, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Equal_numbers_on_the_other_sex_or_another_race_are_no_measured_body()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcHeadRoom;
+        void Open(AccessActorScope body, string reason)
+        {
+            var claim = new AccessScopeClaim(body, Pace: AccessPace.Walk);
+            var v = cal.ForScope(id, claim);
+            Assert.True(NoEnd == v.Band, $"{body} reads as {v.Band}");
+            var r = cal.HeadRoomFor(claim);
+            Assert.Equal((NoEnd, false), (r.Verdict.Band, r.BodyMeasured));
+            foreach (var why in new[] { v.StrictHeldOpen, v.GenerousHeldOpen, r.Open }) Assert.Contains(reason, why, StringComparison.Ordinal);
+            foreach (float u in new[] { 100f, 128, 136, 886 })
+                Assert.Equal((AccessWalkAnswer.Open, 0), cal.WalkFor(id, claim with { Value = u }) is var w ? (w.Walk, w.Counts.Count) : default);
+        }
+        var measured = cal.Entry(id).AppliesTo!.Actors;
+        Assert.Equal(7, measured.Count);
+        Assert.All(measured, m => Assert.Equal(AccessNpcSex.Male, m.Sex));
+        Assert.Equal(["013743:Skyrim.esm", "013746:Skyrim.esm", "013749:Skyrim.esm"], measured.Select(m => m.Race.ToString()!).Distinct().Order(StringComparer.Ordinal));
+        foreach (var m in measured)
+        {
+            Assert.True(cal.HeadRoomFor(new AccessScopeClaim(m, Pace: AccessPace.Walk)).BodyMeasured, $"{m} is not read as measured");
+            Open(m with { Sex = AccessNpcSex.Female }, "this body was not measured: the lab measured the male of this race");
+            Open(m with { Race = RaceOf(0x013741), RaceName = null }, $"this body was not measured: the lab measured these numbers on {m.RaceName} only");
+        }
+        // the 22 uses of the reviewer's note: a High Elf man and a High Elf woman with equal numbers
+        Assert.Equal(136f, cal.ForScope(id, new AccessScopeClaim(HighElf, Pace: AccessPace.Walk)).Band.Strict);
+        Open(HighElf with { Sex = AccessNpcSex.Female }, "this body was not measured: the lab measured the male of this race");
+        // the same race number in another plugin is another race
+        Open(HighElf with { Race = new Mutagen.Bethesda.Plugins.FormKey(Mutagen.Bethesda.Plugins.ModKey.FromNameAndExtension("Races.esp"), 0x013743) }, "the lab measured these numbers on HighElfRace only");
+        // the opening's row names its body the same way
+        var gap = cal.Entry(AccessBehaviours.NpcCorridorGap).AppliesTo!;
+        Assert.Equal((AccessNpcSex.Male, NordRace), (gap.Actors.Single().Sex, gap.Actors.Single().Race));
+        var through = new AccessScopeClaim(LadderNpc, Holds: gap.Conditions.ToHashSet(), Pace: AccessPace.Walk);
+        Assert.Equal(48f, cal.ForScope(AccessBehaviours.NpcCorridorGap, through).Band.Strict);
+        Assert.Null(cal.ForScope(AccessBehaviours.NpcCorridorGap, through with { Actor = LadderNpc with { Sex = AccessNpcSex.Female } }).Band.Strict);
+        foreach (var row in new[] { cal.Entry(id), cal.Entry(AccessBehaviours.NpcCorridorGap) })
+            Assert.Contains("Every NPC tried was a man", row.Known, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_claim_or_a_saved_key_without_race_or_sex_matches_no_measured_body()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcHeadRoom;
+        foreach (var (body, words) in new[] { (LadderNpc with { Race = null }, "this NPC's race was not stated"), (LadderNpc with { Sex = null }, "this NPC's sex was not stated"),
+                                              (LadderNpc with { Race = null, Sex = null }, "this NPC's race and sex were not stated") })
+        {
+            var claim = new AccessScopeClaim(body, Pace: AccessPace.Walk);
+            var v = cal.ForScope(id, claim);
+            Assert.True(NoEnd == v.Band, $"{words}: reads as {v.Band}");
+            Assert.Contains(words, v.StrictHeldOpen, StringComparison.Ordinal);
+            Assert.Contains(words, cal.HeadRoomFor(claim).Open, StringComparison.Ordinal);
+            Assert.False(cal.HeadRoomFor(claim).BodyMeasured);
+            Assert.False(body.Matches(body));
+            Assert.False(LadderNpc.Matches(body)); Assert.False(body.Matches(LadderNpc));
+        }
+        // a saved line keeps the race and the sex; one saved without them gives a body that matches nothing
+        foreach (var m in cal.Entry(id).AppliesTo!.Actors)
+        {
+            Assert.True(m.Matches(AccessActorScope.FromKey(m.Key)!), m.Key);
+            Assert.NotEqual(m.Key, (m with { Sex = AccessNpcSex.Female }).Key);
+            Assert.NotEqual(m.Key, (m with { Race = RaceOf(0x013741) }).Key);
+        }
+        const string older = "body=Adult;raceHeight=1.08;ownHeight=1;placedScale=1;underside=Flat;gait=Walk";
+        Assert.StartsWith(older + ";", HighElf.Key, StringComparison.Ordinal);
+        foreach (var (line, words) in new[] { (older, "race and sex were not stated"), (older + ";sex=Male", "race was not stated"), (older + ";race=013743:Skyrim.esm", "sex was not stated"),
+                                              (older + ";race=High Elf;sex=man", "race and sex were not stated") })
+        {
+            var read = AccessActorScope.FromKey(line)!;
+            var r = cal.HeadRoomFor(new AccessScopeClaim(read, Pace: AccessPace.Walk));
+            Assert.Equal((NoEnd, false), (r.Verdict.Band, r.BodyMeasured));
+            Assert.Contains(words, r.Open, StringComparison.Ordinal);
+        }
+        Assert.Null(AccessActorScope.FromKey("Adult 1.08/1/1"));
+    }
+
+    [Fact]
+    public void A_row_that_names_a_body_without_its_race_or_sex_is_refused()
+    {
+        string Without(string field) => ShippedWith(AccessBehaviours.NpcHeadRoom, o => FirstBody(o["appliesTo"]!["actor"]!).Remove(field));
+        Assert.Equal(Because("the behaviour 'npc.head-room' does not state its actor's race as a record, such as 013746:Skyrim.esm"), Refused(Without("race")));
+        Assert.Equal(Because("the behaviour 'npc.head-room' does not state its actor's sex"), Refused(Without("sex")));
     }
 }

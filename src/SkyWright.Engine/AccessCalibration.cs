@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Mutagen.Bethesda.Plugins;
 
 namespace SkyWright.Engine;
 
@@ -239,6 +240,9 @@ public enum AccessNpcBodyKind { Adult, Child, Creature }
 /// <summary>The shape of the underside an NPC walked under, as an actor scope states it.</summary>
 public enum AccessUnderside { Flat, Round }
 
+/// <summary>An NPC's sex, as its record gives it. Men and women of one race load different skeleton files.</summary>
+public enum AccessNpcSex { Male, Female }
+
 /// <summary>How an NPC moved, as an actor scope states it: its default walk, a run, or fighting.</summary>
 public enum AccessGait { Walk, Run, Fight }
 
@@ -255,8 +259,40 @@ public sealed record AccessActorScope(AccessNpcBodyKind Body, float RaceHeight, 
     /// the same, and no rule carries the row from one scale to another.</summary>
     public float? LoadedScale { get; init; }
 
-    /// <summary>Whether <paramref name="other"/> is this body: every field the same, each factor of the scale on its own.</summary>
+    /// <summary>The NPC's race record. Null: not stated, and then this is no measured body.</summary>
+    public FormKey? Race { get; init; }
+    /// <summary>The NPC's sex. Null: not stated, and then this is no measured body.</summary>
+    public AccessNpcSex? Sex { get; init; }
+    /// <summary>The race's name in words, for a sentence only.</summary>
+    public string? RaceName { get; init; }
+
+    /// <summary>This body as one line for a saved result, every part of it named (<see cref="FromKey"/> reads it back).</summary>
+    public string Key => FormattableString.Invariant($"body={Body};raceHeight={RaceHeight:R};ownHeight={OwnHeight:R};placedScale={PlacedScale:R};underside={Underside};gait={Gait}")
+        + (Race is { } r ? $";race={r}" : "") + (Sex is { } s ? $";sex={s}" : "");
+
+    /// <summary>The body a saved line names; null when the line cannot be read. A line saved before the race and the sex were kept
+    /// gives a body without them, which matches no measured body.</summary>
+    public static AccessActorScope? FromKey(string key)
+    {
+        var f = key.Split(';').Select(p => p.Split('=', 2)).Where(p => p.Length == 2).GroupBy(p => p[0], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last()[1], StringComparer.Ordinal);
+        bool Num(string name, out float v) { v = 0; return f.TryGetValue(name, out var s) && float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v); }
+        bool Word<T>(string name, out T v) where T : struct, Enum { v = default; return f.TryGetValue(name, out var s) && Enum.TryParse(s, out v) && Enum.IsDefined(v); }
+        if (!Word("body", out AccessNpcBodyKind body) || !Num("raceHeight", out var race) || !Num("ownHeight", out var own) || !Num("placedScale", out var placed)
+            || !Word("underside", out AccessUnderside under) || !Word("gait", out AccessGait gait)) return null;
+        return new(body, race, own, placed, under, gait)
+        {
+            Race = f.TryGetValue("race", out var rk) && FormKey.TryFactory(rk, out var key2) ? key2 : null,
+            Sex = Word("sex", out AccessNpcSex sex) ? sex : null,
+        };
+    }
+
+    /// <summary>Whether <paramref name="other"/> is this body: the race's record, the sex and every other field the same, each factor of the
+    /// scale on its own. A body whose race or sex is not stated is no one's: equal numbers alone do not make two bodies the same.</summary>
     public bool Matches(AccessActorScope other) =>
+        Race is { } r && other.Race == r && Sex is { } s && other.Sex == s && SameNumbers(other);
+
+    /// <summary>Whether everything but the race and the sex is the same.</summary>
+    internal bool SameNumbers(AccessActorScope other) =>
         Body == other.Body && Near(RaceHeight, other.RaceHeight) && Near(OwnHeight, other.OwnHeight) && Near(PlacedScale, other.PlacedScale)
         && Underside == other.Underside && Gait == other.Gait;
 
@@ -303,7 +339,8 @@ public static class AccessScopeConditions
     /// <summary>The solid is one box with no collision layer, 32 u deep, from side to side of the only way (a static mesh, a wall
     /// with a way round it and a thicker one were not measured).</summary>
     public const string FullWidthBoxNoLayer = "solid is one box with no collision layer, 32 u deep, across the whole of the only way";
-    /// <summary>The NPC is the standard adult body of the trials, walking on its package.</summary>
+    /// <summary>The NPC is the standard adult body of the trials, walking on its package: a male of NordRace (013746 in Skyrim.esm), race
+    /// height 1.03, own height and placed scale 1. A woman or another race with these numbers does not state it.</summary>
     public const string StandardBodyWalking = "NPC of the standard adult body, walking on its package";
     /// <summary>The NPC is one of the bodies of the head-room trials, walking on its package.</summary>
     public const string HeadRoomBodyWalking = "NPC of a body the head-room trials measured, walking on its package";
@@ -803,6 +840,21 @@ public sealed partial class AccessCalibration
         AccessPace.Walk => "at a walk", AccessPace.Run => "at a run", AccessPace.Sprint => "at a sprint", _ => "from standing still",
     };
 
+    /// <summary>Why a body is not one of the measured ones although its numbers may be: its race or sex was not stated, or the lab
+    /// measured these numbers on the other sex or on another race. Null when neither is the reason.</summary>
+    static string? Identity(IReadOnlyList<AccessActorScope> measured, AccessActorScope body)
+    {
+        if (body.Race is null || body.Sex is null)
+            return $"this NPC's {(body.Race is not null ? "sex was" : body.Sex is not null ? "race was" : "race and sex were")} not stated, and the lab measured each body on one race and one sex";
+        var same = measured.Where(a => a.SameNumbers(body)).ToList();
+        if (same.Count == 0 || same.Any(a => a.Matches(body))) return null;
+        return same.FirstOrDefault(a => a.Race == body.Race) is { } other
+            ? $"this body was not measured: the lab measured the {(other.Sex == AccessNpcSex.Female ? "female" : "male")} of this race"
+            : $"this body was not measured: the lab measured these numbers on {string.Join(" and ", same.Select(RaceWords).Distinct(StringComparer.Ordinal))} only";
+    }
+
+    static string RaceWords(AccessActorScope a) => a.RaceName ?? (a.Race is { } r ? $"the race {r}" : "a race that was not stated");
+
     /// <summary>Null when <paramref name="claim"/> matches the row's scope, else the one plain sentence that says what it does
     /// not match; a null claim states nothing.</summary>
     static string? OutsideScope(string id, string row, AccessRowScope scope, AccessScopeClaim? claim)
@@ -815,7 +867,7 @@ public sealed partial class AccessCalibration
                        + $"an NPC {GaitWords(g.Gait)} was not measured, so neither end is settled for it.";
             return (scope.Actors.Count == 1 ? $"The ends of '{id}' hold only for the NPC body its trials measured ({Describe(scope.Actors[0])})"
                        : $"The ends of '{id}' hold only for the NPC bodies its trials measured, each on its own counts ({string.Join("; ", scope.Actors.Select(Describe))})")
-                   + "; this NPC's body was not measured, so neither end is settled for it.";
+                   + "; " + (claim?.Actor is { } body && Identity(scope.Actors, body) is { } who ? who : "this NPC's body was not measured") + ", so neither end is settled for it.";
         }
         if (scope.Layer is { } l && claim?.Layer != l)
             return $"The ends of '{id}' hold only on bodies of the collision layer {l}, the one its trials measured; "
@@ -849,7 +901,7 @@ public sealed partial class AccessCalibration
     static string Scale(float v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
 
     static string Describe(AccessActorScope a) =>
-        $"{(a.Body == AccessNpcBodyKind.Adult ? "an adult" : a.Body == AccessNpcBodyKind.Child ? "a child" : "a creature")} of race height {Scale(a.RaceHeight)}, "
+        $"{(a.Body == AccessNpcBodyKind.Adult ? "an adult" : a.Body == AccessNpcBodyKind.Child ? "a child" : "a creature")}{(a.Sex is { } s ? s == AccessNpcSex.Female ? " female" : " male" : "")} of {RaceWords(a)}, race height {Scale(a.RaceHeight)}, "
         + $"own height setting {Scale(a.OwnHeight)} and placed scale {Scale(a.PlacedScale)}, so load-time scale {Scale(a.LoadScale)}"
         + (a.LoadedScale is { } read && Scale(read) != Scale(a.LoadScale) ? $" by these numbers and {Scale(read)} as the game loaded it, " : ", ")
         + $"under a {(a.Underside == AccessUnderside.Flat ? "flat" : "round")} underside, {(a.Gait == AccessGait.Walk ? "walking" : a.Gait == AccessGait.Run ? "running" : "fighting")}";
@@ -1406,6 +1458,7 @@ public sealed partial class AccessCalibration
         by.Count == 0 || by.Any(k => k.Scope is null) ? Array.Empty<AccessTrialScope>() : by.Select(k => k.Scope!).ToList();
 
     static readonly Dictionary<string, AccessNpcBodyKind> Bodies = new() { ["adult"] = AccessNpcBodyKind.Adult, ["child"] = AccessNpcBodyKind.Child, ["creature"] = AccessNpcBodyKind.Creature };
+    static readonly Dictionary<string, AccessNpcSex> Sexes = new() { ["male"] = AccessNpcSex.Male, ["female"] = AccessNpcSex.Female };
     static readonly Dictionary<string, AccessUnderside> Undersides = new() { ["flat"] = AccessUnderside.Flat, ["round"] = AccessUnderside.Round };
     static readonly Dictionary<string, AccessPace> Paces = new() { ["walk"] = AccessPace.Walk, ["run"] = AccessPace.Run, ["sprint"] = AccessPace.Sprint, ["standing"] = AccessPace.Standing };
     static readonly Dictionary<string, AccessGait> Gaits = new() { ["walk"] = AccessGait.Walk, ["run"] = AccessGait.Run, ["fight"] = AccessGait.Fight };
@@ -1451,7 +1504,7 @@ public sealed partial class AccessCalibration
         return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye, ledge, top);
     }
 
-    /// <summary>One NPC body as the file gives it: its kind, race height, own height setting, placed scale, underside and gait.</summary>
+    /// <summary>One NPC body as the file gives it: its kind, race and sex, race height, own height setting, placed scale, underside and gait.</summary>
     static AccessActorScope Body(JsonElement ac, string id, string source)
     {
         if (ac.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the actor of '{id}' is not a JSON object");
@@ -1460,7 +1513,12 @@ public sealed partial class AccessCalibration
             Positive(ac, "raceHeight", id, source), Positive(ac, "ownHeight", id, source), Positive(ac, "placedScale", id, source),
             EnumField(ac, "underside", id, source, Undersides) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's underside"),
             EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"))
-            { LoadedScale = ac.TryGetProperty("loadedScale", out var ls) && ls.ValueKind != JsonValueKind.Null ? Positive(ac, "loadedScale", id, source) : null };
+            {
+                Race = FormKey.TryFactory(Str(ac, "race", source, optional: true), out var race) ? race : throw Refuse(source, $"the behaviour '{id}' does not state its actor's race as a record, such as 013746:Skyrim.esm"),
+                Sex = EnumField(ac, "sex", id, source, Sexes) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's sex"),
+                RaceName = Str(ac, "raceName", source, optional: true) is { Length: > 0 } name ? name : null,
+                LoadedScale = ac.TryGetProperty("loadedScale", out var ls) && ls.ValueKind != JsonValueKind.Null ? Positive(ac, "loadedScale", id, source) : null,
+            };
     }
 
     static float Positive(JsonElement o, string name, string id, string source) =>

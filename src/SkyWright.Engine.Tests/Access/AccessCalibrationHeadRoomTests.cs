@@ -30,7 +30,7 @@ public partial class AccessCalibrationTests
             Assert.Equal((r.Open, r.Open), (r.Verdict.GenerousHeldOpen, r.Verdict.StrictHeldOpen));
             Assert.DoesNotContain("npc.head-room", r.Open, StringComparison.Ordinal);
         }
-        Assert.EndsWith("The nearest shorter: none. The nearest taller: an adult of race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking.",
+        Assert.EndsWith("The nearest shorter: none. The nearest taller: an adult male of NordRace, race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking.",
                         For(LadderNpc with { OwnHeight = 0.5f }).Open, StringComparison.Ordinal);
         // the same height from other factors is another body
         var other = For(LadderNpc with { RaceHeight = 1.339f });
