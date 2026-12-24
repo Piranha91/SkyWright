@@ -56,8 +56,9 @@ public sealed class AccessNotSettledLookTests
         foreach (var other in new[] { "clear", "Warning", "Interaction" })
         {
             Assert.NotEqual(look[other].Ink, open.Ink);
-            Assert.NotEqual((look[other].Edge, look[other].Left), (open.Edge, open.Left));      // and not by the colour of the words alone
+            Assert.Equal(0, look[other].Left);
         }
+        Assert.True(open.Left > 0 && open.Edge.A > 0, "no bar is drawn beside it");              // not by the colour of the words alone
     }
 
     [Fact]
