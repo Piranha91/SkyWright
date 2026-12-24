@@ -11,6 +11,9 @@ namespace SkyWright.Engine;
 public sealed record AccessCheckFile(AccessCheckKind Kind, AccessProgramState State, string Arm, string InputDigest)
 {
     public string? Why { get; init; }
+
+    /// <summary>This version of SkyWright has no such check, so it could not have been chosen for the run.</summary>
+    public bool NotInThisVersion { get; init; }
     public string? ReceiptId { get; init; }
     public string? Program { get; init; }
     public string? ProgramSha256 { get; init; }
@@ -72,6 +75,15 @@ public static class AccessJoinFile
         $"The saved access findings file was written in format version {version}, which this SkyWright does not read, so nothing in it is read; make the bundle again with this version.";
     public static string CannotOpen(string path, string why) =>
         $"The saved access findings file {path} could not be opened ({why}); check that it exists and that no other program holds it.";
+
+    /// <summary>Where a bundle holds its saved access findings and its saved recheck, from the bundle's folder.</summary>
+    public const string BundleFile = "enrichment/access-join/access-join.json", BundleRecheckFile = "enrichment/access-join/access-recheck.json";
+
+    /// <summary>The saved access findings file of the bundle in <paramref name="bundle"/>, whether or not it is there.</summary>
+    public static string PathIn(string bundle) => Path.GetFullPath(Path.Combine(bundle, BundleFile));
+
+    /// <summary>The saved recheck file of the bundle in <paramref name="bundle"/>, whether or not it is there.</summary>
+    public static string RecheckPathIn(string bundle) => Path.GetFullPath(Path.Combine(bundle, BundleRecheckFile));
 
     public static string Write(AccessJoinSaved saved) => AccessJson.Write(saved);
 
@@ -157,6 +169,7 @@ public static class AccessJoinFile
             ?? Diff("warnings", got.Warnings, want.Warnings)
             ?? Diff("lost uses", got.LostUses, want.LostUses)
             ?? Diff("NPC impacts", got.NpcImpacts, want.NpcImpacts)
+            ?? Diff("NPC walks to a load door", got.NpcLoadDoors, want.NpcLoadDoors)
             ?? Diff("player impacts", got.PlayerImpacts, want.PlayerImpacts)
             ?? Diff("uses listed under several changes", got.ListedUnderSeveral, want.ListedUnderSeveral)
             ?? Diff("uses blocked inside one mod", got.InsideOneMod, want.InsideOneMod)
@@ -211,7 +224,7 @@ public static class AccessJoinStep
         string baseline = cfg?.Arms is { } arms ? AccessPreviousState.OfArm(arms.PreviousArm).Key : "";
         string setup = cfg is null ? "" : cfg.Setup.Setup?.Name ?? "a setup that was not identified";
         string version = cfg?.ModelVersion ?? "";
-        var receipt = new AccessReceipt(f.Kind, state, result, f.Arm, f.InputDigest, baseline, setup, version) { Arms = cfg?.Arms };
+        var receipt = new AccessReceipt(f.Kind, state, result, f.Arm, f.InputDigest, baseline, setup, version) { Arms = cfg?.Arms, NotInThisVersion = f.NotInThisVersion };
         var summary = new AccessJoinReceipt(f.Kind, state, f.Arm, f.InputDigest, baseline, setup, version, f.ReceiptId, f.Program, f.ProgramSha256,
                                             f.ResultPath, f.ResultSha256, state == AccessProgramState.Ran ? null : why);
         return (receipt, summary);
@@ -234,7 +247,8 @@ public static class AccessJoinStep
     /// answered by <see cref="AccessRecheck.Of"/>, which takes the checks' own answers to earlier rows and never reads a repair
     /// from an absent row; a check that did not run cleanly answers nothing. Refused in one sentence when the earlier file
     /// cannot be read.</summary>
-    public static AccessRecheckRead Recheck(string earlierText, AccessCheckFile npc, AccessCheckFile player, string? earlierSha256 = null, AccessNames? names = null)
+    public static AccessRecheckRead Recheck(string earlierText, AccessCheckFile npc, AccessCheckFile player, string? earlierSha256 = null, AccessNames? names = null,
+                                            IReadOnlyList<string>? fixPlugins = null)
     {
         var earlier = AccessJoinFile.Read(earlierText);
         if (earlier.Saved is null) return new(null, earlier.Refusal);
@@ -252,7 +266,7 @@ public static class AccessJoinStep
                             AccessConfigurationIdentity.SideBySideOpen);
             return null;
         }
-        var r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration), names);
+        var r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration), names, fixPlugins);
         r = r with { Refusal = r.Refusal ?? unnamed };
         string sha = earlierSha256 ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(earlierText)));
         return new(new AccessRecheckSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.RecheckKind, sha, [ns, ps], r), null);

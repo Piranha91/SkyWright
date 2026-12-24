@@ -308,6 +308,10 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// cupboard chair is not assessed for the gap and, beyond it, for the last stretch into the seat).</summary>
     public IReadOnlyList<AccessWithheld> AlsoWithheldBy { get; init; } = [];
 
+    /// <summary>For an NPC use no NPC is tied to in the records read: the sentence that says so, whatever the outcome; null for any
+    /// other use.</summary>
+    public string? TiedToNobody { get; init; }
+
     /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
     public AccessMove? Move { get; init; }
 
@@ -537,13 +541,18 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
 
     /// <summary>The first difference between two selections as a sentence without its full stop, naming them
     /// <paramref name="first"/> and <paramref name="second"/>, or null when they agree.</summary>
-    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second)
+    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second) => Difference(a, b, first, second, []);
+
+    /// <summary>The same where <paramref name="fixPlugins"/> are the plugin files named as the fix: they are left out of both
+    /// selections, and a mod only one selection holds is left out with them when it holds no other plugin.</summary>
+    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second, IReadOnlyList<string> fixPlugins)
     {
         if (a is null && b is null) return null;
         if (a is null || b is null) return $"Only {(a is null ? second : first)} records which mods were selected";
         if (a.Entry != b.Entry || a.PreviousArm != b.PreviousArm || a.CandidateArm != b.CandidateArm || a.OwnArm != b.OwnArm)
             return Cap(first) + $" compared {Words(a.PreviousArm)} with {Words(a.CandidateArm)}{(a.OwnArm is null ? "" : $" and measured {Words(a.OwnArm)}")}, " +
                    $"{second} {Words(b.PreviousArm)} with {Words(b.CandidateArm)}{(b.OwnArm is null ? "" : $" and measured {Words(b.OwnArm)}")}";
+        (a, b) = (Without(a, b, fixPlugins), Without(b, a, fixPlugins));
         if (a.Canonical() == b.Canonical()) return null;
         var an = a.Selection.Select(m => m.Mod.Trim()).ToList(); var bn = b.Selection.Select(m => m.Mod.Trim()).ToList();
         var onlyA = an.Where(x => !bn.Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -551,10 +560,26 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
         if (onlyA.Count + onlyB.Count > 0)
             return "The selected mods differ: " + string.Join("; ", new[] { onlyB.Count > 0 ? string.Join(", ", onlyB) + " only in " + second : null,
                                                                           onlyA.Count > 0 ? string.Join(", ", onlyA) + " only in " + first : null }.OfType<string>());
-        var changed = a.Selection.First(m => b.Selection.First(n => string.Equals(n.Mod.Trim(), m.Mod.Trim(), StringComparison.OrdinalIgnoreCase)) is { } n
-                                             && new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [m]).Canonical() != new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [n]).Canonical());
-        return $"The selected mod {changed.Mod.Trim()} has other plugins or folders in {first} than in {second}";
+        AccessSelectedMod Other(AccessSelectedMod m) => b!.Selection.First(n => SameName(n.Mod, m.Mod));
+        var changed = a.Selection.First(m => !Parts(m).SetEquals(Parts(Other(m))));
+        SortedSet<string> pa = Parts(changed), pb = Parts(Other(changed));
+        return $"The selected mod {changed.Mod.Trim()} has other plugins or folders in {first} than in {second}: "
+             + string.Join("; ", new[] { Only(pb.Except(pa, StringComparer.OrdinalIgnoreCase), second), Only(pa.Except(pb, StringComparer.OrdinalIgnoreCase), first) }.OfType<string>());
 
+        static string? Only(IEnumerable<string> names, string where) => string.Join(", ", names) is { Length: > 0 } x ? $"{x} only in {where}" : null;
+        static bool SameName(string x, string y) => string.Equals(x.Trim(), y.Trim(), StringComparison.OrdinalIgnoreCase);
+        // compared without letter case, and named as the selection writes them
+        static SortedSet<string> Parts(AccessSelectedMod m) =>
+            new(m.Plugins.Select(p => p.Trim()).Concat(m.Folders.Select(d => d.Trim().Replace('/', '\\').TrimEnd('\\'))), StringComparer.OrdinalIgnoreCase);
+        static AccessArmSelection Without(AccessArmSelection of, AccessArmSelection other, IReadOnlyList<string> fix)
+        {
+            bool Fix(string plugin) => fix.Any(f => SameName(f, plugin));
+            return of with
+            {
+                Selection = of.Selection.Where(m => !(m.Plugins.Count > 0 && m.Plugins.All(Fix) && !other.Selection.Any(n => SameName(n.Mod, m.Mod))))
+                                        .Select(m => m with { Plugins = m.Plugins.Where(p => !Fix(p)).ToList() }).ToList(),
+            };
+        }
         static string Cap(string x) => char.ToUpperInvariant(x[0]) + x[1..];
     }
 }
@@ -1122,7 +1147,11 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
 
     /// <summary>The refusal of a comparison of two runs in two parts: the first difference with its values, then
     /// <see cref="SideBySideOpen"/>; or the run's own fault; or null when every dependency they share agrees.</summary>
-    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b)
+    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b) => RefuseComparison(a, b, []);
+
+    /// <summary>The same refusal where <paramref name="fixPlugins"/>, named one by one, are the fix added or taken away between the
+    /// two runs: those plugins alone may differ between the two selections, and every other difference is still refused.</summary>
+    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b, IReadOnlyList<string> fixPlugins)
     {
         if ((a.Problem() ?? b.Problem()) is { } own) return own;
         string? d =
@@ -1138,7 +1167,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
                 ? "The table of collision shapes SkyWright measured differs between the two results" : null;
         d ??= a.ModelVersion != b.ModelVersion
                 ? $"The two results were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})" : null;
-        d ??= AccessArmSelection.Difference(a.Arms, b.Arms, "the first result", "the second");
+        d ??= AccessArmSelection.Difference(a.Arms, b.Arms, "the first result", "the second", fixPlugins);
         d ??= ShapeChange(a, b);
         return d is null ? null : new(d + ".", SideBySideOpen);
 

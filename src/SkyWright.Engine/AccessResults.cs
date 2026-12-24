@@ -55,6 +55,11 @@ public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCal
     /// <summary>The arms compared and the selection record (plan 10R.2, the <c>--arm-orders</c> file).</summary>
     public AccessArmSelection? Arms { get; init; }
 
+    /// <summary>For a run that answers the rows of <see cref="Base"/>: the plugin files the caller names as the fix added or taken
+    /// away since, the only difference between the two selections that <see cref="AccessConfigurationIdentity.RefuseComparison(AccessConfigurationIdentity, AccessConfigurationIdentity, IReadOnlyList{string})"/>
+    /// lets pass. Empty: none was named.</summary>
+    public IReadOnlyList<string> FixPlugins { get; init; } = [];
+
     /// <summary>The scene source the check builds each arm and undo set from (plan 10R.7).</summary>
     public IAccessSceneSource? Scenes { get; init; }
 
@@ -84,6 +89,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
 
     /// <summary>The previous state the use was decided against (plan 10R.4): the previous arm, (i) with its mods, or (ii).</summary>
     public AccessPreviousState? PreviousState { get; init; }
+
+    /// <summary>For an NPC's walk one solid object stops: how deep that object is along the walk, in units. Null: it was not worked
+    /// out, or more than one object stops the walk.</summary>
+    public float? ObstacleDepth { get; init; }
 
     /// <summary>The two observations of plan 13.1, each with its direction.</summary>
     public IReadOnlyList<AccessComparison> Comparisons { get; init; } = [];
@@ -134,6 +143,10 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// <summary>The check's search counters (plan 13.51, 13.54 (1)): what a timing row prints beside the seconds.</summary>
     public AccessSearchWork SearchWork { get; init; } = AccessSearchWork.None;
 
+    /// <summary>What the lab saw of the game moving an NPC it had held up, as the run's calibration lists it
+    /// (<see cref="AccessCalibration.GameMove"/>): evidence beside a blocked walk, never part of its answer.</summary>
+    public AccessGameMove? GameMove { get; init; }
+
     /// <summary>Per measured cell, whether a saved answer was reused (plan 12.9 (4)).</summary>
     public IReadOnlyList<AccessReuseDecision> Reuse { get; init; } = [];
 
@@ -175,6 +188,9 @@ public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string R
     /// <summary>Every proved repair of the use, each a list of units in identity order: its whole condition (plan 13.117 (5)).</summary>
     public IReadOnlyList<IReadOnlyList<RepairUnit>> Repairs { get; init; } = [];
 
+    /// <summary>How deep the object that stops the walk is along it (<see cref="AccessUseResult.ObstacleDepth"/>).</summary>
+    public float? ObstacleDepth { get; init; }
+
     /// <summary>The plugin whose version of the target the combined setup uses (<see cref="AccessUseResult.TargetPlugin"/>).</summary>
     public string? TargetPlugin { get; init; }
 
@@ -197,6 +213,10 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// warning of a navmesh record's impacts, and what another check's row must name to host the finding. Empty when no
     /// connection is common to every impact.</summary>
     public IReadOnlyList<AccessConnection> LostConnections { get; init; } = [];
+
+    /// <summary>The load doors NPCs no longer reach among this warning's impacts, by use key: the warning is titled by the door, and
+    /// the other uses the same repair gives back are listed with it.</summary>
+    public IReadOnlyList<string> LoadDoors { get; init; } = [];
 
     /// <summary>The title of the row that hosts this finding, as its check shows it, so the interactions can be listed under it.</summary>
     public string? HostTitle { get; init; }
@@ -265,6 +285,9 @@ public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState Stat
     /// selection record).</summary>
     public AccessArmSelection? Arms { get; init; }
 
+    /// <summary>This version of SkyWright has no such check (<see cref="AccessCheckFile.NotInThisVersion"/>).</summary>
+    public bool NotInThisVersion { get; init; }
+
     /// <summary>Why the NPC and player receipts cannot be joined, in two parts, or null when they agree on the candidate arm,
     /// the arms and selection, the inputs, the previous state, the movement setup and the evidence version.</summary>
     public static AccessSentence? Disagreement(AccessReceipt npc, AccessReceipt player)
@@ -316,6 +339,9 @@ public sealed record AccessTotals(int Warnings, int LostUses, int? NpcImpacts, i
     public int? NpcAccessible { get; init; }
     public int? PlayerAccessible { get; init; }
 
+    /// <summary>How many of <see cref="NpcImpacts"/> are NPCs' walks to a load door; null, like it, where that check is not in the view.</summary>
+    public int? NpcLoadDoors { get; init; }
+
     /// <summary>Findings hosted by another check's row (plan 2.9 (b)): counted by their host. They are among
     /// <see cref="Warnings"/>, so the warnings of this view's own are the difference (plan 13.116 ruling 3).</summary>
     public int HostedElsewhere { get; init; }
@@ -329,6 +355,10 @@ public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<
     /// <summary>Every row (lost use, cause) of the joined view, each with its finding id (null for a cause not isolated): what a
     /// recheck answers row by row.</summary>
     public IReadOnlyList<AccessRow> Rows { get; init; } = [];
+
+    /// <summary>Each check with no result in this view and what became of it, as the end of a sentence ("the player check did not
+    /// run"): what stands wherever a number of that check would.</summary>
+    public IReadOnlyList<string> WithoutNumber { get; init; } = [];
 
     /// <summary>The configuration identities of the NPC and player results in this view (null where that check is not in it),
     /// so a recheck refuses a comparison across identities.</summary>
@@ -398,6 +428,9 @@ public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> 
     /// <summary>Why a comparison was refused for some or all rows (another configuration identity), in two parts; those rows
     /// are answered not measured, never cleared.</summary>
     public AccessSentence? Refusal { get; init; }
+
+    /// <summary>The plugin files named as the fix, which alone were allowed to differ between the two selections.</summary>
+    public IReadOnlyList<string> FixPlugins { get; init; } = [];
 
     /// <summary>Every earlier row's state and sentence, in row order.</summary>
     public IReadOnlyList<AccessMemberRecheck> Members { get; init; } = [];

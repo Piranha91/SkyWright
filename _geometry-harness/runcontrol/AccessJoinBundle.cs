@@ -8,7 +8,7 @@ namespace RunControl;
 /// <see cref="AccessJoinStep"/> (which calls <see cref="AccessJoin"/> and <see cref="AccessCauses"/>; nothing is grouped or
 /// counted here) and writes the joined file into the bundle as the enrichment <c>access-join</c>, with its statement in the
 /// manifest. Given an earlier joined file (bundle --access-base), it writes the recheck of every earlier row and warning beside
-/// it. A run that planned neither check gets nothing; a check not planned, skipped, stopped, stale, absent or failed is stated
+/// it; the plugins named as the fix (--access-fix) alone may differ between the two selections. A run that planned neither check gets nothing; a check not planned, skipped, stopped, stale, absent or failed is stated
 /// with its reason and leaves the other's results in a view of one check only. <see cref="Verify"/> is verify-bundle's rule
 /// for the joined file.</summary>
 public static class AccessJoinBundle
@@ -16,7 +16,7 @@ public static class AccessJoinBundle
     public const string Kind = "access-join";
     public const string RecheckStatusKey = "access-recheck";
     public const string NpcCheck = AccessKinds.NpcCheckId, PlayerCheck = AccessKinds.PlayerCheckId;
-    public const string FileRel = AccessJoinFile.BundlePath, RecheckRel = AccessJoinFile.BundleRecheckPath;
+    public const string FileRel = AccessJoinFile.BundleFile, RecheckRel = AccessJoinFile.BundleRecheckFile;
 
     static (string Check, string Name, string Exe, string File) Of(AccessCheckKind kind) => kind == AccessCheckKind.NpcAccess
         ? (NpcCheck, "NPC check", "npcaccessprobe", "npc-access.json")
@@ -78,8 +78,20 @@ public static class AccessJoinBundle
         return f with { ResultText = File.ReadAllText(path) };
     }
 
-    static AccessCheckFile NotPlanned(AccessCheckKind kind) =>
-        new(kind, AccessProgramState.Skipped, "", "") { Why = $"The {Of(kind).Name} was not planned in this run, so its uses are not in this view." };
+    /// <summary>Whether the version of SkyWright this registry belongs to has the check and can run it.</summary>
+    static bool Has(PyDict registry, AccessCheckKind kind) =>
+        Registry.CheckById(registry, Of(kind).Check) is { } row && Ev.OrEmpty(row.Get("adapter")).Get("kind") is not "unsupported";
+
+    /// <summary>A check the run's ledger has no entry for: the version that made the bundle had it and the run did not plan it, or
+    /// that version did not have it.</summary>
+    static AccessCheckFile NotPlanned(AccessCheckKind kind, bool has)
+    {
+        return new(kind, AccessProgramState.Skipped, "", "")
+        {
+            NotInThisVersion = !has,
+            Why = $"The {Of(kind).Name} {(has ? "was not planned in this run" : "is not part of this version of SkyWright")}, so its uses are not in this view.",
+        };
+    }
 
     /// <summary>The navmesh check's warnings for the load order the NPC check judged, read by that check's own format from the file
     /// its receipt names, or the sentence that says why there are none to compare.</summary>
@@ -132,12 +144,13 @@ public static class AccessJoinBundle
 
     /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run ran
     /// neither access check (none planned, or left off) and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
-    public static PyDict? Step(string d, string? earlier)
+    public static PyDict? Step(string d, string? earlier, IReadOnlyList<string>? fixPlugins = null, PyDict? registry = null)
     {
         var found = Kinds.Select(k => FileOf(d, k)).ToList();
         if (found.All(f => f is null or { State: AccessProgramState.Skipped }) && earlier == null) return null;
-        var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess);
-        var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess);
+        if (found.Any(f => f == null)) registry ??= Registry.Load(Checkout.Registry);
+        var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess, Has(registry!, AccessCheckKind.NpcAccess));
+        var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess, Has(registry!, AccessCheckKind.PlayerAccess));
         var names = NamesOf(d);
         var (others, whyNone, otherFile) = OtherChecksOf(d, npc);
         var saved = AccessJoinStep.Make(npc, player, others, names, whyNone);
@@ -161,7 +174,7 @@ public static class AccessJoinBundle
             if (before.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = before.Refusal };
             else
             {
-                var r = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, Hashing.Sha256File(earlier), names);
+                var r = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, Hashing.Sha256File(earlier), names, fixPlugins);
                 if (r.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = r.Refusal };
                 else
                 {
@@ -173,7 +186,7 @@ public static class AccessJoinBundle
                         ["status"] = r.Saved.Recheck.Refusal != null ? "refused" : "rechecked",
                         ["sentence"] = r.Saved.Recheck.Refusal != null
                             ? $"The earlier joined access file was not compared with this one: {Lower(r.Saved.Recheck.Refusal.Established)}"
-                            : $"Every row and warning of the earlier joined access file was answered: {cleared} of {r.Saved.Recheck.Warnings.Count} warning(s) cleared.",
+                            : $"Every row and warning of the earlier joined access file was answered{(fixPlugins is { Count: > 0 } ? $", with {string.Join(", ", fixPlugins)} allowed to differ as the fix" : "")}: {cleared} of {r.Saved.Recheck.Warnings.Count} warning(s) cleared.",
                     };
                 }
             }
@@ -181,6 +194,7 @@ public static class AccessJoinBundle
         EnrichCommit.Commit(d, manifest, Kind, outputs);
 
         var j = saved.Join;
+        object? OrNone(int n) => j.Checks.Count > 0 || j.CheckViews.Count > 0 ? (long)n : null;
         string status = j.Verified ? "joined" : j.Refusals.Count > 0 ? "refused" : "one-check";
         var notIn = saved.Receipts.FirstOrDefault(r => r.State != AccessProgramState.Ran && r.Why != null);
         string sentence = status switch
@@ -195,8 +209,14 @@ public static class AccessJoinBundle
         var st = new PyDict
         {
             ["status"] = status, ["sentence"] = sentence,
-            // warnings counted by another check's own row are not warnings of this file
-            ["counts"] = new PyDict { ["warnings"] = (long)(j.Totals.Warnings - j.Totals.HostedElsewhere), ["countedUnderOtherChecks"] = (long)j.Totals.HostedElsewhere, ["lostUses"] = (long)j.Totals.LostUses, ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null },
+            // warnings counted by another check's own row are not warnings of this file; a number of a check without a result is null and
+            // withoutNumber says what became of that check
+            ["counts"] = new PyDict
+            {
+                ["warnings"] = OrNone(j.Totals.Warnings - j.Totals.HostedElsewhere), ["countedUnderOtherChecks"] = OrNone(j.Totals.HostedElsewhere), ["lostUses"] = OrNone(j.Totals.LostUses),
+                ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null, ["npcInteractions"] = (object?)(long?)j.Totals.NpcImpacts, ["playerInteractions"] = (object?)(long?)j.Totals.PlayerImpacts,
+                ["withoutNumber"] = j.WithoutNumber.Select(w => (object?)w).ToList(),
+            },
         };
         PyValue.Dict(m["enrichmentStatus"])[Kind] = st;
         if (recheckStatus != null) PyValue.Dict(m["enrichmentStatus"])[RecheckStatusKey] = recheckStatus;
@@ -223,9 +243,15 @@ public static class AccessJoinBundle
         var read = AccessJoinFile.ReadFile(PyPath.Join(d, rel));
         if (read.Saved == null) { defect("access-join-unreadable", rel, read.Refusal!.TrimEnd('.')); return; }
         if (AccessJoinFile.TotalsDisagreement(read.Saved) is { } totals) defect("access-join-totals", rel, totals.TrimEnd('.'));
-        var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess);
+        // which of the two reasons holds is a fact of the version that made the file, so it is read from the file, not from this version
+        AccessCheckFile AsSaved(AccessCheckKind kind)
+        {
+            var gone = NotPlanned(kind, has: false);
+            return read.Saved!.Receipts.Any(r => r.Kind == kind && r.Why == gone.Why) ? gone : NotPlanned(kind, has: true);
+        }
+        var npc = found[0] ?? AsSaved(AccessCheckKind.NpcAccess);
         var (others, whyNone, _) = OtherChecksOf(d, npc);
-        var again = AccessJoinStep.Make(npc, found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess), others, NamesOf(d), whyNone);
+        var again = AccessJoinStep.Make(npc, found[1] ?? AsSaved(AccessCheckKind.PlayerAccess), others, NamesOf(d), whyNone);
         var want = again.Receipts;
         if (AccessJoinFile.Write(read.Saved) != AccessJoinFile.Write(again))
             defect("access-join-content", rel, "the joined file is not what the checks' results in this bundle give, so a use or a count in it may be wrong");

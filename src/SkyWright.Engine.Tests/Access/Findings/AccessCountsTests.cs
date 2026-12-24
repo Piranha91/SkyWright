@@ -24,7 +24,7 @@ public class AccessCountsTests
     public void A_whole_view_counts_each_interaction_once_and_the_warnings_both_checks_share()
     {
         var j = Joined();
-        Assert.Equal(new AccessCounts(3, 3, 1, 1, 0, 4, 3, 1, 1, 1, 0, 0), AccessCounting.Of(j));
+        Assert.Equal(new AccessCounts(3, 3, 1, 1, 0, 4, 3, 1, 1, 1, 0, 0) { NpcLoadDoors = 0 }, AccessCounting.Of(j));
         Assert.Equal("3 warnings list 4 interactions: 3 by NPCs and 1 by the player. 3 of the warnings list NPC interactions and 1 lists player interactions; 1 is in both numbers. "
                      + "1 interaction is listed under more than one warning and counted once. 1 more is blocked with no single change found for it.", j.Words!.Warnings);
         Assert.Equal("The approach was measured clear for 2 NPC interactions and 1 player interaction.", j.Words.KeepAccess);
@@ -35,9 +35,21 @@ public class AccessCountsTests
     public void A_filtered_view_counts_with_the_same_function_and_says_what_lies_outside()
     {
         var j = Joined();
-        Assert.Equal(new AccessCounts(1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 2), AccessCounting.Of(j, (u, _) => u.Target == "000A02:Chairs.esp"));
+        Assert.Equal(new AccessCounts(1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 2) { NpcLoadDoors = 0 }, AccessCounting.Of(j, (u, _) => u.Target == "000A02:Chairs.esp"));
         Assert.Equal(AccessCounting.Of(j), AccessCounting.Of(j, (_, cell) => cell == "000C01:Chairs.esp"));
-        Assert.Equal(new AccessCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), AccessCounting.Of(j, (_, _) => false));
+        Assert.Equal(new AccessCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) { NpcLoadDoors = 0 }, AccessCounting.Of(j, (_, _) => false));
+    }
+
+    [Fact]
+    public void A_finding_blocked_inside_one_mod_is_no_warning_and_its_interactions_are_not_counted()
+    {
+        var j = Joined();
+        var inside = j.Warnings.Single(w => w.Impacts.Any(i => i.Use.Target == "000A02:Chairs.esp"));
+        var changed = j with { Warnings = j.Warnings.Select(w => w == inside ? w with { InsideOneMod = "Walls.esp" } : w).ToList() };
+        Assert.Equal(AccessCounting.Of(j with { Warnings = j.Warnings.Where(w => w != inside).ToList() }), AccessCounting.Of(changed));
+        Assert.Equal((2, 1), (AccessCounting.Of(changed)!.Warnings, AccessCounting.Of(changed)!.Interactions));
+        // one that another check's row also hosts is not counted there either
+        Assert.Equal(0, AccessCounting.Of(j with { Warnings = [inside with { InsideOneMod = "Walls.esp", HostedBy = "route-1" }] })!.HostedElsewhere);
     }
 
     [Fact]
@@ -55,8 +67,8 @@ public class AccessCountsTests
         Assert.Equal([AccessCheckKind.NpcAccess], j.Checks);
         var c = AccessCounting.Of(j)!;
         Assert.Equal((3, null, 3, null), (c.WithNpc, c.WithPlayer, c.Npc, c.Player));
-        Assert.StartsWith("3 warnings list 3 interactions by NPCs; the player check is not in this view.", j.Words!.Warnings);
-        Assert.Equal("The approach was measured clear for 2 NPC interactions.", j.Words.KeepAccess);
+        Assert.StartsWith("3 warnings list 3 interactions by NPCs; the player check did not run.", j.Words!.Warnings);
+        Assert.Equal("The approach was measured clear for 2 NPC interactions; the player check did not run.", j.Words.KeepAccess);
         // a refused join has no count at all; each check's own view has its own
         var refused = AccessJoin.Join(Of(NpcSide()), Of(PlayerSide()) with { InputDigest = "inputs-2" }, []);
         Assert.Null(AccessCounting.Of(refused));

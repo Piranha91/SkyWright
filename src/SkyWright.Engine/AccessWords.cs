@@ -20,8 +20,8 @@ public sealed record AccessNotSettledGroup(AccessCheckKind Kind, NotAssessedCode
 
 /// <summary>The only code that writes the modder's sentences about access warnings (plan 13.116 rulings 1 and 2, 13.117): the
 /// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked,
-/// whatever the game may do with an NPC it stops: that an object can never be used is said nowhere, and neither is that the
-/// game moves a stopped NPC on, because which obstacles it does that at was measured for a few only.</summary>
+/// whatever the game may do with an NPC it stops: that an object can never be used is said nowhere. That the game itself
+/// moved a waiting NPC on is said only as a note beside the blocked walk, with the depths tried and their attempts.</summary>
 public sealed class AccessWords
 {
     /// <summary>At most this many objects are named in one sentence; more are counted.</summary>
@@ -30,9 +30,11 @@ public sealed class AccessWords
     readonly AccessNames _names;
     readonly Dictionary<string, string> _nth = new(StringComparer.Ordinal);
 
-    AccessWords(AccessNames names, IEnumerable<RepairUnit> units)
+    readonly AccessGameMove? _move;
+
+    AccessWords(AccessNames names, IEnumerable<RepairUnit> units, AccessGameMove? move)
     {
-        _names = names;
+        (_names, _move) = (names, move);
         // two changes that read the same (two navmesh edits of one mod) are told apart by a number
         foreach (var same in units.DistinctBy(u => u.Identity).GroupBy(Plain, StringComparer.Ordinal).Where(g => g.Count() > 1))
         {
@@ -41,9 +43,10 @@ public sealed class AccessWords
         }
     }
 
-    /// <summary>The words over the changes a view names.</summary>
-    public static AccessWords Of(AccessNames names, IReadOnlyList<AccessFinding> findings) => new(names,
-        findings.SelectMany(f => f.Units.Concat(f.Impacts.SelectMany(i => i.Repairs).SelectMany(r => r)).Concat(f.PartialRepairs.SelectMany(p => p.Units))));
+    /// <summary>The words over the changes a view names. <paramref name="move"/>: what the lab saw of the game's own move, from the
+    /// NPC check's result.</summary>
+    public static AccessWords Of(AccessNames names, IReadOnlyList<AccessFinding> findings, AccessGameMove? move = null) => new(names,
+        findings.SelectMany(f => f.Units.Concat(f.Impacts.SelectMany(i => i.Repairs).SelectMany(r => r)).Concat(f.PartialRepairs.SelectMany(p => p.Units))), move);
 
     // ---- the changes ---------------------------------------------------------------------------------------------------
 
@@ -126,26 +129,45 @@ public sealed class AccessWords
 
     /// <summary>What the game was seen to do with an NPC at a seat a solid object covers (plan 13.44 (5), 13.140), or null: said only
     /// where solid objects alone block the way and the navmesh is whole. The one chair tested is named, because no other was.</summary>
-    static string? SeenInGame(AccessUse use, AccessStep step, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs) =>
+    string? SeenInGame(AccessUse use, AccessStep step, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, float? depth) =>
         use.Kind != AccessCheckKind.NpcAccess || repairs.Count == 0 || !repairs.All(r => r.All(Solid)) ? null
         : step is AccessStep.BodyRoomAtEntry or AccessStep.SweepIntoSeat
             ? "At the one chair tested in SkyWright's test game, an NPC sat down through a box standing in front of it; whether one does so here depends on the game."
+        : step == AccessStep.WalkingGroundAtUsePoint && _move is { Depths.Count: > 0 } move ? GameMove(move, depth)
         : null;
 
-    IReadOnlyList<string> Notes(AccessUse use, string? cell, AccessOutcome o, IReadOnlyList<AccessOutcome> bySetup, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, int listedUnder)
+    /// <summary>What the lab saw of the game's own move of an NPC it had held up: each depth tried with its attempts, the length of
+    /// the step, and whether the depth here is one of them. No depth that was not tried is answered from the others.</summary>
+    static string GameMove(AccessGameMove move, float? depth)
+    {
+        static string U(float v) => MathF.Round(v).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        string? Tried(string lead, string how, Func<AccessGameMoveDepth, bool> which) =>
+            move.Depths.Where(which).OrderBy(d => d.Depth).Select(d => $"{U(d.Depth)} units deep{how} ({d.MovedPast} of {N(d.Attempts, "attempt")})").ToList() is { Count: > 0 } x ? lead + And(x) : null;
+        var past = new[] { Tried("past objects ", "", d => d.MovedPast == d.Attempts), Tried("past objects ", " in some attempts", d => d.MovedPast > 0 && d.MovedPast < d.Attempts) }.OfType<string>().ToList();
+        string? stayed = Tried("past objects ", "", d => d.MovedPast == 0);
+        string text = "In SkyWright's test game, after an NPC had waited at the object, the game itself "
+                    + (past.Count == 0 ? $"did not move it {stayed}" : $"moved it {And(past)}{(stayed is null ? "" : $" and not {stayed}")}");
+        if (past.Count > 0 && move.Step is { } s) text += U(s.Low) == U(s.High) ? $", in one step of {U(s.Low)} units" : $", in one step of {U(s.Low)} to {U(s.High)} units";
+        string here = depth is not { } d ? "How deep this object is along the walk was not worked out, so whether it is as deep as one of those is still open."
+            : $"This object is {U(d)} units deep, " + (move.Depths.Any(t => U(t.Depth) == U(d)) ? "one of the depths tried." : "and this depth was not tried.");
+        return $"{text}. {here} A walk that needs that step is a blocked walk.";
+    }
+
+    IReadOnlyList<string> Notes(AccessUse use, string? cell, AccessOutcome o, IReadOnlyList<AccessOutcome> bySetup, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, int listedUnder, float? depth)
     {
         var notes = new List<string>();
-        if (SeenInGame(use, o.Step, repairs) is { } seen) notes.Add(seen);
+        if (SeenInGame(use, o.Step, repairs, depth) is { } seen) notes.Add(seen);
         if (o.Kind == AccessOutcomeKind.ClosedByEachAlone && o.Words(At(use, cell)) is { } each) notes.Add(each);
         foreach (var s in bySetup.Where(s => s.Kind == AccessOutcomeKind.Accessible))
             foreach (var c in s.Conditions.Where(c => c.Kind == AccessConditionKind.MovementSetup))
                 notes.Add(s.Move == AccessMove.Jump ? $"With {c.Label ?? c.Subject} the player gets there by a jump." : $"With {c.Label ?? c.Subject} the approach is clear.");
+        if (o.TiedToNobody is { Length: > 0 } nobody) notes.Add(_names.Plain(nobody));
         if (listedUnder > 1) notes.Add($"Listed under {listedUnder} changes and counted once.");
         return notes.Distinct(StringComparer.Ordinal).ToList();
     }
 
     public AccessImpactWords Impact(AccessImpact i) => new(_names.Object(i.Use.Target), i.Cell is null ? "" : _names.Place(i.Cell), Cap(Who(i.Use)),
-        Now(i.Use, i.Cell, i.Outcome.Step), Clear("The approach", Condition(i.Repairs)), Notes(i.Use, i.Cell, i.Outcome, i.BySetup, i.Repairs, i.ListedUnder));
+        Now(i.Use, i.Cell, i.Outcome.Step), Clear("The approach", Condition(i.Repairs)), Notes(i.Use, i.Cell, i.Outcome, i.BySetup, i.Repairs, i.ListedUnder, i.ObstacleDepth));
 
     static string Clear(string what, string condition) => condition.Length == 0 ? "" : $"{what} is clear again once you {condition}.";
 
@@ -160,7 +182,7 @@ public sealed class AccessWords
             : u.Search?.UntestedUndos.FirstOrDefault() is { } untested ? _names.Plain(untested.Sentence)
             : "Which change blocks it is still open, because undoing changes one by one and together gave no set that was measured to clear it.";
         return new(_names.Object(u.Use.Target), _names.Place(u.Cell), Cap(Who(u.Use)), Now(u.Use, u.Cell, u.Outcome.Step), why,
-                   Notes(u.Use, u.Cell, u.Outcome, u.BySetup, [], 1));
+                   Notes(u.Use, u.Cell, u.Outcome, u.BySetup, [], 1, u.ObstacleDepth));
     }
 
     /// <summary>A use that changed and is no warning, or null for an outcome that is one.</summary>
@@ -179,12 +201,26 @@ public sealed class AccessWords
 
     static string N(int n, string one) => $"{n} {one}{(n == 1 ? "" : "s")}";
 
-    static string Blocked(IReadOnlyList<AccessImpact> impacts, bool several)
+    /// <summary>The NPC interactions a warning blocks: the load doors first, by name when there is one, then how many more.</summary>
+    string NpcUses(IReadOnlyList<AccessImpact> npc)
+    {
+        var doors = npc.Where(i => AccessActions.IsLoadDoor(i.Use)).ToList();
+        if (doors.Count == 0) return N(npc.Count, "NPC interaction");
+        var each = doors.Select(i => i.Use.Target).Distinct(AccessIdentity.Same).ToList();
+        string name = _names.Object(each[0]);
+        const string unnamed = "an object";
+        string said = each.Count > 1 ? N(each.Count, "load door") : name.StartsWith(unnamed, StringComparison.Ordinal) ? "a load door" + name[unnamed.Length..] : $"the load door {name}";
+        if (doors.Count > each.Count) said += $" ({doors.Count} interactions)";
+        int more = npc.Count - doors.Count;
+        return more == 0 ? said : $"{said} and {N(more, "more NPC interaction")}";
+    }
+
+    string Blocked(IReadOnlyList<AccessImpact> impacts, bool several)
     {
         string verb = several ? "block" : "blocks";
         var npc = impacts.Where(i => i.Use.Kind == AccessCheckKind.NpcAccess).ToList();
         int player = impacts.Count - npc.Count;
-        string? a = npc.Count == 0 ? null : (npc.All(i => i.Outcome.Step == AccessStep.WalkingGroundAtUsePoint) ? $"{verb} the walk to " : verb + " ") + N(npc.Count, "NPC interaction");
+        string? a = npc.Count == 0 ? null : (npc.All(i => i.Outcome.Step == AccessStep.WalkingGroundAtUsePoint) ? $"{verb} the walk to " : npc.Any(i => AccessActions.IsLoadDoor(i.Use)) ? $"{verb} the way to " : verb + " ") + NpcUses(npc);
         string? b = player == 0 ? null : $"{verb} {N(player, "player interaction")}";
         return a is null ? b! : b is null ? a : $"{a} and {b}";
     }
@@ -221,6 +257,8 @@ public sealed class AccessWords
         var notes = new List<string>();
         if (f.Shape == FindingShape.RecordLevelCausesNotSeparated)
             notes.Add("These interactions are listed under the whole edit, because no single broken connection was shown to be shared by all of them; whether separate parts of the edit block them is still open.");
+        int apart = f.Units is [{ Kind: RepairUnitKind.NavmeshRecord } edit] ? all.Count(o => o.FindingId != f.FindingId && o.Units.Count == 1 && o.Units[0].Identity == edit.Identity) : 0;
+        if (apart > 0) notes.Add($"The same edit also breaks the way at {(apart == 1 ? "another place, which is" : $"{apart} other places, each")} listed as a warning of its own.");
         var byKey = f.Impacts.DistinctBy(i => AccessIdentity.Use(i.Use)).ToDictionary(i => AccessIdentity.Use(i.Use), i => i.Use, AccessIdentity.Same);
         foreach (var p in f.PartialRepairs)
         {
@@ -244,16 +282,18 @@ public sealed class AccessWords
     /// reconciled by the warnings they share; a check not in the view gets no number).</summary>
     public static string Counts(AccessCounts c)
     {
+        if (c is { Npc: null, Player: null }) return $"No warnings are counted here: {c.NoNumber}.";
         string text = $"{N(c.Warnings, "warning")} {(c.Warnings == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}";
         if (c.Warnings + c.HostedElsewhere == 0) text = "No warning lists an interaction";
         if (c.HostedElsewhere > 0) text = c.Warnings == 0 ? $"{N(c.HostedElsewhere, "warning")} counted under other checks {(c.HostedElsewhere == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}" : $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
+        string At(int npc) => c.NpcLoadDoors is not > 0 ? "" : c.NpcLoadDoors == npc ? $" ({(npc == 1 ? "at a load door" : "all at load doors")})"
+            : $" ({c.NpcLoadDoors} at {(c.NpcLoadDoors == 1 ? "a load door" : "load doors")} and {npc - c.NpcLoadDoors} at {(npc - c.NpcLoadDoors == 1 ? "another object" : "other objects")})";
         text += c switch
         {
             { Npc: not null, Player: not null, Interactions: 0 } => ".",
-            { Npc: { } n, Player: { } p } => $": {n} by NPCs and {p} by the player.",
-            { Npc: not null } => " by NPCs; the player check is not in this view.",
-            { Player: not null } => " by the player; the NPC check is not in this view.",
-            _ => "; neither check is in this view.",
+            { Npc: { } n, Player: { } p } => $": {n} by NPCs{At(n)} and {p} by the player.",
+            { Npc: { } n } => $" by NPCs{At(n)}; {c.NoNumber}.",
+            _ => $" by the player; {c.NoNumber}.",
         };
         if (c is { WithNpc: { } wn, WithPlayer: { } wp, WithBoth: > 0 })
             text += $" {wn} of the warnings {(wn == 1 ? "lists" : "list")} NPC interactions and {wp} {(wp == 1 ? "lists" : "list")} player interactions; {c.WithBoth} {(c.WithBoth == 1 ? "is" : "are")} in both numbers.";
@@ -270,8 +310,8 @@ public sealed class AccessWords
         if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
-                   parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}.",
-                   open == 0 ? "" : $"{N(open, "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, "reason")} listed with {(open == 1 ? "it" : "them")}.");
+                   parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}{string.Concat(j.WithoutNumber.Select(w => "; " + w))}.",
+                   open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, "reason")} listed with {(open == 1 ? "it" : "them")}.");
     }
 
     // ---- not settled -------------------------------------------------------------------------------------------------------

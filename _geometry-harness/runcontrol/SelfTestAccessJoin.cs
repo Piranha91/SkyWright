@@ -16,6 +16,13 @@ internal static class SelfTestAccessJoin
     static AccessConfigurationIdentity Config(string calibration = "aaaa") =>
         new(calibration, ActiveSetup.OrdinaryStated("self-test"), [], "markers", AccessConfigurationIdentity.CurrentModelVersion) { Arms = Arms };
 
+    /// <summary>A result of a run whose selection also holds these mods.</summary>
+    static string With(string result, params AccessSelectedMod[] more)
+    {
+        var r = AccessJson.Read<AccessCheckResult>(result)!;
+        return AccessJson.Write(r with { Configuration = r.Configuration! with { Arms = AccessArmSelection.InPlace([.. Arms.Selection, .. more]) } });
+    }
+
     static AccessUse Chair(AccessCheckKind kind, string id) =>
         new(kind, "sit", $"{id}:Chairs.esp", kind == AccessCheckKind.NpcAccess ? AccessActors.NpcsInRoom : AccessActors.Player);
 
@@ -150,6 +157,12 @@ internal static class SelfTestAccessJoin
 
     static string? Require(bool pass, string why) => pass ? null : why;
 
+    /// <summary>A registry of these checks and no other.</summary>
+    static PyDict Holding(params string[] checks) =>
+        new() { ["checks"] = checks.Select(c => (object?)new PyDict { ["id"] = c, ["adapter"] = new PyDict { ["kind"] = "probe-json" } }).ToList() };
+
+    static readonly PyDict BothChecks = Holding(AccessJoinBundle.NpcCheck, AccessJoinBundle.PlayerCheck);
+
     static string? Expect(Bundle b, string status, bool file)
     {
         var st = b.Status;
@@ -220,7 +233,7 @@ internal static class SelfTestAccessJoin
         test("access join A6: one access check planned and the other not: the other is stated as not planned in this run", () =>
         {
             using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01"));
-            AccessJoinBundle.Step(b.D, null);
+            AccessJoinBundle.Step(b.D, null, registry: BothChecks);
             var s = AccessJoinFile.Read(b.Joined).Saved;
             return Expect(b, "one-check", true)
                 ?? Require(s!.Receipts[1].State == AccessProgramState.Skipped && (s.Receipts[1].Why ?? "").Contains("not planned", StringComparison.Ordinal), "the player check is not stated as not planned")
@@ -228,8 +241,44 @@ internal static class SelfTestAccessJoin
                                                            + "The player check was not planned in this run, so its uses are not in this view."), "the statement says: " + Ev.Str(b.Status!.Get("sentence")));
         });
 
+        test("access join A8: the manifest's numbers of a check that did not run are absent and say so, with either check off and with no result at all", () =>
+        {
+            string Counts(Action<Bundle> build)
+            {
+                using var b = new Bundle();
+                build(b);
+                AccessJoinBundle.Step(b.D, null, registry: BothChecks);
+                if (Expect(b, "one-check", true) is { } wrong) return wrong;
+                var c = Ev.OrEmpty(b.Status!.Get("counts"));
+                return string.Join(", ", new[] { "warnings", "lostUses", "npcInteractions", "playerInteractions" }.Select(k => $"{k} {(c.ContainsKey(k) ? c.Get(k) is { } v ? Ev.Str(v) : "none" : "missing")}"))
+                    + "; " + string.Join(", ", Ev.Items(c.Get("withoutNumber")).Select(x => Ev.Str(x)));
+            }
+            string? Is(string name, string want, Action<Bundle> build) => Counts(build) is var got && got == want ? null : $"{name}: {got}";
+            return Is("player off", "warnings 0, lostUses 1, npcInteractions 0, playerInteractions none; the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01")))
+                ?? Is("NPC off", "warnings 0, lostUses 1, npcInteractions none, playerInteractions 0; the NPC check did not run", b => b.Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A01")))
+                ?? Is("neither with a result", "warnings none, lostUses none, npcInteractions none, playerInteractions none; the NPC check failed, the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "rejected(exit-nonzero)", null));
+        });
+
+        test("access join A9: a check this version of SkyWright does not have is stated as no part of it, never as not planned", () =>
+        {
+            var deferred = Holding(AccessJoinBundle.NpcCheck, AccessJoinBundle.PlayerCheck);
+            Ev.OrEmpty(((List<object?>)deferred["checks"]!)[1])["adapter"] = new PyDict { ["kind"] = "unsupported", ["reason"] = "later" };
+            foreach (var registry in new[] { Holding(AccessJoinBundle.NpcCheck), deferred })
+            {
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01"));
+                AccessJoinBundle.Step(b.D, null, registry: registry);
+                string said = Ev.Str(b.Status!.Get("sentence"));
+                var c = Ev.OrEmpty(b.Status!.Get("counts"));
+                if ((Expect(b, "one-check", true)
+                    ?? Require(said.EndsWith("The player check is not part of this version of SkyWright, so its uses are not in this view.", StringComparison.Ordinal), "the statement says: " + said)
+                    ?? Require(c.Get("playerInteractions") is null && Ev.Items(c.Get("withoutNumber")).Select(x => Ev.Str(x)).SequenceEqual(["the player check is not part of this version of SkyWright"]),
+                               "the counts say: " + string.Join(", ", Ev.Items(c.Get("withoutNumber")).Select(x => Ev.Str(x))))) is { } wrong) return wrong;
+            }
+            return null;
+        });
+
         foreach (string off in new[] { "held-back", "not-opted-in", "skipped-user", "not-applicable" })
-            test($"access join A9: an access check the scan did not run ({off}) writes no joined file and says nothing", () =>
+            test($"access join A10: an access check the scan did not run ({off}) writes no joined file and says nothing", () =>
             {
                 using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, off, null);
                 var st = AccessJoinBundle.Step(b.D, null);
@@ -244,7 +293,7 @@ internal static class SelfTestAccessJoin
             ("skipped-budget", AccessProgramState.Stopped, "did not finish in this run"), ("blocked(access-arms)", AccessProgramState.Failed, "could not be run in this run"),
             ("rejected(exit-nonzero)", AccessProgramState.Failed, "failed in this run"),
         })
-            test($"access join A10: an NPC check that ends {status} leaves no use and no count, and one sentence that says so", () =>
+            test($"access join A11: an NPC check that ends {status} leaves no use and no count, and one sentence that says so", () =>
             {
                 using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, status, null);
                 AccessJoinBundle.Step(b.D, null);
@@ -417,6 +466,46 @@ internal static class SelfTestAccessJoin
             var st = Ev.OrEmpty(refused.Manifest.Get("enrichmentStatus")).Get("access-recheck") as PyDict;
             return Require(st != null && Ev.Eq(st.Get("status"), "refused") && Ev.Eq(st.Get("sentence"), AccessJoinFile.NotJson), "the unreadable earlier file was not refused with its sentence")
                 ?? Require(!File.Exists(PyPath.Join(refused.D, AccessJoinBundle.RecheckRel)), "a refused recheck wrote a file");
+        });
+
+        test("access join R2: a recheck after a fix was added is answered when the fix is named, and refused by name when anything else changed", () =>
+        {
+            using var before = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01", "000A02"));
+            AccessJoinBundle.Step(before.D, null);
+            string earlier = PyPath.Join(before.D, AccessJoinBundle.FileRel);
+            var fix = new AccessSelectedMod("Walls Patch", ["Fix.esp"], [@"mods\Walls Patch"]);
+            (string Said, string Rows) After(string npc, params string[] named)
+            {
+                using var after = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", npc);
+                AccessJoinBundle.Step(after.D, earlier, named);
+                if (after.Defects() is { Count: > 0 } found) return ("the verifier found: " + string.Join("; ", found), "");
+                var r = AccessJoinFile.ReadRecheck(File.ReadAllText(PyPath.Join(after.D, AccessJoinBundle.RecheckRel)))!.Recheck;
+                var st = Ev.OrEmpty(Ev.OrEmpty(after.Manifest.Get("enrichmentStatus")).Get(AccessJoinBundle.RecheckStatusKey));
+                return ($"{Ev.Str(st.Get("status"))}: {Ev.Str(st.Get("sentence"))}", string.Join(", ", r.Members.Select(m => $"{m.Identity.Split('|')[2][..6]} {m.State}")));
+            }
+            string? Is((string, string) got, string said, string rows) => got == (said, rows) ? null : $"got {got}";
+            const string answered = "rechecked: Every row and warning of the earlier joined access file was answered, with Fix.esp allowed to differ as the fix: 0 of 0 warning(s) cleared.";
+            const string refused = "refused: The earlier joined access file was not compared with this one: the selected mods differ: ";
+            return Is(After(With(Npc(), fix), "Fix.esp"), answered, "000A01 ClearAgain, 000A02 ClearAgain")
+                ?? Is(After(With(Npc("000A02"), fix), "Fix.esp"), answered, "000A01 ClearAgain, 000A02 StillBlocked")
+                ?? Is(After(With(Npc(), fix)), refused + "Walls Patch only in the second.", "000A01 NotMeasured, 000A02 NotMeasured")
+                ?? Is(After(With(Npc(), fix, new AccessSelectedMod("Rugs", ["Rugs.esp"], [])), "Fix.esp"), refused + "Rugs only in the second.", "000A01 NotMeasured, 000A02 NotMeasured");
+        });
+
+        test("access join R3: the bundle command takes the fix's plugins only beside the earlier file they are compared with", () =>
+        {
+            var (o, e) = (Console.Out, Console.Error);
+            string Said(params string[] args)
+            {
+                var err = new StringWriter();
+                Console.SetOut(new StringWriter()); Console.SetError(err);
+                try { EvalCommands.Run(["bundle", .. args]); } catch (Refusal r) { err.Write(r.Message); } finally { Console.SetOut(o); Console.SetError(e); }
+                return err.ToString().Trim();
+            }
+            using var b = new Bundle();
+            string run = PyPath.Join(b.D, "no-run"), alone = Said("--run", run, "--access-fix", "Fix.esp"), both = Said("--run", run, "--access-base", "x.json", "--access-fix", "Fix.esp");
+            return Require(alone.Contains(EvalCommands.FixNeedsBase, StringComparison.Ordinal), "without the earlier file it says: " + alone)
+                ?? Require(!both.Contains("--access-fix", StringComparison.Ordinal), "with the earlier file it says: " + both);
         });
 
         test("access join P1: the NPC probe's own output joins (plumbing only: its verdicts are still mostly not assessed)", () =>

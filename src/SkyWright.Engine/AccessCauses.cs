@@ -16,8 +16,9 @@ namespace SkyWright.Engine;
 /// partial repair, listed under the warnings of that class. Every other class is a warning: one unit; a set of alternatives
 /// named once; or, for one repair of several units, one warning per unit, each impact naming the others it also needs only
 /// where "needed" is proved.</item>
-/// <item>A navmesh record's warning over several uses is one cause only when one lost connection is restored for every
-/// impact; otherwise it is "causes not separated", its impacts kept distinct.</item>
+/// <item>A navmesh record is no cause by itself: each separate break in it is a warning, holding the uses whose repairs restore
+/// a lost connection of that break (a load door and the uses behind it are one break's impacts). Where a use came without a
+/// connection, or breaks share one, they were not shown apart: one warning, "causes not separated", its impacts distinct.</item>
 /// <item>Warnings that share a use and list different uses refer to each other; a use listed under several is counted once.</item>
 /// <item>A lost use with no proved repair keeps one row with the cause "unknown", grouped with nothing.</item>
 /// </list></summary>
@@ -69,7 +70,7 @@ public static class AccessCauses
             j.Classes.Add(c);
         }
         var built = new List<Built>();
-        foreach (var f in unitFindings.Values) built.Add(OneUnit(f, lost, partials));
+        foreach (var f in unitFindings.Values) built.AddRange(OneUnit(f, lost, partials));
         foreach (var j in joints.Values) built.Add(Alternatives(j, lost, partials));
 
         // links (codex 18:20): an impact names every other warning holding part of the same repairs of its use, and, among them,
@@ -199,19 +200,47 @@ public static class AccessCauses
     static string RepairedBy(IReadOnlyList<AccessRepair> repairs) =>
         repairs.Count == 1 ? repairs[0].Combination : string.Join(" or ", repairs.Select(r => "[" + r.Combination + "]"));
 
-    static Built OneUnit(UnitFinding f, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
+    static IEnumerable<Built> OneUnit(UnitFinding f, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
     {
-        var impacts = f.Impacts.Select(p => (Use: lost[p.Key], Repairs: RepairsOf(lost[p.Key], p.Value))).ToList();
+        var breaks = Breaks(f, lost);
+        if (breaks.Count < 2) return [OneBreak(f, f.Impacts, Id("unit", f.Unit.Identity), lost, partials)];
+        return breaks.Select(b => OneBreak(f, new SortedDictionary<string, RepairClass>(f.Impacts.Where(p => b.Uses.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal),
+                                           Id("break", f.Unit.Identity + "\n" + b.Connections.Select(c => c.Key).Min(StringComparer.Ordinal)), lost, partials));
+    }
+
+    /// <summary>The separate breaks of one navmesh record: its uses parted so that no use of one part restores a connection of
+    /// another part. Only connections of that navmesh count, never an object two ways share. Empty when a use came with none,
+    /// because which break it belongs to is then open.</summary>
+    static List<(List<AccessConnection> Connections, HashSet<string> Uses)> Breaks(UnitFinding f, SortedDictionary<string, LostUse> lost)
+    {
+        if (f.Unit.Kind != RepairUnitKind.NavmeshRecord) return [];
+        bool Own(string record) => string.Equals(record.Trim(), f.Unit.FormKey.Trim(), StringComparison.OrdinalIgnoreCase);
+        var parts = new List<(List<AccessConnection> Connections, HashSet<string> Uses)>();
+        foreach (var (use, c) in f.Impacts)
+        {
+            var at = RepairsOf(lost[use], c).SelectMany(r => r.Restores).Where(x => x.Problem() is null
+                         && (x.Kind == AccessConnectionKind.NavmeshEdge && Own(x.Record) || x.Kind == AccessConnectionKind.NavmeshLink && (Own(x.Record) || Own(x.Transition.Space)))).ToList();
+            if (at.Count == 0) return [];
+            var met = parts.Where(p => p.Connections.Any(x => at.Any(y => y.Same(x)))).ToList();
+            parts.RemoveAll(met.Contains);
+            parts.Add(([.. met.SelectMany(p => p.Connections), .. at], [.. met.SelectMany(p => p.Uses), use]));
+        }
+        return parts;
+    }
+
+    static Built OneBreak(UnitFinding f, SortedDictionary<string, RepairClass> uses, string id, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
+    {
+        var impacts = uses.Select(p => (Use: lost[p.Key], Repairs: RepairsOf(lost[p.Key], p.Value))).ToList();
         var connections = Common(impacts.Select(i => (IReadOnlyList<AccessConnection>)i.Repairs.SelectMany(r => r.Restores).ToList()).ToList());
         var shape = f.Unit.Kind == RepairUnitKind.NavmeshRecord && impacts.Count > 1 && connections.Count == 0
             ? FindingShape.RecordLevelCausesNotSeparated : FindingShape.OneUnit;
-        var finding = new AccessFinding(Id("unit", f.Unit.Identity), shape, [f.Unit],
+        var finding = new AccessFinding(id, shape, [f.Unit],
             impacts.Select(i => Impact(i.Use, RepairedBy(i.Repairs),
                                        i.Repairs.SelectMany(r => r.Units).DistinctBy(x => x.Identity)
                                                 .Where(x => x.Identity != f.Unit.Identity && i.Use.Needed.Contains(x.Identity)))).ToList(),
             [], null, null)
-        { LostConnections = connections, PartialRepairs = PartialsUnder(f.Classes, partials) };
-        return new Built(finding, f.Impacts.Keys.ToHashSet(StringComparer.Ordinal), f.Impacts);
+        { LostConnections = connections, PartialRepairs = PartialsUnder(f.Classes, partials, uses.Keys), LoadDoors = LoadDoors(impacts.Select(i => i.Use)) };
+        return new Built(finding, uses.Keys.ToHashSet(StringComparer.Ordinal), uses);
     }
 
     static Built Alternatives(JointFinding j, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
@@ -225,14 +254,17 @@ public static class AccessCauses
                                        i.Repairs.SelectMany(r => r.Units).DistinctBy(x => x.Identity)
                                                 .Where(x => !mine.Contains(x.Identity) && i.Use.Needed.Contains(x.Identity)))).ToList(),
             [], null, null)
-        { LostConnections = connections, PartialRepairs = PartialsUnder(j.Classes, partials), Alternatives = j.Choice };
+        { LostConnections = connections, PartialRepairs = PartialsUnder(j.Classes, partials, j.Impacts.Keys), Alternatives = j.Choice, LoadDoors = LoadDoors(impacts.Select(i => i.Use)) };
         return new Built(finding, j.Impacts.Keys.ToHashSet(StringComparer.Ordinal), j.Impacts);
     }
 
-    /// <summary>Plan 13.35 (6): a class whose uses are a strict subset of a warning's class is listed under that warning.</summary>
-    static IReadOnlyList<AccessPartialRepair> PartialsUnder(IReadOnlyList<RepairClass> hosts, List<RepairClass> partials) =>
-        partials.Where(p => hosts.Any(h => p.Uses.IsProperSubsetOf(h.Uses)))
-                .SelectMany(p => p.Repairs.Select(r => new AccessPartialRepair(r.Units, p.Uses.ToList())))
+    static IReadOnlyList<string> LoadDoors(IEnumerable<LostUse> uses) => uses.Where(u => AccessActions.IsLoadDoor(u.Result.Use)).Select(u => u.Key).ToList();
+
+    /// <summary>Plan 13.35 (6): a class whose uses are a strict subset of a warning's class is listed under that warning, with those
+    /// of its uses the warning lists.</summary>
+    static IReadOnlyList<AccessPartialRepair> PartialsUnder(IReadOnlyList<RepairClass> hosts, List<RepairClass> partials, ICollection<string> listed) =>
+        partials.Where(p => hosts.Any(h => p.Uses.IsProperSubsetOf(h.Uses)) && p.Uses.Any(listed.Contains))
+                .SelectMany(p => p.Repairs.Select(r => new AccessPartialRepair(r.Units, p.Uses.Where(listed.Contains).ToList())))
                 .OrderBy(p => RepairKey(p.Units), StringComparer.Ordinal).ToList();
 
     static IReadOnlyList<AccessRow> Rows(SortedDictionary<string, LostUse> lost, IReadOnlyList<AccessFinding> findings)
@@ -263,7 +295,7 @@ public static class AccessCauses
     static AccessImpact Impact(LostUse u, string repairedBy, IEnumerable<RepairUnit> alsoNeeds) =>
         new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1)
         {
-            BySetup = u.Result.BySetup, Cell = u.Result.Cell, TargetPlugin = u.Result.TargetPlugin,
+            BySetup = u.Result.BySetup, Cell = u.Result.Cell, ObstacleDepth = u.Result.ObstacleDepth, TargetPlugin = u.Result.TargetPlugin,
             Repairs = u.Proved.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Select(r => Sorted(r.Units)).ToList(),
         };
 

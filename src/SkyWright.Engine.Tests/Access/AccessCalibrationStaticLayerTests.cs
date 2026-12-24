@@ -1,0 +1,78 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using SkyWright.Engine;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Contracts;
+
+/// <summary>The static layer's row for a walking NPC, and the test copy in which both walk passes test solids.</summary>
+public partial class AccessCalibrationTests
+{
+    [Fact]
+    public void The_static_layer_blocks_a_walking_NPC_by_the_attempts_of_its_own_lane()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.LayerStaticBlocksNpcBody, wall = AccessBehaviours.NpcWallOnWalkingGround;
+        Assert.Equal((true, "yes"), (cal.IsSettled(id), cal.Entry(id).Answer));
+        var c = Assert.Single(cal.Entry(id).Counts);
+        Assert.Equal((new AccessAttemptsIn(wall, "WLay"), 6, 6), (c.AttemptsIn, c.Numerator, c.Denominator));
+        Assert.All(Lane(cal, wall, "WLay").Attempts, a => Assert.Equal(AccessAttemptWalk.Blocked, a.Walk));
+        foreach (var says in new[] { "it is 5 of 5, still over two games", "any other collision layer", "an object that moves or that physics can push", "a body other than the one measured" })
+            Assert.Contains(says, cal.Entry(id).Known, StringComparison.Ordinal);
+        // no other layer reads from it
+        foreach (var layer in new[] { "SKYL_ANIMSTATIC", "SKYL_CLUTTER", "SKYL_TREES" })
+            Assert.NotEqual(LayerAnswer.Yes, cal.LayerEffect(layer, AccessActorField.Npc, AccessLayerEffect.BlocksBody));
+        // the row counts blocked walks, not the game's moves: the deep box blocked four and was passed by none, the open lane blocked none
+        string Pointing(string lane, int n, int perGame) => ShippedWith(id, o =>
+        {
+            var k = o["counts"]!.AsArray()[0]!;
+            k["attemptsIn"]!["lane"] = lane; k["numerator"] = n; k["denominator"] = n;
+            foreach (var g in k["games"]!.AsArray()) g!["trials"] = perGame;
+        });
+        Assert.Equal("yes", ReadOrFail(Pointing("WThick", 4, 2)).Entry(id).Answer);
+        Assert.Contains($"does not agree with the attempts it names, lane WOpen of '{wall}'", Refused(Pointing("WOpen", 6, 3)), StringComparison.Ordinal);
+    }
+
+    /// <summary>TEST DATA ONLY, never shipped: the shipped file with the rows settled that keep the looser walk from testing solids,
+    /// so that both walk passes test them. Read it with <c>AccessCalibration.Parse(bytes, name, allowTest: true)</c>, or write it to
+    /// a file and use <c>AccessCalibration.ReadFile(path, allowTest: true)</c>. The seat figures are declared, not measured.</summary>
+    internal static string TestCopyInWhichBothPassesTestSolids()
+    {
+        var doc = JsonNode.Parse(File.ReadAllText(ShippedPath))!.AsObject();
+        JsonObject Row(string id) => doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == id);
+        doc["purpose"] = "test";
+        doc.Remove("earlierSourceRows");
+        // head room: the measured ends for an NPC of any height (no body scope, and no count names a body)
+        var head = Row(AccessBehaviours.NpcHeadRoom);
+        head.Remove("appliesTo");
+        foreach (var c in head["counts"]!.AsArray()) c!.AsObject().Remove("actor");
+        // the wall row and the seat's use: a plain yes, with no conditions to state
+        var wall = Row(AccessBehaviours.NpcWallOnWalkingGround);
+        wall["status"] = "measured"; wall["answer"] = "yes";
+        foreach (var c in wall["counts"]!.AsArray()) c!.AsObject().Remove("conditions");
+        Row(AccessBehaviours.NpcSeatUse).Remove("appliesTo");
+        // the static layer: settled in the shipped file already; the seat's entry: within 32 u of walking ground, never farther
+        var entry = Row(AccessBehaviours.SeatEntryOffWalkingGround);
+        entry["status"] = "measured"; entry["generous"] = 32; entry["generousInclusive"] = true; entry["strict"] = 32; entry["strictInclusive"] = true;
+        return doc.ToJsonString();
+    }
+
+    [Fact]
+    public void A_test_copy_settles_every_row_that_keeps_the_looser_walk_from_testing_solids()
+    {
+        string json = TestCopyInWhichBothPassesTestSolids();
+        Assert.Contains("test", Refused(json), StringComparison.Ordinal);
+        AccessCalibration cal;
+        try { cal = AccessCalibration.Parse(Encoding.UTF8.GetBytes(json), "test-both-passes.json", allowTest: true); }
+        catch (AccessCalibrationException x) { Assert.Fail("the test copy was refused: " + x.Message); throw; }
+        Assert.Equal("test", cal.Purpose);
+        foreach (var body in new[] { LadderNpc, LadderNpc with { RaceHeight = 0.9f }, LadderNpc with { OwnHeight = 1.7f }, LadderNpc with { Body = AccessNpcBodyKind.Child } })
+            Assert.Equal(new AccessBand(128, false, 136, true), cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(body)).Band);
+        // no pace is stated where the lab's rule does not govern the row
+        Assert.False(cal.Entry(AccessBehaviours.NpcHeadRoom).UnderLabRule);
+        foreach (var id in new[] { AccessBehaviours.NpcWallOnWalkingGround, AccessBehaviours.NpcSeatUse }) Assert.Equal((true, "yes"), (cal.IsSettled(id), cal.Entry(id).Answer));
+        Assert.Equal(AccessWalkAnswer.Blocked, cal.WalkFor(AccessBehaviours.NpcWallOnWalkingGround, new AccessScopeClaim()).Walk);
+        Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.BlocksBody));
+        Assert.Equal(new AccessBand(32, true, 32, true), cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band);
+    }
+}

@@ -49,7 +49,7 @@ public class AccessArmContractTests
 
         var otherPlugins = Id(AccessArmSelection.InPlace(Mod("Walls", "Walls.esp", "Walls - Extra.esp"), Mod("Rugs", "Rugs.esp")));
         Assert.NotEqual(a.Key, otherPlugins.Key);
-        Assert.Contains("The selected mod Walls has other plugins or folders in the first result than in the second.", AccessConfigurationIdentity.RefuseComparison(a, otherPlugins)!.Established);
+        Assert.Contains("The selected mod Walls has other plugins or folders in the first result than in the second: Walls - Extra.esp only in the second.", AccessConfigurationIdentity.RefuseComparison(a, otherPlugins)!.Established);
 
         var lab = Id(new AccessArmSelection(AccessEntryKind.Lab, AccessArms.Dependencies, AccessArms.Combined, [Mod("Walls", "Walls.esp"), Mod("Rugs", "Rugs.esp")], AccessArms.Subject));
         Assert.NotEqual(a.Key, lab.Key);

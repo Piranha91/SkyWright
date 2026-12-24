@@ -306,13 +306,12 @@ public class AccessCausesTests
     }
 
     [Fact]
-    public void A_navmesh_record_without_one_shared_lost_connection_is_causes_not_separated_with_its_impacts_kept_apart()
+    public void Two_breaks_shown_apart_in_one_navmesh_record_are_two_warnings_and_breaks_not_shown_apart_are_one_not_separated()
     {
         var apart = Group(Npcs().Lost(Chair(1), new Rep([Hall], Restores: [Edge(1, 2)])).Lost(Chair(2), new Rep([Hall], Restores: [Edge(5, 6)])).Build());
-        var w = Assert.Single(apart.Findings);
-        Assert.Equal(FindingShape.RecordLevelCausesNotSeparated, w.Shape);
-        Assert.Equal(2, w.Impacts.Count);
-        Assert.Empty(w.LostConnections);
+        Assert.Equal(["1 impact at " + Edge(1, 2).Key, "1 impact at " + Edge(5, 6).Key],
+                     apart.Findings.Select(f => $"{f.Impacts.Count} impact at {Assert.Single(f.LostConnections).Key}").Order(StringComparer.Ordinal));
+        Assert.All(apart.Findings, f => Assert.Equal(FindingShape.OneUnit, f.Shape));
 
         var shared = Group(Npcs().Lost(Chair(1), new Rep([Hall], Restores: [Edge(1, 2)])).Lost(Chair(2), new Rep([Hall], Restores: [Edge(1, 2), Edge(5, 6)])).Build());
         var one = Assert.Single(shared.Findings);
