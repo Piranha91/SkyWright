@@ -147,6 +147,47 @@ public class AccessNpcUseEndsTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Two_doors_into_one_room_each_keep_what_was_found_at_them(bool stepBlocked, bool badFirst)
+    {
+        // The attic has two doors into the cellar, at y 96 (bad) and y 400 (good), written in either order; nothing leads on to the
+        // hall. The bad door's last step is stopped by a wall at x 444 to 452 between its ground and the place an NPC comes through
+        // it (the ground is reached round the wall's end), or it brings an NPC out where the cellar has no navmesh.
+        var s = new Scene("Ue10");
+        using var _s = s;
+        var hall = s.BuildHall(outsideDoor: false);
+        var m = s.F.Master;
+        FixtureRoom attic = s.L(s.F.Room("Attic")), cellar = s.L(s.F.Room("Cellar"));
+        m.Floor(attic, 0, 0, 512, 512); m.Floor(cellar, 0, 0, 512, 512);
+        (FixtureRef Down, FixtureRef Up) Doors(float y) => m.LoadDoors(attic, new Vector3(504, y, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(440, y, 0),
+                                                                       cellar, new Vector3(8, y, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, y, 0));
+        var first = Doors(badFirst ? 96 : 400); var second = Doors(badFirst ? 400 : 96);
+        var (bad, good) = badFirst ? (first, second) : (second, first);
+        m.Navmesh(attic, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(480, 96), bad.Down.Key).DoorAt(new Vector2(480, 400), good.Down.Key));
+        var below = NavShape.Grid(0, 0, 512, 512, 0, 64, stepBlocked ? null : (x, y) => x < 192 && y < 256).DoorAt(new Vector2(32, 400), good.Up.Key);
+        m.Navmesh(cellar, stepBlocked ? below.DoorAt(new Vector2(32, 96), bad.Up.Key) : below);
+        if (stepBlocked) s.L(m.Solid(attic, new Vector3(448, 96, 0), new Vector3(8, 160, 200)), "wall");
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        AccessSavedMovesTests.Guest(s, attic, "Guest", new Vector3(100, 256, 0), chair);
+        AccessSavedMovesTests.Guest(s, hall, "Host", new Vector3(200, 256, 0), chair);
+        var other = s.F.Plugin("Other");
+        s.L(other.Solid(hall, new Vector3(960, 100, 0), new Vector3(32, 32, 90)), "far box");
+        var e = Of(s, NpcAccessUseEnds.Run(s.Input(Cal.Test, [m, other]) with { Calibration = HeadRoom.Given() }), e => Named(e) && e.Walks.Count > 0);
+        foreach (var w in e.Walks)
+        {
+            Assert.Equal(NpcWalkEndKind.NeverCameIn, w.Kind);
+            var ends = w.Legs.Where(l => l.From == attic.Cell.ToString()).ToDictionary(l => l.Door, l => l.End);
+            Assert.Equal(2, ends.Count);
+            Assert.Equal(stepBlocked ? NpcWalkLegEnd.LastStepBlocked : NpcWalkLegEnd.NoPlaceInside, ends[bad.Down.Key]);
+            Assert.Equal(NpcWalkLegEnd.Walked, ends[good.Down.Key]);
+        }
+    }
+
+    [Theory]
     [InlineData(0, 22)]     // the guest stands in the middle of the box
     [InlineData(42, 12)]    // the box's side is 10 u from the guest's middle: 12 u of the body's 22 are inside it
     public void A_start_inside_an_object_names_it_with_how_far_it_reaches_into_the_body(float aside, float overlap)

@@ -69,7 +69,7 @@ public sealed record NpcWalkEnd(string Setup, NpcWalkEndKind Kind)
 public sealed record NpcWalkLeg(string From, FormKey Door, string? To, NpcWalkLegEnd End)
 {
     /// <summary>Whether the way on through the door was left open: the check did not look at it, so it says nothing of it.</summary>
-    public bool Unexamined => End is NpcWalkLegEnd.LeadsOutdoors or NpcWalkLegEnd.RoomNotRead or NpcWalkLegEnd.NotBroughtIn;
+    public bool Unexamined => End is NpcWalkLegEnd.LeadsOutdoors or NpcWalkLegEnd.RoomNotRead or NpcWalkLegEnd.NoPlaceInside;
 }
 
 public enum NpcWalkLegEnd
@@ -82,8 +82,11 @@ public enum NpcWalkLegEnd
     LeadsOutdoors,
     /// <summary>The room behind the door was not read.</summary>
     RoomNotRead,
-    /// <summary>The ground before the door is reached and the check still placed no one behind it.</summary>
-    NotBroughtIn,
+    /// <summary>The ground before the door is reached, and a solid stops the last step from it to the door.</summary>
+    LastStepBlocked,
+    /// <summary>The door is reached, and where it brings an NPC out the check finds no place for a body: where the game puts the NPC
+    /// is not known.</summary>
+    NoPlaceInside,
 }
 
 /// <summary>A solid a walk ended at, with the underside and top of what stands in the body's way over the walking ground there.
@@ -280,27 +283,41 @@ sealed partial class NpcAccessRun
         var from = g?.Scene.Refs.FirstOrDefault(r => r.Key == actor) is { } placed ? g.StartAt(V(placed.Position), pass) : [];
         var end = new NpcWalkEnd(arm, from.Count > 0 ? NpcWalkEndKind.NeverCameIn : NpcWalkEndKind.NoStart) { Starts = 1, StartsWithGround = from.Count > 0 ? 1 : 0, StartsIn = home };
         if (cameIn || from.Count == 0) return end;
-        var legs = new List<NpcWalkLeg>();
-        var seen = new HashSet<string>(StringComparer.Ordinal) { home! };
-        var rooms = new Queue<(string Room, IReadOnlyList<int> From)>([(home!, from)]);
+        // every arrival is walked on its own, as Follow walks it, so a door never stands for another one into the same room
+        var got = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        var rooms = new Queue<(string Room, int Depth, IReadOnlyList<int> From)>([(home!, 0, from)]);
         while (rooms.TryDequeue(out var at))
         {
+            var known = got.TryGetValue(at.Room, out var k) ? k : got[at.Room] = [];
+            if (at.From.All(known.Contains)) continue;
             var ground = Ground(arm, at.Room, h)!;
-            var got = ground.Reach(at.From, pass);
+            known.UnionWith(ground.Reach(at.From, pass));
             foreach (var d in ground.Scene.LoadDoors)
-            {
-                var door = ground.Scene.Refs[d.Ref].Key;
-                string? to = view.CellOf(d.OtherDoor);
-                if (!ground.BeforeDoor(door).Any(got.Contains)) { legs.Add(new(at.Room, door, to, NpcWalkLegEnd.DoorNotReached)); continue; }
-                if (to is null) { legs.Add(new(at.Room, door, null, NpcWalkLegEnd.LeadsOutdoors)); continue; }
-                if (seen.Contains(to)) continue;
-                if (Ground(arm, to, h) is null) { legs.Add(new(at.Room, door, to, NpcWalkLegEnd.RoomNotRead)); continue; }
-                var inside = Follow(arm, view, actor, home!, to, view.Place(to), pass, null, h).Samples;
-                legs.Add(new(at.Room, door, to, inside.Count > 0 ? NpcWalkLegEnd.Walked : NpcWalkLegEnd.NotBroughtIn));
-                if (inside.Count > 0 && seen.Add(to)) rooms.Enqueue((to, inside));
-            }
+                if (Leg(at.Room, d) is { Leg.End: NpcWalkLegEnd.Walked } on && at.Depth < input.Limits.DoorFollowDepth) rooms.Enqueue((on.Leg.To!, at.Depth + 1, on.Inside));
         }
-        return end with { Legs = legs };
+        // each door is judged once, from all the ground its room was walked over; a door walked through is not listed again from behind
+        var legs = got.Keys.SelectMany(room => Ground(arm, room, h)!.Scene.LoadDoors.Select(d => (Other: d.OtherDoor, Leg(room, d).Leg))).ToList();
+        var through = legs.Where(l => l.Leg.End == NpcWalkLegEnd.Walked).Select(l => l.Leg.Door).ToHashSet();
+        var order = got.Keys.Select((room, i) => (room, i)).ToDictionary(x => x.room, x => x.i);
+        return end with { Legs = [.. legs.Where((l, i) => !(through.Contains(l.Other) && legs.FindIndex(o => o.Leg.Door == l.Other) < i)).Select(l => l.Leg).OrderBy(l => order[l.From]).ThenBy(l => l.Door.ToString(), StringComparer.Ordinal)] };
+
+        // what Follow asks of a door: the ground before it with a clear last step to where an NPC comes through it on this side, and a
+        // place for the body where the door brings it out
+        (NpcWalkLeg Leg, IReadOnlyList<int> Inside) Leg(string room, AccessLoadDoorFacts d)
+        {
+            var ground = Ground(arm, room, h)!;
+            var door = ground.Scene.Refs[d.Ref].Key;
+            string? to = view.CellOf(d.OtherDoor);
+            var behind = to is null ? null : Ground(arm, to, h);
+            var here = behind?.Scene.LoadDoors.FirstOrDefault(x => behind.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival)
+                     : view.Arrivals(room).FirstOrDefault(x => x.Door == door) is { } inward ? inward.Point : V(ground.Scene.Refs[d.Ref].Position);
+            (NpcWalkLeg, IReadOnlyList<int>) Ends(NpcWalkLegEnd e, IReadOnlyList<int>? inside = null) => (new(room, door, to, e), inside ?? []);
+            if (!ground.BeforeDoor(door).Any(got[room].Contains)) return Ends(NpcWalkLegEnd.DoorNotReached);
+            if (!ground.BeforeDoor(door, here, pass).Any(got[room].Contains)) return Ends(NpcWalkLegEnd.LastStepBlocked);
+            if (to is null) return Ends(NpcWalkLegEnd.LeadsOutdoors);
+            if (behind is null) return Ends(NpcWalkLegEnd.RoomNotRead);
+            return behind.StartAt(V(d.Arrival), pass) is { Count: > 0 } inside ? Ends(NpcWalkLegEnd.Walked, inside) : Ends(NpcWalkLegEnd.NoPlaceInside);
+        }
     }
 
     /// <summary>Whether a walk that may pass under everything hanging higher than an NPC steps up gets from <paramref name="reach"/>
