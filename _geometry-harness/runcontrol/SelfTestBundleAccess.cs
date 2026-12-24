@@ -1,0 +1,67 @@
+using SkyWright.Engine;
+
+namespace RunControl;
+
+public static partial class SelfTestFinalize
+{
+    /// <summary>The access case of the bundle command alone, for the access join's own short self-test.</summary>
+    public static void RunAccessBundle(Action<string, Func<string?>> @case)
+    {
+        Case = @case;
+        using var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("bundle.json")!;
+        using var r = new StreamReader(s, System.Text.Encoding.UTF8);
+        AccessBundleCase(D(D(PyJson.Loads(r.ReadToEnd()))["commands"]));
+    }
+
+    // The whole bundle command over a run whose NPC access check completed: the known answers' run, with its switch check made
+    // that check. The names step and the join both run, and the joined file's sentences use the names just read.
+    static void AccessBundleCase(PyDict ka) => Case("bundle: a completed access check is joined by the bundle command, with the names it read", () =>
+    {
+        const string from = "s.switch";
+        var c = L(ka["cases"]).Select(D).Single(c => S(c["name"]) == "names: every object and base read (enriched)");
+        using var t = new Temp("access-bundle");
+        BuildTree(t, ka["base"]); ApplyBundleOps(t, c["ops"]);
+        string receipt = $"receipts/{AccessJoinBundle.NpcCheck}__baseline.json", output = "outputs/access/npc-access.json";
+        File.Move(t.At($"receipts/{from}__baseline.json"), t.At(receipt));
+        foreach (string f in new[] { "disposition.json", "journal.jsonl", "ledger.json", "plan.json", "STATUS.md", receipt })
+            t.Write(f, PyJson.Utf8(File.ReadAllText(t.At(f)).Replace($"outputs/{from}/baseline.json", output).Replace(from, AccessJoinBundle.NpcCheck)));
+        // a chair (an "Other thing" in Cell One) lost, another switched off by the evaluated mod
+        AccessUse Use(string id) => new(AccessCheckKind.NpcAccess, "sit", id + ":Base.esm", AccessActors.NpcsInRoom);
+        AccessUseResult Of(string id, AccessOutcome o) => new(Use(id), "000C01:Base.esm", o, [], [], [], null, "self-test", []) { PreviousState = AccessPreviousState.OfArm(AccessArms.WithoutSelection) };
+        var config = new AccessConfigurationIdentity("aaaa", ActiveSetup.OrdinaryStated("self-test"), [], "markers", AccessConfigurationIdentity.CurrentModelVersion)
+        { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Target", ["Target.esp"], [])) };
+        t.Write(output, PyJson.Utf8(AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config,
+            [Of("000D08", new(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint)), Of("000D03", new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Target.esp"))], [], []))));
+        var r = D(PyJson.LoadEvalFile(t.At(receipt)));
+        var o = D(L(r["outputs"])[0]);
+        o["sha256"] = Hashing.Sha256File(t.At(output)); o["bytes"] = new FileInfo(t.At(output)).Length;
+        PyJson.WriteEvalFile(t.At(receipt), r);
+        WritePlanSha(t);
+        // the run was finalized over the switch check's receipt: the disposition is bound to the ledger and receipts as they are now
+        var disposition = D(PyJson.LoadEvalFile(t.At("disposition.json")));
+        disposition["derivedFrom"] = Disposition.DerivedFrom(t.Root);
+        PyJson.WriteEvalFile(t.At("disposition.json"), disposition);
+
+        var wire = new BatchFactsWire(L(c["wire"]));
+        var (open, tool, timer) = (ReaderClient.Open, EnrichCommit.Tool, BundleSteps.Timer);
+        ReaderClient.Open = (_, _) => wire; EnrichCommit.Tool = () => L(ka["tool"]); BundleSteps.Timer = () => () => 3.25;
+        try
+        {
+            var args = new List<string> { "bundle", "--run", "." }; args.AddRange(Strings(c["args"]));
+            var (exit, _, stderr) = WithEnv("WB_NAMES_READ", null, () => WithEnv("HOUSECARL_NEXUS_CATALOG_DIR", S(ka["catalogue"]),
+                () => StoreKept(PyPath.Join(t.Base, "runlog"), () => Clocked(() => In(t.Root, () => Captured(() => EvalCommands.Run(args.ToArray())))))));
+            if (exit != 0) return $"the bundle command ended with {exit}: {stderr}";
+            string dir = Path.Combine(t.Root, S(c["out"]));
+            var status = Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "manifest.json"))).Get("enrichmentStatus"));
+            string Said(string step) => $"{Ev.Str(Ev.OrEmpty(status.Get(step)).Get("status"))}: {Ev.Str(Ev.OrEmpty(status.Get(step)).Get("sentence"))}";
+            if (!Said("names").StartsWith("enriched", StringComparison.Ordinal)) return "the names step says " + Said("names");
+            if (!Said(AccessJoinBundle.Kind).StartsWith("one-check", StringComparison.Ordinal)) return "the access join says " + Said(AccessJoinBundle.Kind);
+            var read = AccessJoinFile.ReadFile(Path.Combine(dir, AccessJoinBundle.FileRel));
+            if (read.Saved is not { } saved) return "the joined file does not read back: " + read.Refusal;
+            return Same("the lost chair", saved.Join.Rows.Single().Words?.Now, "NPCs' walk to Other thing in Cell One is blocked.")
+                ?? Same("the lantern switched off", saved.Join.NotLostWords.Single().Words, "Target Mod (catalogue) switches Lantern in Cell One off or changes what switches it on, so this is not a blocked approach.")
+                ?? (Captured(() => VerifyBundle.Run(dir, quiet: true)).exit == 0 ? null : "the finished bundle does not verify");
+        }
+        finally { (ReaderClient.Open, EnrichCommit.Tool, BundleSteps.Timer) = (open, tool, timer); }
+    });
+}

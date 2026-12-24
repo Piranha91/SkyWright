@@ -291,17 +291,11 @@ internal static class FindingWords
     /// <summary><see cref="Participants(FindingRow)"/>, its objects named with their IDs when <paramref name="withIds"/>.</summary>
     internal static string Participants(FindingRow r, bool withIds)
     {
-        string mods = r.A.Length > 0 && r.B.Length > 0 && !string.Equals(r.A, r.B, StringComparison.OrdinalIgnoreCase) ? $"{r.A} / {r.B}"
-                    : r.A.Length > 0 ? r.A : r.B;
+        string mods = HarnessShared.NavmeshRowWords.Mods(r.A, r.B);
         // a navmesh is named as one in every section, with its cell's name where the row gives it (correction 14); the
         // navmesh its edges link to is not a second object
         if (r.RefKey is { } nk && (r.RefRole == "navmesh" || NavmeshIn(nk, r.Summary)))
-        {
-            var place = CellName(r.RefLabel) ?? CellNameIn(nk, r.Summary);
-            var mesh = $"navmesh {nk}" + (place is null ? "" : $" in {place}")
-                       + (r.OtherKey is { } ok && r.OtherTriangle is { } ot ? $", its link to triangle {ot} of navmesh {ok}" : "");
-            return mods.Length > 0 ? $"{mesh}  ·  {mods}" : mesh;
-        }
+            return HarnessShared.NavmeshRowWords.Line(nk, r.RefLabel, r.Summary, r.OtherKey, r.OtherTriangle, mods);
         // a switch-on row says what switches, how and by which switch (item 44)
         if (r.Switch is { } sw) return SwitchWords.Line(r, sw, withIds);
         // a row that holds both objects names them as a clash row does; its mods are in its sentence
@@ -346,21 +340,6 @@ internal static class FindingWords
         return i >= 0 && summary[..i].EndsWith("navmesh ", StringComparison.Ordinal);
     }
 
-    static readonly System.Text.RegularExpressions.Regex CellWords = new(@"^(?<c>\S+) \((?:ext|int)\)");
-
-    /// <summary>The cell's EditorID a navmesh's label starts with ("WhiterunPLainsDistrict03 (ext)  1086 tris"), or null
-    /// when the label names it only by FormKey.</summary>
-    static string? CellName(string? label) =>
-        label is not null && CellWords.Match(label) is { Success: true } m && !m.Groups["c"].Value.Contains(':') ? m.Groups["c"].Value : null;
-
-    /// <summary>The cell's EditorID a row's sentence gives after its navmesh ("navmesh KEY in CELL (ext)"), or null.</summary>
-    static string? CellNameIn(string key, string summary)
-    {
-        int i = summary.IndexOf(key, StringComparison.Ordinal);
-        var after = i < 0 ? "" : summary[(i + key.Length)..];
-        return after.StartsWith(" in ", StringComparison.Ordinal) ? CellName(after[4..]) : null;
-    }
-
     /// <summary>The EditorID a row's sentence gives right after <paramref name="key"/> ("[Static EditorID]"), or null.</summary>
     static string? EditorIdIn(string key, string summary)
     {
@@ -387,10 +366,6 @@ internal static class FindingWords
     {
         // a switch's rows head their section with the check's own name, on both tabs (item 44: one owner, true for on and off)
         "STATE-CONTACT" or "STATE-ROUTE" or "STATE-OVERLAP" => ProbeNames.Of("state.conditional-geometry"),
-        "CLOBBERED" => "Navmesh changed by two mods",
-        "EDGE-IDX" => "Navmesh edges linked to a triangle that is not there",
-        "EDGE-NOMATCH" => "Navmesh edges linked where they do not line up",
-        "EDGE-ONEWAY" => "Navmesh edges linked one way only",
         "Blocked" => "Path blocked",
         "LikelyBlocked" => "Path likely blocked",
         // route-cut's NoLine (DetectorModel.RouteCut): on walkable ground, but not on a corridor whose path line the rule
@@ -406,15 +381,9 @@ internal static class FindingWords
         "limits" => "Limits of the check",
         "incomplete" => "Part left unchecked",
         "joint flip" => "Switched together by a quest stage",
-        var k => Plain(k),
+        // the navmesh check's kinds, and any kind with no words of its own
+        var k => HarnessShared.NavmeshRowWords.KindTitle(k),
     };
-
-    /// <summary>A kind with no words of its own: its letters as plain words ("LIGHT-GONE" reads "Light gone").</summary>
-    static string Plain(string k)
-    {
-        var s = System.Text.RegularExpressions.Regex.Replace(k.Replace('-', ' ').Replace('_', ' '), "(?<=[a-z])(?=[A-Z])", " ").Trim().ToLowerInvariant();
-        return s.Length == 0 ? "Other" : char.ToUpperInvariant(s[0]) + s[1..];
-    }
 }
 
 /// <summary>'s Findings ranking, first difference wins: 1 names a target; 2 new on the review arm before

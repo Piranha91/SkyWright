@@ -34,7 +34,9 @@ public static class VerifyBundle
     static PyDict Loaded(string path) => Ev.OrEmpty(PyJson.LoadEvalFile(path));
 
     /// <summary>Verifies the bundle and writes the result. quiet: nothing is printed (bundle's own in-process checks).</summary>
-    public static int Run(string dir, string? outFile = null, bool quiet = false)
+    /// <remarks><paramref name="accessJoinPending"/>: the bundle is still being assembled and its access join step has not run,
+    /// so its joined file is not missing yet.</remarks>
+    public static int Run(string dir, string? outFile = null, bool quiet = false, bool accessJoinPending = false)
     {
         string d = PyPath.Str(dir);
         string At(object? rel) => PyPath.Join(d, Ev.Str(rel));
@@ -266,7 +268,7 @@ public static class VerifyBundle
                 }
             // (7) evidence derived after measurement, and the disposition it was derived beside
             EnrichmentVerify.Verify(d, manifest, plan, Defect, memo.Sha256,
-                e => unjudged.Add((e.Get("path"), $"enrichment {Ev.Str(e.Get("enrichment"))}")));
+                e => unjudged.Add((e.Get("path"), $"enrichment {Ev.Str(e.Get("enrichment"))}")), accessJoinPending);
             // (8) rows of kinds this SkyWright does not check: in a bundle whose plan records a registry older than the
             // one the AI-side checks left, they are hashed and chained above and listed, not judged; in any other bundle
             // this SkyWright made none can be there, so an enrichment of such a kind is a defect

@@ -27,6 +27,10 @@ public static class AccessKinds
     public const string Player = "PLAYER-ACCESS";
     public static string Of(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? Npc : Player;
     public static ActorClass ClassOf(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? ActorClass.Npc : ActorClass.Player;
+    /// <summary>The registry id of each check, spelled here only.</summary>
+    public const string NpcCheckId = "functional.npc-interaction-access", PlayerCheckId = "functional.player-interaction-access";
+    public static string CheckId(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? NpcCheckId : PlayerCheckId;
+
     public static AccessCheckKind? Parse(string s) => s switch { Npc => AccessCheckKind.NpcAccess, Player => AccessCheckKind.PlayerAccess, _ => null };
 }
 
@@ -134,6 +138,22 @@ public static class AccessIdentity
         string path = RepairUnit.MeshPath(cause[MeshCausePrefix.Length..]);
         if (path.Length == 0 || path.Contains('|')) throw new ArgumentException($"the mesh cause '{cause}' of an access row identity names no path");
         return MeshCausePrefix + path;
+    }
+
+    /// <summary>Whether two row identities, or two use keys, name the same one: the only owner of that question (plan 13.117 (8)).
+    /// The text is stored and read exactly as written; compared, a plugin's file name counts in any case, as the game loads
+    /// it, and every other slot has one spelling. A text that is no whole identity equals only itself.</summary>
+    public static readonly IEqualityComparer<string> Same = new SameIdentity();
+
+    sealed class SameIdentity : IEqualityComparer<string>
+    {
+        static readonly System.Text.RegularExpressions.Regex Whole = new(
+            @"^(NPC-ACCESS|PLAYER-ACCESS)\|[a-z]+\|[0-9A-F]{6}:[^|:]+\|(player|npcs-in-room|[0-9A-F]{6}:[^|:]+)\|(-|[0-9A-F]{6}:[^|:]+)(\|(unknown|mesh:[^|]+|[0-9A-F]{6}:[^|:]+))?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        public bool Equals(string? a, string? b) =>
+            string.Equals(a, b, StringComparison.Ordinal)
+            || a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase) && Whole.IsMatch(a) && Whole.IsMatch(b);
+        public int GetHashCode(string s) => StringComparer.OrdinalIgnoreCase.GetHashCode(s);
     }
 
     /// <summary>The class a use key belongs to, or null when the key is not a whole access use key in its canonical form
@@ -290,6 +310,10 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// <summary>Reasons that would also withhold the verdict, in <see cref="NotAssessedOrder"/>'s order (plan 5 case 2: the
     /// cupboard chair is not assessed for the gap and, beyond it, for the last stretch into the seat).</summary>
     public IReadOnlyList<AccessWithheld> AlsoWithheldBy { get; init; } = [];
+
+    /// <summary>For an NPC use no NPC is tied to in the records read: the sentence that says so, whatever the outcome; null for any
+    /// other use.</summary>
+    public string? TiedToNobody { get; init; }
 
     /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
     public AccessMove? Move { get; init; }
@@ -521,13 +545,18 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
 
     /// <summary>The first difference between two selections as a sentence without its full stop, naming them
     /// <paramref name="first"/> and <paramref name="second"/>, or null when they agree.</summary>
-    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second)
+    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second) => Difference(a, b, first, second, []);
+
+    /// <summary>The same where <paramref name="fixPlugins"/> are the plugin files named as the fix: they are left out of both
+    /// selections, and a mod only one selection holds is left out with them when it holds no other plugin.</summary>
+    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second, IReadOnlyList<string> fixPlugins)
     {
         if (a is null && b is null) return null;
         if (a is null || b is null) return $"Only {(a is null ? second : first)} records which mods were selected";
         if (a.Entry != b.Entry || a.PreviousArm != b.PreviousArm || a.CandidateArm != b.CandidateArm || a.OwnArm != b.OwnArm)
             return Cap(first) + $" compared {Words(a.PreviousArm)} with {Words(a.CandidateArm)}{(a.OwnArm is null ? "" : $" and measured {Words(a.OwnArm)}")}, " +
                    $"{second} {Words(b.PreviousArm)} with {Words(b.CandidateArm)}{(b.OwnArm is null ? "" : $" and measured {Words(b.OwnArm)}")}";
+        (a, b) = (Without(a, b, fixPlugins), Without(b, a, fixPlugins));
         if (a.Canonical() == b.Canonical()) return null;
         var an = a.Selection.Select(m => m.Mod.Trim()).ToList(); var bn = b.Selection.Select(m => m.Mod.Trim()).ToList();
         var onlyA = an.Where(x => !bn.Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -535,10 +564,26 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
         if (onlyA.Count + onlyB.Count > 0)
             return "The selected mods differ: " + string.Join("; ", new[] { onlyB.Count > 0 ? string.Join(", ", onlyB) + " only in " + second : null,
                                                                           onlyA.Count > 0 ? string.Join(", ", onlyA) + " only in " + first : null }.OfType<string>());
-        var changed = a.Selection.First(m => b.Selection.First(n => string.Equals(n.Mod.Trim(), m.Mod.Trim(), StringComparison.OrdinalIgnoreCase)) is { } n
-                                             && new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [m]).Canonical() != new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [n]).Canonical());
-        return $"The selected mod {changed.Mod.Trim()} has other plugins or folders in {first} than in {second}";
+        AccessSelectedMod Other(AccessSelectedMod m) => b!.Selection.First(n => SameName(n.Mod, m.Mod));
+        var changed = a.Selection.First(m => !Parts(m).SetEquals(Parts(Other(m))));
+        SortedSet<string> pa = Parts(changed), pb = Parts(Other(changed));
+        return $"The selected mod {changed.Mod.Trim()} has other plugins or folders in {first} than in {second}: "
+             + string.Join("; ", new[] { Only(pb.Except(pa, StringComparer.OrdinalIgnoreCase), second), Only(pa.Except(pb, StringComparer.OrdinalIgnoreCase), first) }.OfType<string>());
 
+        static string? Only(IEnumerable<string> names, string where) => string.Join(", ", names) is { Length: > 0 } x ? $"{x} only in {where}" : null;
+        static bool SameName(string x, string y) => string.Equals(x.Trim(), y.Trim(), StringComparison.OrdinalIgnoreCase);
+        // compared without letter case, and named as the selection writes them
+        static SortedSet<string> Parts(AccessSelectedMod m) =>
+            new(m.Plugins.Select(p => p.Trim()).Concat(m.Folders.Select(d => d.Trim().Replace('/', '\\').TrimEnd('\\'))), StringComparer.OrdinalIgnoreCase);
+        static AccessArmSelection Without(AccessArmSelection of, AccessArmSelection other, IReadOnlyList<string> fix)
+        {
+            bool Fix(string plugin) => fix.Any(f => SameName(f, plugin));
+            return of with
+            {
+                Selection = of.Selection.Where(m => !(m.Plugins.Count > 0 && m.Plugins.All(Fix) && !other.Selection.Any(n => SameName(n.Mod, m.Mod))))
+                                        .Select(m => m with { Plugins = m.Plugins.Where(p => !Fix(p)).ToList() }).ToList(),
+            };
+        }
         static string Cap(string x) => char.ToUpperInvariant(x[0]) + x[1..];
     }
 }
@@ -1014,7 +1059,13 @@ public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedRe
 
 /// <summary>The two statuses a row keeps apart after --base or a recheck (plan 2.10).</summary>
 public enum CauseStatus { StillBlocks, Cleared, NotMeasured, Reclassified }
-public enum UseStatus { WorksAgain, StillOutOfReach, NotMeasured }
+public enum UseStatus
+{
+    WorksAgain, StillOutOfReach, NotMeasured,
+    /// <summary>The object is no longer there in the same way; <see cref="RowStatus.UseWhy"/> holds the proof, and an answer
+    /// without one is read as not measured.</summary>
+    NoLongerPresent,
+}
 public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy = null)
 {
     /// <summary>The use's last failing step as the earlier result saved it, kept beside a use that is not measured now
@@ -1128,7 +1179,11 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
 
     /// <summary>The refusal of a comparison of two runs in two parts: the first difference with its values, then
     /// <see cref="SideBySideOpen"/>; or the run's own fault; or null when every dependency they share agrees.</summary>
-    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b)
+    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b) => RefuseComparison(a, b, []);
+
+    /// <summary>The same refusal where <paramref name="fixPlugins"/>, named one by one, are the fix added or taken away between the
+    /// two runs: those plugins alone may differ between the two selections, and every other difference is still refused.</summary>
+    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b, IReadOnlyList<string> fixPlugins)
     {
         if ((a.Problem() ?? b.Problem()) is { } own) return own;
         string? d =
@@ -1144,7 +1199,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
                 ? "The table of collision shapes SkyWright measured differs between the two results" : null;
         d ??= a.ModelVersion != b.ModelVersion
                 ? $"The two results were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})" : null;
-        d ??= AccessArmSelection.Difference(a.Arms, b.Arms, "the first result", "the second");
+        d ??= AccessArmSelection.Difference(a.Arms, b.Arms, "the first result", "the second", fixPlugins);
         d ??= ShapeChange(a, b);
         return d is null ? null : new(d + ".", SideBySideOpen);
 
@@ -1196,9 +1251,9 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     }
 }
 
-/// <summary>The kind of a lost connection: a navmesh edge between two triangles, or an obstacle (a placed reference) on a
-/// transition.</summary>
-public enum AccessConnectionKind { NavmeshEdge, Obstacle }
+/// <summary>The kind of a lost connection: a navmesh edge between two triangles of one navmesh, an obstacle (a placed
+/// reference) on a transition, or a link one navmesh stores to a triangle of another.</summary>
+public enum AccessConnectionKind { NavmeshEdge, Obstacle, NavmeshLink }
 
 /// <summary>A move from one face to the next that a lost connection breaks: the space it lies in (a navmesh record's FormKey,
 /// or the player grid of a cell, "player-grid:&lt;cell&gt;"), the face it leaves and the face it enters (a triangle index or
@@ -1218,11 +1273,13 @@ public sealed record AccessConnection(AccessConnectionKind Kind, string Record, 
     {
         get
         {
-            var sb = new StringBuilder(Kind == AccessConnectionKind.NavmeshEdge ? "navmesh-edge" : "obstacle");
+            var sb = new StringBuilder(Kind switch { AccessConnectionKind.NavmeshEdge => "navmesh-edge", AccessConnectionKind.NavmeshLink => "navmesh-link", _ => "obstacle" });
             void F(string v) => sb.Append('|').Append(v.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(v);
             string from = Transition.From, to = Transition.To;
             if (!Transition.Directed && string.CompareOrdinal(from, to) > 0) (from, to) = (to, from);
-            F(Record); F(Transition.Space); F(from); F(to); F(Transition.Directed ? "directed" : "both");
+            // a plugin name in a link is one name in any letter case, as the navmesh check reads it
+            string Of(string record) => Kind == AccessConnectionKind.NavmeshLink ? record.ToLowerInvariant() : record;
+            F(Of(Record)); F(Of(Transition.Space)); F(from); F(to); F(Transition.Directed ? "directed" : "both");
             if (A is { } a && B is { } b)
             {
                 string pa = P(a), pb = P(b);
@@ -1246,14 +1303,21 @@ public sealed record AccessConnection(AccessConnectionKind Kind, string Record, 
         : Kind == AccessConnectionKind.NavmeshEdge && (A is null || B is null) ? "A lost navmesh edge needs its two end points."
         : Kind == AccessConnectionKind.NavmeshEdge && (!Finite(A!.Value) || !Finite(B!.Value)) ? "A lost navmesh edge has an end point that is not a finite number."
         : Kind == AccessConnectionKind.NavmeshEdge && A == B ? "A lost navmesh edge has its two end points at one place, so it is no edge."
+        : Kind == AccessConnectionKind.NavmeshLink && (A is not null || B is not null || !Transition.Directed) ? "A navmesh link is named by its two navmeshes and the triangles it joins, from the navmesh that stores it."
         : Kind == AccessConnectionKind.Obstacle && (A is not null || B is not null) ? "An obstacle is named by its reference and transition, not by points."
         : null;
 
     /// <summary>Whether <paramref name="other"/> names this same connection: the same kind, record and space; the same faces
-    /// (in either order unless both are directed, then in the same order); for an edge, the same two end points exactly.</summary>
+    /// (in either order unless both are directed, then in the same order); for an edge, the same two end points exactly; for a
+    /// link, the same triangle it leads to and, where both name it, the same triangle it leaves.</summary>
     public bool Same(AccessConnection other)
     {
-        if (Kind != other.Kind || Record != other.Record || Transition.Space != other.Transition.Space) return false;
+        if (Kind != other.Kind) return false;
+        if (Kind == AccessConnectionKind.NavmeshLink)
+            return string.Equals(Record, other.Record, StringComparison.OrdinalIgnoreCase) && string.Equals(Transition.Space, other.Transition.Space, StringComparison.OrdinalIgnoreCase)
+                && Transition.To == other.Transition.To
+                && (Transition.From == other.Transition.From || Transition.From == AccessConnections.TriangleNotNamed || other.Transition.From == AccessConnections.TriangleNotNamed);
+        if (Record != other.Record || Transition.Space != other.Transition.Space) return false;
         if (Transition.Directed != other.Transition.Directed) return false;
         bool sameWay = Transition.From == other.Transition.From && Transition.To == other.Transition.To;
         bool otherWay = Transition.From == other.Transition.To && Transition.To == other.Transition.From;
@@ -1270,6 +1334,16 @@ public static class AccessConnections
     public static AccessConnection NavmeshEdge(string navmesh, int fromTriangle, int toTriangle, Vector3 a, Vector3 b, bool directed = false) =>
         new(AccessConnectionKind.NavmeshEdge, navmesh, new AccessTransition(navmesh,
             fromTriangle.ToString(CultureInfo.InvariantCulture), toTriangle.ToString(CultureInfo.InvariantCulture), directed), a, b);
+
+    /// <summary>Stands for the triangle a link leaves where the check that reports it saved none.</summary>
+    public const string TriangleNotNamed = "not named";
+
+    /// <summary>The key of a broken link from <paramref name="navmesh"/> to <paramref name="triangle"/> of <paramref name="target"/>,
+    /// as the load order with the clash stores it: the parts by which the navmesh check names one broken link.
+    /// <paramref name="fromTriangle"/>: the triangle of <paramref name="navmesh"/> that holds it, or null where it is not saved.</summary>
+    public static AccessConnection NavmeshLink(string navmesh, string target, int triangle, int? fromTriangle = null) =>
+        new(AccessConnectionKind.NavmeshLink, navmesh, new AccessTransition(target,
+            fromTriangle?.ToString(CultureInfo.InvariantCulture) ?? TriangleNotNamed, triangle.ToString(CultureInfo.InvariantCulture), true));
 
     /// <summary>The key of an obstacle: the placed reference and the transition it blocks.</summary>
     public static AccessConnection Obstacle(string reference, AccessTransition blocks) => new(AccessConnectionKind.Obstacle, reference, blocks);
