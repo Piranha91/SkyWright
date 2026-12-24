@@ -91,9 +91,9 @@ public partial class AccessCalibrationTests
                       (new AccessAttemptsIn(wall, "S101M"), 4, 4), (new AccessAttemptsIn(wall, "S121T"), 4, 4), (new AccessAttemptsIn(wall, "S121D"), 4, 4),
                       (new AccessAttemptsIn(wall, "S147"), 4, 4), (new AccessAttemptsIn(wall, "S167"), 4, 4), (new AccessAttemptsIn(wall, "SRing"), 4, 4),
                       (new AccessAttemptsIn(wall, "RBox"), 6, 6), (new AccessAttemptsIn(wall, "RLow48"), 4, 4), (new AccessAttemptsIn(round, "RW128"), 4, 4), (new AccessAttemptsIn(round, "RW256"), 4, 4),
-                      (new AccessAttemptsIn(round, "RW600"), 4, 4), (new AccessAttemptsIn(round, "RPost"), 4, 4), (new AccessAttemptsIn(round, "RWayW"), 4, 4), (new AccessAttemptsIn(round, "RWayLong"), 4, 4) },
+                      (new AccessAttemptsIn(round, "RW600"), 4, 4), (new AccessAttemptsIn(round, "RPost"), 4, 4), (new AccessAttemptsIn(round, "RWayW"), 4, 4), (new AccessAttemptsIn(round, "RWayLong"), 4, 4), (new AccessAttemptsIn(AccessBehaviours.NpcHeadRoom, "RNo128"), 4, 4) },
                      cal.Entry(past).Counts.Select(c => (c.AttemptsIn, c.Numerator, c.Denominator)));
-        foreach (var solid in new[] { AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.FullWidthBoxStaticLayer, AccessScopeConditions.FullWidthMeshWall, AccessScopeConditions.FullWidthMeshBeamAt120 })
+        foreach (var solid in new[] { AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.FullWidthBoxStaticLayer, AccessScopeConditions.FullWidthMeshWall, AccessScopeConditions.FullWidthMeshBeamAt120, AccessScopeConditions.FullWidthMeshBeamAt128 })
             Assert.Equal(("yes", (string?)null), cal.AnswerFor(past, Holding(solid, StdWalker)));
         foreach (var layout in new[] { AccessScopeConditions.WayBox128Free576, AccessScopeConditions.WayBox256Free512, AccessScopeConditions.WayBox600Free340, AccessScopeConditions.WayPostCentred, AccessScopeConditions.TwoEqualWaysUsedOneClosed, AccessScopeConditions.TwoWaysShortClosed, AccessScopeConditions.LowBox48High128Deep })
             Assert.Equal(("yes", (string?)null), cal.AnswerFor(past, Holding(layout, StdWalker)));
@@ -160,7 +160,7 @@ public partial class AccessCalibrationTests
             Assert.True(c.Actor!.Matches(LadderNpc));
             Assert.StartsWith("a static mesh beam", c.Scope!.Target, StringComparison.Ordinal);
         }
-        Assert.Contains("a mesh beam at 128 u was not", cal.Entry(AccessBehaviours.NpcHeadRoom).Known, StringComparison.Ordinal);
+        Assert.Contains("the same mesh beam at 128 u, which stopped the standard body too, 4 of 4", cal.Entry(AccessBehaviours.NpcHeadRoom).Known, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -126,4 +126,56 @@ public partial class AccessCalibrationTests
         Assert.Contains("no body of this height was measured", For(1.049f).Open, StringComparison.Ordinal);
         Assert.Contains("does not state its actor's loadedScale as a positive number", Assert.ThrowsAny<Exception>(() => WithLoadedScale(1.0485f, 0)).Message, StringComparison.Ordinal);
     }
+
+    static AccessActorScope WoodElf => LadderNpc with { RaceHeight = 0.98f };
+    static AccessActorScope HighElf => LadderNpc with { RaceHeight = 1.08f };
+    static AccessActorScope PlacedLarger => LadderNpc with { PlacedScale = 1.0485f };
+    // the same bodies as the row lists them, with the scale the game loaded
+    static AccessActorScope WoodElfRead => WoodElf with { LoadedScale = 0.98f };
+    static AccessActorScope HighElfRead => HighElf with { LoadedScale = 1.08f };
+    static AccessActorScope PlacedLargerRead => PlacedLarger with { LoadedScale = 1.081499934f };
+
+    [Fact]
+    public void A_measured_body_is_answered_at_any_clearance_from_its_own_attempts()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcHeadRoom;
+        AccessWalkReading At(AccessActorScope body, float u) => cal.WalkFor(id, new AccessScopeClaim(body, Pace: AccessPace.Walk, Value: u));
+        foreach (var (body, low, high) in new[] { (LadderNpc, "RNo128", "RNo136"), (WoodElf, "RSh128", "RSh136"), (HighElf, "RTa128", "RTa136") })
+        {
+            foreach (float u in new[] { 1f, 60, 100, 127.9f, 128 }) Assert.True(At(body, u).Walk == AccessWalkAnswer.Blocked, $"{low} at {u} u reads as {At(body, u).Walk}");
+            foreach (float u in new[] { 136f, 137, 200, 886, 5000 }) Assert.True(At(body, u).Walk == AccessWalkAnswer.Clear, $"{high} at {u} u reads as {At(body, u).Walk}");
+            foreach (float u in new[] { 128.1f, 130, 132, 135.9f })
+            {
+                Assert.Equal(AccessWalkAnswer.Open, At(body, u).Walk);
+                Assert.EndsWith("it lies between the values its trials settled.", At(body, u).Open, StringComparison.Ordinal);
+            }
+            Assert.Contains(Lane(cal, id, low), At(body, 128).Counts); Assert.Contains(Lane(cal, id, high), At(body, 136).Counts);
+            Assert.Equal((0, 4, 4, 4), (Lane(cal, id, low).Numerator, Lane(cal, id, low).Denominator, Lane(cal, id, high).Numerator, Lane(cal, id, high).Denominator));
+            Assert.All(Lane(cal, id, low).Attempts, a => Assert.True(a is { Walk: AccessAttemptWalk.Blocked, SatAt: not null } && Assert.Single(a.Moves).Past));
+            Assert.Equal((new AccessBand(128, false, 136, true), true), cal.HeadRoomFor(new AccessScopeClaim(body, Pace: AccessPace.Walk)) is var r ? (r.Verdict.Band, r.BodyMeasured) : default);
+        }
+        // the Nord placed larger has one lane: 136 u is enough for it, and nothing says where it is stopped
+        foreach (float u in new[] { 136f, 137, 886 }) Assert.Equal(AccessWalkAnswer.Clear, At(PlacedLarger, u).Walk);
+        foreach (float u in new[] { 1f, 100, 128, 132, 135.9f }) Assert.Equal(AccessWalkAnswer.Open, At(PlacedLarger, u).Walk);
+        Assert.Contains("no count of this lab's games holds attempts at that value alone", cal.HeadRoomFor(new AccessScopeClaim(PlacedLarger, Pace: AccessPace.Walk)).Verdict.GenerousHeldOpen, StringComparison.Ordinal);
+        // another placement, race or clearance without the body gets nothing from these
+        foreach (var other in new[] { PlacedLarger with { PlacedScale = 1.05f }, PlacedLarger with { PlacedScale = 1.049f }, HighElf with { RaceHeight = 1.0815f }, HighElf with { PlacedScale = 1.0485f }, WoodElf with { OwnHeight = 1.05f } })
+            foreach (float u in new[] { 100f, 128, 136, 886 }) Assert.Equal((AccessWalkAnswer.Open, 0), (At(other, u).Walk, At(other, u).Counts.Count));
+    }
+
+    [Fact]
+    public void The_three_bodies_keep_the_scale_the_game_loaded_and_the_short_count_says_both_numbers()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.NpcHeadRoom);
+        Assert.Equal([WoodElfRead, HighElfRead, PlacedLargerRead], e.AppliesTo!.Actors.Skip(4));
+        var wood = Lane(cal, e.Id, "RSh128");
+        foreach (var says in new[] { wood.Class, e.Known })
+            Assert.Contains("4 attempts; 3 if every attempt with a skipped frame number is left out", says, StringComparison.Ordinal);
+        Assert.Equal((1, 1), (wood.Attempts.Count(a => a.SkippedInWatch > 0), wood.Attempts.Sum(a => a.SkippedInWatch)));
+        foreach (var says in new[] { "17518", "18 ms and 0.013 u", "a reading of the numbers and not a measurement", "Guests placed at 1.0485 and 1.05", "1.04849994" })
+            Assert.Contains(says, e.Known, StringComparison.Ordinal);
+        Assert.All(new[] { "RSh128", "RSh136", "RNo128", "RNo136", "RTa128", "RTa136", "RNs136" }, l => Assert.StartsWith("a static mesh beam", Lane(cal, e.Id, l).Scope!.Target, StringComparison.Ordinal));
+    }
 }

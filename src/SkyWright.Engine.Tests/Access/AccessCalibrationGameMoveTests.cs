@@ -11,13 +11,13 @@ public partial class AccessCalibrationTests
     public void The_games_move_says_what_was_seen_for_a_depth_and_nothing_between()
     {
         var move = AccessCalibration.ReadFile(ShippedPath).GameMove;
-        Assert.Equal([(32f, 30, 30, 6), (48f, 4, 4, 2), (54.103f, 14, 14, 2), (90f, 0, 12, 2), (256f, 0, 4, 2)], move.Depths.Select(d => (d.Depth, d.MovedPast, d.Attempts, d.Games)));
+        Assert.Equal([(32f, 30, 30, 6), (48f, 4, 4, 2), (54.103f, 26, 26, 4), (90f, 0, 12, 2), (256f, 0, 4, 2)], move.Depths.Select(d => (d.Depth, d.MovedPast, d.Attempts, d.Games)));
         Assert.Equal(((float?)54.103f, (float?)90f), (move.DeepestCleared, move.ShallowestNotCleared));
         foreach (float d in new[] { 32f, 40, 48, 50, 54.1f, 54.103f }) Assert.True(AccessGameMoveSeen.SeenCleared == move.ForDepth(d), $"{d} u reads as {move.ForDepth(d)}");
         foreach (float d in new[] { 90f, 256 }) Assert.True(AccessGameMoveSeen.SeenNotCleared == move.ForDepth(d), $"{d} u reads as {move.ForDepth(d)}");
         foreach (float d in new[] { 1f, 16, 31.9f, 256.1f, 300, 5000, 54.2f, 64, 89.9f, 90.1f, 101, 128, 184.77f, 255.9f, 0, -1, float.NaN, float.PositiveInfinity }) Assert.True(AccessGameMoveSeen.NotTested == move.ForDepth(d), $"{d} u reads as {move.ForDepth(d)}");
         // the measured steps: at an obstacle, and at the start over the 384 u strips, which are no obstacle cleared
-        Assert.Equal((99.939f, 101.819f), (move.Step!.Low, move.Step.High));
+        Assert.Equal((99.939f, 101.875f), (move.Step!.Low, move.Step.High));
         Assert.Equal((893.029f, 893.66f, (float?)384f, 8, 2), (move.StartStep!.Low, move.StartStep.High, move.StartOver, move.StartAttempts, move.StartGames));
     }
 

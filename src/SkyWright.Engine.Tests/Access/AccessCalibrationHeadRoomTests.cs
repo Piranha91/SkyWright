@@ -19,7 +19,7 @@ public partial class AccessCalibrationTests
         // between, below and above the measured heights, also between two that agree: open, with the nearest named
         foreach (var (own, shorter, taller) in new (float, AccessActorScope[], AccessActorScope[])[]
                  {
-                     (0.95f, [OwnHeight09], [LadderNpc]), (1.1f, [LadderNpc], [OwnHeight13, PlacedScale13]), (0.5f, [], [OwnHeight09]), (1.5f, [OwnHeight13, PlacedScale13], []),
+                     (0.95f, [OwnHeight09], [WoodElfRead]), (0.97f, [WoodElfRead], [LadderNpc]), (1.03f, [LadderNpc], [HighElfRead]), (1.1f, [PlacedLargerRead], [OwnHeight13, PlacedScale13]), (0.5f, [], [OwnHeight09]), (1.5f, [OwnHeight13, PlacedScale13], []),
                  })
         {
             var r = For(LadderNpc with { OwnHeight = own });

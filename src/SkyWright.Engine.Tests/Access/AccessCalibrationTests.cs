@@ -695,7 +695,10 @@ public partial class AccessCalibrationTests
                      + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
                      + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking; "
                      + "an adult of race height 1.03, own height setting 1 and placed scale 1.3, so load-time scale 1.339, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking"
+                     + "an adult of race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking; "
+                     + "an adult of race height 0.98, own height setting 1 and placed scale 1, so load-time scale 0.98, under a flat underside, walking; "
+                     + "an adult of race height 1.08, own height setting 1 and placed scale 1, so load-time scale 1.08, under a flat underside, walking; "
+                     + "an adult of race height 1.03, own height setting 1 and placed scale 1.0485, so load-time scale 1.07996 by these numbers and 1.0815 as the game loaded it, under a flat underside, walking"
                      + "); this NPC's body was not measured, so neither end is settled for it.";
         var others = new (string Name, AccessScopeClaim? Claim)[]
         {
