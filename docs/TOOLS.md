@@ -349,6 +349,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [What does a lower storey look like with upper geometry sliced away?](#tool-viewprobe.cull-above) — `viewprobe.cull-above`
 - [What does a written plugin's navmesh info map (NAVI entries, island data) and navmesh box hold, read straight from its bytes?](#tool-_geometry-harness-tests-navi_bytes.py) — `_geometry-harness/tests/navi_bytes.py`
 - [What does an app scan list as a lighting clash (the lighting check behind the registry's environment.lighting row)?](#tool-lightprobe) — `lightprobe`
+- [What does an app scan run when its NPC access check is switched on (the check behind the registry's functional.npc-interaction-access row, off by default)?](#tool-npcaccessprobe) — `npcaccessprobe`
 - [What does each candidate mod touch, which edit kinds does it and its key patches make, and which assets does it override?](#tool-modcensus.run) — `modcensus.run`
 - [What does each edited plane hide, by owner, in each rendered view of a plane-patch group?](#tool-planeassess.score) — `planeassess.score`
 - [What does the NPC access check say about each NPC use of an evaluation's arms, and what does it cost per room?](#tool-npcaccessprobe) — `npcaccessprobe`
@@ -5186,6 +5187,8 @@ Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprob
 **Which interior cells would the player and NPC access checks measure on this load order, with which uses, baselines and shapes?**
 
 **What does the NPC access check say about each NPC use of an evaluation's arms, and what does it cost per room?**
+
+**What does an app scan run when its NPC access check is switched on (the check behind the registry's functional.npc-interaction-access row, off by default)?**
 
 Before a reach run: count the cells whose combined order differs from a use's baseline, the uses and exclusions, and the shapes that could not be read; with --arm-orders, count the same between an evaluation's own two arms, with the measured set, previous states, candidates per cell and locks the blame budget needs. It measures no reach and gives no verdict.
 

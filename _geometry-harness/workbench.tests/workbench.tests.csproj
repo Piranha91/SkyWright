@@ -35,6 +35,10 @@
     <None Include="fixtures\binder\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="fixtures\binder" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the findings lane's builder of hand-built access results, for the saved joined file (AccessSaved) -->
+    <Compile Include="$(SkyWrightSrc)SkyWright.Engine.Tests\Access\Findings\AccessFindingsBuilder.cs" Link="AccessFindingsBuilder.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="System.IO" />
     <ProjectReference Include="..\workbench\workbench.csproj" />
     <ProjectReference Include="..\viewprobe\viewprobe.csproj" />

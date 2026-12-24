@@ -29,6 +29,13 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     /// <summary>For a navmesh row whose edge link names a triangle of the other navmesh: that triangle. Rows of one navmesh
     /// linking to one other navmesh differ only here, so the lists say it (item 46).</summary>
     internal int? OtherTriangle { get; init; }
+    /// <summary>For a broken navmesh link: the triangle it starts from, null when the check did not record it.</summary>
+    internal int? FromTriangle { get; init; }
+    /// <summary>Another broken link of this scan, in either load order, has this row's identity and starts from another triangle.</summary>
+    internal bool SharesIdentity { get; init; }
+    /// <summary>Why the scan cannot say whether the load order without the mods has this row too; null when it can, or when it
+    /// did not compare the two.</summary>
+    internal string? NotComparedWhy { get; init; }
     internal string? RefBaseEditorId { get; init; }
     internal string? OtherBaseEditorId { get; init; }
     /// <summary>The row's record as its conflict names it: its role (navmesh, placed-ref) and its label (its cell, for a
@@ -262,6 +269,7 @@ internal static class FindingWords
         {
             true => manual ? "new with the selected mods" : "new with the mods checked",
             false => "was there before",
+            null when f.Row.NotComparedWhy is { } unknown => unknown,
             null => manual ? "not compared with the load order without the selected mods" : "not compared with the load order without the mods checked",
         };
         var parts = new List<string> { isNew };

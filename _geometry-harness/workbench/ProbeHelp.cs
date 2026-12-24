@@ -259,5 +259,21 @@ internal static class ProbeHelp
 
             A seam is a mismatch in the data. It may be hidden under a rock or somewhere nobody walks, and none has yet been confirmed as visible in the game.
             """),
+
+        [AccessRows.NpcCheckId] = new(
+            "Asks whether an NPC who could walk to a chair, bed or other indoor object and use it before a change can still do so after it. A warning names the change that stops them.",
+            """
+            NPCs find their way over the navmesh, a map of walkable ground, and need room for their body on the way and where they step up to an object. The check follows that ordinary walk twice: in your load order without the ticked mods, and again with them. An object NPCs could walk to and use before, and cannot now, is a loss.
+
+            For each loss it undoes the changes on the way, alone and together, until the walk is open again. What had to be undone is the warning, and everything else the same change blocks is listed under it, so one wall in front of twenty chairs is one warning.
+
+            A warning means the walk is blocked. In some tests in the game, Skyrim itself moved an NPC past the obstacle in a single frame and the NPC then sat down. The check still counts that walk as blocked, because the NPC did not walk it.
+
+            "Not settled" means the check could not measure the whole walk, so it says neither blocked nor clear. The reason is listed with the object: a model that could not be read, for example, or a gap so close to an NPC's width that the tests in the game do not say whether one fits.
+
+            Outdoor objects are not measured. The results have not yet been confirmed in the game on a real load order.
+            """),
+
+        [AccessRows.PlayerCheckId] = new("This check is not part of this version of SkyWright.", ""),
     };
 }

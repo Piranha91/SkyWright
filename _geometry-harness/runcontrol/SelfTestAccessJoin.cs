@@ -157,7 +157,7 @@ internal static class SelfTestAccessJoin
         public void Dispose() { try { Directory.Delete(D, true); } catch (IOException) { } }
     }
 
-    static string Npc(params string[] lost) => AccessJson.Write(Result(AccessCheckKind.NpcAccess, lost));
+    internal static string Npc(params string[] lost) => AccessJson.Write(Result(AccessCheckKind.NpcAccess, lost));
     static string Player(params string[] lost) => AccessJson.Write(Result(AccessCheckKind.PlayerAccess, lost));
 
     static string? Require(bool pass, string why) => pass ? null : why;
@@ -246,7 +246,24 @@ internal static class SelfTestAccessJoin
                                                            + "The player check was not planned in this run, so its uses are not in this view."), "the statement says: " + Ev.Str(b.Status!.Get("sentence")));
         });
 
-        test("access join A8: the manifest's numbers of a check that did not run are absent and say so, with either check off and with both", () =>
+        test("access join A12: interactions not settled are said and counted room by room in the manifest, with no warning beside them", () =>
+        {
+            using var b = new Bundle();
+            var clear = AccessJson.Read<AccessCheckResult>(Npc())!;
+            var open = clear with { Uses = clear.Uses.Select((u, i) => i == 0 ? u : u with
+            {
+                Cell = i == 1 ? "000C02:Chairs.esp" : "000C03:Chairs.esp",
+                Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right, Left"), ("target", u.Use.Target))),
+            }).ToList() };
+            b.Check(AccessJoinBundle.NpcCheck, "completed", AccessJson.Write(open));
+            AccessJoinBundle.Step(b.D, null, registry: BothChecks);
+            var rooms = Ev.OrEmpty(Ev.OrEmpty(b.Status!.Get("counts")).Get("notSettledByRoom"));
+            return Expect(b, "one-check", true)
+                ?? Require(Ev.Str(b.Status!.Get("sentence")).Contains("2 NPC interactions could not be settled", StringComparison.Ordinal), "the statement says: " + Ev.Str(b.Status!.Get("sentence")))
+                ?? Require(rooms.Count == 2 && Ev.Eq(rooms.Get("000C02:Chairs.esp"), 1L) && Ev.Eq(rooms.Get("000C03:Chairs.esp"), 1L), $"the manifest names {rooms.Count} room(s) with interactions not settled");
+        });
+
+        test("access join A8: the manifest's numbers of a check that did not run are absent and say so, with either check off and with no result at all", () =>
         {
             string Counts(Action<Bundle> build)
             {
@@ -261,7 +278,7 @@ internal static class SelfTestAccessJoin
             string? Is(string name, string want, Action<Bundle> build) => Counts(build) is var got && got == want ? null : $"{name}: {got}";
             return Is("player off", "warnings 0, lostUses 1, npcInteractions 0, playerInteractions none; the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01")))
                 ?? Is("NPC off", "warnings 0, lostUses 1, npcInteractions none, playerInteractions 0; the NPC check did not run", b => b.Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A01")))
-                ?? Is("both off", "warnings none, lostUses none, npcInteractions none, playerInteractions none; the NPC check did not run, the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "skipped", null));
+                ?? Is("neither with a result", "warnings none, lostUses none, npcInteractions none, playerInteractions none; the NPC check failed, the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "rejected(exit-nonzero)", null));
         });
 
         test("access join A9: a check this version of SkyWright does not have is stated as no part of it, never as not planned", () =>
@@ -281,6 +298,32 @@ internal static class SelfTestAccessJoin
             }
             return null;
         });
+
+        foreach (string off in new[] { "held-back", "not-opted-in", "skipped-user", "not-applicable" })
+            test($"access join A10: an access check the scan did not run ({off}) writes no joined file and says nothing", () =>
+            {
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, off, null);
+                var st = AccessJoinBundle.Step(b.D, null);
+                return Require(!AccessJoinBundle.Planned(b.D), "the bundle command would start its access join stage")
+                    ?? Require(!b.HasJoined && b.Status == null && st == null, "a scan without an access check got an access join: " + Ev.Str(b.Status?.Get("sentence")))
+                    ?? Require(b.Defects().Count == 0, "the verifier found: " + string.Join("; ", b.Defects()));
+            });
+
+        foreach (var (status, state, says) in new[]
+        {
+            ("rejected(stopped-by-you)", AccessProgramState.Stopped, "did not finish in this run"), ("stopped(deadline)", AccessProgramState.Stopped, "did not finish in this run"),
+            ("skipped-budget", AccessProgramState.Stopped, "did not finish in this run"), ("blocked(access-arms)", AccessProgramState.Failed, "could not be run in this run"),
+            ("rejected(exit-nonzero)", AccessProgramState.Failed, "failed in this run"),
+        })
+            test($"access join A11: an NPC check that ends {status} leaves no use and no count, and one sentence that says so", () =>
+            {
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, status, null);
+                AccessJoinBundle.Step(b.D, null);
+                var s = AccessJoinFile.Read(b.Joined).Saved;
+                return Expect(b, "one-check", true)
+                    ?? Require(s!.Receipts[0].State == state && s.Receipts[0].Why == $"The NPC check {says}, so its uses are not in this view.", $"the NPC check reads {s.Receipts[0].State}: {s.Receipts[0].Why}")
+                    ?? Require(s.Join.Rows.Count == 0 && s.CombinedWarnings == null, "a use or a combined count is in the view");
+            });
 
         test("access join A7: a result file changed after its receipt is stated as stale and its uses are not read", () =>
         {

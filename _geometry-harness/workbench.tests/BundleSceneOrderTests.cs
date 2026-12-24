@@ -34,7 +34,7 @@ public sealed class BundleSceneOrderTests : IDisposable
         var rest = new List<string> { "--profile", "Test Drive" };
         var (label, missing) = Workbench.Program.SceneOrder(dir, "baseline", rest);
         Assert.Equal("the bundle's profile", label);
-        Assert.Equal("the bundle does not carry arm 'baseline''s candidate file candidate-00-baseline.json.", missing);
+        Assert.Equal("The load order file these results were made from (candidate-00-baseline.json) is not in their candidates folder, so nothing in them can be checked again; put the file back there or scan again.", missing);
         Assert.Equal(new[] { "--profile", "Test Drive" }, rest);
     }
 
@@ -45,7 +45,7 @@ public sealed class BundleSceneOrderTests : IDisposable
         var rest = new List<string>();
         var (label, missing) = Workbench.Program.SceneOrder(dir, "baseline", rest);
         Assert.Equal("the bundle's profile", label);
-        Assert.Equal("the bundle's plan names no load order file for arm 'baseline'.", missing);
+        Assert.Equal("These results do not name the load order file they were made from (their plan.json has none for 'baseline'), so nothing in them can be checked again; scan again to make complete results.", missing);
         Assert.Empty(rest);
     }
 

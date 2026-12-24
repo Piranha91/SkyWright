@@ -24,7 +24,11 @@ public static class AccessJoinBundle
 
     static readonly AccessCheckKind[] Kinds = [AccessCheckKind.NpcAccess, AccessCheckKind.PlayerAccess];
 
-    /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it.</summary>
+    // the statuses of a check the scan did not run: left off, left out, or nothing for it to check
+    static bool NotRun(string status) => status is "not-opted-in" or "held-back" or "skipped" or "skipped-user" or "not-applicable" or "unknown-applicability" or "excluded";
+
+    /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it. The check is
+    /// planned on the scanned load order alone, so a scan leaves one entry.</summary>
     public static AccessCheckFile? FileOf(string d, AccessCheckKind kind)
     {
         var (check, name, exe, file) = Of(kind);
@@ -48,12 +52,14 @@ public static class AccessJoinBundle
         {
             var (state, why) = status switch
             {
-                "not-opted-in" or "skipped" or "not-applicable" or "unknown-applicability" or "excluded" =>
+                _ when NotRun(status) =>
                     (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
-                "planned" or "pending" or "running" or "interrupted" or "stopped" or "timed-out" =>
+                "planned" or "pending" or "running" or "interrupted" or "stopped" or "stopped(deadline)" or "skipped-budget" or "timed-out" or "rejected(stopped-by-you)" =>
                     (AccessProgramState.Stopped, $"The {name} did not finish in this run, so its uses are not in this view."),
                 _ when status.StartsWith("rejected(tool-changed", StringComparison.Ordinal) || status.StartsWith("rejected(evidence", StringComparison.Ordinal) =>
                     (AccessProgramState.Stale, $"The {name}'s result was made by another build or from inputs that changed, so its uses are not in this view."),
+                _ when status.StartsWith("blocked", StringComparison.Ordinal) =>
+                    (AccessProgramState.Failed, $"The {name} could not be run in this run, so its uses are not in this view."),
                 _ => (AccessProgramState.Failed, $"The {name} failed in this run, so its uses are not in this view."),
             };
             return f with { State = state, Why = why };
@@ -129,35 +135,24 @@ public static class AccessJoinBundle
         }
     }
 
-    /// <summary>The names the bundle's names step read for the access sentences; none when that step did not run or read none.</summary>
-    static AccessNames NamesOf(string d)
-    {
-        var doc = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "enrichment", "names", "names.json")));
-        var records = new Dictionary<string, AccessNamed>(StringComparer.Ordinal);
-        foreach (var (key, v) in Ev.OrEmpty(doc.Get("access"))) records[key] = new(Ev.G(v, "name") as string, Ev.G(v, "editorId") as string);
-        var mods = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (plugin, v) in Ev.OrEmpty(doc.Get("mods"))) if (Ev.G(v, "name") is string name) mods[plugin] = name;
-        return new AccessNames(records, mods);
-    }
-
-    /// <summary>Whether the run's ledger has an entry for either access check.</summary>
-    public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) != null);
+    /// <summary>Whether the run was to run either access check; a check left off is not one.</summary>
+    public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) is { State: not AccessProgramState.Skipped });
 
     static string Counted(AccessJoinResult j) =>
         $"{j.Totals.Warnings - j.Totals.HostedElsewhere} warning(s) of its own and {j.Totals.HostedElsewhere} counted under other checks' warnings, over {j.Totals.LostUses} blocked interaction(s)";
 
     static string Lower(string sentence) => sentence.Length == 0 ? sentence : char.ToLowerInvariant(sentence[0]) + sentence[1..];
 
-    /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run planned
-    /// neither access check and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
+    /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run ran
+    /// neither access check (none planned, or left off) and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
     public static PyDict? Step(string d, string? earlier, IReadOnlyList<string>? fixPlugins = null, PyDict? registry = null)
     {
         var found = Kinds.Select(k => FileOf(d, k)).ToList();
-        if (found.All(f => f == null) && earlier == null) return null;
+        if (found.All(f => f is null or { State: AccessProgramState.Skipped }) && earlier == null) return null;
         if (found.Any(f => f == null)) registry ??= Registry.Load(Checkout.Registry);
         var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess, Has(registry!, AccessCheckKind.NpcAccess));
         var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess, Has(registry!, AccessCheckKind.PlayerAccess));
-        var names = NamesOf(d);
+        var names = AccessNamesFile.In(d);
         var (others, whyNone, otherFiles) = OtherChecksOf(d, npc);
         var saved = AccessJoinStep.Make(npc, player, others, names, whyNone);
         PyDict manifest;
@@ -210,6 +205,12 @@ public static class AccessJoinBundle
             _ when saved.Receipts.All(r => r.State != AccessProgramState.Ran) => "Neither access check left a result to join, so the joined access file lists no use.",
             _ => $"The joined access file holds the {Of(j.Checks[0]).Name}'s results only: {Counted(j)}. {notIn?.Why ?? "The other check is not in this view."}",
         };
+        // what could not be settled is said beside the warnings, so no number of them reads as a clear result
+        var views = j.CheckViews.Prepend(j).ToList();
+        sentence = string.Join(" ", views.Select(v => v.Words?.NotSettled).Where(s => s is { Length: > 0 }).Prepend(sentence));
+        var openRooms = new PyDict();
+        foreach (var room in views.SelectMany(v => v.NotSettled).GroupBy(u => u.Cell, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.Ordinal))
+            openRooms[room.Key] = (long)room.Count();
         var m = PyValue.Dict(EnrichCommit.Load(PyPath.Join(d, "manifest.json")));
         if (!m.ContainsKey("enrichmentStatus")) m["enrichmentStatus"] = new PyDict();
         var st = new PyDict
@@ -221,7 +222,7 @@ public static class AccessJoinBundle
             {
                 ["warnings"] = OrNone(j.Totals.Warnings - j.Totals.HostedElsewhere), ["countedUnderOtherChecks"] = OrNone(j.Totals.HostedElsewhere), ["lostUses"] = OrNone(j.Totals.LostUses),
                 ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null, ["npcInteractions"] = (object?)(long?)j.Totals.NpcImpacts, ["playerInteractions"] = (object?)(long?)j.Totals.PlayerImpacts,
-                ["withoutNumber"] = j.WithoutNumber.Select(w => (object?)w).ToList(),
+                ["withoutNumber"] = j.WithoutNumber.Select(w => (object?)w).ToList(), ["notSettledByRoom"] = openRooms,
             },
         };
         PyValue.Dict(m["enrichmentStatus"])[Kind] = st;
@@ -257,7 +258,7 @@ public static class AccessJoinBundle
         }
         var npc = found[0] ?? AsSaved(AccessCheckKind.NpcAccess);
         var (others, whyNone, _) = OtherChecksOf(d, npc);
-        var again = AccessJoinStep.Make(npc, found[1] ?? AsSaved(AccessCheckKind.PlayerAccess), others, NamesOf(d), whyNone);
+        var again = AccessJoinStep.Make(npc, found[1] ?? AsSaved(AccessCheckKind.PlayerAccess), others, AccessNamesFile.In(d), whyNone);
         var want = again.Receipts;
         if (AccessJoinFile.Write(read.Saved) != AccessJoinFile.Write(again))
             defect("access-join-content", rel, "the joined file is not what the checks' results in this bundle give, so a use or a count in it may be wrong");
