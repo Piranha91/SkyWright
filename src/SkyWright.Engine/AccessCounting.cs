@@ -2,7 +2,8 @@ namespace SkyWright.Engine;
 
 /// <summary>The counts of a view or of a filtered part of it (plan 13.129 rulings 2 and 3): warnings and interactions apart.
 /// A warning hosted by another check's row is in <see cref="HostedElsewhere"/> and not in <see cref="Warnings"/>; its
-/// interactions are counted. A warning with NPC and player interactions is in <see cref="WithNpc"/>, in
+/// interactions are counted. A finding blocked inside one mod is no clash between mods, so neither it nor its interactions are
+/// counted. A warning with NPC and player interactions is in <see cref="WithNpc"/>, in
 /// <see cref="WithPlayer"/> and in <see cref="WithBoth"/>, and once in <see cref="Warnings"/>. A number of a check that is not in the view is
 /// null, never a zero. <see cref="OutsideFilter"/>: interactions of the warnings shown that the filter leaves out.</summary>
 public sealed record AccessCounts(int Warnings, int? WithNpc, int? WithPlayer, int WithBoth, int HostedElsewhere, int Interactions, int? Npc,
@@ -40,7 +41,7 @@ public static class AccessCounting
     internal static (int Warnings, int Hosted, int WithNpc, int WithPlayer, int WithBoth, int Npc, int Player, int Several, int Outside, int Doors)
         Tally(IReadOnlyList<AccessFinding> findings, Func<AccessUse, string?, bool> inside)
     {
-        var shown = findings.DistinctBy(f => f.FindingId).Select(f => (Finding: f, In: f.Impacts.Where(i => inside(i.Use, i.Cell)).ToList()))
+        var shown = findings.Where(f => f.InsideOneMod is null).DistinctBy(f => f.FindingId).Select(f => (Finding: f, In: f.Impacts.Where(i => inside(i.Use, i.Cell)).ToList()))
                             .Where(x => x.In.Count > 0).ToList();
         var own = shown.Where(x => x.Finding.HostedBy is null).ToList();
         bool Has((AccessFinding Finding, List<AccessImpact> In) x, AccessCheckKind k) => x.In.Any(i => i.Use.Kind == k);

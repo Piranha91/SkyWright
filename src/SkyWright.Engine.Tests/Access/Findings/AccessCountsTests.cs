@@ -41,6 +41,18 @@ public class AccessCountsTests
     }
 
     [Fact]
+    public void A_finding_blocked_inside_one_mod_is_no_warning_and_its_interactions_are_not_counted()
+    {
+        var j = Joined();
+        var inside = j.Warnings.Single(w => w.Impacts.Any(i => i.Use.Target == "000A02:Chairs.esp"));
+        var changed = j with { Warnings = j.Warnings.Select(w => w == inside ? w with { InsideOneMod = "Walls.esp" } : w).ToList() };
+        Assert.Equal(AccessCounting.Of(j with { Warnings = j.Warnings.Where(w => w != inside).ToList() }), AccessCounting.Of(changed));
+        Assert.Equal((2, 1), (AccessCounting.Of(changed)!.Warnings, AccessCounting.Of(changed)!.Interactions));
+        // one that another check's row also hosts is not counted there either
+        Assert.Equal(0, AccessCounting.Of(j with { Warnings = [inside with { InsideOneMod = "Walls.esp", HostedBy = "route-1" }] })!.HostedElsewhere);
+    }
+
+    [Fact]
     public void A_warning_counted_elsewhere_is_not_in_the_warnings_and_its_interactions_are_counted()
     {
         var c = AccessCounting.Of(Joined(new OtherCheckRow("route", "route-1", Blocks(Wall), null)))!;
