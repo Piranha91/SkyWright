@@ -1741,7 +1741,7 @@ internal sealed class Launcher : IAsyncDisposable
                 if (line.Warnings is { } n) per[line.CheckId] = n;
             int alone = AccessTally.CountedAlone(access, findings).Count;
             total += counts.Warnings + alone;
-            return new(per, total) { SharedAccess = counts.WithBoth, HostedAccess = counts.HostedElsewhere - alone, AccessWords = AccessTally.CountWords(access) };
+            return new(per, total) { SharedAccess = counts.WithBoth, HostedAccess = counts.HostedElsewhere - alone, AccessWords = string.Join(" ", new[] { AccessTally.CountWords(access), access.Words?.NotSettled }.Where(s => s is { Length: > 0 })) };
         }
         return new(per, total);
     }

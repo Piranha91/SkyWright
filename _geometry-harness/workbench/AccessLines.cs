@@ -3,9 +3,9 @@ using SkyWright.Engine;
 namespace Workbench;
 
 /// <summary>What a line of the access section is: its heading, a sentence about the view, a warning, one interaction under a
-/// warning, the modder's decision on the warning above it, a sentence about the interaction or warning above it, or the fold
-/// that shows a warning's other interactions.</summary>
-internal enum AccessLineKind { Heading, View, Warning, Decision, Interaction, Detail, Fold }
+/// warning, the modder's decision on the warning above it, a sentence about the interaction or warning above it, the fold
+/// that shows a warning's other interactions, or a sentence about interactions that are not settled, which are neither blocked nor clear.</summary>
+internal enum AccessLineKind { Heading, View, Warning, Decision, Interaction, Detail, Fold, NotSettled }
 
 /// <summary>One line of the access section. <paramref name="Finding"/>: the warning it belongs to; <paramref name="Target"/>
 /// and <paramref name="Cell"/>: the object and room it opens, null when it opens nothing.</summary>
@@ -63,8 +63,8 @@ internal static class AccessLines
             if (n.Words is { Length: > 0 } said) lines.Add(new(AccessLineKind.Interaction, said, null, n.Use.Target, n.Cell));
         if (!f.Any) Say(v.Words?.KeepAccess);
         var open = AccessTally.NotSettled(v, f);
-        Say(open.Words);
-        foreach (var g in open.Groups) lines.Add(new(AccessLineKind.Detail, g.Words.Text));
+        if (open.Words is { Length: > 0 } notSettled) lines.Add(new(AccessLineKind.NotSettled, notSettled));
+        foreach (var g in open.Groups) lines.Add(new(AccessLineKind.NotSettled, g.Words.Text));
         foreach (var one in v.CheckViews) View(one, expanded, decided, f, lines);
     }
 

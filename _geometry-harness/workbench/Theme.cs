@@ -12,6 +12,8 @@ internal static class Theme
     // A check SkyWright holds back (not validated yet): its name in this orange wherever it is shown (Piranha's item 33).
     // About 8:1 against Back, apart from the amber of a found count.
     internal const string HeldBack = "#FF9F43";
+    // What a check could not settle: neither the white of what is blocked nor the grey of what was measured clear. About 8:1 against Back.
+    internal const string NotSettled = "#C3A6FF";
     // A button that stops something (the Start page's Abort, Piranha's item 40): a filled red with white text, about 5.9:1.
     internal const string DangerFill = "#C42B1C";
 

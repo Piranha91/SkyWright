@@ -1092,14 +1092,16 @@ internal static class Shell
         if (l.Kind == AccessLineKind.Heading) return SectionItem(l.Text);
         bool opens = l.Kind is AccessLineKind.Fold or AccessLineKind.Warning || l.Target is not null;
         var text = Wrapped(l.Text);
-        text.Margin = new Thickness(l.Kind switch { AccessLineKind.View => 0, AccessLineKind.Decision => 28, AccessLineKind.Warning => 14, AccessLineKind.Detail when l.Finding is null => 14, _ => 28 }, 0, 0, 0);
+        text.Margin = new Thickness(l.Kind switch { AccessLineKind.View => 0, AccessLineKind.Decision => 28, AccessLineKind.Warning or AccessLineKind.NotSettled => 14, AccessLineKind.Detail when l.Finding is null => 14, _ => 28 }, 0, 0, 0);
         return new ListBoxItem
         {
             Content = text, Tag = l, Focusable = opens, IsHitTestVisible = opens,
             ContextMenu = l.Kind == AccessLineKind.Warning && AllWarnings(view).FirstOrDefault(w => w.FindingId == l.Finding) is { } warning ? AccessMenu(warning, view) : null,
             FontWeight = l.Kind == AccessLineKind.Warning ? FontWeights.SemiBold : FontWeights.Normal,
             FontStyle = l.Kind == AccessLineKind.Fold ? FontStyles.Italic : FontStyles.Normal,
-            Foreground = l.Kind is AccessLineKind.View or AccessLineKind.Detail ? Brushes.DarkGray : Theme.Brush(Theme.Text),
+            Foreground = l.Kind switch { AccessLineKind.View or AccessLineKind.Detail => Brushes.DarkGray, AccessLineKind.NotSettled => Theme.Brush(Theme.NotSettled), _ => Theme.Brush(Theme.Text) },
+            // a bar beside it too, so it is told apart without its colour
+            BorderBrush = l.Kind == AccessLineKind.NotSettled ? Theme.Brush(Theme.NotSettled) : null, BorderThickness = new Thickness(l.Kind == AccessLineKind.NotSettled ? 3 : 0, 0, 0, 0),
         };
     }
 
