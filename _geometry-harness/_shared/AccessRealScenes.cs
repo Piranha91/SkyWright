@@ -251,6 +251,9 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
         return (Over(arm, a), how);
     }
 
+    /// <summary>Every setup opened so far lets go of the rooms it read (<see cref="AccessReadArmView.ForgetRooms"/>).</summary>
+    public void ForgetRooms() { foreach (var v in _built.Values.Select(b => b.View).OfType<AccessReadArmView>()) v.ForgetRooms(); }
+
     readonly Dictionary<IReadOnlyList<ISkyrimModGetter>, CollisionLayerTable> _layers = new(ReferenceEqualityComparer.Instance);
 
     AccessArmBuild Over(string arm, AccessOpenedArm a, bool quiet = false)
@@ -389,6 +392,10 @@ public sealed class AccessReadArmView : IAccessArmView
         Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: read {Place(cell)} in {sw.Elapsed.TotalSeconds:0.00} s");
         return s;
     }
+
+    /// <summary>Lets go of every room read so far, for a run that judges room by room and is done with them: a room asked for
+    /// again is read again, the same.</summary>
+    public void ForgetRooms() { _scenes.Clear(); _views.Clear(); }
 
     public IReadOnlyList<AccessCandidateUse> Uses(string cell)
     {
