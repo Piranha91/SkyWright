@@ -108,8 +108,8 @@ internal sealed record AccessView(AccessBanner Banner, AccessCountKind CountKind
     /// <summary>The checks whose results are not in the view, each with why.</summary>
     public IReadOnlyList<AccessAbsentCheck> NotInView { get; init; } = [];
 
-    /// <summary>The result the rows came from, which the engine counts (<see cref="AccessTally"/>): the findings that raise a
-    /// warning only; null for a missing or unreadable result.</summary>
+    /// <summary>The result the rows came from, which the engine counts (<see cref="AccessTally"/>), as it was read; null for a
+    /// missing or unreadable result.</summary>
     internal AccessJoinResult? Source { get; init; }
 
     /// <summary>The names the scan read, for a sentence said again of part of what it was said of (<see cref="AccessTally.NotSettled"/>).</summary>
@@ -221,7 +221,7 @@ internal static class AccessRows
 
         return new AccessView(r.Verified ? AccessBanner.Joined : AccessBanner.OneCheckOnly, r.Verified ? AccessCountKind.Warnings : AccessCountKind.FindingsInThisCheck,
                               r.View, [], listed, hosted, notLost, inside, unattributed)
-        { Words = r.Words, NotSettled = r.NotSettledGroups, Source = r with { Warnings = r.Warnings.Where(f => f.InsideOneMod is null).ToList() } };
+        { Words = r.Words, NotSettled = r.NotSettledGroups, Source = r };
     }
 
     static AccessWarningRow Warning(AccessFinding f, IReadOnlyList<AccessRow> rows)

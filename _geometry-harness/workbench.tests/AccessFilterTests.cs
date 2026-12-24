@@ -74,9 +74,9 @@ public sealed class AccessFilterTests : IDisposable
     public void Under_a_room_only_that_rooms_interactions_not_settled_are_counted_and_explained()
     {
         var v = View();
-        Assert.Contains(AccessLines.Of(v, Nothing), l => l.Text.StartsWith("2 interactions could not be settled", StringComparison.Ordinal));
+        Assert.Contains(AccessLines.Of(v, Nothing), l => l.Text.StartsWith("2 NPC interactions could not be settled", StringComparison.Ordinal));
         var cellar = AccessLines.Of(v, Nothing, null, new(AccessSaved.Cellar, null)).Select(l => l.Text).ToList();
-        Assert.Contains(cellar, t => t.StartsWith("1 interaction could not be settled, for 1 reason", StringComparison.Ordinal));
+        Assert.Contains(cellar, t => t.StartsWith("1 NPC interaction could not be settled, for 1 reason", StringComparison.Ordinal));
         Assert.Single(v.NotSettled, g => cellar.Contains(g.Words.Text));
     }
 

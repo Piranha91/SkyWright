@@ -142,7 +142,7 @@ public class AccessLinesTests
         "It is not counted as a warning", "No warning lists", "counted under other checks", "with no single change found",
         "outside this filter", "was measured clear for", "could not be settled", "can walk to", "The player can reach", "Still blocked",
         "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use",
-        "some of these interactions", "did not come back", "NPC interaction", "player interaction", "in both numbers", "is not in this view",
+        "some of these interactions", "did not come back", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
         "one check only", "Neither access check", "warning about the same broken connection", "Whether this is the same problem as",
     ];
 

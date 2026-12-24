@@ -156,6 +156,10 @@ public class AccessRowsTests
         var v = AccessRows.Of(WithInsideOneModFinding());
         Assert.Equal(new[] { Route }, v.Warnings.Select(w => w.FindingId));
         Assert.Equal("access-finding:inside", Assert.Single(v.InsideOneMod).FindingId);
+        // the engine leaves it out of every count itself: the app hands it the result as it was read
+        Assert.Equal(["access-finding:inside", Route], v.Source!.Warnings.Select(w => w.FindingId).Order(StringComparer.Ordinal));
+        Assert.Equal((1, 20), (AccessTally.Of(v)!.Warnings, AccessTally.Of(v)!.Interactions));
+        Assert.Equal([Route], AccessTally.Filter(v, null, AccessRows.NpcCheckId).Warnings.Select(x => x.Warning.FindingId));
     }
 
     [Fact]

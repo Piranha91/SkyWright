@@ -175,7 +175,8 @@ public class AccessCountsTests
         Assert.Equal(3, per[AccessRows.NpcCheckId]);
         Assert.False(per.ContainsKey(AccessRows.PlayerCheckId));                 // not a line reading "0"
         Assert.Equal(3, total);                                                  // the one check's findings are in the total
-        Assert.Contains("the player check is not in this view", AccessTally.CountWords(v));   // and are said to be that check's
+        Assert.EndsWith($"; {Assert.Single(v.Source!.WithoutNumber)}.", AccessTally.CountWords(v));   // and the absent number says why, in the result's own words
+        Assert.Equal("the player check did not run", v.Source.WithoutNumber[0]);
         // a result with no count has no number on either line, and says why
         Assert.All(AccessTally.PerCheck(AccessRows.Missing("no joined file")), l => Assert.True(l.Warnings is null && l.NoNumber == "no joined file"));
     }

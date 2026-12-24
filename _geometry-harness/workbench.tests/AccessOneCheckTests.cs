@@ -57,8 +57,9 @@ public sealed class AccessOneCheckTests : IDisposable
         var lines = AccessLines.Of(v, Nothing);
         Assert.Equal([AccessLines.Heading, AccessSaved.PlayerSkipped, v.Words!.Warnings], lines.Take(3).Select(l => l.Text));
         var aboutPlayer = lines.Select(l => l.Text).Where(t => t.Contains("player", StringComparison.OrdinalIgnoreCase)).ToList();
-        Assert.Equal([AccessSaved.PlayerSkipped, v.Words.Warnings], aboutPlayer);
-        Assert.Contains("the player check is not in this view.", v.Words.Warnings);
+        Assert.Equal([AccessSaved.PlayerSkipped, v.Words.Warnings, v.Words.KeepAccess], aboutPlayer);
+        Assert.EndsWith("the player check did not run.", v.Words.KeepAccess);
+        Assert.Contains("the player check did not run.", v.Words.Warnings);
         Assert.All(aboutPlayer, t => Assert.DoesNotContain("0 ", t));
     }
 
