@@ -17,9 +17,9 @@ public sealed record AccessGameStep(float At, float Length, float Milliseconds, 
 
 /// <summary>One attempt as the lab recorded it: its game, round and guest (the NPC), what its walk did, the measured numbers (null
 /// where the attempt has none: an NPC that never set off reached nothing), the frame numbers its recording skips while the NPC was
-/// held and in the whole watch, the game's moves, and when the NPC sat (null: not in the watch).</summary>
+/// held and in the whole watch (null where the lab did not count them), the game's moves, and when the NPC sat (null: not in the watch).</summary>
 public sealed record AccessAttempt(string Game, string Round, int Guest, AccessAttemptWalk Walk, float? ApproachSpeed, float? ContactToMove, float? FarthestFromFace,
-                                   int SkippedWhileHeld, int SkippedInWatch, IReadOnlyList<AccessGameStep> Moves, float? SatAt)
+                                   int? SkippedWhileHeld, int? SkippedInWatch, IReadOnlyList<AccessGameStep> Moves, float? SatAt)
 {
     /// <summary>When the sit began, in s after the NPC was switched on ("sitBeganAt" in the file); null where none was read.</summary>
     public float? SitBeganAt { get; init; }
@@ -59,6 +59,7 @@ public sealed partial class AccessCalibration
     {
         [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcHeadRoom] = null,
         [AccessBehaviours.NpcWalkingGroundStrip] = null, [AccessBehaviours.NpcWalkingGroundMissingTriangles] = null, [AccessBehaviours.NpcWalkingGroundGap] = null,
+        [AccessBehaviours.NpcCorridorGap] = null, [AccessBehaviours.NpcNarrowing] = null,
     };
 
     /// <summary>The rows that say whether an NPC uses a seat: their attempts are counted by who sat, and they never answer for the walk.</summary>
@@ -89,7 +90,9 @@ public sealed partial class AccessCalibration
                                      && (k.Actor is null || claim.Actor is { } a && k.Actor.Matches(a))).ToList();
         if (stops != passes) return new(stops ? AccessWalkAnswer.Blocked : AccessWalkAnswer.Clear, null, at);
         return new(AccessWalkAnswer.Open, v.StrictHeldOpen ?? v.GenerousHeldOpen
-                   ?? Plain($"'{id}' at {Num(value)} {e.Unit} is open for this use: it lies between the values its trials settled."), at);
+                   ?? Plain($"'{id}' at {Num(value)} {e.Unit} is open for this use: "
+                            + (v.Band.Strict is null ? "its trials settled no value at which every NPC got past." : v.Band.Generous is null ? "its trials settled no value at which every NPC was stopped."
+                               : "it lies between the values its trials settled.")), at);
     }
 
     /// <summary>What followed the walk in the counts behind an answer, one entry for each count whose attempts are listed. It is
@@ -177,6 +180,7 @@ public sealed partial class AccessCalibration
 
     static AccessAttempt Attempt(JsonElement a, string id, string what, string source)
     {
+        int? Counted(string name) => a.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? Whole(name) : null;
         int Whole(string name) => a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) && n >= 0 ? n
             : throw Refuse(source, $"an attempt of {what} does not give its {name} as a whole number");
         float Need(JsonElement o, string name) => Number(o, name, $"an attempt of {what}", source) ?? throw Refuse(source, $"an attempt of {what} has a move by the game without its {name}");
@@ -196,7 +200,7 @@ public sealed partial class AccessCalibration
         if (walk != AccessAttemptWalk.Blocked && moves.Count > 0)
             throw Refuse(source, $"an attempt of {what} records a move by the game and does not say the walk was blocked");
         return new AccessAttempt(Str(a, "game", source), Str(a, "round", source), Whole("guest"), walk, Number(a, "approachSpeed", what, source), Number(a, "contactToMove", what, source),
-                                 Number(a, "farthestFromFace", what, source), Whole("skippedWhileHeld"), Whole("skippedInWatch"), moves, Number(a, "satAt", what, source))
+                                 Number(a, "farthestFromFace", what, source), Counted("skippedWhileHeld"), Counted("skippedInWatch"), moves, Number(a, "satAt", what, source))
                { SitBeganAt = Number(a, "sitBeganAt", what, source), SitFrom = Number(a, "sitFrom", what, source), Side = SideOf(a, what, source) };
     }
 

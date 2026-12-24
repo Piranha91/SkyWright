@@ -42,7 +42,7 @@ public partial class AccessCalibrationTests
         Assert.Equal(86, cal.Entries.Values.SelectMany(e => e.Counts).SelectMany(c => c.Attempts).Count(a => a.Game is "W3" or "W4"));
         // the numbers of one attempt, as the lab recorded them
         var box = Lane(cal, AccessBehaviours.NpcWallOnWalkingGround, "WBox").Attempts[0];
-        Assert.Equal(("W3", "1", 1, AccessAttemptWalk.Blocked, (float?)83.5916f, (float?)14.594f, (float?)61.54553f, 0, 0, (float?)30.791f),
+        Assert.Equal(("W3", "1", 1, AccessAttemptWalk.Blocked, (float?)83.5916f, (float?)14.594f, (float?)61.54553f, (int?)0, (int?)0, (float?)30.791f),
                      (box.Game, box.Round, box.Guest, box.Walk, box.ApproachSpeed, box.ContactToMove, box.FarthestFromFace, box.SkippedWhileHeld, box.SkippedInWatch, box.SatAt));
         Assert.Equal(new AccessGameStep(21.966f, 101.729f, 17, -0.006f, -23.249f, 78.48f, true, false), Assert.Single(box.Moves));
         // the figures the classes rest on
@@ -140,7 +140,7 @@ public partial class AccessCalibrationTests
         Assert.All(held, c => Assert.True(c.Class.StartsWith(apart, StringComparison.Ordinal) && c.Conditions.Count == 0 && c.Denominator == 1, c.Class));
         // no count mixes that game, or the two pairs, with one another
         Assert.All(cal.Entries.Values.SelectMany(e => e.Counts).Where(c => c.Lane is not null || c.AttemptsIn is not null), 
-                   c => Assert.Contains(string.Join(" ", c.Games.Select(g => g.Game)), new[] { "W3 W4", "S1 S2" }));
+                   c => Assert.Contains(string.Join(" ", c.Games.Select(g => g.Game)), new[] { "W3 W4", "S1 S2", "V4G1 V4G2" }));
     }
 
     [Fact]
