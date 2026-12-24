@@ -127,6 +127,37 @@ public static partial class SelfTestFinalize
             return PyValue.Len(left["checks"]) == 0 ? null : "waiting.json still names a check once the scan's checks ended";
         });
 
+        // waiting.json is what the scan page reads; no result rests on it, so whoever holds it open, the scan goes on
+        const string HeldOpen = "waiting.json could not be updated because another program has it open, so the scan page may show an older wait; the scan goes on";
+        foreach (var (reader, share) in new[] { ("a program that lets no one replace it", FileShare.Read), ("the scan page's own reader", FileShare.ReadWrite | FileShare.Delete) })
+            Case($"together: waiting.json held open by {reader} during the whole scan does not end the scan", () =>
+            {
+                using var t = new Temp();
+                string file = PyPath.Join(t.Root, GroupRun.WaitingFile);
+                File.WriteAllText(file, "{\"schema\": 1, \"checks\": []}");
+                using var held = new FileStream(file, FileMode.Open, FileAccess.Read, share);
+                var need = new Dictionary<string, double> { ["b"] = 3, ["c"] = 3, ["d"] = 6 };
+                var (p, raised, stdout) = RunGroups(t, groups, ms, need: need, free: GroupRun.ReserveGB + 5);
+                if (raised is not null) return $"the scan ended: {raised.GetType().Name}: {raised.Message}";
+                if (p.Exit.Count != 5 || p.Exit.Values.Any(e => e != 0)) return $"results {string.Join(",", p.Exit.Select(kv => kv.Key + "=" + kv.Value))}";
+                int said = stdout.Split(HeldOpen).Length - 1;
+                return share == FileShare.Read ? said == 1 ? null : $"the held file was said {said} time(s): {stdout}" : said <= 1 ? null : $"the held file was said {said} times";
+            });
+
+        Case("together: waiting.json held open for a moment is written once it is free, and nothing is said", () =>
+        {
+            using var t = new Temp();
+            string file = PyPath.Join(t.Root, GroupRun.WaitingFile);
+            File.WriteAllText(file, "{\"schema\": 1, \"checks\": [{\"checkId\": \"old\"}]}");
+            var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var release = Task.Run(() => { Thread.Sleep(60); held.Dispose(); });
+            var (_, raised, stdout) = RunGroups(t, groups, ms);
+            release.Wait();
+            if (raised is not null) return $"the scan ended: {raised.GetType().Name}: {raised.Message}";
+            if (stdout.Contains(HeldOpen)) return "a file held for a moment was said as held";
+            return File.ReadAllText(file).Contains("old") ? "the file still holds the old wait" : null;
+        });
+
         Case("together: a check whose child fails leaves the others of its group running, and each keeps its own result", () =>
         {
             using var t = new Temp();

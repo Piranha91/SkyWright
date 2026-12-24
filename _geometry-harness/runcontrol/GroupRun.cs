@@ -94,6 +94,7 @@ public static class GroupRun
         ex.Gate = gate;
         ex.Turns = turns;
         Exception? first = null;
+        var saidOnce = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             foreach (var group in groups)
@@ -135,7 +136,7 @@ public static class GroupRun
                         }), n));
                     }
                     var nowWaiting = first is null ? waiting : [];
-                    Publish(ex, nowWaiting, now);
+                    Publish(ex, nowWaiting, now, saidOnce);
                     foreach (var (check, n) in nowWaiting)
                         if (said.Add(Ev.Str(check["checkId"])))
                             Console.Out.WriteLine($"   waiting for memory: {Ev.Str(check["checkId"])} needs about {n:0.#} GB beside the checks running; "
@@ -158,13 +159,14 @@ public static class GroupRun
         {
             ex.Gate = null;
             ex.Turns = null;
-            Publish(ex, [], 0);
+            Publish(ex, [], 0, saidOnce);
         }
         if (first is not null) ExceptionDispatchInfo.Capture(first).Throw();
     }
 
+    // said: what this run has said once already
     // the checks waiting for memory, written whole each time it changes (the page reads it while the scan runs)
-    static void Publish(Executor ex, IReadOnlyList<(PyDict Check, double Need)> waiting, double free)
+    static void Publish(Executor ex, IReadOnlyList<(PyDict Check, double Need)> waiting, double free, HashSet<string> said)
     {
         string path = PyPath.Join(ex.Run, WaitingFile);
         if (waiting.Count == 0 && !File.Exists(path)) return;
@@ -178,8 +180,23 @@ public static class GroupRun
             }).ToList(),
         };
         string tmp = path + ".tmp";
-        File.WriteAllText(tmp, PyJson.Dumps(doc));
-        File.Move(tmp, path, overwrite: true);
+        for (int left = 5; ; left--)
+        {
+            try
+            {
+                File.WriteAllText(tmp, PyJson.Dumps(doc));
+                File.Move(tmp, path, overwrite: true);
+                return;
+            }
+            // another program (the scan page, a virus scanner, an editor) has the file open: a status file never ends the scan
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (left > 1) { Thread.Sleep(50); continue; }
+                if (said.Add(WaitingFile))
+                    Console.Out.WriteLine($"   {WaitingFile} could not be updated because another program has it open, so the scan page may show an older wait; the scan goes on");
+                return;
+            }
+        }
     }
 
     static double MeasureFreeGB()
