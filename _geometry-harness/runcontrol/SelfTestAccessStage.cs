@@ -60,7 +60,7 @@ public static partial class SelfTestFinalize
             {
                 StandIn.Fails => "[Console]::Error.WriteLine('npcaccessprobe could not finish: the marker table is not readable; check the named input and run it again.'); exit 2",
                 StandIn.Waits => "Set-Content (Join-Path $out 'npc-access.md') 'half'; Start-Sleep -Seconds 60; exit 0",
-                _ => $"Copy-Item -LiteralPath '{saved}' (Join-Path $out 'npc-access.json'); Set-Content (Join-Path $out 'npc-access.md') 'whole'; exit 0",
+                _ => $"[IO.File]::WriteAllText((Join-Path $out 'npc-access.json'), [IO.File]::ReadAllText('{saved}')); Set-Content (Join-Path $out 'npc-access.md') 'whole'; exit 0",
             });
             string shell = PyOrder.Fwd(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"));
             var opts = new PyDict { ["harness"] = Checkout.Harness, ["instance"] = instance, ["profile"] = "fixture", ["game"] = Path.Combine(Root, "game"),
