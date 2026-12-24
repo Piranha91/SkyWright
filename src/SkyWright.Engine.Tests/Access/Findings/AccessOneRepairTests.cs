@@ -114,6 +114,93 @@ public class AccessOneRepairTests
                      many.Words!.Notes);
     }
 
+    const string Several = "that warning was saved without the triangle its link starts from, and more than one of the broken links found here fits it";
+    static string StillOpen => $"Whether this is the same problem as another check's warning ({Broken().Title}) about this navmesh is still open, because {Several}.";
+
+    // the join as the bundle saves it and a reader opens it again
+    static AccessJoinResult Reopened(ResultBuilder npc, params OtherCheckRow[] rows)
+    {
+        AccessCheckFile file = new(AccessCheckKind.NpcAccess, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ResultText = AccessJson.Write(npc.Build()) };
+        AccessCheckFile none = new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = "The player check was not planned in this run." };
+        var saved = AccessJoinFile.Read(AccessJoinFile.Write(AccessJoinStep.Make(file, none, rows, AccessWordsTests.Names))).Saved!;
+        Assert.Null(AccessJoinFile.TotalsDisagreement(saved));
+        return saved.Join;
+    }
+
+    // the whole view and the view of one chair at a time: own warnings, hosted ones, interactions
+    static string Views(AccessJoinResult j, params string[] chairs) =>
+        string.Join("; ", new[] { AccessCounting.Of(j)! }.Concat(chairs.Select(c => AccessCounting.Of(j, (u, _) => u.Target.StartsWith(c, StringComparison.Ordinal))!))
+                          .Select(c => $"{c.Warnings} own {c.HostedElsewhere} hosted {c.Interactions} blocked"));
+
+    static AccessFinding With(AccessJoinResult j, string chair) => j.Warnings.Single(w => w.Units.Contains(Hall) && w.Impacts.Any(i => i.Use.Target.StartsWith(chair, StringComparison.Ordinal)));
+
+    static ResultBuilder TwoBreaks() =>
+        Npcs().Lost(Npc("000A01"), new Rep([Hall], Restores: [Link(from: 5)])).Lost(Npc("000A02"), new Rep([Hall], Restores: [Link(from: 6)]));
+
+    [Fact]
+    public void A_navmesh_warning_that_fits_two_breaks_hosts_neither_and_each_says_so()
+    {
+        var j = Reopened(TwoBreaks(), Broken());
+        Assert.Equal("2 own 0 hosted 2 blocked; 1 own 0 hosted 1 blocked; 1 own 0 hosted 1 blocked", Views(j, "000A01", "000A02"));
+        Assert.Equal((2, 0, 2), (j.Totals.Warnings, j.Totals.HostedElsewhere, j.Totals.LostUses));
+        Assert.All(j.Warnings, f =>
+        {
+            Assert.Equal($"host none; hosts []; refers [{Broken().Identity}]; open [{Broken().Identity}: {Several}]", Said(f));
+            Assert.Equal(["The same edit also breaks the way at another place, which is listed as a warning of its own.", StillOpen], f.Words!.Notes);
+        });
+        Assert.Equal("2 warnings list 2 interactions by NPCs; the player check did not run.", j.Words!.Warnings);
+        // a suspected warning is not listed under either
+        Assert.All(Join(TwoBreaks(), Broken() with { IsLead = true }).Warnings, f => Assert.Equal($"host none; hosts []; refers [{Broken().Identity}]; open []", Said(f)));
+    }
+
+    [Fact]
+    public void A_navmesh_warning_that_names_the_triangle_hosts_that_break_alone()
+    {
+        var j = Reopened(TwoBreaks(), Broken(from: 5));
+        Assert.Equal("1 own 1 hosted 2 blocked; 0 own 1 hosted 1 blocked; 1 own 0 hosted 1 blocked", Views(j, "000A01", "000A02"));
+        Assert.Equal((2, 1, 2), (j.Totals.Warnings, j.Totals.HostedElsewhere, j.Totals.LostUses));
+        Assert.Equal($"host {Broken().Identity}; hosts []; refers []; open []", Said(With(j, "000A01")));
+        Assert.Equal($"host none; hosts []; refers [{Broken().Identity}]; open []", Said(With(j, "000A02")));
+        Assert.Equal(["The same edit also breaks the way at another place, which is listed as a warning of its own.",
+                      $"Counted under another check's warning about the same broken connection: {Broken().Title}."], With(j, "000A01").Words!.Notes);
+        Assert.Equal(["The same edit also breaks the way at another place, which is listed as a warning of its own."], With(j, "000A02").Words!.Notes);
+        Assert.Equal("1 warning and 1 counted under other checks list 2 interactions by NPCs; the player check did not run.", j.Words!.Warnings);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(5)]
+    public void Two_chairs_behind_one_break_are_hosted_once_together(int? named)
+    {
+        var npc = Npcs().Lost(Npc("000A01"), new Rep([Hall], Restores: [Link(from: 5)])).Lost(Npc("000A02"), new Rep([Hall], Restores: [Link(from: 5)]));
+        var j = Reopened(npc, Broken(from: named));
+        Assert.Equal("0 own 1 hosted 2 blocked; 0 own 1 hosted 1 blocked; 0 own 1 hosted 1 blocked", Views(j, "000A01", "000A02"));
+        Assert.Equal((1, 1, 2), (j.Totals.Warnings, j.Totals.HostedElsewhere, j.Totals.LostUses));
+        var f = Assert.Single(j.Warnings);
+        Assert.Equal(Broken().Identity, f.HostedBy);
+        Assert.Equal([$"Counted under another check's warning about the same broken connection: {Broken().Title}."], f.Words!.Notes);
+        Assert.Equal("1 warning counted under other checks lists 2 interactions by NPCs; the player check did not run.", j.Words!.Warnings);
+    }
+
+    [Fact]
+    public void Every_break_the_navmesh_warning_could_be_about_counts_wherever_it_is_listed()
+    {
+        // the second break is mended by the other navmesh's edit
+        var two = Join(Npcs().Lost(Npc("000A01"), new Rep([Hall], Restores: [Link(from: 5)])).Lost(Npc("000A02"), new Rep([Landing], Restores: [Link(from: 6)])), Broken());
+        Assert.Equal("2 own 0 hosted 2 blocked", Views(two));
+        // it is one chair's further break inside the same warning
+        var inside = Join(Npcs().Lost(Npc("000A01"), new Rep([Hall], Restores: [Link(from: 5)])).Lost(Npc("000A02"), new Rep([Hall], Restores: [Link(from: 5), Link(from: 6)])), Broken());
+        Assert.Equal("1 own 0 hosted 2 blocked", Views(inside));
+        Assert.Equal([StillOpen], Assert.Single(inside.Warnings).Words!.Notes);
+        // it belongs to a repair that gives back one chair only and is listed under the warning
+        var partial = Join(Npcs().Lost(Npc("000A01"), new Rep([Hall], Restores: [Link(from: 5)]), new Rep([Landing], Restores: [Link(from: 6)]))
+                                 .Lost(Npc("000A02"), new Rep([Hall], Restores: [Link(from: 5)])), Broken());
+        Assert.Equal("1 own 0 hosted 2 blocked", Views(partial));
+        // a break that no edit of the warning's navmeshes mends is not one the warning could be about
+        var box = Join(Npcs().Lost(Npc("000A01"), new Rep([Hall], Restores: [Link(from: 5)])).Lost(Npc("000A02"), new Rep([Box], Restores: [Link(from: 6)])), Broken());
+        Assert.Equal("1 own 1 hosted 2 blocked", Views(box));
+    }
+
     [Fact]
     public void What_was_compared_is_in_the_saved_file()
     {

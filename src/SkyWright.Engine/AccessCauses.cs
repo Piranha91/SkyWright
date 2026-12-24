@@ -106,7 +106,7 @@ public static class AccessCauses
                             .Select(o => o.Finding.FindingId).Distinct().Order(StringComparer.Ordinal).ToList(),
         }).OrderBy(f => f.FindingId, StringComparer.Ordinal).ToList();
 
-        return new AccessFindings(findings, Rows(lost, findings));
+        return new AccessFindings(findings, Rows(lost, findings)) { Proved = lost.Values.SelectMany(u => u.Proved).ToList() };
     }
 
     /// <summary>Whether a use's outcome is a loss the findings own: lost, closed by each of two mods alone, or a claim of "out of

@@ -271,7 +271,11 @@ public sealed record AccessRow(string Identity, AccessUse Use, string Cause, str
 }
 
 /// <summary>What AccessCauses returns for one or more check results: the findings and the rows they own.</summary>
-public sealed record AccessFindings(IReadOnlyList<AccessFinding> Findings, IReadOnlyList<AccessRow> Rows);
+public sealed record AccessFindings(IReadOnlyList<AccessFinding> Findings, IReadOnlyList<AccessRow> Rows)
+{
+    /// <summary>Every proved repair of a lost use, with the connections it restores: a finding keeps only those all its uses share.</summary>
+    public IReadOnlyList<AccessRepair> Proved { get; init; } = [];
+}
 
 /// <summary>How a program's receipt stood when the bundle was made.</summary>
 public enum AccessProgramState { Ran, Skipped, Stopped, Stale, Absent, Failed }

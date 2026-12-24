@@ -9,7 +9,8 @@ namespace SkyWright.Engine;
 /// only; a combined count comes only from a verified join.</item>
 /// <item>(b) A finding is hosted by another check's row only when that row names exactly one of the finding's lost connections
 /// (<see cref="AccessConnections.Resolve"/>) and is about the same repair: every change of the finding is a navmesh the row's
-/// repair edits, or the object its connection names. A warning whose repair restores the connection with something else as
+/// repair edits, or the object its connection names. A row that fits more than one of the connections found, in whichever
+/// findings they are, hosts none of them. A warning whose repair restores the connection with something else as
 /// well keeps that something as its own warning. A row about another edit of the same navmesh record is a cross-reference,
 /// never a merge, and where the two could not be compared the finding says why. A lead is hosted under a proven finding and
 /// never hosts one; an absent host hides nothing.</item>
@@ -85,7 +86,9 @@ public static class AccessJoin
                                   IReadOnlyList<string> withoutNumber)
     {
         var grouped = AccessCauses.Findings(results);
-        var warnings = grouped.Findings.Select(f => Attach(f, grouped.Findings, otherRows)).ToList();
+        var others = otherRows.OrderBy(r => r.CheckId, StringComparer.Ordinal).ThenBy(r => r.Identity, StringComparer.Ordinal)
+                              .Select(r => (Row: r, FitsSeveral: FitsSeveral(r, grouped.Proved))).ToList();
+        var warnings = grouped.Findings.Select(f => Attach(f, others)).ToList();
         var uses = results.SelectMany(r => r.Uses.Where(u => u.Use.Kind == r.Kind)).ToList();
         var notLost = uses.Where(u => !AccessCauses.IsLoss(u) && u.Outcome.Kind is not (AccessOutcomeKind.Accessible or AccessOutcomeKind.NotAssessed))
                           .OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
@@ -117,8 +120,15 @@ public static class AccessJoin
         return joined with { Words = AccessWords.View(joined) };
     }
 
+    /// <summary>Whether a link row saved without its source triangle fits more than one distinct connection that a repair of the
+    /// row's navmeshes restores: it could then be about any of them, so it hosts no finding.</summary>
+    static bool FitsSeveral(OtherCheckRow row, IReadOnlyList<AccessRepair> proved) =>
+        row.LostConnection is { } named && named.Transition.From == AccessConnections.TriangleNotNamed
+        && proved.Where(r => r.Units.Any(u => Repairs(row, u))).SelectMany(r => r.Restores).Where(c => c.Problem() is null && c.Same(named))
+                 .Select(c => c.Key).Distinct(StringComparer.Ordinal).Count() > 1;
+
     /// <summary>Plan 2.9 "The join" (b) for one finding.</summary>
-    static AccessFinding Attach(AccessFinding f, IReadOnlyList<AccessFinding> all, IReadOnlyList<OtherCheckRow> otherRows)
+    static AccessFinding Attach(AccessFinding f, IReadOnlyList<(OtherCheckRow Row, bool FitsSeveral)> others)
     {
         string? host = null;
         var hosts = new List<string>();
@@ -126,9 +136,9 @@ public static class AccessJoin
         var refers = new List<string>(f.RefersTo);
         var open = new List<AccessNotCompared>();
         string? hostTitle = null;
-        foreach (var row in otherRows.OrderBy(r => r.CheckId, StringComparer.Ordinal).ThenBy(r => r.Identity, StringComparer.Ordinal))
+        foreach (var (row, fitsSeveral) in others)
         {
-            bool same = row.LostConnection is { } named && f.LostConnections.Count > 0 && AccessConnections.Resolve(named, f.LostConnections).Match is not null;
+            bool same = !fitsSeveral && row.LostConnection is { } named && f.LostConnections.Count > 0 && AccessConnections.Resolve(named, f.LostConnections).Match is not null;
             if (same && f.Units.All(u => Repairs(row, u)))
             {
                 // a lead is hosted under the proven finding; a proven row of another check hosts it (the first in order, only one)
@@ -141,7 +151,7 @@ public static class AccessJoin
             // another edit of the same navmesh record: a cross-reference, never a merge
             if (!f.Units.Any(u => u.Kind == RepairUnitKind.NavmeshRecord && Repairs(row, u))) continue;
             refers.Add(row.Identity);
-            if (!same && !row.IsLead && NotCompared(row, f) is { } why) open.Add(new(row.Identity, row.Title, why));
+            if (!same && !row.IsLead && NotCompared(row, f, fitsSeveral) is { } why) open.Add(new(row.Identity, row.Title, why));
         }
         return f with
         {
@@ -166,15 +176,16 @@ public static class AccessJoin
     public const string NoConnectionShown = "which broken connection this repair restores was not shown";
     public const string NoLinkShown = "which links to other navmeshes this repair restores was not shown";
     public const string SeveralFit = "it fits more than one of the connections this repair restores";
+    public const string SeveralWarningsFit = "that warning was saved without the triangle its link starts from, and more than one of the broken links found here fits it";
 
     /// <summary>Why a row about the same navmesh could not be compared with the finding, or null when it was compared and is
     /// about another connection.</summary>
-    static string? NotCompared(OtherCheckRow row, AccessFinding f) =>
+    static string? NotCompared(OtherCheckRow row, AccessFinding f, bool fitsSeveral) =>
         row.LostConnection is not { } named ? row.NotComparable
         : f.LostConnections.Count == 0 ? NoConnectionShown
         // edges inside one navmesh only: whether the repair restores a link to another navmesh too was left out, not answered
         : named.Kind == AccessConnectionKind.NavmeshLink && f.LostConnections.All(l => l.Kind != AccessConnectionKind.NavmeshLink) ? NoLinkShown
-        : f.LostConnections.Count(l => l.Problem() is null && l.Same(named)) > 1 ? SeveralFit : null;
+        : f.LostConnections.Count(l => l.Problem() is null && l.Same(named)) switch { 0 => null, 1 => fitsSeveral ? SeveralWarningsFit : null, _ => SeveralFit };
 
     static bool SameRecord(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
