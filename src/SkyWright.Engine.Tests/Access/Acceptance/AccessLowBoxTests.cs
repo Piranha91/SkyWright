@@ -72,8 +72,9 @@ public class AccessLowBoxTests
     public void A_slab_floating_30_units_over_the_floor_stops_both_bodies(string prefix, float deep) =>
         Assert.Equal("strict no, generous no", Across(prefix, deep, 16, underside: 30));
 
-    // a plate 30 to 40 u over the floor whose foot stands 12 u beside the place: the point the generous body is meets the plate
-    // alone, but the object it belongs to stands on the floor, so it is a step for both bodies; without the foot it floats
+    // a plate 30 to 40 u over the floor whose foot is 12 u beside the place and 1 u over the floor, so the floor is no part of the
+    // object: the point the generous body is meets the plate alone, but the object it belongs to reaches down past what floats, so
+    // it is a step for both bodies; without the foot it floats
     [Theory]
     [InlineData("Lbc", true, "strict stands, generous stands")]
     [InlineData("Lbd", false, "strict stopped, generous stopped")]
@@ -82,7 +83,7 @@ public class AccessLowBoxTests
         var s = new Scene(prefix);
         using var _s = s;
         var room = RealShapes.Plain(s, "Room");
-        if (foot) s.L(s.F.Master.Solid(room, new Vector3(190, 128, 0), new Vector3(20, 256, 40)), "foot");
+        if (foot) s.L(s.F.Master.Solid(room, new Vector3(190, 128, 1), new Vector3(20, 256, 39)), "foot");
         s.L(s.F.Master.Solid(room, new Vector3(208, 128, 30), new Vector3(16, 256, 10)), "plate");
         var cal = BodyRows.Shipped();
         var g = RealShapes.Ground(s, room, cal, BodyRows.Head(cal));
