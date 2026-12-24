@@ -90,7 +90,9 @@ public partial class AccessCalibrationTests
             {
                 var (answer, open) = cal.AnswerFor(id, Holding(conditions.Where(c => c != missing).ToArray()));
                 Assert.Null(answer);
-                Assert.Contains($"holds only under the condition of its trials '{missing}'", open, StringComparison.Ordinal);
+                // a row read by cases names every measured condition this use might have stated instead
+                Assert.Contains(missing, open, StringComparison.Ordinal);
+                Assert.Contains("so it is open here", open, StringComparison.Ordinal);
             }
             var k = cal.Entry(id).Counts[0];
             Assert.Equal((n, n, games), (k.Numerator, k.Denominator, k.Games.Count));
@@ -102,12 +104,15 @@ public partial class AccessCalibrationTests
     public void The_reviewers_games_are_their_own_counts_and_settle_only_what_they_hold()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        AccessVerdictBand Gap(float u, AccessPace? p = AccessPace.Walk) => cal.ForScope(AccessBehaviours.NpcWalkingGroundGap, new AccessScopeClaim(Pace: p, Value: u));
+        AccessVerdictBand Gap(float u, AccessPace? p = AccessPace.Walk) => cal.ForScope(AccessBehaviours.NpcWalkingGroundGap, new AccessScopeClaim(Pace: p, Value: u, Holds: ReviewersGap));
         Assert.Equal(new AccessBand(312, false, null, false), Gap(312).Band);
         Assert.Contains("throughout a 30-second watch", Gap(312).StrictHeldOpen, StringComparison.Ordinal);
         foreach (var v in new[] { Gap(256), Gap(313), Gap(400), Gap(312, null), Gap(312, AccessPace.Run) }) Assert.Equal(NoEnd, v.Band);
-        foreach (var id in new[] { AccessBehaviours.NpcWallFreeEnds, AccessBehaviours.SeatReservation, AccessBehaviours.SeatEntryOffWalkingGround })
-            Assert.Equal("open", cal.Entry(id).Status);
+        Assert.Equal("open", cal.Entry(AccessBehaviours.SeatReservation).Status);
+        // beside the lab's own settled layouts the reviewer's wall stays apart and says why
+        var wall = Assert.Single(cal.Entry(AccessBehaviours.NpcWallFreeEnds).Counts, c => c.Games.Any(g => g.Game == "useD2"));
+        Assert.Equal((0, 4, 0), (wall.Numerator, wall.Denominator, wall.Conditions.Count));
+        Assert.StartsWith("Another instrument: ", wall.HeldOpen, StringComparison.Ordinal);
         // every count that holds one of the reviewer's games says so, and holds none of this lab's
         var reviewers = new[] { "useG1b", "useG2c", "useD1b", "useD2", "edge150a", "edge150b", "edge200a", "edge200b" };
         var theirs = cal.Entries.Values.SelectMany(e => e.Counts).Where(c => c.Games.Any(g => reviewers.Contains(g.Game))).ToList();
@@ -118,14 +123,13 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
-    public void The_split_rows_of_the_walking_ground_and_the_seat_are_open()
+    public void The_split_rows_of_the_seat_are_open()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        foreach (var id in new[] { AccessBehaviours.NpcWalkingGroundStrip, AccessBehaviours.NpcWalkingGroundMissingTriangles, AccessBehaviours.NpcWalkingGroundUnlinkedEdges,
-                                   AccessBehaviours.NpcSeatUseFrontBlocker, AccessBehaviours.NpcSeatUseSideEntry, AccessBehaviours.NpcThickSolid })
-            Assert.Equal("open", cal.Entry(id).Status);
-        Assert.Contains("No thickness is named as a limit", cal.Entry(AccessBehaviours.NpcThickSolid).Known, StringComparison.Ordinal);
-        Assert.Equal([1, 1, 1], new[] { AccessBehaviours.NpcWalkingGroundStrip, AccessBehaviours.NpcWalkingGroundMissingTriangles, AccessBehaviours.NpcSeatUseFrontBlocker }
-                     .Select(id => cal.Entry(id).Counts.Max(c => c.Denominator)));
+        Assert.Equal("open", cal.Entry(AccessBehaviours.NpcSeatUseSideEntry).Status);
+        // the ten shapes tried once each settle nothing beside the one layout tried in both seat games
+        var once = cal.Entry(AccessBehaviours.NpcSeatUseFrontBlocker).Counts.Where(c => c.Games.Any(g => g.Game == "D2seatA1")).ToList();
+        Assert.Equal((10, 1), (once.Count, once.Max(c => c.Denominator)));
+        Assert.All(once, c => Assert.True(c.HeldOpen is not null && c.Conditions.Count == 0, c.Class));
     }
 }

@@ -105,7 +105,7 @@ public partial class AccessCalibrationTests
         var rows = cal.Entries.Values.Where(e => e.Layer == "SKYL_STATIC").ToList();
         Assert.Equal(5, rows.Count);
         Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.Supports));
-        Assert.Equal([(12, 12)], cal.Entry(AccessBehaviours.LayerStaticSupportsNpc).Counts.Select(c => (c.Numerator, c.Denominator)));
+        Assert.Equal([(4, 4), (12, 12)], cal.Entry(AccessBehaviours.LayerStaticSupportsNpc).Counts.Select(c => (c.Numerator, c.Denominator)));
         // the player's three rows follow the lab (plan 13.13): blocks the body from
         // C:/hc-runs/2026-12-21-interaction-access/lab/RESULTS-tables.md (P2 corridor; P3 ceiling) and RESULTS-b5.md (Screens by
         // collision layer), 14 of 14 stopped; supports from RESULTS-tables.md (control: flat run; Running jump onto a box ledge)
@@ -114,8 +114,8 @@ public partial class AccessCalibrationTests
             Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Player, effect));
         Assert.Equal([14, 95, 43], new[] { AccessBehaviours.LayerStaticBlocksPlayerBody, AccessBehaviours.LayerStaticSupportsPlayer, AccessBehaviours.LayerStaticStopsAim }
                      .Select(id => cal.Entry(id).Counts.Sum(c => c.Numerator)));
-        Assert.Equal(LayerAnswer.Open, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.BlocksBody));
-        Assert.Equal([AccessBehaviours.LayerStaticBlocksNpcBody], rows.Where(r => r.Status == "open").Select(r => r.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(LayerAnswer.Yes, cal.LayerEffect("SKYL_STATIC", AccessActorField.Npc, AccessLayerEffect.BlocksBody));
+        Assert.DoesNotContain(rows, r => r.Status == "open");
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public partial class AccessCalibrationTests
         Assert.Equal(Because("it has no entry for player.drop-no-damage"), Refused(ShippedWith("player.drop-no-damage", o => o["id"] = "player.drop-no-damage@C1")));
         Assert.Equal(Because("the count 'underside 16 u' of 'npc.float-wall' is not a whole number of trials out of a positive whole number"),
                      Refused(ShippedWith("npc.float-wall", o => o["counts"]!.AsArray().Single(c => (string?)c!["class"] == "underside 16 u")!["numerator"] = 9)));
-        Assert.Equal(Because("the open behaviour 'npc.walking-ground.strip' states a band end"),
+        Assert.Equal(Because("the points behaviour 'npc.walking-ground.strip' states a band end"),
                      Refused(ShippedWith("npc.walking-ground.strip", o => { o["generous"] = 40; o["generousInclusive"] = true; })));
         Assert.Equal(Because("it names an unknown behaviour 'npc.step-up@C1'"), Refused(ShippedWith("npc.step-up", o => o["id"] = "npc.step-up@C1")));
         var missing = Assert.Throws<AccessCalibrationException>(() => AccessCalibration.ReadFile(@"C:\no-such-folder-access\access-calibration.json")).Message;
@@ -214,7 +214,7 @@ public partial class AccessCalibrationTests
     {
         Assert.Equal(Because("the shipped behaviour 'npc.step-up' claims measured trials but gives no counts"),
                      Refused(ShippedWith("npc.step-up", o => o["counts"] = new System.Text.Json.Nodes.JsonArray())));
-        Assert.Equal(Because("the shipped behaviour 'layers.static.supports-npc' claims measured trials but gives no counts"),
+        Assert.Equal(Because("'layers.static.supports-npc' is marked settled, and no count of it holds at least four attempts across at least two games with the one outcome 'yes'"),
                      Refused(ShippedWith(AccessBehaviours.LayerStaticSupportsNpc, o => o["counts"] = new System.Text.Json.Nodes.JsonArray())));
     }
 
@@ -612,7 +612,9 @@ public partial class AccessCalibrationTests
 
     /// <summary>The NPC body the overhead ladder measured (lab/phaseD/OVERHEAD-TOTALS-H1H2.md, "standard"): an adult Nord,
     /// race height 1.03, its own height setting 1.0, no placed scale, under a flat underside, walking to a chair.</summary>
-    static readonly AccessActorScope LadderNpc = new(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+    static Mutagen.Bethesda.Plugins.FormKey RaceOf(uint id) => new(Mutagen.Bethesda.Plugins.ModKey.FromNameAndExtension("Skyrim.esm"), id);
+    static Mutagen.Bethesda.Plugins.FormKey NordRace => RaceOf(0x013746);
+    static readonly AccessActorScope LadderNpc = new(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk) { Race = NordRace, RaceName = "NordRace", Sex = AccessNpcSex.Male };
 
     /// <summary>The two 1.3 bodies the v4 fixture measured (lab/phaseD/HANDBACK-V4H1.md, HANDBACK-V4H2.md): own height 1.3 on
     /// the record, and placed scale 1.3 in the plugin; each its own entry, never merged (plan 13.69).</summary>
@@ -654,11 +656,11 @@ public partial class AccessCalibrationTests
         foreach (var at in new[] { 104f, 112f, 120f, 128f }) expected.Add((Own09Body, at, 0, 6, [("V4H1", 1), ("V4H2", 1), ("V4H3", 2), ("V4H4", 2)]));
         foreach (var at in new[] { 136f, 144f }) expected.Add((Own09Body, at, 4, 4, [("V4H3", 2), ("V4H4", 2)]));
         Assert.Equal(expected.Select(x => (x.Body, x.At, x.N, x.D, string.Join(" ", x.Games))),
-                     e.Counts.Where(c => c.At.Count > 0).Select(c => (c.Class[..c.Class.IndexOf(':')], c.At.Single(), c.Numerator, c.Denominator,
+                     e.Counts.Where(c => c.At.Count > 0 && c.Lane is null).Select(c => (c.Class[..c.Class.IndexOf(':')], c.At.Single(), c.Numerator, c.Denominator,
                                                                       string.Join(" ", c.Games.Select(g => (g.Game, g.Trials))))));
         Assert.All(e.Counts, c => Assert.Equal(ChairWalk, c.Scope?.Technique));
         // item 1f: the scope of the trials, carried by every count at a value and so by every settled end
-        Assert.All(e.Counts.Where(c => c.At.Count > 0), c => Assert.Equal(BeamTarget, c.Scope?.Target));
+        Assert.All(e.Counts.Where(c => c.At.Count > 0 && c.Lane is null), c => Assert.Equal(BeamTarget, c.Scope?.Target));
         // the attempts that lost samples, V4H3's unrecorded wall control and V4H3's round 3 are cited by no count
         foreach (var name in new[] { "PD5S120", "PD5N128", "PD5S128", "PD5Wall a2", "round 3", "a2", "a3", "re-entered", "order effect" })
             Assert.All(e.Counts, c => Assert.DoesNotContain(name, c.Class, StringComparison.Ordinal));
@@ -692,10 +694,13 @@ public partial class AccessCalibrationTests
 
         // every other body, and a caller that states none, gets the row open: race height, own height and placed scale apart
         string why = $"The ends of '{Q("npc.head-room")}' hold only for the NPC bodies its trials measured, each on its own counts ("
-                     + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 1 and placed scale 1.3, so load-time scale 1.339, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking"
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1.3, so load-time scale 1.339, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking; "
+                     + "an adult male of WoodElfRace, race height 0.98, own height setting 1 and placed scale 1, so load-time scale 0.98, under a flat underside, walking; "
+                     + "an adult male of HighElfRace, race height 1.08, own height setting 1 and placed scale 1, so load-time scale 1.08, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1.0485, so load-time scale 1.07996 by these numbers and 1.0815 as the game loaded it, under a flat underside, walking"
                      + "); this NPC's body was not measured, so neither end is settled for it.";
         var others = new (string Name, AccessScopeClaim? Claim)[]
         {
@@ -1444,6 +1449,7 @@ public partial class AccessCalibrationTests
     static System.Text.Json.Nodes.JsonObject BodyJson(AccessActorScope a) => new()
     {
         ["body"] = a.Body.ToString().ToLowerInvariant(), ["raceHeight"] = a.RaceHeight, ["ownHeight"] = a.OwnHeight, ["placedScale"] = a.PlacedScale,
+        ["race"] = a.Race?.ToString(), ["raceName"] = a.RaceName, ["sex"] = a.Sex?.ToString().ToLowerInvariant(),
         ["underside"] = a.Underside.ToString().ToLowerInvariant(), ["gait"] = a.Gait.ToString().ToLowerInvariant(),
     };
 
@@ -1452,7 +1458,7 @@ public partial class AccessCalibrationTests
         actor is System.Text.Json.Nodes.JsonArray list ? list[0]!.AsObject() : actor.AsObject();
 
     static bool IsStandardBody(System.Text.Json.Nodes.JsonNode? actor) =>
-        actor is null || ((double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
+        actor is null || (Math.Abs((double)actor["raceHeight"]! - 1.03) < 1e-6 && (double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
 
     /// <summary>The shipped head-room row with its scope listing <paramref name="bodies"/>: every count at a value keeps (or gets)
     /// the standard body and the counts of other bodies are dropped; then <paramref name="extra"/> are added, each a count of the
@@ -1504,8 +1510,8 @@ public partial class AccessCalibrationTests
         }
         // a body the row does not list gets the row open, even one between the listed bodies or with the same load-time scale
         string why = $"The ends of '{Q("npc.head-room")}' hold only for the NPC bodies its trials measured, each on its own counts ("
-                     + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking"
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking"
                      + "); this NPC's body was not measured, so neither end is settled for it.";
         foreach (var other in new[] { LadderNpc with { OwnHeight = 1.15f }, LadderNpc with { PlacedScale = 1.3f }, LadderNpc with { RaceHeight = 1.339f } })
         {
@@ -1644,7 +1650,10 @@ public partial class AccessCalibrationTests
             // the NPC games: every walk on its sit package
             ["stood at its start with its sit package running, the chair beyond the gap"] = AccessPace.Walk,
             ["stood at its start with its sit package running"] = AccessPace.Walk,
+            ["switched on with its sit package and no package evaluation, the chair beyond the gap"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair"] = AccessPace.Walk,
+            ["walked on its sit package from its start to the chair, watched for 45 s"] = AccessPace.Walk,
+            ["walked on its sit package from its start to the chair, watched for 60 s"] = AccessPace.Walk,
             ["walked on its sit package at a wall across the only way"] = AccessPace.Walk,
             ["walked on its sit package at the obstacle"] = AccessPace.Walk,
             ["walked on its sit package at a chair with a blocker before it"] = AccessPace.Walk,
@@ -1699,7 +1708,7 @@ public partial class AccessCalibrationTests
         var cal = ReadOrFail(File.ReadAllText(ShippedPath));
         const string id = "npc.corridor-gap";
         var e = cal.Entry(id);
-        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk) { Race = NordRace, RaceName = "NordRace", Sex = AccessNpcSex.Male };
         var holds = new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.ApproachOnCentreLine, AccessScopeConditions.FlatWall32Deep };
         Assert.Equal([24f, 28f, 32f, 36f, 40f, 44f, 48f, 56f, 64f], e.Counts.Select(k => k.At.Single()));
         Assert.Equal([0, 0, 0, 0, 0, 0, 4, 4, 4], e.Counts.Select(k => k.Numerator));
@@ -2269,7 +2278,7 @@ public partial class AccessCalibrationTests
         // line through a flat-faced wall 32 u deep; each condition missing or different reads open, saying which
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string id = AccessBehaviours.NpcCorridorGap;
-        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk) { Race = NordRace, RaceName = "NordRace", Sex = AccessNpcSex.Male };
         var both = new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.ApproachOnCentreLine, AccessScopeConditions.FlatWall32Deep };
         var settled = new AccessBand(44, false, 48, true);
         var open = new AccessBand(null, false, null, false);
