@@ -12,7 +12,7 @@ using SkyWright.Engine;
 public static class AccessUndoRun
 {
     public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration, string MarkerTable,
-                               IReadOnlySet<string> Cells, string? Readings, TimeSpan? Budget);
+                               IReadOnlySet<string> Cells, string? Readings, TimeSpan? Budget, AccessScreenRule Screen = AccessScreenRule.None);
 
     public static string Run(Input input, Action<string> log)
     {
@@ -39,7 +39,9 @@ public static class AccessUndoRun
             throw new InvalidDataException($"The combined setup could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
         var named = view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal);
         if (named.Count == 0) throw new InvalidDataException($"No interior room of the combined setup is named {string.Join(", ", input.Cells)}; give editor ids or form keys of interior rooms.");
-        var footprint = AccessFootprint.Of(source, calibration, AccessScreenRule.None, AccessLimits.Default.DoorFollowDepth, named, null, log);
+        var footprint = AccessFootprint.Of(source, calibration, input.Screen, AccessLimits.Default.DoorFollowDepth, named, null, log);
+        foreach (var cell in named.Order(StringComparer.Ordinal))
+            log($"   screen {input.Screen}: {view.Place(cell)} is {(footprint.Judged.Contains(cell) ? "judged" : footprint.Rooms.Screened.TryGetValue(cell, out var why) ? $"left out: {why}" : "not in question")}");
         double opened = clock.Elapsed.TotalSeconds;
         Held("the setups opened and compared");
 
@@ -61,7 +63,7 @@ public static class AccessUndoRun
         var bySearch = source.Undone.ToList();
 
         var md = new StringBuilder("# Changes put back, and what that costs\n\n");
-        md.AppendLine($"Arm orders `{input.ArmOrders}`; calibration `{input.Calibration}` (purpose {calibration.Purpose}); rooms {string.Join(", ", footprint.Judged.Select(view.Place))}. Other work may have run beside it.\n");
+        md.AppendLine($"Arm orders `{input.ArmOrders}`; calibration `{input.Calibration}` (purpose {calibration.Purpose}); screen {input.Screen}; rooms {string.Join(", ", footprint.Judged.Select(view.Place))}. Other work may have run beside it.\n");
         md.AppendLine("| measure | value |\n|---|---|");
         md.AppendLine($"| setups opened and compared (s) | {N(opened)} |\n| the check (s) | {N(check)} |\n| uses, lost | {result.Uses.Count}, {result.Uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.Lost)} |");
         md.AppendLine($"| cause searches, sets of changes tried, searches stopped at their budget | {result.Work.CauseSearches}, {result.Work.UndoSetsTried}, {result.Work.BudgetStops} |");
@@ -79,10 +81,33 @@ public static class AccessUndoRun
                           + $"{string.Join(" or ", u.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(Word))}] {r.Strength}"))} | {string.Join(" + ", u.Needed.Select(n => Word(n.Unit)))} | "
                           + $"{u.Search?.Candidates.Count} | {u.Search?.Measurements} | {u.Search?.Complete} | {u.Search?.StoppedAt?.Sentence} {u.Search?.StoppedAfterRepairs} {string.Join(" ", (u.Search?.UntestedUndos ?? []).Take(3).Select(x => x.Sentence))} |");
 
+        // the warnings are made from the result as it reads back from disk, so what is shown is what a reopened result gives
+        string saved = Path.Combine(input.Output, "undo-uses.json"), written = AccessJson.Write(result);
+        File.WriteAllText(saved, written);
+        var again = AccessJson.Read<AccessCheckResult>(File.ReadAllText(saved));
+        var warnings = AccessCauses.Findings([again]).Findings;
+        bool same = AccessJson.Write(again) == written && AccessJson.Write(warnings) == AccessJson.Write(AccessCauses.Findings([result]).Findings);
+        md.AppendLine($"\n## Warnings\n\n{warnings.Count} from the saved result `{saved}`, read again: {(same ? "the same uses, answers and warnings as before it was saved" : "NOT the same as before it was saved")}.\n\n| warning | change to put back | uses it lists | uses |\n|---|---|---|---|");
+        foreach (var f in warnings)
+            md.AppendLine($"| {f.Shape} | {string.Join(" or ", f.Units.Select(Word))} | {f.Impacts.Count} | {string.Join("; ", f.Impacts.Take(12).Select(i => $"{i.Use.Action} {view.Name(FormKey.Factory(i.Use.Target))} by {i.Use.ActorOrClass}"))} |");
+        log($"   {warnings.Count} warnings over {warnings.Sum(f => f.Impacts.Count)} uses; the saved result read again is {(same ? "the same" : "NOT the same")}");
+
+        md.AppendLine("\n## Each lost use with changes put back\n\nEvery row is the same NPC, the same thing it goes to and the same action as the loss, measured again.\n\n| use | named by | NPC starts from | put back | strict walk gets to | generous walk gets to | works again |\n|---|---|---|---|---|---|---|");
+        foreach (var u in again.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost))
+        {
+            string key = AccessIdentity.Use(u.Use);
+            string starts = AccessActors.IsToken(u.Use.ActorOrClass) ? "the room's doors and the NPCs placed in it" : $"{view.Name(FormKey.Factory(u.Use.ActorOrClass))}'s own place";
+            foreach (var g in again.Measurements.Where(m => m.UseKey == key).GroupBy(m => string.Join(" + ", m.Undone.Select(Word))))
+            {
+                string To(AccessPass pass) => g.FirstOrDefault(m => m.Pass == pass) is not { } m ? "not measured" : m.AbortReason ?? (m.LastStep is { } s ? s.ToString() : "nowhere");
+                bool works = g.Any(m => m.Pass == AccessPass.Strict && m.Reached(u.Outcome.Step));
+                md.AppendLine($"| {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} by {u.Use.ActorOrClass} | {u.OriginName ?? "-"} | {starts} | {(g.Key.Length == 0 ? "nothing: the loss itself" : g.Key)} | {To(AccessPass.Strict)} | {To(AccessPass.Generous)} | {(g.Key.Length == 0 ? "-" : works ? "yes" : "no")} |");
+            }
+        }
+
         // the searches' part is on disk before the longer second part starts
         void Save() => File.WriteAllText(Path.Combine(input.Output, "undo.md"), md.ToString());
         Save();
-        File.WriteAllText(Path.Combine(input.Output, "undo-uses.json"), AccessJson.Write(result));
         var alone = new List<(bool Given, double Seconds, double Rooms)>();
 
         md.AppendLine("\n## Each change of the rooms put back alone\n\n| room | change | kind | given in (s) | its room read in (s) | answer |\n|---|---|---|---|---|---|");

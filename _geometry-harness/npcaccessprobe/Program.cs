@@ -149,7 +149,7 @@ try
     if (inputsOnly && !check) throw new InvalidDataException("--inputs-only goes with --check; leave it out of this run.");
     if (evaluated && !check) throw new InvalidDataException("--evaluated-rooms goes with --check; leave it out of this run.");
     if (roomsOnly && !evaluated) throw new InvalidDataException("--rooms-only lists the evaluation's own rooms; give --evaluated-rooms with it.");
-    if (values.ContainsKey("--screen") && !evaluated) throw new InvalidDataException("--screen goes with --evaluated-rooms; leave it out of this run.");
+    if (values.ContainsKey("--screen") && !evaluated && !undoCost) throw new InvalidDataException("--screen goes with --evaluated-rooms or --undo-cost; leave it out of this run.");
     if (coverage && (!evaluated || roomsOnly || values.ContainsKey("--saved-results") || values.ContainsKey("--screen")))
         throw new InvalidDataException("--screen-coverage compares the screens over an unscreened run, so it goes with --evaluated-rooms and without --rooms-only, --saved-results and --screen.");
     var screen = coverage ? AccessScreenRule.None : (values.GetValueOrDefault("--screen") ?? "shape") switch
@@ -189,7 +189,7 @@ try
         Directory.CreateDirectory(output);
         string said = AccessUndoRun.Run(new AccessUndoRun.Input(Need("--arm-orders"), instance, profile, game, output, values.GetValueOrDefault("--calibration") ?? Path.Combine(data, AccessCalibration.FileName),
                                                                 values.GetValueOrDefault("--primitive-solidity") ?? Path.Combine(data, "primitive-solidity.json"), cells, readings,
-                                                                Seconds("--budget") is { } most ? TimeSpan.FromSeconds(most) : null), Console.WriteLine);
+                                                                Seconds("--budget") is { } most ? TimeSpan.FromSeconds(most) : null, values.ContainsKey("--screen") ? screen : AccessScreenRule.None), Console.WriteLine);
         Console.WriteLine($"npcaccessprobe: {said}; {Path.Combine(output, "undo.md")}");
         return 0;
     }
