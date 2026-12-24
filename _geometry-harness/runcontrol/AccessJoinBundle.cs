@@ -27,16 +27,14 @@ public static class AccessJoinBundle
     // the statuses of a check the scan did not run: left off, left out, or nothing for it to check
     static bool NotRun(string status) => status is "not-opted-in" or "held-back" or "skipped" or "skipped-user" or "not-applicable" or "unknown-applicability" or "excluded";
 
-    /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it. The check runs once,
-    /// on the load order the scan is about; the entry of a setup it does not take (unsupported) is not a result.</summary>
+    /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it. The check is
+    /// planned on the scanned load order alone, so a scan leaves one entry.</summary>
     public static AccessCheckFile? FileOf(string d, AccessCheckKind kind)
     {
         var (check, name, exe, file) = Of(kind);
         var ledger = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "ledger.json")));
         var entries = Ev.OrEmpty(ledger.Get("entries")).Where(kv => Ev.Eq(Ev.G(kv.Value, "checkId"), check)).OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
-        entries.RemoveAll(kv => Ev.Eq(Ev.G(kv.Value, "status"), "unsupported"));
         if (entries.Count == 0) return null;
-        if (entries.Where(kv => !NotRun(Ev.Str(Ev.G(kv.Value, "status")))).ToList() is var run) entries = run.Count > 0 ? run : entries[..1];
         if (entries.Count > 1)
             return new(kind, AccessProgramState.Failed, "", "")
             { Why = $"The {name} has {entries.Count} entries in this run's ledger, so which of its results to join was not established." };

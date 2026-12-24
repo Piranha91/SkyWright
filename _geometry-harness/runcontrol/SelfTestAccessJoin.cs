@@ -82,10 +82,10 @@ internal static class SelfTestAccessJoin
         }
 
         /// <summary>One access check's ledger entry with this status, and, for a result text, its receipt and its output.</summary>
-        public Bundle Check(string checkId, string status, string? resultText, string consumed = "inputs-1", string arm = Arm)
+        public Bundle Check(string checkId, string status, string? resultText, string consumed = "inputs-1")
         {
-            string key = Ledger.Key(checkId, arm, null), exe = checkId == AccessJoinBundle.NpcCheck ? "npcaccessprobe" : "playeraccessprobe";
-            _entries[key] = new PyDict { ["checkId"] = checkId, ["armId"] = arm, ["part"] = null, ["status"] = status };
+            string key = Ledger.Key(checkId, Arm, null), exe = checkId == AccessJoinBundle.NpcCheck ? "npcaccessprobe" : "playeraccessprobe";
+            _entries[key] = new PyDict { ["checkId"] = checkId, ["armId"] = Arm, ["part"] = null, ["status"] = status };
             _tools[exe] = new PyDict { ["sha256"] = exe == "npcaccessprobe" ? "11" : "22" };
             if (resultText != null)
             {
@@ -228,19 +228,10 @@ internal static class SelfTestAccessJoin
                                                            + "The player check was not planned in this run, so its uses are not in this view."), "the statement says: " + Ev.Str(b.Status!.Get("sentence")));
         });
 
-        test("access join A8: a scan's ledger has an entry for each setup, and the one the check did not run on is not a second result", () =>
-        {
-            using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "unsupported", null, arm: "baseline").Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01"));
-            AccessJoinBundle.Step(b.D, null);
-            var s = AccessJoinFile.Read(b.Joined).Saved;
-            return Expect(b, "one-check", true)
-                ?? Require(s!.Receipts[0].State == AccessProgramState.Ran && s.Join.Totals.LostUses == 1, $"the NPC check reads {s.Receipts[0].State}: {s.Receipts[0].Why}");
-        });
-
         foreach (string off in new[] { "held-back", "not-opted-in", "skipped-user", "not-applicable" })
-            test($"access join A9: an access check the scan did not run ({off} on both setups) writes no joined file and says nothing", () =>
+            test($"access join A9: an access check the scan did not run ({off}) writes no joined file and says nothing", () =>
             {
-                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, off, null, arm: "baseline").Check(AccessJoinBundle.NpcCheck, off, null);
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, off, null);
                 var st = AccessJoinBundle.Step(b.D, null);
                 return Require(!AccessJoinBundle.Planned(b.D), "the bundle command would start its access join stage")
                     ?? Require(!b.HasJoined && b.Status == null && st == null, "a scan without an access check got an access join: " + Ev.Str(b.Status?.Get("sentence")))
@@ -255,7 +246,7 @@ internal static class SelfTestAccessJoin
         })
             test($"access join A10: an NPC check that ends {status} leaves no use and no count, and one sentence that says so", () =>
             {
-                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "unsupported", null, arm: "baseline").Check(AccessJoinBundle.NpcCheck, status, null);
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, status, null);
                 AccessJoinBundle.Step(b.D, null);
                 var s = AccessJoinFile.Read(b.Joined).Saved;
                 return Expect(b, "one-check", true)
