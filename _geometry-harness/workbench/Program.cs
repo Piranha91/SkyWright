@@ -104,7 +104,7 @@ internal static class Program
             // nothing to build a scene for: the results are listed in the window, and the Start tab stays usable
             Shell.WorklistCells = Array.Empty<string>(); Shell.CurrentRow = null; Shell.PendingLand = null;
             if (Shell.Window is not null) { Shell.FillConflicts(); Shell.FillFindings(); }
-            Shell.SetBanner($"None of these results names a placed object the 3D view can show, so no scene was opened; the {Shell.Ranked.Count} Conflicts and {Shell.Findings.Count} Findings rows are listed to read.");
+            Shell.SetBanner(NothingToOpen(Shell.Ranked.Count, Shell.Findings.Count, Shell.Bundle.Access is { } access ? Shell.AllWarnings(access).Count() : 0));
             return null;
         }
         var cells = SessionCells.From(new[] { first?.Row.Cell }.Concat(Shell.Ranked.Select(r => r.Row.Cell)),
@@ -166,6 +166,13 @@ internal static class Program
         rest.Add("--order"); rest.Add(cand);
         return ("the check's load order", null);
     }
+
+    /// <summary>Why results opened with no scene, and what is listed. An access warning opens nothing by itself (it can be of
+    /// many places); each interaction under it does.</summary>
+    internal static string NothingToOpen(int conflicts, int findings, int access) =>
+        access == 0 ? $"None of these results names a placed object the 3D view can show, so no scene was opened; the {conflicts} Conflicts and {findings} Findings rows are listed to read."
+        : "No scene was opened, because no Conflicts or Findings row names a placed object the 3D view can show. "
+          + (access == 1 ? "1 access warning is listed; click an interaction under it to see its place." : $"{access} access warnings are listed; click an interaction under one to see its place.");
 
     /// <summary>Open a bundle folder in the window that is already shown (the Open control): its rows fill the tabs and,
     /// when a row names a placed reference, its first cell is asked for as a scene. Needs the launcher's profile, or

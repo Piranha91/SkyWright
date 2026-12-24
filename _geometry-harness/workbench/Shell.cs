@@ -1089,7 +1089,7 @@ internal static class Shell
         };
     }
 
-    static IEnumerable<AccessWarningRow> AllWarnings(AccessView v) => v.All.Concat(v.CheckViews.SelectMany(x => x.All));
+    internal static IEnumerable<AccessWarningRow> AllWarnings(AccessView v) => v.All.Concat(v.CheckViews.SelectMany(x => x.All));
 
     /// <summary>The access section's lines now, each decided warning with the modder's decision under it.</summary>
     static IReadOnlyList<AccessLine> AccessLinesNow(AccessView access)

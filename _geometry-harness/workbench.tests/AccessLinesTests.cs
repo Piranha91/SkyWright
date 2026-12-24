@@ -147,6 +147,17 @@ public class AccessLinesTests
     ];
 
     [Fact]
+    public void Results_with_access_warnings_alone_say_that_they_are_listed_and_that_an_interaction_opens_its_place()
+    {
+        Assert.Equal("None of these results names a placed object the 3D view can show, so no scene was opened; the 2 Conflicts and 3 Findings rows are listed to read.",
+                     Workbench.Program.NothingToOpen(2, 3, 0));
+        Assert.Equal("No scene was opened, because no Conflicts or Findings row names a placed object the 3D view can show. 1 access warning is listed; click an interaction under it to see its place.",
+                     Workbench.Program.NothingToOpen(0, 0, 1));
+        Assert.Equal("No scene was opened, because no Conflicts or Findings row names a placed object the 3D view can show. 4 access warnings are listed; click an interaction under one to see its place.",
+                     Workbench.Program.NothingToOpen(2, 0, 4));
+    }
+
+    [Fact]
     public void No_access_sentence_is_written_in_the_apps_sources()
     {
         var root = ReviewSpeedPart2Tests.RepoRoot();
