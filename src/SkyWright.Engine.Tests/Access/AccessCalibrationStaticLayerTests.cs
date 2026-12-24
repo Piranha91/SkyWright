@@ -33,6 +33,15 @@ public partial class AccessCalibrationTests
         Assert.Contains($"does not agree with the attempts it names, lane WOpen of '{wall}'", Refused(Pointing("WOpen", 6, 3)), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void The_dais_record_is_told_as_it_was_seen_and_gives_no_single_step()
+    {
+        var e = AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.LayerStaticSupportsNpc);
+        Assert.DoesNotContain("on every approach", e.Known, StringComparison.Ordinal);
+        foreach (var says in new[] { "reached the top of the dais over its lower tiers on 12 of 12 approaches in one game", "Only the routes that led through crossed the whole dais", "about 160 u short of the centre", "gives no height for a single step" })
+            Assert.Contains(says, e.Known, StringComparison.Ordinal);
+    }
+
     /// <summary>TEST DATA ONLY, never shipped: the shipped file with the rows settled that keep the looser walk from testing solids,
     /// so that both walk passes test them. Read it with <c>AccessCalibration.Parse(bytes, name, allowTest: true)</c>, or write it to
     /// a file and use <c>AccessCalibration.ReadFile(path, allowTest: true)</c>. The seat figures are declared, not measured.</summary>

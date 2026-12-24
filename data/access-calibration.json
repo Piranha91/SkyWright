@@ -19426,10 +19426,10 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Q25 Part B: with the Council layout enabled, the walker climbed Obscure's council dais, whose collision is one 48 u SKYL_STATIC slab (collprobe), and walked across it on every approach.",
+      "known": "Older record (Q25, section 6), with the Council layout switched on: an NPC reached the top of the dais over its lower tiers on 12 of 12 approaches in one game; the dais is one 48 u high body of static collision with tiers at 16 and 32 u. Only the routes that led through crossed the whole dais; the walks aimed at its centre stopped about 160 u short of the centre, on the dais. The row gives no height for a single step: these walks do not show a step of 48 u taken at once.",
       "counts": [
         {
-          "class": "council dais (SKYL_STATIC slab 48 u), approaches from the west, east and south-west",
+          "class": "Q25, council dais (SKYL_STATIC, 48 u high, reached over its 16 and 32 u tiers), approaches from the west, east and south-west: reached the top",
           "numerator": 12,
           "denominator": 12,
           "scored": true
@@ -19438,7 +19438,7 @@
       "evidence": [
         "research record FLOOR-OFFSET-IN-GAME-2026-09-05, section 6"
       ],
-      "date": "2026-09-05",
+      "date": "2026-12-24",
       "owner": "Claude lab",
       "test": "reuse Q25 Part B",
       "withholds": "none"
