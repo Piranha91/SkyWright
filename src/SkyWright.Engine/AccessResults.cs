@@ -218,6 +218,9 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// the other uses the same repair gives back are listed with it.</summary>
     public IReadOnlyList<string> LoadDoors { get; init; } = [];
 
+    /// <summary>The connection the hosting row names: with <see cref="HostedBy"/> it tells that row from another one of the same identity.</summary>
+    public AccessConnection? HostConnection { get; init; }
+
     /// <summary>The title of the row that hosts this finding, as its check shows it, so the interactions can be listed under it.</summary>
     public string? HostTitle { get; init; }
 
@@ -328,6 +331,11 @@ public sealed record OtherCheckRow(string CheckId, string Identity, AccessConnec
     /// <summary>For a broken link: the navmesh it leads to, which a repair of the row may edit instead of
     /// <see cref="NavmeshRecord"/>, the navmesh that stores the link.</summary>
     public string? LinkedNavmesh { get; init; }
+
+    /// <summary>Whether the break is new with the selected mods (<see cref="AccessRowComparison"/>), and why, as the end of
+    /// "because ...". Only a new one, or one nobody compared, can host a finding.</summary>
+    public AccessRowStanding Standing { get; init; }
+    public string? StandingWhy { get; init; }
 
     /// <summary>Why the row cannot be compared with a lost connection, as the end of "because ..."; null when it can.</summary>
     public string? NotComparable { get; init; }

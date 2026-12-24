@@ -136,22 +136,25 @@ public static class AccessJoin
         var refers = new List<string>(f.RefersTo);
         var open = new List<AccessNotCompared>();
         string? hostTitle = null;
+        AccessConnection? hostConnection = null;
         foreach (var (row, fitsSeveral) in others)
         {
-            bool same = !fitsSeveral && row.LostConnection is { } named && f.LostConnections.Count > 0 && AccessConnections.Resolve(named, f.LostConnections).Match is not null;
+            bool fits = row.LostConnection is { } named && f.LostConnections.Count > 0 && AccessConnections.Resolve(named, f.LostConnections).Match is not null;
+            // a break that is not shown to be new with the selected mods is not counted among the new ones, so nothing is hidden under it
+            bool same = fits && !fitsSeveral && row.Standing is (AccessRowStanding.New or AccessRowStanding.NotCompared);
             if (same && f.Units.All(u => Repairs(row, u)))
             {
                 // a lead is hosted under the proven finding; a proven row of another check hosts it (the first in order, only one)
                 // 13.110 ruling 5: further proven rows naming the same connection are listed on it as cross-references
                 if (row.IsLead) hosts.Add(row.Identity);
-                else if (host is null) (host, hostTitle) = (row.Identity, row.Title);
+                else if (host is null) (host, hostTitle, hostConnection) = (row.Identity, row.Title, row.LostConnection);
                 else sameConnection.Add(row.Identity);
                 continue;
             }
             // another edit of the same navmesh record: a cross-reference, never a merge
             if (!f.Units.Any(u => u.Kind == RepairUnitKind.NavmeshRecord && Repairs(row, u))) continue;
             refers.Add(row.Identity);
-            if (!same && !row.IsLead && NotCompared(row, f, fitsSeveral) is { } why) open.Add(new(row.Identity, row.Title, why));
+            if (!same && !row.IsLead && (NotCompared(row, f, fitsSeveral) ?? (fits ? row.StandingWhy : null)) is { } why) open.Add(new(row.Identity, row.Title, why));
         }
         // two links can share one row identity (the navmesh check leaves the source triangle out of it): the host is not also a cross-reference
         foreach (var ids in new[] { hosts, sameConnection, refers }) ids.RemoveAll(id => id == host);
@@ -160,6 +163,7 @@ public static class AccessJoin
         {
             HostedBy = host,
             HostTitle = hostTitle,
+            HostConnection = hostConnection,
             NotCompared = open.DistinctBy(o => o.Row).OrderBy(o => o.Row, StringComparer.Ordinal).ToList(),
             Hosts = hosts.Distinct().Order(StringComparer.Ordinal).ToList(),
             RefersTo = refers.Distinct().Order(StringComparer.Ordinal).ToList(),

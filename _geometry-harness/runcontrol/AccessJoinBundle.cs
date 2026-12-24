@@ -89,13 +89,25 @@ public static class AccessJoinBundle
 
     /// <summary>The navmesh check's warnings for the load order the NPC check judged, read by that check's own format from the file
     /// its receipt names, or the sentence that says why there are none to compare.</summary>
-    public static (IReadOnlyList<OtherCheckRow> Rows, string? WhyNone, PyDict? From) OtherChecksOf(string d, AccessCheckFile npc)
+    public static (IReadOnlyList<OtherCheckRow> Rows, string? WhyNone, IReadOnlyList<PyDict> From) OtherChecksOf(string d, AccessCheckFile npc)
+    {
+        var (rows, whyNone, from) = NavmeshRowsOf(d, npc.Arm);
+        if (rows.Count == 0) return (rows, whyNone, from == null ? [] : [from]);
+        // the same check's result for the load order without the selected mods, which says which of the breaks are new
+        var plan = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "plan.json")));
+        string? baseline = Ev.Items(plan.Get("arms")).OfType<PyDict>().FirstOrDefault(a => Ev.Eq(a.Get("kind"), "baseline"))?.Get("armId") as string;
+        var (older, _, olderFrom) = baseline == null ? ([], null, null) : NavmeshRowsOf(d, baseline);
+        return (AccessRowComparison.Of(rows, olderFrom == null ? null : older, AccessRowComparison.NoBaseline), whyNone, new[] { from, olderFrom }.OfType<PyDict>().ToList());
+    }
+
+    /// <summary>The navmesh check's warnings for the load order of <paramref name="arm"/>, and the file they came from, null when none was read.</summary>
+    static (IReadOnlyList<OtherCheckRow> Rows, string? WhyNone, PyDict? From) NavmeshRowsOf(string d, string arm)
     {
         const string open = "so whether a warning here is about a connection that check also reports is not known.";
         var ledger = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "ledger.json")));
         // the check's own measurement of that load order, not its comparison parts
         var entry = Ev.OrEmpty(ledger.Get("entries")).OrderBy(kv => kv.Key, StringComparer.Ordinal)
-                      .FirstOrDefault(kv => Ev.Eq(Ev.G(kv.Value, "checkId"), NavmeshRowWords.CheckId) && Ev.Eq(Ev.G(kv.Value, "armId"), npc.Arm)
+                      .FirstOrDefault(kv => Ev.Eq(Ev.G(kv.Value, "checkId"), NavmeshRowWords.CheckId) && Ev.Eq(Ev.G(kv.Value, "armId"), arm)
                                             && Ev.G(kv.Value, "part") is null or "arm");
         if (entry.Key is not { } key || !EvalStore.IsTerminalOk(Ev.Str(Ev.G(entry.Value, "status"))))
             return ([], $"The navmesh check left no result for this load order in this run, {open}", null);
@@ -146,7 +158,7 @@ public static class AccessJoinBundle
         var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess, Has(registry!, AccessCheckKind.NpcAccess));
         var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess, Has(registry!, AccessCheckKind.PlayerAccess));
         var names = NamesOf(d);
-        var (others, whyNone, otherFile) = OtherChecksOf(d, npc);
+        var (others, whyNone, otherFiles) = OtherChecksOf(d, npc);
         var saved = AccessJoinStep.Make(npc, player, others, names, whyNone);
         PyDict manifest;
         try { manifest = EnrichCommit.Guard(d, Kind); }
@@ -158,7 +170,7 @@ public static class AccessJoinBundle
         var derived = new List<object?>();
         foreach (var f in new[] { npc, player })
             if (f.ResultPath != null && f.ResultSha256 != null) derived.Add(new PyDict { ["path"] = f.ResultPath, ["sha256"] = f.ResultSha256 });
-        if (otherFile != null) derived.Add(otherFile);
+        derived.AddRange(otherFiles);
         var outputs = new List<PyDict> { EnrichCommit.Row(FileRel, d, Kind, new PyDict { ["checkId"] = null, ["armId"] = null, ["derivedFrom"] = derived }) };
 
         PyDict? recheckStatus = null;

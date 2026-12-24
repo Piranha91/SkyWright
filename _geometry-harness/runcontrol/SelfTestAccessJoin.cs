@@ -116,8 +116,9 @@ internal static class SelfTestAccessJoin
             return this;
         }
 
-        /// <summary>The navmesh check's own measurement of the same load order, written by its own format.</summary>
-        public Bundle Navmesh(params Conflict[] found) => Navmesh("completed", Arm, "arm", found);
+        /// <summary>The navmesh check's own measurement of the same load order, written by its own format, and one of the load order
+        /// without the selected mods that found nothing.</summary>
+        public Bundle Navmesh(params Conflict[] found) => Navmesh("completed", "baseline", "arm", []).Navmesh("completed", Arm, "arm", found);
 
         public Bundle Navmesh(string status, string arm, string part, Conflict[] found)
         {
@@ -136,7 +137,8 @@ internal static class SelfTestAccessJoin
         void Save()
         {
             EnrichCommit.Write(PyPath.Join(D, "ledger.json"), new PyDict { ["entries"] = _entries });
-            EnrichCommit.Write(PyPath.Join(D, "plan.json"), new PyDict { ["planId"] = "p1", ["tools"] = _tools });
+            EnrichCommit.Write(PyPath.Join(D, "plan.json"), new PyDict { ["planId"] = "p1", ["tools"] = _tools,
+                ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline", ["kind"] = "baseline" }, new PyDict { ["armId"] = Arm, ["kind"] = "combined" } } });
             EnrichCommit.Write(PyPath.Join(D, "manifest.json"), _manifest);
         }
 
@@ -377,6 +379,32 @@ internal static class SelfTestAccessJoin
             foreach (var order in new Conflict[][] { [five, suspected], [suspected, five] })
                 if (NavmeshJoinRows.Of(new ConflictFile("navownprobe", "self-test", "", order)) is not [{ IsLead: false }]) return "a suspected row stands in for the measured one";
             return null;
+        });
+
+        test("access join N6: a bundle's breaks are compared with those without the selected mods, link by link, in either order", () =>
+        {
+            Conflict five = Link("EDGE-NOMATCH", 250, 5), six = Link("EDGE-NOMATCH", 250, 6), unnamed = Link("EDGE-IDX", 250, null);
+            string Blocked(params int[] from) => Repaired(id => id == "000A05" ? 5 : 6, [.. from.Select(f => ($"000A0{f}", new[] { TownNavmesh })), ("000A09", Array.Empty<RepairUnit>())]);
+            string? Says(string name, string npc, Conflict[]? before, Conflict[] now, string want)
+            {
+                foreach (bool turned in new[] { false, true })
+                {
+                    using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", npc).Navmesh("completed", Arm, "arm", turned ? [.. now.Reverse()] : now);
+                    if (before != null) b.Navmesh("completed", "baseline", "arm", turned ? [.. before.Reverse()] : before);
+                    AccessJoinBundle.Step(b.D, null);
+                    if (Expect(b, "one-check", true) is { } wrong) return $"{name}: {wrong}";
+                    var s = AccessJoinFile.Read(b.Joined).Saved!;
+                    string got = $"{AccessRowComparison.New(s.ComparedRows)} new; " + string.Join(", ", s.ComparedRows.Select(r => $"{r.Connection?.Transition.From} {r.Standing}"))
+                        + $"; {s.Join.Totals.Warnings - s.Join.Totals.HostedElsewhere} own, {s.Join.Totals.HostedElsewhere} hosted";
+                    if (got != want) return $"{name}: {got}";
+                }
+                return null;
+            }
+            return Says("none before, two now", Blocked(5, 6), [], [five, six], "2 new; 5 New, 6 New; 0 own, 2 hosted")
+                ?? Says("one before and the same now", Blocked(), [five], [five], "0 new; 5 AlreadyThere; 0 own, 0 hosted")
+                ?? Says("one before, another beside it now", Blocked(6), [five], [five, six], "1 new; 5 AlreadyThere, 6 New; 0 own, 1 hosted")
+                ?? Says("no starting triangle saved", Blocked(6), [unnamed], [unnamed], "0 new; not named CannotTell; 1 own, 0 hosted")
+                ?? Says("no result without the mods", Blocked(6), null, [six], "0 new; 6 CannotTell; 1 own, 0 hosted");
         });
 
         test("access join C1: with the navmesh check and the NPC check in a run and no player check, the warnings are as many as the repairs, before and after", () =>
