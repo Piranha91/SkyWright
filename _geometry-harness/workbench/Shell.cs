@@ -143,6 +143,8 @@ internal static class Shell
     static readonly TextBlock Banner = new() { Margin = new Thickness(6, 4, 6, 4), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold };
     /// <summary>The room and the check the access warnings are listed for; drawn only where the results give a choice.</summary>
     static readonly ComboBox AccessRoomBox = AccessBox("the room whose access warnings are listed"), AccessCheckBox = AccessBox("whose access warnings are listed");
+    static readonly TextBlock AccessFirstWords = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 6, 2) },
+                              AccessBetweenWords = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 2, 6, 2) };
     static readonly WrapPanel AccessFilterRow = AccessFilters();
 
     static ComboBox AccessBox(string tip)
@@ -155,8 +157,7 @@ internal static class Shell
     static WrapPanel AccessFilters()
     {
         var row = new WrapPanel { Margin = new Thickness(6, 2, 6, 2), Visibility = Visibility.Collapsed };
-        row.Children.Add(new TextBlock { Text = "Access warnings in", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 6, 2) });
-        row.Children.Add(AccessRoomBox); row.Children.Add(AccessCheckBox);
+        row.Children.Add(AccessFirstWords); row.Children.Add(AccessRoomBox); row.Children.Add(AccessBetweenWords); row.Children.Add(AccessCheckBox);
         return row;
     }
 
@@ -1121,6 +1122,8 @@ internal static class Shell
             var access = Bundle?.Access;
             AccessShown = new(Fill(AccessRoomBox, access is null ? [] : AccessTally.Rooms(access), AccessShown.Cell),
                               Fill(AccessCheckBox, access is null ? [] : AccessTally.Checks(access), AccessShown.CheckId));
+            (AccessFirstWords.Text, AccessBetweenWords.Text) = AccessFilter.BoxWords(AccessRoomBox.Items.Count > 0, AccessCheckBox.Items.Count > 0);
+            AccessBetweenWords.Visibility = AccessBetweenWords.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             AccessFilterRow.Visibility = AccessRoomBox.Items.Count + AccessCheckBox.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { _fillingAccess = false; }

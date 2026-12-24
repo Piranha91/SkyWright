@@ -123,6 +123,14 @@ public sealed class AccessFilterTests : IDisposable
     }
 
     [Fact]
+    public void The_words_before_the_boxes_fit_the_boxes_that_are_there()
+    {
+        Assert.Equal(("Access warnings in", ""), AccessFilter.BoxWords(rooms: true, checks: false));
+        Assert.Equal(("Access warnings for", ""), AccessFilter.BoxWords(rooms: false, checks: true));
+        Assert.Equal(("Access warnings in", "for"), AccessFilter.BoxWords(rooms: true, checks: true));
+    }
+
+    [Fact]
     public void Choosing_a_room_in_the_window_redraws_the_list_and_the_line_above_it_says_what_is_left_out()
     {
         using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessSaved.TwoRooms()), playerRan: false);

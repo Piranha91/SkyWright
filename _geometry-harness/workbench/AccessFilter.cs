@@ -12,6 +12,9 @@ internal sealed record AccessFilter(string? Cell, string? CheckId)
 {
     internal static readonly AccessFilter None = new(null, null);
 
+    /// <summary>The words before the room box and before the check box, for the boxes that are there.</summary>
+    internal static (string First, string Between) BoxWords(bool rooms, bool checks) => (rooms ? "Access warnings in" : "Access warnings for", rooms && checks ? "for" : "");
+
     internal const string AllRooms = "All rooms", AllChecks = "NPCs and the player", NpcsOnly = "NPCs", PlayerOnly = "The player";
 
     internal bool Any => Cell is not null || CheckId is not null;
