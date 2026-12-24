@@ -5218,15 +5218,19 @@ Modifiers (do not select a separate mode):
 - `--cells-file` — With --check: judge the rooms of a list file (its first column; # starts a comment), as --rooms-to-judge writes it.
 - `--census` — Walk the order (or, with --arm-orders, both arms) and write the census.
 - `--check` — Run the NPC access check on the arms an --arm-orders file names and write npc-access.json and npc-access.md.
+- `--compare-walks` — With --check: answer each use from the room table and by walking the room, and stop where the two differ.
+- `--diagnostic-calibration` — With --check: allow --calibration to be a test file; every page of the run is labelled diagnostic: test calibration.
 - `--entry` — With --write-arm-orders: the evaluation entry's entry.json, read only.
 - `--evaluated-rooms` — With --check: judge the rooms the evaluation's own two setups put in question (every room that differs and those behind its doors, in door windows and on named actors' ways), and write footprint.md and rooms.tsv: what the selected mods change, the rooms judged, reused, screened out and left open with why, the uses in each and the seconds each part took; with --cells or --cells-file, a sample of those rooms.
 - `--game` — Skyrim game folder, read only.
 - `--heartbeat` — With --check: seconds between the check's heartbeat lines (default 10).
 - `--help` — Show supported options.
+- `--input-shares` — With --check: also count, per judged room, the walking-ground samples whose surroundings differ between the setups.
 - `--inputs-only` — With --check: write inputs.txt (each judged room's inputs in every setup the check builds without an undo set: the combined, the previous and each selected mod on its own) and inputs.md (time and memory) instead of running the check, so two readings can be compared.
 - `--instance` — Mod Organizer instance folder, read only.
 - `--motion-cache` — With --arm-orders: the folder where each model file's access content (collision, layers, furniture markers) is kept by its hash and the engine build; default SKYWRIGHT_MOTION_CACHE_DIR or the local application data folder.
 - `--no-motion-cache` — With --arm-orders: keep no model access content on disk.
+- `--no-room-table` — With --check: walk the room for every use as before the room table, to compare its answers and time with the table's.
 - `--open-cost` — Write open-cost.md: the seconds, counts and held memory of each pass opening the candidate arm whole makes, and of reading the named rooms' placements alone; it measures and changes no reading.
 - `--order` — Optional candidate load order (the combined order), resolved by the shared load-order reader.
 - `--output` — Work folder for census.json and census.md; must be outside the instance and game.
