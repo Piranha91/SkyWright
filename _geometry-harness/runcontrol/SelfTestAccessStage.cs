@@ -160,7 +160,9 @@ public static partial class SelfTestFinalize
             var argv = s.Launched[0].Split('|');
             string After(string flag) => Array.IndexOf(argv, flag) is >= 0 and var i && i + 1 < argv.Length ? Path.GetFullPath(argv[i + 1]) : "(none)";
             if (!argv.Contains("--check") || argv.Contains("--order") || argv.Contains("--json")) return "the command line is " + s.Launched[0];
-            if ((Same("--arm-orders", After("--arm-orders"), orders) ?? Same("--output", After("--output"), result)) is { } wrong) return wrong;
+            if (!argv.Contains("--evaluated-rooms")) return "the check is not told to keep to the rooms the selected mods put in question: " + s.Launched[0];
+            if ((Same("--arm-orders", After("--arm-orders"), orders) ?? Same("--output", After("--output"), result)
+                ?? Same("--saved-results", After("--saved-results"), Path.Combine(s.OutDir, "saved"))) is { } wrong) return wrong;
             var a = AccessArmOrders.Read(orders);
             string mods = string.Join("; ", a.Selection.Select(m => $"{m.Mod} [{string.Join(",", m.Plugins)}] [{string.Join(",", m.Folders)}]"));
             if ((Same("the order without the mods", Path.GetFullPath(a.Previous.Candidate), s.Without) ?? Same("the scanned order", Path.GetFullPath(a.Candidate.Candidate), s.Selected)

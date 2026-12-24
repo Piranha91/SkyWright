@@ -836,8 +836,11 @@
         "commonFlags": true,
         "args": [
           "--check",
+          "--evaluated-rooms",
           "--arm-orders",
           "{armOrders}",
+          "--saved-results",
+          "{out}/saved",
           "--output",
           "{out}/{arm}"
         ],
