@@ -37,7 +37,11 @@ static class AccessHand
 
     public static AccessFinding Finding(string id, FindingShape shape, IReadOnlyList<RepairUnit> units, IReadOnlyList<AccessImpact> impacts,
                                         IReadOnlyList<string>? refersTo = null, string? hostedBy = null, string? insideOneMod = null) =>
-        new(id, shape, units, impacts, refersTo ?? [], hostedBy, insideOneMod);
+        new(id, shape, units, impacts, refersTo ?? [], hostedBy, insideOneMod)
+        { LostConnections = shape == FindingShape.RecordLevelCausesNotSeparated ? [] : [Broken] };
+
+    /// <summary>The broken place every finding made here names.</summary>
+    public static readonly AccessConnection Broken = AccessConnections.NavmeshEdge("000D01:Strip.esp", 1, 2, new(512, 64, 0), new(512, 128, 0));
 
     /// <summary>A joined result; the engine's totals are filled with zeros (the model counts from the warnings it lists, so a
     /// zero here can never show through).</summary>

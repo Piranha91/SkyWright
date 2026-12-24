@@ -2,9 +2,10 @@ using SkyWright.Engine;
 
 namespace Workbench;
 
-/// <summary>A member row whose stored decision no longer fits: its identity and the engine's two-part sentence
-/// (<see cref="SkyWright.Engine.AccessDecisions.ReopenBecause"/>).</summary>
-internal sealed record AccessMemberChange(string Identity, AccessSentence Why);
+/// <summary>A member row whose stored decision no longer fits: its identity and why, for a changed condition in the engine's words
+/// (<see cref="SkyWright.Engine.AccessDecisions.ReopenBecause"/>), for the place that broke in
+/// <see cref="AccessWarningDecisions.BreakChanged"/>'s.</summary>
+internal sealed record AccessMemberChange(string Identity, string Why);
 
 /// <summary>How a warning (or one interaction of it) stands against the stored decisions: decided only when every member row
 /// has a decision that applies; <paramref name="New"/> the members with no decision while others have one (new on this run);
@@ -42,7 +43,7 @@ internal static class AccessWarningDecisions
             // deciding the same warning again keeps the row's own earlier decision to restore, not the first group decision
             var replaced = prior is { Group: { } g } && g == w.FindingId ? prior.Replaced : prior;
             store.Put(new Decision(instance, profile, AccessRows.CheckOf(m.Kind), m.Identity, verdict, reason, when, new RowState(null, "", ""), [], "")
-            { Conditions = m.Conditions.ToList(), Group = w.FindingId, Replaced = replaced });
+            { Conditions = m.Conditions.ToList(), Breaks = m.Breaks.ToList(), Inputs = m.Inputs, Group = w.FindingId, Replaced = replaced });
         }
         return w.Members.Count;
     }
@@ -102,8 +103,23 @@ internal static class AccessWarningDecisions
         if (s.Standing == Standing.Applies) return verdict;
         var why = new List<string>();
         if (s.New.Count > 0) why.Add($"{s.New.Count} of {s.Members} not decided yet");
-        why.AddRange(s.Changed.Select(c => c.Why.Text).Distinct(StringComparer.Ordinal));
+        why.AddRange(s.Changed.Select(c => c.Why).Distinct(StringComparer.Ordinal));
         return $"{verdict} — reconsider: {string.Join("; ", why)}";
+    }
+
+    internal const string OtherBreak = "What is broken or blocked now is not what this decision was made for, so please decide again.";
+    internal const string BreakNotRecorded = "This decision was made before the broken or blocked place was recorded with it, so please confirm it for what is found now.";
+    internal const string BreakNotNamed = "The check could not name the broken or blocked place, so nothing shows that this decision still fits; please decide again.";
+
+    /// <summary>Why the decision is not known to be about what broke now, or null when it is. A row's identity names the
+    /// interaction and the changed record, and one record can break in another place later, so the places themselves are
+    /// compared. Where one is not named, only a check that read exactly the same plugins and files found the same.</summary>
+    static string? BreakChanged(Decision d, AccessMemberRow now)
+    {
+        if (d.Breaks is not { } then) return BreakNotRecorded;
+        bool same = then.ToHashSet(StringComparer.Ordinal).SetEquals(now.Breaks);
+        if (then.Count > 0 && now.Breaks.Count > 0) return same ? null : OtherBreak;
+        return same && d.Inputs is not null && d.Inputs == now.Inputs ? null : BreakNotNamed;
     }
 
     static AccessWarningStanding Of(DecisionStore store, string instance, string profile, IReadOnlyList<AccessMemberRow> members)
@@ -115,9 +131,10 @@ internal static class AccessWarningDecisions
         {
             if (store.FindExact(instance, profile, m.Identity) is not { } d) { undecided.Add(m); continue; }
             verdicts.Add(d.Verdict);
+            if (BreakChanged(d, m) is { } other) changed.Add(new AccessMemberChange(m.Identity, other));
             // the engine owns when an access decision no longer fits its row's conditions
             if (SkyWright.Engine.AccessDecisions.ReopenBecause(new AccessStoredDecision(m.Identity, d.Verdict, d.Conditions ?? []), m.Outcome) is { } why)
-                changed.Add(new AccessMemberChange(m.Identity, why));
+                changed.Add(new AccessMemberChange(m.Identity, why.Text));
         }
         int decided = members.Count - undecided.Count;
         if (decided == 0) return new(Standing.Undecided, null, 0, members.Count, [], []);

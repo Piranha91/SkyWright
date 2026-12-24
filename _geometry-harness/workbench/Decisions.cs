@@ -22,6 +22,14 @@ internal sealed record Decision(string Instance, string Profile, string CheckId,
     /// every other decision and in stores written before access decisions existed.</summary>
     public IReadOnlyList<SkyWright.Engine.AccessCondition>? Conditions { get; init; }
 
+    /// <summary>The broken or blocked places the access warning named when the decision was made (<see cref="AccessMemberRow.Breaks"/>);
+    /// empty when it named none; null in every other decision and in access decisions stored before they were recorded, which
+    /// ask to be confirmed.</summary>
+    public IReadOnlyList<string>? Breaks { get; init; }
+
+    /// <summary>What the access check had read when the decision was made (<see cref="AccessMemberRow.Inputs"/>).</summary>
+    public string? Inputs { get; init; }
+
     /// <summary>The access warning (finding id) whose group decision wrote this one; null for a decision on one row.</summary>
     public string? Group { get; init; }
 

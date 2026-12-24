@@ -17,6 +17,13 @@ internal enum AccessCountKind { Warnings, FindingsInThisCheck, None }
 internal sealed record AccessMemberRow(string Identity, string UseKey, AccessCheckKind Kind, AccessOutcome Outcome)
 {
     internal IReadOnlyList<AccessCondition> Conditions => Outcome.Conditions;
+
+    /// <summary>The broken or blocked places its warning names, by the engine's keys; empty when the result names none, or one
+    /// without the triangle it starts from, which is then no proof that a later one is the same.</summary>
+    public IReadOnlyList<string> Breaks { get; init; } = [];
+
+    /// <summary>The digest of the plugins and files its check read, from the joined file's receipt; null when it gives none.</summary>
+    public string? Inputs { get; init; }
 }
 
 /// <summary>One lost interaction listed under a warning, as fields and the engine's own sentences (<see cref="Words"/>, plan
@@ -177,18 +184,21 @@ internal static class AccessRows
 
     /// <summary>A saved join: its result, and the checks not in it with why, from the file's own receipts. A check the file
     /// holds no receipt of is not in the view either, and the view's own sentence says so.</summary>
-    internal static AccessView Of(AccessJoinSaved saved) => Of(saved.Join) with
+    internal static AccessView Of(AccessJoinSaved saved) =>
+        Of(saved.Join, saved.Receipts.Where(x => x.State == AccessProgramState.Ran && !string.IsNullOrEmpty(x.InputDigest))
+                            .GroupBy(x => x.Kind).ToDictionary(g => g.Key, g => g.First().InputDigest)) with
     {
         NotInView = saved.Receipts.Where(x => x.State != AccessProgramState.Ran).Select(x => new AccessAbsentCheck(x.Kind, x.State, x.Why))
             .Concat(new[] { AccessCheckKind.NpcAccess, AccessCheckKind.PlayerAccess }.Where(k => saved.Receipts.All(x => x.Kind != k))
                     .Select(k => new AccessAbsentCheck(k, AccessProgramState.Absent, null))).ToList(),
     };
 
-    internal static AccessView Of(AccessJoinResult r)
+    /// <summary><paramref name="inputs"/>: the digest of what each check read, where the result came with its receipts.</summary>
+    internal static AccessView Of(AccessJoinResult r, IReadOnlyDictionary<AccessCheckKind, string>? inputs = null)
     {
         // a refused join: no joined warning is listed or counted; each check's own findings stand in a view of that check
         if (r.Refusals.Count > 0)
-            return new(AccessBanner.Refused, AccessCountKind.None, r.View, r.Refusals, [], NoHosts, [], [], []) { CheckViews = r.CheckViews.Select(Of).ToList() };
+            return new(AccessBanner.Refused, AccessCountKind.None, r.View, r.Refusals, [], NoHosts, [], [], []) { CheckViews = r.CheckViews.Select(v => Of(v, inputs)).ToList() };
         // neither check left a result: nothing was measured, so nothing is counted
         if (r.Checks.Count == 0)
             return new(AccessBanner.NoCheck, AccessCountKind.None, r.View, [], [], NoHosts, [], [], []);
@@ -197,7 +207,7 @@ internal static class AccessRows
                               .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Identity, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
         var rows = r.Warnings.GroupBy(f => f.FindingId, StringComparer.Ordinal).Select(g => g.First())
                     .OrderBy(f => f.FindingId, StringComparer.Ordinal)
-                    .Select(f => (Finding: f, Row: Warning(f, byFinding.GetValueOrDefault(f.FindingId) ?? []))).ToList();
+                    .Select(f => (Finding: f, Row: Warning(f, byFinding.GetValueOrDefault(f.FindingId) ?? [], inputs))).ToList();
 
         var listed = rows.Where(x => x.Finding.InsideOneMod is null && x.Finding.HostedBy is null).Select(x => x.Row).ToList();
         var hosted = rows.Where(x => x.Finding.InsideOneMod is null && x.Finding.HostedBy is not null)
@@ -219,9 +229,12 @@ internal static class AccessRows
         { Words = r.Words, NotSettled = r.NotSettledGroups, Source = r };
     }
 
-    static AccessWarningRow Warning(AccessFinding f, IReadOnlyList<AccessRow> rows)
+    static AccessWarningRow Warning(AccessFinding f, IReadOnlyList<AccessRow> rows, IReadOnlyDictionary<AccessCheckKind, string>? inputs)
     {
-        var members = rows.Select(x => new AccessMemberRow(x.Identity, AccessIdentity.Use(x.Use), x.Use.Kind, x.Outcome)).ToList();
+        bool named = f.LostConnections.All(c => c.Problem() is null && !(c.Kind == AccessConnectionKind.NavmeshLink && c.Transition.From == AccessConnections.TriangleNotNamed));
+        IReadOnlyList<string> breaks = named ? f.LostConnections.Select(c => c.Key).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList() : [];
+        var members = rows.Select(x => new AccessMemberRow(x.Identity, AccessIdentity.Use(x.Use), x.Use.Kind, x.Outcome)
+                                         { Breaks = breaks, Inputs = inputs?.GetValueOrDefault(x.Use.Kind) }).ToList();
         var impacts = f.Impacts.GroupBy(i => AccessIdentity.Use(i.Use), StringComparer.Ordinal)
                                .Select(g => Impact(g.Key, g.First(), members))
                                .OrderBy(i => i.UseKey, StringComparer.Ordinal).ToList();

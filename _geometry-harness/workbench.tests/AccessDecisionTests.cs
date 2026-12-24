@@ -21,7 +21,7 @@ public sealed class AccessDecisionTests : IDisposable
     static AccessWarningRow W(AccessJoinResult r, string id) => AccessRows.Of(r).All.Single(w => w.FindingId == id);
 
     static Decision Own(string identity, string verdict, string checkId = AccessRows.NpcCheckId) =>
-        new(I, P, checkId, identity, verdict, "decided on its own", When.AddDays(-1), new RowState(null, "", ""), [], "");
+        new(I, P, checkId, identity, verdict, "decided on its own", When.AddDays(-1), new RowState(null, "", ""), [], "") { Breaks = [Broken.Key] };
 
     [Fact]
     public void Deciding_a_warning_writes_one_decision_per_member_row_under_its_identity_verbatim()
@@ -214,7 +214,7 @@ public sealed class AccessDecisionTests : IDisposable
         var c = Assert.Single(s.Changed);
         Assert.Equal(AccessIdentity.Row(changedUse, Nav.Cause), c.Identity);
         var expected = SkyWright.Engine.AccessDecisions.ReopenBecause(new AccessStoredDecision(c.Identity, "intentional", []), later.Rows.Single(x => x.Identity == c.Identity).Outcome);
-        Assert.Equal(expected, c.Why);
+        Assert.Equal(expected!.Text, c.Why);
         Assert.Empty(s.New);
     }
 
@@ -290,7 +290,7 @@ public sealed class AccessDecisionTests : IDisposable
         File.WriteAllText(StorePath, older);
         var d = Store().Find(I, P, "OVERLAP|000A77:HCWBTEST.ESP|000A78:HCWBTEST.ESP")!;   // the existing rows still ignore case
         Assert.Equal(("intentional", "kept", "a chair in a table"), (d.Verdict, d.Reason, d.Row.Summary));
-        Assert.Null(d.Conditions); Assert.Null(d.Group); Assert.Null(d.Replaced);
+        Assert.Null(d.Conditions); Assert.Null(d.Breaks); Assert.Null(d.Inputs); Assert.Null(d.Group); Assert.Null(d.Replaced);
         Assert.Equal(Standing.Applies, Decisions.CompareRow(d, new RowState("Holds", "a chair in a table", "b1")).Standing);
         // an access decision beside it leaves it as it was
         AccessWarningDecisions.Decide(Store(), I, P, W(WallForBoth(), Wall), "unsure", "", When);
