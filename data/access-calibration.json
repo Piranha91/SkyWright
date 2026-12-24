@@ -6510,14 +6510,14 @@
     {
       "id": "npc.wall-free-ends",
       "row": "NPC wall with free ends on intact walking ground: is it walked round (B-6)",
-      "quantity": "whether a package NPC walks round a wall that leaves a way round at its ends",
+      "quantity": "whether a package NPC walks round a wall or post that leaves a way round at its ends",
       "type": "category",
       "status": "open",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "The reviewer's instrument, one wall 600 u wide with both ends free, two mirrored approaches a game: both NPCs crossed through the wall and sat, and neither walked round, 0 of 4 over two games, while the player walked round both ends. This does not prove that every such detour is lost, so the row stays open.",
+      "known": "The reviewer's instrument, one wall 600 u wide with both ends free, two mirrored approaches a game: both NPCs crossed through the wall and sat, and neither walked round, 0 of 4 over two games, while the player walked round both ends. This does not prove that every such detour is lost, so the row stays open. This lab's game R1, one game, two attempts a lane, navmesh whole on both sides: walls 128, 256 and 600 u wide and a post 48 u wide standing across the straight way were not walked round, 8 of 8; the NPC was held at each and the game then moved it, past the post and into the walls. The same post 24 u to one side was met and then walked round, 2 of 2. So a solid met by a walking NPC does not show by itself that its walk is blocked.",
       "counts": [
         {
           "class": "reviewer's instrument, 600 u wall with free ends, NPCs A and B (useD1b 2, useD2 2): walked round (both crossed through the wall and sat; largest steps 100.1 to 110.3 u)",
@@ -6534,16 +6534,99 @@
               "trials": 2
             }
           ]
+        },
+        {
+          "class": "wall 128 u wide and 90 u deep across the straight way, both ends free (lane RW128, R1 2): walked round",
+          "lane": "RW128",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+        },
+        {
+          "class": "wall 256 u wide and 90 u deep across the straight way, both ends free (lane RW256, R1 2): walked round",
+          "lane": "RW256",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+        },
+        {
+          "class": "wall 600 u wide and 90 u deep across the straight way, both ends free (lane RW600, R1 2): walked round",
+          "lane": "RW600",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+        },
+        {
+          "class": "post 48 u square centred on the straight way (lane RPost, R1 2): walked round",
+          "lane": "RPost",
+          "numerator": 0,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+        },
+        {
+          "class": "the same post 24 u to the east, met first (lane RPostSide, R1 2): walked round",
+          "lane": "RPostSide",
+          "numerator": 2,
+          "denominator": 2,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
         }
       ],
       "evidence": [
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Access-56.md (What can be counted from my games)",
         "C:/hc-runs/2026-12-19-audit-finish/interact/useD1b/log.jsonl",
-        "C:/hc-runs/2026-12-19-audit-finish/interact/useD2/log.jsonl"
+        "C:/hc-runs/2026-12-19-audit-finish/interact/useD2/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-R1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-R1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/fixture/out-v6r/manifest.json"
       ],
-      "date": "2026-12-23",
+      "date": "2026-12-24",
       "owner": "Claude lab",
-      "test": "shorter walls with free ends in this lab's instrument",
+      "test": "game R2, the same lanes again",
       "withholds": "whether an NPC takes another way round a solid"
     },
     {

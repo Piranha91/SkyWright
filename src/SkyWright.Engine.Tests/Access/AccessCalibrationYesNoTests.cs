@@ -101,6 +101,19 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
+    public void The_one_game_of_free_ends_is_a_reading_and_settles_nothing()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.NpcWallFreeEnds);
+        var r1 = e.Counts.Where(c => c.Games.Any(g => g.Game == "R1")).ToList();
+        Assert.Equal([("RW128", 0, 2), ("RW256", 0, 2), ("RW600", 0, 2), ("RPost", 0, 2), ("RPostSide", 2, 2)], r1.Select(c => (c.Lane!, c.Numerator, c.Denominator)));
+        Assert.All(r1, c => Assert.Equal("One game only: the lab's rule asks for at least four attempts across at least two games.", c.HeldOpen));
+        Assert.Equal(("open", (string?)null, false), (e.Status, e.Answer, cal.IsSettled(e.Id)));
+        Assert.Null(cal.AnswerFor(e.Id, AccessScopeConditions.All).Answer);
+        Assert.Contains("met by a walking NPC does not show by itself that its walk is blocked", e.Known, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_reviewers_games_are_their_own_counts_and_settle_only_what_they_hold()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);

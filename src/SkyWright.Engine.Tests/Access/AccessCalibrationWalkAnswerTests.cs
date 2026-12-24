@@ -42,7 +42,8 @@ public partial class AccessCalibrationTests
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string[] clear = ["PDVG048", "PDVG056", "PDVG064", "SIsland start 2", "SOpen", "WMBeam136", "WOpen", "WS056", "WS064"];
-        foreach (var (id, c) in cal.Entries.Values.Where(e => !SeatRow(e.Id)).SelectMany(e => e.Counts.Where(c => c.Lane is not null).Select(c => (e.Id, c))))
+        // a reading held open answers for no walk
+        foreach (var (id, c) in cal.Entries.Values.Where(e => !SeatRow(e.Id)).SelectMany(e => e.Counts.Where(c => c.Lane is not null && c.HeldOpen is null).Select(c => (e.Id, c))))
         {
             var r = cal.WalkFor(id, UseOf(c));
             Assert.True((clear.Contains(c.Lane) ? AccessWalkAnswer.Clear : AccessWalkAnswer.Blocked) == r.Walk, $"{c.Lane}: the walk reads as {r.Walk}");

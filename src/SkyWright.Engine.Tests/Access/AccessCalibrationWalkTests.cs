@@ -140,7 +140,7 @@ public partial class AccessCalibrationTests
         Assert.All(held, c => Assert.True(c.Class.StartsWith(apart, StringComparison.Ordinal) && c.Conditions.Count == 0 && c.Denominator == 1, c.Class));
         // no count mixes that game, or the pairs and the island series, with one another
         Assert.All(cal.Entries.Values.SelectMany(e => e.Counts).Where(c => c.Lane is not null || c.AttemptsIn is not null), 
-                   c => Assert.Contains(string.Join(" ", c.Games.Select(g => g.Game)), new[] { "W3 W4", "S1 S2", "V4G1 V4G2", "I1 I2 I3" }));
+                   c => Assert.Contains(string.Join(" ", c.Games.Select(g => g.Game)), new[] { "W3 W4", "S1 S2", "V4G1 V4G2", "I1 I2 I3", "R1" }));
     }
 
     [Fact]
