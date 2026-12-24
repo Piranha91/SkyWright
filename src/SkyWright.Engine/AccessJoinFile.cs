@@ -230,7 +230,8 @@ public static class AccessJoinStep
     /// answered by <see cref="AccessRecheck.Of"/>, which takes the checks' own answers to earlier rows and never reads a repair
     /// from an absent row; a check that did not run cleanly answers nothing. Refused in one sentence when the earlier file
     /// cannot be read.</summary>
-    public static AccessRecheckRead Recheck(string earlierText, AccessCheckFile npc, AccessCheckFile player, string? earlierSha256 = null, AccessNames? names = null)
+    public static AccessRecheckRead Recheck(string earlierText, AccessCheckFile npc, AccessCheckFile player, string? earlierSha256 = null, AccessNames? names = null,
+                                            IReadOnlyList<string>? fixPlugins = null)
     {
         var earlier = AccessJoinFile.Read(earlierText);
         if (earlier.Saved is null) return new(null, earlier.Refusal);
@@ -248,7 +249,7 @@ public static class AccessJoinStep
                             AccessConfigurationIdentity.SideBySideOpen);
             return null;
         }
-        var r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration), names);
+        var r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration), names, fixPlugins);
         r = r with { Refusal = r.Refusal ?? unnamed };
         string sha = earlierSha256 ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(earlierText)));
         return new(new AccessRecheckSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.RecheckKind, sha, [ns, ps], r), null);

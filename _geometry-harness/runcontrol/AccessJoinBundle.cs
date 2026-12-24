@@ -8,7 +8,7 @@ namespace RunControl;
 /// <see cref="AccessJoinStep"/> (which calls <see cref="AccessJoin"/> and <see cref="AccessCauses"/>; nothing is grouped or
 /// counted here) and writes the joined file into the bundle as the enrichment <c>access-join</c>, with its statement in the
 /// manifest. Given an earlier joined file (bundle --access-base), it writes the recheck of every earlier row and warning beside
-/// it. A run that planned neither check gets nothing; a check not planned, skipped, stopped, stale, absent or failed is stated
+/// it; the plugins named as the fix (--access-fix) alone may differ between the two selections. A run that planned neither check gets nothing; a check not planned, skipped, stopped, stale, absent or failed is stated
 /// with its reason and leaves the other's results in a view of one check only. <see cref="Verify"/> is verify-bundle's rule
 /// for the joined file.</summary>
 public static class AccessJoinBundle
@@ -126,7 +126,7 @@ public static class AccessJoinBundle
 
     /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run planned
     /// neither access check and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
-    public static PyDict? Step(string d, string? earlier)
+    public static PyDict? Step(string d, string? earlier, IReadOnlyList<string>? fixPlugins = null)
     {
         var found = Kinds.Select(k => FileOf(d, k)).ToList();
         if (found.All(f => f == null) && earlier == null) return null;
@@ -155,7 +155,7 @@ public static class AccessJoinBundle
             if (before.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = before.Refusal };
             else
             {
-                var r = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, Hashing.Sha256File(earlier), names);
+                var r = AccessJoinStep.Recheck(File.ReadAllText(earlier), npc, player, Hashing.Sha256File(earlier), names, fixPlugins);
                 if (r.Saved == null) recheckStatus = new PyDict { ["status"] = "refused", ["sentence"] = r.Refusal };
                 else
                 {
@@ -167,7 +167,7 @@ public static class AccessJoinBundle
                         ["status"] = r.Saved.Recheck.Refusal != null ? "refused" : "rechecked",
                         ["sentence"] = r.Saved.Recheck.Refusal != null
                             ? $"The earlier joined access file was not compared with this one: {Lower(r.Saved.Recheck.Refusal.Established)}"
-                            : $"Every row and warning of the earlier joined access file was answered: {cleared} of {r.Saved.Recheck.Warnings.Count} warning(s) cleared.",
+                            : $"Every row and warning of the earlier joined access file was answered{(fixPlugins is { Count: > 0 } ? $", with {string.Join(", ", fixPlugins)} allowed to differ as the fix" : "")}: {cleared} of {r.Saved.Recheck.Warnings.Count} warning(s) cleared.",
                     };
                 }
             }

@@ -10,11 +10,12 @@ namespace SkyWright.Engine;
 /// row whose cause was not isolated and that now has isolated causes is reclassified and inherits no decision. Anything else,
 /// and a use the later result does not hold, is not measured: a missing row is never a repair.</item>
 /// <item>Two results of other configuration identities are never compared: the refusal says what differs, and every row of
-/// that check is not measured.</item>
+/// that check is not measured. Only the plugins named as the fix may differ between the two selections.</item>
 /// </list></summary>
 public static class AccessRecheck
 {
-    public static AccessRecheckResult Of(AccessJoinResult before, AccessCheckResult? npcAfter, AccessCheckResult? playerAfter, AccessNames? names = null)
+    public static AccessRecheckResult Of(AccessJoinResult before, AccessCheckResult? npcAfter, AccessCheckResult? playerAfter, AccessNames? names = null,
+                                         IReadOnlyList<string>? fixPlugins = null)
     {
         var words = AccessWords.Of((names ?? AccessNames.None).WithEarlier(before), before.Warnings);
         AccessSentence? refusal = null;
@@ -27,7 +28,7 @@ public static class AccessRecheck
                 notUsed[kind] = $"The {check} left no later result to compare, so whether the approach is clear is still open.";
                 return null;
             }
-            if (earlier is not null && after.Configuration is not null && AccessConfigurationIdentity.RefuseComparison(earlier, after.Configuration) is { } r)
+            if (earlier is not null && after.Configuration is not null && AccessConfigurationIdentity.RefuseComparison(earlier, after.Configuration, fixPlugins ?? []) is { } r)
             {
                 refusal ??= r;
                 notUsed[kind] = r.Text;
@@ -75,7 +76,7 @@ public static class AccessRecheck
         }
 
         var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words)).ToList();
-        return new AccessRecheckResult(rows, warnings) { Refusal = refusal, Members = before.Rows.Select(r => members[r.Identity]).ToList() };
+        return new AccessRecheckResult(rows, warnings) { Refusal = refusal, FixPlugins = fixPlugins ?? [], Members = before.Rows.Select(r => members[r.Identity]).ToList() };
     }
 
     /// <summary>A check's own answer; "no longer present" without its proof is not measured.</summary>
@@ -85,13 +86,13 @@ public static class AccessRecheck
     /// <summary>A recheck refused across configuration identities (plan 2.10): the two-part sentence of
     /// <see cref="AccessConfigurationIdentity.RefuseComparison"/>, or null when it may run. A result that names no
     /// configuration cannot be compared either.</summary>
-    public static AccessSentence? Refusal(AccessCheckResult before, AccessCheckResult after)
+    public static AccessSentence? Refusal(AccessCheckResult before, AccessCheckResult after, IReadOnlyList<string>? fixPlugins = null)
     {
         if (before.Kind != after.Kind)
             return new("The two results are of two different access checks.", AccessConfigurationIdentity.SideBySideOpen);
         if (before.Configuration is null || after.Configuration is null)
             return new($"The {(before.Configuration is null ? "earlier" : "later")} result does not name the configuration it ran on.", AccessConfigurationIdentity.SideBySideOpen);
-        return AccessConfigurationIdentity.RefuseComparison(before.Configuration, after.Configuration);
+        return AccessConfigurationIdentity.RefuseComparison(before.Configuration, after.Configuration, fixPlugins ?? []);
     }
 
     static RowStatus NotMeasured(AccessRow row) =>

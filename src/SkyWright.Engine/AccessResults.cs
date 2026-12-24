@@ -55,6 +55,11 @@ public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCal
     /// <summary>The arms compared and the selection record (plan 10R.2, the <c>--arm-orders</c> file).</summary>
     public AccessArmSelection? Arms { get; init; }
 
+    /// <summary>For a run that answers the rows of <see cref="Base"/>: the plugin files the caller names as the fix added or taken
+    /// away since, the only difference between the two selections that <see cref="AccessConfigurationIdentity.RefuseComparison(AccessConfigurationIdentity, AccessConfigurationIdentity, IReadOnlyList{string})"/>
+    /// lets pass. Empty: none was named.</summary>
+    public IReadOnlyList<string> FixPlugins { get; init; } = [];
+
     /// <summary>The scene source the check builds each arm and undo set from (plan 10R.7).</summary>
     public IAccessSceneSource? Scenes { get; init; }
 
@@ -398,6 +403,9 @@ public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> 
     /// <summary>Why a comparison was refused for some or all rows (another configuration identity), in two parts; those rows
     /// are answered not measured, never cleared.</summary>
     public AccessSentence? Refusal { get; init; }
+
+    /// <summary>The plugin files named as the fix, which alone were allowed to differ between the two selections.</summary>
+    public IReadOnlyList<string> FixPlugins { get; init; } = [];
 
     /// <summary>Every earlier row's state and sentence, in row order.</summary>
     public IReadOnlyList<AccessMemberRecheck> Members { get; init; } = [];

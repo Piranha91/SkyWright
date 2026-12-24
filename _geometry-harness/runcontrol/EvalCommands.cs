@@ -107,10 +107,12 @@ public static class EvalCommands
                 case "--mod-name": a.ModName.Add(Value()); break;
                 case "--no-names" when joined == null: a.NoNames = true; break;
                 case "--access-base": a.AccessBase = Value(); break;
+                case "--access-fix": a.AccessFix.Add(Value()); break;
                 default: throw new Refusal($"bundle does not take {flag}.");
             }
         }
         if (!run) throw new Refusal("bundle needs --run, the evaluation's RUN folder.");
+        if (a.AccessFix.Count > 0 && a.AccessBase == null) throw new Refusal(FixNeedsBase);
         try { return Bundle.Run(a); }
         catch (Exception ex) when (ex is PyError or KeyNotFoundException or InvalidCastException or FormatException or ArgumentException
             or IndexOutOfRangeException or IOException or UnauthorizedAccessException)
@@ -121,6 +123,8 @@ public static class EvalCommands
             return Exit.Refused;
         }
     }
+
+    internal const string FixNeedsBase = "bundle: --access-fix names a plugin added as the fix since an earlier run, so it needs --access-base with that run's joined access file.";
 
     public static int Run(string[] args)
     {

@@ -16,6 +16,9 @@ public sealed class BundleArgs
     /// <summary>An earlier joined access file (bundle --access-base): the access join step also writes the recheck of every
     /// earlier row and warning against this run's checks.</summary>
     public string? AccessBase;
+    /// <summary>The plugin files added or taken away as the fix since that earlier file (bundle --access-fix, once each): the only
+    /// difference between the two selections the recheck accepts.</summary>
+    public List<string> AccessFix = [];
     /// <summary>Another program's run folders whose files are written once and never changed, so the bundle hard-links
     /// them instead of copying (relative to the run); runcontrol's own command links none.</summary>
     public List<string> LinkedFolders = [];
@@ -259,7 +262,7 @@ public static class Bundle
                         access = new PyDict { ["status"] = "refused", ["sentence"] = "The access join was not run because the bundle does not verify (see its verify.json)." };
                     else
                     {
-                        access = AccessJoinBundle.Step(outDir, a.AccessBase);
+                        access = AccessJoinBundle.Step(outDir, a.AccessBase, a.AccessFix);
                         if (access != null && VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
                         {
                             const string msg = "the access join was written but the bundle no longer verifies; see its verify.json";
