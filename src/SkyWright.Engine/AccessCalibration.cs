@@ -319,7 +319,29 @@ public static class AccessScopeConditions
     /// <summary>The two pieces of walking ground each have their own vertices at the same places along the line, and no link joins
     /// them. Doubled vertices whose edges are still linked were not measured.</summary>
     public const string DoubledVerticesUnlinked = "the two pieces have doubled vertices at the same places along the line and no link joins them";
-    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+    // the seat lanes of games S1 and S2: one solid each before the front of the chair, on intact walking ground, the NPC coming straight at
+    // the front; u from the chair's centre as built to the solid's outer face. Each is that one layout and none lends another its answer.
+    /// <summary>Lane S101M: the static mesh solid, outer face 101 u out.</summary>
+    public const string MeshBeforeChair101 = "before the chair stands a static mesh 135.6 u wide and 54.1 u deep, its outer face 101 u from the chair's centre";
+    /// <summary>Lane S121T: the thin box, outer face 121 u out.</summary>
+    public const string ThinBoxBeforeChair121 = "before the chair stands a box 100 u wide and 34 u deep, its outer face 121 u from the chair's centre";
+    /// <summary>Lane S121D: the deep box, outer face 121 u out.</summary>
+    public const string DeepBoxBeforeChair121 = "before the chair stands a box 160 u wide and 94 u deep, its outer face 121 u from the chair's centre";
+    /// <summary>Lane S147: outer face 147 u out.</summary>
+    public const string BoxBeforeChair147 = "before the chair stands a box 100 u wide and 100 u deep, its outer face 147 u from the chair's centre";
+    /// <summary>Lane S167: outer face 167 u out.</summary>
+    public const string BoxBeforeChair167 = "before the chair stands a box 160 u wide and 140 u deep, its outer face 167 u from the chair's centre";
+    /// <summary>Lane S187: outer face 187 u out.</summary>
+    public const string BoxBeforeChair187 = "before the chair stands a box 160 u wide and 160 u deep, its outer face 187 u from the chair's centre";
+    /// <summary>Lane SRing: walls on all four sides, 96 u clear of the chair's collision.</summary>
+    public const string RingRoundChair157 = "walls 34 u thick close the chair in on all four sides, 96 u clear of it, their outer face 157 u from the chair's centre";
+    /// <summary>Lane SBox370: the chair inside one closed box.</summary>
+    public const string BoxOverChair370 = "the chair stands inside one closed box 370 u wide and 370 u deep, its outer face 185 u from the chair's centre";
+    /// <summary>The layouts whose solid stands before the seat itself. Such a solid's depth is no depth of an obstacle across the way: the
+    /// game's move may land inside it and the NPC still sit.</summary>
+    public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
+        { MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
         { NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }

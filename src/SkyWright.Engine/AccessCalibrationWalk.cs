@@ -18,7 +18,14 @@ public sealed record AccessGameStep(float At, float Length, float Milliseconds, 
 /// where the attempt has none: an NPC that never set off reached nothing), the frame numbers its recording skips while the NPC was
 /// held and in the whole watch, the game's moves, and when the NPC sat (null: not in the watch).</summary>
 public sealed record AccessAttempt(string Game, string Round, int Guest, AccessAttemptWalk Walk, float? ApproachSpeed, float? ContactToMove, float? FarthestFromFace,
-                                   int SkippedWhileHeld, int SkippedInWatch, IReadOnlyList<AccessGameStep> Moves, float? SatAt);
+                                   int SkippedWhileHeld, int SkippedInWatch, IReadOnlyList<AccessGameStep> Moves, float? SatAt)
+{
+    /// <summary>When the sit began, in s after the NPC was switched on ("sitBeganAt" in the file); null where none was read.</summary>
+    public float? SitBeganAt { get; init; }
+    /// <summary>How far from the chair's centre as built the NPC stood when its sit began, in u ("sitFrom" in the file); null where none was
+    /// read. It is never the distance to an entry of the seat, which stands somewhere else.</summary>
+    public float? SitFrom { get; init; }
+}
 
 /// <summary>The row and lane whose attempts a count is over, so that no attempt is written twice.</summary>
 public sealed record AccessAttemptsIn(string Row, string Lane);
@@ -34,7 +41,11 @@ public sealed record AccessWalkReading(AccessWalkAnswer Walk, string? Open, IRea
 /// <summary>What the lab recorded after the walk in one count, for the sentence that tells it: how many attempts, how many the game
 /// moved past the obstacle after a hold, how many it moved over the whole stretch at the start, how many NPCs sat, and in how many
 /// games. It never changes the walk's answer.</summary>
-public sealed record AccessAfterWalk(AccessCount Count, int Attempts, int MovedPastAfterHold, int MovedAtStart, int Sat, int Games);
+public sealed record AccessAfterWalk(AccessCount Count, int Attempts, int MovedPastAfterHold, int MovedAtStart, int Sat, int Games)
+{
+    /// <summary>How many attempts the game moved after a hold with every move landing inside the solid and none past it.</summary>
+    public int LandedInside { get; init; }
+}
 
 public sealed partial class AccessCalibration
 {
@@ -77,7 +88,8 @@ public sealed partial class AccessCalibration
     /// evidence for the sentence that tells it and no answer: the walk stays blocked where the game moved the NPC past.</summary>
     public IReadOnlyList<AccessAfterWalk> AfterWalk(AccessWalkReading walk) =>
         walk.Counts.Where(k => k.Attempts.Count > 0).Select(k => new AccessAfterWalk(k, k.Attempts.Count, k.Attempts.Count(MovedPastAfterHold), k.Attempts.Count(a => a.Moves.Any(m => m.AtStart)),
-                                                                                    k.Attempts.Count(a => a.SatAt is not null), GamesOf([k]))).ToList();
+                                                                                    k.Attempts.Count(a => a.SatAt is not null), GamesOf([k]))
+            { LandedInside = k.Attempts.Count(a => a.Moves.Any(m => !m.AtStart) && !MovedPastAfterHold(a)) }).ToList();
 
     /// <summary>Whether a count settles its own case by the lab's rule: scored, not held open, at least four attempts over at least
     /// two games, every one with the same outcome.</summary>
@@ -125,6 +137,8 @@ public sealed partial class AccessCalibration
         string lane = Str(c, "lane", source, optional: true);
         float? depth = Number(c, "depth", what, source);
         if (depth is <= 0) throw Refuse(source, $"{what} gives its depth as something other than a positive number of u");
+        if (depth is not null && conditions.Any(AccessScopeConditions.SolidAtTheSeat.Contains))
+            throw Refuse(source, $"{what} gives a depth across the way for a solid that stands at the seat itself");
         AccessAttemptsIn? other = null;
         if (c.TryGetProperty("attemptsIn", out var ai) && ai.ValueKind != JsonValueKind.Null)
             other = new AccessAttemptsIn(Str(ai, "row", source), Str(ai, "lane", source));
@@ -167,7 +181,8 @@ public sealed partial class AccessCalibration
         if (walk != AccessAttemptWalk.Blocked && moves.Count > 0)
             throw Refuse(source, $"an attempt of {what} records a move by the game and does not say the walk was blocked");
         return new AccessAttempt(Str(a, "game", source), Str(a, "round", source), Whole("guest"), walk, Number(a, "approachSpeed", what, source), Number(a, "contactToMove", what, source),
-                                 Number(a, "farthestFromFace", what, source), Whole("skippedWhileHeld"), Whole("skippedInWatch"), moves, Number(a, "satAt", what, source));
+                                 Number(a, "farthestFromFace", what, source), Whole("skippedWhileHeld"), Whole("skippedInWatch"), moves, Number(a, "satAt", what, source))
+               { SitBeganAt = Number(a, "sitBeganAt", what, source), SitFrom = Number(a, "sitFrom", what, source) };
     }
 
     static float? Number(JsonElement o, string name, string what, string source) =>
@@ -186,7 +201,7 @@ public sealed partial class AccessCalibration
     }
 
     /// <summary>A count over another row's attempts holds the same games, and what it counts is what those attempts say: on a layer's
-    /// row of what blocks a body the walks that were blocked, on any other row the NPCs the game moved past after a hold.</summary>
+    /// row of what blocks a body the walks that were blocked, on any other row the NPCs the game got on after a hold.</summary>
     static void CheckAttemptsIn(IReadOnlyDictionary<string, AccessCalibrationEntry> entries, string source)
     {
         foreach (var e in entries.Values)
@@ -194,10 +209,13 @@ public sealed partial class AccessCalibration
             {
                 var there = entries.GetValueOrDefault(k.AttemptsIn!.Row)?.Counts.Where(x => x.Lane == k.AttemptsIn.Lane && x.Attempts.Count > 0).ToList();
                 if (there is not { Count: 1 } || there[0].Denominator != k.Denominator || !there[0].Games.OrderBy(g => g.Game, StringComparer.Ordinal).SequenceEqual(k.Games.OrderBy(g => g.Game, StringComparer.Ordinal))
-                    || there[0].Attempts.Count(a => e.Effect == AccessLayerEffect.BlocksBody ? a.Walk == AccessAttemptWalk.Blocked : MovedPastAfterHold(a)) != k.Numerator)
+                    || there[0].Attempts.Count(a => e.Effect == AccessLayerEffect.BlocksBody ? a.Walk == AccessAttemptWalk.Blocked : GotOnAfterHold(a)) != k.Numerator)
                     throw Refuse(source, $"the count '{k.Class}' of '{e.Id}' does not agree with the attempts it names, lane {k.AttemptsIn.Lane} of '{k.AttemptsIn.Row}'");
             }
     }
 
     static bool MovedPastAfterHold(AccessAttempt a) => a.Moves.Any(m => m.Past && !m.AtStart);
+
+    /// <summary>Whether the game's move after a hold got the NPC on: past the obstacle, or into a solid at the seat from where it then sat.</summary>
+    static bool GotOnAfterHold(AccessAttempt a) => MovedPastAfterHold(a) || a.SatAt is { } sat && a.Moves.Any(m => !m.AtStart && m.At < sat);
 }

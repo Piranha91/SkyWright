@@ -16,7 +16,7 @@ public partial class AccessCalibrationTests
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
         var lanes = cal.Entries.Values.SelectMany(e => e.Counts.Where(c => c.Attempts.Any(a => a.Moves.Count > 0)).Select(c => (e.Id, Count: c))).ToList();
-        Assert.Equal(["WBox", "WLay", "WMBeam120", "WMesh", "WS032", "WS048", "WThick"], lanes.Select(l => l.Count.Lane!).Order(StringComparer.Ordinal));
+        Assert.Equal(["S101M", "S121D", "S121T", "S147", "S167", "S187", "SBox", "SBox370", "SRing", "WBox", "WLay", "WMBeam120", "WMesh", "WS032", "WS048", "WThick"], lanes.Select(l => l.Count.Lane!).Order(StringComparer.Ordinal));
         foreach (var (id, c) in lanes)
         {
             Assert.True(cal.WalkFor(id, UseOf(c)) is { Walk: AccessWalkAnswer.Blocked, Open: null }, $"{c.Lane}: the walk reads as {cal.WalkFor(id, UseOf(c)).Walk}");
@@ -35,7 +35,7 @@ public partial class AccessCalibrationTests
     public void The_walks_answer_is_clear_blocked_or_open_for_every_lane_of_the_pair()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        string[] clear = ["WMBeam136", "WOpen", "WS056", "WS064"];
+        string[] clear = ["SOpen", "WMBeam136", "WOpen", "WS056", "WS064"];
         foreach (var (id, c) in cal.Entries.Values.SelectMany(e => e.Counts.Where(c => c.Lane is not null).Select(c => (e.Id, c))))
         {
             var r = cal.WalkFor(id, UseOf(c));

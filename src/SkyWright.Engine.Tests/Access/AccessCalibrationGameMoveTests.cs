@@ -11,13 +11,13 @@ public partial class AccessCalibrationTests
     public void The_games_move_says_what_was_seen_for_a_depth_and_nothing_between()
     {
         var move = AccessCalibration.ReadFile(ShippedPath).GameMove;
-        Assert.Equal([(32f, 12, 12, 2), (54.103f, 14, 14, 2), (256f, 0, 4, 2)], move.Depths.Select(d => (d.Depth, d.MovedPast, d.Attempts, d.Games)));
+        Assert.Equal([(32f, 16, 16, 4), (54.103f, 14, 14, 2), (256f, 0, 4, 2)], move.Depths.Select(d => (d.Depth, d.MovedPast, d.Attempts, d.Games)));
         Assert.Equal(((float?)54.103f, (float?)256f), (move.DeepestCleared, move.ShallowestNotCleared));
         foreach (float d in new[] { 32f, 40, 54.1f, 54.103f }) Assert.True(AccessGameMoveSeen.SeenCleared == move.ForDepth(d), $"{d} u reads as {move.ForDepth(d)}");
         foreach (float d in new[] { 256f }) Assert.True(AccessGameMoveSeen.SeenNotCleared == move.ForDepth(d), $"{d} u reads as {move.ForDepth(d)}");
         foreach (float d in new[] { 1f, 16, 31.9f, 256.1f, 300, 5000, 54.2f, 64, 101, 184.77f, 255.9f, 0, -1, float.NaN, float.PositiveInfinity }) Assert.True(AccessGameMoveSeen.NotTested == move.ForDepth(d), $"{d} u reads as {move.ForDepth(d)}");
         // the measured steps: at an obstacle, and at the start over the 384 u strips, which are no obstacle cleared
-        Assert.Equal((100.244f, 101.729f), (move.Step!.Low, move.Step.High));
+        Assert.Equal((100.244f, 101.819f), (move.Step!.Low, move.Step.High));
         Assert.Equal((893.029f, 893.66f, (float?)384f, 8, 2), (move.StartStep!.Low, move.StartStep.High, move.StartOver, move.StartAttempts, move.StartGames));
     }
 
@@ -52,7 +52,7 @@ public partial class AccessCalibrationTests
         // the beam alone still shows 54.1 u and nothing shallower; without the deep box no depth is shown as not cleared
         var few = ReadOrFail(ShippedWith(AccessBehaviours.NpcWallOnWalkingGround, o =>
         {
-            foreach (var lane in new[] { "WBox", "WLay", "WMesh" }) LaneCount(o, lane).Remove("depth");
+            foreach (var lane in new[] { "WBox", "WLay", "WMesh", "SBox" }) LaneCount(o, lane).Remove("depth");
         })).GameMove;
         Assert.Equal((AccessGameMoveSeen.NotTested, AccessGameMoveSeen.SeenCleared, AccessGameMoveSeen.SeenNotCleared), (few.ForDepth(32), few.ForDepth(54.1f), few.ForDepth(256)));
         var none = ReadOrFail(ShippedWith(AccessBehaviours.NpcWallOnWalkingGround, o => LaneCount(o, "WThick").Remove("depth"))).GameMove;

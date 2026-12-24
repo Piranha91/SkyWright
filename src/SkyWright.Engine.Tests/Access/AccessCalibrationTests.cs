@@ -1646,6 +1646,7 @@ public partial class AccessCalibrationTests
             ["stood at its start with its sit package running"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair, watched for 45 s"] = AccessPace.Walk,
+            ["walked on its sit package from its start to the chair, watched for 60 s"] = AccessPace.Walk,
             ["walked on its sit package at a wall across the only way"] = AccessPace.Walk,
             ["walked on its sit package at the obstacle"] = AccessPace.Walk,
             ["walked on its sit package at a chair with a blocker before it"] = AccessPace.Walk,
