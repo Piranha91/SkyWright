@@ -122,6 +122,7 @@ public sealed class AccessFilterTests : IDisposable
         {
             var before = (Shell.Bundle, Shell.Ranked, Shell.Findings);
             var list = Field<ListBox>("ConflictList");
+            string shared = Shared(whole.Access!).FindingId;
             int Drawn() => list.Items.OfType<ListBoxItem>().Count(i => i.Tag is AccessLine { Kind: AccessLineKind.Warning });
             try
             {
@@ -132,6 +133,13 @@ public sealed class AccessFilterTests : IDisposable
                 var all = Shell.AccountNow()!;
                 room.SelectedIndex = 1;                                                                   // Great Cellar
                 Assert.Equal((AccessSaved.Cellar, 1), (Shell.AccessShown.Cell, Drawn()));
+                // a decision covers the whole warning, so the menu says so while the box hides some of its interactions
+                List<string> Menu() => list.Items.OfType<ListBoxItem>().Single(i => i.Tag is AccessLine { Kind: AccessLineKind.Warning } l && l.Finding == shared)
+                                           .ContextMenu!.Items.OfType<MenuItem>().Select(m => (string)m.Header).ToList();
+                Assert.All(Menu(), h => Assert.EndsWith(" (all 2 interactions of this warning)", h));
+                room.SelectedIndex = 0;
+                Assert.All(Menu(), h => Assert.DoesNotContain("(", h));
+                room.SelectedIndex = 1;
                 var now = Shell.AccountNow()!;
                 Assert.Equal((all.Found, all.Listed - 1, 1), (now.Found, now.Listed, now.OutsideFilter));   // the Start tab's number stays
                 Assert.NotNull(Shell.ListedLine(now));

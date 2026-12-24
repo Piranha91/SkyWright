@@ -1082,7 +1082,7 @@ internal static class Shell
         return new ListBoxItem
         {
             Content = text, Tag = l, Focusable = opens, IsHitTestVisible = opens,
-            ContextMenu = l.Kind == AccessLineKind.Warning && AllWarnings(view).FirstOrDefault(w => w.FindingId == l.Finding) is { } warning ? AccessMenu(warning) : null,
+            ContextMenu = l.Kind == AccessLineKind.Warning && AllWarnings(view).FirstOrDefault(w => w.FindingId == l.Finding) is { } warning ? AccessMenu(warning, view) : null,
             FontWeight = l.Kind == AccessLineKind.Warning ? FontWeights.SemiBold : FontWeights.Normal,
             FontStyle = l.Kind == AccessLineKind.Fold ? FontStyles.Italic : FontStyles.Normal,
             Foreground = l.Kind is AccessLineKind.View or AccessLineKind.Detail ? Brushes.DarkGray : Theme.Brush(Theme.Text),
@@ -1138,12 +1138,15 @@ internal static class Shell
     internal static AccessFilter AccessShown { get; private set; } = AccessFilter.None;
 
     /// <summary>A warning's right-click: decide it for every interaction it lists, or undo that.</summary>
-    static ContextMenu AccessMenu(AccessWarningRow w)
+    static ContextMenu AccessMenu(AccessWarningRow w, AccessView view)
     {
         var menu = new ContextMenu();
+        // a decision is on the whole warning: said while the boxes hide some of its interactions
+        string all = AccessShown.Any && AccessTally.Filter(view, AccessShown.Cell, AccessShown.CheckId).Warnings.FirstOrDefault(x => x.Warning.FindingId == w.FindingId) is { OutsideFilter: > 0 }
+            ? $" (all {w.Impacts.Count} interactions of this warning)" : "";
         void Add(string header, Action<DecisionStore, string, string> act)
         {
-            var item = new MenuItem { Header = header };
+            var item = new MenuItem { Header = header + all };
             item.Click += (_, _) =>
             {
                 var live = new LiveSurface();
