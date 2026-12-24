@@ -115,6 +115,34 @@ public class AccessRoomTableTests
     }
 
     [Fact]
+    public void A_room_read_early_through_a_door_is_kept_for_its_own_uses()
+    {
+        // the hall is judged first and its guest walks there from the home through a door, so the home is read for the hall's use;
+        // the home's own chair, which anyone may use, comes after
+        var s = new Scene("Rt4");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var home = s.L(s.F.Room("Home")); m.Floor(home, 0, 0, 512, 512);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        var d = m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0),
+                            hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
+        m.Navmesh(home, NavShape.Grid(0, 0, 512, 512, 0, 512).DoorAt(new Vector2(32, 256), d.Here.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
+        Review.PlaceGuest(s, home, new Vector3(400, 256, 0), chair);
+        var own = s.L(m.Place(home, s.F.Chair(), new Vector3(296, 400, 0), MathF.PI), "home chair");
+        s.Focus(chair, own);
+        var mod = s.F.Plugin("Mod");
+        s.L(mod.Solid(hall, new Vector3(500, 100, 0), new Vector3(16, 16, 16)), "crate");
+        s.L(mod.Solid(home, new Vector3(200, 100, 0), new Vector3(16, 16, 16)), "box");
+        var run = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod]));
+        var cells = run.Uses.Where(u => s.InFocus(u.Use.Target)).Select(u => u.Cell).Distinct().ToList();
+        Assert.Equal([hall.Cell.ToString(), home.Cell.ToString()], cells);
+        Assert.Equal(0, run.SearchWork.RoomsReadAgain);
+        Assert.Contains(run.SearchWork.Tables, t => t.Cell == hall.Cell.ToString() && t.BytesReleased > 0);
+    }
+
+    [Fact]
     public void Counting_the_input_shares_builds_no_further_walking_ground()
     {
         // room 000A98 outgrew 6 GB while its shares were counted: the count built both setups' ground once more, for a body no use
