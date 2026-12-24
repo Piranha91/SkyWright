@@ -252,6 +252,6 @@ public sealed partial class AccessCalibration
 
     static bool MovedPastAfterHold(AccessAttempt a) => a.Moves.Any(m => m.Past && !m.AtStart);
 
-    /// <summary>Whether the game's move after a hold got the NPC on: past the obstacle, or into a solid at the seat from where it then sat.</summary>
+    /// <summary>Whether the game's move after a hold got the NPC on: past the obstacle, or into a solid from where it went on and then sat.</summary>
     static bool GotOnAfterHold(AccessAttempt a) => MovedPastAfterHold(a) || a.SatAt is { } sat && a.Moves.Any(m => !m.AtStart && m.At < sat);
 }

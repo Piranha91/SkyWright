@@ -85,14 +85,19 @@ public partial class AccessCalibrationTests
     public void What_the_game_did_after_a_blocked_walk_is_read_from_the_same_attempts()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        string past = AccessBehaviours.NpcMovedPastObstacle, thick = AccessBehaviours.NpcThickSolid, wall = AccessBehaviours.NpcWallOnWalkingGround;
+        string past = AccessBehaviours.NpcMovedPastObstacle, thick = AccessBehaviours.NpcThickSolid, wall = AccessBehaviours.NpcWallOnWalkingGround, round = AccessBehaviours.NpcWallFreeEnds;
         Assert.Equal(new (AccessAttemptsIn?, int, int)[] { (null, 135, 135), (new AccessAttemptsIn(wall, "WBox"), 6, 6), (new AccessAttemptsIn(wall, "WLay"), 6, 6),
                       (new AccessAttemptsIn(AccessBehaviours.NpcHeadRoom, "WMBeam120"), 6, 6), (new AccessAttemptsIn(wall, "WMesh"), 8, 8), (new AccessAttemptsIn(wall, "SBox"), 4, 4),
                       (new AccessAttemptsIn(wall, "S101M"), 4, 4), (new AccessAttemptsIn(wall, "S121T"), 4, 4), (new AccessAttemptsIn(wall, "S121D"), 4, 4),
-                      (new AccessAttemptsIn(wall, "S147"), 4, 4), (new AccessAttemptsIn(wall, "S167"), 4, 4), (new AccessAttemptsIn(wall, "SRing"), 4, 4) },
+                      (new AccessAttemptsIn(wall, "S147"), 4, 4), (new AccessAttemptsIn(wall, "S167"), 4, 4), (new AccessAttemptsIn(wall, "SRing"), 4, 4),
+                      (new AccessAttemptsIn(wall, "RBox"), 6, 6), (new AccessAttemptsIn(wall, "RLow48"), 4, 4), (new AccessAttemptsIn(round, "RW128"), 4, 4), (new AccessAttemptsIn(round, "RW256"), 4, 4),
+                      (new AccessAttemptsIn(round, "RW600"), 4, 4), (new AccessAttemptsIn(round, "RPost"), 4, 4), (new AccessAttemptsIn(round, "RWayW"), 4, 4), (new AccessAttemptsIn(round, "RWayLong"), 4, 4) },
                      cal.Entry(past).Counts.Select(c => (c.AttemptsIn, c.Numerator, c.Denominator)));
         foreach (var solid in new[] { AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.FullWidthBoxStaticLayer, AccessScopeConditions.FullWidthMeshWall, AccessScopeConditions.FullWidthMeshBeamAt120 })
             Assert.Equal(("yes", (string?)null), cal.AnswerFor(past, Holding(solid, StdWalker)));
+        foreach (var layout in new[] { AccessScopeConditions.WayBox128Free576, AccessScopeConditions.WayBox256Free512, AccessScopeConditions.WayBox600Free340, AccessScopeConditions.WayPostCentred, AccessScopeConditions.TwoEqualWaysUsedOneClosed, AccessScopeConditions.TwoWaysShortClosed, AccessScopeConditions.LowBox48High128Deep })
+            Assert.Equal(("yes", (string?)null), cal.AnswerFor(past, Holding(layout, StdWalker)));
+        Assert.Contains("into three boxes 90 u deep, 12 of 12", cal.Entry(past).Known, StringComparison.Ordinal);
         Assert.Null(cal.AnswerFor(past, Holding(AccessScopeConditions.FullWidthBoxNoLayer256Deep, StdWalker)).Answer);
         Assert.Equal(("no", (string?)null), cal.AnswerFor(thick, Holding(AccessScopeConditions.FullWidthBoxNoLayer256Deep, StdWalker)));
         Assert.Null(cal.AnswerFor(thick, Holding(AccessScopeConditions.FullWidthBoxNoLayer, StdWalker)).Answer);
