@@ -20,20 +20,22 @@ public sealed partial class AccessCalibration
         var like = measured.Where(a => a.Body == body.Body && a.Underside == body.Underside && a.Gait == body.Gait).ToList();
         if (like.Count == 0) return new(v, false, v.StrictHeldOpen, [], []);
         float h = body.LoadScale;
+        // a measured body stands at the scale the game loaded it at, where that was read
+        static float Height(AccessActorScope a) => a.LoadedScale ?? a.LoadScale;
         bool Same(float a, float b) => MathF.Abs(a - b) < 1e-3f;
-        List<AccessActorScope> Nearest(IEnumerable<AccessActorScope> side) => side.ToList() is { Count: > 0 } s ? s.Where(a => Same(MathF.Abs(a.LoadScale - h), s.Min(x => MathF.Abs(x.LoadScale - h)))).ToList() : [];
+        List<AccessActorScope> Nearest(IEnumerable<AccessActorScope> side) => side.ToList() is { Count: > 0 } s ? s.Where(a => Same(MathF.Abs(Height(a) - h), s.Min(x => MathF.Abs(Height(x) - h)))).ToList() : [];
         string Named(IReadOnlyList<AccessActorScope> some) => string.Join(" and ", some.Select(Describe));
         string why;
         List<AccessActorScope> shorter, taller;
-        if (like.Where(a => Same(a.LoadScale, h)).ToList() is { Count: > 0 } same)
+        if (like.Where(a => Same(Height(a), h)).ToList() is { Count: > 0 } same)
         {
             (shorter, taller) = (same, same);
-            why = $"'{id}' is open for this NPC: its height, load-time scale {Num(h)}, was measured only on a body built up another way ({Named(same)}), and one body lends another nothing.";
+            why = $"'{id}' is open for this NPC: its height, load-time scale {Scale(h)}, was measured only on a body built up another way ({Named(same)}), and one body lends another nothing.";
         }
         else
         {
-            (shorter, taller) = (Nearest(like.Where(a => a.LoadScale < h)), Nearest(like.Where(a => a.LoadScale > h)));
-            why = $"'{id}' is open for this NPC, load-time scale {Num(h)}: no body of this height was measured. "
+            (shorter, taller) = (Nearest(like.Where(a => Height(a) < h)), Nearest(like.Where(a => Height(a) > h)));
+            why = $"'{id}' is open for this NPC, load-time scale {Scale(h)}: no body of this height was measured. "
                   + $"The nearest shorter: {(shorter.Count > 0 ? Named(shorter) : "none")}. The nearest taller: {(taller.Count > 0 ? Named(taller) : "none")}.";
         }
         why = Plain(why)!;

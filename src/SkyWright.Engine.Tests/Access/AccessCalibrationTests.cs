@@ -1452,7 +1452,7 @@ public partial class AccessCalibrationTests
         actor is System.Text.Json.Nodes.JsonArray list ? list[0]!.AsObject() : actor.AsObject();
 
     static bool IsStandardBody(System.Text.Json.Nodes.JsonNode? actor) =>
-        actor is null || ((double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
+        actor is null || (Math.Abs((double)actor["raceHeight"]! - 1.03) < 1e-6 && (double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
 
     /// <summary>The shipped head-room row with its scope listing <paramref name="bodies"/>: every count at a value keeps (or gets)
     /// the standard body and the counts of other bodies are dropped; then <paramref name="extra"/> are added, each a count of the

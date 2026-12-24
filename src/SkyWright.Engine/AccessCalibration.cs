@@ -248,15 +248,20 @@ public enum AccessGait { Walk, Run, Fight }
 /// heights carries them to another, plan 13.44 (3)).</summary>
 public sealed record AccessActorScope(AccessNpcBodyKind Body, float RaceHeight, float OwnHeight, float PlacedScale, AccessUnderside Underside, AccessGait Gait)
 {
-    /// <summary>The NPC's scale when it loads: its race's height times its own height setting times its placed scale.</summary>
+    /// <summary>The scale the plugins' numbers give: its race's height times its own height setting times its placed scale. The game may
+    /// load another one (<see cref="LoadedScale"/>).</summary>
     public float LoadScale => RaceHeight * OwnHeight * PlacedScale;
+    /// <summary>The scale the lab read back from the game for a measured body (null: not entered). It is no part of what makes two bodies
+    /// the same, and no rule carries the row from one scale to another.</summary>
+    public float? LoadedScale { get; init; }
 
     /// <summary>Whether <paramref name="other"/> is this body: every field the same, each factor of the scale on its own.</summary>
     public bool Matches(AccessActorScope other) =>
         Body == other.Body && Near(RaceHeight, other.RaceHeight) && Near(OwnHeight, other.OwnHeight) && Near(PlacedScale, other.PlacedScale)
         && Underside == other.Underside && Gait == other.Gait;
 
-    static bool Near(float a, float b) => MathF.Abs(a - b) < 1e-3f;
+    // the rounding of one number between a plugin and the file, and no more: 1.049 is not the placement 1.0485
+    static bool Near(float a, float b) => MathF.Abs(a - b) < 1e-5f;
 }
 
 /// <summary>What a row's ends were measured on ("appliesTo" in the file): the NPC bodies its trials measured (each an exact
@@ -840,9 +845,13 @@ public sealed partial class AccessCalibration
         new(new AccessBand(null, false, null, false), why, why)
         { MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more.Select(m => new AccessScopedEnd(null, false, null, why)).ToList() };
 
+    /// <summary>A scale in words: enough places that two placements the row tells apart are not printed alike.</summary>
+    static string Scale(float v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
+
     static string Describe(AccessActorScope a) =>
-        $"{(a.Body == AccessNpcBodyKind.Adult ? "an adult" : a.Body == AccessNpcBodyKind.Child ? "a child" : "a creature")} of race height {Num(a.RaceHeight)}, "
-        + $"own height setting {Num(a.OwnHeight)} and placed scale {Num(a.PlacedScale)}, so load-time scale {Num(a.LoadScale)}, "
+        $"{(a.Body == AccessNpcBodyKind.Adult ? "an adult" : a.Body == AccessNpcBodyKind.Child ? "a child" : "a creature")} of race height {Scale(a.RaceHeight)}, "
+        + $"own height setting {Scale(a.OwnHeight)} and placed scale {Scale(a.PlacedScale)}, so load-time scale {Scale(a.LoadScale)}"
+        + (a.LoadedScale is { } read && Scale(read) != Scale(a.LoadScale) ? $" by these numbers and {Scale(read)} as the game loaded it, " : ", ")
         + $"under a {(a.Underside == AccessUnderside.Flat ? "flat" : "round")} underside, {(a.Gait == AccessGait.Walk ? "walking" : a.Gait == AccessGait.Run ? "running" : "fighting")}";
     /// <summary>The end that favours access, as a verdict may use it (null: open, or measured and not yet settled).</summary>
     public float? GenerousEnd(string id) => ForVerdict(id).Band.Generous;
@@ -1450,7 +1459,8 @@ public sealed partial class AccessCalibration
             EnumField(ac, "body", id, source, Bodies) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's body"),
             Positive(ac, "raceHeight", id, source), Positive(ac, "ownHeight", id, source), Positive(ac, "placedScale", id, source),
             EnumField(ac, "underside", id, source, Undersides) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's underside"),
-            EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"));
+            EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"))
+            { LoadedScale = ac.TryGetProperty("loadedScale", out var ls) && ls.ValueKind != JsonValueKind.Null ? Positive(ac, "loadedScale", id, source) : null };
     }
 
     static float Positive(JsonElement o, string name, string id, string source) =>

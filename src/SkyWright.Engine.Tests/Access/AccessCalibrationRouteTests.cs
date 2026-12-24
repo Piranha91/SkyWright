@@ -91,4 +91,39 @@ public partial class AccessCalibrationTests
         Assert.Equal((6, 6, 0, 6), (Lane(cal, id, "RBox").Numerator, Lane(cal, id, "RBox").Denominator, Lane(cal, id, "ROpen").Numerator, Lane(cal, id, "ROpen").Denominator));
         Assert.Equal((AccessWalkAnswer.Blocked, AccessWalkAnswer.Clear), (For(AccessScopeConditions.FullWidthBoxNoLayer, StdWalker).Walk, For(AccessScopeConditions.NothingAcrossTheWay, StdWalker).Walk));
     }
+
+    /// <summary>TEST DATA: the standard record placed at a scale whose loaded value is stated beside it, with four attempts at each end.</summary>
+    static AccessCalibration WithLoadedScale(float placed, float loaded)
+    {
+        var body = LadderNpc with { PlacedScale = placed };
+        (string, int)[] two = [("R1", 2), ("R2", 2)];
+        var doc = JsonNode.Parse(HeadRoomListing([LadderNpc, body], (body, 136f, 4, 4, two), (body, 128f, 0, 4, two)))!;
+        var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.NpcHeadRoom);
+        row["appliesTo"]!["actor"]![1]!["loadedScale"] = loaded;
+        return ReadOrFail(doc.ToJsonString());
+    }
+
+    [Fact]
+    public void The_scale_the_game_loaded_stands_beside_the_plugin_numbers_and_joins_no_two_bodies()
+    {
+        var cal = WithLoadedScale(1.0485f, 1.0815f);
+        AccessHeadRoomReading For(float placed) => cal.HeadRoomFor(new AccessScopeClaim(LadderNpc with { PlacedScale = placed }, Pace: AccessPace.Walk));
+        var body = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo!.Actors[1];
+        Assert.Equal((1.0485f, 1.0815f), (body.PlacedScale, body.LoadedScale));
+        Assert.Equal(1.079955f, body.LoadScale, 1e-6f);
+        Assert.True(For(1.0485f).BodyMeasured);
+        // the plugin holds 1.0485 as 1.04849994, which is the same placement
+        Assert.True(For(BitConverter.UInt32BitsToSingle(0x3f86353f)).BodyMeasured);
+        // a placement that only rounds to it, and one that would give the loaded scale by the numbers, are other bodies and get no end
+        foreach (float other in new[] { 1.048f, 1.049f, 1.05f })
+        {
+            var r = For(other);
+            Assert.Equal((NoEnd, false), (r.Verdict.Band, r.BodyMeasured));
+            Assert.EndsWith(".", r.Open, StringComparison.Ordinal);
+        }
+        Assert.Contains("its height, load-time scale 1.0815, was measured only on a body built up another way (an adult of race height 1.03, own height setting 1 and placed scale 1.0485, so load-time scale 1.07996 by these numbers and 1.0815 as the game loaded it, under a flat underside, walking), and one body lends another nothing.",
+                        For(1.05f).Open, StringComparison.Ordinal);
+        Assert.Contains("no body of this height was measured", For(1.049f).Open, StringComparison.Ordinal);
+        Assert.Contains("does not state its actor's loadedScale as a positive number", Assert.ThrowsAny<Exception>(() => WithLoadedScale(1.0485f, 0)).Message, StringComparison.Ordinal);
+    }
 }
