@@ -56,6 +56,7 @@
     <Compile Include="..\..\_geometry-harness\_shared\AccessJudgedRooms.cs" Link="Harness\AccessJudgedRooms.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessRoomsReading.cs" Link="Harness\AccessRoomsReading.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessCheckLines.cs" Link="Harness\AccessCheckLines.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessUndoneRows.cs" Link="Harness\AccessUndoneRows.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessPluginReads.cs" Link="Harness\AccessPluginReads.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessExtractStore.cs" Link="Harness\AccessExtractStore.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedFile.cs" Link="Harness\AccessSavedFile.cs" />

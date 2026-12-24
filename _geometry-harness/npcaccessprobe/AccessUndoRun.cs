@@ -92,17 +92,15 @@ public static class AccessUndoRun
             md.AppendLine($"| {f.Shape} | {string.Join(" or ", f.Units.Select(Word))} | {f.Impacts.Count} | {string.Join("; ", f.Impacts.Take(12).Select(i => $"{i.Use.Action} {view.Name(FormKey.Factory(i.Use.Target))} by {i.Use.ActorOrClass}"))} |");
         log($"   {warnings.Count} warnings over {warnings.Sum(f => f.Impacts.Count)} uses; the saved result read again is {(same ? "the same" : "NOT the same")}");
 
-        md.AppendLine("\n## Each lost use with changes put back\n\nEvery row is the same NPC, the same thing it goes to and the same action as the loss, measured again.\n\n| use | named by | NPC starts from | put back | strict walk gets to | generous walk gets to | works again |\n|---|---|---|---|---|---|---|");
+        md.AppendLine("\n## Each lost use with changes put back\n\nThe load order is that of the arm orders named at the top. \"Reaches the lost step again\" is about the step the use was lost at; \"the whole use\" is yes only when the walk gets to its completion, which the check measures at seats and beds; at a marker, a door or a named reference it measures no step after the place itself.");
         foreach (var u in again.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost))
         {
-            string key = AccessIdentity.Use(u.Use);
-            string starts = AccessActors.IsToken(u.Use.ActorOrClass) ? "the room's doors and the NPCs placed in it" : $"{view.Name(FormKey.Factory(u.Use.ActorOrClass))}'s own place";
-            foreach (var g in again.Measurements.Where(m => m.UseKey == key).GroupBy(m => string.Join(" + ", m.Undone.Select(Word))))
-            {
-                string To(AccessPass pass) => g.FirstOrDefault(m => m.Pass == pass) is not { } m ? "not measured" : m.AbortReason ?? (m.LastStep is { } s ? s.ToString() : "nowhere");
-                bool works = g.Any(m => m.Pass == AccessPass.Strict && m.Reached(u.Outcome.Step));
-                md.AppendLine($"| {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} by {u.Use.ActorOrClass} | {u.OriginName ?? "-"} | {starts} | {(g.Key.Length == 0 ? "nothing: the loss itself" : g.Key)} | {To(AccessPass.Strict)} | {To(AccessPass.Generous)} | {(g.Key.Length == 0 ? "-" : works ? "yes" : "no")} |");
-            }
+            string who = AccessActors.IsToken(u.Use.ActorOrClass) ? u.Use.ActorOrClass : view.Name(FormKey.Factory(u.Use.ActorOrClass));
+            var rows = AccessUndoneRows.Of(again, u);
+            md.AppendLine($"\n### {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} by {who}{(u.OriginName is { } by ? $", named by {by}" : "")}; lost at {u.Outcome.Step}\n\n{AccessUndoneRows.Who(u, rows, who)}\n\n"
+                          + "| put back | strict walk gets to | generous walk gets to | reaches the lost step again | the whole use | setup | measurements |\n|---|---|---|---|---|---|---|");
+            foreach (var r in rows)
+                md.AppendLine($"| {(r.PutBack.Count == 0 ? "nothing: the loss itself" : string.Join(" + ", r.PutBack.Select(Word)))} | {r.Strict} | {r.Generous} | {r.StepAgain} | {r.WholeUse} | {r.Setup} | {r.Measurements} |");
         }
 
         // the searches' part is on disk before the longer second part starts
