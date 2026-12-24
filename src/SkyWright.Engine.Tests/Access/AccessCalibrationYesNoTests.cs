@@ -101,14 +101,27 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
+    public void The_one_game_of_free_ends_is_a_reading_and_settles_nothing()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.NpcWallFreeEnds);
+        var r1 = e.Counts.Where(c => c.Games.Any(g => g.Game == "R1")).ToList();
+        Assert.Equal([("RW128", 0, 2), ("RW256", 0, 2), ("RW600", 0, 2), ("RPost", 0, 2), ("RPostSide", 2, 2)], r1.Select(c => (c.Lane!, c.Numerator, c.Denominator)));
+        Assert.All(r1, c => Assert.Equal("One game only: the lab's rule asks for at least four attempts across at least two games.", c.HeldOpen));
+        Assert.Equal(("open", (string?)null, false), (e.Status, e.Answer, cal.IsSettled(e.Id)));
+        Assert.Null(cal.AnswerFor(e.Id, AccessScopeConditions.All).Answer);
+        Assert.Contains("met by a walking NPC does not show by itself that its walk is blocked", e.Known, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_reviewers_games_are_their_own_counts_and_settle_only_what_they_hold()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        AccessVerdictBand Gap(float u, AccessPace? p = AccessPace.Walk) => cal.ForScope(AccessBehaviours.NpcWalkingGroundGap, new AccessScopeClaim(Pace: p, Value: u));
+        AccessVerdictBand Gap(float u, AccessPace? p = AccessPace.Walk) => cal.ForScope(AccessBehaviours.NpcWalkingGroundGap, new AccessScopeClaim(Pace: p, Value: u, Holds: ReviewersGap));
         Assert.Equal(new AccessBand(312, false, null, false), Gap(312).Band);
         Assert.Contains("throughout a 30-second watch", Gap(312).StrictHeldOpen, StringComparison.Ordinal);
         foreach (var v in new[] { Gap(256), Gap(313), Gap(400), Gap(312, null), Gap(312, AccessPace.Run) }) Assert.Equal(NoEnd, v.Band);
-        foreach (var id in new[] { AccessBehaviours.NpcWallFreeEnds, AccessBehaviours.SeatReservation, AccessBehaviours.SeatEntryOffWalkingGround })
+        foreach (var id in new[] { AccessBehaviours.NpcWallFreeEnds, AccessBehaviours.SeatReservation })
             Assert.Equal("open", cal.Entry(id).Status);
         // every count that holds one of the reviewer's games says so, and holds none of this lab's
         var reviewers = new[] { "useG1b", "useG2c", "useD1b", "useD2", "edge150a", "edge150b", "edge200a", "edge200b" };
@@ -123,8 +136,10 @@ public partial class AccessCalibrationTests
     public void The_split_rows_of_the_seat_are_open()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        foreach (var id in new[] { AccessBehaviours.NpcSeatUseFrontBlocker, AccessBehaviours.NpcSeatUseSideEntry })
-            Assert.Equal("open", cal.Entry(id).Status);
-        Assert.Equal(1, cal.Entry(AccessBehaviours.NpcSeatUseFrontBlocker).Counts.Max(c => c.Denominator));
+        Assert.Equal("open", cal.Entry(AccessBehaviours.NpcSeatUseSideEntry).Status);
+        // the ten shapes tried once each settle nothing beside the one layout tried in both seat games
+        var once = cal.Entry(AccessBehaviours.NpcSeatUseFrontBlocker).Counts.Where(c => c.Games.Any(g => g.Game == "D2seatA1")).ToList();
+        Assert.Equal((10, 1), (once.Count, once.Max(c => c.Denominator)));
+        Assert.All(once, c => Assert.True(c.HeldOpen is not null && c.Conditions.Count == 0, c.Class));
     }
 }
