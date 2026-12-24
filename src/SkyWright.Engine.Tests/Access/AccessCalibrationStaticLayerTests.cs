@@ -42,6 +42,28 @@ public partial class AccessCalibrationTests
             Assert.Contains(says, e.Known, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void The_static_layer_carries_a_walking_NPC_by_four_walks_over_two_games_and_not_by_the_older_record()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.LayerStaticSupportsNpc, wall = AccessBehaviours.NpcWallOnWalkingGround;
+        var e = cal.Entry(id);
+        Assert.Equal(2, e.Counts.Count);
+        var walks = e.Counts[0];
+        Assert.Equal((new AccessAttemptsIn(wall, "SOpen"), 4, 4), (walks.AttemptsIn, walks.Numerator, walks.Denominator));
+        Assert.Equal([("S1", 2), ("S2", 2)], walks.Games.Select(g => (g.Game, g.Trials)));
+        Assert.All(Lane(cal, wall, "SOpen").Attempts, a => Assert.Equal((AccessAttemptWalk.Walked, 0), (a.Walk, a.Moves.Count)));
+        foreach (var says in new[] { "the only support under the line", "S1 round 1, 29 positions at 82.7 u/s", "S1 round 2, 29 at 82.9", "S2 round 1, 31 at 82.7", "S2 round 2, 29 at 82.9", "gives no height for a single step" })
+            Assert.Contains(says, e.Known, StringComparison.Ordinal);
+        // the row stands on the lab's rule: it has left the list of earlier records and cannot be put back, and the one older game does not carry it
+        var doc = JsonNode.Parse(File.ReadAllText(ShippedPath))!.AsObject();
+        doc["earlierSourceRows"]!.AsArray().Add(id);
+        Assert.Contains($"'{id}' is listed as following an earlier source record", Refused(doc.ToJsonString()), StringComparison.Ordinal);
+        Assert.Contains($"'{id}' is marked settled, and no count of it holds at least four attempts across at least two games", Refused(ShippedWith(id, o => o["counts"]!.AsArray().RemoveAt(0))), StringComparison.Ordinal);
+        // the count is of walks that got through: a lane whose walks were stopped cannot stand behind it
+        Assert.Contains($"does not agree with the attempts it names, lane SBox of '{wall}'", Refused(ShippedWith(id, o => o["counts"]![0]!["attemptsIn"]!["lane"] = "SBox")), StringComparison.Ordinal);
+    }
+
     /// <summary>TEST DATA ONLY, never shipped: the shipped file with the rows settled that keep the looser walk from testing solids,
     /// so that both walk passes test them. Read it with <c>AccessCalibration.Parse(bytes, name, allowTest: true)</c>, or write it to
     /// a file and use <c>AccessCalibration.ReadFile(path, allowTest: true)</c>. The seat figures are declared, not measured.</summary>

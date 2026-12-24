@@ -224,7 +224,8 @@ public sealed partial class AccessCalibration
     }
 
     /// <summary>A count over another row's attempts holds the same games, and what it counts is what those attempts say: on a layer's
-    /// row of what blocks a body the walks that were blocked, on any other row the NPCs the game got on after a hold.</summary>
+    /// row of what blocks a body the walks that were blocked, on a layer's row of what carries one the walks that got through, on any
+    /// other row the NPCs the game got on after a hold.</summary>
     static void CheckAttemptsIn(IReadOnlyDictionary<string, AccessCalibrationEntry> entries, string source)
     {
         foreach (var e in entries.Values)
@@ -232,7 +233,7 @@ public sealed partial class AccessCalibration
             {
                 var there = entries.GetValueOrDefault(k.AttemptsIn!.Row)?.Counts.Where(x => x.Lane == k.AttemptsIn.Lane && x.Attempts.Count > 0).ToList();
                 if (there is not { Count: 1 } || there[0].Denominator != k.Denominator || !there[0].Games.OrderBy(g => g.Game, StringComparer.Ordinal).SequenceEqual(k.Games.OrderBy(g => g.Game, StringComparer.Ordinal))
-                    || there[0].Attempts.Count(a => e.Effect == AccessLayerEffect.BlocksBody ? a.Walk == AccessAttemptWalk.Blocked : GotOnAfterHold(a)) != k.Numerator)
+                    || there[0].Attempts.Count(a => e.Effect switch { AccessLayerEffect.BlocksBody => a.Walk == AccessAttemptWalk.Blocked, AccessLayerEffect.Supports => a.Walk == AccessAttemptWalk.Walked, _ => GotOnAfterHold(a) }) != k.Numerator)
                     throw Refuse(source, $"the count '{k.Class}' of '{e.Id}' does not agree with the attempts it names, lane {k.AttemptsIn.Lane} of '{k.AttemptsIn.Row}'");
             }
     }

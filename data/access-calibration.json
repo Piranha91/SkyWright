@@ -13,8 +13,7 @@
     "seat.side-opening",
     "npc.navcut-box",
     "npc.closed-door",
-    "player.slope-terrain",
-    "layers.static.supports-npc"
+    "player.slope-terrain"
   ],
   "behaviours": [
     {
@@ -19426,21 +19425,58 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Older record (Q25, section 6), with the Council layout switched on: an NPC reached the top of the dais over its lower tiers on 12 of 12 approaches in one game; the dais is one 48 u high body of static collision with tiers at 16 and 32 u. Only the routes that led through crossed the whole dais; the walks aimed at its centre stopped about 160 u short of the centre, on the dais. The row gives no height for a single step: these walks do not show a step of 48 u taken at once.",
+      "known": "Open lane of games S1 and S2: one floor tile of static collision (base 0985A2, top at floor height) was the only support under the line the NPC walked from y -483 to 285, and in 4 of 4 walks over two games it walked along that line at floor height. Read between y -450 and 250, every position farther on than the last, none more than 0.76 u off the line or 0.001 u off the floor, at most 0.34 s apart, no sit begun: S1 round 1, 29 positions at 82.7 u/s; S1 round 2, 29 at 82.9; S2 round 1, 31 at 82.7; S2 round 2, 29 at 82.9. Older record (Q25, section 6), with the Council layout switched on: an NPC reached the top of the dais over its lower tiers on 12 of 12 approaches in one game; the dais is one 48 u high body of static collision with tiers at 16 and 32 u. Only the routes that led through crossed the whole dais; the walks aimed at its centre stopped about 160 u short of the centre, on the dais. The row gives no height for a single step: these walks do not show a step of 48 u taken at once.",
       "counts": [
+        {
+          "class": "one static floor tile as the only support, the open lane SOpen (S1 2, S2 2): walked over it",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "attemptsIn": {
+            "row": "npc.wall-on-walking-ground",
+            "lane": "SOpen"
+          }
+        },
         {
           "class": "Q25, council dais (SKYL_STATIC, 48 u high, reached over its 16 and 32 u tiers), approaches from the west, east and south-west: reached the top",
           "numerator": 12,
           "denominator": 12,
-          "scored": true
+          "scored": true,
+          "games": [
+            {
+              "game": "Q25 council",
+              "trials": 12
+            }
+          ]
         }
       ],
       "evidence": [
-        "research record FLOOR-OFFSET-IN-GAME-2026-09-05, section 6"
+        "research record FLOOR-OFFSET-IN-GAME-2026-09-05, section 6",
+        "X:/houseCARL-runs/2026-12-21-interaction-access/phaseD-runs/S1/log.jsonl",
+        "X:/houseCARL-runs/2026-12-21-interaction-access/phaseD-runs/S2/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/fixture/out-v6s/SW-Access21PhD.esp (sha256 cbda2b2d1e799a7cc4916b29f287c6f8cda1b3a7784ae4d9e85152f82b008403, the plugin both games ran on)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/fixture/out-v6s/build.log",
+        "C:/hc-runs/2026-12-21-interaction-access/impl/Scal/t17/walks17.txt (the walks read again from the two logs)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228"
       ],
       "date": "2026-12-24",
       "owner": "Claude lab",
-      "test": "reuse Q25 Part B",
+      "test": "none planned; a step of one known height onto static collision would be a row of its own",
       "withholds": "none"
     },
     {
