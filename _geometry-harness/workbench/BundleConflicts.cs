@@ -404,7 +404,7 @@ internal sealed class BundleConflicts
             VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Access = whole.Access, Checks = checks, OcclusionPending = whole.OcclusionPending,
             PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore, PlacedBefore = whole.PlacedBefore,
             PlacementHistory = whole.PlacementHistory, Coverage = whole.Coverage,
-            Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole, ModeRecorded = recorded,
+            NotAgain = whole.NotAgain, Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole, ModeRecorded = recorded,
         };
     }
     internal IReadOnlyList<RecheckPairReuse.Receipt> PairResults { get; init; } = Array.Empty<RecheckPairReuse.Receipt>();
@@ -418,15 +418,26 @@ internal sealed class BundleConflicts
     internal IReadOnlyList<ConflictRow> PlacedBefore { get; init; } = Array.Empty<ConflictRow>();
     internal int FindingsBefore { get; init; }
 
-    /// <summary>The arm's candidate order file the bundle carries (its plugins and mod folders), or one sentence why not.</summary>
+    /// <summary>The arm's candidate order file the bundle carries (its plugins and mod folders). Without it nothing of the bundle
+    /// can be checked again: an <see cref="InvalidOperationException"/> says in one sentence what is missing and what to try.</summary>
     internal static string CandidateFile(string bundleDir, string arm)
     {
         using var plan = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(bundleDir, "plan.json")));
-        var a = plan.RootElement.GetProperty("arms").EnumerateArray().FirstOrDefault(x => x.GetProperty("armId").GetString() == arm);
-        if (a.ValueKind != System.Text.Json.JsonValueKind.Object) throw new InvalidOperationException($"the plan has no arm '{arm}'.");
-        var cand = Path.Combine(bundleDir, "candidates", a.GetProperty("candidateFile").GetString()!);
-        if (!File.Exists(cand)) throw new InvalidOperationException($"the bundle does not carry arm '{arm}''s candidate file {Path.GetFileName(cand)}.");
+        static string? Text(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        var arms = plan.RootElement.ValueKind == JsonValueKind.Object && plan.RootElement.TryGetProperty("arms", out var all) && all.ValueKind == JsonValueKind.Array ? all.EnumerateArray().ToList() : [];
+        if (arms.Where(a => Text(a, "armId") == arm).Select(a => Text(a, "candidateFile")).FirstOrDefault() is not { Length: > 0 } name)
+            throw new InvalidOperationException($"These results do not name the load order file they were made from (their plan.json has none for '{arm}'), so nothing in them can be checked again; scan again to make complete results.");
+        var cand = Path.Combine(bundleDir, "candidates", name);
+        if (!File.Exists(cand)) throw new InvalidOperationException($"The load order file these results were made from ({Path.GetFileName(cand)}) is not in their candidates folder, so nothing in them can be checked again; put the file back there or scan again.");
         return cand;
+    }
+
+    /// <summary>Why nothing in these results can be checked again (<see cref="CandidateFile"/>); null when it can.</summary>
+    internal string? NotAgain { get; init; }
+    static string? WhyNotAgain(string bundleDir, string arm)
+    {
+        try { CandidateFile(bundleDir, arm); return null; }
+        catch (InvalidOperationException ex) { return ex.Message; }
     }
 
     /// <summary>The arm a bundle opens on: the plan's review arm (manual mode), else baseline.</summary>
@@ -829,7 +840,7 @@ internal sealed class BundleConflicts
         return new BundleConflicts
         {
             Scope = scope, PlacementHistory = history, Coverage = coverage,
-            Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
+            NotAgain = WhyNotAgain(dir, arm), Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
             PlacedBefore = placedBefore,
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
             Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Access = access, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,

@@ -509,6 +509,7 @@ internal static class Shell
         DockPanel.SetDock(ConflictsChoice, Dock.Top); conflictsTab.Children.Add(ConflictsChoice);
         DockPanel.SetDock(AllRows, Dock.Top); DockPanel.SetDock(DecidedRows, Dock.Top); DockPanel.SetDock(FindingsOnlyRows, Dock.Top);
         conflictsTab.Children.Add(AllRows); conflictsTab.Children.Add(DecidedRows); conflictsTab.Children.Add(FindingsOnlyRows);
+        DockPanel.SetDock(ConflictsNotAgain, Dock.Top); conflictsTab.Children.Add(ConflictsNotAgain);
         DockPanel.SetDock(AccessFilterRow, Dock.Top); conflictsTab.Children.Add(AccessFilterRow); conflictsTab.Children.Add(ConflictList);
         // a navmesh Findings row's repair (RepairDesk): previewed, then written to a new patch, read back and re-checked
         var repairPreview = new Button { Content = "Preview repair", Margin = new Thickness(4), ToolTip = "Preview how the repair would reconnect a navmesh border or follow moved ground." };
@@ -581,6 +582,7 @@ internal static class Shell
                 findingsTab.Dispatcher.BeginInvoke(UpdateRepairActions);
         };
         DockPanel.SetDock(FindingsChoice, Dock.Top); findingsTab.Children.Add(FindingsChoice);
+        DockPanel.SetDock(FindingsNotAgain, Dock.Top); findingsTab.Children.Add(FindingsNotAgain);
         DockPanel.SetDock(repairBar, Dock.Top);
         findingsTab.Children.Add(repairBar); findingsTab.Children.Add(FindingList);
         // Three tabs: Start (load, check), Conflicts (what was found, three ways), Explore (the load order as it is)
@@ -1004,6 +1006,14 @@ internal static class Shell
 
     /// <summary>B4: the line above each results list saying which choice it is listed in, whichever scan made it.</summary>
     static readonly TextBlock ConflictsChoice = ChoiceLine(), FindingsChoice = ChoiceLine();
+    /// <summary>Under it, for results that nothing can be checked again in: why, and what to try (<see cref="BundleConflicts.NotAgain"/>).</summary>
+    static readonly TextBlock ConflictsNotAgain = ChoiceLine(), FindingsNotAgain = ChoiceLine();
+    static void ShowNotAgain(TextBlock line)
+    {
+        line.Text = Bundle?.NotAgain ?? "";
+        line.Visibility = line.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     static TextBlock ChoiceLine() => new() { Margin = new Thickness(6, 4, 6, 2), TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim) };
     static void ShowChoice(TextBlock line, bool others = false)
     {
@@ -1022,6 +1032,7 @@ internal static class Shell
         FillAccessFilter();
         // RW1c-10: with the box ticked the line says the other plugins' clashes are listed too
         ShowChoice(ConflictsChoice, ShowAll && Bundle is not null);
+        ShowNotAgain(ConflictsNotAgain);
         // the switches sort a check's rows: with no check open they have nothing to sort
         AllRows.Visibility = DecidedRows.Visibility = FindingsOnlyRows.Visibility = Bundle is null ? Visibility.Collapsed : Visibility.Visible;
         // a clash list loaded with no check open: its clashes, as written
@@ -1238,6 +1249,7 @@ internal static class Shell
     {
         FindingList.Items.Clear();
         ShowChoice(FindingsChoice);
+        ShowNotAgain(FindingsNotAgain);
         // each ticked check first: ran with its rows, or why not, so a check that failed never reads as one that found nothing
         // and right under its line, that check's rows, one section per kind of issue (items 27, 28)
         bool manual = Bundle?.Manual == true;

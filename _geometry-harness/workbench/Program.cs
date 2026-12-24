@@ -161,8 +161,8 @@ internal static class Program
         string cand;
         try { cand = BundleConflicts.CandidateFile(dir, arm); }
         catch (InvalidOperationException ex) { return ("the bundle's profile", ex.Message); }
-        catch (Exception ex) when (ex is KeyNotFoundException or System.Text.Json.JsonException or IOException)
-        { return ("the bundle's profile", $"the bundle's plan names no load order file for arm '{arm}'."); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException)
+        { return ("the bundle's profile", $"The plan.json of these results could not be read ({ex.Message.TrimEnd('.')}), so nothing in them can be checked again; scan again."); }
         rest.Add("--order"); rest.Add(cand);
         return ("the check's load order", null);
     }
