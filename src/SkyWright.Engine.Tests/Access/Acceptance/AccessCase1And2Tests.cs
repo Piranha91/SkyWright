@@ -291,12 +291,18 @@ public class AccessCase2bAnd2cSeatTests
                  .Player(20, (19, Ok(Step.Completion)), (1, NA(Step.Completion, Code.LastStretchUnmeasured, values))), run, Show.Warnings | Show.Uses);
     }
 
-    [Fact]
-    public void Case_2c_the_NPC_check_alone_leaves_the_narrowed_seat_open_and_names_the_piece_beside_the_slot()
+    // the slot is 24 u wide: with the shipped corridor row (48 walked, 44 refused) neither body fits into it, and an opening
+    // no body fits is still not a side the lab closed
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Case_2c_the_NPC_check_alone_leaves_the_narrowed_seat_open_and_names_the_piece_beside_the_slot(bool corridorMeasured)
     {
         var (s, _, chairs, p, left) = BuildNarrowed();
         using var _s = s;
-        var uses = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p])).Uses.Where(u => s.InFocus(u.Use.Target)).ToList();
+        var input = s.Input(Cal.Test, [s.F.Master, p]);
+        if (corridorMeasured) input = input with { Calibration = BodyRows.With((AccessBehaviours.NpcCorridorGap, 48, 44)) };
+        var uses = NpcAccessCheck.Run(input).Uses.Where(u => s.InFocus(u.Use.Target)).ToList();
         Assert.Equal(19, uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.Accessible));
         var open = Assert.Single(uses, u => u.Outcome.Kind != AccessOutcomeKind.Accessible);
         Assert.Equal(AccessOutcomeKind.NotAssessed, open.Outcome.Kind);
