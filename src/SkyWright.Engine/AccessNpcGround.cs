@@ -774,6 +774,21 @@ public sealed class AccessNpcGround
     public bool MayMove(NavGraph.TriRef from, NavGraph.TriRef to, AccessPass pass) =>
         Joined(from, to, pass) || pass == AccessPass.Generous && Joined(to, from, pass);
 
+    /// <summary>The same for a step between two neighbouring samples. A sample on the line two triangles share belongs to one of
+    /// them, and a straight step can cross a corner of a third triangle, so a generous step may also go by one triangle joined to
+    /// both that the line between the samples touches: in an opening one sample wide there is no way round it. The strict body
+    /// does not take that step; it then only leaves more open.</summary>
+    bool MayStep(int from, int to, AccessPass pass)
+    {
+        var (a, b) = (_samples[from], _samples[to]);
+        if (MayMove(a.Tri, b.Tri, pass)) return true;
+        if (pass != AccessPass.Generous || !Adjacent().TryGetValue(a.Tri, out var beside) || !_adj!.TryGetValue(b.Tri, out var far)) return false;
+        foreach (var m in beside)
+            if (far.Contains(m))
+                for (int i = 0; i <= 4; i++) { var p = Vector3.Lerp(a.P, b.P, i / 4f); if (Inside(_stored[m], p.X, p.Y)) return true; }
+        return false;
+    }
+
     /// <summary>Whether two triangles are joined for this pass (plan 2.4): the same triangle, or a link the record stores (the
     /// strict pass); any link, ledge links included, or a shared edge with no stored link (the generous pass).</summary>
     public bool Joined(NavGraph.TriRef a, NavGraph.TriRef b, AccessPass pass)
@@ -1009,7 +1024,7 @@ public sealed class AccessNpcGround
         var edge = new List<EdgeStep>(); float step = Body(pass).StepUp;
         foreach (var k in inside)
             foreach (var n in Neighbours(k))
-                if (!inside.Contains(n) && MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= step && MayMove(_samples[k].Tri, _samples[n].Tri, pass)) edge.Add(new(k, n));
+                if (!inside.Contains(n) && MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= step && MayStep(k, n, pass)) edge.Add(new(k, n));
         return Tabled ? _edges[(inside, pass)] = edge : edge;
     }
 
@@ -1135,7 +1150,7 @@ public sealed class AccessNpcGround
             work.Tested();
             var t = _samples[n];
             // both ends are footing already: what is left to test is the line between them
-            if (MathF.Abs(t.P.Z - s.P.Z) <= rules.Body.StepUp && MayMove(s.Tri, t.Tri, rules.Links) && !RunsAlong(s.P, t.P, pass).Any(r => r.Stops)) to.Add(n);
+            if (MathF.Abs(t.P.Z - s.P.Z) <= rules.Body.StepUp && MayStep(node, n, rules.Links) && !RunsAlong(s.P, t.P, pass).Any(r => r.Stops)) to.Add(n);
         }
         if (rules.Strips)
         {
@@ -1297,7 +1312,7 @@ public sealed class AccessNpcGround
             work.Tested(counted, k, n);
             var t = _samples[n];
             if (MathF.Abs(t.P.Z - s.P.Z) > rules.Body.StepUp) continue;
-            if (!MayMove(s.Tri, t.Tri, rules.Links)) continue;
+            if (!MayStep(k, n, rules.Links)) continue;
             if (StoppersOn(s.P, t.P, pass, null, rules.Unread).Any()) continue;
             to.Add(n);
         }
@@ -1332,7 +1347,7 @@ public sealed class AccessNpcGround
                 work.Tested(rules, k, n);
                 var t = _samples[n];
                 if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp) continue;
-                if (!MayMove(s.Tri, t.Tri, links ?? pass)) continue;
+                if (!MayStep(k, n, links ?? pass)) continue;
                 if (StoppersOn(s.P, t.P, pass, null, unread).Any()) continue;
                 seen.Add(n); q.Enqueue(n);
             }

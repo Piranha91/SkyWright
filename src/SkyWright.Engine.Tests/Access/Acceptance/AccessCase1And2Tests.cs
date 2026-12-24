@@ -290,4 +290,21 @@ public class AccessCase2bAnd2cSeatTests
                  .Npc(20, (19, Ok(Step.Completion)), (1, NA(Step.BodyRoomAtEntry, Code.LastStretchUnmeasured, values)))
                  .Player(20, (19, Ok(Step.Completion)), (1, NA(Step.Completion, Code.LastStretchUnmeasured, values))), run, Show.Warnings | Show.Uses);
     }
+
+    [Fact]
+    public void Case_2c_the_NPC_check_alone_leaves_the_narrowed_seat_open_and_names_the_piece_beside_the_slot()
+    {
+        var (s, _, chairs, p, left) = BuildNarrowed();
+        using var _s = s;
+        var uses = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p])).Uses.Where(u => s.InFocus(u.Use.Target)).ToList();
+        Assert.Equal(19, uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.Accessible));
+        var open = Assert.Single(uses, u => u.Outcome.Kind != AccessOutcomeKind.Accessible);
+        Assert.Equal(AccessOutcomeKind.NotAssessed, open.Outcome.Kind);
+        Assert.Equal(Step.BodyRoomAtEntry, open.Outcome.Step);
+        Assert.Equal(Code.LastStretchUnmeasured, open.Outcome.Reason!.Code);
+        var parts = open.Outcome.Reason.Parts;
+        Assert.Equal(("24", "left", p.FileName), (parts["width"], parts["side"], parts["mod"]));
+        Assert.Contains(left.Key.ToString(), parts["object"]);
+        Assert.Equal(chairs[19].Key.ToString(), open.Use.Target);
+    }
 }

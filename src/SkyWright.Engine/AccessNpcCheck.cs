@@ -1316,7 +1316,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return reach[AccessPass.Generous].Any(r => g.Reaches(r.Reach, at, far, float.MaxValue));
         }
 
-        if (best >= 1 && first is { } fb)
+        // a solid over the place a sitter comes in from can cut off the ground beside it too: the seat's other sides decide then as well
+        // (where the generous body does get to an entry and some side has room to stand, the strict body's own reason is on the way)
+        bool gets = stands.Any(a => reach[AccessPass.Generous].Any(r => g.Reaches(r.Reach, a.Edge, BandOf(AccessPass.Generous), g.Body(AccessPass.Generous).StepUp)));
+        if (best == 0 && (!gets || Sides(g, seat) is { } all && all.All(sd => g.StoppersAt(sd.Stand, pass, seatRef, unread: false).Any())))
+            first = stands.Select(a => ((SeatApproach, int)?)(a, g.StoppersAt(a.Stand, pass, seatRef).FirstOrDefault(-1))).FirstOrDefault(x => x!.Value.Item2 >= 0);
+        if (first is { } fb)
         {
             // no allowed entry passes: the seat's physical sides decide whether the use can be lost at all
             var sides = Sides(g, seat);
@@ -1329,10 +1334,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (verdict != AccessSeatSides.Verdict.Lost)
             {
                 if (!strict) return new(null, last, null, reachedFrom);
+                if (best == 0) failed = AccessStep.BodyRoomAtEntry;
                 var obj = g.Scene.Refs[fb.Item2];
                 if (verdict == AccessSeatSides.Verdict.NotEnclosed)
                     return new(failed, failed, NotAssessedReason.Of(NotAssessedCode.SeatOpenSideUnmeasured, ("object", view.Name(obj.Key)), ("mod", obj.Plugin),
                                ("side", OpenSideOrder.First(w => open[w] == SeatSideOpening.Open)), ("target", targetName)), reachedFrom);
+                // where something stands straight out from a narrowed side, the widest such slot is what is not measured
+                if (sides.Where(sd => open[sd.Side] == SeatSideOpening.Narrowed).Select(sd => (sd.Side, Slot: SlotAt(g, seatRef, sd))).Where(x => x.Slot is not null)
+                         .OrderByDescending(x => x.Slot!.Value.Width).FirstOrDefault() is { Slot: { } slot } at && best == 0)
+                    return new(failed, failed, NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured, ("object", view.Name(g.Scene.Refs[slot.Object].Key)), ("mod", g.Scene.Refs[slot.Object].Plugin),
+                               ("width", Num(slot.Width)), ("side", at.Side), ("target", targetName)), reachedFrom);
                 var narrow = sides.First(sd => open[sd.Side] == SeatSideOpening.Narrowed);
                 return new(failed, failed, NotAssessedReason.Of(NotAssessedCode.LastStretchUnmeasured, ("object", view.Name(obj.Key)), ("mod", obj.Plugin),
                            ("width", Num(2 * ClearRadius(g, seatRef, narrow))), ("side", narrow.Side), ("target", targetName)), reachedFrom);
@@ -1374,6 +1385,19 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var out_ = g.Slim.Reach(nearG.ToList(), AccessPass.Generous);
         _pointSeconds += clock.Elapsed.TotalSeconds;
         return reach[AccessPass.Generous].Any(r => out_.Overlaps(r.Reach)) ? SeatSideOpening.Narrowed : SeatSideOpening.Closed;
+    }
+
+    /// <summary>The slot between a seat's side and what stands straight out from it, in whole units, with the object that closes it;
+    /// null where nothing stands there within the strict body's width.</summary>
+    static (float Width, int Object)? SlotAt(AccessNpcGround g, int seatRef, SeatApproach sd)
+    {
+        var d = new Vector2(sd.Stand.X - sd.Edge.X, sd.Stand.Y - sd.Edge.Y);
+        if (d.LengthSquared() < 1e-6f) return null;
+        d = Vector2.Normalize(d);
+        Vector3 Out(float w) => new(sd.Edge.X + d.X * w, sd.Edge.Y + d.Y * w, sd.Edge.Z);
+        for (float w = 0; w < 2 * g.Body(AccessPass.Strict).Radius; w++)
+            if (g.RunsAlong(Out(-2), Out(w), AccessPass.Strict, seatRef).Where(x => x.Stops).SelectMany(x => x.Named).FirstOrDefault(-1) is var o && o >= 0) return (w + 1, o);
+        return null;
     }
 
     /// <summary>The widest body radius, in whole units, that stands clear at a side's edge (half the opening there).</summary>
