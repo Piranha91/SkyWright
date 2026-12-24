@@ -72,8 +72,20 @@ public static class AccessJoinBundle
         return f with { ResultText = File.ReadAllText(path) };
     }
 
-    static AccessCheckFile NotPlanned(AccessCheckKind kind) =>
-        new(kind, AccessProgramState.Skipped, "", "") { Why = $"The {Of(kind).Name} was not planned in this run, so its uses are not in this view." };
+    /// <summary>Whether the version of SkyWright this registry belongs to has the check and can run it.</summary>
+    static bool Has(PyDict registry, AccessCheckKind kind) =>
+        Registry.CheckById(registry, Of(kind).Check) is { } row && Ev.OrEmpty(row.Get("adapter")).Get("kind") is not "unsupported";
+
+    /// <summary>A check the run's ledger has no entry for: the version that made the bundle had it and the run did not plan it, or
+    /// that version did not have it.</summary>
+    static AccessCheckFile NotPlanned(AccessCheckKind kind, bool has)
+    {
+        return new(kind, AccessProgramState.Skipped, "", "")
+        {
+            NotInThisVersion = !has,
+            Why = $"The {Of(kind).Name} {(has ? "was not planned in this run" : "is not part of this version of SkyWright")}, so its uses are not in this view.",
+        };
+    }
 
     /// <summary>The navmesh check's warnings for the load order the NPC check judged, read by that check's own format from the file
     /// its receipt names, or the sentence that says why there are none to compare.</summary>
@@ -126,12 +138,13 @@ public static class AccessJoinBundle
 
     /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run planned
     /// neither access check and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
-    public static PyDict? Step(string d, string? earlier, IReadOnlyList<string>? fixPlugins = null)
+    public static PyDict? Step(string d, string? earlier, IReadOnlyList<string>? fixPlugins = null, PyDict? registry = null)
     {
         var found = Kinds.Select(k => FileOf(d, k)).ToList();
         if (found.All(f => f == null) && earlier == null) return null;
-        var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess);
-        var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess);
+        if (found.Any(f => f == null)) registry ??= Registry.Load(Checkout.Registry);
+        var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess, Has(registry!, AccessCheckKind.NpcAccess));
+        var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess, Has(registry!, AccessCheckKind.PlayerAccess));
         var names = NamesOf(d);
         var (others, whyNone, otherFile) = OtherChecksOf(d, npc);
         var saved = AccessJoinStep.Make(npc, player, others, names, whyNone);
@@ -224,9 +237,15 @@ public static class AccessJoinBundle
         var read = AccessJoinFile.ReadFile(PyPath.Join(d, rel));
         if (read.Saved == null) { defect("access-join-unreadable", rel, read.Refusal!.TrimEnd('.')); return; }
         if (AccessJoinFile.TotalsDisagreement(read.Saved) is { } totals) defect("access-join-totals", rel, totals.TrimEnd('.'));
-        var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess);
+        // which of the two reasons holds is a fact of the version that made the file, so it is read from the file, not from this version
+        AccessCheckFile AsSaved(AccessCheckKind kind)
+        {
+            var gone = NotPlanned(kind, has: false);
+            return read.Saved!.Receipts.Any(r => r.Kind == kind && r.Why == gone.Why) ? gone : NotPlanned(kind, has: true);
+        }
+        var npc = found[0] ?? AsSaved(AccessCheckKind.NpcAccess);
         var (others, whyNone, _) = OtherChecksOf(d, npc);
-        var again = AccessJoinStep.Make(npc, found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess), others, NamesOf(d), whyNone);
+        var again = AccessJoinStep.Make(npc, found[1] ?? AsSaved(AccessCheckKind.PlayerAccess), others, NamesOf(d), whyNone);
         var want = again.Receipts;
         if (AccessJoinFile.Write(read.Saved) != AccessJoinFile.Write(again))
             defect("access-join-content", rel, "the joined file is not what the checks' results in this bundle give, so a use or a count in it may be wrong");

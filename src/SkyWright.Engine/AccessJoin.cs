@@ -36,10 +36,10 @@ public static class AccessJoin
             return Build(true, "NPC and player checks joined.", [npc.Result!, player.Result!], otherRows, names, []);
         }
         if (!npcRan && !playerRan)
-            return Build(false, $"Neither access check is in this view: the NPC check {StateWords(npc.State)} and the player check {StateWords(player.State)}.",
+            return Build(false, $"Neither access check is in this view: the NPC check {StateWords(npc)} and the player check {StateWords(player)}.",
                          [], otherRows, names, [Gone(npc), Gone(player)]);
         var (ran, other) = npcRan ? (npc, player) : (player, npc);
-        string view = $"This view holds the {Name(ran.Kind)}'s results, {OneCheckOnly}: the {Name(other.Kind)} {StateWords(other.State)}. "
+        string view = $"This view holds the {Name(ran.Kind)}'s results, {OneCheckOnly}: the {Name(other.Kind)} {StateWords(other)}. "
                     + $"Whether its uses here are lost, and whether they share a warning with these, depends on a result of the {Name(other.Kind)} that this view does not hold.";
         return Build(false, view, [ran.Result!], otherRows, names, [Gone(other)]);
     }
@@ -49,11 +49,11 @@ public static class AccessJoin
                    + char.ToLowerInvariant(why.Text[0]) + why.Text[1..], [mine.Result!], otherRows, names, [$"the {Name(other.Kind)}'s results were not joined with these"]);
 
     /// <summary>What stands where a number of a check without a result in the view would.</summary>
-    static string Gone(AccessReceipt r) => $"the {Name(r.Kind)} {StateWords(r.State)}";
+    static string Gone(AccessReceipt r) => $"the {Name(r.Kind)} {StateWords(r)}";
 
     static string Name(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? "NPC check" : "player check";
 
-    static string StateWords(AccessProgramState s) => s switch
+    static string StateWords(AccessReceipt r) => r.NotInThisVersion ? "is not part of this version of SkyWright" : r.State switch
     {
         AccessProgramState.Skipped => "did not run",
         AccessProgramState.Stopped => "was stopped before it finished",

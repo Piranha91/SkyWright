@@ -11,6 +11,9 @@ namespace SkyWright.Engine;
 public sealed record AccessCheckFile(AccessCheckKind Kind, AccessProgramState State, string Arm, string InputDigest)
 {
     public string? Why { get; init; }
+
+    /// <summary>This version of SkyWright has no such check, so it could not have been chosen for the run.</summary>
+    public bool NotInThisVersion { get; init; }
     public string? ReceiptId { get; init; }
     public string? Program { get; init; }
     public string? ProgramSha256 { get; init; }
@@ -217,7 +220,7 @@ public static class AccessJoinStep
         string baseline = cfg?.Arms is { } arms ? AccessPreviousState.OfArm(arms.PreviousArm).Key : "";
         string setup = cfg is null ? "" : cfg.Setup.Setup?.Name ?? "a setup that was not identified";
         string version = cfg?.ModelVersion ?? "";
-        var receipt = new AccessReceipt(f.Kind, state, result, f.Arm, f.InputDigest, baseline, setup, version) { Arms = cfg?.Arms };
+        var receipt = new AccessReceipt(f.Kind, state, result, f.Arm, f.InputDigest, baseline, setup, version) { Arms = cfg?.Arms, NotInThisVersion = f.NotInThisVersion };
         var summary = new AccessJoinReceipt(f.Kind, state, f.Arm, f.InputDigest, baseline, setup, version, f.ReceiptId, f.Program, f.ProgramSha256,
                                             f.ResultPath, f.ResultSha256, state == AccessProgramState.Ran ? null : why);
         return (receipt, summary);

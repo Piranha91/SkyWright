@@ -285,6 +285,9 @@ public sealed record AccessReceipt(AccessCheckKind Kind, AccessProgramState Stat
     /// selection record).</summary>
     public AccessArmSelection? Arms { get; init; }
 
+    /// <summary>This version of SkyWright has no such check (<see cref="AccessCheckFile.NotInThisVersion"/>).</summary>
+    public bool NotInThisVersion { get; init; }
+
     /// <summary>Why the NPC and player receipts cannot be joined, in two parts, or null when they agree on the candidate arm,
     /// the arms and selection, the inputs, the previous state, the movement setup and the evidence version.</summary>
     public static AccessSentence? Disagreement(AccessReceipt npc, AccessReceipt player)

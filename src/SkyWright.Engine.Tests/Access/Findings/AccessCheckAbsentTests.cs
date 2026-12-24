@@ -49,6 +49,18 @@ public class AccessCheckAbsentTests
     }
 
     [Fact]
+    public void A_check_this_version_does_not_have_is_said_to_be_no_part_of_it()
+    {
+        const string gone = "the player check is not part of this version of SkyWright";
+        var s = Save(Ran(Npc()), Off(AccessCheckKind.PlayerAccess) with { NotInThisVersion = true });
+        Absent(s, "playerImpacts", "playerAccessible");
+        Assert.Equal([gone], s.Join.WithoutNumber);
+        Assert.Equal(($"1 warning lists 1 interaction by NPCs; {gone}.", $"The approach was measured clear for 1 NPC interaction; {gone}."), (s.Join.Words!.Warnings, s.Join.Words.KeepAccess));
+        // the same check in this version, not chosen for the run
+        Assert.Equal(["the player check did not run"], Save(Ran(Npc()), Off(AccessCheckKind.PlayerAccess)).Join.WithoutNumber);
+    }
+
+    [Fact]
     public void With_both_off_nothing_is_counted()
     {
         var s = Save(Off(AccessCheckKind.NpcAccess), Off(AccessCheckKind.PlayerAccess));

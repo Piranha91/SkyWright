@@ -262,7 +262,7 @@ public static class Bundle
                         access = new PyDict { ["status"] = "refused", ["sentence"] = "The access join was not run because the bundle does not verify (see its verify.json)." };
                     else
                     {
-                        access = AccessJoinBundle.Step(outDir, a.AccessBase, a.AccessFix);
+                        access = AccessJoinBundle.Step(outDir, a.AccessBase, a.AccessFix, a.Registry is { } named ? Registry.Load(named) : null);
                         if (access != null && VerifyBundle.Run(outDir, quiet: true) != Exit.Ok)
                         {
                             const string msg = "the access join was written but the bundle no longer verifies; see its verify.json";

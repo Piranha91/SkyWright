@@ -157,6 +157,12 @@ internal static class SelfTestAccessJoin
 
     static string? Require(bool pass, string why) => pass ? null : why;
 
+    /// <summary>A registry of these checks and no other.</summary>
+    static PyDict Holding(params string[] checks) =>
+        new() { ["checks"] = checks.Select(c => (object?)new PyDict { ["id"] = c, ["adapter"] = new PyDict { ["kind"] = "probe-json" } }).ToList() };
+
+    static readonly PyDict BothChecks = Holding(AccessJoinBundle.NpcCheck, AccessJoinBundle.PlayerCheck);
+
     static string? Expect(Bundle b, string status, bool file)
     {
         var st = b.Status;
@@ -227,7 +233,7 @@ internal static class SelfTestAccessJoin
         test("access join A6: one access check planned and the other not: the other is stated as not planned in this run", () =>
         {
             using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01"));
-            AccessJoinBundle.Step(b.D, null);
+            AccessJoinBundle.Step(b.D, null, registry: BothChecks);
             var s = AccessJoinFile.Read(b.Joined).Saved;
             return Expect(b, "one-check", true)
                 ?? Require(s!.Receipts[1].State == AccessProgramState.Skipped && (s.Receipts[1].Why ?? "").Contains("not planned", StringComparison.Ordinal), "the player check is not stated as not planned")
@@ -241,7 +247,7 @@ internal static class SelfTestAccessJoin
             {
                 using var b = new Bundle();
                 build(b);
-                AccessJoinBundle.Step(b.D, null);
+                AccessJoinBundle.Step(b.D, null, registry: BothChecks);
                 if (Expect(b, "one-check", true) is { } wrong) return wrong;
                 var c = Ev.OrEmpty(b.Status!.Get("counts"));
                 return string.Join(", ", new[] { "warnings", "lostUses", "npcInteractions", "playerInteractions" }.Select(k => $"{k} {(c.ContainsKey(k) ? c.Get(k) is { } v ? Ev.Str(v) : "none" : "missing")}"))
@@ -251,6 +257,24 @@ internal static class SelfTestAccessJoin
             return Is("player off", "warnings 0, lostUses 1, npcInteractions 0, playerInteractions none; the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01")))
                 ?? Is("NPC off", "warnings 0, lostUses 1, npcInteractions none, playerInteractions 0; the NPC check did not run", b => b.Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A01")))
                 ?? Is("both off", "warnings none, lostUses none, npcInteractions none, playerInteractions none; the NPC check did not run, the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "skipped", null));
+        });
+
+        test("access join A9: a check this version of SkyWright does not have is stated as no part of it, never as not planned", () =>
+        {
+            var deferred = Holding(AccessJoinBundle.NpcCheck, AccessJoinBundle.PlayerCheck);
+            Ev.OrEmpty(((List<object?>)deferred["checks"]!)[1])["adapter"] = new PyDict { ["kind"] = "unsupported", ["reason"] = "later" };
+            foreach (var registry in new[] { Holding(AccessJoinBundle.NpcCheck), deferred })
+            {
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01"));
+                AccessJoinBundle.Step(b.D, null, registry: registry);
+                string said = Ev.Str(b.Status!.Get("sentence"));
+                var c = Ev.OrEmpty(b.Status!.Get("counts"));
+                if ((Expect(b, "one-check", true)
+                    ?? Require(said.EndsWith("The player check is not part of this version of SkyWright, so its uses are not in this view.", StringComparison.Ordinal), "the statement says: " + said)
+                    ?? Require(c.Get("playerInteractions") is null && Ev.Items(c.Get("withoutNumber")).Select(x => Ev.Str(x)).SequenceEqual(["the player check is not part of this version of SkyWright"]),
+                               "the counts say: " + string.Join(", ", Ev.Items(c.Get("withoutNumber")).Select(x => Ev.Str(x))))) is { } wrong) return wrong;
+            }
+            return null;
         });
 
         test("access join A7: a result file changed after its receipt is stated as stale and its uses are not read", () =>
