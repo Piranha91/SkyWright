@@ -69,6 +69,15 @@ public static class AccessJoinFile
     public static string CannotOpen(string path, string why) =>
         $"The saved access findings file {path} could not be opened ({why}); check that it exists and that no other program holds it.";
 
+    /// <summary>Where a bundle holds its saved access findings and its saved recheck, from the bundle's folder.</summary>
+    public const string BundleFile = "enrichment/access-join/access-join.json", BundleRecheckFile = "enrichment/access-join/access-recheck.json";
+
+    /// <summary>The saved access findings file of the bundle in <paramref name="bundle"/>, whether or not it is there.</summary>
+    public static string PathIn(string bundle) => Path.GetFullPath(Path.Combine(bundle, BundleFile));
+
+    /// <summary>The saved recheck file of the bundle in <paramref name="bundle"/>, whether or not it is there.</summary>
+    public static string RecheckPathIn(string bundle) => Path.GetFullPath(Path.Combine(bundle, BundleRecheckFile));
+
     public static string Write(AccessJoinSaved saved) => AccessJson.Write(saved);
 
     public static AccessJoinRead Read(string text)

@@ -16,7 +16,7 @@ public static class AccessJoinBundle
     public const string Kind = "access-join";
     public const string RecheckStatusKey = "access-recheck";
     public const string NpcCheck = AccessKinds.NpcCheckId, PlayerCheck = AccessKinds.PlayerCheckId;
-    public const string FileRel = "enrichment/access-join/access-join.json", RecheckRel = "enrichment/access-join/access-recheck.json";
+    public const string FileRel = AccessJoinFile.BundleFile, RecheckRel = AccessJoinFile.BundleRecheckFile;
 
     static (string Check, string Name, string Exe, string File) Of(AccessCheckKind kind) => kind == AccessCheckKind.NpcAccess
         ? (NpcCheck, "NPC check", "npcaccessprobe", "npc-access.json")
