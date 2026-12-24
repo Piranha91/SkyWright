@@ -49,7 +49,9 @@ internal static class AccessLines
         void Say(string? text) { if (text is { Length: > 0 }) lines.Add(new(AccessLineKind.View, text)); }
         // a view of one check is the ordinary case: the one sentence that names the other check and why it is not there opens
         // it, and the view's longer sentence (which speaks of what the other check might add) only when there is no such one
-        if (v.Banner != AccessBanner.OneCheckOnly || !v.NotInView.Any(x => x.Why is { Length: > 0 })) Say(v.Reason);
+        // of a refused join each check's part opens with a sentence that names the check and gives the same reason
+        bool given = v.CheckViews.Count > 0 && v.CheckViews.All(x => x.Reason.Contains(v.Reason[1..], StringComparison.Ordinal));
+        if (!given && (v.Banner != AccessBanner.OneCheckOnly || !v.NotInView.Any(x => x.Why is { Length: > 0 }))) Say(v.Reason);
         foreach (var x in v.NotInView) Say(x.Why);
         var part = AccessTally.Filter(v, f.Cell, f.CheckId);
         Say(part.CountWords);

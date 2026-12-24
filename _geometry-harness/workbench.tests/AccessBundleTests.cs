@@ -142,5 +142,9 @@ public class AccessBundleTests
         Assert.All(v.CheckViews, x => Assert.Equal((AccessBanner.OneCheckOnly, AccessCountKind.FindingsInThisCheck), (x.Banner, x.CountKind)));
         Assert.All(v.CheckViews[0].Warnings.SelectMany(w => w.Impacts), i => Assert.Equal(ActorClass.Npc, i.Who));
         Assert.Equal(ActorClass.Player, Assert.Single(Assert.Single(v.CheckViews[1].Warnings).Impacts).Who);
+
+        // each part's own sentence names its check and gives the reason, so the reason does not also stand alone above them
+        var said = AccessLines.Of(v, new HashSet<string>()).Select(l => l.Text).ToList();
+        Assert.Equal(v.CheckViews.Select(x => x.Reason), said.Where(t => t.Contains(v.Reason[1..], StringComparison.Ordinal)));
     }
 }
