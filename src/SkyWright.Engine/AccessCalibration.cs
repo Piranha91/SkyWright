@@ -363,6 +363,34 @@ public static class AccessScopeConditions
     public const string StartedWithAiOn = "the NPC's AI was already on when it was switched on, with no package evaluation";
     /// <summary>Lane S081: the NPC's sit began before the box and went through it.</summary>
     public const string BoxBeforeChair81 = "before the chair stands a box 160 u wide and 34 u deep, its outer face 81 u from the chair's centre";
+    // the lanes of games R1 and R2, each the whole layout as built. Every solid named is an invisible collision box; no object with a mesh was
+    // tried in them, so a use whose solid is an object's own collision does not state one of these.
+    /// <summary>Lanes RW128, RW256 and RW600: a wide box with both ends free.</summary>
+    public const string WayBox128Free576 = "an invisible collision box with no collision layer, 128 u wide, 90 u deep and 384 u high, is centred on the straight way with 576 u of linked walking ground free at each end, the walking ground whole under it";
+    /// <summary>Lane RW256.</summary>
+    public const string WayBox256Free512 = "an invisible collision box with no collision layer, 256 u wide, 90 u deep and 384 u high, is centred on the straight way with 512 u of linked walking ground free at each end, the walking ground whole under it";
+    /// <summary>Lane RW600.</summary>
+    public const string WayBox600Free340 = "an invisible collision box with no collision layer, 600 u wide, 90 u deep and 384 u high, is centred on the straight way with 340 u of linked walking ground free at each end, the walking ground whole under it";
+    /// <summary>Lane RPost: a post the straight way runs into the middle of.</summary>
+    public const string WayPostCentred = "an invisible collision box with no collision layer, 48 u wide, 48 u deep and 384 u high, is centred on the straight way with 616 u of linked walking ground free at each end, the walking ground whole under it";
+    /// <summary>Lane RPostSide: the same post, the straight way running along its end.</summary>
+    public const string WayPostBeside = "an invisible collision box with no collision layer, 48 u wide, 48 u deep and 384 u high, stands with one end on the line of the straight way, 640 u of linked walking ground free on that side and 592 u on the other, the walking ground whole under it";
+    /// <summary>Lane RWayW: the box on the way the NPC takes.</summary>
+    public const string TwoEqualWaysUsedOneClosed = "two ways side by side join the same linked walking ground and no third does: both 1267.8 u long, and across the one the NPC takes, the west one, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, with no way round it there, the walking ground whole under it, the other way 192 u wide and clear";
+    /// <summary>Lane RWayE: the box on the way it does not take.</summary>
+    public const string TwoEqualWaysOtherClosed = "two ways side by side join the same linked walking ground and no third does: both 1267.8 u long, and across the one the NPC does not take, the east one, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, the west one 192 u wide and clear";
+    /// <summary>Lane RWayLong: the box on the shorter way.</summary>
+    public const string TwoWaysShortClosed = "two ways side by side join the same linked walking ground and no third does: across the shorter one, 1220.7 u long, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, with no way round it there, the walking ground whole under it, the longer one 1575.9 u long, 192 u wide and clear";
+    /// <summary>Lane RHole: the walking ground itself leaves the place out.</summary>
+    public const string HoleAcrossTheWay = "a hole 320 u wide and 154 u long is cut in the walking ground across the straight way, the floor whole and nothing standing there, 480 u of linked walking ground beside it on each side";
+    /// <summary>Lane RHoleBox: the same hole with the box of RW256 in it.</summary>
+    public const string HoleWithBoxAcrossTheWay = "a hole 320 u wide and 154 u long is cut in the walking ground across the straight way, and in it stands an invisible collision box with no collision layer, 256 u wide, 90 u deep and 384 u high, 480 u of linked walking ground beside the hole on each side";
+    /// <summary>Lane RLow48. The two low boxes differ in depth as well as height, so no height limit follows from them.</summary>
+    public const string LowBox48High128Deep = "an invisible collision box with no collision layer, 48 u high and 128 u deep, lies across the whole of the only way, the walking ground whole under it";
+    /// <summary>Lane RLow20.</summary>
+    public const string LowBox20High100Deep = "an invisible collision box with no collision layer, 20 u high and 100 u deep, lies across the whole of the only way, the walking ground whole under it";
+    /// <summary>The static mesh beam of the trials with its underside 128 u above the floor (lane RNo128).</summary>
+    public const string FullWidthMeshBeamAt128 = "solid is the static mesh beam of its trials, 54.1 u deep, its underside 128 u above the floor, across the whole of the only way";
     /// <summary>The ways an NPC may have started. A use states one: a use that states two has not said how its NPC started.</summary>
     public static readonly IReadOnlySet<string> NpcStarts = new HashSet<string>(StringComparer.Ordinal)
         { StartedWithPackageEvaluation, JustEnabledNoPackageEvaluation, StartedWithAiOn, InRoomWhenLoaded, StartsDisabled };
@@ -371,7 +399,8 @@ public static class AccessScopeConditions
     public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
         { BoxBeforeChair81, MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
-        { InRoomWhenLoaded, StartsDisabled, TwoWidePieces400Apart, TwoNarrowPieces256Apart, JustEnabledNoPackageEvaluation, SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
+        { WayBox128Free576, WayBox256Free512, WayBox600Free340, WayPostCentred, WayPostBeside, TwoEqualWaysUsedOneClosed, TwoEqualWaysOtherClosed, TwoWaysShortClosed, HoleAcrossTheWay, HoleWithBoxAcrossTheWay, LowBox48High128Deep, LowBox20High100Deep, FullWidthMeshBeamAt128,
+          InRoomWhenLoaded, StartsDisabled, TwoWidePieces400Apart, TwoNarrowPieces256Apart, JustEnabledNoPackageEvaluation, SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
 

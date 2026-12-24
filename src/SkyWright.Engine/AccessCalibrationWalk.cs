@@ -59,7 +59,7 @@ public sealed partial class AccessCalibration
     /// row read at a width or height). The rows of what the game does next are not among them.</summary>
     static readonly IReadOnlyDictionary<string, string?> WalkRows = new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcWalkingGroundFarGap] = "no", [AccessBehaviours.NpcHeadRoom] = null,
+        [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcWalkingGroundFarGap] = "no", [AccessBehaviours.NpcWallFreeEnds] = "no", [AccessBehaviours.NpcHeadRoom] = null,
         [AccessBehaviours.NpcWalkingGroundStrip] = null, [AccessBehaviours.NpcWalkingGroundMissingTriangles] = null, [AccessBehaviours.NpcWalkingGroundGap] = null,
         [AccessBehaviours.NpcCorridorGap] = null, [AccessBehaviours.NpcNarrowing] = null,
     };

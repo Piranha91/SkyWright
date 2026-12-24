@@ -6509,15 +6509,15 @@
     },
     {
       "id": "npc.wall-free-ends",
-      "row": "NPC wall with free ends on intact walking ground: is it walked round (B-6)",
-      "quantity": "whether a package NPC walks round a wall or post that leaves a way round at its ends",
+      "row": "NPC way round a solid or a hole on its way (B-6)",
+      "quantity": "whether a package NPC walks round a solid or a hole that stands in its way, where the linked walking ground leaves it a way round",
       "type": "category",
-      "status": "open",
+      "status": "cases",
       "generous": null,
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "The reviewer's instrument, one wall 600 u wide with both ends free, two mirrored approaches a game: both NPCs crossed through the wall and sat, and neither walked round, 0 of 4 over two games, while the player walked round both ends. This does not prove that every such detour is lost, so the row stays open. This lab's game R1, one game, two attempts a lane, navmesh whole on both sides: walls 128, 256 and 600 u wide and a post 48 u wide standing across the straight way were not walked round, 8 of 8; the NPC was held at each and the game then moved it, past the post and into the walls. The same post 24 u to one side was met and then walked round, 2 of 2. So a solid met by a walking NPC does not show by itself that its walk is blocked.",
+      "known": "Games R1 and R2, four attempts a layout over two games, the standard adult body (race height 1.03) on its sit package. Every solid was an invisible collision box with no collision layer, on walking ground that is whole under it unless said. Not walked round, 0 of 4 each: a box 128, 256 or 600 u wide and 90 u deep centred on the straight way with 576, 512 or 340 u free at each end; a post 48 u square centred on the way with 616 u free at each end; the box across the way the NPC takes where a second way of the same length is clear; the box across the shorter of two ways (1220.7 against 1575.9 u). The NPC was held at each for 13.3 to 14.7 s and the game then moved it in one frame, into the 90 u boxes and past the thinner ones; it went on and sat. The walk was blocked all the same. Walked round, 4 of 4 each: the same post with one end on the line of the way, met first and then slid round in about 2.3 s; the box across the way the NPC does not take; a hole 320 u wide in the walking ground, empty, and the same hole with a box in it. So a solid met by a walking NPC does not show by itself that its walk is blocked, and a free way beside a solid does not show that the walk gets through. The NPC took the west way in all 12 attempts with two ways, so nothing shows it on the east one. Where the box closed the shorter way it did not take the longer one, 0 of 4. Whether it could not find the longer way or preferred the shorter one is not known. How far from an end an NPC still slides off lies between the centred post and the one beside the line and was not measured. No object with a mesh was tried in these lanes, so a use whose solid is a mesh does not state one of these layouts. Every solid stood in the middle of the way, with the start and the seat clear. No game has placed a solid on the spot where the NPC enters its seat, nor on the NPC's start. The reviewer's instrument, one wall 600 u wide with both ends free, two mirrored approaches a game: both NPCs crossed through the wall and sat, and neither walked round, 0 of 4 over two games, while the player walked round both ends. This does not prove that every such detour is lost.",
       "counts": [
         {
           "class": "reviewer's instrument, 600 u wall with free ends, NPCs A and B (useD1b 2, useD2 2): walked round (both crossed through the wall and sat; largest steps 100.1 to 110.3 u)",
@@ -6533,87 +6533,1001 @@
               "game": "useD2",
               "trials": 2
             }
+          ],
+          "heldOpen": "Another instrument: its NPCs started 225 u off the wall's middle and no frame by frame record was kept, so these trials are listed beside the lab's own and added to none."
+        },
+        {
+          "class": "box 128 u wide and 90 u deep centred on the way, both ends free: walked round (lane RW128: R1 2, R2 2)",
+          "lane": "RW128",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "an invisible collision box with no collision layer, 128 u wide, 90 u deep and 384 u high, is centred on the straight way with 576 u of linked walking ground free at each end, the walking ground whole under it",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 90,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked: the NPC was held at the solid and did not walk round it. The game then moved it into the solid in one frame, it went on from there, and it sat.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.497,
+              "contactToMove": 14.641,
+              "farthestFromFace": 59.08594,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.658,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.01,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.963
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.6284,
+              "contactToMove": 14.634,
+              "farthestFromFace": 61.40845,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.677,
+                  "length": 100.781,
+                  "ms": 17.0,
+                  "sideways": -0.009,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.188
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.6831,
+              "contactToMove": 14.595,
+              "farthestFromFace": 59.51147,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.626,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.01,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.991
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.7758,
+              "contactToMove": 14.613,
+              "farthestFromFace": 59.10181,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.645,
+                  "length": 100.781,
+                  "ms": 17.0,
+                  "sideways": -0.01,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.027
+            }
           ]
         },
         {
-          "class": "wall 128 u wide and 90 u deep across the straight way, both ends free (lane RW128, R1 2): walked round",
-          "lane": "RW128",
-          "numerator": 0,
-          "denominator": 2,
-          "scored": true,
-          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
-          "pace": "walk",
-          "games": [
-            {
-              "game": "R1",
-              "trials": 2
-            }
-          ],
-          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
-        },
-        {
-          "class": "wall 256 u wide and 90 u deep across the straight way, both ends free (lane RW256, R1 2): walked round",
+          "class": "box 256 u wide and 90 u deep centred on the way, both ends free: walked round (lane RW256: R1 2, R2 2)",
           "lane": "RW256",
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 4,
           "scored": true,
+          "conditions": [
+            "an invisible collision box with no collision layer, 256 u wide, 90 u deep and 384 u high, is centred on the straight way with 512 u of linked walking ground free at each end, the walking ground whole under it",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 90,
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
           "games": [
             {
               "game": "R1",
               "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
             }
           ],
-          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+          "limits": "The walk was blocked: the NPC was held at the solid and did not walk round it. The game then moved it into the solid in one frame, it went on from there, and it sat.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 81.8163,
+              "contactToMove": 14.602,
+              "farthestFromFace": 60.14233,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.643,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.013,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.96
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 83.149,
+              "contactToMove": 14.649,
+              "farthestFromFace": 61.01782,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.668,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.013,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.941
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.8916,
+              "contactToMove": 14.623,
+              "farthestFromFace": 60.51782,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.659,
+                  "length": 100.783,
+                  "ms": 17.0,
+                  "sideways": -0.013,
+                  "from": -23.251,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.007
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 83.4158,
+              "contactToMove": 14.618,
+              "farthestFromFace": 59.35767,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.659,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.013,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.108
+            }
+          ]
         },
         {
-          "class": "wall 600 u wide and 90 u deep across the straight way, both ends free (lane RW600, R1 2): walked round",
+          "class": "box 600 u wide and 90 u deep centred on the way, both ends free: walked round (lane RW600: R1 2, R2 2)",
           "lane": "RW600",
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 4,
           "scored": true,
+          "conditions": [
+            "an invisible collision box with no collision layer, 600 u wide, 90 u deep and 384 u high, is centred on the straight way with 340 u of linked walking ground free at each end, the walking ground whole under it",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 90,
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
           "games": [
             {
               "game": "R1",
               "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
             }
           ],
-          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+          "limits": "The walk was blocked: the NPC was held at the solid and did not walk round it. The game then moved it into the solid in one frame, it went on from there, and it sat.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.5862,
+              "contactToMove": 14.608,
+              "farthestFromFace": 61.3396,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.667,
+                  "length": 100.781,
+                  "ms": 17.0,
+                  "sideways": -0.011,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.916
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.6312,
+              "contactToMove": 14.635,
+              "farthestFromFace": 62.39014,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.697,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.011,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.158
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 83.0687,
+              "contactToMove": 14.554,
+              "farthestFromFace": 59.50757,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.56,
+                  "length": 100.781,
+                  "ms": 17.0,
+                  "sideways": -0.01,
+                  "from": -23.249,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.861
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.6425,
+              "contactToMove": 14.632,
+              "farthestFromFace": 59.46118,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.673,
+                  "length": 100.781,
+                  "ms": 14.0,
+                  "sideways": -0.011,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "inside",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.932
+            }
+          ]
         },
         {
-          "class": "post 48 u square centred on the straight way (lane RPost, R1 2): walked round",
+          "class": "post 48 u square centred on the way, both ends free: walked round (lane RPost: R1 2, R2 2)",
           "lane": "RPost",
           "numerator": 0,
-          "denominator": 2,
+          "denominator": 4,
           "scored": true,
+          "conditions": [
+            "an invisible collision box with no collision layer, 48 u wide, 48 u deep and 384 u high, is centred on the straight way with 616 u of linked walking ground free at each end, the walking ground whole under it",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 48,
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
           "games": [
             {
               "game": "R1",
               "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
             }
           ],
-          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+          "limits": "The walk was blocked: the NPC was held at the solid and did not walk round it. The game then moved it past the solid in one frame, and it sat.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.6743,
+              "contactToMove": 14.682,
+              "farthestFromFace": 60.94604,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.0,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.008,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.95
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.7707,
+              "contactToMove": 14.594,
+              "farthestFromFace": 60.78149,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.877,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.008,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.049
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 83.2366,
+              "contactToMove": 14.588,
+              "farthestFromFace": 60.9873,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.868,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.009,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 30.777
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.3709,
+              "contactToMove": 14.647,
+              "farthestFromFace": 59.63721,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 21.982,
+                  "length": 100.781,
+                  "ms": 16.0,
+                  "sideways": -0.007,
+                  "from": -23.25,
+                  "to": 77.531,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 31.058
+            }
+          ]
         },
         {
-          "class": "the same post 24 u to the east, met first (lane RPostSide, R1 2): walked round",
+          "class": "the same post with one end on the line of the way: walked round (lane RPostSide: R1 2, R2 2)",
           "lane": "RPostSide",
-          "numerator": 2,
-          "denominator": 2,
+          "numerator": 4,
+          "denominator": 4,
           "scored": true,
+          "conditions": [
+            "an invisible collision box with no collision layer, 48 u wide, 48 u deep and 384 u high, stands with one end on the line of the straight way, 640 u of linked walking ground free on that side and 592 u on the other, the walking ground whole under it",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 48,
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
           "games": [
             {
               "game": "R1",
               "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
             }
           ],
-          "heldOpen": "One game only: the lab's rule asks for at least four attempts across at least two games."
+          "limits": "The walk got through: the NPC met the post, stood at it for 1.6 s and slid off its end. That is no sign that it planned a way round.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "approachSpeed": 82.231,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 18.963
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "approachSpeed": 82.4568,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 19.045
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "approachSpeed": 83.1762,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 18.921
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "approachSpeed": 82.6885,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 18.856
+            }
+          ]
+        },
+        {
+          "class": "two ways of one length, a box across the one the NPC takes: walked round (lane RWayW: R1 2, R2 2)",
+          "lane": "RWayW",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "two ways side by side join the same linked walking ground and no third does: both 1267.8 u long, and across the one the NPC takes, the west one, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, with no way round it there, the walking ground whole under it, the other way 192 u wide and clear",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 32,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked: the NPC was held at the solid and did not walk the clear way. The game then moved it past the solid in one frame, and it sat.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.9373,
+              "contactToMove": 13.463,
+              "farthestFromFace": 62.01123,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.474,
+                  "length": 100.773,
+                  "ms": 18.0,
+                  "sideways": -7.67,
+                  "from": -23.239,
+                  "to": 77.242,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 32.403
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.7313,
+              "contactToMove": 13.298,
+              "farthestFromFace": 60.46655,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.343,
+                  "length": 100.299,
+                  "ms": 17.0,
+                  "sideways": -7.662,
+                  "from": -23.239,
+                  "to": 76.767,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 32.26
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 0,
+              "walk": "blocked",
+              "approachSpeed": 82.8042,
+              "contactToMove": 13.34,
+              "farthestFromFace": 59.20752,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.232,
+                  "length": 99.951,
+                  "ms": 17.0,
+                  "sideways": -7.674,
+                  "from": -23.24,
+                  "to": 76.416,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 32.38
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.9261,
+              "contactToMove": 13.362,
+              "farthestFromFace": 62.01147,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 22.364,
+                  "length": 100.617,
+                  "ms": 17.0,
+                  "sideways": -7.646,
+                  "from": -23.239,
+                  "to": 77.087,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 32.1
+            }
+          ]
+        },
+        {
+          "class": "two ways of one length, a box across the one the NPC does not take: walked round (lane RWayE: R1 2, R2 2)",
+          "lane": "RWayE",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "two ways side by side join the same linked walking ground and no third does: both 1267.8 u long, and across the one the NPC does not take, the east one, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, the west one 192 u wide and clear",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 32,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk got through on the clear west way. The NPC took the west way whichever was closed, so this does not show that it avoided the box.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 20.078
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 20.17
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 20.163
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 20.227
+            }
+          ]
+        },
+        {
+          "class": "two ways, a box across the shorter one: walked round (lane RWayLong: R1 2, R2 2)",
+          "lane": "RWayLong",
+          "numerator": 0,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "two ways side by side join the same linked walking ground and no third does: across the shorter one, 1220.7 u long, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, with no way round it there, the walking ground whole under it, the longer one 1575.9 u long, 192 u wide and clear",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 32,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk was blocked: the NPC was held at the solid and did not walk the clear way. The game then moved it past the solid in one frame, and it sat. Whether the NPC could not find the longer way or preferred the shorter one is not known.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.7593,
+              "contactToMove": 14.655,
+              "farthestFromFace": 62.11523,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 23.793,
+                  "length": 100.613,
+                  "ms": 16.0,
+                  "sideways": 3.068,
+                  "from": -23.231,
+                  "to": 77.335,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 33.166
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.5857,
+              "contactToMove": 14.546,
+              "farthestFromFace": 62.49731,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 23.759,
+                  "length": 100.748,
+                  "ms": 18.0,
+                  "sideways": 3.072,
+                  "from": -23.231,
+                  "to": 77.47,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 33.018
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 1,
+              "walk": "blocked",
+              "approachSpeed": 82.4026,
+              "contactToMove": 14.606,
+              "farthestFromFace": 61.18115,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 23.737,
+                  "length": 100.428,
+                  "ms": 15.0,
+                  "sideways": 3.1,
+                  "from": -23.236,
+                  "to": 77.144,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 32.888
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 2,
+              "walk": "blocked",
+              "approachSpeed": 82.9365,
+              "contactToMove": 14.566,
+              "farthestFromFace": 61.93628,
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "moves": [
+                {
+                  "at": 23.734,
+                  "length": 99.939,
+                  "ms": 17.0,
+                  "sideways": 3.061,
+                  "from": -23.23,
+                  "to": 76.663,
+                  "lands": "past",
+                  "after": "hold"
+                }
+              ],
+              "satAt": 32.98
+            }
+          ]
+        },
+        {
+          "class": "hole 320 u wide in the walking ground across the way, nothing standing in it: walked round (lane RHole: R1 2, R2 2)",
+          "lane": "RHole",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "a hole 320 u wide and 154 u long is cut in the walking ground across the straight way, the floor whole and nothing standing there, 480 u of linked walking ground beside it on each side",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk got through: the NPC walked round the hole on its east side.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 21.894
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 22.051
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 22.003
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 22.182
+            }
+          ]
+        },
+        {
+          "class": "the same hole with a box 256 u wide in it: walked round (lane RHoleBox: R1 2, R2 2)",
+          "lane": "RHoleBox",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "conditions": [
+            "a hole 320 u wide and 154 u long is cut in the walking ground across the straight way, and in it stands an invisible collision box with no collision layer, 256 u wide, 90 u deep and 384 u high, 480 u of linked walking ground beside the hole on each side",
+            "NPC of the standard adult body, walking on its package"
+          ],
+          "depth": 90,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "R1",
+              "trials": 2
+            },
+            {
+              "game": "R2",
+              "trials": 2
+            }
+          ],
+          "limits": "The walk got through: the NPC walked round the hole and never came near the box.",
+          "attempts": [
+            {
+              "game": "R1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 21.774
+            },
+            {
+              "game": "R1",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 21.785
+            },
+            {
+              "game": "R2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 22.099
+            },
+            {
+              "game": "R2",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "satAt": 21.891
+            }
+          ]
         }
       ],
       "evidence": [
@@ -6622,12 +7536,18 @@
         "C:/hc-runs/2026-12-19-audit-finish/interact/useD2/log.jsonl",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-R1.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-R1.md",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/fixture/out-v6r/manifest.json"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/fixture/out-v6r/manifest.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-R12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-R12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/R12-PAIR.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-R2.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-BUILD-R.md",
+        "the frozen predictions of games R1 and R2: sha256 f393a707aefd4c725b598b243ddd52808744419ae8c050772e530515b498b281"
       ],
       "date": "2026-12-24",
       "owner": "Claude lab",
-      "test": "game R2, the same lanes again",
-      "withholds": "whether an NPC takes another way round a solid"
+      "test": "the same layouts with real static meshes; a solid on the spot where the NPC enters its seat and on its start; other widths, depths and offsets from the way",
+      "withholds": "whether an NPC gets round any other solid, and every solid that is an object with a mesh"
     },
     {
       "id": "npc.moved-past-obstacle",

@@ -101,19 +101,6 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
-    public void The_one_game_of_free_ends_is_a_reading_and_settles_nothing()
-    {
-        var cal = AccessCalibration.ReadFile(ShippedPath);
-        var e = cal.Entry(AccessBehaviours.NpcWallFreeEnds);
-        var r1 = e.Counts.Where(c => c.Games.Any(g => g.Game == "R1")).ToList();
-        Assert.Equal([("RW128", 0, 2), ("RW256", 0, 2), ("RW600", 0, 2), ("RPost", 0, 2), ("RPostSide", 2, 2)], r1.Select(c => (c.Lane!, c.Numerator, c.Denominator)));
-        Assert.All(r1, c => Assert.Equal("One game only: the lab's rule asks for at least four attempts across at least two games.", c.HeldOpen));
-        Assert.Equal(("open", (string?)null, false), (e.Status, e.Answer, cal.IsSettled(e.Id)));
-        Assert.Null(cal.AnswerFor(e.Id, AccessScopeConditions.All).Answer);
-        Assert.Contains("met by a walking NPC does not show by itself that its walk is blocked", e.Known, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void The_reviewers_games_are_their_own_counts_and_settle_only_what_they_hold()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
@@ -121,8 +108,11 @@ public partial class AccessCalibrationTests
         Assert.Equal(new AccessBand(312, false, null, false), Gap(312).Band);
         Assert.Contains("throughout a 30-second watch", Gap(312).StrictHeldOpen, StringComparison.Ordinal);
         foreach (var v in new[] { Gap(256), Gap(313), Gap(400), Gap(312, null), Gap(312, AccessPace.Run) }) Assert.Equal(NoEnd, v.Band);
-        foreach (var id in new[] { AccessBehaviours.NpcWallFreeEnds, AccessBehaviours.SeatReservation })
-            Assert.Equal("open", cal.Entry(id).Status);
+        Assert.Equal("open", cal.Entry(AccessBehaviours.SeatReservation).Status);
+        // beside the lab's own settled layouts the reviewer's wall stays apart and says why
+        var wall = Assert.Single(cal.Entry(AccessBehaviours.NpcWallFreeEnds).Counts, c => c.Games.Any(g => g.Game == "useD2"));
+        Assert.Equal((0, 4, 0), (wall.Numerator, wall.Denominator, wall.Conditions.Count));
+        Assert.StartsWith("Another instrument: ", wall.HeldOpen, StringComparison.Ordinal);
         // every count that holds one of the reviewer's games says so, and holds none of this lab's
         var reviewers = new[] { "useG1b", "useG2c", "useD1b", "useD2", "edge150a", "edge150b", "edge200a", "edge200b" };
         var theirs = cal.Entries.Values.SelectMany(e => e.Counts).Where(c => c.Games.Any(g => reviewers.Contains(g.Game))).ToList();
