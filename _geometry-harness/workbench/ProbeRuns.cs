@@ -208,6 +208,8 @@ internal static class CheckEnds
         // one of the two runs it compares has no result
         ["blocked(no-baseline-measurement)"] = "other-side", ["blocked(no-reverse-measurement)"] = "other-side", ["blocked(baseline-not-accepted)"] = "other-side",
         ["blocked(arm-not-accepted)"] = "other-side", ["blocked(reverse-not-accepted)"] = "other-side",
+        // the two load orders the NPC access check compares could not be written for it (runcontrol's AccessArmsStage)
+        ["blocked(access-arms)"] = "access-orders",
         // SkyWright's own folder
         ["blocked(tool-missing)"] = "missing-program", ["blocked(no-states-file-flag)"] = "setup-fault",
         ["rejected(schema-unsupported)"] = "version", ["rejected(identity-missing)"] = "version",
@@ -327,6 +329,7 @@ internal static class CheckEnds
                 ("failed", var p) => $"{t} needs {p} to pass first, and {p} has no passing result on this load order, so {t} did not run. Deal with how {p} ended (its own line under Details), then check again.",
                 (_, var p) => $"{t} needs {p} to have a passing result on this load order first, and it has none, so {t} did not run. Check again; if it happens again, send {Log}.",
             }),
+            "access-orders" => new("access-orders", "could not set up its comparison", $"{t} compares your load order with and without the ticked mods, and the scan could not give it the two, so it has no result.{own} Check again; if it happens again, send {Log}."),
             "census-unreadable" => new("census-unreadable", "could not read another check", $"{t} could not read what {first} found, so it has no result. Check again; if it happens again, send {Log}."),
             "other-side" => new("other-side", "had nothing to compare", $"{t} compares your load order with and without the ticked mods, and one of those two runs has no result, so there is nothing to compare. Try \"Run only this check\"; if it fails again, send {Log}."),
             "missing-program" => new("missing-program", "found no program to run", $"{t} could not run because its program is missing from this SkyWright folder. Reinstall SkyWright (or rebuild it, if you built it yourself), then check again."),
