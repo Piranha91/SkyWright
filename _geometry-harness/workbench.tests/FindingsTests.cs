@@ -86,6 +86,16 @@ public sealed class FindingsBundle : IDisposable
         _outputs.Add(new JsonObject { ["receipt"] = key, ["recordedPath"] = relOut, ["path"] = relOut, ["present"] = true, ["matches"] = true, ["sha256"] = Sha(full) });
     }
 
+    /// <summary>Puts <paramref name="rows"/> in place of the navmesh check's result on <paramref name="arm"/>, its receipt and the verdict kept true.</summary>
+    internal void Navmesh(string arm, params Conflict[] rows)
+    {
+        string rel = $"outputs/nav/{arm}.json", full = Path.Combine(Dir, rel.Replace('/', Path.DirectorySeparatorChar));
+        ConflictIo.Write(full, new ConflictFile("navownprobe", "i", "2026-11-15T00:00:00Z", rows));
+        var v = JsonNode.Parse(File.ReadAllText(Verify))!;
+        v["receiptOutputs"]!.AsArray().Single(o => (string)o!["path"]! == rel)!["sha256"] = Sha(full);
+        File.WriteAllText(Verify, v.ToJsonString());
+    }
+
     /// <param name="variant">full; findingsOnly (no overlap rows); unclickable (navmesh and water rows only, and no
     /// names, so no row opens the viewer); clean (every receipt accepted, no row anywhere).</param>
     /// <param name="manual">a manual run's plan (its review arm named), whose bundle leaves out the rows the baseline has too;

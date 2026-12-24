@@ -54,8 +54,10 @@ internal static class Decisions
     /// <summary>A Conflicts row's key: the detector's row identity.</summary>
     internal static string RowKey(ConflictRow r) => r.Identity.ToLowerInvariant();
 
-    /// <summary>A Findings row's key: its check and its own identity, lower case.</summary>
-    internal static string FindingKey(FindingRow f) => ("finding|" + f.Identity).ToLowerInvariant();
+    /// <summary>A Findings row's key: its check and its own identity, lower case; and the triangle a broken navmesh link starts
+    /// from when another link of the scan has that identity too, so a decision on one is never one on the other.</summary>
+    internal static string FindingKey(FindingRow f) =>
+        ("finding|" + f.Identity + (f.SharesIdentity ? $"|from {f.FromTriangle?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "not recorded"}" : "")).ToLowerInvariant();
 
     static Dictionary<string, string> Map(IEnumerable<FieldValue> fs, bool skipBookkeeping) =>
         fs.Where(f => !skipBookkeeping || !IsBookkeeping(f.Path)).GroupBy(f => f.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.Ordinal);

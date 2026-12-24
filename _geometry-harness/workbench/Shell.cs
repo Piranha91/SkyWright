@@ -365,13 +365,15 @@ internal static class Shell
     internal static ListAccount? AccountNow()
     {
         if (Bundle is null) return null;
-        int found = Launcher.ClashCounts(Bundle.Checks, HeldNow(), Bundle.Access).Total;
+        int found = Launcher.ClashCounts(Bundle.Checks, HeldNow(), Bundle.Access, Bundle.Findings).Total;
         // every access warning counted is listed, whatever the switches say, but for the room and the check chosen above the list
         int access = 0, outside = 0;
         if (Bundle.Access is { } av && AccessTally.Of(av) is { } counted)
         {
-            access = AccessTally.Filter(av, AccessShown.Cell, AccessShown.CheckId).Counts!.Warnings;
-            outside = counted.Warnings - access;
+            var part = AccessTally.Filter(av, AccessShown.Cell, AccessShown.CheckId);
+            var alone = AccessTally.CountedAlone(av, Bundle.Findings);
+            access = part.Counts!.Warnings + part.Warnings.Count(w => alone.Contains(w.Warning.FindingId));
+            outside = counted.Warnings + alone.Count - access;
         }
         static bool Clash(FindingRow f) => f.Standing == RowScope.Conflict && f.Role != "counted, not a clash";
         if (ViewNow() is not { } v)

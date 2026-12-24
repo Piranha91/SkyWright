@@ -27,6 +27,19 @@ internal static class AccessTally
 {
     internal static AccessCounts? Of(AccessView v) => Counted(v) is { } r ? AccessCounting.Of(r) : null;
 
+    /// <summary>The warnings shown under another check's row that this scan does not count as a clash (the load order without the mods
+    /// has it too, or it is one mod's own issue), by finding id: no other number holds them, so they count themselves.
+    /// <paramref name="findings"/>: the other checks' rows listed; null when they are not known, and then every such row is taken as counted.</summary>
+    internal static IReadOnlySet<string> CountedAlone(AccessView v, IReadOnlyList<FindingRow>? findings)
+    {
+        if (findings is null || v.CountKind == AccessCountKind.None) return new HashSet<string>();
+        var counted = findings.Where(f => f.Standing == RowScope.Conflict && f.Role != "counted, not a clash").ToLookup(f => f.Identity, StringComparer.OrdinalIgnoreCase);
+        // rows of one identity can start from different triangles: the one that names the warning's own connection counts it
+        bool Holds(FindingRow f, AccessWarningRow w) => f.FromTriangle is not { } from
+            || w.LostConnections.Any(c => c.Transition.From == from.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return v.HostedUnder.SelectMany(h => h.Value.Where(w => !counted[h.Key].Any(f => Holds(f, w)))).Select(w => w.FindingId).ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>One warning's own counts, whatever a filter shows of it.</summary>
     internal static AccessCounts Of(AccessView v, AccessWarningRow w) => Of(v, w, null);
 

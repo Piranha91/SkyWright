@@ -133,9 +133,9 @@ static class AccessSaved
 
     /// <summary>The findings fixture's bundle with both access checks' receipts and <paramref name="text"/> as its joined file
     /// (null: none was written).</summary>
-    public static FindingsBundle Bundle(string? text, bool npcRan = true, bool playerRan = true)
+    public static FindingsBundle Bundle(string? text, bool npcRan = true, bool playerRan = true, string variant = "full")
     {
-        var f = new FindingsBundle();
+        var f = new FindingsBundle(variant: variant);
         var planPath = Path.Combine(f.Dir, "plan.json");
         var plan = JsonNode.Parse(System.IO.File.ReadAllText(planPath))!;
         foreach (var (id, ran) in new[] { (AccessKinds.NpcCheckId, npcRan), (AccessKinds.PlayerCheckId, playerRan) })

@@ -1704,7 +1704,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         if (RunBundle is not { } rb || Shell.Bundle is not { } ob
             || !string.Equals(Path.GetFullPath(ob.Dir), Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
-        return ClashCounts(ob.Checks, Shell.HeldNow(), ob.Access);
+        return ClashCounts(ob.Checks, Shell.HeldNow(), ob.Access, ob.Findings);
     }
 
     // the checks of this scan's results when they are the ones open in the window
@@ -1725,9 +1725,10 @@ internal sealed class Launcher : IAsyncDisposable
     /// access checks never count their receipts' rows: their lines and their part of the total come from the joined
     /// <paramref name="access"/> view alone, in warnings, never interactions; a warning with NPC and player interactions is on
     /// both lines and once in the total, and <see cref="ClashTally.SharedAccess"/> says how many are; a warning shown under
-    /// another check's row is counted by that row; a view with no count (refused, missing, unreadable, or none given) adds no
+    /// another check's row is counted by that row, or counts itself when that row is not among the <paramref name="findings"/>
+    /// counted here (<see cref="AccessTally.CountedAlone"/>); a view with no count (refused, missing, unreadable, or none given) adds no
     /// line.</summary>
-    internal static ClashTally ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held, AccessView? access = null)
+    internal static ClashTally ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held, AccessView? access = null, IReadOnlyList<FindingRow>? findings = null)
     {
         var away = held ?? new Dictionary<string, int>();
         var ran = checks.Where(c => c.State == "ran" && c.Rows is not null).ToList();
@@ -1738,8 +1739,9 @@ internal sealed class Launcher : IAsyncDisposable
         {
             foreach (var line in AccessTally.PerCheck(access))
                 if (line.Warnings is { } n) per[line.CheckId] = n;
-            total += counts.Warnings;
-            return new(per, total) { SharedAccess = counts.WithBoth, HostedAccess = counts.HostedElsewhere, AccessWords = AccessTally.CountWords(access) };
+            int alone = AccessTally.CountedAlone(access, findings).Count;
+            total += counts.Warnings + alone;
+            return new(per, total) { SharedAccess = counts.WithBoth, HostedAccess = counts.HostedElsewhere - alone, AccessWords = AccessTally.CountWords(access) };
         }
         return new(per, total);
     }
