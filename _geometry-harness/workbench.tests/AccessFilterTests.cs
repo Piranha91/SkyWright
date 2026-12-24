@@ -110,16 +110,16 @@ public sealed class AccessFilterTests : IDisposable
         AccessWarningDecisions.Decide(Store(), I, P, w, "intentional", "", When);
         var cellar = w.Impacts.Single(i => i.Cell == AccessSaved.Cellar);
         string? Said(AccessFilter f) => AccessLines.Of(View(), Nothing, x => AccessWarningDecisions.Words(AccessWarningDecisions.StandingOf(Store(), I, P, x)), f)
-            .SingleOrDefault(l => l.Kind == AccessLineKind.Decision && l.Finding == w.FindingId)?.Text;
+            .SingleOrDefault(l => l.Kind == AccessLineKind.Decision && l.Finding == w.FindingId)?.Text.Replace("Your decision: ", "");
         // decided alike: the filter changes nothing
         Assert.Equal("intentional", Said(AccessFilter.None));
         Assert.Equal("intentional", Said(new(AccessSaved.Cellar, null)));
         // the interaction in the cellar decided otherwise: under the cellar its own word, and that the whole warning is mixed
         var one = w.Members.Single(m => cellar.Members.Contains(m.Identity));
         Store().Put(Store().FindExact(I, P, one.Identity)! with { Verdict = "real problem", Group = null });
-        Assert.Equal("mixed decisions: 1 real problem, 1 intentional", Said(AccessFilter.None));
-        Assert.Equal("real problem — the whole warning: mixed decisions: 1 real problem, 1 intentional", Said(new(AccessSaved.Cellar, null)));
-        Assert.Equal("intentional — the whole warning: mixed decisions: 1 real problem, 1 intentional", Said(new(AccessSaved.Hall, null)));
+        Assert.Equal("mixed: 1 real problem, 1 intentional", Said(AccessFilter.None));
+        Assert.Equal("real problem — the whole warning: mixed: 1 real problem, 1 intentional", Said(new(AccessSaved.Cellar, null)));
+        Assert.Equal("intentional — the whole warning: mixed: 1 real problem, 1 intentional", Said(new(AccessSaved.Hall, null)));
     }
 
     [Fact]

@@ -98,7 +98,7 @@ internal static class AccessWarningDecisions
     internal static string? Words(AccessWarningStanding s)
     {
         if (s.Standing == Standing.Undecided) return null;
-        string verdict = s.Mixed ? "mixed decisions: " + string.Join(", ", s.Verdicts.Select(v => $"{v.Members} {v.Verdict}")) : s.Verdict!;
+        string verdict = s.Mixed ? "mixed: " + string.Join(", ", s.Verdicts.Select(v => $"{v.Members} {v.Verdict}")) : s.Verdict!;
         if (s.Standing == Standing.Applies) return verdict;
         var why = new List<string>();
         if (s.New.Count > 0) why.Add($"{s.New.Count} of {s.Members} not decided yet");

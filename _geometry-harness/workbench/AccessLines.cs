@@ -73,7 +73,7 @@ internal static class AccessLines
         var w = part.Warning;
         // a file of this format always has the words; its own id stands in for a hand-made one that has none
         lines.Add(new(AccessLineKind.Warning, w.Words?.Title ?? w.FindingId, w.FindingId));
-        if (decided(part) is { Length: > 0 } verdict) lines.Add(new(AccessLineKind.Decision, verdict, w.FindingId));
+        if (decided(part) is { Length: > 0 } verdict) lines.Add(new(AccessLineKind.Decision, "Your decision: " + verdict, w.FindingId));
         if (w.Words is { } said)
             foreach (var t in said.Notes.Prepend(said.Repair)) lines.Add(new(AccessLineKind.Detail, t, w.FindingId));
         bool all = part.Shown.Count <= FoldAt || expanded.Contains(w.FindingId);

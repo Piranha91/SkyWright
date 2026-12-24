@@ -156,9 +156,9 @@ public sealed class AccessDecisionTests : IDisposable
         var hall = AccessWarningDecisions.StandingOf(Store(), I, P, AccessTally.Filter(v, "00A001:Hall.esp", null).Warnings.Single());
         Assert.Equal((false, "intentional", 2), (hall.Shown.Mixed, hall.Shown.Verdict, hall.Shown.Members));
         Assert.True(hall.Whole.Mixed);                                           // the warning is not "intentional" because its hall chairs are
-        Assert.Equal("mixed decisions: 1 real problem, 2 intentional", AccessWarningDecisions.Words(hall.Whole));
+        Assert.Equal("mixed: 1 real problem, 2 intentional", AccessWarningDecisions.Words(hall.Whole));
         var drawn = AccessLines.Of(v, new HashSet<string>(), x => AccessWarningDecisions.Words(AccessWarningDecisions.StandingOf(Store(), I, P, x)));
-        Assert.Equal("mixed decisions: 1 real problem, 2 intentional", Assert.Single(drawn, l => l.Kind == AccessLineKind.Decision).Text);
+        Assert.Equal("Your decision: mixed: 1 real problem, 2 intentional", Assert.Single(drawn, l => l.Kind == AccessLineKind.Decision).Text);
     }
 
     [Fact]
