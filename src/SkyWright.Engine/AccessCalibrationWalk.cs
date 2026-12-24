@@ -26,6 +26,8 @@ public sealed record AccessAttempt(string Game, string Round, int Guest, AccessA
     /// <summary>How far from the chair's centre as built the NPC stood when its sit began, in u ("sitFrom" in the file); null where none was
     /// read. It is never the distance to an entry of the seat, which stands somewhere else.</summary>
     public float? SitFrom { get; init; }
+    /// <summary>How fast the NPC walked over the stretch with no walking ground, in u/s ("gapSpeed" in the file); null where it did not or none was read.</summary>
+    public float? GapSpeed { get; init; }
     /// <summary>The world side the NPC entered the seat from, as the lab scored it ("side" in the file: north, east, south or west); null
     /// where no side was scored.</summary>
     public string? Side { get; init; }
@@ -57,7 +59,7 @@ public sealed partial class AccessCalibration
     /// row read at a width or height). The rows of what the game does next are not among them.</summary>
     static readonly IReadOnlyDictionary<string, string?> WalkRows = new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcHeadRoom] = null,
+        [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcWalkingGroundFarGap] = "no", [AccessBehaviours.NpcHeadRoom] = null,
         [AccessBehaviours.NpcWalkingGroundStrip] = null, [AccessBehaviours.NpcWalkingGroundMissingTriangles] = null, [AccessBehaviours.NpcWalkingGroundGap] = null,
         [AccessBehaviours.NpcCorridorGap] = null, [AccessBehaviours.NpcNarrowing] = null,
     };
@@ -201,7 +203,7 @@ public sealed partial class AccessCalibration
             throw Refuse(source, $"an attempt of {what} records a move by the game and does not say the walk was blocked");
         return new AccessAttempt(Str(a, "game", source), Str(a, "round", source), Whole("guest"), walk, Number(a, "approachSpeed", what, source), Number(a, "contactToMove", what, source),
                                  Number(a, "farthestFromFace", what, source), Counted("skippedWhileHeld"), Counted("skippedInWatch"), moves, Number(a, "satAt", what, source))
-               { SitBeganAt = Number(a, "sitBeganAt", what, source), SitFrom = Number(a, "sitFrom", what, source), Side = SideOf(a, what, source) };
+               { SitBeganAt = Number(a, "sitBeganAt", what, source), SitFrom = Number(a, "sitFrom", what, source), GapSpeed = Number(a, "gapSpeed", what, source), Side = SideOf(a, what, source) };
     }
 
     static string? SideOf(JsonElement a, string what, string source) =>

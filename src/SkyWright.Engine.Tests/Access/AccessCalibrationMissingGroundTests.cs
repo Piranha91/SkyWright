@@ -63,7 +63,7 @@ public partial class AccessCalibrationTests
             Assert.StartsWith(FarGapOpen, cal.ForVerdict(id).StrictHeldOpen, StringComparison.Ordinal);
         }
         Assert.All(MissingGroundRows, id => Assert.False(cal.IsSettled(id)));
-        Assert.All(MissingGroundRows, id => Assert.Contains("The wider question is open: in another lane an NPC was found across a 400 u gap", cal.Entry(id).Known, StringComparison.Ordinal));
+        Assert.All(MissingGroundRows, id => Assert.Contains("The wider question is open: in one other layout an NPC that a script call had just enabled walked across a 400 u gap", cal.Entry(id).Known, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -76,23 +76,62 @@ public partial class AccessCalibrationTests
         Assert.Contains("whether such a call equals the evaluation the game makes by itself is not known", AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.NpcWalkingGroundMissingTriangles).Known, StringComparison.Ordinal);
     }
 
+    /// <summary>The lanes of games I1 to I3: the lane, its layout, its start and how many of its attempts walked across.</summary>
+    static readonly (string Lane, string Layout, string Start, int Crossed, int Of)[] IslandLanes =
+    [
+        ("SIsland start 2", AccessScopeConditions.TwoWidePieces400Apart, AccessScopeConditions.JustEnabledNoPackageEvaluation, 4, 4),
+        ("SIsland start 1", AccessScopeConditions.TwoWidePieces400Apart, AccessScopeConditions.StartedWithPackageEvaluation, 0, 4),
+        ("SIsland start 3", AccessScopeConditions.TwoWidePieces400Apart, AccessScopeConditions.StartedWithPackageEvaluation, 0, 4),
+        ("WG256 start 1", AccessScopeConditions.TwoNarrowPieces256Apart, AccessScopeConditions.StartedWithPackageEvaluation, 0, 6),
+        ("WG256 start 2", AccessScopeConditions.TwoNarrowPieces256Apart, AccessScopeConditions.JustEnabledNoPackageEvaluation, 0, 6),
+    ];
+
     [Fact]
-    public void The_NPC_found_across_the_gap_is_an_open_row_that_tells_reading_from_inference()
+    public void The_island_games_are_answered_for_their_own_layout_and_start_alone()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string id = AccessBehaviours.NpcWalkingGroundFarGap;
         var e = cal.Entry(id);
-        Assert.Equal(("open", (string?)null), (e.Status, e.Answer));
-        var c = Assert.Single(e.Counts);
-        Assert.Equal((4, 4, FarGapOpen), (c.Numerator, c.Denominator, c.HeldOpen));
-        Assert.Equal([("S1", 2), ("S2", 2)], c.Games.Select(g => (g.Game, g.Trials)));
+        Assert.Equal(("cases", (string?)null, false), (e.Status, e.Answer, cal.IsSettled(id)));
+        Assert.Equal(IslandLanes.Select(l => l.Lane).Order(StringComparer.Ordinal), e.Counts.Where(c => c.Lane is not null).Select(c => c.Lane!).Order(StringComparer.Ordinal));
+        foreach (var (lane, layout, start, crossed, of) in IslandLanes)
+        {
+            var c = Lane(cal, id, lane);
+            Assert.Equal((crossed, of, of), (c.Numerator, c.Denominator, c.Attempts.Count));
+            Assert.Equal(["I1", "I2", "I3"], c.Games.Select(g => g.Game));
+            Assert.Equal(new[] { layout, StdWalker, start }, c.Conditions);
+            Assert.All(c.Attempts, a => Assert.Equal((crossed > 0 ? AccessAttemptWalk.Walked : AccessAttemptWalk.NoDeparture, 0, (a.Game, a.Round) == ("I2", "attempt 3") ? 1 : 0, crossed > 0, crossed > 0), (a.Walk, a.Moves.Count, a.SkippedInWatch, a.SatAt is not null, a.GapSpeed is not null)));
+            AccessWalkReading Use(params string[] h) => cal.WalkFor(id, new AccessScopeClaim(Holds: Holding(h), Pace: AccessPace.Walk));
+            Assert.Equal((crossed > 0 ? AccessWalkAnswer.Clear : AccessWalkAnswer.Blocked, (string?)null), (Use(layout, StdWalker, start).Walk, Use(layout, StdWalker, start).Open));
+            // without any one of its conditions nothing is answered, and no attempt is offered
+            foreach (var h in new[] { new[] { layout, StdWalker }, [layout, start], [StdWalker, start] })
+                Assert.True(Use(h) is { Walk: AccessWalkAnswer.Open, Open.Length: > 0, Counts.Count: 0 }, $"{lane}: {string.Join("; ", h)}");
+        }
+        Assert.Equal((82.67f, 82.82f), (Lane(cal, id, "SIsland start 2").Attempts.Min(a => a.GapSpeed), Lane(cal, id, "SIsland start 2").Attempts.Max(a => a.GapSpeed)));
+        // no answer for a use that states nothing, or every condition there is
+        Assert.Null(cal.AnswerFor(id, NoConditions).Answer);
         Assert.Null(cal.AnswerFor(id, AccessScopeConditions.All).Answer);
-        foreach (var says in new[] { "3.60 and 16.45 s", "3.58 and 16.43 s", "3.54 and 16.49 s", "3.56 and 16.45 s", "Where it was in between was not read", "an inference from its pace and not a reading" })
+    }
+
+    [Fact]
+    public void The_island_row_tells_its_limits_its_evidence_of_the_task_and_what_it_leaves_out()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var e = cal.Entry(AccessBehaviours.NpcWalkingGroundFarGap);
+        foreach (var says in new[] { "It is no rule for any other gap, width, layout or start", "its running package was the sit package of its lane and it held the claim on the chair", "Six attempts on NPCs used before in the same game are kept apart and counted in no row",
+                                     "at 02:23:56", "38 s before the third attempt's NPC was enabled", "whether such a call equals the evaluation the game makes by itself is not known",
+                                     "3.60 and 16.45 s", "3.58 and 16.43 s", "3.54 and 16.49 s", "3.56 and 16.45 s", "Where it was in between was not read in those two games" })
             Assert.Contains(says, e.Known, StringComparison.Ordinal);
-        // the sentence stands in this row alone; a row that points at a row with no such sentence is refused
+        Assert.DoesNotContain("up to 400", File.ReadAllText(ShippedPath), StringComparison.Ordinal);
+        // 24 attempts, each on an NPC not used before in its game; the seat games' four stay a count of their own that settles nothing
+        var i = e.Counts.Where(c => c.Lane is not null).SelectMany(c => c.Attempts.Select(a => (Layout: c.Conditions[0], a.Game, a.Guest))).ToList();
+        Assert.Equal((24, 24), (i.Count, i.Distinct().Count()));
+        var s = Assert.Single(e.Counts, c => c.Lane is null);
+        Assert.Equal((4, 4, 0, 0), (s.Numerator, s.Denominator, s.Conditions.Count, s.Attempts.Count));
+        Assert.Equal([("S1", 2), ("S2", 2)], s.Games.Select(g => (g.Game, g.Trials)));
+        Assert.NotNull(s.HeldOpen);
         string cut = AccessBehaviours.NpcWalkingGroundMissingTriangles;
-        Assert.Equal(Because($"'{cut}' is held open by '{AccessBehaviours.NpcSeatUseSideEntry}', which is not an open row with a count that says why"),
-                     Refused(ShippedWith(cut, o => o["openBecauseOf"] = AccessBehaviours.NpcSeatUseSideEntry)));
-        Assert.All(MissingGroundRows, r => Assert.Equal(id, cal.Entry(r).OpenBecauseOf));
+        Assert.Contains($"'{cut}' is held open by '{AccessBehaviours.NpcSeatUseSideEntry}', which ", Refused(ShippedWith(cut, o => o["openBecauseOf"] = AccessBehaviours.NpcSeatUseSideEntry)), StringComparison.Ordinal);
+        Assert.All(MissingGroundRows, r => Assert.Equal(e.Id, cal.Entry(r).OpenBecauseOf));
     }
 }

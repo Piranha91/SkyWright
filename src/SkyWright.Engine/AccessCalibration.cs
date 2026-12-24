@@ -42,8 +42,8 @@ public static class AccessBehaviours
     public const string NpcWalkingGroundStrip = "npc.walking-ground.strip";
     public const string NpcWalkingGroundMissingTriangles = "npc.walking-ground.missing-triangles";
     public const string NpcWalkingGroundUnlinkedEdges = "npc.walking-ground.unlinked-edges";
-    /// <summary>Whether, and how, an NPC gets over a wide stretch with no walking ground: the open question behind the rows
-    /// that say an NPC stays at its start.</summary>
+    /// <summary>Whether an NPC walks across a stretch with no walking ground, answered for two whole layouts and the starts they were tried
+    /// with, and the open question behind the rows that say an NPC stays at its start.</summary>
     public const string NpcWalkingGroundFarGap = "npc.walking-ground.far-gap";
     public const string NpcWallFreeEnds = "npc.wall-free-ends";
     public const string NpcMovedPastObstacle = "npc.moved-past-obstacle";
@@ -348,6 +348,12 @@ public static class AccessScopeConditions
     public const string StartedWithPackageEvaluation = "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package";
     /// <summary>The walking ground is one column wide from side to side, as in every lane whose NPC stayed at its start.</summary>
     public const string SingleColumnGround = "the walking ground on both sides is a single column of triangle pairs from side to side";
+    /// <summary>The NPC was started by script calls: enabled, then its AI switched on, and no call told it to evaluate its package.</summary>
+    public const string JustEnabledNoPackageEvaluation = "the NPC had just been enabled by a script call and its AI switched on by another, and nothing told it to evaluate its package";
+    /// <summary>Lane SIsland, the whole layout: it says nothing for another gap, width or distance to the chair.</summary>
+    public const string TwoWidePieces400Apart = "the walking ground is two pieces four columns of triangle pairs wide, 400 u apart with nothing linking them, over an intact floor, the chair on the far piece 400 u past its edge";
+    /// <summary>Lane WG256, the whole layout: it says nothing for another gap, width or distance to the chair.</summary>
+    public const string TwoNarrowPieces256Apart = "the walking ground is two pieces a single column of triangle pairs wide, 256 u apart with nothing linking them, over an intact floor, the chair on the far piece 472 u past its edge";
     /// <summary>The NPC's AI was on when it was switched on, and nothing told it to evaluate its package (the reviewer's gap games).</summary>
     public const string StartedWithAiOn = "the NPC's AI was already on when it was switched on, with no package evaluation";
     /// <summary>Lane S081: the NPC's sit began before the box and went through it.</summary>
@@ -357,7 +363,7 @@ public static class AccessScopeConditions
     public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
         { BoxBeforeChair81, MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
-        { SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
+        { TwoWidePieces400Apart, TwoNarrowPieces256Apart, JustEnabledNoPackageEvaluation, SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
 
@@ -908,8 +914,8 @@ public sealed partial class AccessCalibration
             var layerKeys = entries.Values.Where(e => e.Layer is not null).GroupBy(e => (e.Layer, e.Actor, e.Effect)).FirstOrDefault(g => g.Count() > 1);
             if (layerKeys is not null) throw Refuse(source, $"two behaviours state what {layerKeys.Key.Layer} does for one actor and effect");
             foreach (var e in entries.Values.Where(e => e.OpenBecauseOf is not null))
-                if (entries.GetValueOrDefault(e.OpenBecauseOf!) is not { Status: "open" } wider || !wider.Counts.Any(k => k.HeldOpen is not null))
-                    throw Refuse(source, $"'{e.Id}' is held open by '{e.OpenBecauseOf}', which is not an open row with a count that says why");
+                if (entries.GetValueOrDefault(e.OpenBecauseOf!) is not { Status: "open" or "cases" } wider || !wider.Counts.Any(k => k.HeldOpen is not null))
+                    throw Refuse(source, $"'{e.Id}' is held open by '{e.OpenBecauseOf}', which has no count that says why the wider question is open");
             CheckAttemptsIn(entries, source);
             return new AccessCalibration(sha, purpose, entries);
         }

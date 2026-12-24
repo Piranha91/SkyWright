@@ -41,7 +41,7 @@ public partial class AccessCalibrationTests
     public void The_walks_answer_is_clear_blocked_or_open_for_every_lane_of_the_pair()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        string[] clear = ["PDVG048", "PDVG056", "PDVG064", "SOpen", "WMBeam136", "WOpen", "WS056", "WS064"];
+        string[] clear = ["PDVG048", "PDVG056", "PDVG064", "SIsland start 2", "SOpen", "WMBeam136", "WOpen", "WS056", "WS064"];
         foreach (var (id, c) in cal.Entries.Values.Where(e => !SeatRow(e.Id)).SelectMany(e => e.Counts.Where(c => c.Lane is not null).Select(c => (e.Id, c))))
         {
             var r = cal.WalkFor(id, UseOf(c));
