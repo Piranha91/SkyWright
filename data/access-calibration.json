@@ -2,7 +2,7 @@
   "schema": "skywright-access-calibration",
   "version": 2,
   "purpose": "shipped",
-  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts. A row may say what its ends were measured on in 'appliesTo': the NPC body ('actor': body adult, child or creature; raceHeight, ownHeight and placedScale, all applied when the NPC loads; underside flat or round; gait walk, run or fight), the collision 'layer' of the target, and 'conditions' every trial had. Such a row gives its ends only to a detector that states its own scope and matches every one of them (ForScope); any other caller reads the row as open, with the reason. A yes-or-no row with the status 'cases' gives no answer of its own: each count states the 'conditions' its trials had, and a use reads the answer of the counts whose every condition it states (AnswerFor). 'attempts' lists a count's trials one by one, with what the ordinary walk did ('walked', 'blocked', 'no departure'), the measured numbers, the frame numbers the recording misses and every move the game made in one frame; 'attemptsIn' names the row and lane that list them. A walk that needed such a move is blocked, whether or not the NPC then sat. 'depth' is how far along the way the obstacle reached, in u. On the rows that say whether a seat is used, attempts are counted by who sat; a walk of 'sat through' got no farther than a solid at the seat, and the sit carried the NPC through it with no move by the game. 'sitBeganAt' is when a sit began and 'sitFrom' how far the NPC then stood from the chair's centre as built, which is never the distance to an entry.",
+  "about": "One entry per behaviour that decides a player or NPC access verdict (plan 2026-12-21 interaction access, section 4; format 2 after Codex's S0 review). The detectors read only the machine-readable fields: type (threshold, category or rule), favours (for a threshold: whether a higher or a lower value favours access), unit, status, the ends, actor, effect, layer, answer and scope. 'generous' is the end that favours access, 'strict' the end that is certain; null is an open end. An observed row keeps what was seen in its contexts and gives no end. A model row gives one value only the rule named in its scope may use. Counts are numerator of denominator trials doing what 'quantity' names. Lab results enter here with their evidence. A count's 'at' lists the value or values of the quantity, in the row's unit, at which its trials were run; a count of another condition (a control, another player scale or difficulty) lists none. Each band end rests on a scored count at that end's own value: the strict end on one in which every one of at least two trials did what 'quantity' names and every value is at the end or beyond it in the hard direction (a single trial, or a count that also holds easier values, never sets it), the generous end on one that holds the end's value and in which every trial failed; a value a fraction past an end rounds to it on the end's own side. Strict is a value every trial at it passed, generous the first value every trial at it failed. Heights are those of the surface the body stood on, not a primitive's nominal size. A count's 'games' lists the lab games (one launch each) its trials ran in, with the trials in each. An end that rests on this lab's games is open for verdicts, its measured value kept, until one count at that end's own value alone holds at least four attempts in at least two games, all passed for the strict end and all failed for the generous end. Ends that follow an earlier source record (the NPC and seat rows and the player's terrain slope) carry no games and are exempt from that rule. 'earlierSourceRows' names those rows; whether a row is exempt is read from that list and never from its counts, and every count of any other threshold with an end must name its games. An open row may keep its counts and evidence and still gives no end. A count may say what its trials did: 'technique' (how the player moved or looked), 'target' (what a look was aimed at), 'start' (where the player stood still before moving) and 'takeOff' (where a jump left the ground), each distance a low and a high in u before the face or edge. A count that settles an end under the lab's rule must say it, and the settled view carries it with the end: a verdict credits the end only inside that scope. A row may keep an end open against its counts with 'generousKeptOpen' or 'strictKeptOpen', one plain sentence that says why; the settled view then gives that end as open with that sentence, whatever its counts. A row may say what its ends were measured on in 'appliesTo': the NPC body ('actor': body adult, child or creature; raceHeight, ownHeight and placedScale, all applied when the NPC loads; underside flat or round; gait walk, run or fight), the collision 'layer' of the target, and 'conditions' every trial had. Such a row gives its ends only to a detector that states its own scope and matches every one of them (ForScope); any other caller reads the row as open, with the reason. A yes-or-no row with the status 'cases' gives no answer of its own: each count states the 'conditions' its trials had, and a use reads the answer of the counts whose every condition it states (AnswerFor). 'attempts' lists a count's trials one by one, with what the ordinary walk did ('walked', 'blocked', 'no departure'), the measured numbers, the frame numbers the recording misses and every move the game made in one frame; 'attemptsIn' names the row and lane that list them. A walk that needed such a move is blocked, whether or not the NPC then sat. 'depth' is how far along the way the obstacle reached, in u. On the rows that say whether a seat is used, attempts are counted by who sat; a walk of 'sat through' got no farther than a solid at the seat, and the sit carried the NPC through it with no move by the game. 'sitBeganAt' is when a sit began and 'sitFrom' how far the NPC then stood from the chair's centre as built, which is never the distance to an entry. 'openBecauseOf' names the open row that keeps a wider question open; every open answer of the row that names it begins with that row's own sentence.",
   "earlierSourceRows": [
     "npc.step-up",
     "npc.narrowing",
@@ -2111,7 +2111,14 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "The reviewer's instrument: a 312 u gap between two disconnected strips of walking ground on an intact floor, two mirrored approaches a game (NPCs A and B). In 4 of 4 attempts over two games the NPC did not move from its start throughout the 30-second watch (649 samples), its package running and its chair claimed. That holds for 312 u alone: no other width of this kind was tried. Triangles missing from one piece, edges that are not linked, and a narrow strip are their own rows.",
+      "known": "Holds only for walking ground a single column wide with a gap of 312 u, and an NPC whose AI was already on when it was switched on. The wider question is open: in another lane an NPC was found across a 400 u gap, and how it got there is being measured (npc.walking-ground.far-gap). The reviewer's instrument: a 312 u gap between two disconnected strips of walking ground on an intact floor, two mirrored approaches a game (NPCs A and B). In 4 of 4 attempts over two games the NPC did not move from its start throughout the 30-second watch (649 samples), its package running and its chair claimed. That holds for 312 u alone: no other width of this kind was tried. Triangles missing from one piece, edges that are not linked, and a narrow strip are their own rows.",
+      "appliesTo": {
+        "conditions": [
+          "the walking ground on both sides is a single column of triangle pairs from side to side",
+          "the NPC's AI was already on when it was switched on, with no package evaluation"
+        ]
+      },
+      "openBecauseOf": "npc.walking-ground.far-gap",
       "counts": [
         {
           "class": "reviewer's instrument, 312 u gap between two disconnected strips, NPCs A and B (useG1b 2, useG2c 2): crossed (neither moved from its start in the 30-second watch)",
@@ -2139,7 +2146,8 @@
       "evidence": [
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/Access-56.md (What can be counted from my games)",
         "C:/hc-runs/2026-12-19-audit-finish/interact/useG1b/log.jsonl",
-        "C:/hc-runs/2026-12-19-audit-finish/interact/useG2c/log.jsonl"
+        "C:/hc-runs/2026-12-19-audit-finish/interact/useG2c/log.jsonl",
+        "C:/hc-runs/2026-12-21-interaction-access/reviews/opus56-sisland-gap-analysis.md"
       ],
       "date": "2026-12-23",
       "owner": "Codex",
@@ -2662,9 +2670,16 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Games W3 and W4, triangles removed across the way over an intact floor: at 16 u (0 of 6), 64 u (0 of 4) and 256 u (0 of 4) the NPC was not seen to leave its start in the 45-second watch, and none sat. One of the six at 16 u has missing frame numbers; without it 0 of 5. Each holds at that width alone. The older game D1Rroute1 is kept apart: one attempt a width, and at 16, 32, 64, 96, 128, 192 and 256 u the NPC never left its start in 90 s.",
+      "known": "Holds only for walking ground a single column wide with gaps of 16, 64 or 256 u, and an NPC started with a package evaluation. The wider question is open: in another lane an NPC was found across a 400 u gap, and how it got there is being measured (npc.walking-ground.far-gap). Games W3 and W4, triangles removed across the way over an intact floor: at 16 u (0 of 6), 64 u (0 of 4) and 256 u (0 of 4) the NPC was not seen to leave its start in the 45-second watch, and none sat. One of the six at 16 u has missing frame numbers; without it 0 of 5. Each holds at that width alone. The older game D1Rroute1 is kept apart: one attempt a width, and at 16, 32, 64, 96, 128, 192 and 256 u the NPC never left its start in 90 s.",
       "favours": "higher",
       "unit": "u",
+      "appliesTo": {
+        "conditions": [
+          "the walking ground on both sides is a single column of triangle pairs from side to side",
+          "the NPC was started with a package evaluation"
+        ]
+      },
+      "openBecauseOf": "npc.walking-ground.far-gap",
       "counts": [
         {
           "class": "16 u of triangles removed: did not leave its start; 6 attempts, 5 with no missing frame number (lane WG016: W3 3, W4 3)",
@@ -2933,7 +2948,8 @@
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/NPC-W34.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W3-EXTRA.txt",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md",
+        "C:/hc-runs/2026-12-21-interaction-access/reviews/opus56-sisland-gap-analysis.md"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
@@ -2976,7 +2992,8 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Games W3 and W4: with the links across the line removed the NPC was not seen to leave its start in the 45-second watch, 0 of 6 crossed. With doubled vertices at the same places and no link between them, 0 of 4 crossed. One of those four has six single missing frame numbers with no motion across any of them; it counts, and without it there are three, one short of the lab's rule. Doubled vertices alone are no evidence of a break: the vertices here coincide and are not linked, and doubled vertices whose edges are linked were not tried. The older game D1Rroute1 is kept apart: one attempt of each form, and neither NPC left its start in 90 s.",
+      "known": "Holds only for two touching pieces of walking ground, each a single column wide, and an NPC started with a package evaluation. The wider question is open: in another lane an NPC was found across a 400 u gap, and how it got there is being measured (npc.walking-ground.far-gap). Games W3 and W4: with the links across the line removed the NPC was not seen to leave its start in the 45-second watch, 0 of 6 crossed. With doubled vertices at the same places and no link between them, 0 of 4 crossed. One of those four has six single missing frame numbers with no motion across any of them; it counts, and without it there are three, one short of the lab's rule. Doubled vertices alone are no evidence of a break: the vertices here coincide and are not linked, and doubled vertices whose edges are linked were not tried. The older game D1Rroute1 is kept apart: one attempt of each form, and neither NPC left its start in 90 s.",
+      "openBecauseOf": "npc.walking-ground.far-gap",
       "counts": [
         {
           "class": "shared vertices, links across the line removed: crossed (lane WLink: W3 3, W4 3)",
@@ -2986,7 +3003,9 @@
           "scored": true,
           "conditions": [
             "the two pieces share their vertices along the line and the links across it are removed",
-            "NPC of the standard adult body, walking on its package"
+            "NPC of the standard adult body, walking on its package",
+            "the walking ground on both sides is a single column of triangle pairs from side to side",
+            "the NPC was started with a package evaluation"
           ],
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
@@ -3060,7 +3079,9 @@
           "scored": true,
           "conditions": [
             "the two pieces have doubled vertices at the same places along the line and no link joins them",
-            "NPC of the standard adult body, walking on its package"
+            "NPC of the standard adult body, walking on its package",
+            "the walking ground on both sides is a single column of triangle pairs from side to side",
+            "the NPC was started with a package evaluation"
           ],
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
@@ -3149,12 +3170,60 @@
         "C:/Users/Piranha/.codex/visualizations/2026/12/20/01a2922a-788c-7072-a037-24aa74531204/NPC-W34.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/W3-EXTRA.txt",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESCORE-D1R.json",
-        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md"
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/RESULTS-D1R.md",
+        "C:/hc-runs/2026-12-21-interaction-access/reviews/opus56-sisland-gap-analysis.md"
       ],
       "date": "2026-12-23",
       "owner": "Claude lab",
       "test": "doubled vertices whose edges are linked, two games",
       "withholds": "NPC loss by doubled vertices whose edges may still be linked"
+    },
+    {
+      "id": "npc.walking-ground.far-gap",
+      "row": "NPC and a wide stretch with no walking ground (B-5)",
+      "quantity": "whether a package NPC gets over 400 u with no walking ground, on an intact floor, to a seat beyond it, and how",
+      "type": "category",
+      "status": "open",
+      "generous": null,
+      "generousInclusive": false,
+      "strict": null,
+      "strictInclusive": false,
+      "known": "Open. Games S1 and S2, walking ground four columns wide in two pieces 400 u apart, no link and nothing between them, the floor intact, the chair on the far piece, the NPC started with no package evaluation: in 4 of 4 attempts the NPC was last read on the near piece and next read standing inside the gap about 13 s later, and it then went on to the far piece and sat. Times from the reply that it was switched on, last near and first in the gap: S1 round 1, 3.60 and 16.45 s; S1 round 2, 3.58 and 16.43 s; S2 round 1, 3.54 and 16.49 s; S2 round 2, 3.56 and 16.45 s. Where it was in between was not read. That it walked across is an inference from its pace and not a reading. The player sat on the chair in those games before the NPC did. The lanes whose NPC stayed at its start differ in two ways: their walking ground is a single column wide, and all but the reviewer's were started with a package evaluation. Which of the two matters, if either does, is not known.",
+      "counts": [
+        {
+          "class": "NPC of lane SIsland, last read on near ground, next read inside a 400 u gap, then sat beyond it (S1 2, S2 2)",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "switched on with its sit package and no package evaluation, the chair beyond the gap",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "heldOpen": "Not settled: an NPC was found across a 400 u gap in the lab; how is being measured."
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228",
+        "C:/hc-runs/2026-12-21-interaction-access/reviews/opus56-sisland-gap-analysis.md"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the same lane with every position recorded, two starts, two games",
+      "withholds": "NPC loss by missing or unlinked walking ground outside the layouts of its trials"
     },
     {
       "id": "npc.wall-on-walking-ground",

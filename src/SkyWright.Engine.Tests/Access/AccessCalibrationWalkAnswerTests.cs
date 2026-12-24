@@ -12,7 +12,10 @@ public partial class AccessCalibrationTests
 
     /// <summary>The use a lane of the pair stood for: its conditions, or its value, body and pace.</summary>
     static AccessScopeClaim UseOf(AccessCount c) => c.Conditions.Count > 0
-        ? new AccessScopeClaim(Holds: Holding(c.Conditions.ToArray())) : new AccessScopeClaim(c.Actor, Pace: AccessPace.Walk, Value: c.At.Single());
+        ? new AccessScopeClaim(Holds: Holding(c.Conditions.ToArray())) : new AccessScopeClaim(c.Actor, Holds: LabGround, Pace: AccessPace.Walk, Value: c.At.Single());
+
+    /// <summary>The layout and the start of the lanes with missing walking ground, for a use that states a value beside them.</summary>
+    static readonly IReadOnlySet<string> LabGround = Holding(AccessScopeConditions.SingleColumnGround, AccessScopeConditions.StartedWithPackageEvaluation);
 
     [Fact]
     public void No_reader_gets_a_clear_walk_for_a_lane_where_the_game_had_to_move_the_NPC()
@@ -46,7 +49,8 @@ public partial class AccessCalibrationTests
             Assert.Contains(c, r.Counts);
         }
         AccessWalkReading At(string id, float u, AccessActorScope? body = null) => cal.WalkFor(id, new AccessScopeClaim(body, Pace: AccessPace.Walk, Value: u));
-        Assert.Equal(AccessWalkAnswer.Blocked, At(AccessBehaviours.NpcWalkingGroundGap, 312).Walk);
+        Assert.Equal(AccessWalkAnswer.Open, At(AccessBehaviours.NpcWalkingGroundGap, 312).Walk);
+        Assert.Equal(AccessWalkAnswer.Blocked, cal.WalkFor(AccessBehaviours.NpcWalkingGroundGap, new AccessScopeClaim(Pace: AccessPace.Walk, Value: 312, Holds: ReviewersGap)).Walk);
         // the head room is read by its ends: up to 128 u blocked, from 136 u clear, open between, and open for a body not measured
         Assert.Equal([AccessWalkAnswer.Blocked, AccessWalkAnswer.Blocked, AccessWalkAnswer.Open, AccessWalkAnswer.Clear, AccessWalkAnswer.Clear],
                      new[] { 100f, 128, 132, 136, 200 }.Select(u => At(AccessBehaviours.NpcHeadRoom, u, LadderNpc).Walk));

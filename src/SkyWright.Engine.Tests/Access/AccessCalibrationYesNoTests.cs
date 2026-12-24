@@ -104,7 +104,7 @@ public partial class AccessCalibrationTests
     public void The_reviewers_games_are_their_own_counts_and_settle_only_what_they_hold()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        AccessVerdictBand Gap(float u, AccessPace? p = AccessPace.Walk) => cal.ForScope(AccessBehaviours.NpcWalkingGroundGap, new AccessScopeClaim(Pace: p, Value: u));
+        AccessVerdictBand Gap(float u, AccessPace? p = AccessPace.Walk) => cal.ForScope(AccessBehaviours.NpcWalkingGroundGap, new AccessScopeClaim(Pace: p, Value: u, Holds: ReviewersGap));
         Assert.Equal(new AccessBand(312, false, null, false), Gap(312).Band);
         Assert.Contains("throughout a 30-second watch", Gap(312).StrictHeldOpen, StringComparison.Ordinal);
         foreach (var v in new[] { Gap(256), Gap(313), Gap(400), Gap(312, null), Gap(312, AccessPace.Run) }) Assert.Equal(NoEnd, v.Band);

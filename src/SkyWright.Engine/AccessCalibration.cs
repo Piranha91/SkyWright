@@ -42,6 +42,9 @@ public static class AccessBehaviours
     public const string NpcWalkingGroundStrip = "npc.walking-ground.strip";
     public const string NpcWalkingGroundMissingTriangles = "npc.walking-ground.missing-triangles";
     public const string NpcWalkingGroundUnlinkedEdges = "npc.walking-ground.unlinked-edges";
+    /// <summary>Whether, and how, an NPC gets over a wide stretch with no walking ground: the open question behind the rows
+    /// that say an NPC stays at its start.</summary>
+    public const string NpcWalkingGroundFarGap = "npc.walking-ground.far-gap";
     public const string NpcWallFreeEnds = "npc.wall-free-ends";
     public const string NpcMovedPastObstacle = "npc.moved-past-obstacle";
     public const string NpcThickSolid = "npc.thick-solid";
@@ -105,7 +108,7 @@ public static class AccessBehaviours
 
     public static readonly IReadOnlyList<string> All =
     [
-        NpcStepUp, NpcNarrowing, NpcCorridorGap, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWalkingGroundStrip, NpcWalkingGroundMissingTriangles, NpcWalkingGroundUnlinkedEdges,
+        NpcStepUp, NpcNarrowing, NpcCorridorGap, NpcBodyRadius, NpcPathLineModelRadius, NpcFloatWall, NpcHeadRoom, NpcWalkingGroundGap, NpcWalkingGroundStrip, NpcWalkingGroundMissingTriangles, NpcWalkingGroundUnlinkedEdges, NpcWalkingGroundFarGap,
         PlayerStepUpOpenSheet, PlayerJumpHighLedgeTakeOffs, NpcWallOnWalkingGround, NpcWallFreeEnds, NpcMovedPastObstacle, NpcThickSolid, NpcSeatUse, NpcSeatUseFrontBlocker, NpcSeatUseSideEntry,
         SeatLastStretch, SeatEntryOffWalkingGround, SeatEntrySideSense, SeatSideOpening, NpcNavcutBox, NpcClosedDoor, WarpNotAccess, SeatReservation,
         PlayerStepUp, PlayerBodyRadius, PlayerBodyHeight, PlayerSlopeTerrain, PlayerSlopeMesh, PlayerSlopeMeshStand, PlayerJumpStandingHeight,
@@ -343,6 +346,10 @@ public static class AccessScopeConditions
     /// <summary>The NPC was started with a package evaluation (switched on, its AI switched on, then told to evaluate its package). An NPC
     /// started any other way may not behave as these trials did.</summary>
     public const string StartedWithPackageEvaluation = "the NPC was started with a package evaluation";
+    /// <summary>The walking ground is one column wide from side to side, as in every lane whose NPC stayed at its start.</summary>
+    public const string SingleColumnGround = "the walking ground on both sides is a single column of triangle pairs from side to side";
+    /// <summary>The NPC's AI was on when it was switched on, and nothing told it to evaluate its package (the reviewer's gap games).</summary>
+    public const string StartedWithAiOn = "the NPC's AI was already on when it was switched on, with no package evaluation";
     /// <summary>Lane S081: the NPC's sit began before the box and went through it.</summary>
     public const string BoxBeforeChair81 = "before the chair stands a box 160 u wide and 34 u deep, its outer face 81 u from the chair's centre";
     /// <summary>The layouts whose solid stands before the seat itself. Such a solid's depth is no depth of an obstacle across the way: the
@@ -350,7 +357,7 @@ public static class AccessScopeConditions
     public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
         { BoxBeforeChair81, MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
-        { GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
+        { SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
 
@@ -433,6 +440,9 @@ public sealed record AccessCalibrationEntry(string Id, string Row, string Quanti
     /// <summary>What the trials of a row resting on a single game saw ("seen"); never an answer, null for any other row.</summary>
     public string? Seen { get; init; }
     public string? Scope { get; init; }
+    /// <summary>The open row that keeps the wider question of this one open ("openBecauseOf" in the file); null where the row names none. Every
+    /// open answer of this row begins with that row's own sentence.</summary>
+    public string? OpenBecauseOf { get; init; }
     public IReadOnlyList<AccessObservation> Observations { get; init; } = [];
     /// <summary>Whether the entry's ends rest on this lab's games and follow the lab's rule: a shipped threshold with an end
     /// that the file's "earlierSourceRows" does not name. Decided by that named source, never by the counts (plan 13.25 (1)).</summary>
@@ -484,8 +494,21 @@ public sealed partial class AccessCalibration
         Sha256 = sha; Purpose = purpose;
         Names = entries.Values.OrderByDescending(e => e.Id.Length).ThenBy(e => e.Id, StringComparer.Ordinal)
                        .Select(e => (e.Id, Words: NameOf(e))).ToList();
-        Entries = entries.ToDictionary(kv => kv.Key, kv => Plain(kv.Value), StringComparer.Ordinal);
+        Entries = entries.ToDictionary(kv => kv.Key, kv => Wider(Plain(kv.Value), entries), StringComparer.Ordinal);
     }
+
+    /// <summary>The sentence of the open row that keeps this row's wider question open, or null; the sentence stands in that row alone.</summary>
+    static string? WiderQuestion(AccessCalibrationEntry e, IReadOnlyDictionary<string, AccessCalibrationEntry> entries) =>
+        e.OpenBecauseOf is { } row ? entries[row].Counts.First(k => k.HeldOpen is not null).HeldOpen : null;
+
+    static AccessCalibrationEntry Wider(AccessCalibrationEntry e, IReadOnlyDictionary<string, AccessCalibrationEntry> entries) => e with { Verdict = Lead(WiderQuestion(e, entries), e.Verdict) };
+
+    /// <summary>An open answer of a row, led by the sentence of the row that keeps its wider question open.</summary>
+    string? Lead(AccessCalibrationEntry e, string? open) => open is not null && WiderQuestion(e, Entries) is { } wider ? $"{wider} {open}" : open;
+
+    /// <summary>A band open at both ends, each reason led by <paramref name="wider"/>; a band with an end is a measured answer and stays as it is.</summary>
+    static AccessVerdictBand Lead(string? wider, AccessVerdictBand v) => wider is null || v.Band is { Generous: not null } or { Strict: not null } ? v
+        : v with { GenerousHeldOpen = $"{wider} {v.GenerousHeldOpen}", StrictHeldOpen = $"{wider} {v.StrictHeldOpen}" };
 
     /// <summary>Each row's id and the words a caller reads for it, longest id first.</summary>
     readonly IReadOnlyList<(string Id, string Words)> Names;
@@ -537,9 +560,9 @@ public sealed partial class AccessCalibration
         if (e.Type == AccessEntryType.Category) return Plain(e.ScopedVerdict);
         if (e.Status == "points")
         {
-            var p = AtPoint(e, claim);
+            var p = e.AppliesTo is not null && OutsideScope(id, e.Row, e.AppliesTo, claim) is { } unmet ? HeldForScope(unmet, e.MoreStrict) : AtPoint(e, claim);
             if (claim?.Player is { } body) p = ForPlayer(id, e.Unit ?? "", p, body);
-            return Plain(p with { PlayerBody = e.PlayerBody });
+            return Lead(WiderQuestion(e, Entries), Plain(p with { PlayerBody = e.PlayerBody }));
         }
         var v = e.AppliesTo is null ? e.ScopedVerdict
             : OutsideScope(id, e.Row, e.AppliesTo, claim) is { } outside ? HeldForScope(outside, e.MoreStrict)
@@ -786,9 +809,9 @@ public sealed partial class AccessCalibration
         if (e.Status == "cases")
         {
             var (answer, open) = AnswerOfCase(e, holds);
-            return (answer, Plain(open));
+            return (answer, answer is null ? Lead(e, Plain(open)) : open);
         }
-        if (e.Status != "measured") return (null, Plain($"'{id}' has not been settled by the lab's trials."));
+        if (e.Status != "measured") return (null, Lead(e, Plain($"'{id}' has not been settled by the lab's trials.")));
         if (e.AppliesTo?.Conditions.FirstOrDefault(c => !holds.Contains(c)) is { } missing)
             return (null, Plain($"The answer to '{id}' holds only under the condition of its trials '{missing}'; that was not stated for this use, so it is open here."));
         return (e.ScopedAnswer, null);
@@ -884,6 +907,9 @@ public sealed partial class AccessCalibration
             }
             var layerKeys = entries.Values.Where(e => e.Layer is not null).GroupBy(e => (e.Layer, e.Actor, e.Effect)).FirstOrDefault(g => g.Count() > 1);
             if (layerKeys is not null) throw Refuse(source, $"two behaviours state what {layerKeys.Key.Layer} does for one actor and effect");
+            foreach (var e in entries.Values.Where(e => e.OpenBecauseOf is not null))
+                if (entries.GetValueOrDefault(e.OpenBecauseOf!) is not { Status: "open" } wider || !wider.Counts.Any(k => k.HeldOpen is not null))
+                    throw Refuse(source, $"'{e.Id}' is held open by '{e.OpenBecauseOf}', which is not an open row with a count that says why");
             CheckAttemptsIn(entries, source);
             return new AccessCalibration(sha, purpose, entries);
         }
@@ -1263,7 +1289,7 @@ public sealed partial class AccessCalibration
                                           Str(el, "owner", source), Str(el, "test", source), Str(el, "withholds", source))
         {
             Actor = actor, Effect = effect, Layer = layer.Length > 0 ? layer : null, Answer = answer.Length > 0 && appliesTo is null ? answer : null, ScopedAnswer = answer.Length > 0 ? answer : null, Seen = seen.Length > 0 ? seen : null,
-            Scope = scope.Length > 0 ? scope : null, Observations = observations, Verdict = verdict with { PlayerBody = playerWords }, UnderLabRule = underLabRule,
+            Scope = scope.Length > 0 ? scope : null, OpenBecauseOf = Str(el, "openBecauseOf", source, optional: true) is { Length: > 0 } because ? because : null, Observations = observations, Verdict = verdict with { PlayerBody = playerWords }, UnderLabRule = underLabRule,
             AppliesTo = appliesTo, ScopedVerdict = ruled with { PlayerBody = playerWords }, BodyVerdicts = bodyVerdicts, PlayerBody = playerWords,
             MoreStrict = moreMeasured.Count == 0 ? Array.Empty<AccessScopedEnd>() : moreMeasured,
         };

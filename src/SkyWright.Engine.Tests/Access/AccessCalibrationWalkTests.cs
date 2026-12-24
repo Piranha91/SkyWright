@@ -105,7 +105,7 @@ public partial class AccessCalibrationTests
     public void Walking_ground_is_answered_at_the_tested_widths_alone()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        AccessVerdictBand At(string id, float u) => cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk, Value: u));
+        AccessVerdictBand At(string id, float u) => cal.ForScope(id, new AccessScopeClaim(Pace: AccessPace.Walk, Value: u, Holds: LabGround));
         string strip = AccessBehaviours.NpcWalkingGroundStrip, cut = AccessBehaviours.NpcWalkingGroundMissingTriangles;
         foreach (float u in new[] { 16f, 32, 48 }) Assert.Equal(new AccessBand(u, false, null, false), At(strip, u).Band);
         foreach (float u in new[] { 56f, 64 }) Assert.Equal(new AccessBand(null, false, u, true), At(strip, u).Band);
@@ -122,7 +122,7 @@ public partial class AccessCalibrationTests
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string id = AccessBehaviours.NpcWalkingGroundUnlinkedEdges;
         foreach (var form in new[] { AccessScopeConditions.LinksRemovedSharedVertices, AccessScopeConditions.DoubledVerticesUnlinked })
-            Assert.Equal(("no", (string?)null), cal.AnswerFor(id, Holding(form, StdWalker)));
+            Assert.Equal(("no", (string?)null), cal.AnswerFor(id, Holding([form, StdWalker, .. LabGround])));
         Assert.Null(cal.AnswerFor(id, Holding(StdWalker)).Answer);
         Assert.Contains("Doubled vertices alone are no evidence of a break", cal.Entry(id).Known, StringComparison.Ordinal);
         Assert.Contains("without it there are three, one short of the lab's rule", cal.Entry(id).Known, StringComparison.Ordinal);

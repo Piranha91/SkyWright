@@ -84,7 +84,8 @@ public sealed partial class AccessCalibration
         // beyond the generous end in the hard direction every attempt failed; at the strict end, or on its easy side, every one passed
         bool stops = v.Band.Generous is { } g && (SamePoint(value, g) ? !v.Band.GenerousInclusive : higher ? value > g : value < g);
         bool passes = v.Band.Strict is { } s && (SamePoint(value, s) ? v.Band.StrictInclusive : higher ? value < s : value > s);
-        var at = e.Counts.Where(k => k.At.Count == 1 && SamePoint(k.At[0], value) && k.Scope?.Pace == claim.Pace
+        // trials of a layout, a start or a body this use does not state are not its own
+        var at = e.AppliesTo is not null && OutsideScope(id, e.Row, e.AppliesTo, claim) is not null ? [] : e.Counts.Where(k => k.At.Count == 1 && SamePoint(k.At[0], value) && k.Scope?.Pace == claim.Pace
                                      && (k.Actor is null || claim.Actor is { } a && k.Actor.Matches(a))).ToList();
         if (stops != passes) return new(stops ? AccessWalkAnswer.Blocked : AccessWalkAnswer.Clear, null, at);
         return new(AccessWalkAnswer.Open, v.StrictHeldOpen ?? v.GenerousHeldOpen

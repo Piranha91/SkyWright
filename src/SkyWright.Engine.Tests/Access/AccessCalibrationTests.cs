@@ -1644,6 +1644,7 @@ public partial class AccessCalibrationTests
             // the NPC games: every walk on its sit package
             ["stood at its start with its sit package running, the chair beyond the gap"] = AccessPace.Walk,
             ["stood at its start with its sit package running"] = AccessPace.Walk,
+            ["switched on with its sit package and no package evaluation, the chair beyond the gap"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair, watched for 45 s"] = AccessPace.Walk,
             ["walked on its sit package from its start to the chair, watched for 60 s"] = AccessPace.Walk,
