@@ -308,6 +308,10 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// cupboard chair is not assessed for the gap and, beyond it, for the last stretch into the seat).</summary>
     public IReadOnlyList<AccessWithheld> AlsoWithheldBy { get; init; } = [];
 
+    /// <summary>For an NPC use no NPC is tied to in the records read: the sentence that says so, whatever the outcome; null for any
+    /// other use.</summary>
+    public string? TiedToNobody { get; init; }
+
     /// <summary>For a player outcome that established a stance: how its way there moves (<see cref="AccessMove"/>).</summary>
     public AccessMove? Move { get; init; }
 

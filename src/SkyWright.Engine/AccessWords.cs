@@ -161,6 +161,7 @@ public sealed class AccessWords
         foreach (var s in bySetup.Where(s => s.Kind == AccessOutcomeKind.Accessible))
             foreach (var c in s.Conditions.Where(c => c.Kind == AccessConditionKind.MovementSetup))
                 notes.Add(s.Move == AccessMove.Jump ? $"With {c.Label ?? c.Subject} the player gets there by a jump." : $"With {c.Label ?? c.Subject} the approach is clear.");
+        if (o.TiedToNobody is { Length: > 0 } nobody) notes.Add(_names.Plain(nobody));
         if (listedUnder > 1) notes.Add($"Listed under {listedUnder} changes and counted once.");
         return notes.Distinct(StringComparer.Ordinal).ToList();
     }
