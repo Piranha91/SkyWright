@@ -125,7 +125,7 @@ public static partial class SelfTestFinalize
                 }
             }
             var said = AccessJoinBundle.Step(d, null);
-            string file = Path.Combine(d, AccessJoinFile.BundlePath);
+            string file = AccessJoinFile.PathIn(d);
             return (d, said, File.Exists(file) ? AccessJoinFile.ReadFile(file).Saved : null);
         }
 

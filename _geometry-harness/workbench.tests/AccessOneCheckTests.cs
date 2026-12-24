@@ -107,7 +107,7 @@ public sealed class AccessOneCheckTests : IDisposable
         var recheck = AccessJoinStep.Recheck(AccessJoinFile.Write(npcOnly), AccessSaved.File(AccessCheckKind.NpcAccess, AccessSaved.NpcResultWithoutTheWall()),
             AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped)).Saved!;
         using var f = NpcBundle(npcOnly);
-        File.WriteAllText(Path.Combine(f.Dir, AccessRows.RecheckRel), AccessJoinFile.WriteRecheck(recheck));
+        File.WriteAllText(AccessJoinFile.RecheckPathIn(f.Dir), AccessJoinFile.WriteRecheck(recheck));
         var r = AccessSaved.Open(f).Access!.Recheck!;
         Assert.Null(r.Refusal);
         Assert.Equal([AccessMemberState.ClearAgain, AccessMemberState.StillBlocked, AccessMemberState.StillBlocked, AccessMemberState.NotMeasured], r.Members.Select(m => m.State).Order());

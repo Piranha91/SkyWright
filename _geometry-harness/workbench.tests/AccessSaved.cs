@@ -150,7 +150,7 @@ static class AccessSaved
         System.IO.File.WriteAllText(planPath, plan.ToJsonString());
         if (text is not null)
         {
-            var file = Path.Combine(f.Dir, AccessRows.FileRel);
+            var file = AccessJoinFile.PathIn(f.Dir);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             System.IO.File.WriteAllText(file, text);
         }

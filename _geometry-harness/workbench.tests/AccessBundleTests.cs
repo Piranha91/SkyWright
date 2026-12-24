@@ -72,7 +72,7 @@ public class AccessBundleTests
     static AccessView WithRecheck(string recheck)
     {
         using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessSaved.Both()));
-        File.WriteAllText(Path.Combine(f.Dir, AccessRows.RecheckRel), recheck);
+        File.WriteAllText(AccessJoinFile.RecheckPathIn(f.Dir), recheck);
         return AccessSaved.Open(f).Access!;
     }
 
@@ -106,7 +106,7 @@ public class AccessBundleTests
     public void A_recheck_that_cannot_be_read_refuses_the_bundle_in_one_sentence()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => WithRecheck("{}"));
-        Assert.Contains(AccessRows.RecheckRel, ex.Message);
+        Assert.Contains(AccessJoinFile.BundleRecheckFile, ex.Message);
     }
 
     [Fact]

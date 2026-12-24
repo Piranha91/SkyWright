@@ -139,12 +139,6 @@ internal static class AccessRows
 {
     internal const string NpcCheckId = AccessKinds.NpcCheckId, PlayerCheckId = AccessKinds.PlayerCheckId;
 
-    /// <summary>The joined file's place in a bundle (runcontrol's access join step writes it).</summary>
-    internal const string FileRel = AccessJoinFile.BundlePath;
-
-    /// <summary>The recheck beside it, there only when the scan was given an earlier joined file to answer.</summary>
-    internal const string RecheckRel = AccessJoinFile.BundleRecheckPath;
-
     internal static bool IsAccessCheck(string? checkId) =>
         string.Equals(checkId, NpcCheckId, StringComparison.OrdinalIgnoreCase) || string.Equals(checkId, PlayerCheckId, StringComparison.OrdinalIgnoreCase);
 
@@ -170,13 +164,14 @@ internal static class AccessRows
     /// <summary>A bundle's access view: its joined file, with the recheck beside it when there is one.</summary>
     internal static AccessView ReadBundle(string dir)
     {
-        static string At(string dir, string rel) => Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
         var names = HarnessShared.AccessNamesFile.In(dir);
-        var view = Read(At(dir, FileRel));
+        var view = Read(AccessJoinFile.PathIn(dir));
         view = view with { Names = names, CheckViews = view.CheckViews.Select(v => v with { Names = names }).ToList() };
-        if (!File.Exists(At(dir, RecheckRel))) return view;
-        if (AccessJoinFile.ReadRecheck(File.ReadAllText(At(dir, RecheckRel))) is not { } saved)
-            throw new InvalidOperationException($"the bundle's answer to an earlier scan's access warnings ({RecheckRel}) is not readable by this SkyWright; make the bundle again to write it.");
+        // there only when the scan was given an earlier joined file to answer
+        string recheck = AccessJoinFile.RecheckPathIn(dir);
+        if (!File.Exists(recheck)) return view;
+        if (AccessJoinFile.ReadRecheck(File.ReadAllText(recheck)) is not { } saved)
+            throw new InvalidOperationException($"the bundle's answer to an earlier scan's access warnings ({AccessJoinFile.BundleRecheckFile}) is not readable by this SkyWright; make the bundle again to write it.");
         return view with { Recheck = saved.Recheck };
     }
 

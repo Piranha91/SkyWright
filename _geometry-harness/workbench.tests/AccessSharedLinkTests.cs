@@ -35,7 +35,7 @@ public sealed class AccessSharedLinkTests
     {
         using var f = AccessSaved.Bundle(AccessJoinFile.Write(joined), playerRan: false, variant: "clean");
         f.Navmesh("baseline", before); f.Navmesh("candidate-01", after);
-        if (recheck is not null) File.WriteAllText(Path.Combine(f.Dir, AccessRows.RecheckRel), AccessJoinFile.WriteRecheck(recheck));
+        if (recheck is not null) File.WriteAllText(AccessJoinFile.RecheckPathIn(f.Dir), AccessJoinFile.WriteRecheck(recheck));
         return AccessSaved.Open(f).In(ReportMode.LoadOrder);
     }
 
