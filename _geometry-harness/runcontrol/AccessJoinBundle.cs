@@ -24,13 +24,19 @@ public static class AccessJoinBundle
 
     static readonly AccessCheckKind[] Kinds = [AccessCheckKind.NpcAccess, AccessCheckKind.PlayerAccess];
 
-    /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it.</summary>
+    // the statuses of a check the scan did not run: left off, left out, or nothing for it to check
+    static bool NotRun(string status) => status is "not-opted-in" or "held-back" or "skipped" or "skipped-user" or "not-applicable" or "unknown-applicability" or "excluded";
+
+    /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it. The check runs once,
+    /// on the load order the scan is about; the entry of a setup it does not take (unsupported) is not a result.</summary>
     public static AccessCheckFile? FileOf(string d, AccessCheckKind kind)
     {
         var (check, name, exe, file) = Of(kind);
         var ledger = Ev.OrEmpty(EnrichCommit.Load(PyPath.Join(d, "ledger.json")));
         var entries = Ev.OrEmpty(ledger.Get("entries")).Where(kv => Ev.Eq(Ev.G(kv.Value, "checkId"), check)).OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+        entries.RemoveAll(kv => Ev.Eq(Ev.G(kv.Value, "status"), "unsupported"));
         if (entries.Count == 0) return null;
+        if (entries.Where(kv => !NotRun(Ev.Str(Ev.G(kv.Value, "status")))).ToList() is var run) entries = run.Count > 0 ? run : entries[..1];
         if (entries.Count > 1)
             return new(kind, AccessProgramState.Failed, "", "")
             { Why = $"The {name} has {entries.Count} entries in this run's ledger, so which of its results to join was not established." };
@@ -48,12 +54,14 @@ public static class AccessJoinBundle
         {
             var (state, why) = status switch
             {
-                "not-opted-in" or "skipped" or "not-applicable" or "unknown-applicability" or "excluded" =>
+                _ when NotRun(status) =>
                     (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
-                "planned" or "pending" or "running" or "interrupted" or "stopped" or "timed-out" =>
+                "planned" or "pending" or "running" or "interrupted" or "stopped" or "stopped(deadline)" or "skipped-budget" or "timed-out" or "rejected(stopped-by-you)" =>
                     (AccessProgramState.Stopped, $"The {name} did not finish in this run, so its uses are not in this view."),
                 _ when status.StartsWith("rejected(tool-changed", StringComparison.Ordinal) || status.StartsWith("rejected(evidence", StringComparison.Ordinal) =>
                     (AccessProgramState.Stale, $"The {name}'s result was made by another build or from inputs that changed, so its uses are not in this view."),
+                _ when status.StartsWith("blocked", StringComparison.Ordinal) =>
+                    (AccessProgramState.Failed, $"The {name} could not be run in this run, so its uses are not in this view."),
                 _ => (AccessProgramState.Failed, $"The {name} failed in this run, so its uses are not in this view."),
             };
             return f with { State = state, Why = why };
@@ -116,20 +124,20 @@ public static class AccessJoinBundle
         return new AccessNames(records, mods);
     }
 
-    /// <summary>Whether the run's ledger has an entry for either access check.</summary>
-    public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) != null);
+    /// <summary>Whether the run was to run either access check; a check left off is not one.</summary>
+    public static bool Planned(string d) => Kinds.Any(k => FileOf(d, k) is { State: not AccessProgramState.Skipped });
 
     static string Counted(AccessJoinResult j) =>
         $"{j.Totals.Warnings - j.Totals.HostedElsewhere} warning(s) of its own and {j.Totals.HostedElsewhere} counted under other checks' warnings, over {j.Totals.LostUses} blocked interaction(s)";
 
     static string Lower(string sentence) => sentence.Length == 0 ? sentence : char.ToLowerInvariant(sentence[0]) + sentence[1..];
 
-    /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run planned
-    /// neither access check and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
+    /// <summary>Runs the step on bundle d and returns its statement (status, one sentence, counts), or null when the run ran
+    /// neither access check (none planned, or left off) and no earlier file was named. A refusal writes nothing of the join and never throws.</summary>
     public static PyDict? Step(string d, string? earlier)
     {
         var found = Kinds.Select(k => FileOf(d, k)).ToList();
-        if (found.All(f => f == null) && earlier == null) return null;
+        if (found.All(f => f is null or { State: AccessProgramState.Skipped }) && earlier == null) return null;
         var npc = found[0] ?? NotPlanned(AccessCheckKind.NpcAccess);
         var player = found[1] ?? NotPlanned(AccessCheckKind.PlayerAccess);
         var names = NamesOf(d);
