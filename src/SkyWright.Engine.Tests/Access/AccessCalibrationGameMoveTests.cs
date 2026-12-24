@@ -11,7 +11,7 @@ public partial class AccessCalibrationTests
     public void The_games_move_says_what_was_seen_for_a_depth_and_nothing_between()
     {
         var move = AccessCalibration.ReadFile(ShippedPath).GameMove;
-        Assert.Equal([(32f, 24, 24, 6), (48f, 4, 4, 2), (54.103f, 14, 14, 2), (90f, 0, 12, 2), (256f, 0, 4, 2)], move.Depths.Select(d => (d.Depth, d.MovedPast, d.Attempts, d.Games)));
+        Assert.Equal([(32f, 30, 30, 6), (48f, 4, 4, 2), (54.103f, 14, 14, 2), (90f, 0, 12, 2), (256f, 0, 4, 2)], move.Depths.Select(d => (d.Depth, d.MovedPast, d.Attempts, d.Games)));
         Assert.Equal(((float?)54.103f, (float?)90f), (move.DeepestCleared, move.ShallowestNotCleared));
         foreach (float d in new[] { 32f, 40, 48, 50, 54.1f, 54.103f }) Assert.True(AccessGameMoveSeen.SeenCleared == move.ForDepth(d), $"{d} u reads as {move.ForDepth(d)}");
         foreach (float d in new[] { 90f, 256 }) Assert.True(AccessGameMoveSeen.SeenNotCleared == move.ForDepth(d), $"{d} u reads as {move.ForDepth(d)}");
@@ -54,7 +54,7 @@ public partial class AccessCalibrationTests
         // the beam alone still shows 54.1 u, and the boxes on the way the 32 u; without the deep box only the 90 u ones show a depth not cleared
         var few = ReadOrFail(ShippedWith(AccessBehaviours.NpcWallOnWalkingGround, o =>
         {
-            foreach (var lane in new[] { "WBox", "WLay", "WMesh", "SBox" }) LaneCount(o, lane).Remove("depth");
+            foreach (var lane in new[] { "WBox", "WLay", "WMesh", "SBox", "RBox" }) LaneCount(o, lane).Remove("depth");
         })).GameMove;
         Assert.Equal((8, AccessGameMoveSeen.SeenCleared, AccessGameMoveSeen.SeenNotCleared), (few.Depths.Single(d => d.Depth == 32).Attempts, few.ForDepth(54.1f), few.ForDepth(256)));
         var none = ReadOrFail(ShippedWith(AccessBehaviours.NpcWallOnWalkingGround, o => LaneCount(o, "WThick").Remove("depth"))).GameMove;

@@ -70,4 +70,25 @@ public partial class AccessCalibrationTests
                      (a.Game, a.Round, a.Guest, a.Walk, a.ApproachSpeed, a.ContactToMove, a.FarthestFromFace, a.SkippedInWatch, a.SatAt));
         Assert.Equal(new AccessGameStep(21.658f, 100.781f, 16, -0.01f, -23.25f, 77.531f, false, false), Assert.Single(a.Moves));
     }
+
+    [Fact]
+    public void A_low_box_stops_the_walk_or_is_walked_over_as_built_and_no_height_limit_follows()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.NpcWallOnWalkingGround;
+        AccessWalkReading For(params string[] holds) => cal.WalkFor(id, new AccessScopeClaim(Holds: Holding(holds)));
+        AccessCount high = Lane(cal, id, "RLow48"), low = Lane(cal, id, "RLow20");
+        Assert.Equal((4, 4, 0, 4), (high.Numerator, high.Denominator, low.Numerator, low.Denominator));
+        Assert.Equal((AccessWalkAnswer.Blocked, AccessWalkAnswer.Clear), (For(AccessScopeConditions.LowBox48High128Deep, StdWalker).Walk, For(AccessScopeConditions.LowBox20High100Deep, StdWalker).Walk));
+        // the game's move landed in the box at floor height, and the NPC then sat
+        Assert.Equal((0, 4, 4), Assert.Single(cal.AfterWalk(For(AccessScopeConditions.LowBox48High128Deep, StdWalker))) is var a ? (a.MovedPastAfterHold, a.LandedInside, a.Sat) : default);
+        // both height and depth differ between the two: no count of the row gives a height, no depth across the way is read from them, and it says so
+        Assert.All(new[] { high, low }, c => Assert.Equal((0, (float?)null), (c.At.Count, c.Depth)));
+        Assert.Equal(AccessGameMoveSeen.NotTested, cal.GameMove.ForDepth(128));
+        Assert.Contains("differ in depth as well as in height, so no height limit follows", cal.Entry(id).Known, StringComparison.Ordinal);
+        Assert.Equal(AccessWalkAnswer.Open, For(StdWalker).Walk);
+        // the controls join the lanes they repeat
+        Assert.Equal((6, 6, 0, 6), (Lane(cal, id, "RBox").Numerator, Lane(cal, id, "RBox").Denominator, Lane(cal, id, "ROpen").Numerator, Lane(cal, id, "ROpen").Denominator));
+        Assert.Equal((AccessWalkAnswer.Blocked, AccessWalkAnswer.Clear), (For(AccessScopeConditions.FullWidthBoxNoLayer, StdWalker).Walk, For(AccessScopeConditions.NothingAcrossTheWay, StdWalker).Walk));
+    }
 }
