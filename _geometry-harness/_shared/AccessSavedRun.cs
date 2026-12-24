@@ -21,6 +21,11 @@ public sealed record AccessRunParts(string EngineBuild, string ReaderBuild, stri
         new("build engine", EngineBuild), new("build reader", ReaderBuild), new("calibration", Calibration), new("markers", Markers), new("options", Options),
     ];
 
+    /// <summary>The parts of a run of the check on <paramref name="input"/>, read with the calibration file and by the engine and the
+    /// reader these digests name: the marker table, the model version, the limits and the movement setup are the input's own.</summary>
+    public static AccessRunParts Of(AccessCheckInput input, string calibrationFile, string engineBuild, string readerBuild) =>
+        new(engineBuild, readerBuild, FileDigest(calibrationFile), input.MarkerTableSha256, AccessSavedKey.Of(input.ModelVersion + "|" + AccessJson.Write(input.Limits) + "|" + AccessJson.Write(input.Setup)));
+
     /// <summary>SHA-256 of a file's bytes.</summary>
     public static string FileDigest(string path) => AccessSavedKey.Of(File.ReadAllBytes(path));
 }

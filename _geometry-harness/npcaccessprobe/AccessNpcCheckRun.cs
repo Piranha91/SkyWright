@@ -112,9 +112,8 @@ public static class AccessNpcCheckRun
         AccessSavedRun? saved = null;
         if (input.SavedResults is { } store)
         {
-            var parts = new AccessRunParts(AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location), AccessRunParts.FileDigest(typeof(AccessNpcCheckRun).Assembly.Location),
-                                           AccessRunParts.FileDigest(input.Calibration), tableSha,
-                                           AccessSavedKey.Of(AccessJson.Write(checkInput.Limits) + "|" + AccessJson.Write(checkInput.Setup)));
+            var parts = AccessRunParts.Of(checkInput, input.Calibration, AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location),
+                                          AccessRunParts.FileDigest(typeof(AccessNpcCheckRun).Assembly.Location));
             saved = new AccessSavedRun(source, orders, asked, parts, store, input.SavedVerify, footprint is null ? null : footprint.Rooms.Ways);
             log($"   saved results in {store}: keys of {saved.Rooms.Count} rooms made (setups opened {saved.OpenSeconds:0.0} s, inputs {saved.InputSeconds:0.0} s, "
                 + $"model files {saved.ModelSeconds:0.0} s ({opener.ModelsHashed:N0} hashed in {opener.HashSeconds:0.0} s), lookup {saved.LookupSeconds:0.0} s); "
