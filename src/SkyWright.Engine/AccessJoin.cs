@@ -87,7 +87,7 @@ public static class AccessJoin
     {
         var grouped = AccessCauses.Findings(results);
         var others = otherRows.OrderBy(r => r.CheckId, StringComparer.Ordinal).ThenBy(r => r.Identity, StringComparer.Ordinal)
-                              .Select(r => (Row: r, FitsSeveral: FitsSeveral(r, grouped.Proved))).ToList();
+                              .ThenBy(r => r.LostConnection?.Key, StringComparer.Ordinal).Select(r => (Row: r, FitsSeveral: FitsSeveral(r, grouped.Proved))).ToList();
         var warnings = grouped.Findings.Select(f => Attach(f, others)).ToList();
         var uses = results.SelectMany(r => r.Uses.Where(u => u.Use.Kind == r.Kind)).ToList();
         var notLost = uses.Where(u => !AccessCauses.IsLoss(u) && u.Outcome.Kind is not (AccessOutcomeKind.Accessible or AccessOutcomeKind.NotAssessed))
@@ -153,6 +153,9 @@ public static class AccessJoin
             refers.Add(row.Identity);
             if (!same && !row.IsLead && NotCompared(row, f, fitsSeveral) is { } why) open.Add(new(row.Identity, row.Title, why));
         }
+        // two links can share one row identity (the navmesh check leaves the source triangle out of it): the host is not also a cross-reference
+        foreach (var ids in new[] { hosts, sameConnection, refers }) ids.RemoveAll(id => id == host);
+        open.RemoveAll(o => o.Row == host);
         return f with
         {
             HostedBy = host,

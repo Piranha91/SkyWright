@@ -49,7 +49,10 @@ internal static class SelfTestAccessJoin
 
     /// <summary>An NPC result whose lost chairs each have one repair proved in the result's own measurement table: undoing all of
     /// it gives the walk back, undoing less does not. A repair with the town's navmesh in it restores the broken link.</summary>
-    static string Repaired(params (string Chair, RepairUnit[] Repair)[] chairs)
+    static string Repaired(params (string Chair, RepairUnit[] Repair)[] chairs) => Repaired(_ => 12, chairs);
+
+    /// <summary><paramref name="from"/>: the triangle that the broken link in a chair's way starts from.</summary>
+    static string Repaired(Func<string, int> from, params (string Chair, RepairUnit[] Repair)[] chairs)
     {
         var config = Config();
         var table = new List<AccessMeasurement>();
@@ -70,7 +73,7 @@ internal static class SelfTestAccessJoin
             var less = Enumerable.Range(0, (1 << repair.Length) - 1)
                                  .Select(mask => Measured(AccessPass.Generous, AccessStep.Start, repair.Where((_, i) => (mask & (1 << i)) != 0))).ToList();
             var proved = new AccessRepair(key, MovementSetup.OrdinaryName, AccessStep.Completion, repair, RepairStrength.Proved, Measured(AccessPass.Strict, AccessStep.Completion, repair), less)
-            { Restores = repair.Contains(TownNavmesh) ? [AccessConnections.NavmeshLink(Linking, Linked, 250, 12)] : [] };
+            { Restores = repair.Contains(TownNavmesh) ? [AccessConnections.NavmeshLink(Linking, Linked, 250, from(id))] : [] };
             uses.Add(Lost(use) with { Repairs = [proved], Search = new RepairSearch(true, 1, null, []) });
         }
         return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config, uses, [], []) { Measurements = table });
@@ -347,6 +350,32 @@ internal static class SelfTestAccessJoin
                 ("none found", "The navmesh check found no broken navmesh connection in this load order, so no warning here is counted under one of its warnings.", b => b.Navmesh()),
             })
                 if (Says(build) is var got && got != want) return $"{name}: the joined file says: {got}";
+            return null;
+        });
+
+        test("access join N5: two broken links that differ only in the triangle they start from both reach the join, in either order", () =>
+        {
+            Conflict five = Link("EDGE-NOMATCH", 250, 5), six = Link("EDGE-NOMATCH", 250, 6);
+            string npc = Repaired(id => id == "000A01" ? 5 : 6, ("000A01", [TownNavmesh]), ("000A02", [TownNavmesh]));
+            string? joined = null;
+            foreach (var order in new Conflict[][] { [five, six], [six, five] })
+            {
+                using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", npc).Navmesh(order);
+                AccessJoinBundle.Step(b.D, null);
+                if (Expect(b, "one-check", true) is { } wrong) return wrong;
+                var s = AccessJoinFile.Read(b.Joined).Saved!;
+                var counts = Ev.OrEmpty(b.Status!.Get("counts"));
+                string text = AccessJson.Write(s.Join);
+                if ((Require(s.Join.Warnings.Count == 2 && s.Join.Warnings.All(w => w.HostedBy != null && w.RefersTo.Count == 0),
+                             "the two breaks read: " + string.Join("; ", s.Join.Warnings.Select(w => $"{w.LostConnections.Single().Transition.From} under {w.HostedBy ?? "none"}")))
+                     ?? Require(Ev.Eq(counts.Get("warnings"), 0L) && Ev.Eq(counts.Get("countedUnderOtherChecks"), 2L), "the manifest's counts are not 0 own and 2 hosted")
+                     ?? Require(s.OtherChecksRows == AccessJoinStep.OtherRowsCompared(1), "the joined file says: " + s.OtherChecksRows)
+                     ?? Require((joined ??= text) == text, "the order of the navmesh check's rows changed the result")) is { } why) return why;
+            }
+            // one link reported twice, once only suspected: the measured one is kept
+            Conflict suspected = Link("EDGE-NOMATCH", 250, 5, PhysicalState.Unmeasured);
+            foreach (var order in new Conflict[][] { [five, suspected], [suspected, five] })
+                if (NavmeshJoinRows.Of(new ConflictFile("navownprobe", "self-test", "", order)) is not [{ IsLead: false }]) return "a suspected row stands in for the measured one";
             return null;
         });
 

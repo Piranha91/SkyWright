@@ -236,7 +236,7 @@ public static class AccessJoinStep
         return new AccessJoinSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.JoinKind, join, [ns, ps],
                                    join.Verified ? join.Totals.Warnings - join.Totals.HostedElsewhere : null, join.Verified ? AccessJoinFile.Verified : join.CheckViews.Count > 0 ? AccessJoinFile.RefusedLabel
                                    : n.State != AccessProgramState.Ran && p.State != AccessProgramState.Ran ? AccessJoinFile.NoResultLabel : AccessJoinFile.OneCheck,
-                                   otherRows.Count == 0 ? noOtherRows ?? NoOtherRows : OtherRowsCompared(otherRows.Count));
+                                   otherRows.Count == 0 ? noOtherRows ?? NoOtherRows : OtherRowsCompared(otherRows.Select(r => r.Identity).Distinct(StringComparer.Ordinal).Count()));
     }
 
     /// <summary>A recheck of an earlier saved join against the checks' later results (plan 2.10): every earlier row and warning

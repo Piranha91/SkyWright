@@ -4,7 +4,8 @@ namespace HarnessShared;
 
 /// <summary>The navmesh check's saved warnings as the access join compares them: each with the identity the check's own format
 /// gives it (<see cref="ConflictIo.RowIdentity"/>), its title as the app shows it (<see cref="NavmeshRowWords"/>), the navmeshes
-/// a repair of it edits and, for a broken border link, that link. A warning that says no link says why it cannot be compared.</summary>
+/// a repair of it edits and, for a broken border link, that link. A warning that says no link says why it cannot be compared.
+/// Links that differ only in the triangle they start from share that identity and stay rows of their own here.</summary>
 public static class NavmeshJoinRows
 {
     public const string NoLink = "that warning names the whole navmesh and not one connection in it";
@@ -34,6 +35,7 @@ public static class NavmeshJoinRows
                 });
             }
         }
-        return rows.DistinctBy(r => r.Identity, StringComparer.Ordinal).OrderBy(r => r.Identity, StringComparer.Ordinal).ToList();
+        return rows.OrderBy(r => r.Identity, StringComparer.Ordinal).ThenBy(r => r.LostConnection?.Key, StringComparer.Ordinal).ThenBy(r => r.IsLead)
+                   .DistinctBy(r => (r.Identity, r.LostConnection?.Key)).ToList();
     }
 }

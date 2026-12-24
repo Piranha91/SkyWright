@@ -202,6 +202,28 @@ public class AccessOneRepairTests
     }
 
     [Fact]
+    public void Two_links_the_navmesh_check_counts_as_one_warning_each_host_their_own_break_in_either_order()
+    {
+        // that check's identity of a row leaves out the triangle the link starts from
+        Assert.Equal(Broken(from: 5).Identity, Broken(from: 6).Identity);
+        var j = Reopened(TwoBreaks(), Broken(from: 5), Broken(from: 6));
+        Assert.Equal("0 own 2 hosted 2 blocked; 0 own 1 hosted 1 blocked; 0 own 1 hosted 1 blocked", Views(j, "000A01", "000A02"));
+        Assert.All(j.Warnings, f => Assert.Equal($"host {Broken().Identity}; hosts []; refers []; open []", Said(f)));
+        Assert.Equal(AccessJson.Write(j), AccessJson.Write(Reopened(TwoBreaks(), Broken(from: 6), Broken(from: 5))));
+        // a break that names no triangle fits both links: which one's title it takes does not depend on their order
+        OtherCheckRow first = Broken(from: 5) with { Title = "the link from 5" }, second = Broken(from: 6) with { Title = "the link from 6" };
+        foreach (var rows in new[] { new[] { first, second }, [second, first] })
+        {
+            var f = Assert.Single(Join(Cut(Link(from: null)), rows).Warnings);
+            Assert.Equal("the link from 5", f.HostTitle);
+            Assert.Empty(f.SameConnectionRows);
+        }
+        // the sentence counts that check's warnings as that check does
+        AccessCheckFile none = new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "");
+        Assert.Equal(AccessJoinStep.OtherRowsCompared(2), AccessJoinStep.Make(none with { Kind = AccessCheckKind.NpcAccess }, none, [Broken(from: 5), Broken(from: 6), Broken(to: 7)]).OtherChecksRows);
+    }
+
+    [Fact]
     public void What_was_compared_is_in_the_saved_file()
     {
         var npc = Cut(Link());
