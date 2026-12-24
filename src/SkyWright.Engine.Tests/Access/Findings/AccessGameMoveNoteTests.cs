@@ -64,8 +64,12 @@ public class AccessGameMoveNoteTests
             Assert.NotEmpty(words);
             Assert.All(words, w => Assert.DoesNotContain(w.Notes, n => n.Contains("test game", StringComparison.Ordinal)));
         }
-        var seat = Assert.Single(Assert.Single(Join(Shipped, 32, AccessStep.BodyRoomAtEntry, Wall).Warnings).Impacts).Words!;
-        Assert.DoesNotContain(seat.Notes, n => n.Contains("units deep", StringComparison.Ordinal));
+        // every other step, solid objects alone in the way: it is about a walk and about nothing past it
+        foreach (var step in Enum.GetValues<AccessStep>().Where(x => x != AccessStep.WalkingGroundAtUsePoint))
+        {
+            var w = Assert.Single(Assert.Single(Join(Shipped, 32, step, Wall).Warnings).Impacts).Words!;
+            Assert.DoesNotContain(w.Notes, n => n.Contains("units deep", StringComparison.Ordinal));
+        }
     }
 
     [Fact]
