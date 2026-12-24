@@ -75,7 +75,7 @@ using SkyWright.RunLog;
 //
 // usage: npcaccessprobe --end-states --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B | --cells-file FILE]
 //                       [--calibration FILE] [--primitive-solidity FILE] [--saved-results DIR] [--budget SECONDS]
-//   writes uses.tsv, walks.tsv, starts.tsv and rooms.tsv in --output: every NPC use of the rooms in the one state it ends in, what
+//   writes uses.tsv, walks.tsv, starts.tsv, named-ways.tsv and rooms.tsv in --output: every NPC use of the rooms in the one state it ends in, what
 //   ended its walk and what stands at a blocked start (AccessEndStatesRun); the same folder given again goes on with the rooms missing
 //
 // usage: npcaccessprobe --one-way-links, with the same arguments: writes one-way-links.tsv and .txt and one-way-{rooms,places,needs}.tsv, the navmesh links with no

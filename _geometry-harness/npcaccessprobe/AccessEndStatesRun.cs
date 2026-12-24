@@ -22,6 +22,32 @@ public static class AccessEndStatesRun
 
     const string PlacesHead = "room\tplace\tstart\tkey\tx\ty\tz\tthe check found walking ground\tit looked this far up and down\tnearest triangle straight up or down\tnearest edge in that height range\tnearest edge at any height\tits height over the start\tnavmesh from\tnavmesh to";
 
+    /// <summary>Every use by a named NPC in the rooms in question: where the NPC is placed, and the first room its walk could go through that
+    /// has more than one door into the same next room, by the records alone (a door is counted whether or not a walk gets to it).</summary>
+    static IEnumerable<string> NamedWays(AccessReadArmView view, IEnumerable<string> rooms)
+    {
+        yield return "room\tplace\taction\ttarget\tactor\tplaced in\tin the same room\trooms its walk could get into\ta room with two doors into one\tinto";
+        var into = view.Cells.SelectMany(c => view.Arrivals(c).Where(a => a.FromCell is not null).Select(a => (From: a.FromCell!, To: c))).ToLookup(x => x.From, x => x.To);
+        foreach (var cell in rooms.Order(StringComparer.Ordinal))
+            foreach (var u in view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess && !AccessActors.IsToken(u.Use.ActorOrClass)))
+            {
+                string? home = FormKey.TryFactory(u.Use.ActorOrClass, out var actor) ? view.CellOf(actor) : null;
+                var seen = new List<string>(); (string From, string To)? twice = null;
+                if (home is not null) seen.Add(home);
+                for (int from = 0, depth = 0; depth < AccessLimits.Default.DoorFollowDepth && from < seen.Count; depth++)
+                {
+                    int to = seen.Count;
+                    for (; from < to; from++)
+                        foreach (var g in into[seen[from]].GroupBy(x => x))
+                        {
+                            if (g.Count() > 1) twice ??= (seen[from], g.Key);
+                            if (!seen.Contains(g.Key)) seen.Add(g.Key);
+                        }
+                }
+                yield return $"{cell}\t{T(view.Place(cell))}\t{u.Use.Action}\t{u.Use.Target}\t{u.Use.ActorOrClass}\t{(home is null ? "outdoors or unknown" : T(view.Place(home)))}\t{(home == cell ? "yes" : "no")}\t{seen.Count}\t{(twice is { } w ? T(view.Place(w.From)) : "-")}\t{(twice is { } v ? T(view.Place(v.To)) : "-")}";
+            }
+    }
+
     /// <summary>The reason a use's row gives when the check stopped in its room, with the check's own message as its sentence.</summary>
     const string RoomStopped = "RoomStopped";
 
@@ -73,6 +99,7 @@ public static class AccessEndStatesRun
         var footprint = AccessFootprint.Of(source, calibration, named is null ? AccessScreenRule.Shape : AccessScreenRule.None, AccessLimits.Default.DoorFollowDepth, named, null, log);
         if (named is not null && named.Except(footprint.Judged).ToList() is { Count: > 0 } outside)
             log($"   {outside.Count} of the named rooms are not in question for the NPC check and are left out: {string.Join(", ", outside.Take(5).Select(view.Place))}");
+        File.WriteAllLines(Path.Combine(input.Output, "named-ways.tsv"), NamedWays(view, footprint.Judged));
         double opened = clock.Elapsed.TotalSeconds;
         var states = new Dictionary<string, int>(StringComparer.Ordinal);
         int left = 0, judged = 0, stopped = 0, total = 0;
