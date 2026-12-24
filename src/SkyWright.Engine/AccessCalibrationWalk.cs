@@ -26,6 +26,9 @@ public sealed record AccessAttempt(string Game, string Round, int Guest, AccessA
     /// <summary>How far from the chair's centre as built the NPC stood when its sit began, in u ("sitFrom" in the file); null where none was
     /// read. It is never the distance to an entry of the seat, which stands somewhere else.</summary>
     public float? SitFrom { get; init; }
+    /// <summary>The world side the NPC entered the seat from, as the lab scored it ("side" in the file: north, east, south or west); null
+    /// where no side was scored.</summary>
+    public string? Side { get; init; }
 }
 
 /// <summary>The row and lane whose attempts a count is over, so that no attempt is written twice.</summary>
@@ -59,7 +62,7 @@ public sealed partial class AccessCalibration
     };
 
     /// <summary>The rows that say whether an NPC uses a seat: their attempts are counted by who sat, and they never answer for the walk.</summary>
-    static readonly IReadOnlySet<string> SeatRows = new HashSet<string>(StringComparer.Ordinal) { AccessBehaviours.NpcSeatUse, AccessBehaviours.NpcSeatUseFrontBlocker, AccessBehaviours.SeatEntryOffWalkingGround };
+    static readonly IReadOnlySet<string> SeatRows = new HashSet<string>(StringComparer.Ordinal) { AccessBehaviours.NpcSeatUse, AccessBehaviours.NpcSeatUseFrontBlocker, AccessBehaviours.SeatEntryOffWalkingGround, AccessBehaviours.SeatEntrySideSense };
 
     /// <summary>The one answer to "does this stop the NPC's walk" for a use: a yes/no row is read by the conditions the claim holds, a
     /// row of widths or heights at the claim's value, pace and body. A walk that got on only because the game moved the NPC in one
@@ -193,8 +196,12 @@ public sealed partial class AccessCalibration
             throw Refuse(source, $"an attempt of {what} records a move by the game and does not say the walk was blocked");
         return new AccessAttempt(Str(a, "game", source), Str(a, "round", source), Whole("guest"), walk, Number(a, "approachSpeed", what, source), Number(a, "contactToMove", what, source),
                                  Number(a, "farthestFromFace", what, source), Whole("skippedWhileHeld"), Whole("skippedInWatch"), moves, Number(a, "satAt", what, source))
-               { SitBeganAt = Number(a, "sitBeganAt", what, source), SitFrom = Number(a, "sitFrom", what, source) };
+               { SitBeganAt = Number(a, "sitBeganAt", what, source), SitFrom = Number(a, "sitFrom", what, source), Side = SideOf(a, what, source) };
     }
+
+    static string? SideOf(JsonElement a, string what, string source) =>
+        Str(a, "side", source, optional: true) is not { Length: > 0 } s ? null
+        : s is "north" or "east" or "south" or "west" ? s : throw Refuse(source, $"an attempt of {what} names the side '{s}', which is not north, east, south or west");
 
     static float? Number(JsonElement o, string name, string what, string source) =>
         !o.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null ? null

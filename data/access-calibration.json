@@ -10,7 +10,6 @@
     "npc.path-line-model-radius",
     "npc.float-wall",
     "seat.last-stretch",
-    "seat.entry-side-sense",
     "seat.side-opening",
     "npc.navcut-box",
     "npc.closed-door",
@@ -6817,12 +6816,368 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Which side of a seat each entry flag names has not been measured; a use whose verdict turns on it is not assessed.",
-      "counts": [],
-      "evidence": [],
-      "date": "2026-12-21",
-      "owner": "lab owners (asked by the coordinator)",
-      "test": "a seat with one side entry, approached from each side",
+      "known": "Which side of a seat each entry flag names is not settled; a use whose verdict turns on it is not assessed. Games S1 and S2, five chair copies that each allow one entry, distances from the chair's centre as built: every NPC sat, 20 of 20. It stays open because three of the five have no side scored: with the front entry at heading 0 and at heading 90 the sit began 64.9 to 66.3 u out, outside the 64 u the scorer had frozen for reading a side, and with the right entry it began 54.7 to 57.2 u out, near the south-east diagonal between two sides. The left entry was entered from the west, 4 of 4. The behind entry was entered from the west too, 4 of 4 as scored and 3 without missing frame numbers; neither frozen rule predicted it, so it is an observation and supports no rule.",
+      "counts": [
+        {
+          "class": "chair copy that allows only its Left entry, heading 0: sat (lane SLeft: S1 2, S2 2)",
+          "lane": "SLeft",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "alsoCounted": {
+            "outcome": "was scored as entering from the west",
+            "numerator": 4
+          },
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "It entered from the west in every attempt.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.435,
+              "sitFrom": 51.288,
+              "side": "west",
+              "satAt": 10.402
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.588,
+              "sitFrom": 46.463,
+              "side": "west",
+              "satAt": 10.288
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.503,
+              "sitFrom": 49.654,
+              "side": "west",
+              "satAt": 10.453
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.316,
+              "sitFrom": 52.116,
+              "side": "west",
+              "satAt": 10.384
+            }
+          ]
+        },
+        {
+          "class": "chair copy that allows only its Behind entry, heading 0: sat (lane SBehind: S1 2, S2 2)",
+          "lane": "SBehind",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "alsoCounted": {
+            "outcome": "was scored as entering from the west",
+            "numerator": 4
+          },
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "An observation that supports no rule: it entered from the west in 4 of 4 attempts as scored, 3 of them with no missing frame number, and neither of the two rules frozen before the games predicted that.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.399,
+              "sitFrom": 51.825,
+              "side": "west",
+              "satAt": 10.341
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.421,
+              "sitFrom": 48.76,
+              "side": "west",
+              "satAt": 10.304
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 2,
+              "sitBeganAt": 8.485,
+              "sitFrom": 50.945,
+              "side": "west",
+              "satAt": 10.604
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 8.448,
+              "sitFrom": 49.267,
+              "side": "west",
+              "satAt": 10.386
+            }
+          ]
+        },
+        {
+          "class": "chair copy that allows only its Front entry, heading 0: sat (lane SFront: S1 2, S2 2)",
+          "lane": "SFront",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "It sat, and no side was scored: the sit began 64.9 to 65.2 u from the chair's centre, outside the 64 u the scorer had frozen for reading a side.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.406,
+              "sitFrom": 64.896,
+              "satAt": 15.596
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.552,
+              "sitFrom": 64.892,
+              "satAt": 15.601
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.676,
+              "sitFrom": 65.036,
+              "satAt": 15.876
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.504,
+              "sitFrom": 65.209,
+              "satAt": 15.514
+            }
+          ]
+        },
+        {
+          "class": "chair copy that allows only its Front entry, heading 90: sat (lane SFront90: S1 2, S2 2)",
+          "lane": "SFront90",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "It sat, and no side was scored: the sit began 65.4 to 66.3 u from the chair's centre, outside the 64 u the scorer had frozen for reading a side.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.326,
+              "sitFrom": 66.108,
+              "satAt": 15.686
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.517,
+              "sitFrom": 66.16,
+              "satAt": 15.56
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 1,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 2,
+              "sitBeganAt": 12.736,
+              "sitFrom": 65.389,
+              "satAt": 15.832
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 12.521,
+              "sitFrom": 66.321,
+              "satAt": 15.631
+            }
+          ]
+        },
+        {
+          "class": "chair copy that allows only its Right entry, heading 0: sat (lane SRight: S1 2, S2 2)",
+          "lane": "SRight",
+          "numerator": 4,
+          "denominator": 4,
+          "scored": true,
+          "technique": "walked on its sit package from its start to the chair, watched for 45 s",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "S1",
+              "trials": 2
+            },
+            {
+              "game": "S2",
+              "trials": 2
+            }
+          ],
+          "limits": "It sat, and no side was scored: the sit began 54.7 to 57.2 u from the chair's centre, near the south-east diagonal between two sides.",
+          "attempts": [
+            {
+              "game": "S1",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 9.593,
+              "sitFrom": 54.721,
+              "satAt": 11.617
+            },
+            {
+              "game": "S1",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 9.71,
+              "sitFrom": 56.838,
+              "satAt": 11.614
+            },
+            {
+              "game": "S2",
+              "round": "1",
+              "guest": 2,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 9.573,
+              "sitFrom": 56.934,
+              "satAt": 11.562
+            },
+            {
+              "game": "S2",
+              "round": "2",
+              "guest": 0,
+              "walk": "walked",
+              "skippedWhileHeld": 0,
+              "skippedInWatch": 0,
+              "sitBeganAt": 9.53,
+              "sitFrom": 57.205,
+              "satAt": 11.785
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SCORE-S12.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/S12-CROSS.json",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S1.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-S2.md",
+        "game S1 ran on driver revision 3 (lab/phaseD/s/rev3/HASHES-S.txt, sha256 7cfbb7b691b48d856aff26b697a8745861988d6bc04a365836d41758825d6bd8), game S2 on revision 4 (lab/phaseD/HASHES-S.txt, sha256 6b75742cb81d321b9415645fa174c025cdfa5138af1106d05242e923c1cc4e63)",
+        "scorer and frozen predictions the same bytes in both games: score_s.py sha256 a10a77ac4313d86db1e4042965f73f18773a0f8f293ae43d5147c8b3d15caaad, PREDICTIONS-S.json sha256 cc5bcd626405c69c7b302c5aecf5b023b6edc41bdb51f24a4bd0a820994885a9, PREDICTIONS-S-EDGE.json sha256 0197c48c1f26ece3bc47c701249f83e2877e610b9a17b76a5d13258ee30f5228",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/ENTRY-S.json"
+      ],
+      "date": "2026-12-23",
+      "owner": "Claude lab",
+      "test": "the front and right entries again, with a side read wherever the sit begins",
       "withholds": "uses that depend on a side entry"
     },
     {

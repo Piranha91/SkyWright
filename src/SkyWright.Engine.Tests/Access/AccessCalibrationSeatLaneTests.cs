@@ -158,6 +158,45 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
+    public void The_entry_side_stays_open_and_says_which_lanes_have_no_side()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        string id = AccessBehaviours.SeatEntrySideSense;
+        var e = cal.Entry(id);
+        Assert.Equal(("open", (string?)null, false), (e.Status, e.Answer, cal.IsSettled(id)));
+        Assert.Null(cal.AnswerFor(id, Holding(AccessScopeConditions.All.ToArray())).Answer);
+        Assert.Null(FurnitureEntrySides.Sense(cal));
+        foreach (var (lane, west, whole) in new[] { ("SLeft", 4, 4), ("SBehind", 4, 3), ("SFront", 0, 4), ("SFront90", 0, 3), ("SRight", 0, 4) })
+        {
+            var c = Lane(cal, id, lane);
+            Assert.Equal((4, 4, 4, whole), (c.Numerator, c.Denominator, c.Attempts.Count, c.Attempts.Count(a => a.SkippedInWatch == 0)));
+            Assert.Equal(west, c.Attempts.Count(a => a.Side == "west"));
+            Assert.Equal(west, c.Attempts.Count(a => a.Side is not null));
+            Assert.Equal(west > 0 ? new AccessAlsoCounted("was scored as entering from the west", west) : null, c.AlsoCounted);
+        }
+        foreach (var says in new[] { "three of the five have no side scored", "64.9 to 66.3 u out, outside the 64 u", "54.7 to 57.2 u out, near the south-east diagonal", "4 of 4 as scored and 3 without missing frame numbers", "supports no rule" })
+            Assert.Contains(says, e.Known, StringComparison.Ordinal);
+        // a row with counts of its own has left the list of earlier source records, and cannot be put back on it
+        var doc = JsonNode.Parse(File.ReadAllText(ShippedPath))!.AsObject();
+        Assert.DoesNotContain(doc["earlierSourceRows"]!.AsArray(), x => (string?)x == id);
+        doc["earlierSourceRows"]!.AsArray().Add(id);
+        Assert.Contains($"'{id}' is listed as following an earlier source record", Refused(doc.ToJsonString()), StringComparison.Ordinal);
+        Assert.Contains("names the side 'left', which is not north, east, south or west", Refused(ShippedWith(id, o => LaneCount(o, "SLeft")["attempts"]![0]!["side"] = "left")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_pair_enters_84_attempts_each_once()
+    {
+        var cal = AccessCalibration.ReadFile(ShippedPath);
+        var lanes = SeatPair(cal).GroupBy(c => c.Lane!).ToDictionary(g => g.Key, g => g.Sum(c => c.Attempts.Count));
+        Assert.Equal(["S081", "S101M", "S121D", "S121T", "S147", "S167", "S187", "SBehind", "SBox", "SBox370", "SEdge100", "SEdge150", "SEdge200", "SFree", "SFront", "SFront90", "SLeft", "SOpen", "SRight", "SRing"],
+                     lanes.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(84, lanes.Values.Sum());
+        Assert.All(SeatPair(cal).GroupBy(c => c.Lane!), g => Assert.Single(g));
+        Assert.All(SeatPair(cal).SelectMany(c => c.Attempts), a => Assert.True((a.SitBeganAt is null) == (a.SitFrom is null), $"{a}"));
+    }
+
+    [Fact]
     public void The_seat_pair_names_both_driver_revisions_and_the_one_scorer()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
