@@ -105,8 +105,9 @@ public class AccessRoomTableTests
             var room = RealShapes.Plain(s, "Room" + i);
             s.L(mod.Solid(room, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate" + i);
             s.L(s.F.Master.Actor(room, s.F.Npc("Guest" + i).Npc, new Vector3(96, 72, 0)), "guest" + i);
-            return s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair" + i);
-        }).ToArray();
+            // two chairs in each room, so a room let go too early is read again for its second
+            return new[] { 72f, 200f }.Select((y, k) => s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, y, 0), MathF.PI), $"chair{i}{k}"));
+        }).SelectMany(x => x).ToArray();
         s.Focus(chairs);
         var work = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod])).SearchWork;
         Assert.Equal(0, work.RoomsReadAgain);
