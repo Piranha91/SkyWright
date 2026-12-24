@@ -29,8 +29,11 @@ public enum NpcWalkEndKind
     Reached,
     /// <summary>The setup does not hold the use, or no walk to it was made there.</summary>
     NotThere,
-    /// <summary>No NPC has a place to start from in the room (for a named NPC: its walk did not come into the room).</summary>
+    /// <summary>No NPC has walking ground to start from: in the room, or for a named NPC where it is placed.</summary>
     NoStart,
+    /// <summary>A named NPC has walking ground where it is placed, in another room, and its walk never came into this one; the legs
+    /// say how far it got and which doors were not examined. It is not a walk measured as blocked at the use.</summary>
+    NeverCameIn,
     /// <summary>The seat states no side it may be entered from.</summary>
     NoEntry,
     /// <summary>The sides it may be entered from cannot be placed, because which way they are counted is not measured.</summary>
@@ -55,6 +58,32 @@ public sealed record NpcWalkEnd(string Setup, NpcWalkEndKind Kind)
     public int StartsWithGround { get; init; }
     public float? Gap { get; init; }
     public IReadOnlyList<NpcWalkSolid> Solids { get; init; } = [];
+    /// <summary>For a named NPC, the room it is placed in; null for the NPCs of the use's room.</summary>
+    public string? StartsIn { get; init; }
+    /// <summary>For a named NPC whose walk never came into the use's room: every load door of the rooms it got into.</summary>
+    public IReadOnlyList<NpcWalkLeg> Legs { get; init; } = [];
+}
+
+/// <summary>What became of a named NPC's walk at one load door of a room it got into. <see cref="To"/>: the room behind it; null
+/// outdoors.</summary>
+public sealed record NpcWalkLeg(string From, FormKey Door, string? To, NpcWalkLegEnd End)
+{
+    /// <summary>Whether the way on through the door was left open: the check did not look at it, so it says nothing of it.</summary>
+    public bool Unexamined => End is NpcWalkLegEnd.LeadsOutdoors or NpcWalkLegEnd.RoomNotRead or NpcWalkLegEnd.NotBroughtIn;
+}
+
+public enum NpcWalkLegEnd
+{
+    /// <summary>The walk went through the door into the room behind it.</summary>
+    Walked,
+    /// <summary>The walk does not get to the walking ground before the door.</summary>
+    DoorNotReached,
+    /// <summary>The door leads outdoors, where the check follows no NPC.</summary>
+    LeadsOutdoors,
+    /// <summary>The room behind the door was not read.</summary>
+    RoomNotRead,
+    /// <summary>The ground before the door is reached and the check still placed no one behind it.</summary>
+    NotBroughtIn,
 }
 
 /// <summary>A solid a walk ended at, with the underside and top of what stands in the body's way over the walking ground there.
@@ -210,6 +239,8 @@ sealed partial class NpcAccessRun
         var places = view.Arrivals(cell).Where(a => !(c.TargetKind == AccessTargetKind.LoadDoor && a.Door == target)).Select(a => a.Point).Concat(g.Scene.Actors.Select(a => V(g.Scene.Refs[a.Ref].Position))).ToList();
         var end = new NpcWalkEnd(arm, NpcWalkEndKind.NoStart)
         { Starts = places.Count, StartsWithGround = places.Count(p => g.StartAt(p, AccessPass.Generous).Count > 0) };
+        // a named NPC starts where it is placed and nowhere else
+        if (!AccessActors.IsToken(c.Use.ActorOrClass)) end = NamedStart(arm, view, FormKey.Factory(c.Use.ActorOrClass), g.HeadRoomBand, reach.Count > 0);
 
         IReadOnlySet<int> at; Vector3 place; int? except = null;
         if (c.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.LoadDoor or AccessTargetKind.NamedReference)
@@ -237,6 +268,39 @@ sealed partial class NpcAccessRun
             runs.SelectMany(x => x.Run.Named.Distinct().Select(o => (Owner: o, Under: x.Run.Underside - x.Feet, Top: x.Run.Top - x.Feet)))
                 .GroupBy(x => x.Owner).OrderByDescending(x => x.Count()).ThenBy(x => x.Key).Take(8)
                 .Select(x => new NpcWalkSolid(view.Name(g.Scene.Refs[x.Key].Key), g.Scene.Refs[x.Key].Plugin, x.Min(y => y.Under), x.Max(y => y.Top))).ToList();
+    }
+
+    /// <summary>The end of a named NPC's walk before anything of the use is looked at: its one start, and where the walk did not come
+    /// into the use's room (<paramref name="cameIn"/> false), what became of it at each door of the rooms it got into.</summary>
+    NpcWalkEnd NamedStart(string arm, IAccessArmView view, FormKey actor, AccessBand? h, bool cameIn)
+    {
+        const AccessPass pass = AccessPass.Generous;
+        string? home = view.CellOf(actor);
+        var g = home is null ? null : Ground(arm, home, h);
+        var from = g?.Scene.Refs.FirstOrDefault(r => r.Key == actor) is { } placed ? g.StartAt(V(placed.Position), pass) : [];
+        var end = new NpcWalkEnd(arm, from.Count > 0 ? NpcWalkEndKind.NeverCameIn : NpcWalkEndKind.NoStart) { Starts = 1, StartsWithGround = from.Count > 0 ? 1 : 0, StartsIn = home };
+        if (cameIn || from.Count == 0) return end;
+        var legs = new List<NpcWalkLeg>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { home! };
+        var rooms = new Queue<(string Room, IReadOnlyList<int> From)>([(home!, from)]);
+        while (rooms.TryDequeue(out var at))
+        {
+            var ground = Ground(arm, at.Room, h)!;
+            var got = ground.Reach(at.From, pass);
+            foreach (var d in ground.Scene.LoadDoors)
+            {
+                var door = ground.Scene.Refs[d.Ref].Key;
+                string? to = view.CellOf(d.OtherDoor);
+                if (!ground.BeforeDoor(door).Any(got.Contains)) { legs.Add(new(at.Room, door, to, NpcWalkLegEnd.DoorNotReached)); continue; }
+                if (to is null) { legs.Add(new(at.Room, door, null, NpcWalkLegEnd.LeadsOutdoors)); continue; }
+                if (seen.Contains(to)) continue;
+                if (Ground(arm, to, h) is null) { legs.Add(new(at.Room, door, to, NpcWalkLegEnd.RoomNotRead)); continue; }
+                var inside = Follow(arm, view, actor, home!, to, view.Place(to), pass, null, h).Samples;
+                legs.Add(new(at.Room, door, to, inside.Count > 0 ? NpcWalkLegEnd.Walked : NpcWalkLegEnd.NotBroughtIn));
+                if (inside.Count > 0 && seen.Add(to)) rooms.Enqueue((to, inside));
+            }
+        }
+        return end with { Legs = legs };
     }
 
     /// <summary>Whether a walk that may pass under everything hanging higher than an NPC steps up gets from <paramref name="reach"/>

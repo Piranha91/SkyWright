@@ -17,7 +17,7 @@ public static class AccessEndStatesRun
 
     const string RoomsHead = "room\tplace\tuses\tseconds\tof those, explaining\tstopped";
     const string UsesHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tNPCs it speaks for\tstate\tstep\treason\tsentence\tearlier setup\topen in";
-    const string WalksHead = "room\tplace\taction\ttarget\tactor or class\tstate\tsetup\twalk ended by\tstarts\tstarts on walking ground\tgap\tsolids at the edge (plugin, underside, top)";
+    const string WalksHead = "room\tplace\taction\ttarget\tactor or class\tstate\tsetup\twalk ended by\tstarts\tstarts on walking ground\tgap\tsolids at the edge (plugin, underside, top)\tthe named NPC starts in\tdoors on its way (left open: not examined)";
     const string StartsHead = "room\tplace\tuse\tstart\tstart reference\tat\tobject\tits plugin\tform\tmodel\twhere\toverlap\tbody radius\tunderside\ttop\tsize x\tsize y\tsize z\tclear with the measured head room";
 
     const string PlacesHead = "room\tplace\tstart\tkey\tx\ty\tz\tthe check found walking ground\tit looked this far up and down\tnearest triangle straight up or down\tnearest edge in that height range\tnearest edge at any height\tits height over the start\tnavmesh from\tnavmesh to";
@@ -101,7 +101,9 @@ public static class AccessEndStatesRun
                 string state = e.State.ToString(), id = $"{cell}\t{T(place)}\t{u.Use.Action}\t{Named(u.Use.Target)}\t{Named(u.Use.ActorOrClass)}";
                 useLines.Add($"{id}\t{T(u.OriginName ?? u.Use.OriginOrPackage)}\t{u.SpeaksFor?.ToString() ?? "-"}\t{state}\t{o.Step}\t{o.Reason?.Code.ToString() ?? "-"}\t{T(o.Reason?.Sentence)}\t{u.PreviousState?.Key ?? "-"}\t"
                              + T(string.Join(", ", u.Comparisons.Where(c => c.Verdict == AccessComparisonVerdict.Open).Select(c => c.From).Distinct()) is { Length: > 0 } open ? open : null));
-                foreach (var w in e.Walks) walkLines.Add($"{id}\t{state}\t{w.Setup}\t{w.Kind}\t{w.Starts}\t{w.StartsWithGround}\t{N(w.Gap)}\t{T(w.Solids.Count == 0 ? null : string.Join("; ", w.Solids.Select(x => $"{x.Object} ({x.Plugin}, {N(x.Underside)}, {N(x.Top)})")))}");
+                foreach (var w in e.Walks) walkLines.Add($"{id}\t{state}\t{w.Setup}\t{w.Kind}\t{w.Starts}\t{w.StartsWithGround}\t{N(w.Gap)}\t{T(w.Solids.Count == 0 ? null : string.Join("; ", w.Solids.Select(x => $"{x.Object} ({x.Plugin}, {N(x.Underside)}, {N(x.Top)})")))}\t{(w.StartsIn is { } h ? T(view.Place(h)) : "-")}\t"
+                                                             + T(w.Legs.Count == 0 ? w.Kind == NpcWalkEndKind.NeverCameIn ? "its room has no door out" : null
+                                                                 : string.Join("; ", w.Legs.Select(l => $"{view.Place(l.From)} by {view.Name(l.Door)} to {(l.To is { } to ? view.Place(to) : "outdoors")}: {l.End}{(l.Unexamined ? ", left open" : "")}"))));
                 foreach (var s in e.AtStarts)
                     startLines.Add($"{cell}\t{T(place)}\t{u.Use.Action} {Named(u.Use.Target)} by {Named(u.Use.ActorOrClass)}\t{s.StartKind}\t{T(view.Name(s.Start))}\t{N(s.At.X)} {N(s.At.Y)} {N(s.At.Z)}\t{T(s.Name)}\t{s.Plugin}\t{s.BaseType ?? "-"}\t{T(s.Model)}\t"
                                    + $"{(s.AtStart ? "at the start" : "between the start and the walking ground under it")}\t{N(s.Overlap)}\t{N(s.BodyRadius)}\t{N(s.Underside)}\t{N(s.Top)}\t{N(s.Size.X)}\t{N(s.Size.Y)}\t{N(s.Size.Z)}\t{(s.ClearWithMeasuredHeadRoom is { } clear ? clear ? "yes" : "no" : "-")}");

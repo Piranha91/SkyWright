@@ -93,6 +93,59 @@ public class AccessNpcUseEndsTests
         Assert.Equal(want, e.State);
     }
 
+    /// <summary>A guest placed in the attic is sent to the hall's chair; the attic's door leads down to the cellar, and nothing leads
+    /// into the hall, which has an NPC of its own on good ground. With <paramref name="cut"/> the attic's navmesh lacks the squares from x
+    /// 256 to 320, so the door at its east end is not walked to.</summary>
+    static (Scene S, NpcUseEnd End, FixtureRoom Attic, FixtureRoom Cellar, FixtureRef Down, FixtureRef Out) Away(string prefix, bool cut)
+    {
+        var s = new Scene(prefix);
+        var hall = s.BuildHall(outsideDoor: false);
+        var m = s.F.Master;
+        FixtureRoom attic = s.L(s.F.Room("Attic")), cellar = s.L(s.F.Room("Cellar"));
+        m.Floor(attic, 0, 0, 512, 512); m.Floor(cellar, 0, 0, 512, 512);
+        var (down, up) = m.LoadDoors(attic, new Vector3(504, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(440, 256, 0),
+                                     cellar, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
+        var (outside, _) = m.LoadDoorOutside(cellar, new Vector3(256, 504, 0), Scene.FacingYaw(new Vector2(0, -1)), new Vector3(256, 440, 0),
+                                             new Vector3(-512, 600, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(-600, 600, 0));
+        m.Navmesh(attic, NavShape.Grid(0, 0, 512, 512, 0, 64, cut ? (x, _) => x > 256 && x < 320 : null).DoorAt(new Vector2(480, 256), down.Key));
+        m.Navmesh(cellar, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), up.Key).DoorAt(new Vector2(256, 480), outside.Key));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        AccessSavedMovesTests.Guest(s, attic, "Guest", new Vector3(100, 256, 0), chair);
+        AccessSavedMovesTests.Guest(s, hall, "Host", new Vector3(200, 256, 0), chair);
+        var other = s.F.Plugin("Other");
+        s.L(other.Solid(hall, new Vector3(960, 100, 0), new Vector3(32, 32, 90)), "far box");
+        var end = Of(s, NpcAccessUseEnds.Run(s.Input(Cal.Test, [m, other]) with { Calibration = HeadRoom.Given() }), e => Named(e) && e.Walks.Count > 0);
+        return (s, end, attic, cellar, down, outside);
+    }
+
+    [Fact]
+    public void A_named_NPC_that_never_came_into_the_room_is_traced_from_its_own_place_and_not_counted_by_the_rooms_starts()
+    {
+        var (s, e, attic, cellar, down, outside) = Away("Ue8", cut: false);
+        using var _s = s;
+        Assert.Equal(NpcUseState.OutOfReachBefore, e.State);
+        Assert.Equal(2, e.Walks.Count);   // the setup with the mod and the one without it, each with its own legs
+        foreach (var w in e.Walks)
+        {
+            Assert.Equal((NpcWalkEndKind.NeverCameIn, 1, 1, attic.Cell.ToString()), (w.Kind, w.Starts, w.StartsWithGround, w.StartsIn));
+            Assert.Equal([(attic.Cell.ToString(), down.Key, cellar.Cell.ToString(), NpcWalkLegEnd.Walked, false), (cellar.Cell.ToString(), outside.Key, (string?)null, NpcWalkLegEnd.LeadsOutdoors, true)],
+                         w.Legs.Select(l => (l.From, l.Door, l.To, l.End, l.Unexamined)));
+        }
+    }
+
+    [Fact]
+    public void A_named_NPC_that_cannot_walk_to_the_door_of_its_own_room_is_said_to_stop_there()
+    {
+        var (s, e, attic, cellar, down, _) = Away("Ue9", cut: true);
+        using var _s = s;
+        foreach (var w in e.Walks)
+        {
+            Assert.Equal((NpcWalkEndKind.NeverCameIn, 1, 1, attic.Cell.ToString()), (w.Kind, w.Starts, w.StartsWithGround, w.StartsIn));
+            Assert.Equal((attic.Cell.ToString(), down.Key, cellar.Cell.ToString(), NpcWalkLegEnd.DoorNotReached), Assert.Single(w.Legs.Select(l => (l.From, l.Door, l.To, l.End))));
+        }
+    }
+
     [Theory]
     [InlineData(0, 22)]     // the guest stands in the middle of the box
     [InlineData(42, 12)]    // the box's side is 10 u from the guest's middle: 12 u of the body's 22 are inside it
