@@ -54,6 +54,22 @@ static class AccessSaved
             .Lost(Npc("000A02"), new Rep([Wall], Restores: [Edge(1, 2)])).Build()),
         NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, PlayerSkipped), [Landing(), Landing(null)]);
 
+    public const string Cellar = "000C02:Chairs.esp";
+
+    /// <summary>The NPC check over two named rooms: the wall blocks one chair in each (one warning), a box blocks a second chair in
+    /// the hall; one interaction in each room is not settled, for its own reason.</summary>
+    public static AccessJoinSaved TwoRooms(bool sameName = false)
+    {
+        static AccessUseResult Open(string id, string width) => new(Npc(id), Hall, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint,
+            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", Npc(id).Target), ("width", width), ("place", "the doorway"))), [], [], [], null, "test", []);
+        var r = new ResultBuilder(AccessCheckKind.NpcAccess, Config())
+            .Lost(Npc("000A01"), new Rep([Wall], Restores: [Edge(1, 2)])).Lost(Npc("000A02"), new Rep([Wall], Restores: [Edge(1, 2)]))
+            .Lost(Npc("000A03"), new Rep([BoxA])).Accessible(Npc("000A04")).Use(Open("000A05", "64")).Use(Open("000A06", "50")).Build();
+        r = r with { Uses = r.Uses.Select(u => u.Use.Target is "000A02:Chairs.esp" or "000A06:Chairs.esp" ? u with { Cell = Cellar } : u).ToList() };
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { [Hall] = new("Great Hall", null), [Cellar] = new(sameName ? "Great Hall" : "Great Cellar", null) });
+        return AccessJoinStep.Make(File(AccessCheckKind.NpcAccess, r), NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, PlayerSkipped), [], names);
+    }
+
     static AccessCheckFile NpcFile => File(AccessCheckKind.NpcAccess, NpcResult());
     static AccessCheckFile PlayerFile => File(AccessCheckKind.PlayerAccess, PlayerResult());
 

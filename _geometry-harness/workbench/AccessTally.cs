@@ -50,6 +50,38 @@ internal static class AccessTally
         return new(shown, AccessCounting.Of(r, In));
     }
 
+    /// <summary>The rooms the room box offers: all of them, then each room a warning's or an unexplained blocked interaction is
+    /// in, by the name the joined file gives it (with its FormID when two rooms share a name). None when there is one room.</summary>
+    internal static IReadOnlyList<AccessChoice> Rooms(AccessView v)
+    {
+        var rooms = v.CheckViews.Prepend(v)
+            .SelectMany(one => one.All.SelectMany(w => w.Impacts).Select(i => (i.Cell, i.Words)).Concat(one.NotAttributed.Select(u => (u.Cell, u.Words))))
+            .Where(x => x.Cell is not null).GroupBy(x => x.Cell!, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.Key, Name: g.Select(x => x.Words?.Place).FirstOrDefault(p => p is { Length: > 0 }) ?? g.Key)).ToList();
+        if (rooms.Count < 2) return [];
+        var shared = rooms.GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return rooms.Select(r => new AccessChoice(r.Key, shared.Contains(r.Name) && r.Name != r.Key ? $"{r.Name} ({r.Key})" : r.Name))
+                    .OrderBy(r => r.Words, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Key, StringComparer.Ordinal).Prepend(new(null, AccessFilter.AllRooms)).ToList();
+    }
+
+    /// <summary>The checks the check box offers; none when the results hold one check only.</summary>
+    internal static IReadOnlyList<AccessChoice> Checks(AccessView v)
+    {
+        var ran = v.CheckViews.Prepend(v).SelectMany(one => one.Source?.Checks ?? []).ToHashSet();
+        return ran.Count < 2 ? [] : [new(null, AccessFilter.AllChecks), new(AccessRows.NpcCheckId, AccessFilter.NpcsOnly), new(AccessRows.PlayerCheckId, AccessFilter.PlayerOnly)];
+    }
+
+    /// <summary>What the view says of the interactions not settled that <paramref name="f"/> keeps, in the engine's words: how many
+    /// there are, and each reason one of them has.</summary>
+    internal static (string? Words, IReadOnlyList<AccessNotSettledGroup> Groups) NotSettled(AccessView v, AccessFilter f)
+    {
+        if (!f.Any || v.Source is not { } r) return (v.Words?.NotSettled, v.NotSettled);
+        var kept = r.NotSettled.Where(u => f.Keeps(u.Use, u.Cell)).ToList();
+        var uses = kept.Select(u => AccessIdentity.Use(u.Use)).ToHashSet(AccessIdentity.Same);
+        var groups = v.NotSettled.Where(g => g.Uses.Any(uses.Contains)).ToList();
+        return (AccessWords.View(r with { NotSettled = kept, NotSettledGroups = groups }).NotSettled, groups);
+    }
+
     /// <summary>Each access check's line, NPC first. A warning with NPC and player interactions is on both lines; the engine's
     /// <see cref="AccessCounts.WithBoth"/> says how many are, so the lines and the total agree.</summary>
     internal static IReadOnlyList<AccessCheckLine> PerCheck(AccessView v)

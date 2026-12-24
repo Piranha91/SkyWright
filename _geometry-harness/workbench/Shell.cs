@@ -141,6 +141,25 @@ internal static class Shell
     internal static readonly ContentControl ViewSlot = new();
     static readonly ContentControl BarSlot = new();
     static readonly TextBlock Banner = new() { Margin = new Thickness(6, 4, 6, 4), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold };
+    /// <summary>The room and the check the access warnings are listed for; drawn only where the results give a choice.</summary>
+    static readonly ComboBox AccessRoomBox = AccessBox("the room whose access warnings are listed"), AccessCheckBox = AccessBox("whose access warnings are listed");
+    static readonly WrapPanel AccessFilterRow = AccessFilters();
+
+    static ComboBox AccessBox(string tip)
+    {
+        var box = new ComboBox { Visibility = Visibility.Collapsed, MinWidth = 120, MaxWidth = 300, Margin = new Thickness(0, 2, 6, 2), ToolTip = tip };
+        box.SelectionChanged += (_, _) => AccessChosen();
+        return box;
+    }
+
+    static WrapPanel AccessFilters()
+    {
+        var row = new WrapPanel { Margin = new Thickness(6, 2, 6, 2), Visibility = Visibility.Collapsed };
+        row.Children.Add(new TextBlock { Text = "Access warnings in", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 6, 2) });
+        row.Children.Add(AccessRoomBox); row.Children.Add(AccessCheckBox);
+        return row;
+    }
+
     static readonly ListBox ConflictList = new();
     static readonly ListBox FindingList = new();
     static readonly TreeView Records = new();
@@ -334,7 +353,11 @@ internal static class Shell
     /// draw: marked as intended and hidden, other issues folded in their place, other issues in places with only other
     /// issues, other issues tied to no place. Found is Listed plus the four. The mod's own issues and rows that cannot be
     /// sorted (under "Everything"), headings, folds, rows held inside a clash and the not-compared line add nothing.</summary>
-    internal sealed record ListAccount(int Found, int Listed, int Intended, int Folded, int PlacesOnly, int Unplaced);
+    internal sealed record ListAccount(int Found, int Listed, int Intended, int Folded, int PlacesOnly, int Unplaced)
+    {
+        /// <summary>The access warnings with no interaction in the room and of the check chosen above the list.</summary>
+        internal int OutsideFilter { get; init; }
+    }
 
     /// <summary>The list's account now (<see cref="ListAccount"/>), from the same list model the window draws; null with no
     /// results open.</summary>
@@ -342,14 +365,19 @@ internal static class Shell
     {
         if (Bundle is null) return null;
         int found = Launcher.ClashCounts(Bundle.Checks, HeldNow(), Bundle.Access).Total;
-        // every access warning counted is listed, whatever the switches say (FillAccess)
-        int access = Bundle.Access is { } av ? AccessTally.Of(av)?.Warnings ?? 0 : 0;
+        // every access warning counted is listed, whatever the switches say, but for the room and the check chosen above the list
+        int access = 0, outside = 0;
+        if (Bundle.Access is { } av && AccessTally.Of(av) is { } counted)
+        {
+            access = AccessTally.Filter(av, AccessShown.Cell, AccessShown.CheckId).Counts!.Warnings;
+            outside = counted.Warnings - access;
+        }
         static bool Clash(FindingRow f) => f.Standing == RowScope.Conflict && f.Role != "counted, not a clash";
         if (ViewNow() is not { } v)
         {
             var shown = ReviewList.For(new LiveSurface(), Visible, Standings, ShowDecided);
             int rows = shown.Count(e => e.Row.Row.Standing == RowScope.Conflict);
-            return new(found, rows + access, Visible.Count(r => r.Row.Standing == RowScope.Conflict) - rows, 0, 0, 0);
+            return new(found, rows + access, Visible.Count(r => r.Row.Standing == RowScope.Conflict) - rows, 0, 0, 0) { OutsideFilter = outside };
         }
         var fByRank = Findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());
         var byRank = Ranked.GroupBy(r => r.Rank).ToDictionary(g => g.Key, g => g.First());
@@ -367,7 +395,7 @@ internal static class Shell
         }
         var held = v.Holding.Values.SelectMany(h => h.Also).Select(a => a.Rank).ToHashSet();
         var rest = Findings.Where(f => !inScenes.Contains(f.Rank) && !held.Contains(f.Rank) && Clash(f.Row)).ToList();
-        return new(found, listed, intended, folded, rest.Count(f => f.Row.Clickable), rest.Count(f => !f.Row.Clickable));
+        return new(found, listed, intended, folded, rest.Count(f => f.Row.Clickable), rest.Count(f => !f.Row.Clickable)) { OutsideFilter = outside };
     }
 
     /// <summary>W1f (Codex Q21): the line above the list when it draws fewer of the clashes found than the Start tab counts:
@@ -383,6 +411,8 @@ internal static class Shell
         if (a.Folded > 0) parts.Add($"{N(a.Folded)} other {(a.Folded == 1 ? "issue" : "issues")} folded in {(a.Folded == 1 ? "its" : "their")} place (click its \"more other issues\" line)");
         if (a.PlacesOnly > 0) parts.Add($"{N(a.PlacesOnly)} in places with only other issues (tick \"show places with only other issues\")");
         if (a.Unplaced > 0) parts.Add($"{N(a.Unplaced)} other {(a.Unplaced == 1 ? "issue" : "issues")} not tied to one place (the Other issues tab lists {(a.Unplaced == 1 ? "it" : "them")})");
+        if (a.OutsideFilter > 0) parts.Add($"{N(a.OutsideFilter)} access {(a.OutsideFilter == 1 ? "warning" : "warnings")} outside the {(AccessShown.Cell is null ? "check" : AccessShown.CheckId is null ? "room" : "room and check")} chosen above the list "
+                                           + $"(choose \"{(AccessShown.Cell is null ? AccessFilter.AllChecks : AccessFilter.AllRooms)}\"{(AccessShown is { Cell: not null, CheckId: not null } ? $" and \"{AccessFilter.AllChecks}\"" : "")} to list {(a.OutsideFilter == 1 ? "it" : "them")})");
         return $"The Start tab counts every clash this scan found; switches here do not change that number. Not listed now: {string.Join("; ", parts)}.";
     }
 
@@ -477,7 +507,8 @@ internal static class Shell
         var conflictsTab = new DockPanel();
         DockPanel.SetDock(ConflictsChoice, Dock.Top); conflictsTab.Children.Add(ConflictsChoice);
         DockPanel.SetDock(AllRows, Dock.Top); DockPanel.SetDock(DecidedRows, Dock.Top); DockPanel.SetDock(FindingsOnlyRows, Dock.Top);
-        conflictsTab.Children.Add(AllRows); conflictsTab.Children.Add(DecidedRows); conflictsTab.Children.Add(FindingsOnlyRows); conflictsTab.Children.Add(ConflictList);
+        conflictsTab.Children.Add(AllRows); conflictsTab.Children.Add(DecidedRows); conflictsTab.Children.Add(FindingsOnlyRows);
+        DockPanel.SetDock(AccessFilterRow, Dock.Top); conflictsTab.Children.Add(AccessFilterRow); conflictsTab.Children.Add(ConflictList);
         // a navmesh Findings row's repair (RepairDesk): previewed, then written to a new patch, read back and re-checked
         var repairPreview = new Button { Content = "Preview repair", Margin = new Thickness(4), ToolTip = "Preview how the repair would reconnect a navmesh border or follow moved ground." };
         var repairWrite = new Button { Content = "Write repair", Margin = new Thickness(4), ToolTip = "Write the previewed repair to a new patch and check it." };
@@ -987,6 +1018,7 @@ internal static class Shell
     internal static void FillConflicts()
     {
         ConflictList.Items.Clear();
+        FillAccessFilter();
         // RW1c-10: with the box ticked the line says the other plugins' clashes are listed too
         ShowChoice(ConflictsChoice, ShowAll && Bundle is not null);
         // the switches sort a check's rows: with no check open they have nothing to sort
@@ -1063,10 +1095,47 @@ internal static class Shell
     static IReadOnlyList<AccessLine> AccessLinesNow(AccessView access)
     {
         var live = new LiveSurface();
-        Func<AccessWarningRow, string?>? decided = DecisionStore.For(live.WorkFolder) is { } store && live.Binding is { } b
+        Func<AccessFilteredWarning, string?>? decided = DecisionStore.For(live.WorkFolder) is { } store && live.Binding is { } b
             ? w => AccessWarningDecisions.Words(AccessWarningDecisions.StandingOf(store, b.Instance, b.Profile, w)) : null;
-        return AccessLines.Of(access, ExpandedAccess, decided);
+        return AccessLines.Of(access, ExpandedAccess, decided, AccessShown);
     }
+
+    static bool _fillingAccess;
+
+    /// <summary>Fills the two boxes from the open results and keeps the choice only where they still offer it.</summary>
+    static void FillAccessFilter()
+    {
+        _fillingAccess = true;
+        try
+        {
+            string? Fill(ComboBox box, IReadOnlyList<AccessChoice> choices, string? chosen)
+            {
+                box.Items.Clear();
+                foreach (var c in choices) box.Items.Add(new ComboBoxItem { Content = c.Words, Tag = c.Key });
+                box.Visibility = choices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                int at = Math.Max(0, choices.ToList().FindIndex(c => string.Equals(c.Key, chosen, StringComparison.OrdinalIgnoreCase)));
+                if (choices.Count == 0) return null;
+                box.SelectedIndex = at;
+                return choices[at].Key;
+            }
+            var access = Bundle?.Access;
+            AccessShown = new(Fill(AccessRoomBox, access is null ? [] : AccessTally.Rooms(access), AccessShown.Cell),
+                              Fill(AccessCheckBox, access is null ? [] : AccessTally.Checks(access), AccessShown.CheckId));
+            AccessFilterRow.Visibility = AccessRoomBox.Items.Count + AccessCheckBox.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        finally { _fillingAccess = false; }
+    }
+
+    static void AccessChosen()
+    {
+        if (_fillingAccess) return;
+        AccessShown = new((AccessRoomBox.SelectedItem as ComboBoxItem)?.Tag as string, (AccessCheckBox.SelectedItem as ComboBoxItem)?.Tag as string);
+        FillConflicts();
+    }
+
+    /// <summary>The room and the check the access warnings are listed for now; a choice the open results do not hold is let go
+    /// (<see cref="FillAccessFilter"/>).</summary>
+    internal static AccessFilter AccessShown { get; private set; } = AccessFilter.None;
 
     /// <summary>A warning's right-click: decide it for every interaction it lists, or undo that.</summary>
     static ContextMenu AccessMenu(AccessWarningRow w)

@@ -25,13 +25,17 @@ internal static class AccessLines
     internal static bool Shown(AccessView v) =>
         v.Recheck is not null || !(v.Banner == AccessBanner.NoCheck && v.NotInView.Count > 0 && v.NotInView.All(x => x.State == AccessProgramState.Skipped));
 
-    /// <param name="decided">The modder's decision on a warning in words, or null; none is asked for when it is not given.</param>
-    internal static IReadOnlyList<AccessLine> Of(AccessView v, IReadOnlySet<string> expanded, Func<AccessWarningRow, string?>? decided = null)
+    /// <param name="decided">The modder's decision on what is shown of a warning, in words, or null; none is asked for when it is
+    /// not given.</param>
+    /// <param name="filter">The room and the check to list: only their interactions, with the counts of that part. A sentence that
+    /// is a number of the whole scan (what was measured clear, a recheck's answers) is left out under one.</param>
+    internal static IReadOnlyList<AccessLine> Of(AccessView v, IReadOnlySet<string> expanded, Func<AccessFilteredWarning, string?>? decided = null, AccessFilter? filter = null)
     {
         if (!Shown(v)) return [];
         var lines = new List<AccessLine> { new(AccessLineKind.Heading, Heading) };
-        View(v, expanded, decided ?? (_ => null), lines);
-        if (v.Recheck is { } r)
+        var f = filter ?? AccessFilter.None;
+        View(v, expanded, decided ?? (_ => null), f, lines);
+        if (v.Recheck is { } r && !f.Any)
         {
             if (r.Refusal is { } refused) lines.Add(new(AccessLineKind.View, refused.Text));
             lines.AddRange(r.Warnings.Select(w => new AccessLine(AccessLineKind.View, w.Words)));
@@ -40,33 +44,38 @@ internal static class AccessLines
         return lines;
     }
 
-    static void View(AccessView v, IReadOnlySet<string> expanded, Func<AccessWarningRow, string?> decided, List<AccessLine> lines)
+    static void View(AccessView v, IReadOnlySet<string> expanded, Func<AccessFilteredWarning, string?> decided, AccessFilter f, List<AccessLine> lines)
     {
         void Say(string? text) { if (text is { Length: > 0 }) lines.Add(new(AccessLineKind.View, text)); }
         // a view of one check is the ordinary case: the one sentence that names the other check and why it is not there opens
         // it, and the view's longer sentence (which speaks of what the other check might add) only when there is no such one
         if (v.Banner != AccessBanner.OneCheckOnly || !v.NotInView.Any(x => x.Why is { Length: > 0 })) Say(v.Reason);
         foreach (var x in v.NotInView) Say(x.Why);
-        Say(AccessTally.CountWords(v));
-        foreach (var w in v.Warnings.Concat(v.HostedUnder.OrderBy(h => h.Key, StringComparer.Ordinal).SelectMany(h => h.Value))) Warning(w, expanded, decided, lines);
-        foreach (var u in v.NotAttributed) Interaction(u.Words, u.Use.Target, u.Cell, null, null, lines);
-        foreach (var n in v.NotLost)
+        var part = AccessTally.Filter(v, f.Cell, f.CheckId);
+        Say(part.CountWords);
+        var shown = part.Warnings.ToDictionary(x => x.Warning.FindingId, StringComparer.Ordinal);
+        foreach (var w in v.Warnings.Concat(v.HostedUnder.OrderBy(h => h.Key, StringComparer.Ordinal).SelectMany(h => h.Value)))
+            if (shown.TryGetValue(w.FindingId, out var x)) Warning(x, expanded, decided, lines);
+        foreach (var u in v.NotAttributed.Where(u => f.Keeps(u.Use, u.Cell))) Interaction(u.Words, u.Use.Target, u.Cell, null, null, lines);
+        foreach (var n in v.NotLost.Where(n => f.Keeps(n.Use, n.Cell)))
             if (n.Words is { Length: > 0 } said) lines.Add(new(AccessLineKind.Interaction, said, null, n.Use.Target, n.Cell));
-        Say(v.Words?.KeepAccess);
-        Say(v.Words?.NotSettled);
-        foreach (var g in v.NotSettled) lines.Add(new(AccessLineKind.Detail, g.Words.Text));
-        foreach (var one in v.CheckViews) View(one, expanded, decided, lines);
+        if (!f.Any) Say(v.Words?.KeepAccess);
+        var open = AccessTally.NotSettled(v, f);
+        Say(open.Words);
+        foreach (var g in open.Groups) lines.Add(new(AccessLineKind.Detail, g.Words.Text));
+        foreach (var one in v.CheckViews) View(one, expanded, decided, f, lines);
     }
 
-    static void Warning(AccessWarningRow w, IReadOnlySet<string> expanded, Func<AccessWarningRow, string?> decided, List<AccessLine> lines)
+    static void Warning(AccessFilteredWarning part, IReadOnlySet<string> expanded, Func<AccessFilteredWarning, string?> decided, List<AccessLine> lines)
     {
+        var w = part.Warning;
         // a file of this format always has the words; its own id stands in for a hand-made one that has none
         lines.Add(new(AccessLineKind.Warning, w.Words?.Title ?? w.FindingId, w.FindingId));
-        if (decided(w) is { Length: > 0 } verdict) lines.Add(new(AccessLineKind.Decision, verdict, w.FindingId));
+        if (decided(part) is { Length: > 0 } verdict) lines.Add(new(AccessLineKind.Decision, verdict, w.FindingId));
         if (w.Words is { } said)
             foreach (var t in said.Notes.Prepend(said.Repair)) lines.Add(new(AccessLineKind.Detail, t, w.FindingId));
-        bool all = w.Impacts.Count <= FoldAt || expanded.Contains(w.FindingId);
-        foreach (var i in all ? w.Impacts : w.Impacts.Take(FoldAt)) Interaction(i.Words, i.Target, i.Cell, w.FindingId, w.Words?.Repair, lines);
+        bool all = part.Shown.Count <= FoldAt || expanded.Contains(w.FindingId);
+        foreach (var i in all ? part.Shown : part.Shown.Take(FoldAt)) Interaction(i.Words, i.Target, i.Cell, w.FindingId, w.Words?.Repair, lines);
         if (!all) lines.Add(new(AccessLineKind.Fold, ShowAll, w.FindingId));
     }
 

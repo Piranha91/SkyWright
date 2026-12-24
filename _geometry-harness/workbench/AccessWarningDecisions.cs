@@ -84,6 +84,16 @@ internal static class AccessWarningDecisions
         return new(StandingOf(store, instance, profile, f.Warning), Of(store, instance, profile, f.Warning.Members.Where(m => shown.Contains(m.Identity)).ToList()));
     }
 
+    /// <summary>The standing of what a filter shows, in the review list's words, with the whole warning's beside it when they
+    /// differ: a warning decided differently for its interactions never reads as decided one way.</summary>
+    internal static string? Words(AccessFilteredStanding s) =>
+        (Words(s.Shown), Words(s.Whole)) switch
+        {
+            var (part, whole) when part == whole => whole,
+            (null, { } whole) => $"not decided for the interactions shown — the whole warning: {whole}",
+            var (part, whole) => $"{part} — the whole warning: {whole}",
+        };
+
     /// <summary>The standing in the review list's words; null for a warning with no decision.</summary>
     internal static string? Words(AccessWarningStanding s)
     {
