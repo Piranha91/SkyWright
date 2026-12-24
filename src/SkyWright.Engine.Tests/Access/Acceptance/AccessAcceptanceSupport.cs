@@ -204,7 +204,7 @@ public sealed class Scene : IDisposable
         var selected = Selected(order);
         return new AccessCheckInput(Order.Of([.. order]), Calibration(cal, testFile), Reader, table, sha, setup ?? Ordinary,
                                     limits ?? AccessLimits.Default, null, baseResult)
-        { Arms = Selection(order), Scenes = new FixtureSceneSource(this, order, selected, table) };
+        { Arms = Selection(order), Scenes = new FixtureSceneSource(this, order, selected, table), CompareWalks = true };
     }
 
     /// <summary>The mods a fixture run evaluates: every plugin of the order but the fixture's master, an in-place selection.</summary>

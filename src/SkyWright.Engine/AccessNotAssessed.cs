@@ -26,6 +26,13 @@ public enum NotAssessedCode
     NpcWallUnmeasured,
     /// <summary>An object on the navmesh as high as the NPC step row leaves open (turn 6 ruling 4).</summary>
     NpcStepUnmeasured,
+    /// <summary>An object no higher than the step NPCs were seen to take, but too deep to step across: whether an NPC climbs onto
+    /// such a top was not tried.</summary>
+    NpcDeepTopUnmeasured,
+    /// <summary>A seat that names no side a sitter comes in from, in its record or its model.</summary>
+    SeatNamesNoEntrySide,
+    /// <summary>A use by the room's NPCs in a room no NPC is placed in and none comes into, and no record names one for.</summary>
+    NpcNoStart,
     /// <summary>An object floating as low over the navmesh as the NPC floating-wall row leaves open (turn 6 ruling 4).</summary>
     NpcFloatWallUnmeasured,
     /// <summary>A solid over the way stops the strict body and the generous body walks under it (plan 13.39 (2)): how much head
@@ -261,6 +268,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RemovedLinkOnly] = ("a removed navmesh link on the way to {target}", "place or mod", "where the link was or which mod removed it"),
         [NotAssessedCode.NpcWallUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "width", "how much of the navmesh it covers"),
         [NotAssessedCode.NpcStepUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs step up it"),
+        [NotAssessedCode.NpcDeepTopUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs climb onto its top"),
+        [NotAssessedCode.SeatNamesNoEntrySide] = ("{target}", "entry side", "from which side a sitter comes in"),
+        [NotAssessedCode.NpcNoStart] = ("{target} in {place}", "NPC starts", "how an NPC gets into the room"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
         [NotAssessedCode.NpcHeadRoomUnmeasured] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
         [NotAssessedCode.NpcHeightUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
@@ -355,6 +365,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RemovedLinkOnly] = ["mod", "place", "target"],
         [NotAssessedCode.NpcWallUnmeasured] = ["object", "mod", "width", "target"],
         [NotAssessedCode.NpcStepUnmeasured] = ["object", "mod", "height", "target"],
+        [NotAssessedCode.NpcDeepTopUnmeasured] = ["object", "mod", "height", "target"],
+        [NotAssessedCode.SeatNamesNoEntrySide] = ["target"],
+        [NotAssessedCode.NpcNoStart] = ["target", "place"],
         [NotAssessedCode.NpcFloatWallUnmeasured] = ["object", "mod", "height", "target"],
         [NotAssessedCode.NpcHeadRoomUnmeasured] = ["object", "mod", "height", "actor"],
         [NotAssessedCode.NpcHeightUnread] = ["object", "mod", "height", "actor"],
@@ -443,6 +456,15 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcStepUnmeasured] = (
             "{object} from {mod} stands {height} units high on the navmesh on the way to {target}.",
             "Whether NPCs step up onto it depends on the highest step the game lets an NPC walk up."),
+        [NotAssessedCode.NpcDeepTopUnmeasured] = (
+            "{object} from {mod} stands {height} units high on the navmesh on the way to {target}, and its top is too deep to step across.",
+            "Whether NPCs climb onto a top that deep and walk over it depends on how the game moves an NPC up onto it; the lab's steps were all shallow."),
+        [NotAssessedCode.SeatNamesNoEntrySide] = (
+            "Neither the record nor the model of {target} names a side a sitter comes in from.",
+            "Whether NPCs reach it depends on where the game sends a sitter to such a seat."),
+        [NotAssessedCode.NpcNoStart] = (
+            "No NPC is placed in {place} or comes into it through a load door, and no record names an NPC for {target}.",
+            "Whether an NPC gets to {target} depends on how one gets into {place}, for instance by a script."),
         [NotAssessedCode.NpcFloatWallUnmeasured] = (
             "{object} from {mod} floats {height} units over the navmesh on the way to {target}.",
             "Whether NPCs get past it depends on how the game treats an object floating that low over the navmesh."),
@@ -613,8 +635,8 @@ public static class NotAssessedOrder
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
-        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
-        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured,
+        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
+        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
         NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.EarlierScanWithoutValues, NotAssessedCode.NotImplemented,
@@ -758,6 +780,11 @@ public static class AccessSentences
     /// <summary>What the lab saw with the chair enclosed on every side.</summary>
     public const string LabEnclosure =
         "inside a 370 by 370 unit box enclosing it the player was offered no use on four approaches and the NPC had not sat down after 30 seconds";
+
+    /// <summary>What an outcome says beside itself for a use no NPC placed in the room, no owner and no package is tied to.</summary>
+    public static AccessSentence NoNpcTied(string target) => new(
+        $"No NPC is tied to {target} in the records read.",
+        $"Whether any NPC comes to {target} is not known, because no record of this load order says who does.");
 
     /// <summary>The note of plan 11.7 on a use whose remaining steps pass in their own right: an object stands in front of the
     /// seat and a side is physically open. It names the open space and claims nothing else: no way to that side, no prompt and

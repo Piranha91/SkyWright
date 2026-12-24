@@ -225,7 +225,7 @@ sealed partial class NpcAccessRun
             Cell = s.Cell, View = s.View, Refs = s.Refs, Collision = new AccessCollisionIndex([]), Floors = s.Floors, Navmeshes = s.Navmeshes, NavmeshBorderMismatch = s.NavmeshBorderMismatch,
             Navcuts = s.Navcuts, Markers = s.Markers, LoadDoors = s.LoadDoors, Doors = s.Doors, Seats = s.Seats, Idles = s.Idles, Actors = s.Actors, Unread = [],
         };
-        return _open[g] = new AccessNpcGround(bare, _cal, g.HeadRoomBand) { Interrupt = g.Interrupt };
+        return _open[g] = new AccessNpcGround(bare, _cal, g.Walker) { Interrupt = g.Interrupt };
     }
 
     NpcWalkEnd WalkEnd(string arm, AccessCandidateUse c)
@@ -243,7 +243,7 @@ sealed partial class NpcAccessRun
         var end = new NpcWalkEnd(arm, NpcWalkEndKind.NoStart)
         { Starts = places.Count, StartsWithGround = places.Count(p => g.StartAt(p, AccessPass.Generous).Count > 0) };
         // a named NPC starts where it is placed and nowhere else
-        if (!AccessActors.IsToken(c.Use.ActorOrClass)) end = NamedStart(arm, view, FormKey.Factory(c.Use.ActorOrClass), g.HeadRoomBand, reach.Count > 0);
+        if (!AccessActors.IsToken(c.Use.ActorOrClass)) end = NamedStart(arm, view, FormKey.Factory(c.Use.ActorOrClass), g.Walker, reach.Count > 0);
 
         IReadOnlySet<int> at; Vector3 place; int? except = null;
         if (c.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.LoadDoor or AccessTargetKind.NamedReference)
@@ -275,7 +275,7 @@ sealed partial class NpcAccessRun
 
     /// <summary>The end of a named NPC's walk before anything of the use is looked at: its one start, and where the walk did not come
     /// into the use's room (<paramref name="cameIn"/> false), what became of it at each door of the rooms it got into.</summary>
-    NpcWalkEnd NamedStart(string arm, IAccessArmView view, FormKey actor, AccessBand? h, bool cameIn)
+    NpcWalkEnd NamedStart(string arm, IAccessArmView view, FormKey actor, AccessNpcWalker h, bool cameIn)
     {
         const AccessPass pass = AccessPass.Generous;
         string? home = view.CellOf(actor);
@@ -362,14 +362,14 @@ sealed partial class NpcAccessRun
 
     readonly Dictionary<(AccessNpcGround, AccessStartKind, FormKey), IReadOnlyList<NpcStartObstacle>> _obstacles = new();
 
-    readonly Dictionary<AccessScene, AccessNpcGround> _headed = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<AccessNpcGround, AccessNpcGround> _headed = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>At every start of the use in <paramref name="arm"/> where the strict body has no place: the objects that stop it
     /// there otherwise than by head room, or, where none does, those on the lines to the walking ground under the start.</summary>
     IReadOnlyList<NpcStartObstacle> StartObstacles(string arm, AccessCandidateUse c)
     {
         var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, c.Actors);
-        AccessBand? h = head.Code is null ? head.Band.Band : null;
+        var h = AccessNpcWalker.Of(_cal, c.Actors, head);
         if (Arm(arm).View is not { } view) return [];
         var list = new List<NpcStartObstacle>();
         if (!AccessActors.IsToken(c.Use.ActorOrClass))
@@ -392,7 +392,7 @@ sealed partial class NpcAccessRun
                 float radius = g.Body(AccessPass.Strict).Radius;
                 var measured = _cal.Entry(AccessBehaviours.NpcHeadRoom).Band;
                 bool? clear = measured.Strict is null ? null
-                    : (_headed.TryGetValue(g.Scene, out var h2) ? h2 : _headed[g.Scene] = new AccessNpcGround(g.Scene, _cal, measured)).StartAt(p, AccessPass.Strict, self is { } me ? g.Scene.Refs.First(r => r.Key == me).Index : null).Count > 0;
+                    : (_headed.TryGetValue(g, out var h2) ? h2 : _headed[g] = new AccessNpcGround(g.Scene, _cal, g.Walker with { HeadRoom = measured })).StartAt(p, AccessPass.Strict, self is { } me ? g.Scene.Refs.First(r => r.Key == me).Index : null).Count > 0;
                 IEnumerable<int> Standing(float r) => g.RunsAt(p, AccessPass.Strict, null, r).Where(x => x.Stops && !g.HeadRoomOnly(x, p.Z)).SelectMany(x => x.Named).Where(o => g.Scene.Refs[o].Key != self).Distinct();
                 foreach (int o in Standing(radius).ToList())
                 {

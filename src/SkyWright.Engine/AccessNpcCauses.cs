@@ -26,8 +26,8 @@ sealed partial class NpcAccessRun
 
     AccessWork Work()
     {
-        var re = _grounds.Where(g => g.Value is not null && _undo.ContainsKey(g.Key.Item1))
-                         .SelectMany(g => new[] { AccessPass.Strict, AccessPass.Generous }.Where(p => g.Value!.Work[p].Requests > 0).Select(p => (Cell: g.Key.Item2, Pass: p, Arm: g.Key.Item1)))
+        var re = Worked().Where(g => _undo.ContainsKey(g.Arm))
+                         .SelectMany(g => new[] { AccessPass.Strict, AccessPass.Generous }.Where(p => g.Work[p].Requests > 0).Select(p => (g.Cell, Pass: p, g.Arm)))
                          .GroupBy(x => (x.Cell, x.Pass))
                          .Select(g => new AccessRemeasurement(g.Key.Cell, g.Key.Pass, g.Select(x => x.Arm).Distinct().Count()))
                          .OrderBy(r => r.Cell, StringComparer.Ordinal).ThenBy(r => r.Pass).ToList();
@@ -212,7 +212,7 @@ sealed partial class NpcAccessRun
         var comb = Arm(AccessArms.Combined).View!;
         var prev = Arm(baseline).View;
         var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, c.Actors);
-        AccessBand? h = head.Code is null ? head.Band.Band : null;
+        var h = AccessNpcWalker.Of(_cal, c.Actors, head);
         static HashSet<(FormKey, Vector3)> Came(IAccessArmView? v, string cell) => v is null ? [] : v.Arrivals(cell).Select(a => (a.Door, a.Point)).ToHashSet();
         if (!Came(comb, c.Cell).SetEquals(Came(prev, c.Cell))) onlyThese = false;
         var cells = new List<string>();
