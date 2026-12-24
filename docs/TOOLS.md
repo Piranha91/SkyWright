@@ -5201,7 +5201,7 @@ Source: [src/SkyWright.Engine.Tests/Access/AccessOrderReadTests.cs](../src/SkyWr
 
 Source: [src/SkyWright.Engine.Tests/Access/AccessArmsTests.cs](../src/SkyWright.Engine.Tests/Access/AccessArmsTests.cs) — `public class AccessArmsTests`
 
-Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs) — `public class AccessRealScenesTests`
+Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessRealScenesTests.cs) — `public partial class AccessRealScenesTests`
 
 Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessJudgedRoomsTests.cs](../src/SkyWright.Engine.Tests/Access/Acceptance/AccessJudgedRoomsTests.cs) — `public class AccessJudgedRoomsTests`
 
@@ -5241,6 +5241,7 @@ Modifiers (do not select a separate mode):
 - `--screen` — With --evaluated-rooms: which rooms that differ only in replaced models are left out: shape (the default) leaves out a room where no model's collision differs in reach of an NPC's walk; none leaves out no room; bounds leaves out a room where no model's outer bounds grow, for comparison only, since it can miss a loss.
 - `--screen-coverage` — With --evaluated-rooms: judge without a screen and write screen-coverage.md and .tsv, counting each lost use whose room a screen would have left out; it writes no result of the check, and a test calibration may be given for it.
 - `--setups` — With --check: separate (the default) reads each setup's plugins for that setup; shared reads each plugin file once in the run and replays it in every setup's own order.
+- `--undo-cost` — Write undo.md: the lost uses of the named rooms with what the cause search found, the seconds each setup with changes put back took, each of the rooms' changes put back alone, and what is held in memory; with a test calibration its answers are no finding about the load order.
 - `--whole-synthetic-arms` — With --arm-orders: resolve and walk each synthesised arm whole instead of reading it from the candidate arm's walk (for timing the two).
 - `--write-arm-orders` — Write an arm-orders file from an evaluation run on disk (with --entry, --candidates, --instance and --output).
 
