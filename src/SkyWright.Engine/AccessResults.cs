@@ -90,6 +90,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// <summary>The previous state the use was decided against (plan 10R.4): the previous arm, (i) with its mods, or (ii).</summary>
     public AccessPreviousState? PreviousState { get; init; }
 
+    /// <summary>For an NPC's walk one solid object stops: how deep that object is along the walk, in units. Null: it was not worked
+    /// out, or more than one object stops the walk.</summary>
+    public float? ObstacleDepth { get; init; }
+
     /// <summary>The two observations of plan 13.1, each with its direction.</summary>
     public IReadOnlyList<AccessComparison> Comparisons { get; init; } = [];
 
@@ -139,6 +143,10 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// <summary>The check's search counters (plan 13.51, 13.54 (1)): what a timing row prints beside the seconds.</summary>
     public AccessSearchWork SearchWork { get; init; } = AccessSearchWork.None;
 
+    /// <summary>What the lab saw of the game moving an NPC it had held up, as the run's calibration lists it
+    /// (<see cref="AccessCalibration.GameMove"/>): evidence beside a blocked walk, never part of its answer.</summary>
+    public AccessGameMove? GameMove { get; init; }
+
     /// <summary>Per measured cell, whether a saved answer was reused (plan 12.9 (4)).</summary>
     public IReadOnlyList<AccessReuseDecision> Reuse { get; init; } = [];
 
@@ -179,6 +187,9 @@ public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string R
 
     /// <summary>Every proved repair of the use, each a list of units in identity order: its whole condition (plan 13.117 (5)).</summary>
     public IReadOnlyList<IReadOnlyList<RepairUnit>> Repairs { get; init; } = [];
+
+    /// <summary>How deep the object that stops the walk is along it (<see cref="AccessUseResult.ObstacleDepth"/>).</summary>
+    public float? ObstacleDepth { get; init; }
 
     /// <summary>The plugin whose version of the target the combined setup uses (<see cref="AccessUseResult.TargetPlugin"/>).</summary>
     public string? TargetPlugin { get; init; }

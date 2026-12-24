@@ -91,7 +91,7 @@ public static class AccessJoin
                              .OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
         var keeps = uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Accessible).Select(u => AccessIdentity.Use(u.Use)).Order(StringComparer.Ordinal).ToList();
         // plan 13.116 ruling 1: every sentence is written here, once, from the joined fields and the names
-        var words = AccessWords.Of(names, warnings);
+        var words = AccessWords.Of(names, warnings, results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.GameMove);
         warnings = warnings.Select(f => f with { Words = words.Warning(f, warnings), Impacts = f.Impacts.Select(i => i with { Words = words.Impact(i) }).ToList() }).ToList();
         var byUse = uses.DistinctBy(u => AccessIdentity.Use(u.Use)).ToDictionary(u => AccessIdentity.Use(u.Use));
         var rows = grouped.Rows.Select(r => r.FindingId is null ? r with { Words = words.Unattributed(byUse[AccessIdentity.Use(r.Use)]) } : r).ToList();

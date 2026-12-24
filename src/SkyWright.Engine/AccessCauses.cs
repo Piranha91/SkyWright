@@ -295,7 +295,7 @@ public static class AccessCauses
     static AccessImpact Impact(LostUse u, string repairedBy, IEnumerable<RepairUnit> alsoNeeds) =>
         new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1)
         {
-            BySetup = u.Result.BySetup, Cell = u.Result.Cell, TargetPlugin = u.Result.TargetPlugin,
+            BySetup = u.Result.BySetup, Cell = u.Result.Cell, ObstacleDepth = u.Result.ObstacleDepth, TargetPlugin = u.Result.TargetPlugin,
             Repairs = u.Proved.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Select(r => Sorted(r.Units)).ToList(),
         };
 

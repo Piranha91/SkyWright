@@ -20,8 +20,8 @@ public sealed record AccessNotSettledGroup(AccessCheckKind Kind, NotAssessedCode
 
 /// <summary>The only code that writes the modder's sentences about access warnings (plan 13.116 rulings 1 and 2, 13.117): the
 /// app and the reports print these fields and compose nothing. A sentence says the step that was measured. A walk is blocked,
-/// whatever the game may do with an NPC it stops: that an object can never be used is said nowhere, and neither is that the
-/// game moves a stopped NPC on, because which obstacles it does that at was measured for a few only.</summary>
+/// whatever the game may do with an NPC it stops: that an object can never be used is said nowhere. That the game itself
+/// moved a waiting NPC on is said only as a note beside the blocked walk, with the depths tried and their attempts.</summary>
 public sealed class AccessWords
 {
     /// <summary>At most this many objects are named in one sentence; more are counted.</summary>
@@ -30,9 +30,11 @@ public sealed class AccessWords
     readonly AccessNames _names;
     readonly Dictionary<string, string> _nth = new(StringComparer.Ordinal);
 
-    AccessWords(AccessNames names, IEnumerable<RepairUnit> units)
+    readonly AccessGameMove? _move;
+
+    AccessWords(AccessNames names, IEnumerable<RepairUnit> units, AccessGameMove? move)
     {
-        _names = names;
+        (_names, _move) = (names, move);
         // two changes that read the same (two navmesh edits of one mod) are told apart by a number
         foreach (var same in units.DistinctBy(u => u.Identity).GroupBy(Plain, StringComparer.Ordinal).Where(g => g.Count() > 1))
         {
@@ -41,9 +43,10 @@ public sealed class AccessWords
         }
     }
 
-    /// <summary>The words over the changes a view names.</summary>
-    public static AccessWords Of(AccessNames names, IReadOnlyList<AccessFinding> findings) => new(names,
-        findings.SelectMany(f => f.Units.Concat(f.Impacts.SelectMany(i => i.Repairs).SelectMany(r => r)).Concat(f.PartialRepairs.SelectMany(p => p.Units))));
+    /// <summary>The words over the changes a view names. <paramref name="move"/>: what the lab saw of the game's own move, from the
+    /// NPC check's result.</summary>
+    public static AccessWords Of(AccessNames names, IReadOnlyList<AccessFinding> findings, AccessGameMove? move = null) => new(names,
+        findings.SelectMany(f => f.Units.Concat(f.Impacts.SelectMany(i => i.Repairs).SelectMany(r => r)).Concat(f.PartialRepairs.SelectMany(p => p.Units))), move);
 
     // ---- the changes ---------------------------------------------------------------------------------------------------
 
@@ -126,16 +129,34 @@ public sealed class AccessWords
 
     /// <summary>What the game was seen to do with an NPC at a seat a solid object covers (plan 13.44 (5), 13.140), or null: said only
     /// where solid objects alone block the way and the navmesh is whole. The one chair tested is named, because no other was.</summary>
-    static string? SeenInGame(AccessUse use, AccessStep step, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs) =>
+    string? SeenInGame(AccessUse use, AccessStep step, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, float? depth) =>
         use.Kind != AccessCheckKind.NpcAccess || repairs.Count == 0 || !repairs.All(r => r.All(Solid)) ? null
         : step is AccessStep.BodyRoomAtEntry or AccessStep.SweepIntoSeat
             ? "At the one chair tested in SkyWright's test game, an NPC sat down through a box standing in front of it; whether one does so here depends on the game."
+        : step == AccessStep.WalkingGroundAtUsePoint && _move is { Depths.Count: > 0 } move ? GameMove(move, depth)
         : null;
 
-    IReadOnlyList<string> Notes(AccessUse use, string? cell, AccessOutcome o, IReadOnlyList<AccessOutcome> bySetup, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, int listedUnder)
+    /// <summary>What the lab saw of the game's own move of an NPC it had held up: each depth tried with its attempts, the length of
+    /// the step, and whether the depth here is one of them. No depth that was not tried is answered from the others.</summary>
+    static string GameMove(AccessGameMove move, float? depth)
+    {
+        static string U(float v) => MathF.Round(v).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        string? Tried(string lead, string how, Func<AccessGameMoveDepth, bool> which) =>
+            move.Depths.Where(which).OrderBy(d => d.Depth).Select(d => $"{U(d.Depth)} units deep{how} ({d.MovedPast} of {N(d.Attempts, "attempt")})").ToList() is { Count: > 0 } x ? lead + And(x) : null;
+        var past = new[] { Tried("past objects ", "", d => d.MovedPast == d.Attempts), Tried("past objects ", " in some attempts", d => d.MovedPast > 0 && d.MovedPast < d.Attempts) }.OfType<string>().ToList();
+        string? stayed = Tried("past objects ", "", d => d.MovedPast == 0);
+        string text = "In SkyWright's test game, after an NPC had waited at the object, the game itself "
+                    + (past.Count == 0 ? $"did not move it {stayed}" : $"moved it {And(past)}{(stayed is null ? "" : $" and not {stayed}")}");
+        if (past.Count > 0 && move.Step is { } s) text += U(s.Low) == U(s.High) ? $", in one step of {U(s.Low)} units" : $", in one step of {U(s.Low)} to {U(s.High)} units";
+        string here = depth is not { } d ? "How deep this object is along the walk was not worked out, so whether it is as deep as one of those is still open."
+            : $"This object is {U(d)} units deep, " + (move.Depths.Any(t => U(t.Depth) == U(d)) ? "one of the depths tried." : "and this depth was not tried.");
+        return $"{text}. {here} A walk that needs that step is a blocked walk.";
+    }
+
+    IReadOnlyList<string> Notes(AccessUse use, string? cell, AccessOutcome o, IReadOnlyList<AccessOutcome> bySetup, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, int listedUnder, float? depth)
     {
         var notes = new List<string>();
-        if (SeenInGame(use, o.Step, repairs) is { } seen) notes.Add(seen);
+        if (SeenInGame(use, o.Step, repairs, depth) is { } seen) notes.Add(seen);
         if (o.Kind == AccessOutcomeKind.ClosedByEachAlone && o.Words(At(use, cell)) is { } each) notes.Add(each);
         foreach (var s in bySetup.Where(s => s.Kind == AccessOutcomeKind.Accessible))
             foreach (var c in s.Conditions.Where(c => c.Kind == AccessConditionKind.MovementSetup))
@@ -145,7 +166,7 @@ public sealed class AccessWords
     }
 
     public AccessImpactWords Impact(AccessImpact i) => new(_names.Object(i.Use.Target), i.Cell is null ? "" : _names.Place(i.Cell), Cap(Who(i.Use)),
-        Now(i.Use, i.Cell, i.Outcome.Step), Clear("The approach", Condition(i.Repairs)), Notes(i.Use, i.Cell, i.Outcome, i.BySetup, i.Repairs, i.ListedUnder));
+        Now(i.Use, i.Cell, i.Outcome.Step), Clear("The approach", Condition(i.Repairs)), Notes(i.Use, i.Cell, i.Outcome, i.BySetup, i.Repairs, i.ListedUnder, i.ObstacleDepth));
 
     static string Clear(string what, string condition) => condition.Length == 0 ? "" : $"{what} is clear again once you {condition}.";
 
@@ -160,7 +181,7 @@ public sealed class AccessWords
             : u.Search?.UntestedUndos.FirstOrDefault() is { } untested ? _names.Plain(untested.Sentence)
             : "Which change blocks it is still open, because undoing changes one by one and together gave no set that was measured to clear it.";
         return new(_names.Object(u.Use.Target), _names.Place(u.Cell), Cap(Who(u.Use)), Now(u.Use, u.Cell, u.Outcome.Step), why,
-                   Notes(u.Use, u.Cell, u.Outcome, u.BySetup, [], 1));
+                   Notes(u.Use, u.Cell, u.Outcome, u.BySetup, [], 1, u.ObstacleDepth));
     }
 
     /// <summary>A use that changed and is no warning, or null for an outcome that is one.</summary>
