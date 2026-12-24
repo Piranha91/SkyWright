@@ -136,14 +136,14 @@ public class AccessLinesTests
     static readonly string[] Parts =
     [
         " the walk to ", "clear again once", "'s walk to ", "The walk of ", "There is no room left for",
-        "nowhere left to stand", "is covered from every position", "would start toward", "The approach", "Skyrim itself moved NPCs",
+        "nowhere left to stand", "is covered from every position", "would start toward", "The approach",
         "the one chair tested", "the player gets there by a jump", "and counted once", "listed under the whole edit", "are also listed under",
         "Counted under another check", "Which change blocks it", "so this is not a blocked approach", "another is still clear",
         "It is not counted as a warning", "No warning lists", "counted under other checks", "with no single change found",
         "outside this filter", "was measured clear for", "could not be settled", "can walk to", "The player can reach", "Still blocked",
         "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use",
         "some of these interactions", "did not come back", "NPC interaction", "player interaction", "in both numbers", "is not in this view",
-        "one check only", "Neither access check",
+        "one check only", "Neither access check", "warning about the same broken connection", "Whether this is the same problem as",
     ];
 
     [Fact]
