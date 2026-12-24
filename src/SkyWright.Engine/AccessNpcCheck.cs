@@ -76,6 +76,10 @@ sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReas
     public IReadOnlySet<AccessStart> NoPlace { get; init; } = new HashSet<AccessStart>();
     /// <summary>What stands at the first of them, where a use the generous pass does not reach has one.</summary>
     public NotAssessedReason? NoPlaceWhy { get; init; }
+    /// <summary>The starts at which the strict body has no place: a use got to from one of these before is not measured as lost.</summary>
+    public IReadOnlySet<AccessStart> Covered { get; init; } = new HashSet<AccessStart>();
+    /// <summary>What stands at the first of those, where the generous pass does not reach the use.</summary>
+    public NotAssessedReason? CoveredWhy { get; init; }
 }
 
 /// <summary>An onward walk that gets to a place the target is used from: <c>Open</c> is the reason the way stays open on the way
@@ -453,6 +457,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, cs.Why), prev, cmp);
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
         if (cs.NoPlaceWhy is { } unknown) return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, unknown), prev, cmp);
+        // the NPCs that got there before now start where something stands: it is their start that is not settled
+        if (cs.CoveredWhy is { } over && cmp.Any(x => ReferenceEquals(x.Open, over))) return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, over), prev, cmp);
         return MastersAlone(c, cmp, prev, cs, cg, Done) ?? Done(Earlier(cg.Failed.Value, cmp), prev, cmp);
     }
 
@@ -525,8 +531,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var ps = m.Strict!;
         // a loss needs an NPC that got there before and is measured not to now: where every NPC that got there before now starts at
         // a place no body stands, nothing is measured of its walk
-        if (ps.Failed is null && cg.Failed is not null && ps.ReachedFrom.Count > 0 && ps.ReachedFrom.All(cs.NoPlace.Contains))
-            return new(kind, from.Key, to, AccessComparisonVerdict.Open, null, cs.Failed, cs.NoPlaceWhy);
+        if (ps.Failed is null && cg.Failed is not null && ps.ReachedFrom.Count > 0 && ps.ReachedFrom.All(cs.Covered.Contains))
+            return new(kind, from.Key, to, AccessComparisonVerdict.Open, null, cs.Failed, cs.CoveredWhy);
         if (ps.Failed is null)
             return cg.Failed is { } at ? new(kind, from.Key, to, AccessComparisonVerdict.Loss, null, at)
                                        : new(kind, from.Key, to, AccessComparisonVerdict.Open, null, cs.Failed, cs.Why);
@@ -616,7 +622,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var stands = point is null ? Stands(ground, seat!, out senseOpen) : new List<SeatApproach>();
         IReadOnlySet<int>? UseAt(AccessPass pass) => point is null ? UsePoint(ground, stands, pass) : point.Of(pass).ToHashSet();
         List<(AccessStart Start, IReadOnlyList<int> Samples, AccessPass? Only)> starts = new();
-        var noPlace = new HashSet<AccessStart>();
+        HashSet<AccessStart> noPlace = [], covered = [];
         NotAssessedReason? startWhy = null;
         var followStopped = new Dictionary<AccessPass, NotAssessedReason>();
         NotAssessedReason? offGround = null;
@@ -661,7 +667,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 {
                     var samples = ground.StartAt(at, pass);
                     starts.Add((s, samples, pass));
-                    if (pass == AccessPass.Strict && samples.Count == 0) noPlace.Add(s);
+                    // asked of the generous body: where that one stands and still does not get to the use, the walk is measured
+                    if (pass == AccessPass.Generous && !ground.StandsAt(at, samples)) noPlace.Add(s);
+                    if (pass == AccessPass.Strict && samples.Count == 0) covered.Add(s);
                 }
             }
         }
@@ -720,6 +728,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         return new(null, One(AccessPass.Strict) with
         {
             NoPlace = noPlace, NoPlaceWhy = wide.Failed is not null && noPlace.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), noPlace)) : null,
+            Covered = covered, CoveredWhy = wide.Failed is not null && covered.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), covered)) : null,
         }, wide);
     }
 

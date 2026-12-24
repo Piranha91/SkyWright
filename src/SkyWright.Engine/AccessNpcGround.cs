@@ -1395,7 +1395,14 @@ public sealed class AccessNpcGround
     /// <summary>How many places' samples were found (each once, whatever the number of uses that ask).</summary>
     internal int StartsFound { get; private set; }
 
-    public IReadOnlyList<int> StartAt(Vector3 p, AccessPass pass, int? except = null)
+    public IReadOnlyList<int> StartAt(Vector3 p, AccessPass pass, int? except = null) => StartOf(p, pass, except);
+
+    readonly Dictionary<Vector3, bool> _stands = new();
+    /// <summary>Whether the generous body stands on any of the samples found for a start at <paramref name="p"/>; asked once per place.</summary>
+    public bool StandsAt(Vector3 p, IReadOnlyList<int> samples) =>
+        _stands.TryGetValue(p, out var known) ? known : _stands[p] = samples.Any(k => !StoppersAt(_samples[k].P, AccessPass.Generous).Any());
+
+    IReadOnlyList<int> StartOf(Vector3 p, AccessPass pass, int? except)
     {
         if (Tabled && _starts.TryGetValue((p, pass, except ?? -1), out var known)) return known;
         StartsFound++;

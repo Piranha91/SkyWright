@@ -248,6 +248,25 @@ public class AccessWalkerTests
     }
 
     [Fact]
+    public void A_use_shut_off_before_and_now_stays_so_where_only_the_strict_body_has_no_place_at_the_start()
+    {
+        // a slab 132 u over the guest: the strict body (136 u) does not stand there, the generous one (128 u) does and is stopped by the
+        // master's own wall in both setups, so the way is measured shut and the use was out of reach before
+        var s = new Scene("Wkj");
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room");
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        s.F.Master.Solid(room, new Vector3(96, 128, 132), new Vector3(96, 96, 16));
+        s.F.Master.Wall(room, new Vector2(200, 0), new Vector2(200, RealShapes.RoomY));
+        s.L(s.F.Master.Actor(room, s.F.Npc("Guest").Npc, new Vector3(96, 128, 0)), "guest");
+        var mod = s.F.Plugin("Mod"); s.L(mod.Solid(room, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod]));
+        var u = Assert.Single(r.Uses, x => s.InFocus(x.Use.Target));
+        Assert.True(u.Outcome.Kind == AccessOutcomeKind.AlreadyOutOfReachBefore, AccessHeadRoomTests.Line(s, u));
+    }
+
+    [Fact]
     public void Every_outcome_of_a_use_no_NPC_is_tied_to_says_so()
     {
         static AccessCandidateUse Nobody(AccessCandidateUse c) => c.Use.OriginOrPackage is null ? c with { Actors = [] } : c;
