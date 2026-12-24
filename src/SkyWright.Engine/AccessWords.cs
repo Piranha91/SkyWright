@@ -179,12 +179,26 @@ public sealed class AccessWords
 
     static string N(int n, string one) => $"{n} {one}{(n == 1 ? "" : "s")}";
 
-    static string Blocked(IReadOnlyList<AccessImpact> impacts, bool several)
+    /// <summary>The NPC interactions a warning blocks: the load doors first, by name when there is one, then how many more.</summary>
+    string NpcUses(IReadOnlyList<AccessImpact> npc)
+    {
+        var doors = npc.Where(i => AccessActions.IsLoadDoor(i.Use)).ToList();
+        if (doors.Count == 0) return N(npc.Count, "NPC interaction");
+        var each = doors.Select(i => i.Use.Target).Distinct(AccessIdentity.Same).ToList();
+        string name = _names.Object(each[0]);
+        const string unnamed = "an object";
+        string said = each.Count > 1 ? N(each.Count, "load door") : name.StartsWith(unnamed, StringComparison.Ordinal) ? "a load door" + name[unnamed.Length..] : $"the load door {name}";
+        if (doors.Count > each.Count) said += $" ({doors.Count} interactions)";
+        int more = npc.Count - doors.Count;
+        return more == 0 ? said : $"{said} and {N(more, "more NPC interaction")}";
+    }
+
+    string Blocked(IReadOnlyList<AccessImpact> impacts, bool several)
     {
         string verb = several ? "block" : "blocks";
         var npc = impacts.Where(i => i.Use.Kind == AccessCheckKind.NpcAccess).ToList();
         int player = impacts.Count - npc.Count;
-        string? a = npc.Count == 0 ? null : (npc.All(i => i.Outcome.Step == AccessStep.WalkingGroundAtUsePoint) ? $"{verb} the walk to " : verb + " ") + N(npc.Count, "NPC interaction");
+        string? a = npc.Count == 0 ? null : (npc.All(i => i.Outcome.Step == AccessStep.WalkingGroundAtUsePoint) ? $"{verb} the walk to " : npc.Any(i => AccessActions.IsLoadDoor(i.Use)) ? $"{verb} the way to " : verb + " ") + NpcUses(npc);
         string? b = player == 0 ? null : $"{verb} {N(player, "player interaction")}";
         return a is null ? b! : b is null ? a : $"{a} and {b}";
     }
@@ -221,6 +235,8 @@ public sealed class AccessWords
         var notes = new List<string>();
         if (f.Shape == FindingShape.RecordLevelCausesNotSeparated)
             notes.Add("These interactions are listed under the whole edit, because no single broken connection was shown to be shared by all of them; whether separate parts of the edit block them is still open.");
+        int apart = f.Units is [{ Kind: RepairUnitKind.NavmeshRecord } edit] ? all.Count(o => o.FindingId != f.FindingId && o.Units.Count == 1 && o.Units[0].Identity == edit.Identity) : 0;
+        if (apart > 0) notes.Add($"The same edit also breaks the way at {(apart == 1 ? "another place, which is" : $"{apart} other places, each")} listed as a warning of its own.");
         var byKey = f.Impacts.DistinctBy(i => AccessIdentity.Use(i.Use)).ToDictionary(i => AccessIdentity.Use(i.Use), i => i.Use, AccessIdentity.Same);
         foreach (var p in f.PartialRepairs)
         {
@@ -247,11 +263,13 @@ public sealed class AccessWords
         string text = $"{N(c.Warnings, "warning")} {(c.Warnings == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}";
         if (c.Warnings + c.HostedElsewhere == 0) text = "No warning lists an interaction";
         if (c.HostedElsewhere > 0) text = c.Warnings == 0 ? $"{N(c.HostedElsewhere, "warning")} counted under other checks {(c.HostedElsewhere == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}" : $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
+        string At(int npc) => c.NpcLoadDoors is not > 0 ? "" : c.NpcLoadDoors == npc ? $" ({(npc == 1 ? "at a load door" : "all at load doors")})"
+            : $" ({c.NpcLoadDoors} at {(c.NpcLoadDoors == 1 ? "a load door" : "load doors")} and {npc - c.NpcLoadDoors} at {(npc - c.NpcLoadDoors == 1 ? "another object" : "other objects")})";
         text += c switch
         {
             { Npc: not null, Player: not null, Interactions: 0 } => ".",
-            { Npc: { } n, Player: { } p } => $": {n} by NPCs and {p} by the player.",
-            { Npc: not null } => " by NPCs; the player check is not in this view.",
+            { Npc: { } n, Player: { } p } => $": {n} by NPCs{At(n)} and {p} by the player.",
+            { Npc: { } n } => $" by NPCs{At(n)}; the player check is not in this view.",
             { Player: not null } => " by the player; the NPC check is not in this view.",
             _ => "; neither check is in this view.",
         };

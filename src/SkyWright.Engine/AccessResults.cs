@@ -203,6 +203,10 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// connection is common to every impact.</summary>
     public IReadOnlyList<AccessConnection> LostConnections { get; init; } = [];
 
+    /// <summary>The load doors NPCs no longer reach among this warning's impacts, by use key: the warning is titled by the door, and
+    /// the other uses the same repair gives back are listed with it.</summary>
+    public IReadOnlyList<string> LoadDoors { get; init; } = [];
+
     /// <summary>The title of the row that hosts this finding, as its check shows it, so the interactions can be listed under it.</summary>
     public string? HostTitle { get; init; }
 
@@ -320,6 +324,9 @@ public sealed record AccessTotals(int Warnings, int LostUses, int? NpcImpacts, i
     /// <summary>NPC and player uses that keep access (plan 2.10, 13.116 ruling 3).</summary>
     public int? NpcAccessible { get; init; }
     public int? PlayerAccessible { get; init; }
+
+    /// <summary>How many of <see cref="NpcImpacts"/> are NPCs' walks to a load door; null, like it, where that check is not in the view.</summary>
+    public int? NpcLoadDoors { get; init; }
 
     /// <summary>Findings hosted by another check's row (plan 2.9 (b)): counted by their host. They are among
     /// <see cref="Warnings"/>, so the warnings of this view's own are the difference (plan 13.116 ruling 3).</summary>

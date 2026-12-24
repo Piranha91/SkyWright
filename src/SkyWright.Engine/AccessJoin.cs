@@ -199,6 +199,7 @@ public static class AccessJoin
         {
             NpcAccessible = Keeps(AccessCheckKind.NpcAccess),
             PlayerAccessible = Keeps(AccessCheckKind.PlayerAccess),
+            NpcLoadDoors = Of(AccessCheckKind.NpcAccess, t.Doors),
             // plan 2.9 (b): a finding hosted by another check's proven row is counted by that row
             HostedElsewhere = t.Hosted,
         };

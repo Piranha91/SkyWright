@@ -24,7 +24,7 @@ public class AccessCountsTests
     public void A_whole_view_counts_each_interaction_once_and_the_warnings_both_checks_share()
     {
         var j = Joined();
-        Assert.Equal(new AccessCounts(3, 3, 1, 1, 0, 4, 3, 1, 1, 1, 0, 0), AccessCounting.Of(j));
+        Assert.Equal(new AccessCounts(3, 3, 1, 1, 0, 4, 3, 1, 1, 1, 0, 0) { NpcLoadDoors = 0 }, AccessCounting.Of(j));
         Assert.Equal("3 warnings list 4 interactions: 3 by NPCs and 1 by the player. 3 of the warnings list NPC interactions and 1 lists player interactions; 1 is in both numbers. "
                      + "1 interaction is listed under more than one warning and counted once. 1 more is blocked with no single change found for it.", j.Words!.Warnings);
         Assert.Equal("The approach was measured clear for 2 NPC interactions and 1 player interaction.", j.Words.KeepAccess);
@@ -35,9 +35,9 @@ public class AccessCountsTests
     public void A_filtered_view_counts_with_the_same_function_and_says_what_lies_outside()
     {
         var j = Joined();
-        Assert.Equal(new AccessCounts(1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 2), AccessCounting.Of(j, (u, _) => u.Target == "000A02:Chairs.esp"));
+        Assert.Equal(new AccessCounts(1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 2) { NpcLoadDoors = 0 }, AccessCounting.Of(j, (u, _) => u.Target == "000A02:Chairs.esp"));
         Assert.Equal(AccessCounting.Of(j), AccessCounting.Of(j, (_, cell) => cell == "000C01:Chairs.esp"));
-        Assert.Equal(new AccessCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), AccessCounting.Of(j, (_, _) => false));
+        Assert.Equal(new AccessCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) { NpcLoadDoors = 0 }, AccessCounting.Of(j, (_, _) => false));
     }
 
     [Fact]

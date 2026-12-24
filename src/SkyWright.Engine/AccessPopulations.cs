@@ -31,6 +31,9 @@ public static class AccessActions
     public const string Sit = "sit", Lean = "lean", Lay = "lay", Open = "open", Idle = "idle", Reach = "reach",
                         Activate = "activate", Harvest = "harvest", Take = "take";
 
+    /// <summary>Whether a use is an NPC's walk to a load door: the one thing NPCs open that this check follows.</summary>
+    public static bool IsLoadDoor(AccessUse use) => use.Kind == AccessCheckKind.NpcAccess && use.Action == Open;
+
     /// <summary>The action for a target kind; furniture by the animation of its first allowed entry (Sit when unknown).</summary>
     public static string For(AccessTargetKind kind, string? animation = null) => kind switch
     {

@@ -153,6 +153,7 @@ public static class AccessJoinFile
             ?? Diff("warnings", got.Warnings, want.Warnings)
             ?? Diff("lost uses", got.LostUses, want.LostUses)
             ?? Diff("NPC impacts", got.NpcImpacts, want.NpcImpacts)
+            ?? Diff("NPC walks to a load door", got.NpcLoadDoors, want.NpcLoadDoors)
             ?? Diff("player impacts", got.PlayerImpacts, want.PlayerImpacts)
             ?? Diff("uses listed under several changes", got.ListedUnderSeveral, want.ListedUnderSeveral)
             ?? Diff("uses blocked inside one mod", got.InsideOneMod, want.InsideOneMod)
