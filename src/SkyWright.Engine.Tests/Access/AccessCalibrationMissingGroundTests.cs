@@ -67,6 +67,16 @@ public partial class AccessCalibrationTests
     }
 
     [Fact]
+    public void The_start_of_the_trials_is_told_as_the_script_calls_it_was()
+    {
+        Assert.Equal("the NPC had just been enabled by a script call, and another script call then told it to evaluate its package", AccessScopeConditions.StartedWithPackageEvaluation);
+        string file = File.ReadAllText(ShippedPath);
+        foreach (var never in new[] { "the NPC was started with a package evaluation", "started with a package evaluation", "console call", "console command" })
+            Assert.DoesNotContain(never, file, StringComparison.Ordinal);
+        Assert.Contains("whether such a call equals the evaluation the game makes by itself is not known", AccessCalibration.ReadFile(ShippedPath).Entry(AccessBehaviours.NpcWalkingGroundMissingTriangles).Known, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_NPC_found_across_the_gap_is_an_open_row_that_tells_reading_from_inference()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);

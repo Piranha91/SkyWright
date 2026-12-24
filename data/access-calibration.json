@@ -3239,13 +3239,13 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Holds only for walking ground a single column wide with gaps of 16, 64 or 256 u, and an NPC started with a package evaluation. The wider question is open: in another lane an NPC was found across a 400 u gap, and how it got there is being measured (npc.walking-ground.far-gap). Games W3 and W4, triangles removed across the way over an intact floor: at 16 u (0 of 6), 64 u (0 of 4) and 256 u (0 of 4) the NPC was not seen to leave its start in the 45-second watch, and none sat. One of the six at 16 u has missing frame numbers; without it 0 of 5. Each holds at that width alone. The older game D1Rroute1 is kept apart: one attempt a width, and at 16, 32, 64, 96, 128, 192 and 256 u the NPC never left its start in 90 s.",
+      "known": "Holds only for walking ground a single column wide with gaps of 16, 64 or 256 u, and an NPC enabled by a script call and then told by another to evaluate its package; whether such a call equals the evaluation the game makes by itself is not known. The wider question is open: in another lane an NPC was found across a 400 u gap, and how it got there is being measured (npc.walking-ground.far-gap). Games W3 and W4, triangles removed across the way over an intact floor: at 16 u (0 of 6), 64 u (0 of 4) and 256 u (0 of 4) the NPC was not seen to leave its start in the 45-second watch, and none sat. One of the six at 16 u has missing frame numbers; without it 0 of 5. Each holds at that width alone. The older game D1Rroute1 is kept apart: one attempt a width, and at 16, 32, 64, 96, 128, 192 and 256 u the NPC never left its start in 90 s.",
       "favours": "higher",
       "unit": "u",
       "appliesTo": {
         "conditions": [
           "the walking ground on both sides is a single column of triangle pairs from side to side",
-          "the NPC was started with a package evaluation"
+          "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
         ]
       },
       "openBecauseOf": "npc.walking-ground.far-gap",
@@ -3561,7 +3561,7 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Holds only for two touching pieces of walking ground, each a single column wide, and an NPC started with a package evaluation. The wider question is open: in another lane an NPC was found across a 400 u gap, and how it got there is being measured (npc.walking-ground.far-gap). Games W3 and W4: with the links across the line removed the NPC was not seen to leave its start in the 45-second watch, 0 of 6 crossed. With doubled vertices at the same places and no link between them, 0 of 4 crossed. One of those four has six single missing frame numbers with no motion across any of them; it counts, and without it there are three, one short of the lab's rule. Doubled vertices alone are no evidence of a break: the vertices here coincide and are not linked, and doubled vertices whose edges are linked were not tried. The older game D1Rroute1 is kept apart: one attempt of each form, and neither NPC left its start in 90 s.",
+      "known": "Holds only for two touching pieces of walking ground, each a single column wide, and an NPC enabled by a script call and then told by another to evaluate its package; whether such a call equals the evaluation the game makes by itself is not known. The wider question is open: in another lane an NPC was found across a 400 u gap, and how it got there is being measured (npc.walking-ground.far-gap). Games W3 and W4: with the links across the line removed the NPC was not seen to leave its start in the 45-second watch, 0 of 6 crossed. With doubled vertices at the same places and no link between them, 0 of 4 crossed. One of those four has six single missing frame numbers with no motion across any of them; it counts, and without it there are three, one short of the lab's rule. Doubled vertices alone are no evidence of a break: the vertices here coincide and are not linked, and doubled vertices whose edges are linked were not tried. The older game D1Rroute1 is kept apart: one attempt of each form, and neither NPC left its start in 90 s.",
       "openBecauseOf": "npc.walking-ground.far-gap",
       "counts": [
         {
@@ -3574,7 +3574,7 @@
             "the two pieces share their vertices along the line and the links across it are removed",
             "NPC of the standard adult body, walking on its package",
             "the walking ground on both sides is a single column of triangle pairs from side to side",
-            "the NPC was started with a package evaluation"
+            "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
           ],
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
@@ -3650,7 +3650,7 @@
             "the two pieces have doubled vertices at the same places along the line and no link joins them",
             "NPC of the standard adult body, walking on its package",
             "the walking ground on both sides is a single column of triangle pairs from side to side",
-            "the NPC was started with a package evaluation"
+            "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
           ],
           "technique": "walked on its sit package from its start to the chair, watched for 45 s",
           "pace": "walk",
@@ -3757,7 +3757,7 @@
       "generousInclusive": false,
       "strict": null,
       "strictInclusive": false,
-      "known": "Open. Games S1 and S2, walking ground four columns wide in two pieces 400 u apart, no link and nothing between them, the floor intact, the chair on the far piece, the NPC started with no package evaluation: in 4 of 4 attempts the NPC was last read on the near piece and next read standing inside the gap about 13 s later, and it then went on to the far piece and sat. Times from the reply that it was switched on, last near and first in the gap: S1 round 1, 3.60 and 16.45 s; S1 round 2, 3.58 and 16.43 s; S2 round 1, 3.54 and 16.49 s; S2 round 2, 3.56 and 16.45 s. Where it was in between was not read. That it walked across is an inference from its pace and not a reading. The player sat on the chair in those games before the NPC did. The lanes whose NPC stayed at its start differ in two ways: their walking ground is a single column wide, and all but the reviewer's were started with a package evaluation. Which of the two matters, if either does, is not known.",
+      "known": "Open. Games S1 and S2, walking ground four columns wide in two pieces 400 u apart, no link and nothing between them, the floor intact, the chair on the far piece, the NPC started with no package evaluation: in 4 of 4 attempts the NPC was last read on the near piece and next read standing inside the gap about 13 s later, and it then went on to the far piece and sat. Times from the reply that it was switched on, last near and first in the gap: S1 round 1, 3.60 and 16.45 s; S1 round 2, 3.58 and 16.43 s; S2 round 1, 3.54 and 16.49 s; S2 round 2, 3.56 and 16.45 s. Where it was in between was not read. That it walked across is an inference from its pace and not a reading. The player sat on the chair in those games before the NPC did. The lanes whose NPC stayed at its start differ in two ways: their walking ground is a single column wide, and all but the reviewer's were told by a script call to evaluate their package. Which of the two matters, if either does, is not known.",
       "counts": [
         {
           "class": "NPC of lane SIsland, last read on near ground, next read inside a 400 u gap, then sat beyond it (S1 2, S2 2)",
@@ -7189,12 +7189,12 @@
       "generousInclusive": false,
       "strict": 100,
       "strictInclusive": true,
-      "known": "Every distance is measured from the chair's centre as built, and none is the distance to an entry of the chair. Games S1 and S2, the floor intact: with the walking ground ending 100 u short the NPC walked up and sat, 4 of 4, the sit beginning 106.5 to 108.5 u out. At 150 u and at 200 u short it was not seen to leave its start in the 45-second watch, 0 of 4 each. Between 100 and 150 u the row stays open: nothing was tried there. Farther than 200 u was not tried. The NPCs of S1 and S2 were started with a package evaluation. The reviewer's instrument saw the same at 150 and 200 u: the NPC stayed at its start with the chair claimed, 1 attempt in each of two games at each distance.",
+      "known": "Every distance is measured from the chair's centre as built, and none is the distance to an entry of the chair. Games S1 and S2, the floor intact: with the walking ground ending 100 u short the NPC walked up and sat, 4 of 4, the sit beginning 106.5 to 108.5 u out. At 150 u and at 200 u short it was not seen to leave its start in the 45-second watch, 0 of 4 each. Between 100 and 150 u the row stays open: nothing was tried there. Farther than 200 u was not tried. The NPCs of S1 and S2 were enabled by a script call and then told by another to evaluate their package. The reviewer's instrument saw the same at 150 and 200 u: the NPC stayed at its start with the chair claimed, 1 attempt in each of two games at each distance.",
       "appliesTo": {
         "conditions": [
           "connected walking ground ends in front of the chair, no more than 200 u short of the chair's centre, over an intact floor",
           "NPC of the standard adult body, walking on its package",
-          "the NPC was started with a package evaluation"
+          "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package"
         ]
       },
       "counts": [

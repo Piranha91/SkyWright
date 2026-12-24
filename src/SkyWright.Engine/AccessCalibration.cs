@@ -343,9 +343,9 @@ public static class AccessScopeConditions
     /// <summary>The connected walking ground ends on a straight line in front of the chair, at most 200 u short of the chair's centre as
     /// built, and the floor goes on. The distance is measured to the centre, never to an entry of the chair.</summary>
     public const string GroundEndsBeforeChair = "connected walking ground ends in front of the chair, no more than 200 u short of the chair's centre, over an intact floor";
-    /// <summary>The NPC was started with a package evaluation (switched on, its AI switched on, then told to evaluate its package). An NPC
-    /// started any other way may not behave as these trials did.</summary>
-    public const string StartedWithPackageEvaluation = "the NPC was started with a package evaluation";
+    /// <summary>The NPC was started by script calls: enabled, its AI switched on, then told by an explicit call to evaluate its package.
+    /// Whether such a call equals the evaluation the game makes by itself is not known, so a check never states this for an NPC in play.</summary>
+    public const string StartedWithPackageEvaluation = "the NPC had just been enabled by a script call, and another script call then told it to evaluate its package";
     /// <summary>The walking ground is one column wide from side to side, as in every lane whose NPC stayed at its start.</summary>
     public const string SingleColumnGround = "the walking ground on both sides is a single column of triangle pairs from side to side";
     /// <summary>The NPC's AI was on when it was switched on, and nothing told it to evaluate its package (the reviewer's gap games).</summary>
