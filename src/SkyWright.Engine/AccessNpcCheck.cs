@@ -1377,8 +1377,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             && !g.StoppersAt(sd.Stand, AccessPass.Strict, seatRef).Any()
             && !g.StoppersOn(sd.Stand, new Vector3(sd.Marker.X, sd.Marker.Y, sd.Stand.Z), AccessPass.Strict, seatRef).Any())
             return SeatSideOpening.Open;
-        // the samples lie in the middle of the raster's squares: one in a slot beside the seat may be a square's diagonal away
-        var nearG = Near(g, sd.Edge, AccessNpcGround.Step * MathF.Sqrt(2), g.Body(AccessPass.Generous).StepUp);
+        var nearG = Near(g, sd.Edge, AccessNpcGround.Step, g.Body(AccessPass.Generous).StepUp);
         if (nearG.Any(k => reach[AccessPass.Generous].Any(r => r.Reach.Contains(k)))) return SeatSideOpening.Narrowed;
         // an opening too narrow for any body is still an opening: the lab closed every side, or left one open, and nothing between
         var clock = System.Diagnostics.Stopwatch.StartNew();
