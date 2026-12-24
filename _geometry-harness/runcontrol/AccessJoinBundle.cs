@@ -193,6 +193,12 @@ public static class AccessJoinBundle
             _ when saved.Receipts.All(r => r.State != AccessProgramState.Ran) => "Neither access check left a result to join, so the joined access file lists no use.",
             _ => $"The joined access file holds the {Of(j.Checks[0]).Name}'s results only: {Counted(j)}. {notIn?.Why ?? "The other check is not in this view."}",
         };
+        // what could not be settled is said beside the warnings, so no number of them reads as a clear result
+        var views = j.CheckViews.Prepend(j).ToList();
+        sentence = string.Join(" ", views.Select(v => v.Words?.NotSettled).Where(s => s is { Length: > 0 }).Prepend(sentence));
+        var openRooms = new PyDict();
+        foreach (var room in views.SelectMany(v => v.NotSettled).GroupBy(u => u.Cell, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.Ordinal))
+            openRooms[room.Key] = (long)room.Count();
         var m = PyValue.Dict(EnrichCommit.Load(PyPath.Join(d, "manifest.json")));
         if (!m.ContainsKey("enrichmentStatus")) m["enrichmentStatus"] = new PyDict();
         var st = new PyDict
@@ -204,7 +210,7 @@ public static class AccessJoinBundle
             {
                 ["warnings"] = OrNone(j.Totals.Warnings - j.Totals.HostedElsewhere), ["countedUnderOtherChecks"] = OrNone(j.Totals.HostedElsewhere), ["lostUses"] = OrNone(j.Totals.LostUses),
                 ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null, ["npcInteractions"] = (object?)(long?)j.Totals.NpcImpacts, ["playerInteractions"] = (object?)(long?)j.Totals.PlayerImpacts,
-                ["withoutNumber"] = j.WithoutNumber.Select(w => (object?)w).ToList(),
+                ["withoutNumber"] = j.WithoutNumber.Select(w => (object?)w).ToList(), ["notSettledByRoom"] = openRooms,
             },
         };
         PyValue.Dict(m["enrichmentStatus"])[Kind] = st;

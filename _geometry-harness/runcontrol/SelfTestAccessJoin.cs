@@ -241,6 +241,23 @@ internal static class SelfTestAccessJoin
                                                            + "The player check was not planned in this run, so its uses are not in this view."), "the statement says: " + Ev.Str(b.Status!.Get("sentence")));
         });
 
+        test("access join A12: interactions not settled are said and counted room by room in the manifest, with no warning beside them", () =>
+        {
+            using var b = new Bundle();
+            var clear = AccessJson.Read<AccessCheckResult>(Npc())!;
+            var open = clear with { Uses = clear.Uses.Select((u, i) => i == 0 ? u : u with
+            {
+                Cell = i == 1 ? "000C02:Chairs.esp" : "000C03:Chairs.esp",
+                Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint, NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right, Left"), ("target", u.Use.Target))),
+            }).ToList() };
+            b.Check(AccessJoinBundle.NpcCheck, "completed", AccessJson.Write(open));
+            AccessJoinBundle.Step(b.D, null, registry: BothChecks);
+            var rooms = Ev.OrEmpty(Ev.OrEmpty(b.Status!.Get("counts")).Get("notSettledByRoom"));
+            return Expect(b, "one-check", true)
+                ?? Require(Ev.Str(b.Status!.Get("sentence")).Contains("2 NPC interactions could not be settled", StringComparison.Ordinal), "the statement says: " + Ev.Str(b.Status!.Get("sentence")))
+                ?? Require(rooms.Count == 2 && Ev.Eq(rooms.Get("000C02:Chairs.esp"), 1L) && Ev.Eq(rooms.Get("000C03:Chairs.esp"), 1L), $"the manifest names {rooms.Count} room(s) with interactions not settled");
+        });
+
         test("access join A8: the manifest's numbers of a check that did not run are absent and say so, with either check off and with no result at all", () =>
         {
             string Counts(Action<Bundle> build)
