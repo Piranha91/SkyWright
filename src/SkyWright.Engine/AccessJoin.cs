@@ -33,20 +33,23 @@ public static class AccessJoin
                 {
                     CheckViews = [OwnView(npc, player, d, otherRows, names), OwnView(player, npc, d, otherRows, names)],
                 };
-            return Build(true, "NPC and player checks joined.", [npc.Result!, player.Result!], otherRows, names);
+            return Build(true, "NPC and player checks joined.", [npc.Result!, player.Result!], otherRows, names, []);
         }
         if (!npcRan && !playerRan)
             return Build(false, $"Neither access check is in this view: the NPC check {StateWords(npc.State)} and the player check {StateWords(player.State)}.",
-                         [], otherRows, names);
+                         [], otherRows, names, [Gone(npc), Gone(player)]);
         var (ran, other) = npcRan ? (npc, player) : (player, npc);
         string view = $"This view holds the {Name(ran.Kind)}'s results, {OneCheckOnly}: the {Name(other.Kind)} {StateWords(other.State)}. "
                     + $"Whether its uses here are lost, and whether they share a warning with these, depends on a result of the {Name(other.Kind)} that this view does not hold.";
-        return Build(false, view, [ran.Result!], otherRows, names);
+        return Build(false, view, [ran.Result!], otherRows, names, [Gone(other)]);
     }
 
     static AccessJoinResult OwnView(AccessReceipt mine, AccessReceipt other, AccessSentence why, IReadOnlyList<OtherCheckRow> otherRows, AccessNames names) =>
         Build(false, $"This view holds the {Name(mine.Kind)}'s results, {OneCheckOnly}: they were not joined with the {Name(other.Kind)}'s because "
-                   + char.ToLowerInvariant(why.Text[0]) + why.Text[1..], [mine.Result!], otherRows, names);
+                   + char.ToLowerInvariant(why.Text[0]) + why.Text[1..], [mine.Result!], otherRows, names, [$"the {Name(other.Kind)}'s results were not joined with these"]);
+
+    /// <summary>What stands where a number of a check without a result in the view would.</summary>
+    static string Gone(AccessReceipt r) => $"the {Name(r.Kind)} {StateWords(r.State)}";
 
     static string Name(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? "NPC check" : "player check";
 
@@ -78,7 +81,8 @@ public static class AccessJoin
     static AccessJoinResult Refused(AccessSentence why) =>
         new(false, why.Text, [], Totals([], [], [], [], []), [], [why.Text]);
 
-    static AccessJoinResult Build(bool verified, string view, IReadOnlyList<AccessCheckResult> results, IReadOnlyList<OtherCheckRow> otherRows, AccessNames names)
+    static AccessJoinResult Build(bool verified, string view, IReadOnlyList<AccessCheckResult> results, IReadOnlyList<OtherCheckRow> otherRows, AccessNames names,
+                                  IReadOnlyList<string> withoutNumber)
     {
         var grouped = AccessCauses.Findings(results);
         var warnings = grouped.Findings.Select(f => Attach(f, grouped.Findings, otherRows)).ToList();
@@ -104,6 +108,7 @@ public static class AccessJoin
             NotLostWords = notLost.Select(u => (u, words.NotLost(u))).Where(x => x.Item2 is not null).Select(x => new AccessUseWords(AccessIdentity.Use(x.u.Use), x.Item2!)).ToList(),
             KeepsAccess = keeps,
             Checks = checks,
+            WithoutNumber = withoutNumber,
             NpcCoverage = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Coverage ?? [],
             PlayerCoverage = results.FirstOrDefault(r => r.Kind == AccessCheckKind.PlayerAccess)?.Coverage ?? [],
             NpcConfiguration = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Configuration,

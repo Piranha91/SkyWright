@@ -175,6 +175,7 @@ public static class AccessJoinBundle
         EnrichCommit.Commit(d, manifest, Kind, outputs);
 
         var j = saved.Join;
+        object? OrNone(int n) => j.Checks.Count > 0 || j.CheckViews.Count > 0 ? (long)n : null;
         string status = j.Verified ? "joined" : j.Refusals.Count > 0 ? "refused" : "one-check";
         var notIn = saved.Receipts.FirstOrDefault(r => r.State != AccessProgramState.Ran && r.Why != null);
         string sentence = status switch
@@ -189,8 +190,14 @@ public static class AccessJoinBundle
         var st = new PyDict
         {
             ["status"] = status, ["sentence"] = sentence,
-            // warnings counted by another check's own row are not warnings of this file
-            ["counts"] = new PyDict { ["warnings"] = (long)(j.Totals.Warnings - j.Totals.HostedElsewhere), ["countedUnderOtherChecks"] = (long)j.Totals.HostedElsewhere, ["lostUses"] = (long)j.Totals.LostUses, ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null },
+            // warnings counted by another check's own row are not warnings of this file; a number of a check without a result is null and
+            // withoutNumber says what became of that check
+            ["counts"] = new PyDict
+            {
+                ["warnings"] = OrNone(j.Totals.Warnings - j.Totals.HostedElsewhere), ["countedUnderOtherChecks"] = OrNone(j.Totals.HostedElsewhere), ["lostUses"] = OrNone(j.Totals.LostUses),
+                ["combinedWarnings"] = saved.CombinedWarnings is { } c ? (long)c : null, ["npcInteractions"] = (object?)(long?)j.Totals.NpcImpacts, ["playerInteractions"] = (object?)(long?)j.Totals.PlayerImpacts,
+                ["withoutNumber"] = j.WithoutNumber.Select(w => (object?)w).ToList(),
+            },
         };
         PyValue.Dict(m["enrichmentStatus"])[Kind] = st;
         if (recheckStatus != null) PyValue.Dict(m["enrichmentStatus"])[RecheckStatusKey] = recheckStatus;

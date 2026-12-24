@@ -282,6 +282,7 @@ public sealed class AccessWords
     /// reconciled by the warnings they share; a check not in the view gets no number).</summary>
     public static string Counts(AccessCounts c)
     {
+        if (c is { Npc: null, Player: null }) return $"No warnings are counted here: {c.NoNumber}.";
         string text = $"{N(c.Warnings, "warning")} {(c.Warnings == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}";
         if (c.Warnings + c.HostedElsewhere == 0) text = "No warning lists an interaction";
         if (c.HostedElsewhere > 0) text = c.Warnings == 0 ? $"{N(c.HostedElsewhere, "warning")} counted under other checks {(c.HostedElsewhere == 1 ? "lists" : "list")} {N(c.Interactions, "interaction")}" : $"{N(c.Warnings, "warning")} and {c.HostedElsewhere} counted under other checks list {N(c.Interactions, "interaction")}";
@@ -291,9 +292,8 @@ public sealed class AccessWords
         {
             { Npc: not null, Player: not null, Interactions: 0 } => ".",
             { Npc: { } n, Player: { } p } => $": {n} by NPCs{At(n)} and {p} by the player.",
-            { Npc: { } n } => $" by NPCs{At(n)}; the player check is not in this view.",
-            { Player: not null } => " by the player; the NPC check is not in this view.",
-            _ => "; neither check is in this view.",
+            { Npc: { } n } => $" by NPCs{At(n)}; {c.NoNumber}.",
+            _ => $" by the player; {c.NoNumber}.",
         };
         if (c is { WithNpc: { } wn, WithPlayer: { } wp, WithBoth: > 0 })
             text += $" {wn} of the warnings {(wn == 1 ? "lists" : "list")} NPC interactions and {wp} {(wp == 1 ? "lists" : "list")} player interactions; {c.WithBoth} {(c.WithBoth == 1 ? "is" : "are")} in both numbers.";
@@ -310,8 +310,8 @@ public sealed class AccessWords
         if (j.Totals.PlayerAccessible is { } player) parts.Add(N(player, "player interaction"));
         int open = j.NotSettled.Count;
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
-                   parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}.",
-                   open == 0 ? "" : $"{N(open, "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, "reason")} listed with {(open == 1 ? "it" : "them")}.");
+                   parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}{string.Concat(j.WithoutNumber.Select(w => "; " + w))}.",
+                   open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, "reason")} listed with {(open == 1 ? "it" : "them")}.");
     }
 
     // ---- not settled -------------------------------------------------------------------------------------------------------

@@ -55,8 +55,8 @@ public class AccessCountsTests
         Assert.Equal([AccessCheckKind.NpcAccess], j.Checks);
         var c = AccessCounting.Of(j)!;
         Assert.Equal((3, null, 3, null), (c.WithNpc, c.WithPlayer, c.Npc, c.Player));
-        Assert.StartsWith("3 warnings list 3 interactions by NPCs; the player check is not in this view.", j.Words!.Warnings);
-        Assert.Equal("The approach was measured clear for 2 NPC interactions.", j.Words.KeepAccess);
+        Assert.StartsWith("3 warnings list 3 interactions by NPCs; the player check did not run.", j.Words!.Warnings);
+        Assert.Equal("The approach was measured clear for 2 NPC interactions; the player check did not run.", j.Words.KeepAccess);
         // a refused join has no count at all; each check's own view has its own
         var refused = AccessJoin.Join(Of(NpcSide()), Of(PlayerSide()) with { InputDigest = "inputs-2" }, []);
         Assert.Null(AccessCounting.Of(refused));

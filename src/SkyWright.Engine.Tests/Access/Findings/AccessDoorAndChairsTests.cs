@@ -41,12 +41,12 @@ public class AccessDoorAndChairsTests
         Assert.Equal([AccessIdentity.Use(Door(1))], w.LoadDoors);
         Assert.Equal("Narrow Halls' navmesh edit blocks the walk to the load door Attic Door and 2 more NPC interactions.", w.Words!.Title);
         Assert.Empty(w.Words.Notes);
-        Assert.Equal("1 warning lists 3 interactions by NPCs (1 at a load door and 2 at other objects); the player check is not in this view.", j.Words!.Warnings);
+        Assert.Equal("1 warning lists 3 interactions by NPCs (1 at a load door and 2 at other objects); the player check did not run.", j.Words!.Warnings);
         Assert.Equal((3, 1), (j.Totals.NpcImpacts, j.Totals.NpcLoadDoors));
         // the same three under the navmesh check's warning when that names the broken link
         var hosted = Join(npc, Broken(250));
         Assert.Equal("0 own, 1 hosted, 3 interactions, 1 doors | OneUnit 1/3 Broken link 250", Says(hosted));
-        Assert.Equal("1 warning counted under other checks lists 3 interactions by NPCs (1 at a load door and 2 at other objects); the player check is not in this view.", hosted.Words!.Warnings);
+        Assert.Equal("1 warning counted under other checks lists 3 interactions by NPCs (1 at a load door and 2 at other objects); the player check did not run.", hosted.Words!.Warnings);
     }
 
     [Fact]

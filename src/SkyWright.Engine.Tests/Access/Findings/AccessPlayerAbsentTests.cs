@@ -51,8 +51,8 @@ public class AccessPlayerAbsentTests
     {
         foreach (var (npc, warnings) in new[]
         {
-            (Found(), "2 warnings list 2 interactions by NPCs; the player check is not in this view. 1 interaction is listed under more than one warning and counted once. 1 more is blocked with no single change found for it."),
-            (NothingFound(), "No warning lists an interaction by NPCs; the player check is not in this view."),
+            (Found(), "2 warnings list 2 interactions by NPCs; the player check did not run. 1 interaction is listed under more than one warning and counted once. 1 more is blocked with no single change found for it."),
+            (NothingFound(), "No warning lists an interaction by NPCs; the player check did not run."),
         })
         {
             var s = AccessJoinFile.Read(AccessJoinFile.Write(Save(npc))).Saved!;
@@ -60,7 +60,7 @@ public class AccessPlayerAbsentTests
             Assert.Equal((AccessProgramState.Skipped, Why), (s.Receipts[1].State, s.Receipts[1].Why));
             Assert.Equal(warnings, s.Join.Words!.Warnings);
             Assert.Equal("findings in this check", s.CountLabel);
-            string[] about = ["$.join.view", "$.join.words.warnings", "$.receipts[1].why", "$.receipts[1].kind"];
+            string[] about = ["$.join.view", "$.join.words.warnings", "$.join.words.keepAccess", "$.join.withoutNumber[0]", "$.receipts[1].why", "$.receipts[1].kind"];
             foreach (var (path, text) in Texts(JsonNode.Parse(AccessJoinFile.Write(s))))
             {
                 if (!about.Contains(path)) Assert.DoesNotContain("player", text, StringComparison.OrdinalIgnoreCase);

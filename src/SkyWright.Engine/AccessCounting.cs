@@ -8,6 +8,10 @@ namespace SkyWright.Engine;
 public sealed record AccessCounts(int Warnings, int? WithNpc, int? WithPlayer, int WithBoth, int HostedElsewhere, int Interactions, int? Npc,
                                   int? Player, int ListedUnderSeveral, int NotAttributed, int NotLost, int OutsideFilter)
 {
+    /// <summary>Why a check has no number here, one clause for each check without one ("the player check did not run"); empty when both
+    /// have.</summary>
+    public string NoNumber { get; init; } = "";
+
     /// <summary>How many of <see cref="Npc"/> are walks to a load door, counted apart from the objects behind it.</summary>
     public int? NpcLoadDoors { get; init; }
 }
@@ -28,7 +32,7 @@ public static class AccessCounting
             npc ? t.Npc : null, player ? t.Player : null, t.Several,
             Distinct(view.Rows.Where(r => r.FindingId is null && inside(r.Use, r.Cell)).Select(r => r.Use)),
             Distinct(view.NotLost.Where(u => inside(u.Use, u.Cell)).Select(u => u.Use)), t.Outside)
-        { NpcLoadDoors = npc ? t.Doors : null };
+        { NpcLoadDoors = npc ? t.Doors : null, NoNumber = string.Join(" and ", view.WithoutNumber) };
     }
 
     internal static int Distinct(IEnumerable<AccessUse> uses) => uses.Select(AccessIdentity.Use).Distinct(AccessIdentity.Same).Count();

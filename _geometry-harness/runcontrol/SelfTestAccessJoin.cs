@@ -235,6 +235,24 @@ internal static class SelfTestAccessJoin
                                                            + "The player check was not planned in this run, so its uses are not in this view."), "the statement says: " + Ev.Str(b.Status!.Get("sentence")));
         });
 
+        test("access join A8: the manifest's numbers of a check that did not run are absent and say so, with either check off and with both", () =>
+        {
+            string Counts(Action<Bundle> build)
+            {
+                using var b = new Bundle();
+                build(b);
+                AccessJoinBundle.Step(b.D, null);
+                if (Expect(b, "one-check", true) is { } wrong) return wrong;
+                var c = Ev.OrEmpty(b.Status!.Get("counts"));
+                return string.Join(", ", new[] { "warnings", "lostUses", "npcInteractions", "playerInteractions" }.Select(k => $"{k} {(c.ContainsKey(k) ? c.Get(k) is { } v ? Ev.Str(v) : "none" : "missing")}"))
+                    + "; " + string.Join(", ", Ev.Items(c.Get("withoutNumber")).Select(x => Ev.Str(x)));
+            }
+            string? Is(string name, string want, Action<Bundle> build) => Counts(build) is var got && got == want ? null : $"{name}: {got}";
+            return Is("player off", "warnings 0, lostUses 1, npcInteractions 0, playerInteractions none; the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01")))
+                ?? Is("NPC off", "warnings 0, lostUses 1, npcInteractions none, playerInteractions 0; the NPC check did not run", b => b.Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A01")))
+                ?? Is("both off", "warnings none, lostUses none, npcInteractions none, playerInteractions none; the NPC check did not run, the player check did not run", b => b.Check(AccessJoinBundle.NpcCheck, "skipped", null));
+        });
+
         test("access join A7: a result file changed after its receipt is stated as stale and its uses are not read", () =>
         {
             using var b = new Bundle().Check(AccessJoinBundle.NpcCheck, "completed", Npc("000A01")).Check(AccessJoinBundle.PlayerCheck, "completed", Player("000A02"));

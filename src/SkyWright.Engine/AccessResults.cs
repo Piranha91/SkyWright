@@ -353,6 +353,10 @@ public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<
     /// recheck answers row by row.</summary>
     public IReadOnlyList<AccessRow> Rows { get; init; } = [];
 
+    /// <summary>Each check with no result in this view and what became of it, as the end of a sentence ("the player check did not
+    /// run"): what stands wherever a number of that check would.</summary>
+    public IReadOnlyList<string> WithoutNumber { get; init; } = [];
+
     /// <summary>The configuration identities of the NPC and player results in this view (null where that check is not in it),
     /// so a recheck refuses a comparison across identities.</summary>
     public AccessConfigurationIdentity? NpcConfiguration { get; init; }
