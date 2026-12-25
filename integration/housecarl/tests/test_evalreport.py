@@ -1444,12 +1444,31 @@ def check_no_findings_headline(bundle: Path):
         plan = module.compile_plan(bundle, {"bundle": {"complete": True},
                                             "evaluation": {"complete": True, "claim": "no-findings-in-completed-checks"}},
                                    settings, priorities, str(bundle))
-        said = {"off": "The player check was off.", "open": ["The NPC check did not finish."], "counted": ["The NPC check's warnings are counted elsewhere, not here."]}
+        said = {"off": "The player check was off.", "open": ["The NPC check did not finish."], "counted": ["The NPC check's warnings are counted elsewhere, not here."],
+                "countedChecks": ["functional.npc-interaction-access"]}
+        # a result saved before the disposition knew of the join lists the finished check as one that could not decide
+        row = {"checkId": "functional.npc-interaction-access", "armId": "baseline", "part": None, "status": "completed",
+               "cause": "detector-undetermined", "required": True}
+        cut = dict(row, checkId="functional.player-access", status="stopped(deadline)", cause="budget-exhausted")
+        evaluation["missing"] = [row, cut]
         access = (module.compile_plan(bundle, {"bundle": {"complete": True}, "accessChecks": said,
                                                "evaluation": {"complete": False, "claim": "incomplete"}},
-                                      settings, priorities, str(bundle)).get("reader") or {})
+                                      settings, priorities, str(bundle)))
+        joined = access
+        access = access.get("reader") or {}
     finally:
         module.Bundle = original_bundle
+    # one statement on a check: the pages as a modder reads them, not only the plan
+    shown = module.effective_view(joined, settings["rowsPerGroup"], settings["figuresPerFinding"], priorities, settings["layout"])
+    for page_name, html_ in (("report.md.j2", False), ("report.html.j2", True)):
+        text = re.sub(r"<[^>]+>|&#39;", lambda m: "'" if m[0] == "&#39;" else " ", module.env(html_).get_template(page_name).render(p=shown, css=""))
+        expect(said["counted"][0] in text, True, f"{label}: {page_name} says where the finished check's warnings are counted")
+        expect("functional.npc-interaction-access" in text or "could not decide" in text, False,
+               f"{label}: {page_name} does not also list the finished check as one without a result")
+        expect("functional.player-access" in text or "running the evaluation again resumes it" in text, True,
+               f"{label}: {page_name} still lists the check that was cut short")
+    expect([f["checkId"] for f in joined["findings"] if f["kind"] == "missing"], ["functional.player-access"],
+           f"{label}: only the check that was cut short is a missing check")
     # the access checks are not among this report's rows: what verify-bundle says of them stands beside the verdict
     expect(str(headline(access) or access.get("verdict") or "").endswith(said["counted"][0]), True,
            f"{label}: the verdict says where a finished access check's warnings are counted")

@@ -1211,6 +1211,13 @@ class Bundle:
 
     def adopt_verdict(self, verify: dict) -> None:
         """The joined bundle's evaluation completeness and claim, as evalcontrol verify stated them (never recomputed)."""
+        # A result saved before the disposition knew of the access join lists a finished access check as one that could not
+        # decide. verify-bundle read that check's ledger entry and its joined file, so its answer stands and the old row goes.
+        counted = set((verify.get("accessChecks") or {}).get("countedChecks") or [])
+        rows = (self.disposition.get("evaluation") or {}).get("missing")
+        if counted and rows:
+            self.disposition["evaluation"]["missing"] = [r for r in rows if not (
+                r.get("checkId") in counted and r.get("status") in ("completed", "reused") and r.get("cause") == "detector-undetermined")]
         if self.overlay is not None:
             v = verify.get("evaluation") or {}
             evaluation = self.disposition["evaluation"]

@@ -102,7 +102,7 @@ public static class AccessJoinBundle
     public static bool Counts(object? checkId) => checkId is NpcCheck or PlayerCheck;
 
     /// <summary>What a page that does not list access warnings says of the access checks, from the ledger's entries: "off", the
-    /// sentence for those that were off, "open", the joined file's own sentence for each that never started, was cut short or failed, and "counted", one sentence for each that finished, in this run or in the run it resumes. Null when it has nothing to say.</summary>
+    /// sentence for those that were off, "open", the joined file's own sentence for each that never started, was cut short or failed, and "counted", one sentence for each that finished (their ids in "countedChecks"), in this run or in the run it resumes. Null when it has nothing to say.</summary>
     public static PyDict? Said(PyDict entries)
     {
         var rows = entries.Select(kv => PyValue.Dict(kv.Value)).Where(e => Counts(e.Get("checkId"))).ToList();
@@ -113,7 +113,11 @@ public static class AccessJoinBundle
         var open = rows.Where(e => !EvalStore.IsTerminalOk(e.Get("status"))).Select(e => Ended(e["checkId"] is PlayerCheck ? AccessCheckKind.PlayerAccess : AccessCheckKind.NpcAccess, e))
                        .Where(x => x.State != AccessProgramState.Skipped).Select(x => (object?)x.Why).Distinct().ToList();
         if (open.Count > 0) said["open"] = open;
-        if (by.Where(g => g.Any(EvalStore.IsTerminalOk)).Select(g => (object?)CountedElsewhere(g.Key)).ToList() is { Count: > 0 } counted) said["counted"] = counted;
+        if (by.Where(g => g.Any(EvalStore.IsTerminalOk)).Select(g => (object?)CountedElsewhere(g.Key)).ToList() is { Count: > 0 } counted)
+        {
+            said["counted"] = counted;
+            said["countedChecks"] = by.Where(g => g.Any(EvalStore.IsTerminalOk)).Select(g => (object?)g.Key).ToList();
+        }
         return said.Count == 0 ? null : said;
     }
 
