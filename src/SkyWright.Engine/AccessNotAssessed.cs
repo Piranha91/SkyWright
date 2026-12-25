@@ -191,8 +191,20 @@ public sealed record NotAssessedReason
     public static readonly IReadOnlySet<NotAssessedCode> SaidByTheLab = new HashSet<NotAssessedCode>
         { NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing };
 
+    /// <summary>A template's two wordings in square brackets: for one target and for several, "these 2 objects".</summary>
+    static readonly Regex OneOrSeveral = new(@"\[([^|\]]+)\|([^\]]+)\]", RegexOptions.CultureInvariant);
+
+    string Fill(string template)
+    {
+        bool several = Parts.TryGetValue("target", out var target) && target.StartsWith("these ", StringComparison.Ordinal);
+        string said = Values(OneOrSeveral.Replace(template, several ? "$2" : "$1"));
+        // a name keeps its own spelling at the start of a sentence; words of this file's own begin with a capital
+        return said.StartsWith("these ", StringComparison.Ordinal) || said.StartsWith("an NPC ", StringComparison.Ordinal) || said.StartsWith("each NPC ", StringComparison.Ordinal) || said.StartsWith("the faction ", StringComparison.Ordinal)
+            ? char.ToUpperInvariant(said[0]) + said[1..] : said;
+    }
+
     // head room is saved as it was measured and rounded only in the sentence: 129 u reads apart from the lab's 128 u
-    string Fill(string template) => Placeholder.Replace(template, m => m.Groups[1].Value == "height" && Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse
+    string Values(string template) => Placeholder.Replace(template, m => m.Groups[1].Value == "height" && Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse
         && float.TryParse(Parts["height"], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) ? MathF.Round(h).ToString(CultureInfo.InvariantCulture) : Parts[m.Groups[1].Value]);
 
     public bool Equals(NotAssessedReason? other) => other is not null && other.Code == Code && other.Parts.Count == Parts.Count
@@ -526,10 +538,10 @@ public sealed record NotAssessedReason
             "The navmesh on the way to {target} narrows to a strip {width} units wide at {place}, on a floor that is still there.",
             "Whether NPCs follow a strip that narrow depends on the game's pathfinding."),
         [NotAssessedCode.NpcSeatUseUnmeasured] = (
-            "NPCs reach the front of {target}, a seat of the kind {kind}, and nothing stands in the way of sitting down.",
+            "NPCs reach the front of {target}, [a seat|seats] of the kind {kind}, and nothing stands in the way of sitting down.",
             "Whether NPCs sit on a seat of this kind at all depends on its sitting animation and markers in the game; in the lab NPCs sat on ordinary chairs."),
         [NotAssessedCode.EntryBandUnmeasured] = (
-            "The nearest navmesh to the {side} entry of {target} is {distance} units from it.",
+            "The nearest navmesh to the {side} entry of {target} is {distance} units from [it|them].",
             "Whether an NPC walks that far off its navmesh to sit down depends on the game's pathfinding."),
         [NotAssessedCode.LastStretchUnmeasured] = (
             "{object} from {mod} leaves only a {width}-unit opening on the {side} of {target}.",
@@ -541,8 +553,8 @@ public sealed record NotAssessedReason
             "The only way found in this load order from where {actor} starts to {target} passes the closed door {object}.",
             "Whether {actor} opens that door on the way depends on how the game's pathfinding treats closed doors."),
         [NotAssessedCode.ReservationUnmeasured] = (
-            "{target} is claimed by {actor}, who can no longer reach it in this load order.",
-            "Whether the game keeps {target} closed to the player while it is claimed depends on how the game holds a claimed seat."),
+            "{target} [is|are] claimed by {actor}, who can no longer reach [it|them] in this load order.",
+            "Whether the game keeps {target} closed to the player while [it is|they are] claimed depends on how the game holds a claimed seat."),
         [NotAssessedCode.PlayerStepUnmeasured] = (
             "The way to {target} climbs a {height}-unit step by {object}.",
             "Whether the player can step up that high depends on the highest step the game lets the player walk up."),
@@ -574,7 +586,7 @@ public sealed record NotAssessedReason
             "The nearest place the player can stand to {target} is {distance} units from it.",
             "Whether the player can use {target} from that far depends on how far the game lets the player reach."),
         [NotAssessedCode.PickLineStopUnmeasured] = (
-            "{object} from {mod} stands between {target} and every place the player can stand near it.",
+            "{object} from {mod} stands between {target} and every place the player can stand near [it|them].",
             "Whether it stops the player aiming at {target} depends on which objects the game's aim line stops at."),
         [NotAssessedCode.SmallerOpeningsUnresolved] = (
             "Every straight line from where the player can stand to {target} passes openings narrower than {width} units, and no line through them was proved clear or blocked.",
@@ -625,8 +637,8 @@ public sealed record NotAssessedReason
             "The navmesh triangle in front of {target}, in {place}, is too small to hold a place where an NPC stands.",
             "Whether an NPC reaches {target} depends on where the game lets it stand to use the door."),
         [NotAssessedCode.NpcUsePointOffWalkingGround] = (
-            "{target} stands where there is no navmesh, in {place}.",
-            "Whether an NPC uses it from the navmesh nearby depends on how far from its navmesh the game lets an NPC go to use it."),
+            "{target} [stands|stand] where there is no navmesh, in {place}.",
+            "Whether an NPC uses [it|them] from the navmesh nearby depends on how far from its navmesh the game lets an NPC go to use [it|them]."),
         [NotAssessedCode.NpcStartOnNarrowNavmesh] = (
             "{actor} starts at {start} on navmesh only {width} units wide, and nothing stands over it.",
             "Whether {actor} then walks to {target} depends on how the game moves an actor from navmesh that narrow."),
@@ -647,15 +659,15 @@ public sealed record NotAssessedReason
             "Whether undoing {unit} would bring {target} back depends on that change."),
         [NotAssessedCode.BaselineNotMeasured] = (
             "The setup with {mod} and its masters alone could not be built: {why}.",
-            "Whether {target} was within reach before the other mods were added depends on that setup."),
+            "Whether {target} [was|were] within reach before the other mods were added depends on that setup."),
         [NotAssessedCode.OutdoorTarget] = (
-            "{target} stands outdoors in {place}, and outdoors this scan follows only the approach to load doors.",
-            "Whether {target} can be reached depends on the open ground round it."),
+            "{target} [stands|stand] outdoors in {place}, and outdoors this scan follows only the approach to load doors.",
+            "Whether {target} can be reached depends on the open ground round [it|them]."),
         [NotAssessedCode.EntrySideSenseUnmeasured] = (
-            "{target} lets a sitter in from the sides its entry flags name ({sides}).",
-            "Whether those are the sides the game uses depends on which side of the seat the game reads each flag as."),
+            "{target} [lets|let] a sitter in from the sides [its|their] entry flags name ({sides}).",
+            "Whether those are the sides the game uses depends on which side of [the|each] seat the game reads each flag as."),
         [NotAssessedCode.SeatOpenSideUnmeasured] = (
-            "{object} from {mod} stands in front of {target}, across the entry its markers allow; the space on its {side} is still open.",
+            "{object} from {mod} stands in front of {target}, across the [entry its|entries their] markers allow; the space on [its|their] {side} is still open.",
             "Whether a sitter still sits down there depends on how the game places the sitter; " + AccessSentences.LabFrontBox + "."),
         [NotAssessedCode.EarlierScanWithoutValues] = (
             "The earlier scan recorded {recorded}.",
