@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
@@ -15,13 +14,7 @@ public static class AccessEndStatesRun
     public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration, string MarkerTable,
                                IReadOnlySet<string>? Cells, string? Readings, TimeSpan? Budget);
 
-    const string RoomsHead = "room\tplace\tuses\tseconds\tof those, explaining\tstopped";
-    const string UsesHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tNPCs it speaks for\tstate\tstep\treason\tsentence\tearlier setup\topen in";
-    const string ActorsHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tNPC\tits name\tbody\trace height\town height\tplaced scale\ttied to the use by\twhy not read\thead room for this NPC alone";
-    const string WalksHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tstate\tsetup\twalk ended by\tstarts\tstarts on walking ground\tgap\tsolids at the edge (plugin, underside, top)\tthe named NPC starts in\tdoors on its way (left open: not examined)";
-    const string StartsHead = "room\tplace\tuse\tstart\tstart reference\tat\tobject\tits plugin\tform\tmodel\twhere\toverlap\tbody radius\tunderside\ttop\tsize x\tsize y\tsize z\tclear with the measured head room";
 
-    const string PlacesHead = "room\tplace\tstart\tkey\tx\ty\tz\tthe check found walking ground\tit looked this far up and down\tnearest triangle straight up or down\tnearest edge in that height range\tnearest edge at any height\tits height over the start\tnavmesh from\tnavmesh to";
 
     /// <summary>Every use by a named NPC in the rooms in question: where the NPC is placed, and the first room its walk could go through that
     /// has more than one door into the same next room, by the records alone (a door is counted whether or not a walk gets to it).</summary>
@@ -54,7 +47,7 @@ public static class AccessEndStatesRun
 
     internal static string N(float? v) => v is { } f ? f.ToString("0.#", CultureInfo.InvariantCulture) : "-";
     /// <summary>A cell of a table: no tab and no line break in it.</summary>
-    internal static string T(string? s) => s is null ? "-" : Regex.Replace(s, @"\s+", " ");
+    internal static string T(string? s) => AccessEndStateTables.Cell(s);
 
     public static (AccessRealScenes Source, AccessReadArmView View, AccessArmBuild Combined, AccessArmOrders Orders, AccessPluginReads Shared) Open(Input input, Action<string> log)
     {
@@ -83,8 +76,7 @@ public static class AccessEndStatesRun
         string of = Path.Combine(input.Output, "made-by.txt");
         if (File.Exists(of) && File.ReadAllText(of) != made)
             throw new InvalidDataException($"{input.Output} holds rooms judged by another build, calibration or load order; name an empty folder.");
-        // every table this run writes room by room, by name: no other file of the folder is read or changed
-        var tables = new[] { (rooms, RoomsHead), (uses, UsesHead), (walks, WalksHead), (starts, StartsHead), (places, PlacesHead), (actors, ActorsHead) };
+        var tables = AccessEndStateTables.Of(input.Output);
         var done = File.Exists(rooms) ? File.ReadLines(rooms).Skip(1).Select(l => l.Split('\t')[0]).ToHashSet(StringComparer.Ordinal) : [];
         int gone = AccessRoomTables.KeepRooms(tables, done);
         File.WriteAllText(of, made);
@@ -149,10 +141,7 @@ public static class AccessEndStatesRun
             var actorLines = new List<string>();
             var asked = ofRoom.ToLookup(u => u.Use);
             foreach (var e in (res?.Ends ?? []).Where(e => e.Use.Outcome.Reason?.Code != NotAssessedCode.RunBudgetReached))
-                foreach (var a in asked[e.Use.Use].SelectMany(c => c.Actors ?? []))
-                    actorLines.Add($"{cell}\t{T(place)}\t{e.Use.Use.Action}\t{Named(e.Use.Use.Target)}\t{Named(e.Use.Use.ActorOrClass)}\t{T(e.Use.OriginName ?? e.Use.Use.OriginOrPackage)}\t{a.Actor}\t{T(a.Name)}\t{a.Body}\t{Exact(a.RaceHeight)}\t{Exact(a.OwnHeight)}\t{Exact(a.PlacedScale)}\t{a.Tie}\t{T(a.NotReadWhy)}\t"
-                                   + (AccessNpcBody.HeadRoomSpeaksFor(calibration, [a]).Code?.ToString() ?? "this body was measured"));
-            static string Exact(float? v) => v?.ToString("R", CultureInfo.InvariantCulture) ?? "-";
+                actorLines.AddRange(AccessEndStateTables.ActorLines(cell, place, e.Use, asked[e.Use.Use].SelectMany(c => c.Actors ?? []), Named, calibration));
             static string P3(Vector3? v) => v is { } p ? $"{N(p.X)} {N(p.Y)} {N(p.Z)}" : "-";
             File.AppendAllLines(places, (res?.Starts ?? []).Select(s => s.Place).Select(s => $"{cell}\t{T(place)}\t{s.Kind}\t{s.Start}\t{N(s.At.X)}\t{N(s.At.Y)}\t{N(s.At.Z)}\t{(s.Found ? "yes" : "no")}\t{N(s.Within)}\t{N(s.Straight)}\t{N(s.Beside)}\t"
                                                                                                + $"{N(s.BesideAnyHeight?.Plan)}\t{N(s.BesideAnyHeight?.Height)}\t{P3(s.Navmesh?.Min)}\t{P3(s.Navmesh?.Max)}"));
