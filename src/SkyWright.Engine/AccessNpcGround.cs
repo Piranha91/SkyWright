@@ -459,15 +459,29 @@ public sealed class AccessNpcGround
     }
 
     /// <summary>Whether a solid's own collision crosses the step between two samples, from just over the floor to an NPC's height.</summary>
-    bool Crosses(int owner, int from, int to)
+    bool Crosses(int owner, int from, int to) => Array.IndexOf(Crossing(from, to), owner) >= 0;
+
+    int[] Crossing(int from, int to)
     {
         var (a, b) = (_samples[from].P, _samples[to].P);
         float feet = MathF.Max(a.Z, b.Z);
-        return Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, feet + 1, feet + AccessNpcBody.StandingUnit).Any(h => Scene.Collision.Triangles[h.Triangle].Owner == owner);
+        StepsRead++;
+        return [.. Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, feet + 1, feet + AccessNpcBody.StandingUnit).Select(h => Scene.Collision.Triangles[h.Triangle].Owner).Distinct()];
     }
 
-    IEnumerable<int> StepsPast(int k, int owner) =>
-        Neighbours(k).Where(n => MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= Body(AccessPass.Generous).StepUp && MayStep(k, n, AccessPass.Generous) && !Crosses(owner, k, n));
+    /// <summary>The steps out of a sample the links and the step allow, each with every solid that crosses it: read from the collision once,
+    /// whichever solid is asked about.</summary>
+    (int To, int[] Crossed)[] StepsFrom(int k) => (_stepsFrom ??= new (int, int[])[]?[_samples.Count])[k] ??=
+        [.. Neighbours(k).Where(n => MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= Body(AccessPass.Generous).StepUp && MayStep(k, n, AccessPass.Generous)).Select(n => (n, Crossing(k, n)))];
+    (int To, int[] Crossed)[]?[]? _stepsFrom;
+
+    /// <summary>How many steps were read from the collision to tell which solids cross them.</summary>
+    internal int StepsRead { get; private set; }
+
+    IEnumerable<int> StepsPast(int k, int owner)
+    {
+        foreach (var (to, crossed) in StepsFrom(k)) if (Array.IndexOf(crossed, owner) < 0) yield return to;
+    }
 
     readonly Dictionary<int, float?> _depthAcross = new();
     /// <summary>How deep a solid is along the way it closes; null where it closes none: the walking ground on its two sides is still
@@ -500,12 +514,43 @@ public sealed class AccessNpcGround
     public bool CutsOff(int owner, IReadOnlySet<int> inside, IReadOnlyCollection<int> to)
     {
         if (to.Count == 0 || to.Any(inside.Contains)) return false;
-        var goal = to.ToHashSet(); var seen = new HashSet<int>(inside); var q = new Queue<int>(inside);
+        var past = PastSolid(owner, inside);
+        return !to.Any(k => past[k]);
+    }
+
+    /// <summary>The samples got to from <paramref name="inside"/> with this solid alone in the way: the uses of a room whose NPCs reach the same
+    /// ground ask it of the same solids, so it is walked once for each. Kept under this room's own copy of what is in
+    /// <paramref name="inside"/>, never under the caller's set, which the caller may fill again with other samples.</summary>
+    System.Collections.BitArray PastSolid(int owner, IReadOnlySet<int> inside)
+    {
+        int from = StartedFrom(inside);
+        if (_pastSolid.TryGetValue((owner, from), out var known)) return known;
+        WaysWalked++;
+        var seen = new System.Collections.BitArray(_startedFrom[from].Has); var q = new Queue<int>(inside);
         while (q.Count > 0)
             foreach (var n in StepsPast(q.Dequeue(), owner))
-                if (seen.Add(n)) { if (goal.Contains(n)) return false; q.Enqueue(n); }
-        return true;
+                if (!seen[n]) { seen[n] = true; q.Enqueue(n); }
+        return _pastSolid[(owner, from)] = seen;
     }
+    readonly Dictionary<(int Owner, int From), System.Collections.BitArray> _pastSolid = new();
+
+    /// <summary>The number of the kept copy that holds exactly the samples of <paramref name="inside"/>, compared sample by sample.</summary>
+    int StartedFrom(IReadOnlySet<int> inside)
+    {
+        for (int i = 0; i < _startedFrom.Count; i++)
+        {
+            var (count, has) = _startedFrom[i];
+            if (count == inside.Count && inside.All(k => has[k])) return i;
+        }
+        var copy = new System.Collections.BitArray(_samples.Count);
+        foreach (var k in inside) copy[k] = true;
+        _startedFrom.Add((inside.Count, copy));
+        return _startedFrom.Count - 1;
+    }
+    readonly List<(int Count, System.Collections.BitArray Has)> _startedFrom = new();
+
+    /// <summary>How many walks past one solid were made.</summary>
+    internal int WaysWalked { get; private set; }
 
     /// <summary>What the calibration answers for a collision layer and this walk: a row whose answer holds only under the
     /// conditions of its trials is open for a walk that does not state them.</summary>

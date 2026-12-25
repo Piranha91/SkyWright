@@ -235,4 +235,54 @@ public class AccessWallPerObjectTests
         Assert.Equal((AccessStep.OnTheWay, NotAssessedCode.NpcWayClosedUnmeasured), (o.Step, o.Reason!.Code));
         Assert.Equal((s.Name(wardrobe), "65", s.Name(bed)), (o.Reason.Parts["object"], o.Reason.Parts["depth"], o.Reason.Parts["target"]));
     }
+
+    /// <summary>What closes a way is asked of every solid beside it, for every use of the room. The steps of the room are read from the collision
+    /// once, whichever solid is asked about and however often, and each solid still gets its own answer.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_steps_of_a_room_are_read_once_however_many_solids_and_uses_ask_what_closes_the_way(bool secondWay)
+    {
+        var (s, chair, mod, wardrobe) = Room("Wo9", secondWay: secondWay);
+        using var _s = s;
+        var view = new FixtureSceneSource(s, [s.F.Master, mod], []).Build(AccessArms.Combined, []).View!;
+        var g = new AccessNpcGround(view.Scene(chair.Room!.Cell.ToString())!, Scene.Calibration(Cal.Test), (AccessBand?)null);
+        int[] solids = [g.Scene.Refs.Single(r => r.Key == wardrobe.Key).Index, g.Scene.Refs.Single(r => r.Key == chair.Key).Index, -1];   // -1: no solid, the navmesh alone
+        var west = g.Near(new Vector3(200, 150, 0), 24, 64); var east = g.Near(new Vector3(900, 256, 0), 24, 64);
+        Assert.NotEmpty(west); Assert.NotEmpty(east);
+        var inside = west.ToHashSet(); Assert.DoesNotContain(east, inside.Contains);   // the start alone, so that the walk itself has to get there
+        bool[] Ask(IReadOnlySet<int> from, List<int> to) => [.. solids.Select(o => g.CutsOff(o, from, to))];
+        bool[] expected = [!secondWay, false, false];
+        Assert.Equal(expected, Ask(inside, east));
+        int read = g.StepsRead;
+        Assert.InRange(read, 1, 4 * g.Samples.Count);
+        Assert.Equal(3, g.WaysWalked);   // one for each
+        // the same ground as another set, and another goal beyond the solid: nothing is read again
+        Assert.Equal(expected, Ask(inside.ToHashSet(), east));
+        Assert.Equal(expected, Ask(inside, g.Near(new Vector3(800, 100, 0), 24, 64)));
+        Assert.Equal((read, 3), (g.StepsRead, g.WaysWalked));
+        // another place to start from has its own answer
+        Assert.Equal([false, false, false], Ask(new HashSet<int>(g.Near(new Vector3(800, 100, 0), 24, 64)), east));
+        Assert.Equal((read, 6), (g.StepsRead, g.WaysWalked));
+    }
+
+    /// <summary>One set filled again with other samples is another place to start from: the answer for what it held before is not given.</summary>
+    [Fact]
+    public void A_set_of_samples_filled_again_gets_the_answer_of_what_it_holds_now()
+    {
+        var (s, chair, mod, wardrobe) = Room("Wo10");
+        using var _s = s;
+        var view = new FixtureSceneSource(s, [s.F.Master, mod], []).Build(AccessArms.Combined, []).View!;
+        var g = new AccessNpcGround(view.Scene(chair.Room!.Cell.ToString())!, Scene.Calibration(Cal.Test), (AccessBand?)null);
+        int solid = g.Scene.Refs.Single(r => r.Key == wardrobe.Key).Index;
+        var east = g.Near(new Vector3(900, 256, 0), 24, 64); var other = g.Near(new Vector3(800, 100, 0), 24, 64); var west = g.Near(new Vector3(200, 100, 0), 24, 64);
+        west = west[..5]; other = other[..5]; Assert.NotEmpty(east);   // as many samples, so that only which they are tells them apart
+        var set = west.ToHashSet();
+        Assert.True(g.CutsOff(solid, set, east));
+        set.Clear(); set.UnionWith(other);
+        Assert.False(g.CutsOff(solid, set, east));
+        set.Clear(); set.UnionWith(west);
+        Assert.True(g.CutsOff(solid, set, east));
+        Assert.Equal(2, g.WaysWalked);
+    }
 }
