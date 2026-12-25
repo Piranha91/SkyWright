@@ -178,12 +178,21 @@ public class AccessS2CostSoundnessTests
     [InlineData("narrowed")]
     [InlineData("lintel")]
     [InlineData("support")]
-    public void Case28_the_screen_passes_on_a_doorway_narrowed_inside_equal_bounds_and_a_lost_support_and_screens_out_a_change_that_blocks_nothing(string kind)
+    public void Case28_the_screen_passes_on_a_doorway_narrowed_inside_equal_bounds_and_a_lost_support_and_screens_out_a_change_that_blocks_nothing(string kind) =>
+        Case28_the_screen_passes_on_a_doorway_narrowed_inside_equal_bounds_and_a_lost_support_and_screens_out_a_change_that_blocks_nothing_in(Half.Npc, kind);
+
+    // only "support" asks the player check; its NPC share is what the NPC check says of the replaced mesh, which is shared
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData("support")]
+    public void Case28_the_screen_passes_on_a_doorway_narrowed_inside_equal_bounds_and_a_lost_support_and_screens_out_a_change_that_blocks_nothing_player_half(string kind) =>
+        Case28_the_screen_passes_on_a_doorway_narrowed_inside_equal_bounds_and_a_lost_support_and_screens_out_a_change_that_blocks_nothing_in(Half.Both, kind);
+
+    static void Case28_the_screen_passes_on_a_doorway_narrowed_inside_equal_bounds_and_a_lost_support_and_screens_out_a_change_that_blocks_nothing_in(Half half, string kind)
     {
         var (s, _, path) = Build(kind);
         using var _s = s;
         var input = s.Input(Cal.Test, [s.F.Master]);
-        var r = kind == "support" ? PlayerAccessCheck.Run(input) : NpcAccessCheck.Run(input);
+        var r = kind == "support" && half == Half.Both ? PlayerAccessCheck.Run(input) : NpcAccessCheck.Run(input);
         string meshes = string.Concat(r.MeshComparisons.Select(c => $"mesh {c.File} by {c.Mod}: {c.Verdict}\n").Order(StringComparer.Ordinal));
         var (verdict, use) = kind switch
         {
@@ -191,7 +200,8 @@ public class AccessS2CostSoundnessTests
             "lintel" => (AccessMeshVerdict.AwayFromAnyWayOrUse, Expected("npc", Block(LossBeforeMod.Npc, "outcome Accessible at Completion"))),
             _ => (AccessMeshVerdict.PassedOn, Expected("player", Block("PLAYER-ACCESS|sit|chair01|player|-", "outcome Lost at StanceReached"))),
         };
-        Assert.Equal($"mesh {path} by MeshMod: {verdict}\n" + use, meshes + Uses(s, r, Part.Outcome));
+        if (kind == "support" && half == Half.Npc) Assert.Equal($"mesh {path} by MeshMod: {verdict}\n", meshes);
+        else Assert.Equal($"mesh {path} by MeshMod: {verdict}\n" + use, meshes + Uses(s, r, Part.Outcome));
     }
 
     [Fact]

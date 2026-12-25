@@ -37,7 +37,7 @@ public sealed record AccessRun(AccessCheckResult Npc, AccessCheckResult Player, 
 
 /// <summary>A synthetic scene: the fixture, labels for its records (used in the rendering in place of FormKeys), and the
 /// standard hall most cases start from.</summary>
-public sealed class Scene : IDisposable
+public sealed partial class Scene : IDisposable
 {
     public readonly AccessFixture F;
     readonly Dictionary<string, string> _labels = new(StringComparer.OrdinalIgnoreCase);
@@ -401,7 +401,7 @@ public sealed class Scene : IDisposable
 }
 
 /// <summary>Builds the expected rendering line by line, in the rendering's order and form.</summary>
-public sealed class Expect
+public sealed partial class Expect
 {
     readonly List<string> _warnings = new(), _rows = new();
     readonly List<(int N, string Line)> _npc = new(), _player = new();

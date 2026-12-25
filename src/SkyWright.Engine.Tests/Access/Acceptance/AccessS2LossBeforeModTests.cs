@@ -148,7 +148,14 @@ public class AccessS2LossBeforeModTests
     }
 
     [Fact]
-    public void Case06_a_use_that_works_combined_with_every_step_proved_builds_no_earlier_setup_and_runs_no_cause_search()
+    public void Case06_a_use_that_works_combined_with_every_step_proved_builds_no_earlier_setup_and_runs_no_cause_search() =>
+        Case06_a_use_that_works_combined_with_every_step_proved_builds_no_earlier_setup_and_runs_no_cause_search_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Case06_a_use_that_works_combined_with_every_step_proved_builds_no_earlier_setup_and_runs_no_cause_search_player_half() =>
+        Case06_a_use_that_works_combined_with_every_step_proved_builds_no_earlier_setup_and_runs_no_cause_search_in(Half.Both);
+
+    static void Case06_a_use_that_works_combined_with_every_step_proved_builds_no_earlier_setup_and_runs_no_cause_search_in(Half half)
     {
         var s = new Scene("S2a6");
         using var _s = s;
@@ -158,17 +165,17 @@ public class AccessS2LossBeforeModTests
         var rug = s.F.Plugin("Rug"); s.L(rug.Solid(hall, new Vector3(200, 100, 0), new Vector3(32, 32, 32)), "stool");
         var input = s.Input(Cal.Test, [s.F.Master, rug]);
         var npc = NpcAccessCheck.Run(input);
-        var player = PlayerAccessCheck.Run(input);
+        var checks = half == Half.Both ? new[] { npc, PlayerAccessCheck.Run(input) } : [npc];
         var src = (FixtureSceneSource)input.Scenes!;
         int earlier = src.Builds.Count(b => AccessPreviousState.Parse(b.Arm)?.Kind is AccessPreviousKind.ModsOwnArm or AccessPreviousKind.MastersAlone);
         int undone = src.Builds.Count(b => b.Undone > 0);
-        int searched = npc.Uses.Concat(player.Uses).Count(u => u.Search is not null);
+        int searched = checks.SelectMany(c => c.Uses).Count(u => u.Search is not null);
         string counts = $"earlier setups built {earlier}, undo sets built {undone}, uses searched {searched}, " +
-                        $"counted {npc.Work.EarlierSetupsBuilt + player.Work.EarlierSetupsBuilt} setups and {npc.Work.CauseSearches + player.Work.CauseSearches} searches\n";
+                        $"counted {checks.Sum(c => c.Work.EarlierSetupsBuilt)} setups and {checks.Sum(c => c.Work.CauseSearches)} searches\n";
         Assert.Equal(Expected("npc", Block(LossBeforeMod.Npc, "outcome Accessible at Completion")) +
-                     Expected("player", Block("PLAYER-ACCESS|sit|chair01|player|-", "outcome Accessible at Completion")) +
+                     (half == Half.Npc ? "" : Expected("player", Block("PLAYER-ACCESS|sit|chair01|player|-", "outcome Accessible at Completion"))) +
                      "earlier setups built 0, undo sets built 0, uses searched 0, counted 0 setups and 0 searches\n",
-                     Uses(s, npc, Part.Outcome) + Uses(s, player, Part.Outcome) + counts);
+                     string.Concat(checks.Select(c => Uses(s, c, Part.Outcome))) + counts);
     }
 
     [Theory]

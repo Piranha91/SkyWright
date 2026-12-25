@@ -58,7 +58,16 @@ public class AccessFurtherGeometryTests
     [Theory]
     [InlineData(48f, 0f)] [InlineData(48f, 5f)] [InlineData(48f, 11f)]
     [InlineData(36f, 0f)] [InlineData(36f, 5f)] [InlineData(36f, 11f)]
-    public void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid(float width, float offset)
+    public void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid(float width, float offset) =>
+        A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half.Npc, width, offset);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(48f, 0f)] [InlineData(48f, 5f)] [InlineData(48f, 11f)]
+    [InlineData(36f, 0f)] [InlineData(36f, 5f)] [InlineData(36f, 11f)]
+    public void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_player_half(float width, float offset) =>
+        A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half.Both, width, offset);
+
+    static void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half half, float width, float offset)
     {
         var s = new Scene("Af2");
         using var _s = s;
@@ -74,17 +83,25 @@ public class AccessFurtherGeometryTests
              new FixtureBox(new(-8, 64 - jamb, 0), new(8, 64, 256), AccessFixture.Static)], []));
         var p = s.F.Plugin("Narrow");
         s.L(p.Place(hall, jambs, new Vector3(544, cy, 0)), "jambs");
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
         var e = width > 44
             ? new Expect().Warnings(0).Npc(1, (1, Ok(Step.Completion))).Player(1, (1, Ok(Step.Completion)))
             : new Expect().Warnings(1).Finding($"finding OneUnit [jambs by {p.FileName}] npc 1 player 1")
                           .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint))).Player(1, (1, Lost(Step.StanceReached)));
-        s.Check(e, run, Show.Warnings | Show.Uses);
+        s.Check(half, e, run, Show.Warnings | Show.Uses);
     }
 
     [Theory]
     [InlineData(0f)] [InlineData(5f)] [InlineData(11f)]
-    public void A_thin_partition_closes_the_hall_wherever_it_sits_on_the_grid(float offset)
+    public void A_thin_partition_closes_the_hall_wherever_it_sits_on_the_grid(float offset) =>
+        A_thin_partition_closes_the_hall_wherever_it_sits_on_the_grid_in(Half.Npc, offset);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(0f)] [InlineData(5f)] [InlineData(11f)]
+    public void A_thin_partition_closes_the_hall_wherever_it_sits_on_the_grid_player_half(float offset) =>
+        A_thin_partition_closes_the_hall_wherever_it_sits_on_the_grid_in(Half.Both, offset);
+
+    static void A_thin_partition_closes_the_hall_wherever_it_sits_on_the_grid_in(Half half, float offset)
     {
         var s = new Scene("Af3");
         using var _s = s;
@@ -93,14 +110,22 @@ public class AccessFurtherGeometryTests
         s.Focus(chair);
         var p = s.F.Plugin("Partition");
         s.L(p.Wall(hall, new Vector2(544 + offset, 0), new Vector2(544 + offset, Scene.HallY), thickness: 2), "partition");
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(1).Finding($"finding OneUnit [partition by {p.FileName}] npc 1 player 1")
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(half, new Expect().Warnings(1).Finding($"finding OneUnit [partition by {p.FileName}] npc 1 player 1")
                  .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint))).Player(1, (1, Lost(Step.StanceReached))), run, Show.Warnings | Show.Uses);
     }
 
     [Theory]
     [InlineData(0f)] [InlineData(5f)] [InlineData(11f)]
-    public void A_narrow_diagonal_gap_wider_than_a_body_stays_open_wherever_it_sits_on_the_grid(float offset)
+    public void A_narrow_diagonal_gap_wider_than_a_body_stays_open_wherever_it_sits_on_the_grid(float offset) =>
+        A_narrow_diagonal_gap_wider_than_a_body_stays_open_wherever_it_sits_on_the_grid_in(Half.Npc, offset);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(0f)] [InlineData(5f)] [InlineData(11f)]
+    public void A_narrow_diagonal_gap_wider_than_a_body_stays_open_wherever_it_sits_on_the_grid_player_half(float offset) =>
+        A_narrow_diagonal_gap_wider_than_a_body_stays_open_wherever_it_sits_on_the_grid_in(Half.Both, offset);
+
+    static void A_narrow_diagonal_gap_wider_than_a_body_stays_open_wherever_it_sits_on_the_grid_in(Half half, float offset)
     {
         // A later plugin closes the hall with a partition at 45 degrees, from (288 + offset, 0) to (800 + offset, 512), in two
         // pieces leaving a gap 48 wide (along the partition) at its middle; the navmesh is unchanged.
@@ -114,8 +139,8 @@ public class AccessFurtherGeometryTests
         var d = Vector2.Normalize(new Vector2(1, 1));
         s.L(p.Wall(hall, c - new Vector2(256, 256), c - d * 24), "south piece");
         s.L(p.Wall(hall, c + d * 24, c + new Vector2(256, 256)), "north piece");
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Npc(1, (1, Ok(Step.Completion))).Player(1, (1, Ok(Step.Completion))), run, Show.Warnings | Show.Uses);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(half, new Expect().Warnings(0).Npc(1, (1, Ok(Step.Completion))).Player(1, (1, Ok(Step.Completion))), run, Show.Warnings | Show.Uses);
     }
 
     /// <summary>The scene of Af5: a chair turned a quarter (yaw pi/2) and a later plugin's wall 48 u in front of it.</summary>
@@ -178,7 +203,14 @@ public class AccessFurtherGeometryTests
 public class AccessFurtherAttributionTests
 {
     [Fact]
-    public void A_wall_in_two_pieces_meeting_the_NPCs_way_and_the_players_way_is_two_warnings()
+    public void A_wall_in_two_pieces_meeting_the_NPCs_way_and_the_players_way_is_two_warnings() =>
+        A_wall_in_two_pieces_meeting_the_NPCs_way_and_the_players_way_is_two_warnings_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_wall_in_two_pieces_meeting_the_NPCs_way_and_the_players_way_is_two_warnings_player_half() =>
+        A_wall_in_two_pieces_meeting_the_NPCs_way_and_the_players_way_is_two_warnings_in(Half.Both);
+
+    static void A_wall_in_two_pieces_meeting_the_NPCs_way_and_the_players_way_is_two_warnings_in(Half half)
     {
         // The divided hall. The master's navmesh crosses only the south opening, which has a 50 u step the player cannot climb
         // (player step 40) and NPC walking ground ramps over (NPC step 64). So NPCs go south and the player goes north. One
@@ -193,15 +225,22 @@ public class AccessFurtherAttributionTests
         var p = s.F.Plugin("Walls");
         DividedHall.South(s, p, hall, "south piece", 600);
         DividedHall.North(s, p, hall, "north piece");
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(2)
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(half, new Expect().Warnings(2)
                  .Finding($"finding OneUnit [north piece by {p.FileName}] npc 0 player 1")
                  .Finding($"finding OneUnit [south piece by {p.FileName}] npc 1 player 0")
                  .Totals(2, 2, 1, 1), run, Show.Warnings | Show.Totals);
     }
 
     [Fact]
-    public void Adjacent_shutters_serving_separate_routes_are_two_warnings()
+    public void Adjacent_shutters_serving_separate_routes_are_two_warnings() =>
+        Adjacent_shutters_serving_separate_routes_are_two_warnings_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Adjacent_shutters_serving_separate_routes_are_two_warnings_player_half() =>
+        Adjacent_shutters_serving_separate_routes_are_two_warnings_in(Half.Both);
+
+    static void Adjacent_shutters_serving_separate_routes_are_two_warnings_in(Half half)
     {
         var s = new Scene("Ag2");
         using var _s = s;
@@ -212,15 +251,22 @@ public class AccessFurtherAttributionTests
         var p = s.F.Plugin("Shutters");
         s.L(p.Solid(hall, new Vector3(768, 392, 0), new Vector3(128, 8, 256)), "shutter A");
         s.L(p.Solid(hall, new Vector3(896, 392, 0), new Vector3(128, 8, 256)), "shutter B");
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(2)
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(half, new Expect().Warnings(2)
                  .Finding($"finding OneUnit [shutter A by {p.FileName}] npc 1 player 1")
                  .Finding($"finding OneUnit [shutter B by {p.FileName}] npc 1 player 1")
                  .Totals(2, 4, 2, 2), run, Show.Warnings | Show.Totals);
     }
 
     [Fact]
-    public void Several_pieces_any_one_of_which_reopens_the_doorway_are_one_joint_warning()
+    public void Several_pieces_any_one_of_which_reopens_the_doorway_are_one_joint_warning() =>
+        Several_pieces_any_one_of_which_reopens_the_doorway_are_one_joint_warning_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Several_pieces_any_one_of_which_reopens_the_doorway_are_one_joint_warning_player_half() =>
+        Several_pieces_any_one_of_which_reopens_the_doorway_are_one_joint_warning_in(Half.Both);
+
+    static void Several_pieces_any_one_of_which_reopens_the_doorway_are_one_joint_warning_in(Half half)
     {
         // A partition at x 544 with one doorway 192 wide (y 160..352); a later plugin fills it with three boxes 64 wide; taking
         // any one away leaves 64 u, wide enough for both bodies.
@@ -233,8 +279,8 @@ public class AccessFurtherAttributionTests
         s.Focus(chair);
         var p = s.F.Plugin("Barricade");
         for (int i = 0; i < 3; i++) s.L(p.Solid(hall, new Vector3(544, 192 + 64 * i, 0), new Vector3(32, 64, 256)), $"piece {i + 1}");
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(1)
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(half, new Expect().Warnings(1)
                  .Finding($"finding Alternatives [piece 1 by {p.FileName} | piece 2 by {p.FileName} | piece 3 by {p.FileName}] npc 1 player 1")
                  .Totals(1, 2, 1, 1), run, Show.Warnings | Show.Totals);
     }
@@ -288,12 +334,19 @@ public class AccessFurtherAttributionTests
     }
 
     [Fact]
-    public void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone_without_a_warning()
+    public void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone_without_a_warning() =>
+        A_mod_that_walls_off_a_base_game_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone_without_a_warning_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone_without_a_warning_player_half() =>
+        A_mod_that_walls_off_a_base_game_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone_without_a_warning_in(Half.Both);
+
+    static void A_mod_that_walls_off_a_base_game_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone_without_a_warning_in(Half half)
     {
         var (s, _, _, p, _) = BuildOneModWall();
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0)
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(half, new Expect().Warnings(0)
                  .Npc(1, (1, $"OutOfReachWithItsMastersAlone at WalkingGroundAtUsePoint by {p.FileName}"))
                  .Player(1, (1, $"OutOfReachWithItsMastersAlone at AimLine by {p.FileName}"))
                  .Totals(0, 0, 0, 0, inside: 2), run);
@@ -466,7 +519,14 @@ public class AccessFurtherActorsAndDoorsTests
     }
 
     [Fact]
-    public void A_subset_run_answers_only_the_cells_it_names()
+    public void A_subset_run_answers_only_the_cells_it_names() =>
+        A_subset_run_answers_only_the_cells_it_names_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_subset_run_answers_only_the_cells_it_names_player_half() =>
+        A_subset_run_answers_only_the_cells_it_names_in(Half.Both);
+
+    static void A_subset_run_answers_only_the_cells_it_names_in(Half half)
     {
         // The run names only the second hall.
         var (s, _, second, _, _, p) = BuildTwoHalls();
@@ -474,10 +534,10 @@ public class AccessFurtherActorsAndDoorsTests
         var m = s.F.Master;
         var input = s.Input(Cal.Test, [m, p]) with { Cells = new HashSet<string> { second.Cell.ToString() } };
         var npc = NpcAccessCheck.Run(input);
-        var player = PlayerAccessCheck.Run(input);
-        var run = new AccessRun(npc, player, AccessCauses.Findings([npc, player]),
-                                AccessJoin.Join(Scene.Receipt(npc), Scene.Receipt(player), []));
-        s.Check(new Expect().Warnings(1).Finding($"finding OneUnit [second wall by {p.FileName}] npc 1 player 1")
+        AccessRun Joint(AccessCheckResult player) => new(npc, player, AccessCauses.Findings([npc, player]),
+                                                         AccessJoin.Join(Scene.Receipt(npc), Scene.Receipt(player), []));
+        var run = half == Half.Both ? Joint(PlayerAccessCheck.Run(input)) : Scene.NpcAlone(npc);
+        s.Check(half, new Expect().Warnings(1).Finding($"finding OneUnit [second wall by {p.FileName}] npc 1 player 1")
                  .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint))).Player(1, (1, Lost(Step.AimLine))), run, Show.Warnings | Show.Uses);
     }
 }

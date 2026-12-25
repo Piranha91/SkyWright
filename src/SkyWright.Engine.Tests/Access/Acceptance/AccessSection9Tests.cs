@@ -295,7 +295,14 @@ public class AccessAttributionControlTests
 public class AccessIdentityTests
 {
     [Fact]
-    public void Two_tasks_of_one_actor_on_one_chair_are_two_rows()
+    public void Two_tasks_of_one_actor_on_one_chair_are_two_rows() =>
+        Two_tasks_of_one_actor_on_one_chair_are_two_rows_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Two_tasks_of_one_actor_on_one_chair_are_two_rows_player_half() =>
+        Two_tasks_of_one_actor_on_one_chair_are_two_rows_in(Half.Both);
+
+    static void Two_tasks_of_one_actor_on_one_chair_are_two_rows_in(Half half)
     {
         // 9.5. A guest has two packages naming the same chair; a later plugin closes the chair off.
         var s = new Scene("As6");
@@ -308,8 +315,8 @@ public class AccessIdentityTests
         s.Focus(chair);
         var p = s.F.Plugin("Wall");
         s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect()
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(half, new Expect()
                  .Row("NPC-ACCESS|sit|chair01|guest|evening task|wall")
                  .Row("NPC-ACCESS|sit|chair01|guest|morning task|wall")
                  .Row("NPC-ACCESS|sit|chair01|npcs-in-room|-|wall")

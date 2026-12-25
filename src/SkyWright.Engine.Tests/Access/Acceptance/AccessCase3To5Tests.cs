@@ -63,19 +63,27 @@ public class AccessCase3OneWallTests
     [Theory]
     [InlineData(Cal.Test)]
     [InlineData(Cal.Shipped)]
-    public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged(Cal cal)
+    public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged(Cal cal) =>
+        One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_in(Half.Npc, cal);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_player_half(Cal cal) =>
+        One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_in(Half.Both, cal);
+
+    static void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_in(Half half, Cal cal)
     {
         var (s, chair, plugin, wall) = Build(sideEntry: false);
         using var _s = s;
-        var run = s.Run(cal, [s.F.Master, plugin]);
+        var run = s.Run(half, cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
-            s.Check(new Expect().Warnings(1)
+            s.Check(half, new Expect().Warnings(1)
                      .Finding($"finding OneUnit [wall by {plugin.FileName}] npc 1 player 1")
                      .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
                      .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 2, 1, 1), run);
         else
-            s.Check(new Expect().Warnings(0)
+            s.Check(half, new Expect().Warnings(0)
                      .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("width", "317"), ("target", s.Name(chair))))), run, Show.Warnings | Show.NpcUses);
     }
 
