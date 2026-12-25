@@ -451,6 +451,6 @@ public sealed class AccessReadArmView : IAccessArmView
     {
         string? edid = null;
         if (_read.LastOf(reference) is { Interior: true } l && RefView(l.Cell).Of(reference) is { } v) edid = v.Base?.EditorId ?? v.Ref.EditorId;
-        return $"{edid ?? reference.ToString()} ({reference})";
+        return edid is null ? reference.ToString() : $"{edid} ({reference})";   // without an editor ID the reference is its own name, given once
     }
 }

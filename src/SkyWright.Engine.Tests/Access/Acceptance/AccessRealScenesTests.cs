@@ -158,6 +158,19 @@ public partial class AccessRealScenesTests
         Assert.Null(prev.ActorsOf(uses[0] with { Use = uses[0].Use with { Target = "000ABC:NotInstalled.esm" } }));
     }
 
+    /// <summary>A reference no editor ID is known for is named by its key once, not as "key (key)".</summary>
+    [Fact]
+    public void A_reference_without_an_editor_ID_is_named_by_its_key_once()
+    {
+        var (s, _, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var view = Inputs(s, [s.F.Master, strip]).Source.Build(AccessArms.Combined, []).View!;
+        Assert.Equal("000ABC:NotInstalled.esm", view.Name(FormKey.Factory("000ABC:NotInstalled.esm")));
+        var named = view.Name(chairs[0].Key);
+        Assert.EndsWith($" ({chairs[0].Key})", named, StringComparison.Ordinal);
+        Assert.NotEqual($"{chairs[0].Key} ({chairs[0].Key})", named);
+    }
+
     [Fact]
     public void Judging_one_room_lists_only_its_uses_and_still_reads_the_others()
     {
