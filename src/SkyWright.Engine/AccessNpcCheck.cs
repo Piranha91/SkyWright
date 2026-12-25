@@ -438,7 +438,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var named = Arm(AccessArms.Combined).View;
         var here = c.Actors?.Where(a => !elsewhere.Any(e => e.Actor == a.Actor)).ToList();
         return r with { TargetName = PlainName(named), PlaceName = named?.Place(c.Cell) is { } place && place != c.Cell ? place : null,
-                        SpeaksFor = here?.Count(a => a.KnownNpc), SpeaksForNotRead = here?.Count(a => !a.KnownNpc), NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged };
+                        SpeaksFor = here?.Count(a => a.KnownNpc), SpeaksForNotRead = here?.Count(a => !a.KnownNpc), NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged, DeadNotJudged = c.DeadNotJudged };
 
         // the view names an object "editor id (form key)", and its form key twice where it has no editor id
         string? PlainName(IAccessArmView? view) => FormKey.TryFactory(c.Use.Target, out var t) && view?.Name(t).Replace($" ({t})", "", StringComparison.Ordinal) is { Length: > 0 } plain
@@ -759,6 +759,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (c.ActorPlace is { } place && place.StartsWith("outdoors", StringComparison.Ordinal))
                     startWhy = NotAssessedReason.Of(NotAssessedCode.OriginNotFollowed, ("actor", view.Name(FormKey.Factory(use.ActorOrClass))), ("start", place), ("target", view.Name(target)));
                 else return new(NoPreviousUseKind.MissingInputs, null, null);
+            }
+            else if (c.Actors?.Any(a => a.Actor == actor && a.StartsDead) == true)
+            {
+                // a dead body walks nowhere, so where it lies is no start
+                offGround = NotAssessedReason.Of(NotAssessedCode.NpcStartsDead, ("actor", view.Name(actor)), ("start", view.Place(actorCell)), ("target", view.Name(target)));
+                foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous }) starts.Add((new AccessStart(AccessStartKind.NamedActor, use.ActorOrClass), [], pass));
             }
             else
             {

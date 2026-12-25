@@ -173,6 +173,20 @@ public class AccessWhoIsJudgedTests
         Assert.StartsWith($"This covers the walk to {s.Name(chair)} from where NPCs come in through ", Assert.Single(u.Covers), StringComparison.Ordinal);
     }
 
+    /// <summary>Puzzle rooms 00268C and 001B73: the one "NPC" of each lies dead inside a wall and an icicle, and 36 uses read "starts with its body
+    /// reaching into" them. A named NPC who starts dead is said to be dead, wherever the body lies.</summary>
+    [Fact]
+    public void A_named_NPC_who_starts_dead_has_no_start_and_the_sentence_says_dead()
+    {
+        var (s, chair, guest, mod, _) = FromElsewhere("Wj9");
+        using var _s = s;
+        s.UseHook = u => AccessActors.IsToken(u.Use.ActorOrClass) ? u : u with { Actors = [new AccessUseActor(guest.Key, s.Name(guest), 1.03f, 1, 1, AccessActorTie.Named) { StartsDead = true }] };
+        var u = Named(s, Run(s, s.F.Master, mod));
+        Assert.Equal((AccessOutcomeKind.NotAssessed, AccessStep.Start, NotAssessedCode.NpcStartsDead), (u.Outcome.Kind, u.Outcome.Step, u.Outcome.Reason?.Code));
+        Assert.Contains("is placed dead in Wj9Cellar", u.Outcome.Reason!.Sentence, StringComparison.Ordinal);
+        Assert.Empty(u.ReachedFrom);
+    }
+
     /// <summary>A creature stands in the room's cut-off part with the chair: it is listed apart, so it makes no way there.</summary>
     [Fact]
     public void An_actor_the_order_read_leaves_out_is_no_start()

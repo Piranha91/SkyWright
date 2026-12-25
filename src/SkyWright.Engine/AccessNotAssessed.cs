@@ -45,6 +45,8 @@ public enum NotAssessedCode
     /// <summary>A named NPC placed in a room and switched off there when the room loads: it has no start to measure a walk from, before or
     /// now, and a quest or a script may switch it on later.</summary>
     NpcNotThereAtLoad,
+    /// <summary>A named NPC whose placed record says it starts dead: it walks nowhere, unless a script raises it.</summary>
+    NpcStartsDead,
     /// <summary>An object floating as low over the navmesh as the NPC floating-wall row leaves open (turn 6 ruling 4).</summary>
     NpcFloatWallUnmeasured,
     /// <summary>A solid over the way stops the strict body and the generous body walks under it (plan 13.39 (2)): how much head
@@ -321,6 +323,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.SeatNamesNoEntrySide] = ("{target}", "entry side", "from which side a sitter comes in"),
         [NotAssessedCode.NpcRouteNotFound] = ("that no way from {start} to {place} was found for {actor}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcNotThereAtLoad] = ("that {actor} is not there when the room loads", "starting place", "where {actor} starts"),
+        [NotAssessedCode.NpcStartsDead] = ("that {actor} is dead when the room loads", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcNoStart] = ("{target} in {place}", "NPC starts", "how an NPC gets into the room"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
         [NotAssessedCode.NpcHeadRoomUnmeasured] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
@@ -423,6 +426,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.SeatNamesNoEntrySide] = ["target"],
         [NotAssessedCode.NpcRouteNotFound] = ["actor", "start", "place"],
         [NotAssessedCode.NpcNotThereAtLoad] = ["actor", "start", "target"],
+        [NotAssessedCode.NpcStartsDead] = ["actor", "start", "target"],
         [NotAssessedCode.NpcNoStart] = ["target", "place"],
         [NotAssessedCode.NpcFloatWallUnmeasured] = ["object", "mod", "height", "target"],
         [NotAssessedCode.NpcHeadRoomUnmeasured] = ["object", "mod", "height", "actor"],
@@ -531,6 +535,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNotThereAtLoad] = (
             "{actor} is placed in {start} and is switched off there when the room loads, so there is no walk to {target} to measure yet.",
             "Whether {actor} gets to {target} depends on what switches {actor} on later, such as a quest or a script, and where {actor} stands then."),
+        [NotAssessedCode.NpcStartsDead] = (
+            "{actor} is placed dead in {start}, so there is no walk to {target} to measure.",
+            "Whether {actor} ever goes to {target} depends on whether a quest or a script brings {actor} back to life, and where {actor} stands then."),
         [NotAssessedCode.NpcNoStart] = (
             "No NPC is placed in {place} or comes into it through a load door, and no record names an NPC for {target}.",
             "Whether an NPC gets to {target} depends on how one gets into {place}, for instance by a script."),
@@ -708,7 +715,7 @@ public static class NotAssessedOrder
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
-        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad,
+        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
         NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.EarlierScanWithoutValues, NotAssessedCode.NotImplemented,

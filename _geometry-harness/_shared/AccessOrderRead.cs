@@ -697,6 +697,7 @@ public sealed partial class AccessOrderRead
                                  Actors = whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(a => a.ForCheck()).ToList(),
                                  CreaturesNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Creature),
                                  MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),
+                                 DeadNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.StartsDead),
                              });
                     foreach (var n in names ?? [])
                         if (n.Actor is { } a)
@@ -873,12 +874,17 @@ public sealed partial class AccessOrderRead
         return (race.Keywords.Any(_actorTypeNpc.Contains) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
     }
 
+    /// <summary>The placed NPC record's own flag "starts dead" (Mutagen's PlacedNpc.MajorFlag.StartsDead).</summary>
+    const uint StartsDeadFlag = (uint)PlacedNpc.MajorFlag.StartsDead;
+
     /// <summary>One placed actor a use speaks for, with its kind, its heights and its body (<paramref name="why"/>: what keeps
     /// it from being read whatever its records say).</summary>
     AccessSpokenFor Spoken(PlacedRef r, string tie, AccessActorTie by, PluginSet set, string? why = null)
     {
         var (kind, kwhy) = KindOf(r, set);
         if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);
+        // a placed body that starts dead uses nothing, whatever else its records say or leave open
+        if ((r.RecordFlags & StartsDeadFlag) != 0) (kind, kwhy) = (AccessSpokenForKind.StartsDead, null);
         var (n, _, _, _) = TraitsOf(r, set);
         bool child = n is not null && Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
         return new AccessSpokenFor(r.FormKey.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, kind, kwhy, ActorHeightOf(r, set))
