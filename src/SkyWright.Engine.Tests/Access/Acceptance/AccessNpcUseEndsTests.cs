@@ -158,10 +158,14 @@ public class AccessNpcUseEndsTests
         Directory.CreateDirectory(dir);
         try
         {
-            string uses = Path.Combine(dir, "uses.tsv"), other = Path.Combine(dir, "sums.tsv");
+            const string head = "room\taction\ttarget\tactor or class\tnamed by\tstate";
+            string uses = Path.Combine(dir, "uses.tsv"), notes = Path.Combine(dir, "room-notes.tsv");
+            (string, string)[] tables = [(uses, head)];
             IEnumerable<string> Lines(NpcUseEndsResult r) => r.Ends.Where(e => e.Use.Outcome.Reason?.Code != NotAssessedCode.RunBudgetReached).Select(e => string.Join('\t', room, e.Use.Use.Action, e.Use.Use.Target, e.Use.Use.ActorOrClass, e.Use.Use.OriginOrPackage ?? "-", e.State));
-            File.WriteAllLines(uses, ["room\taction\ttarget\tactor or class\tnamed by\tstate", "000001:Done.esp\tsit\ta\tb\tc\tLost"]);
-            File.WriteAllLines(other, ["setup\troom", "x\ty"]);
+            File.WriteAllLines(uses, [head, "000001:Done.esp\tsit\ta\tb\tc\tLost"]);
+            // somebody's own notes beside the run's tables, about the room that is not finished
+            byte[] kept = System.Text.Encoding.UTF8.GetBytes($"room\tnote\n{room}\tmove the chair\n000002:Else.esp\tlook again");
+            File.WriteAllBytes(notes, kept);
             // stopped while the first use was explained: that use is written, the later ones were not judged
             var cut = StoppedWhileExplaining(input, use: 1);
             Assert.NotNull(cut.Ends[0].Unexplained);
@@ -170,7 +174,8 @@ public class AccessNpcUseEndsTests
             File.AppendAllLines(uses, Lines(cut));
             // the next run: the room was not marked done, so what stands of it goes and it is written whole
             var done = new HashSet<string> { "000001:Done.esp" };
-            Assert.Equal(1, HarnessShared.AccessRoomTables.KeepRooms(dir, done));
+            Assert.Equal(1, HarnessShared.AccessRoomTables.KeepRooms(tables, done));
+            Assert.Equal(kept, File.ReadAllBytes(notes));
             var whole = NpcAccessUseEnds.Run(input);
             File.AppendAllLines(uses, Lines(whole));
             var rows = File.ReadAllLines(uses).Skip(1).ToList();
@@ -179,8 +184,34 @@ public class AccessNpcUseEndsTests
             // the uses of one chair that come from two packages are two uses
             Assert.Equal(2, rows.Select(r => r.Split('\t')).Where(r => s.InFocus(r[2]) && r[4] != "-").Select(r => (r[1], r[2], r[3])).GroupBy(k => k).Max(g => g.Count()));
             Assert.Contains("000001:Done.esp\tsit\ta\tb\tc\tLost", rows);
-            Assert.Equal(["setup\troom", "x\ty"], File.ReadAllLines(other));     // a table not by room is left alone
-            Assert.Equal(0, HarnessShared.AccessRoomTables.KeepRooms(dir, new HashSet<string>(done) { room }));
+            Assert.Equal(0, HarnessShared.AccessRoomTables.KeepRooms(tables, new HashSet<string>(done) { room }));
+            Assert.Equal(kept, File.ReadAllBytes(notes));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Only_the_runs_own_tables_are_rewritten_and_a_file_that_is_not_one_is_refused_untouched()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "sw-tables-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string uses = Path.Combine(dir, "uses.tsv"), walks = Path.Combine(dir, "walks.tsv"), notes = Path.Combine(dir, "room-notes.tsv");
+            (string, string)[] tables = [(uses, "room\tuse"), (walks, "room\twalk")];
+            byte[] kept = "room\tnote\n000003:Mine.esp\tnot finished"u8.ToArray();
+            File.WriteAllBytes(notes, kept);
+            // a first run: no room is done and none of its tables is there yet
+            Assert.Equal(0, HarnessShared.AccessRoomTables.KeepRooms(tables, new HashSet<string>()));
+            Assert.Equal([notes], Directory.GetFiles(dir));
+            Assert.Equal(kept, File.ReadAllBytes(notes));
+            // somebody's file under the name of a table: refused before any table is changed
+            File.WriteAllText(uses, "room\tuse\n000003:Mine.esp\tsit\n");
+            File.WriteAllBytes(walks, kept);
+            var no = Assert.Throws<InvalidDataException>(() => HarnessShared.AccessRoomTables.KeepRooms(tables, new HashSet<string>()));
+            Assert.Equal($"{walks} is not a table of this check, so it is left as it is; name an empty folder.", no.Message);
+            Assert.Equal(kept, File.ReadAllBytes(walks));
+            Assert.Equal("room\tuse\n000003:Mine.esp\tsit\n", File.ReadAllText(uses));
         }
         finally { Directory.Delete(dir, true); }
     }
