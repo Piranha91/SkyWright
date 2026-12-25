@@ -192,6 +192,9 @@ public sealed class AccessSavedRun
             .SelectMany(n => KeyRooms(room).Where(r => n.EndsWith(" " + r, StringComparison.Ordinal)).Select(r => n["inputs ".Length..^(r.Length + 1)]))
             .Where(arm => !_baseArms.Contains(arm)).Distinct(StringComparer.Ordinal);
 
+    /// <summary>What a setup built on demand adds to a key for one room.</summary>
+    readonly Dictionary<(string Arm, string Room), List<(string Name, string Value)>> _extraParts = new();
+
     Dictionary<string, string> KeyOf(string room, IEnumerable<string> extraArms)
     {
         var key = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -202,12 +205,17 @@ public sealed class AccessSavedRun
         // a setup built only when the check needed it: its inputs and the bytes of each model file it places in the rooms
         foreach (var arm in extraArms)
         {
-            var build = _source.Build(arm, []);
+            // a room's part is the same for every room whose key names it, and reading a room whole for it is what costs: once per setup
             foreach (var r in KeyRooms(room))
             {
-                key[InputsPart(arm, r)] = InputsOf(build, r);
-                if (build.View is AccessReadArmView v && v.Cells.Contains(r))
-                    foreach (var model in ModelsOf(v, r)) key[$"model {arm} {model}"] = AccessModelIdentity.ContentOf(v.ModelDigest(model));
+                if (!_extraParts.TryGetValue((arm, r), out var parts))
+                {
+                    var build = _source.Build(arm, []);
+                    parts = _extraParts[(arm, r)] = [(InputsPart(arm, r), InputsOf(build, r))];
+                    if (build.View is AccessReadArmView v && v.Cells.Contains(r))
+                        parts.AddRange(ModelsOf(v, r).Select(model => ($"model {arm} {model}", AccessModelIdentity.ContentOf(v.ModelDigest(model)))));
+                }
+                foreach (var (k, v) in parts) key[k] = v;
             }
         }
         foreach (var (k, v) in _parts.Parts) key[k] = v;
@@ -244,6 +252,9 @@ public sealed class AccessSavedRun
     /// <summary>The answers of a result: everything but the work counters, which say what this run did rather than what it found.</summary>
     public static string Answers(AccessCheckResult r) => AccessJson.Write(r with { SearchWork = AccessSearchWork.None, Work = new AccessWork(0, 0) });
 
+    /// <summary>Measurement only: told each step of saving a room, before the first and after each (null: nothing is told).</summary>
+    public Action<string, string>? Point { get; set; }
+
     /// <summary>Run the check on <see cref="Judge"/> (none: no check), save each judged room's result under its key, and give the
     /// whole result: the reused rooms' uses and the judged rooms' uses in the order of <see cref="Rooms"/>, with the coverage line
     /// the check writes; the work counters are this run's.</summary>
@@ -262,9 +273,12 @@ public sealed class AccessSavedRun
             {
                 var uses = fresh.Uses.Where(u => u.Cell == room).ToList();
                 byRoom[room] = uses;
+                Point?.Invoke(room, "before");
                 bool complete = !_joined[room].Any(stopped.Contains);
                 string text = RoomResult(room, uses, fresh.Configuration);
+                Point?.Invoke(room, "result written");
                 var key = KeyOf(room, extras.Concat(LatestExtras(room)).Distinct(StringComparer.Ordinal));
+                Point?.Invoke(room, "key made");
                 bool savedNow = false;
                 if (SaveProblem is null)
                     try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, KeyRooms(room).Where(r => r != room).ToList())); savedNow = true; }
@@ -273,6 +287,7 @@ public sealed class AccessSavedRun
                         // a store that cannot be written never costs the verdict: the result stands, and the run says so once
                         SaveProblem = $"The results of this scan could not be saved to {_store} ({ex.Message.TrimEnd('.')}), so the next scan will take as long as this one. Check that the folder exists and has free space.";
                     }
+                Point?.Invoke(room, "saved");
                 bool? same = _verify && _hits.TryGetValue(room, out var hit) ? hit.Result == text : null;
                 res.Add(new AccessRoomReuse(room, _comb.Place(room), false, _why.GetValueOrDefault(room) ?? (_hits.ContainsKey(room) ? "verifying: judged afresh to compare with its saved result" : null))
                         { SameAsSaved = same, Saved = savedNow, Complete = complete, Providers = _providers[room] });
