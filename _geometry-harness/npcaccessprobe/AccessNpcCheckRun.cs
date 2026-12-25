@@ -47,6 +47,11 @@ public static class AccessNpcCheckRun
         public bool RoomTable { get; init; } = true;
         /// <summary>Also count, per judged room, the walking-ground samples whose surroundings differ between the setups.</summary>
         public bool InputShares { get; init; }
+        /// <summary>Weigh a named NPC's way outdoors through every room the run may read (NpcAccessOptions.NarrowByDoors off).</summary>
+        public bool EveryRoomOutdoors { get; init; }
+        /// <summary>Measurement only: write the memory held around the uses whose text holds one of these, on leaving the check and around the
+        /// save (null: nothing is measured).</summary>
+        public IReadOnlyList<string>? MemoryAt { get; init; }
         /// <summary>Do both and stop where any answer differs.</summary>
         public bool CompareWalks { get; init; }
         /// <summary>Allow a calibration that is a test file; every number of the run is then labelled so.</summary>
@@ -119,6 +124,7 @@ public static class AccessNpcCheckRun
         { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks };
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
         AccessSavedRun? saved = null;
+        var memory = input.MemoryAt is { } near ? new AccessMemoryPoints(lines.Line, near) : null;
         if (input.SavedResults is { } store)
         {
             var parts = AccessRunParts.Of(checkInput, input.Calibration, AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location),
@@ -151,9 +157,14 @@ public static class AccessNpcCheckRun
         }
         log($"   check: {source.Log.Count} arm(s) open; judging {(footprint is not null ? $"{footprint.Judged.Count:N0} rooms (rooms.tsv)" : input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
         var checkClock = Stopwatch.StartNew();
+        var narrowed = new List<NpcNarrowing>();
         AccessCheckResult Check(AccessCheckInput ci)
         {
-            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget, input.RoomTable, input.InputShares));
+            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget, input.RoomTable, input.InputShares, input.EveryRoomOutdoors, memory is null ? null : memory.AtUse) with { Narrowed = narrowed.Add });
+            // what the records' doors said for each named use's target: which ways outdoors were weighed, and on what
+            File.WriteAllLines(Path.Combine(input.Output, "narrowing.tsv"), narrowed.Select(n => string.Join('\t', n.Arm, n.Target, n.Rooms, n.Leading, n.LettingIn, n.Exits, n.UnreadExits.Count, string.Join(", ", n.UnreadExits.Take(8))))
+                .Prepend("setup\ttarget\trooms read\trooms with a way on to the target\trooms that let one in to those\trooms joined by a door\texits not read\tthe first of them"));
+            memory?.At("the check has ended");
             lines.Counters(r.SearchWork, r.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
             return r;
         }
@@ -162,6 +173,7 @@ public static class AccessNpcCheckRun
         if (saved is null) result = Check(checkInput);
         else
         {
+            saved.Point = memory is null ? null : memory.AtSave;
             (result, reuse) = saved.Finish(judge =>
             {
                 if (footprint is null) return Check(checkInput with { Cells = judge });
@@ -170,6 +182,7 @@ public static class AccessNpcCheckRun
                 try { return Check(checkInput with { Cells = footprint.Rooms.Readable(judge).Where(view.Cells.Contains).ToHashSet(StringComparer.Ordinal) }); }
                 finally { source.Judge = footprint.Judged; }
             });
+            memory?.At("the results are saved");
             foreach (var r in reuse)
                 log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "nothing was saved for it"))}"
                     + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use stopped at the budget)")}" : "; not saved")

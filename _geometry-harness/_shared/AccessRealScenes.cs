@@ -439,6 +439,10 @@ public sealed class AccessReadArmView : IAccessArmView
     /// <summary>The plugin whose version of a reference is its last in this setup, a removal included.</summary>
     public string? WinnerPlugin(FormKey reference) => _read.LastOf(reference) is { } l ? _read.Names[l.P] : null;
 
+    /// <summary>The rooms the cell's load doors lead into by their records, doors that are switched off included.</summary>
+    public IReadOnlyList<string> RoomsBeyond(string cell) => !_cellSet.Contains(cell) ? []
+        : DoorView(FormKey.Factory(cell)).Refs.Select(r => r.Ref.Teleport is { } tp ? CellOf(tp.Door) ?? (_read.LastOf(tp.Door) is null ? $"beyond {r.Ref.FormKey}" : null) : null).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 
     public string Place(string cell) => _read.CellEditorId(FormKey.Factory(cell)) ?? cell;

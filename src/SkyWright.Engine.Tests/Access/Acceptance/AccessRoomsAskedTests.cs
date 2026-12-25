@@ -48,7 +48,7 @@ public class AccessRoomsAskedTests
         // is not settled, naming Far, never out of reach. Every room read is the hall.
         var (s, hall, _, block) = Build("Sr1");
         using var _s = s;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, block]) with { Cells = new HashSet<string> { hall.Cell.ToString() } });
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, block]) with { Cells = new HashSet<string> { hall.Cell.ToString() } });
         Assert.Equal("NotAssessed at OnTheWay: RoomNotScanned place=Sr1Far target=chair01", Named(s, r));
         Assert.Empty(r.SearchWork.RoomsReadBeyond);
         Assert.All(r.SearchWork.Reaches, w => Assert.Equal(hall.Cell.ToString(), w.Cell));
@@ -62,7 +62,7 @@ public class AccessRoomsAskedTests
         // use is open with the outdoor leg, as before.
         var (s, _, _, block) = Build("Sr2");
         using var _s = s;
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, block]));
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, block]));
         Assert.StartsWith("NotAssessed at OnTheWay: OutdoorLegUnmeasured", Named(s, r));
     }
 }

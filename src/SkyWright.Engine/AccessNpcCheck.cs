@@ -52,6 +52,14 @@ public sealed record NpcAccessOptions
     /// <summary>Also compare each judged room's surroundings with the setup without the evaluated mods (it reads that setup's room
     /// too, so it costs time; the answers are the same).</summary>
     public bool InputShares { get; init; }
+    /// <summary>A named NPC's way outdoors is weighed only through rooms from which the records' doors lead to the target or to a room
+    /// nothing was read of (true), or through every room the run may read (false: the answers this is compared with).</summary>
+    public bool NarrowByDoors { get; init; } = true;
+    /// <summary>Told once per setup and target what <see cref="NarrowByDoors"/> went by.</summary>
+    public Action<NpcNarrowing>? Narrowed { get; init; }
+    /// <summary>Measurement only: told what the check is about to do or has done with a use (null: nothing is told). It may not change the
+    /// check's state.</summary>
+    public Action<string>? Point { get; init; }
     public Action<AccessCheckProgress>? Progress { get; init; }
     public TimeSpan? Budget { get; init; }
     public Func<bool>? Stop { get; init; }
@@ -334,6 +342,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, false));
             AccessUseResult done;
             var before = Spent();
+            Options.Point?.Invoke($"before use {i}: {_serving}");
             if (Over()) done = Stopped(comb.View, c);
             else
                 try { done = Assess(c); }
@@ -345,6 +354,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (ExplainEnds) Explain(done, c);
             // the reaches of a use are kept for its own cause search, and for the explanation of its end, alone
             _reachOf.Clear(); _useAt.Clear(); _legs.Clear();
+            Options.Point?.Invoke($"after use {i}: {_serving}");
             if (i + 1 < all.Count && all[i + 1].Cell == c.Cell) continue;
             if (ExplainEnds) ExplainStarts(comb.View, c.Cell);
             var whole = Since(roomFrom);
@@ -924,6 +934,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var unread = new List<(FormKey Door, string Cell)>();
         var outdoors = new List<(FormKey Door, string Cell)>();
         var noStart = new List<(FormKey Door, string Cell, Vector3 At)>();
+        // which rooms a walk on to the target may pass, and which unread rooms may let one in to them, by the records' doors alone: no other
+        // room's ground is built for the question
+        var doors = DoorsTo(arm, view, targetCell);
         void Arrive(string cell, IReadOnlyList<int> samples, int depth)
         {
             (arrived.TryGetValue(cell, out var a) ? a : arrived[cell] = new HashSet<int>()).UnionWith(samples);
@@ -986,7 +999,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             // a way on that reaches the use with nothing open wins; else the first that stops open on the way, with that reason,
             // which comes before the outdoor leg in the fixed order (turn 7 ruling 2: "or stops on the way there at something
             // itself open")
-            var leads = view.Cells.SelectMany(c => Ground(arm, c, h) is not { } ga ? Enumerable.Empty<NpcLead?>() : view.Arrivals(c)
+            var leads = view.Cells.Where(doors.Leads).SelectMany(c => Ground(arm, c, h) is not { } ga ? Enumerable.Empty<NpcLead?>() : view.Arrivals(c)
                 .Where(a => a.FromCell is null && !exits.Contains(a.Door))
                 .Select(a =>
                 {
@@ -1011,7 +1024,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // at such a place leaves the way open. Unread rooms are never taken as joined to each other. Each names the unread room.
         NotAssessedReason? ThroughUnread()
         {
-            foreach (var u in view.Cells.Where(c => Ground(arm, c, h) is null && view.Arrivals(c).Any(a => a.FromCell is null)))
+            foreach (var u in view.Cells.Where(c => doors.LetsIn(c) && view.Arrivals(c).Any(a => a.FromCell is null) && Ground(arm, c, h) is null))
             {
                 if (u == targetCell) return Unread(view.Arrivals(u).First(a => a.FromCell is null).Door, u);
                 // the unread rooms this one's own doors lead into, by the arrivals their records name
@@ -1019,12 +1032,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 for (bool grew = true; grew;)
                 {
                     grew = false;
-                    foreach (var c in view.Cells.Where(c => Ground(arm, c, h) is null && !through.Contains(c)).ToList())
+                    foreach (var c in view.Cells.Where(c => doors.LetsIn(c) && !through.Contains(c) && Ground(arm, c, h) is null).ToList())
                         if (view.Arrivals(c).Any(a => a.FromCell is { } f && through.Contains(f))) grew |= through.Add(c);
                 }
                 if (Onward(c => through.Contains(c)) is { } door) return Unread(door, u);
             }
-            foreach (var c in view.Cells)
+            foreach (var c in view.Cells.Where(doors.Leads))
             {
                 if (Ground(arm, c, h) is not { } g) continue;
                 foreach (var d in g.Scene.LoadDoors)
@@ -1037,7 +1050,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // reach from which the use is reached (only door <paramref name="only"/> when given)
         FormKey? Onward(Func<string, bool> from, AccessLoadDoorFacts? only = null)
         {
-            foreach (var c in view.Cells)
+            foreach (var c in view.Cells.Where(doors.Leads))
             {
                 if (Ground(arm, c, h) is not { } g) continue;
                 foreach (var d in g.Scene.LoadDoors)
@@ -1062,6 +1075,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // there with nothing open wins.
         NpcLead? WalkOn(string cell, IReadOnlyList<int> from)
         {
+            if (!doors.Leads(cell)) return null;
             var seen = new Dictionary<string, List<IReadOnlySet<int>>>(StringComparer.Ordinal);
             var passed = new HashSet<string>(StringComparer.Ordinal);
             var q = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples, NotAssessedReason? Via)>();
@@ -1087,7 +1101,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 foreach (var d in g.Scene.LoadDoors)
                 {
                     // a door outdoors: the way outdoors is what this walk is weighing
-                    if (view.CellOf(d.OtherDoor) is not { } there) continue;
+                    if (view.CellOf(d.OtherDoor) is not { } there || !doors.Leads(there)) continue;
                     var gt = Ground(arm, there, h);
                     var door = g.Scene.Refs[d.Ref].Key;
                     var here = gt?.Scene.LoadDoors.FirstOrDefault(x => gt.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival) : V(g.Scene.Refs[d.Ref].Position);
@@ -1111,7 +1125,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 foreach (var c in view.Cells)
                     foreach (var a in view.Arrivals(c))
                     {
-                        if (a.FromCell != u) continue;
+                        if (a.FromCell != u || !doors.Leads(c)) continue;
                         if (depth + 1 > input.Limits.DoorFollowDepth) { open ??= DepthStop(c); continue; }
                         if (Ground(arm, c, h) is not { } gc) Pass(c, depth + 1, via);
                         else if (gc.StartAt(a.Point, pass) is { Count: > 0 } st) q.Enqueue((c, depth + 1, st, via));

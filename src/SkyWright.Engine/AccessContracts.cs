@@ -642,6 +642,11 @@ public interface IAccessArmView
     /// <summary>The interior cell a reference stands in in this arm (null: outside or not placed).</summary>
     string? CellOf(FormKey reference);
 
+    /// <summary>The interior rooms the load doors this arm's records place in the cell lead into, whatever state the doors are in (a room no
+    /// plugin places included, a door outdoors not); a door whose other side no plugin places leads nobody knows where, and is listed as a room of
+    /// its own that is among no arm's cells ("beyond" and the door). Null when the view does not know; nothing is then left out on its word.</summary>
+    IReadOnlyList<string>? RoomsBeyond(string cell) => null;
+
     /// <summary>A reference as a modder names it in a sentence: its base's editor id and its form key.</summary>
     string Name(FormKey reference);
 

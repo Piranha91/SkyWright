@@ -57,6 +57,10 @@ using SkyWright.RunLog;
 //   --no-room-table  answer each use by walking from every start instead of from its room's table (the same answers, slower)
 //   --compare-walks  do both and stop where any answer differs
 //   --input-shares  also count, per judged room, the walking-ground samples whose surroundings differ between the setups
+//   --every-room-outdoors  weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to
+//              the target: the slow run the narrowed one is compared with
+//   --memory-at TEXT[,TEXT]  measurement only: write live managed size beside private memory before and after each use whose text holds
+//              one of these, when the check ends and around the save; the answers stay the same, the run gets slower
 //   --diagnostic-calibration  allow --calibration to be a test file; every page of the run is labelled "diagnostic: test calibration"
 //   --inputs-only  write inputs.txt (each judged room's inputs in the combined and the previous arm, AccessRoomsReading) and
 //              inputs.md (time and memory) instead of running the check, so two readings can be compared
@@ -123,12 +127,12 @@ try
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag == "--inputs-only") { inputsOnly = true; continue; }
         if (flag == "--saved-verify") { savedVerify = true; continue; }
-        if (flag is "--no-room-table" or "--input-shares" or "--compare-walks" or "--diagnostic-calibration") { extra.Add(flag); continue; }
+        if (flag is "--no-room-table" or "--input-shares" or "--compare-walks" or "--diagnostic-calibration" or "--every-room-outdoors") { extra.Add(flag); continue; }
         if (flag == "--evaluated-rooms") { evaluated = true; continue; }
         if (flag == "--screen-coverage") { coverage = true; continue; }
         if (flag == "--rooms-only") { roomsOnly = true; continue; }
         if (flag is not ("--instance" or "--profile" or "--game" or "--output" or "--order" or "--primitive-solidity" or "--cells"
-                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan" or "--reading" or "--heartbeat" or "--budget" or "--setups" or "--saved-results" or "--screen")
+                         or "--arm-orders" or "--entry" or "--candidates" or "--motion-cache" or "--calibration" or "--cells-file" or "--scan" or "--reading" or "--heartbeat" or "--budget" or "--memory-at" or "--setups" or "--saved-results" or "--screen")
             || i + 1 >= args.Length || args[i + 1].StartsWith("--") || !values.TryAdd(flag, args[++i]))
             throw new InvalidDataException($"The option {flag} is missing its value, repeated or unknown; use --help for the supported options.");
     }
@@ -248,7 +252,8 @@ try
                                         { HeartbeatInterval = TimeSpan.FromSeconds(Seconds("--heartbeat") ?? 10), Budget = Seconds("--budget") is { } b ? TimeSpan.FromSeconds(b) : null,
                                           SharedReads = setups == "shared", SavedResults = savedDir, SavedVerify = savedVerify,
                                           Evaluated = evaluated, Screen = screen, RoomsOnly = roomsOnly, ScreenCoverage = coverage,
-                                          RoomTable = !extra.Contains("--no-room-table"), InputShares = extra.Contains("--input-shares"),
+                                          RoomTable = !extra.Contains("--no-room-table"), InputShares = extra.Contains("--input-shares"), EveryRoomOutdoors = extra.Contains("--every-room-outdoors"),
+                                          MemoryAt = values.GetValueOrDefault("--memory-at")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
                                           CompareWalks = extra.Contains("--compare-walks"), Diagnostic = extra.Contains("--diagnostic-calibration") },
                                         Console.WriteLine);
         if (coverage) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses; {sum.Seconds:0.0} s; {Path.Combine(output, "screen-coverage.md")}"); return 0; }

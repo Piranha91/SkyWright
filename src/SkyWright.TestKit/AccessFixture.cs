@@ -332,6 +332,15 @@ public sealed partial class FixturePlugin
         return (new FixtureRef(inside.FormKey, _f.DoorBase, room, at, yaw), new FixtureRef(outside.FormKey, _f.DoorBase, null, outsideAt, outsideYaw));
     }
 
+    /// <summary>A load door in <paramref name="room"/> whose record names a door no plugin places: where it leads is not known.</summary>
+    public FixtureRef LoadDoorNowhere(FixtureRoom room, Vector3 at, float yaw)
+    {
+        var here = Ref(NewKey(), _f.DoorBase, at, yaw, 1);
+        here.TeleportDestination = Teleport(NewKey(), at, yaw);
+        Cell(room).Persistent.Add(here);
+        return new FixtureRef(here.FormKey, _f.DoorBase, room, at, yaw);
+    }
+
     /// <summary>Something placed in the fixture's one exterior cell (walls of a compound, the ground outside a door).</summary>
     public FixtureRef PlaceOutside(FormKey baseKey, Vector3 at, float yaw = 0)
     {

@@ -393,7 +393,7 @@ public class AccessS2DetectionReviewTests
         var gone = s.F.Plugin("Gone");
         s.L(gone.Solid(home, new Vector3(40, 256, 0), new Vector3(80, 160, 256)), "block");
         var rug = Review.Rug(s, hall);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, gone, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [m, gone, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
     }
 
@@ -437,7 +437,7 @@ public class AccessS2DetectionReviewTests
         Review.HallNav(s, hall, (new Vector2(992, 128), ah.There));
         Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
         var rug = Review.Rug(s, hall);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [m, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
     }
 
@@ -457,7 +457,7 @@ public class AccessS2DetectionReviewTests
         var (s, hall, chairs, strip) = StrandedHall.Build();
         using var _s = s;
         var cal = ShortGapEnds();
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]) with { Calibration = cal });
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, strip]) with { Calibration = cal });
         Assert.Equal(Expected("npc", [.. chairs.Select(c => Block(LossBeforeMod.Npc.Replace("chair01", s.Sub(c.Key.ToString())), "outcome NotAssessed at OnTheWay: NpcGapUnmeasured"))]),
                      Uses(s, r, Part.Outcome | Part.Codes));
         // turn 6 ruling 1: the reason carries the calibration's own held-open sentences as a field, word for word
@@ -489,9 +489,9 @@ public class AccessS2DetectionReviewTests
         var rug = Review.Rug(s, hall);
         bool Named(AccessUseResult u) => u.Use.OriginOrPackage is not null;
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
-                     Uses(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug])), Part.Outcome | Part.Codes, Named));
+                     Uses(s, AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, rug])), Part.Outcome | Part.Codes, Named));
         var cal = LabRule.Short(AccessBehaviours.SeatEntryOffWalkingGround, 32, 48);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug]) with { Calibration = cal });
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, rug]) with { Calibration = cal });
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: EntryBandUnmeasured")),
                      Uses(s, r, Part.Outcome | Part.Codes, Named));
         Assert.Equal(Held(cal, AccessBehaviours.SeatEntryOffWalkingGround), r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!.Parts.GetValueOrDefault("held"));
@@ -515,9 +515,9 @@ public class AccessS2DetectionReviewTests
         var rug = Review.Rug(s, hall);
         bool Named(AccessUseResult u) => u.Use.OriginOrPackage is not null;
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
-                     Uses(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar, rug])), Part.Outcome | Part.Codes, Named));
+                     Uses(s, AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, bar, rug])), Part.Outcome | Part.Codes, Named));
         var cal = LabRule.Short(row, strict, generous);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar, rug]) with { Calibration = cal });
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, bar, rug]) with { Calibration = cal });
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at OnTheWay: " + reason)),
                      Uses(s, r, Part.Outcome | Part.Codes, Named));
         var why = r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!;
@@ -684,7 +684,7 @@ public class AccessS2DetectionReviewTests
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
         var input = s.Input(Cal.Test, [m, wall, rug]);
-        var r = NpcAccessCheck.Run(hide == "read" ? input : input with
+        var r = AccessWayOutdoorsNarrowedTests.Both(hide == "read" ? input : input with
         {
             Scenes = new HideScene(input.Scenes!, store.Cell.ToString(), nothing: hide == "nothing", also: hide == "shed" ? outsideRoom.Cell.ToString() : null),
         });
@@ -750,7 +750,7 @@ public class AccessS2DetectionReviewTests
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
         var input = s.Input(Cal.Test, [m, wall, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth });
-        var r = NpcAccessCheck.Run(hide == "read" ? input : input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString(), nothing: hide == "nothing") });
+        var r = AccessWayOutdoorsNarrowedTests.Both(hide == "read" ? input : input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString(), nothing: hide == "nothing") });
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
         if (outcome.EndsWith("DoorSceneUnread", StringComparison.Ordinal))
             Assert.Contains("Passage", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["place"]);
@@ -801,7 +801,7 @@ public class AccessS2DetectionReviewTests
         Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
         Review.PlaceGuest(s, home, new Vector3(192, 256, 0), chair);
         var rug = Review.Rug(s, hall);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug]));
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [m, rug]));
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NpcStartOnNarrowNavmesh")),
                      Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
         Assert.Equal("12", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["width"]);
@@ -967,6 +967,7 @@ public class AccessS2DetectionReviewTests
             public IReadOnlyList<AccessArrival> Arrivals(string cell) =>
                 !nothing ? v.Arrivals(cell) : hidden.Contains(cell) ? [] : [.. v.Arrivals(cell).Where(a => a.FromCell is null || !hidden.Contains(a.FromCell))];
             public string? CellOf(Mutagen.Bethesda.Plugins.FormKey reference) => v.CellOf(reference);
+            public IReadOnlyList<string>? RoomsBeyond(string cell) => nothing && hidden.Contains(cell) ? ["beyond " + cell] : v.RoomsBeyond(cell);
             public string Name(Mutagen.Bethesda.Plugins.FormKey reference) => v.Name(reference);
             public string Place(string cell) => v.Place(cell);
         }
@@ -1026,7 +1027,7 @@ public class AccessS2DetectionReviewTests
         Review.HallNav(s, hall, [.. hallDoors, (new Vector2(992, 256), b.There)]);
         var rug = Review.Rug(s, hall);
         var input = s.Input(Cal.Test, [m, gone, rug]);
-        var r = NpcAccessCheck.Run(input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString()) });
+        var r = AccessWayOutdoorsNarrowedTests.Both(input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString()) });
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: DoorSceneUnread")),
                      Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
     }
