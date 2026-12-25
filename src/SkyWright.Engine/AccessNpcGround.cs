@@ -1393,7 +1393,7 @@ public sealed class AccessNpcGround
     /// walking ground, straight on along the raster in the direction the walking ground ends, over an intact floor (a floor
     /// within the step of the walking ground at every unit not on navmesh) to the first sample beyond, with no solid on the
     /// way. Each comes with the gap's width: the units of that line not over navmesh.</summary>
-    public IEnumerable<(int To, float Width)> Gaps(int k, AccessPass pass, bool unread)
+    public IEnumerable<(int To, float Width)> Gaps(int k, AccessPass pass, bool unread, bool any = false)
     {
         var s = _samples[k];
         var ok = Passable(pass, unread);
@@ -1421,7 +1421,7 @@ public sealed class AccessNpcGround
                         width += 1;
                         if (!(Scene.Floors.Read(p.X, p.Y, p.Z) is { Found: true } r && MathF.Abs(r.FloorZ - p.Z) <= step)) { floor = false; break; }
                     }
-                    if (floor && width > 0 && GapCrossed(width, pass) && !StoppersOn(s.P, t.P, pass, null, unread).Any() && seen.Add(n)) yield return (n, width);
+                    if (floor && width > 0 && (any || GapCrossed(width, pass)) && !StoppersOn(s.P, t.P, pass, null, unread).Any() && seen.Add(n)) yield return (n, width);
                     break;
                 }
                 // nothing beyond the raster's last square, or no floor under the gap: no crossing this way
@@ -1431,6 +1431,9 @@ public sealed class AccessNpcGround
         }
     }
 
+    /// <summary>Whether a straight gap of any width leads on from a sample: the calibration's band of widths speaks for it.</summary>
+    bool StraightGap(int k, AccessPass pass) => Gaps(k, pass, true, any: true).Any();
+
     /// <summary>The gaps a reach of this pass crossed: from <paramref name="before"/> (reach without gap crossing) to samples
     /// only reached with it, with their widths.</summary>
     public IEnumerable<float> GapsCrossed(IReadOnlySet<int> before, IReadOnlySet<int> after, AccessPass pass)
@@ -1438,6 +1441,45 @@ public sealed class AccessNpcGround
         foreach (var k in before.Order())
             foreach (var (n, w) in Gaps(k, pass, true))
                 if (!before.Contains(n) && after.Contains(n)) yield return w;
+    }
+
+    /// <summary>Whether a body of this pass that covers <paramref name="reach"/> would come to a place of <paramref name="use"/> only over floor
+    /// with no navmesh: no navmesh joins the two, whatever stands on it, no straight crossing of a measured width leads out of the reach,
+    /// and the open floor, with no solid on the way, does. The rest of the navmesh it comes to on the way is walked as usual.</summary>
+    public bool FloorWithoutNavmesh(IReadOnlySet<int> reach, IReadOnlySet<int> use, AccessPass pass)
+    {
+        var adj = Adjacent();
+        var tris = reach.Select(k => _samples[k].Tri).ToHashSet();
+        var next = new Queue<NavGraph.TriRef>(tris);
+        while (next.Count > 0) if (adj.TryGetValue(next.Dequeue(), out var beside)) foreach (var n in beside) if (tris.Add(n)) next.Enqueue(n);
+        if (use.Any(k => tris.Contains(_samples[k].Tri))) return false;
+        float up = Body(pass).StepUp;
+        if (_cal.ForVerdict(AccessBehaviours.NpcWalkingGroundGap).Band.Generous is not null && reach.Any(k => StraightGap(k, pass))) return false;
+        var ok = Passable(pass, true);
+        var got = new HashSet<int>(reach); var open = new HashSet<(int, int, int)>();
+        var q = new Queue<(int I, int J, Vector3 P)>(reach.Select(k => (_samples[k].I, _samples[k].J, _samples[k].P)));
+        while (q.Count > 0)
+        {
+            Check(pass);
+            var (i, j, p) = q.Dequeue();
+            foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+            {
+                var cell = (i + di, j + dj);
+                float x = _minX + (cell.Item1 + 0.5f) * Step, y = _minY + (cell.Item2 + 0.5f) * Step;
+                if (x < _minX - Step || y < _minY - Step || x > _maxX + Step || y > _maxY + Step) continue;
+                if (_at.TryGetValue(cell, out var here) && here.FirstOrDefault(n => MathF.Abs(_samples[n].P.Z - p.Z) <= up, -1) is var land && land >= 0)
+                {
+                    if (got.Contains(land) || !ok[land] || StoppersOn(p, _samples[land].P, pass, null, true).Any()) continue;
+                    foreach (var n in Reach([land], pass)) if (got.Add(n)) { if (use.Contains(n)) return true; q.Enqueue((_samples[n].I, _samples[n].J, _samples[n].P)); }
+                    continue;
+                }
+                if (!(Scene.Floors.Read(x, y, p.Z) is { Found: true } floor && MathF.Abs(floor.FloorZ - p.Z) <= up)) continue;
+                var to = new Vector3(x, y, floor.FloorZ);
+                if (!open.Add((cell.Item1, cell.Item2, (int)MathF.Round(to.Z / 8))) || StoppersOn(p, to, pass, null, true).Any()) continue;
+                q.Enqueue((cell.Item1, cell.Item2, to));
+            }
+        }
+        return false;
     }
 
     readonly Dictionary<string, HashSet<int>> _reach = new(StringComparer.Ordinal);

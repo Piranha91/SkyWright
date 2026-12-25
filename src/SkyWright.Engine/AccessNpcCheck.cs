@@ -803,9 +803,27 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             // a way back that is gone is what the row says wherever the strict pass speaks; a loss is still the generous pass's
             if (pass == AccessPass.Strict && back?.Why is { } gone) return r with { Failed = AccessStep.OnTheWay, Why = gone };
             if (r.Failed is null) return r;
+            // the navmesh does not join up and no solid is the reason, over open floor no straight crossing was measured for: what the game does
+            // there is the calibration's to say, so it is no measured loss
+            // (at a seat whose entry distance is not measured the strict pass knows no ground, so there it is asked too)
+            bool noBand = pass == AccessPass.Strict && r.Failed == AccessStep.WalkingGroundAtUsePoint && _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null;
+            if ((r.Failed == AccessStep.OnTheWay || noBand) && followStopped.Count == 0 && MissingNavmesh() is { } missing)
+                return pass == AccessPass.Generous ? r with { Failed = null } : r with { Why = missing };
             if (offGround is not null) return pass == AccessPass.Generous ? r with { Failed = null } : r with { Why = offGround };
             if (pass == AccessPass.Generous) return followStopped.ContainsKey(AccessPass.Generous) ? r with { Failed = null } : r;
             return (followStopped.GetValueOrDefault(AccessPass.Strict) ?? followStopped.GetValueOrDefault(AccessPass.Generous)) is { } stop ? r with { Why = stop } : r;
+        }
+        NotAssessedReason? missingNavmesh = null; bool navmeshAsked = false;
+        NotAssessedReason? MissingNavmesh()
+        {
+            if (navmeshAsked) return missingNavmesh;
+            navmeshAsked = true;
+            var row = _cal.AnswerFor(AccessBehaviours.NpcWalkingGroundFarGap, ground.Walker.Holds);
+            if (row.Answer is not null || (point is null ? GroundAt(ground, stands) : UseAt(AccessPass.Generous)) is not { Count: > 0 } at) return null;
+            var got = ground.Union(reach[AccessPass.Generous].Select(x => x.Reach).ToList());
+            if (got.Count == 0 || got.Overlaps(at) || !ground.FloorWithoutNavmesh(got, at, AccessPass.Generous)) return null;
+            return missingNavmesh = NotAssessedReason.Of(NotAssessedCode.NpcNavmeshMissing, [("target", view.Name(target)), ("place", view.Place(cell!)),
+                .. row.Open is { } said ? [(NotAssessedReason.HeldPart, said)] : Array.Empty<(string, string)>()]);   // a yes/no row has no held end: its open answer is the sentence
         }
         var wide = One(AccessPass.Generous);
         return new(null, One(AccessPass.Strict) with
@@ -1530,7 +1548,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var strictNow = reachWith(AccessPass.Strict, null, false, true);
         if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, AccessPass.Generous, false, true), AccessPass.Strict)
             && g.UnlinkedStep(strictNow, AccessPass.Strict) is { } cut)
-            return NotAssessedReason.Of(NotAssessedCode.RemovedLinkOnly, ("mod", g.PluginOf(g.Samples[cut.From].Tri)), ("place", place), ("target", targetName));
+            return NotAssessedReason.Of(NotAssessedCode.RemovedLinkOnly, [("mod", g.PluginOf(g.Samples[cut.From].Tri)), ("place", place), ("target", targetName), .. Held(AccessBehaviours.NpcWalkingGroundUnlinkedEdges)]);
         // a strip of walking ground too narrow for the raster: only the generous pass's strip crossing gets there
         var before = reachWith(AccessPass.Generous, null, false, false);
         var after = reachWith(AccessPass.Generous, null, true, false);

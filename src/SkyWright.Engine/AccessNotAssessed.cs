@@ -23,6 +23,8 @@ public enum NotAssessedCode
     BlameSearchLimit,
     NpcGapUnmeasured,
     RemovedLinkOnly,
+    /// <summary>No navmesh joins where the NPC starts to the target's place, and no solid is the reason: the floor between them goes on.</summary>
+    NpcNavmeshMissing,
     NpcWallUnmeasured,
     /// <summary>An object that alone stands across the whole of the only way, on whole navmesh: the lab tried no such object of its depth
     /// and make with these NPCs' bodies.</summary>
@@ -163,7 +165,7 @@ public sealed record NotAssessedReason
         }
         var want = Placeholders(code);
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
-        if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
+        if ((MeasuredStillOpen.ContainsKey(code) || SaidByTheLab.Contains(code)) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
         (string, string)? form = null;
         if (!want.SetEquals(dict.Keys))
         {
@@ -178,11 +180,15 @@ public sealed record NotAssessedReason
     /// <summary>What this scan established, with its numbers and names.</summary>
     public string Established => Fill((form ?? Templates[Code]).Established);
     /// <summary>The one outcome still open and what it depends on.</summary>
-    public string StillOpen => Fill(form is { } f ? f.StillOpen : Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
+    public string StillOpen => SaidByTheLab.Contains(Code) && Parts.TryGetValue(HeldPart, out var said) ? said : Fill(form is { } f ? f.StillOpen : Parts.ContainsKey("passed") ? MeasuredStillOpen[Code] : Templates[Code].StillOpen);
     /// <summary>Both parts as one <see cref="AccessSentence"/>.</summary>
     public AccessSentence Words => new(Established, StillOpen);
     /// <summary>The sentence a modder reads: the two parts together.</summary>
     public string Sentence => Words.Text;
+
+    /// <summary>The reasons about missing or unlinked navmesh: what is open is the one sentence the calibration row gives, printed as it is.</summary>
+    public static readonly IReadOnlySet<NotAssessedCode> SaidByTheLab = new HashSet<NotAssessedCode>
+        { NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing };
 
     string Fill(string template) => Placeholder.Replace(template, m => Parts[m.Groups[1].Value]);
 
@@ -277,6 +283,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.BlameSearchLimit] = ("that its search for what keeps {target} out of reach stopped at a limit", "count of the combinations tried", "how far the search reached"),
         [NotAssessedCode.NpcGapUnmeasured] = ("a break in the navmesh on the way to {target}", "width", "whether NPCs can cross it"),
         [NotAssessedCode.RemovedLinkOnly] = ("a removed navmesh link on the way to {target}", "place or mod", "where the link was or which mod removed it"),
+        [NotAssessedCode.NpcNavmeshMissing] = ("a stretch with no navmesh on the way to {target}", "calibration", "what the lab saw NPCs do there"),
         [NotAssessedCode.NpcWallUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "width", "how much of the navmesh it covers"),
         [NotAssessedCode.NpcWayClosedUnmeasured] = ("{object} standing across the whole of the only way to {target}", "depth", "how deep it is along the way"),
         [NotAssessedCode.NpcStepUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs step up it"),
@@ -378,6 +385,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RunBudgetReached] = ["seconds", "place"],
         [NotAssessedCode.NpcGapUnmeasured] = ["target", "width", "place"],
         [NotAssessedCode.RemovedLinkOnly] = ["mod", "place", "target"],
+        [NotAssessedCode.NpcNavmeshMissing] = ["target", "place"],
         [NotAssessedCode.NpcWallUnmeasured] = ["object", "mod", "width", "target"],
         [NotAssessedCode.NpcWayClosedUnmeasured] = ["object", "mod", "depth", "target"],
         [NotAssessedCode.NpcStepUnmeasured] = ["object", "mod", "height", "target"],
@@ -469,6 +477,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RemovedLinkOnly] = (
             "{mod} removed the stored link between two navmesh triangles at {place} on the way to {target}; the two triangles still touch and the floor under them is still there.",
             "Whether NPCs going about their own routines still cross there depends on whether the game's pathfinding needs that link; in the lab a removed link alone did not stop an NPC sent across by command."),
+        [NotAssessedCode.NpcNavmeshMissing] = (
+            "The navmesh of {place} no longer joins up on the way to {target}, and there is open floor between its pieces.",
+            "Whether NPCs walk over floor with no navmesh depends on the game's pathfinding."),
         [NotAssessedCode.NpcWallUnmeasured] = (
             "{object} from {mod} now stands across {width} units of the navmesh on the way to {target}, and the navmesh under it is still there.",
             "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid."),
@@ -666,7 +677,7 @@ public static class NotAssessedOrder
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
-        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
+        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,

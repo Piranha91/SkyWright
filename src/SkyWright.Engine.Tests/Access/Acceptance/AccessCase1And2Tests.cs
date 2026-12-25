@@ -55,7 +55,7 @@ public class AccessCase1StrandedChairsTests
                      .Totals(1, 20, 20, 0), run);
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, ("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId)))).ToArray()),
+                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, [("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId), .. Held(cal, AccessBehaviours.NpcWalkingGroundGap)]))).ToArray()),
                     run, Show.Warnings | Show.NpcUses);
     }
 
@@ -126,7 +126,7 @@ public class AccessCase1bRemovedLinkTests
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, strip]);
         s.Check(new Expect().Warnings(0)
-                 .Npc(20, chairs.Select(c => (1, NA(cal == Cal.Test ? Step.OnTheWay : Step.WalkingGroundAtUsePoint, Code.RemovedLinkOnly, ("mod", strip.FileName), ("place", hall.EditorId), ("target", s.Name(c))))).ToArray()),
+                 .Npc(20, chairs.Select(c => (1, NA(cal == Cal.Test ? Step.OnTheWay : Step.WalkingGroundAtUsePoint, Code.RemovedLinkOnly, [("mod", strip.FileName), ("place", hall.EditorId), ("target", s.Name(c)), .. Held(cal, AccessBehaviours.NpcWalkingGroundUnlinkedEdges)]))).ToArray()),
                 run, Show.Warnings | Show.NpcUses);
     }
 }
@@ -174,7 +174,7 @@ public class AccessCase2CupboardTests
         }
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, ("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId)))).ToArray()),
+                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, [("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId), .. Held(cal, AccessBehaviours.NpcWalkingGroundGap)]))).ToArray()),
                     run, Show.Warnings | Show.NpcUses);
     }
 

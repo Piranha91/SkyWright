@@ -446,6 +446,9 @@ public static class Say
     public static string NA(AccessStep step, NotAssessedCode code, params (string, string)[] values) =>
         $"NotAssessed at {step}: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
 
+    /// <summary>The calibration's own sentence for a row it holds open, as the reason carries it.</summary>
+    public static (string, string)[] Held(Cal cal, string row) => NotAssessedReason.HeldOpen(Scene.Calibration(cal).ForVerdict(row));
+
     public static string Also(NotAssessedCode code, params (string, string)[] values) =>
         $"; also withheld: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
 
