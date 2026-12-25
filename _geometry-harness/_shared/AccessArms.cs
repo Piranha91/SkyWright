@@ -472,7 +472,11 @@ public sealed record AccessDoorEdge(string From, string To, string Door, AccessL
 
 public static class AccessDoorGraph
 {
-    /// <summary>The load doors of one arm: every present door with a door link in an interior cell, and every exterior one,
+    /// <summary>Whether a load door can bring anyone in: it is there when the room loads, or its enable chain could not be read to
+    /// its end (a parent no plugin places, or a loop), which leaves it a possible way in and never a door that is not there.</summary>
+    public static bool MayBeThere(EnableResolution presence) => presence.Enabled || !presence.Resolved;
+
+    /// <summary>The load doors of one arm: every door with a door link in an interior cell that is there or may be (<see cref="MayBeThere"/>), and every exterior one,
     /// with the cell its far door stands in (a far door no plugin places is left out), each labelled with <paramref name="arm"/>.</summary>
     public static List<AccessDoorEdge> Of(AccessOrderRead read, IEnumerable<AccessOrderRead.View> interiorViews, string arm = "")
     {
@@ -480,7 +484,7 @@ public static class AccessDoorGraph
         string Node(FormKey farDoor) => read.LastOf(farDoor) is { } l ? (l.Interior ? l.Cell.ToString() : AccessDoorEdge.Outside) : "";
         foreach (var v in interiorViews)
             foreach (var r in v.Refs)
-                if (r.Ref.Teleport is { } tp && r.Presence.Enabled && Node(tp.Door) is { Length: > 0 } to)
+                if (r.Ref.Teleport is { } tp && MayBeThere(r.Presence) && Node(tp.Door) is { Length: > 0 } to)
                 {
                     // a door out of an interior carries where its far door stands outside (the place the walk comes out)
                     FormKey? w = null; (int, int)? g = null;
@@ -489,7 +493,7 @@ public static class AccessDoorGraph
                     edges.Add(new AccessDoorEdge(v.Cell.ToString(), to, r.Ref.FormKey.ToString(), r.Lock, w, g, arm));
                 }
         foreach (var (k, (p, world, r)) in read.ExteriorRefs)
-            if (r?.Teleport is { } tp && read.PresenceOf(k).Enabled && Node(tp.Door) is { Length: > 0 } to && to != AccessDoorEdge.Outside)
+            if (r?.Teleport is { } tp && MayBeThere(read.PresenceOf(k)) && Node(tp.Door) is { Length: > 0 } to && to != AccessDoorEdge.Outside)
                 edges.Add(new AccessDoorEdge(AccessDoorEdge.Outside, to, k.ToString(), read.LockOf(p, k), world, AccessArmCompare.GridOf(r.Position.X, r.Position.Y), arm));
         return edges;
     }

@@ -49,7 +49,7 @@ public class AccessEvaluatedRoomsTests
             var human = new Keyword(m.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" };
             var race = new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "VillagerRace", Height = new GenderedItem<float>(1f, 1f), Keywords = [new FormLink<IKeywordGetter>(human.FormKey)] };
             m.Mod.Keywords.Add(human); m.Mod.Races.Add(race);
-            m.Mod.Npcs.Single(n => n.FormKey == GuestBase).Race.SetTo(race.FormKey);
+            m.Mod.Npcs.Single(n => n.FormKey == GuestBase).Race.SetTo(race.FormKey); m.Mod.Npcs.Single(n => n.FormKey == GuestBase).Height = 1;
             Guest = m.Actor(Hall, GuestBase, new(300, 300, 0));
             Sel = S.F.Plugin("Sel");
         }
@@ -102,7 +102,11 @@ public class AccessEvaluatedRoomsTests
         { Crested, "Loft", "Loft" },
         { "a chair in Den hung on a lever in Barn", "Den", "Den" },
         { "a wall in Hall", "Hall", "Hall,Den" },
-        { "the guest made taller", "Den", "Den" },
+        // the guest stands in Hall, whose chairs it can sit in, and is named for the chair in Den
+        { "the guest made taller", "Den", "Den,Hall" },
+        { "the guest placed larger", "Den,Hall", "Den,Hall" },
+        { "the guest given another race", "Den", "Den,Hall" },
+        { "the guest renamed", "", "" },
         { "the guest's package pointed at a chair in Barn", "Barn,Den", "Barn,Den" },
         { "Hall's door brings NPCs elsewhere into Den", "Hall", "Hall,Den" },
         // Hall holds no use named for anyone, so only the changed arrival puts it in question
@@ -130,6 +134,13 @@ public class AccessEvaluatedRoomsTests
             case "a wall in Hall": v.Sel.Wall(v.Hall, new(1000, 0), new(1000, 1024)); v.Sel.Wall(v.Hall, new(1450, 0), new(1450, 1024)); break;
             case "the guest made taller":
                 var npc = (Npc)s.F.Master.Mod.Npcs.Single(n => n.FormKey == v.GuestBase).DeepCopy(); npc.Height = 1.3f; v.Sel.Mod.Npcs.Add(npc); break;
+            case "the guest placed larger": v.Sel.Rescale(v.Guest, 1.2f); break;
+            case "the guest given another race":
+                var tall = new Race(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "TallRace", Height = new GenderedItem<float>(1.2f, 1.2f), Keywords = [new FormLink<IKeywordGetter>(s.F.Master.Mod.Keywords.Single().FormKey)] };
+                s.F.Master.Mod.Races.Add(tall);
+                var other = (Npc)s.F.Master.Mod.Npcs.Single(n => n.FormKey == v.GuestBase).DeepCopy(); other.Race.SetTo(tall.FormKey); v.Sel.Mod.Npcs.Add(other); break;
+            case "the guest renamed":
+                var named = (Npc)s.F.Master.Mod.Npcs.Single(n => n.FormKey == v.GuestBase).DeepCopy(); named.Name = "Another Name"; v.Sel.Mod.Npcs.Add(named); break;
             case "the guest's package pointed at a chair in Barn":
                 var pack = (Package)s.F.Master.Mod.Packages.Single(p => p.EditorID!.Contains("GuestUse0")).DeepCopy();
                 var to = new PackageTargetSpecificReference(); to.Reference.SetTo(v.BarnChairs[0].Key);

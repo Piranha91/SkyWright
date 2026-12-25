@@ -47,6 +47,7 @@
     <ProjectReference Include="..\SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="..\SkyWright.Patch\SkyWright.Patch.csproj" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderRead.cs" Link="Harness\AccessOrderRead.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessOrderUndo.cs" Link="Harness\AccessOrderUndo.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArms.cs" Link="Harness\AccessArms.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArmDifferences.cs" Link="Harness\AccessArmDifferences.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessEvaluatedRooms.cs" Link="Harness\AccessEvaluatedRooms.cs" />
@@ -55,9 +56,11 @@
     <Compile Include="..\..\_geometry-harness\_shared\AccessJudgedRooms.cs" Link="Harness\AccessJudgedRooms.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessRoomsReading.cs" Link="Harness\AccessRoomsReading.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessCheckLines.cs" Link="Harness\AccessCheckLines.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessUndoneRows.cs" Link="Harness\AccessUndoneRows.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessPluginReads.cs" Link="Harness\AccessPluginReads.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessExtractStore.cs" Link="Harness\AccessExtractStore.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedFile.cs" Link="Harness\AccessSavedFile.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessEndStateTables.cs" Link="Harness\AccessEndStateTables.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessModelIdentity.cs" Link="Harness\AccessModelIdentity.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedResults.cs" Link="Harness\AccessSavedResults.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedRun.cs" Link="Harness\AccessSavedRun.cs" />

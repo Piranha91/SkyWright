@@ -15,7 +15,7 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 // result through it as through the fixtures' own source (FixtureSceneSource), which builds each arm from the fixture's plugin
 // lists directly.
 
-public class AccessRealScenesTests
+public partial class AccessRealScenesTests
 {
     // the answers as saved, without the search counters: how many reaches serve the uses depends on the order the source lists
     // them in, not on what either source reads
@@ -33,6 +33,8 @@ public class AccessRealScenesTests
     sealed class FixtureOpener(Scene s, bool shapesThrow = false) : IAccessArmOpener
     {
         public readonly List<string> Opened = new();
+        /// <summary>This opener cannot read a setup's plugins again with a change left out.</summary>
+        public bool NoSecondReading;
         public AccessOpenedArm Open(string label, IReadOnlyList<string> plugins, IReadOnlyList<string> mods, string? candidatePath)
         {
             Opened.Add(label);
@@ -40,12 +42,15 @@ public class AccessRealScenesTests
             var paths = plugins.Select(p => byName[p]).ToList();
             var opened = paths.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(p, AccessFixture.Rel)).ToList();
             var read = AccessOrderRead.Walk(opened, plugins.ToList());
-            var reader = s.ReaderFor(plugins.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            var reader = s.ReaderFor(plugins.Concat(mods).ToHashSet(StringComparer.OrdinalIgnoreCase));
             AccessShapeRead Shape(string path) => shapesThrow ? throw new IOException("the archive holding the model is damaged")
                 : reader(path) is { } f
                 ? new AccessShapeRead(path, f.Provider, AccessSceneBuilder.FactsSha256(f), f, null)
                 : new AccessShapeRead(path, null, null, null, "no file of this path is in the load order");
-            return new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened));
+            return new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
+            {
+                Undone = NoSecondReading ? null : skip => read.Undone(skip, p => AccessOrderRead.Extract(opened[p], plugins[p], null)),
+            };
         }
     }
 
@@ -61,11 +66,12 @@ public class AccessRealScenesTests
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
                                          new AccessArmRef(AccessArms.Combined, "candidate.json"),
-                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
+                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], []))
+                                                 .Concat(s.LooseMods.Select(m => new AccessArmSelectionMod(m, [], [m]))).ToList());
         var opener = new FixtureOpener(s, shapesThrow);
         var (table, _) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
         var source = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
-                                          order.Select(p => p.FileName).ToList(), [], opener, table, judge);
+                                          order.Select(p => p.FileName).ToList(), s.LooseMods, opener, table, judge);
         s.Opened.Add(source);
         return (fixture, fixture with { Scenes = source, Arms = source.Selection }, source, opener);
     }
@@ -112,6 +118,44 @@ public class AccessRealScenesTests
         Assert.Equal(want, Answers(NpcAccessCheck.Run(real)));
         Assert.Contains(source.Log, l => l.Arm.StartsWith("i:", StringComparison.Ordinal) && l.How.StartsWith("opened", StringComparison.Ordinal));
         Assert.Equal(opener.Opened.Distinct().Count(), opener.Opened.Count);
+    }
+
+    /// <summary>A use listed in the combined setup is measured in the earlier one too: there it speaks for the NPCs as the earlier
+    /// setup has them (their race's height, their own height, their scale), whether the room's NPCs use it or it is named for one.</summary>
+    [Fact]
+    public void Each_setup_gives_a_use_its_own_npcs_bodies()
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var m = s.F.Master.Mod;
+        var human = new Keyword(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" };
+        Race Of(string name, float height)
+        {
+            var race = new Race(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = name, Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(height, height), Keywords = [new FormLink<IKeywordGetter>(human.FormKey)] };
+            m.Races.Add(race); return race;
+        }
+        m.Keywords.Add(human);
+        Race small = Of("SmallRace", 0.95f), tall = Of("TallRace", 1.08f);
+        var (npc, _) = s.F.Npc("Sitter", chairs[1]);
+        m.Npcs.Single(n => n.FormKey == npc).Race.SetTo(small.FormKey); m.Npcs.Single(n => n.FormKey == npc).Height = 1;
+        var sitter = s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0));
+        var grow = s.F.Plugin("Grow");
+        var edited = (Npc)m.Npcs.Single(n => n.FormKey == npc).DeepCopy(); edited.Height = 1.1f; edited.Race.SetTo(tall.FormKey); grow.Mod.Npcs.Add(edited);
+        grow.Rescale(sitter, 1.2f);
+        var (_, _, source, _) = Inputs(s, [s.F.Master, grow, strip]);
+        var comb = source.Build(AccessArms.Combined, []).View!; var prev = source.Build(AccessArms.WithoutSelection, []).View!;
+        var uses = comb.Uses(hall.Cell.ToString()).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList();
+        static string Say(IEnumerable<AccessUseActor>? l) => l is null ? "not known" : string.Join("; ", l.Select(a => FormattableString.Invariant($"{a.Actor} race {a.RaceHeight} own {a.OwnHeight} scale {a.PlacedScale}")));
+        // the use's own list is the combined setup's, and the combined view says the same of every use
+        Assert.Contains(uses, u => u.Use.ActorOrClass == AccessActors.NpcsInRoom); Assert.Contains(uses, u => u.Use.ActorOrClass == sitter.Key.ToString());
+        foreach (var u in uses)
+        {
+            Assert.Equal(u.Actors, comb.ActorsOf(u));
+            Assert.Equal($"{sitter.Key} race 1.08 own 1.1 scale 1.2", Say(u.Actors));
+            Assert.Equal($"{sitter.Key} race 0.95 own 1 scale 1", Say(prev.ActorsOf(u)));
+        }
+        // a target the earlier setup does not have has no NPCs there
+        Assert.Null(prev.ActorsOf(uses[0] with { Use = uses[0].Use with { Target = "000ABC:NotInstalled.esm" } }));
     }
 
     [Fact]
@@ -216,6 +260,40 @@ public class AccessRealScenesTests
         Assert.Equal(arrival, Assert.Single(ArrivalsInto(srcOn, AccessArms.Combined, hall, outside, inside)).Point);
     }
 
+    /// <summary>The door's enable chain ends in a parent no plugin of the order places: the door may be there, so its arrival is
+    /// listed and marked, whichever way the parent's state would decide it, from outdoors and from another room alike.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_door_whose_enable_chain_ends_in_an_unread_record_is_a_possible_arrival(bool indoors, bool opposite)
+    {
+        var (s, hall, outside, parent, arrival, inside) = HallWithOutsideDoor();
+        using var _s = s;
+        var den = s.F.Room("Den");
+        var (there, here) = s.F.Master.LoadDoors(den, new(64, 0, 0), 0, new(64, 64, 0), hall, new(128, 0, 0), 0, new(128, 64, 0));
+        var gate = s.F.Plugin("Gate");
+        // a parent no plugin of the order places
+        var nowhere = new FixtureRef(new FormKey(s.F.Master.Mod.ModKey, 0x000ABC), parent.Base, null, default, 0);
+        if (indoors) gate.Disable(there, nowhere, opposite, (here, new(128, 64, 0), 0));
+        else
+        {
+            var o = OverrideOutside(s, gate, outside, arrival, inside, parent: nowhere);
+            if (opposite) o.EnableParent!.Flags = EnableParent.Flag.SetEnableStateToOppositeOfParent;
+        }
+        var (_, _, source, _) = Inputs(s, [s.F.Master, gate]);
+        string Said(string arm) => string.Join("; ", source.Build(arm, []).View!.Arrivals(hall.Cell.ToString())
+            .Select(a => $"{(a.FromCell is null ? "outdoors" : "Den")} {(a.PresenceUnresolved ? "may be there" : "there")}").Order(StringComparer.Ordinal));
+        Assert.Equal("Den there; outdoors there", Said(AccessArms.WithoutSelection));
+        Assert.Equal(indoors ? "Den may be there; outdoors there" : "Den there; outdoors may be there", Said(AccessArms.Combined));
+        // the door graph that decides which rooms are in question keeps the door too
+        var read = ((AccessReadArmView)source.Build(AccessArms.Combined, []).View!).Read;
+        var edges = AccessDoorGraph.Of(read, read.Cells.Select(c => read.ViewOf(c, read.Combined)));
+        Assert.Contains(edges, e => e.Door == (indoors ? there : outside).Key.ToString() && e.To == hall.Cell.ToString());
+        Assert.Contains(AccessRoomsReading.Digest((AccessReadArmView)source.Build(AccessArms.Combined, []).View!, hall.Cell.ToString()), l => l.EndsWith("whether the door is there not read", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_winning_plugin_of_the_arm_decides_an_outdoor_arrival()
     {
@@ -263,7 +341,7 @@ public class AccessRealScenesTests
         var unit = RepairUnit.MeshFile(strip.FileName, "clutter\\chair.nif");
         var undone = source.Build(AccessArms.Combined, [unit]);
         Assert.False(undone.Built);
-        Assert.Contains("cannot yet rebuild a setup with", undone.Failure);
+        Assert.Contains("was not told which earlier setup to put", undone.Failure);
         var unknown = source.Build("ii:nosuchmod.esp", []);
         Assert.False(unknown.Built);
         Assert.Contains("selected no mod named", unknown.Failure);

@@ -153,7 +153,7 @@ public class AccessWalkerTests
         return string.Join(" / ", r.Uses.Where(x => s.InFocus(x.Use.Target)).Select(u => AccessHeadRoomTests.Line(s, u)));
     }
 
-    static AccessCalibration SidesOpen() => With(row =>
+    internal static AccessCalibration SidesOpen() => With(row =>
     {
         var e = row(AccessBehaviours.SeatEntrySideSense);
         e["status"] = "open"; e.Remove("answer");

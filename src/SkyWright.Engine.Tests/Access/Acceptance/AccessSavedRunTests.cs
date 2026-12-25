@@ -39,7 +39,7 @@ public class AccessSavedRunTests
                 : new AccessShapeRead(path, null, null, null, "no file of this path is in the load order");
             return provider is not null ? new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
                 : new AccessOpenedArm(read, opened, paths, Shape, p => p, new Closer(opened))
-                { ModelDigest = m => $"{Shape(m).Provider}|{Shape(m).ContentSha256}{(changed?.Invoke(m) == true ? " changed" : "")}" };
+                { Undone = skip => read.Undone(skip, p => AccessOrderRead.Extract(opened[p], plugins[p], null)), ModelDigest = m => $"{Shape(m).Provider}|{Shape(m).ContentSha256}{(changed?.Invoke(m) == true ? " changed" : "")}" };
         }
     }
 
@@ -84,7 +84,7 @@ public class AccessSavedRunTests
 
     static readonly AccessRunParts Parts = new("engine-1", "reader-1", "calibration-1", "markers-1", "options-1");
 
-    sealed record Ran(AccessCheckResult Result, IReadOnlyList<AccessRoomReuse> Rooms, string Fresh, string? SaveProblem)
+    internal sealed record Ran(AccessCheckResult Result, IReadOnlyList<AccessRoomReuse> Rooms, string Fresh, string? SaveProblem)
     {
         public AccessRoomReuse Of(string room) => Rooms.Single(r => r.Room == room);
     }
@@ -93,10 +93,15 @@ public class AccessSavedRunTests
     /// order without them.</summary>
     static Ran Go(Fixture f, IReadOnlyList<FixturePlugin> order, string store, AccessRunParts? parts = null, bool verify = false,
                   Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
-                  IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null)
+                  IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null) =>
+        Go(f.S, f.S.Input(Cal.Test, order), order, store, _ => parts ?? Parts, _ => (ways, judged => judged), verify, changed, budget, fail, provider);
+
+    /// <summary>The same on a scene of the test's own, with the check's input and, from the source, the parts of the run's key and
+    /// the ways to each room's named uses, with the rooms the check reads for the rooms it judges, given by the test.</summary>
+    internal static Ran Go(Scene s, AccessCheckInput fixture, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessRunParts> parts,
+                           Func<AccessRealScenes, (IReadOnlyDictionary<string, IReadOnlySet<string>>? Ways, Func<IReadOnlySet<string>, IReadOnlySet<string>> Readable)> footprint, bool verify = false,
+                           Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null)
     {
-        var s = f.S;
-        var fixture = s.Input(Cal.Test, order);
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
                                          new AccessArmRef(AccessArms.Combined, "candidate.json"),
@@ -110,17 +115,24 @@ public class AccessSavedRunTests
             return src;
         }
         var source = Source();
-        var run = new AccessSavedRun(source, orders, null, parts ?? Parts, store, verify, ways);
+        var (ways, readable) = footprint(source);
+        var run = new AccessSavedRun(source, orders, null, parts(fixture), store, verify, ways);
         var input = fixture with { Scenes = source, Arms = source.Selection };
-        var (result, rooms) = run.Finish(judge => fail ? throw new IOException("the check failed")
-                                                       : NpcAccessCheck.Run(input with { Cells = judge }, new NpcAccessOptions { Budget = budget }));
+        var (result, rooms) = run.Finish(judge =>
+        {
+            if (fail) throw new IOException("the check failed");
+            // as the probe runs it: the rooms on the ways to the judged rooms' named uses are read and not judged
+            source.Judge = judge;
+            try { return NpcAccessCheck.Run(input with { Cells = readable(judge) }, new NpcAccessOptions { Budget = budget }); }
+            finally { source.Judge = null; }
+        });
         var other = Source();
         string fresh = AccessSavedRun.Answers(NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection }));
         return new Ran(result, rooms, fresh, run.SaveProblem);
     }
 
     /// <summary>A store folder of its own, removed after the test.</summary>
-    sealed class StoreDir : IDisposable
+    internal sealed class StoreDir : IDisposable
     {
         public readonly string Path = Directory.CreateTempSubdirectory("sw-saved-run-").FullName;
         public void Dispose() { try { Directory.Delete(Path, true); } catch (IOException) { } }
@@ -149,6 +161,29 @@ public class AccessSavedRunTests
         var third = Go(f, order, store, verify: true);
         Assert.All(third.Rooms, r => Assert.True(r.SameAsSaved, $"{r.Place}: the fresh result differs from the saved one"));
         Assert.Equal(first.Fresh, AccessSavedRun.Answers(third.Result));
+    }
+
+    /// <summary>Why a use was lost rests on rooms the key does not name, and the measurements that prove its repairs belong to the run
+    /// that made them: a room with a lost use is judged in every run, and the whole result is the fresh one, proofs included.</summary>
+    [Fact]
+    public void A_room_with_a_lost_use_is_judged_again_every_time_and_its_proofs_hold()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        f.Sel.Navmesh(f.Den, f.S.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        var order = new[] { f.S.F.Master, f.Sel };
+        var first = Go(f, order, store);
+        Assert.Contains(first.Result.Uses, u => u.Cell == f.DenKey && u.Outcome.Kind == AccessOutcomeKind.Lost && u.Search is not null);
+        Assert.Equal(first.Fresh, AccessSavedRun.Answers(first.Result));
+        var second = Go(f, order, store);
+        Assert.True(second.Of(f.HallKey).Reused, $"Hall was judged again: {second.Of(f.HallKey).Why}");
+        Assert.False(second.Of(f.DenKey).Reused);
+        Assert.Contains("it holds lost uses, whose causes rest on other rooms as well", second.Of(f.DenKey).Why);
+        Assert.Equal(first.Fresh, AccessSavedRun.Answers(second.Result));
+        var table = new AccessMeasurementTable(second.Result.Configuration!.Key, second.Result.Measurements);
+        var proofs = second.Result.Uses.SelectMany(u => u.Repairs).Select(x => x.ProofProblem(table)).ToList();
+        Assert.NotEmpty(proofs);
+        Assert.All(proofs, p => Assert.Null(p));
     }
 
     [Fact]
@@ -416,7 +451,11 @@ public class AccessSavedRunTests
         var parts = AccessSavedResults.LatestParts(store, f.HallKey)!;
         Assert.Contains(parts, p => p.StartsWith("inputs i:", StringComparison.Ordinal) && p.Contains("strip", StringComparison.OrdinalIgnoreCase) && p.Contains("skin", StringComparison.OrdinalIgnoreCase));
         var again = Go(f, order, store);
-        Assert.All(again.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
+        // the hall holds a lost use, so it is judged in every run; the other room is reused
+        Assert.False(again.Of(f.HallKey).Reused);
+        Assert.Contains("it holds lost uses", again.Of(f.HallKey).Why);
+        Assert.True(again.Of(f.DenKey).Reused, $"Den was judged again: {again.Of(f.DenKey).Why}");
+        Assert.Equal(first.Fresh, AccessSavedRun.Answers(again.Result));
         var run = Go(f, order, store, changed: m => m.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
         Assert.False(run.Of(f.HallKey).Reused, "the hall was reused after a model only its on-demand setup places changed");
         string part = Assert.Single(parts, p => p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));

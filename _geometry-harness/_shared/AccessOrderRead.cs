@@ -100,40 +100,11 @@ public sealed partial class AccessOrderRead
     /// plugin's declared masters as found in the order.</summary>
     public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names) => Walk(mods, names, (RoomsScope?)null);
 
-    /// <summary>Walk <paramref name="mods"/> with some plugins' versions of some records left out (<paramref name="skip"/>: the
-    /// plugin's index in <paramref name="names"/> and the record's form key): the order as it reads with those changes undone
-    /// (plan 2.8, 10R.7). A left-out version is as if the plugin did not hold that record, so the record's winner is the
-    /// version before it; a record only that plugin holds is gone; a navmesh's links are matched again by the view.</summary>
+    /// <summary>Walk <paramref name="mods"/> whole with some plugins' versions of some records left out (<paramref name="skip"/>:
+    /// the plugin's place in <paramref name="names"/> and the record's form key): the order as it reads with those changes undone
+    /// (plan 2.8, 10R.7; <see cref="PluginExtract.Without"/>).</summary>
     public static AccessOrderRead Walk(IReadOnlyList<ISkyrimModGetter> mods, IReadOnlyList<string> names, IReadOnlySet<(int P, FormKey Record)>? skip) =>
-        Walk(names, null, p => Without(Extract(mods[p], names[p], null), p, skip));
-
-    /// <summary>A plugin's whole extraction without the versions of the records <paramref name="skip"/> names for place
-    /// <paramref name="p"/> of the order.</summary>
-    static PluginExtract Without(PluginExtract e, int p, IReadOnlySet<(int P, FormKey Record)>? skip)
-    {
-        if (skip is null || !skip.Any(s => s.P == p)) return e;
-        bool Out(FormKey k) => skip.Contains((p, k));
-        e.Bases.RemoveAll(b => Out(b.Key));
-        e.OtherBases.RemoveAll(Out);
-        e.Records.RemoveAll(r => Out(r switch
-        {
-            NpcRecord n => n.Key, RaceRecord x => x.Key, FactionRecord f => f.Key, NpcKeywordRecord k => k.Key,
-            LeveledNpcRecord l => l.Key, PackageRecord pk => pk.Key, AliasRecord a => a.Quest,
-            _ => throw new InvalidOperationException($"No rule says which record a {r.GetType().Name} is read from."),
-        }));
-        for (int i = 0; i < e.Cells.Count; i++)
-        {
-            var (cp, later) = e.Cells[i];
-            e.Cells[i] = (cp with
-            {
-                Refs = cp.Refs.Where(r => !Out(r.FormKey)).ToList(), Navmeshes = cp.Navmeshes.Where(n => !Out(n.FormKey)).ToList(),
-                DeletedRefs = cp.DeletedRefs?.Where(d => !Out(d.FormKey)).ToList(), DeletedNavmeshes = cp.DeletedNavmeshes?.Where(d => !Out(d.FormKey)).ToList(),
-            }, later);
-        }
-        e.Locks.RemoveAll(l => Out(l.Ref));
-        e.Owners.RemoveAll(o => Out(o.Ref));
-        return e;
-    }
+        Walk(names, null, p => skip is { Count: > 0 } ? Extract(mods[p], names[p], null).Without(k => skip.Contains((p, k))) : Extract(mods[p], names[p], null));
 
     /// <summary>Walk <paramref name="mods"/> for <paramref name="scope"/>'s rooms (null: the whole reading). A named-rooms
     /// reading keeps what the whole reading keeps of base records, NPCs, packages, quests, every reference's last sighting and
@@ -204,6 +175,58 @@ public sealed partial class AccessOrderRead
         internal readonly List<((FormKey World, int X, int Y) Square, string Token)> Terrain = new();
         internal readonly List<(FormKey Ref, AccessLockRecord Lock, string LevelName)> Locks = new();
         internal readonly List<(FormKey Ref, FormKey Owner)> Owners = new();
+        Func<FormKey, bool>? _without;
+
+        /// <summary>This extraction without the plugin's versions of the records <paramref name="skip"/> names: as if the plugin
+        /// did not hold them, so a record's winner is the version before it, and a record only this plugin holds is gone.</summary>
+        public PluginExtract Without(Func<FormKey, bool> skip)
+        {
+            var was = _without;
+            var e = new PluginExtract { Name = Name, Scope = Scope, Masters = Masters, WholeExterior = WholeExterior, LaterCells = LaterCells, Reopen = Reopen,
+                                        _without = was is null ? skip : k => was(k) || skip(k) };
+            e.Bases.AddRange(Bases.Where(b => !skip(b.Key)));
+            e.OtherBases.AddRange(OtherBases.Where(k => !skip(k)));
+            e.Records.AddRange(Records.Where(r => !skip(KeyOf(r))));
+            e.Cells.AddRange(Cells.Select(c => (Without(c.Cp, skip), c.Later)));
+            e.Terrain.AddRange(Terrain);
+            e.Locks.AddRange(Locks.Where(l => !skip(l.Ref)));
+            e.Owners.AddRange(Owners.Where(o => !skip(o.Ref)));
+            return e;
+        }
+
+        /// <summary>The plugin's versions of <paramref name="records"/> among its placed references, navmeshes and base records
+        /// (navmeshes read later left out), without those <paramref name="skip"/> names: what decides these records in an order.</summary>
+        internal PluginExtract Only(IReadOnlySet<FormKey> records, Func<FormKey, bool> skip)
+        {
+            bool Not(FormKey k) => !records.Contains(k) || skip(k);
+            var e = new PluginExtract { Name = Name, Scope = Scope, Masters = Masters, WholeExterior = WholeExterior };
+            e.Bases.AddRange(Bases.Where(b => !Not(b.Key)));
+            foreach (var (cp, _) in Cells)
+                if (cp.Refs.Any(r => !Not(r.FormKey)) || cp.Navmeshes.Any(n => !Not(n.FormKey))
+                    || cp.DeletedRefs is { } dr && dr.Any(d => !Not(d.FormKey)) || cp.DeletedNavmeshes is { } dn && dn.Any(d => !Not(d.FormKey)))
+                    e.Cells.Add((Without(cp, Not), -1));
+            return e;
+        }
+
+        /// <summary>The cell at a place read for its navmeshes, as this extraction holds it.</summary>
+        internal CellPlacements LaterPlacements(int ordinal)
+        {
+            var cp = PlacementExtract.FromCell(LaterCell(ordinal), FormKey.Null);
+            return _without is { } skip ? Without(cp, skip) : cp;
+        }
+
+        internal static CellPlacements Without(CellPlacements cp, Func<FormKey, bool> skip) => cp with
+        {
+            Refs = cp.Refs.Where(r => !skip(r.FormKey)).ToList(), Navmeshes = cp.Navmeshes.Where(n => !skip(n.FormKey)).ToList(),
+            DeletedRefs = cp.DeletedRefs?.Where(d => !skip(d.FormKey)).ToList(), DeletedNavmeshes = cp.DeletedNavmeshes?.Where(d => !skip(d.FormKey)).ToList(),
+        };
+
+        static FormKey KeyOf(object record) => record switch
+        {
+            NpcRecord n => n.Key, RaceRecord r => r.Key, FactionRecord f => f.Key, NpcKeywordRecord k => k.Key, LeveledNpcRecord l => l.Key,
+            PackageRecord p => p.Key, AliasRecord a => a.Quest,
+            _ => throw new ArgumentOutOfRangeException(nameof(record), record.GetType().Name, "a kind of record the reading does not keep"),
+        };
     }
 
     internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
@@ -331,7 +354,7 @@ public sealed partial class AccessOrderRead
     void ReadNavmeshes(FormKey cell)
     {
         if (!_navLater.Remove(cell, out var sightings)) return;
-        foreach (var (p, e, place) in sightings) _nav.Note(p, PlacementExtract.FromCell(e.LaterCell(place), FormKey.Null));
+        foreach (var (p, e, place) in sightings) _nav.Note(p, e.LaterPlacements(place));
     }
 
     void ObserveCell(int p, CellPlacements cp, bool wholeExterior)
@@ -378,7 +401,7 @@ public sealed partial class AccessOrderRead
     public AccessLockRecord? LockOf(int p, FormKey reference) => _locks.GetValueOrDefault((p, reference));
 
     /// <summary>Where a reference's last sighting in this order stands (null: no plugin places it).</summary>
-    public (int P, FormKey Cell, bool Interior)? LastOf(FormKey reference) => _last.TryGetValue(reference, out var l) ? l : null;
+    public (int P, FormKey Cell, bool Interior)? LastOf(FormKey reference) => Of(reference)._last.TryGetValue(reference, out var l) ? l : null;
 
     /// <summary>A reference's winning record in the combined order, interior or exterior, with its plugin (null: no plugin
     /// places it, or it is deleted).</summary>
@@ -394,10 +417,11 @@ public sealed partial class AccessOrderRead
         (_interior.GetValueOrDefault(cell) ?? new()).SelectMany(x => x.Cp.Refs).Where(r => !r.Deleted);
 
     /// <summary>A base record's last version in this order, with its plugin (null: none the scene reads).</summary>
-    public (int P, AccessBaseRecord B)? BaseLastOf(FormKey baseKey) => _bases.TryGetValue(baseKey, out var l) ? l[^1] : null;
+    public (int P, AccessBaseRecord B)? BaseLastOf(FormKey baseKey) => Of(baseKey)._bases.TryGetValue(baseKey, out var l) ? l[^1] : null;
 
     /// <summary>The enable parent a reference's last version names (null: none, or no plugin places the reference).</summary>
-    public FormKey? EnableParentOf(FormKey reference) => _enable.Facts(reference)?.Parent;
+    public FormKey? EnableParentOf(FormKey reference) => EnableFactsOf(reference)?.Parent;
+    EnableFacts? EnableFactsOf(FormKey reference) => Of(reference)._enable.Facts(reference);
 
     /// <summary>Exterior references by their last sighting (R null: deleted).</summary>
     public IReadOnlyDictionary<FormKey, (int P, FormKey World, PlacedRef? R)> ExteriorRefs => _ext;
@@ -420,7 +444,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>Whether an exterior reference is there at load, by its enable chain in this order (Resolved false: the chain is
     /// not read to the end).</summary>
-    public EnableResolution PresenceOf(FormKey reference) => EnableState.Resolve(reference, _enable.Facts);
+    public EnableResolution PresenceOf(FormKey reference) => EnableState.Resolve(reference, EnableFactsOf);
 
     /// <summary>A lock record as stored: Mutagen's LockLevel carries the level byte (255 when it needs a key).</summary>
     public static AccessLockRecord Lock(ILockDataGetter l) =>
@@ -497,7 +521,7 @@ public sealed partial class AccessOrderRead
     public AccessBaseRecord? BaseIn(FormKey baseKey, PluginSet set)
     {
         AccessBaseRecord? b = null;
-        if (_bases.TryGetValue(baseKey, out var l)) foreach (var (p, rec) in l) if (set.Has(p)) b = rec;
+        if (Of(baseKey)._bases.TryGetValue(baseKey, out var l)) foreach (var (p, rec) in l) if (set.Has(p)) b = rec;
         return b;
     }
 
@@ -516,13 +540,13 @@ public sealed partial class AccessOrderRead
         }
         // a later plugin of the set that moved the reference to another cell takes it out here
         foreach (var k in refs.Keys.ToList())
-            if (_last.TryGetValue(k, out var last) && last.Cell != cell && set.Has(last.P) && last.P > refs[k].P) refs[k] = (last.P, null);
+            if (LastOf(k) is { } last && last.Cell != cell && set.Has(last.P) && last.P > refs[k].P) refs[k] = (last.P, null);
 
         var memo = new Dictionary<FormKey, EnableResolution>();
         EnableFacts? Facts(FormKey k)
         {
             if (refs.TryGetValue(k, out var v)) return v.R is { } r ? new EnableFacts(r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite) : null;
-            return _enable.Facts(k);
+            return EnableFactsOf(k);
         }
         var list = new List<ViewRef>();
         foreach (var (k, (p, r)) in refs.Where(x => x.Value.R is { } w && (only is null || only(w))).OrderBy(x => x.Key.ToString(), StringComparer.Ordinal))
@@ -530,14 +554,15 @@ public sealed partial class AccessOrderRead
             if (r is null) continue;
             var pres = EnableState.Resolve(k, Facts, memo);
             // a chain through a parent the set does not decide (its winning version is outside the set) is not settled
-            if (pres.ViaParent && r.EnableParent is { } parent && !refs.ContainsKey(parent) && _last.TryGetValue(parent, out var lp) && !set.Has(lp.P))
+            if (pres.ViaParent && r.EnableParent is { } parent && !refs.ContainsKey(parent) && LastOf(parent) is { } lp && !set.Has(lp.P))
                 pres = pres with { Resolved = false };
             list.Add(new ViewRef(r, p, r.Base is { } bk ? BaseIn(bk, set) : null, pres, _locks.GetValueOrDefault((p, k))));
         }
         if (only is not null) return new View(cell, set, list, NoNav, [], []);
         NavView nav;
-        if (Scope is null) nav = _nav.Make(cell, set.Has);
-        else lock (_navGate) { ReadNavmeshes(cell); nav = _nav.Make(cell, set.Has); }
+        Func<int, FormKey, bool>? without = _undo is { } u ? (p, k) => u.Skip.Contains((p, k)) : null;
+        if (Scope is null) nav = _nav.Make(cell, set.Has, without);
+        else lock (_navGate) { ReadNavmeshes(cell); nav = _nav.Make(cell, set.Has, without); }
         var (navs, why) = matchLinks ? MatchLinks(nav, set)
             : (nav.Geo.Values.Select(g => new AccessViewNavmesh(g, Names[nav.Map[g.FormKey.ToString()]])).ToList(), (IReadOnlyList<string>)[]);
         return new View(cell, set, list, nav, navs, why);
@@ -609,7 +634,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>Where a load door's last sighting among <paramref name="set"/>'s plugins stands (null: none of them places it).</summary>
     public (int P, FormKey Cell, bool Interior)? DoorLastOf(FormKey door, PluginSet? set) =>
-        set is null ? LastOf(door) : Last(_doorLast.GetValueOrDefault(door), x => x.P, set, out var v) ? v : null;
+        set is null ? LastOf(door) : Last(Of(door)._doorLast.GetValueOrDefault(door), x => x.P, set, out var v) ? v : null;
 
     /// <summary>The population of one cell in the combined view: every use with why it is in, every candidate left out.</summary>
     public (List<AccessCandidateUse> Uses, List<AccessExcludedCandidate> Out) Population(View combined,
@@ -694,7 +719,7 @@ public sealed partial class AccessOrderRead
                                                     why + (v.Presence.Resolved ? "" : "; its presence rests on an enable chain not read to the end"), ev)
                              {
                                  SpeaksFor = whom,
-                                 Actors = whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(a => a.ForCheck()).ToList(),
+                                 Actors = ForCheck(whom),
                                  CreaturesNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Creature),
                                  MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),
                                  DeadNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.StartsDead),
@@ -739,9 +764,9 @@ public sealed partial class AccessOrderRead
     public IEnumerable<AccessExcludedCandidate> OutdoorNamed(IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named)
     {
         foreach (var (t, _) in named)
-            if (_last.TryGetValue(t, out var l) && !l.Interior)
+            if (LastOf(t) is { } l && !l.Interior)
                 yield return new AccessExcludedCandidate(AccessCheckKind.NpcAccess, t.ToString(), l.Cell.ToString(), AccessExclusionReason.OutdoorTarget, "the named reference is outdoors");
-            else if (!_last.ContainsKey(t))
+            else if (LastOf(t) is null)
                 yield return new AccessExcludedCandidate(AccessCheckKind.NpcAccess, t.ToString(), "-", AccessExclusionReason.NamedTargetNotPlaced, "no plugin of the order places the named reference");
     }
 
@@ -889,6 +914,49 @@ public sealed partial class AccessOrderRead
         bool child = n is not null && Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
         return new AccessSpokenFor(r.FormKey.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, kind, kwhy, ActorHeightOf(r, set))
         { TiedBy = by, Body = kind == AccessSpokenForKind.Creature ? AccessNpcBodyKind.Creature : child ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult };
+    }
+
+    /// <summary>The actors of <paramref name="whom"/> a verdict speaks for: its NPCs, and those not read.</summary>
+    static IReadOnlyList<AccessUseActor> ForCheck(AccessSpeaksFor whom) =>
+        whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(a => a.ForCheck()).ToList();
+
+    /// <summary>The actors <paramref name="use"/> speaks for in this order, read as <see cref="Population"/> reads them for a use it
+    /// lists itself; <paramref name="view"/> is the room its target stands in here (null: the target is not in it).</summary>
+    public IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use, View view,
+        IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>> named)
+    {
+        if (use.Use.Kind != AccessCheckKind.NpcAccess || !FormKey.TryFactory(use.Use.Target, out var target) || view.Of(target) is not { } at) return null;
+        if (use.Use.ActorOrClass == AccessActors.NpcsInRoom) return ForCheck(SpeaksFor(view, at, named.GetValueOrDefault(target)));
+        return FormKey.TryFactory(use.Use.ActorOrClass, out var actor) ? [NamedActor(actor, use.OriginName ?? "the use", view.Set)] : null;
+    }
+
+    /// <summary>The rooms whose uses speak for an NPC that has another body here than in <paramref name="other"/> (its race's or its own
+    /// height, its scale, a child or an adult, an NPC or not): the room it stands in, and the rooms of what its NPC owns. An actor
+    /// only one of the two orders places is no change of a body.</summary>
+    public IReadOnlySet<FormKey> RoomsWhereBodiesDiffer(AccessOrderRead other)
+    {
+        var res = new HashSet<FormKey>(); var npcs = new HashSet<FormKey>();
+        var theirs = other.PlacedActors(other.Combined);
+        foreach (var (k, r) in PlacedActors(Combined))
+        {
+            if (!theirs.TryGetValue(k, out var t)) continue;
+            var (a, b0) = (Body(r), other.Body(t));
+            if (a == b0 || NotJudged(a.Item1) && NotJudged(b0.Item1)) continue;
+            if (LastOf(k) is { Interior: true } l && PresenceOf(k) is var e && (e.Enabled || !e.Resolved)) res.Add(l.Cell);
+            if (r.Base is { } b) npcs.Add(b);
+        }
+        foreach (var ((p, reference), owner) in _owners)
+            if (npcs.Contains(owner) && LastOf(reference) is { Interior: true } l && l.P == p) res.Add(l.Cell);
+        return res;
+
+        static bool NotJudged(AccessSpokenForKind kind) => kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin;
+    }
+
+    /// <summary>A placed actor's body as a use's verdict takes it: its kind, its race's and its own height, its scale.</summary>
+    (AccessSpokenForKind, AccessNpcBodyKind, float?, float?, float, bool) Body(PlacedRef r)
+    {
+        var a = Spoken(r, "", AccessActorTie.Placed, Combined); var c = a.ForCheck();
+        return (a.Kind, c.Body, c.RaceHeight, c.OwnHeight, c.PlacedScale, c.NotReadWhy is null);
     }
 
     /// <summary>The one actor a named use speaks for, wherever it is placed.</summary>
