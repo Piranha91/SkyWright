@@ -918,7 +918,7 @@ public sealed class AccessNpcGround
     /// the body's own column at the start stops it only for want of head room, a line stopped otherwise counts against the head
     /// room only where one of those same objects reaches down into the body there (a closed box over the start, seen from
     /// inside as its lid, is an obstruction; a trophy whose own part stays high over the line is not).</summary>
-    public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except = null)
+    public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except, bool getsOut)
     {
         var here = RunsAt(p, AccessPass.Strict, except).Select(r => (r, p.Z)).ToList();
         var each = to.Select(n => StrictRunsOn(p, n, except).ToList()).ToList();
@@ -926,12 +926,36 @@ public sealed class AccessNpcGround
         if (HeadRoom(here.Concat(lines)) is { } both) return both;
         // a start needs one line, not all of them: where one is stopped by nothing but want of head room, a wall beside another is no obstruction,
         // though it is one object with the ceiling (a room's wall and ceiling are one mesh). Of such lines, the one with the most head room
-        if (each.Select(HeadRoom).Where(x => x is not null).OrderByDescending(x => x!.Value.Height).FirstOrDefault() is { } most) return most;
+        // (only where the body gets out by it: inside a hollow object a line to another place inside shows its lid alone)
+        if (getsOut && WalksOff(p, to, except) && each.Select(HeadRoom).Where(x => x is not null).OrderByDescending(x => x!.Value.Height).FirstOrDefault() is { } most) return most;
         if (!here.Any(x => x.r.Stops) || HeadRoom(here) is not { } hung) return null;
         var over = here.Where(x => x.r.Stops).SelectMany(x => x.r.Named).ToHashSet();
         var generous = Body(AccessPass.Generous);
         return lines.Any(x => x.Item1.Stops && !HeadRoomOnly(x.Item1, x.Item2)
                               && x.Item1.Parts.Any(q => over.Contains(q.Owner) && !generous.WalksUnder(q.Underside - x.Item2))) ? null : hung;
+    }
+
+    /// <summary>Whether an NPC at <paramref name="p"/> can walk clear of the place it stands on (its own width and a raster square away) with
+    /// nothing but head room in question all the way, and without crossing what it is under: inside a crate it cannot, however low the
+    /// crate's sides are, while in a room whose wall and ceiling are one object it can.</summary>
+    bool WalksOff(Vector3 p, IEnumerable<Vector3> to, int? except)
+    {
+        var over = RunsAt(p, AccessPass.Strict, except).Where(r => r.Stops).SelectMany(r => r.Named).ToHashSet();
+        bool Open(Vector3 a, Vector3 b) => !Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, MathF.Max(a.Z, b.Z) + 1, MathF.Max(a.Z, b.Z) + AccessNpcBody.StandingUnit)
+                                                 .Any(h => over.Contains(Scene.Collision.Triangles[h.Triangle].Owner) && Low(h.Triangle, MathF.Max(a.Z, b.Z)))
+                                           && !StrictRunsOn(a, b, except).Any(x => x.Item1.Stops && !HeadRoomOnly(x.Item1, x.Item2));
+        // a side of it, not its lid: a face that comes down to within a step of the feet
+        bool Low(int t, float feet) { var x = Scene.Collision.Triangles[t]; return MathF.Min(x.A.Z, MathF.Min(x.B.Z, x.C.Z)) <= feet + Step; }
+        float off = 2 * Body(AccessPass.Strict).Radius + Step;
+        var seen = to.Where(n => Open(p, n)).SelectMany(n => Near(n, 1, 1)).ToHashSet(); var q = new Queue<int>(seen);
+        while (q.TryDequeue(out var k))
+        {
+            var s = _samples[k].P;
+            if (Vector2.Distance(new(s.X, s.Y), new(p.X, p.Y)) >= off) return true;
+            foreach (var n in Neighbours(k))
+                if (!seen.Contains(n) && MayStep(k, n, AccessPass.Generous) && MathF.Abs(_samples[n].P.Z - s.Z) <= Step && Open(s, _samples[n].P)) { seen.Add(n); q.Enqueue(n); }
+        }
+        return false;
     }
 
     /// <summary>What cuts the lines from a start to the samples round it, where no line is clear: a line on which nothing but want of head
