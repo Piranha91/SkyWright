@@ -272,7 +272,14 @@ public class AccessWalkerTests
         static AccessCandidateUse Nobody(AccessCandidateUse c) => c.Use.OriginOrPackage is null ? c with { Actors = [] } : c;
         foreach (var (prefix, wall, kind) in new[] { ("Wkg", false, AccessOutcomeKind.Accessible), ("Wkh", true, AccessOutcomeKind.Lost) })
         {
-            var (_, o) = Assert.Single(PlainRoom(prefix, new Vector3(96, 128, 0), wall, Nobody));
+            // NPCs come in by the hall's door; nobody is placed in the hall and no record names anybody for the chair
+            using var s = new Scene(prefix);
+            var hall = s.BuildHall();
+            s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+            s.UseHook = Nobody;
+            var mod = s.F.Plugin("Mod");
+            if (wall) mod.Wall(hall, new Vector2(512, 0), new Vector2(512, Scene.HallY)); else mod.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16));
+            var o = Assert.Single(NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod])).Uses, u => s.InFocus(u.Use.Target)).Outcome;
             Assert.Equal(kind, o.Kind);
             Assert.True(o.TiedToNobody?.StartsWith("No NPC is tied to", StringComparison.Ordinal) == true, $"{kind}: the outcome says \"{o.TiedToNobody}\"");
         }

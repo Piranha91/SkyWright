@@ -104,7 +104,15 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// to the modder and never part of the identity (plan 13.18).</summary>
     public string? OriginName { get; init; }
 
-    /// <summary>How many NPCs the verdict speaks for: the actors the use's input lists (plan 13.70 (3)); null when the input gave
+    /// <summary>For a use by the room's NPCs: the NPCs a record names for it who do not start in this room (their placed references). Their
+    /// own way here is their own use; this result neither clears nor condemns them.</summary>
+    public IReadOnlyList<string> NotTraced { get; init; } = [];
+
+    /// <summary>What the result covers and what it does not, one sentence each, to be shown beside its outcome: a walk measured only from
+    /// the doors NPCs come in by, and named NPCs who start elsewhere (<see cref="NotTraced"/>).</summary>
+    public IReadOnlyList<string> Covers { get; init; } = [];
+
+    /// <summary>How many NPCs the verdict speaks for: the actors the use's input lists who start in its room (plan 13.70 (3)); null when the input gave
     /// no list. Visitors no record names are never counted.</summary>
     public int? SpeaksFor { get; init; }
 

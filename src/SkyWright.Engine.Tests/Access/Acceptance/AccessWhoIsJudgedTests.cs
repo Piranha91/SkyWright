@@ -1,0 +1,115 @@
+using System.Numerics;
+using SkyWright.Engine;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+/// <summary>Who a result is about (brief S2 turn 15 item 1). A use by a room's NPCs starts only from the NPCs the order read lists for it and
+/// from the doors NPCs come in by, says which of the two it covers, and never speaks for an NPC a record names who starts elsewhere; such an
+/// NPC who never comes into the room is not settled, and not "out of reach before". Each is read back from its saved form.</summary>
+public class AccessWhoIsJudgedTests
+{
+    static AccessCheckResult Run(Scene s, params FixturePlugin[] order) =>
+        AccessJson.Read<AccessCheckResult>(AccessJson.Write(NpcAccessCheck.Run(s.Input(Cal.Test, order))));
+
+    static AccessUseResult RoomsOwn(Scene s, AccessCheckResult r) => r.Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+    static AccessUseResult Named(Scene s, AccessCheckResult r) => r.Uses.Single(x => s.InFocus(x.Use.Target) && !AccessActors.IsToken(x.Use.ActorOrClass));
+
+    /// <summary>The hall with its door and the chair, a guest in a closed cellar whose task is the chair, and a crate of a selected plugin.</summary>
+    static (Scene S, FixtureRef Chair, FixtureRef Guest, FixturePlugin Mod, FixtureRoom Hall) FromElsewhere(string prefix, bool switchedOff = false)
+    {
+        var s = new Scene(prefix);
+        var hall = s.BuildHall();
+        var cellar = RealShapes.Plain(s, "Cellar");
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var (npc, packs) = s.F.Npc("Guest", chair);
+        var guest = s.L(s.F.Master.Actor(cellar, npc, new Vector3(152, 136, 0), switchedOff: switchedOff), "guest");
+        s.L(packs[0], "guest task");
+        var mod = s.F.Plugin("Mod");
+        s.L(mod.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        return (s, chair, guest, mod, hall);
+    }
+
+    /// <summary>Erik (0656E2, chair 0E09AE), Katria (006754, marker 014F2E) and the guard 000BC1 (marker 000BC2): each starts in another room
+    /// and never came into the target's room, and each read "already out of reach before these mods".</summary>
+    [Fact]
+    public void A_named_NPC_who_never_comes_into_the_room_is_not_settled_and_not_out_of_reach_before()
+    {
+        var (s, chair, guest, mod, _) = FromElsewhere("Wj1");
+        using var _s = s;
+        var u = Named(s, Run(s, s.F.Master, mod));
+        Assert.Equal((AccessOutcomeKind.NotAssessed, AccessStep.Start, NotAssessedCode.NpcRouteNotFound), (u.Outcome.Kind, u.Outcome.Step, u.Outcome.Reason?.Code));
+        Assert.Contains("starts in Wj1Cellar, and no way from there into Wj1Hall was found", u.Outcome.Reason!.Sentence, StringComparison.Ordinal);
+        Assert.Contains(guest.Key.ToString(), u.Outcome.Reason.Parts["actor"], StringComparison.Ordinal);
+        Assert.Contains($"to {s.Name(chair)}", u.Outcome.Reason.Sentence, StringComparison.Ordinal);
+    }
+
+    /// <summary>The hired Erik (0656E2) stands in the inn switched off until a quest brings him: "already out of reach before" was said of
+    /// a walk nobody had measured, from other NPCs' starts.</summary>
+    [Fact]
+    public void A_named_NPC_switched_off_when_the_room_loads_is_not_settled_and_not_out_of_reach_before()
+    {
+        var (s, chair, guest, mod, _) = FromElsewhere("Wj5", switchedOff: true);
+        using var _s = s;
+        var u = Named(s, Run(s, s.F.Master, mod));
+        Assert.Equal((AccessOutcomeKind.NotAssessed, AccessStep.Start, NotAssessedCode.NpcNotThereAtLoad), (u.Outcome.Kind, u.Outcome.Step, u.Outcome.Reason?.Code));
+        Assert.Contains("is switched off there when the room loads", u.Outcome.Reason!.Sentence, StringComparison.Ordinal);
+        Assert.Contains(guest.Key.ToString(), u.Outcome.Reason.Parts["actor"], StringComparison.Ordinal);
+    }
+
+    /// <summary>Brynjolf (020545, markers 0FB8E7 and 0FB8FE in Irkngthand04): the room's own use works and spoke for him, one NPC.</summary>
+    [Fact]
+    public void A_result_for_the_rooms_NPCs_neither_counts_nor_clears_one_named_for_the_target_who_starts_elsewhere()
+    {
+        var (s, chair, guest, mod, hall) = FromElsewhere("Wj2");
+        using var _s = s;
+        var (other, _) = s.F.Npc("Other");
+        s.L(s.F.Master.Actor(hall, other, new Vector3(300, 320, 0)), "other");
+        // as the order read lists them: the NPC placed in the room and the one a package names
+        s.UseHook = u => AccessActors.IsToken(u.Use.ActorOrClass) && u.Use.Target == chair.Key.ToString() && u.Actors is { } here
+            ? u with { Actors = [.. here, new AccessUseActor(guest.Key, s.Name(guest), 1.03f, 1, 1, AccessActorTie.Named)] } : u;
+        var u = RoomsOwn(s, Run(s, s.F.Master, mod));
+        Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind);
+        Assert.Equal(1, u.SpeaksFor);
+        Assert.Equal([guest.Key.ToString()], u.NotTraced);
+        Assert.Contains($"This does not cover {s.Name(guest)}", Assert.Single(u.Covers), StringComparison.Ordinal);
+    }
+
+    /// <summary>Mzulft04z (014F2E), whose only start is door 0AF24C.</summary>
+    [Fact]
+    public void A_result_from_a_door_alone_says_it_covers_the_walk_from_that_door()
+    {
+        var s = new Scene("Wj3");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var mod = s.F.Plugin("Mod");
+        s.L(mod.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var u = RoomsOwn(s, Run(s, s.F.Master, mod));
+        Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind);
+        Assert.All(u.ReachedFrom, x => Assert.Equal(AccessStartKind.DoorArrival, x.Kind));
+        Assert.StartsWith($"This covers the walk to {s.Name(chair)} from where NPCs come in through ", Assert.Single(u.Covers), StringComparison.Ordinal);
+    }
+
+    /// <summary>A creature stands in the room's cut-off part with the chair: it is listed apart, so it makes no way there.</summary>
+    [Fact]
+    public void An_actor_the_order_read_leaves_out_is_no_start()
+    {
+        var s = new Scene("Wj4");
+        using var _s = s;
+        var hall = s.BuildHall(omitNav: (x, _) => x is > 448 and < 576);
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var (wolf, _) = s.F.Npc("Wolf");
+        var placed = s.L(s.F.Master.Actor(hall, wolf, new Vector3(800, 256, 0)), "wolf");
+        s.UseHook = u => u with { Actors = u.Actors?.Where(a => a.Actor != placed.Key).ToList(), CreaturesNotJudged = 1 };
+        var mod = s.F.Plugin("Mod");
+        s.L(mod.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var u = RoomsOwn(s, Run(s, s.F.Master, mod));
+        Assert.DoesNotContain(u.ReachedFrom, x => x.Subject == placed.Key.ToString());
+        Assert.NotEqual(AccessOutcomeKind.Accessible, u.Outcome.Kind);
+    }
+}
