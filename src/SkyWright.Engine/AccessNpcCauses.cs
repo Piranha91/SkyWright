@@ -413,12 +413,36 @@ sealed partial class NpcAccessRun
                 if (at.TryGetValue((a.I + di, a.J + dj), out var nbs))
                     foreach (var j in nbs) if (gu.Clear(a.P, gu.Samples[j].P, AccessPass.Strict)) yield return j;
         }
-        // the newly reached ground joined to the use's place
-        var toUse = new HashSet<int>(goal.Where(fresh.Contains));
-        var walk = new Queue<int>(toUse);
-        while (walk.Count > 0)
-            foreach (var j in Beside(walk.Dequeue())) if (fresh.Contains(j) && toUse.Add(j)) walk.Enqueue(j);
         var navUnits = units.Where(u => u.Kind == RepairUnitKind.NavmeshRecord).Select(u => u.FormKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // the newly reached ground joined to the use's place. One record may hold edits that have nothing to do with each other, and the ground
+        // each opens may touch: a move into new ground belongs to this use's way back only where it gets to the use through the fewest separate
+        // edits, so another edit's connections are not taken for this use's (plan 13.217)
+        var edits = Edits(gu, gc, navUnits);
+        var toUse = new Dictionary<int, List<int>>();   // each place of the new ground with the last edit passed on a way from the use to it
+        var known = new Dictionary<(int Sample, int Last), int>();
+        var walk = new LinkedList<(int Sample, int Last, int Edits)>();
+        void To(int j, int last, int count)
+        {
+            if (edits.TryGetValue(gu.Samples[j].Tri, out var edit) && edit != last) { last = edit; count++; }
+            if (known.TryGetValue((j, last), out var had) && had <= count) return;
+            if (!known.ContainsKey((j, last))) (toUse.TryGetValue(j, out var lasts) ? lasts : toUse[j] = new()).Add(last);
+            known[(j, last)] = count;
+            // fewest edits first: a step inside the same edit, or over ground no edit changed, adds none
+            if (walk.First is { } f && count > f.Value.Edits) walk.AddLast((j, last, count)); else walk.AddFirst((j, last, count));
+        }
+        foreach (var i in goal.Where(fresh.Contains)) To(i, -1, 0);
+        while (walk.First is { } next)
+        {
+            walk.RemoveFirst();
+            var (i, last, count) = next.Value;
+            if (known[(i, last)] < count) continue;
+            foreach (var j in Beside(i)) if (fresh.Contains(j)) To(j, last, count);
+        }
+        // (asked only where there is more than one edit: it looks at every move into the new ground once more)
+        int fewest = edits.Values.Distinct().Count() < 2 ? int.MaxValue : reach.Where(i => was.Contains(Key(gu.Samples[i].P))).SelectMany(i => Beside(i).Where(toUse.ContainsKey).Select(j => Through(i, j))).DefaultIfEmpty(0).Min();
+        // the edits passed on the way from the use over new ground j to reached ground i, that ground's own triangle with them: a place on
+        // the edge of a cut is reached now and still belongs to the triangle that was cut
+        int Through(int i, int j) => toUse[j].Min(last => known[(j, last)] + (edits.TryGetValue(gu.Samples[i].Tri, out var edit) && edit != last ? 1 : 0));
         var refUnits = units.Where(u => u.Kind == RepairUnitKind.PlacedReference).ToList();
         foreach (var i in reach)
         {
@@ -426,7 +450,7 @@ sealed partial class NpcAccessRun
             if (!was.Contains(Key(a.P))) continue;
             foreach (var j in Beside(i))
             {
-                if (!toUse.Contains(j)) continue;
+                if (!toUse.ContainsKey(j) || fewest != int.MaxValue && Through(i, j) > fewest) continue;
                 var b = gu.Samples[j];
                 if (a.Tri.Mesh == b.Tri.Mesh && a.Tri.Index != b.Tri.Index && navUnits.Contains(a.Tri.Mesh.ToString())
                     && SharedEdge(gu, a.Tri, b.Tri) is { } e)
@@ -446,6 +470,43 @@ sealed partial class NpcAccessRun
                     }
             }
         }
+    }
+
+    /// <summary>The separate edits <paramref name="records"/> hold: each triangle the combined setup no longer has as it stands with the units
+    /// undone, numbered by the group of such triangles it shares edges with. Triangles that meet in a corner alone are not joined there, as an
+    /// NPC's walk is not.</summary>
+    static Dictionary<NavGraph.TriRef, int> Edits(AccessNpcGround undone, AccessNpcGround now, IReadOnlySet<string> records)
+    {
+        var res = new Dictionary<NavGraph.TriRef, int>();
+        static (int, int, int) At(NavmeshGeometry nm, int k) => ((int)MathF.Round(nm.Vertices[k].X * 8), (int)MathF.Round(nm.Vertices[k].Y * 8), (int)MathF.Round(nm.Vertices[k].Z * 8));
+        static (int, int, int)[] Corners(NavmeshGeometry nm, NavTri t) => [.. new[] { At(nm, t.A), At(nm, t.B), At(nm, t.C) }.Order()];
+        int edits = 0;
+        foreach (var nm in undone.Scene.Navmeshes.Select(n => n.Geometry).Where(n => records.Contains(n.FormKey.ToString())))
+        {
+            var left = now.Scene.Navmeshes.Where(n => n.Geometry.FormKey == nm.FormKey && !n.Geometry.Deleted)
+                .SelectMany(n => n.Geometry.Triangles.Where(t => !NavmeshReach.IsDeleted((ushort)t.Flags)).Select(t => Corners(n.Geometry, t))).Select(c => (c[0], c[1], c[2])).ToHashSet();
+            var byEdge = new Dictionary<((int, int, int), (int, int, int)), List<int>>();
+            var changed = new Dictionary<int, (int, int, int)[]>();
+            for (int i = 0; i < nm.Triangles.Count; i++)
+            {
+                if (NavmeshReach.IsDeleted((ushort)nm.Triangles[i].Flags)) continue;
+                var c = Corners(nm, nm.Triangles[i]);
+                if (left.Contains((c[0], c[1], c[2]))) continue;
+                changed[i] = c;
+                foreach (var e in new[] { (c[0], c[1]), (c[1], c[2]), (c[0], c[2]) }) (byEdge.TryGetValue(e, out var l) ? l : byEdge[e] = new()).Add(i);
+            }
+            foreach (var start in changed.Keys)
+            {
+                if (!res.TryAdd(new(nm.FormKey, start), edits)) continue;
+                var todo = new Stack<int>([start]);
+                while (todo.Count > 0)
+                    if (changed[todo.Pop()] is var c)
+                        foreach (var e in new[] { (c[0], c[1]), (c[1], c[2]), (c[0], c[2]) })
+                            foreach (var j in byEdge[e]) if (res.TryAdd(new(nm.FormKey, j), edits)) todo.Push(j);
+                edits++;
+            }
+        }
+        return res;
     }
 
     /// <summary>The links from one navmesh to another that the move p to q uses with the units undone, as the combined setup stores them: a
