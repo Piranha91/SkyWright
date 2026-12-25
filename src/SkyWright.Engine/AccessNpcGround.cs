@@ -35,9 +35,9 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // height (an NPC at scale 1.3 walked under what stopped the standard one). Where the pass's end is open, or the ends do
         // not speak for this NPC, the strict body has no top (every solid over the way stops it) and the generous body ignores
         // anything whose underside floats above the step it gets up
-        float? end = strict ? headRoom?.Strict : headRoom?.Generous;
+        float? end = who.HeadRoomAside ? null : strict ? headRoom?.Strict : headRoom?.Generous;
         bool known = end is not null;
-        float top = known ? end!.Value : strict ? float.PositiveInfinity : stepUp;
+        float top = known ? end!.Value : strict && !who.HeadRoomAside ? float.PositiveInfinity : stepUp;
         bool under = !known || (strict ? headRoom!.StrictInclusive : headRoom!.GenerousInclusive);
         // the opening a body needs comes from the two ends of npc.corridor-gap (the narrowest width walked through every time, the
         // widest refused every time), read for this walk: its trials met the opening on its centre line, which no walk over a
@@ -133,6 +133,10 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
     /// <summary>Not a body but a point, to tell a narrow opening from a closed one: the generous pass needs no width.</summary>
     internal bool Point { get; init; }
 
+    /// <summary>A walk asked only what else stands in the way where the head room these NPCs need was not measured: no body of it is stopped by
+    /// what hangs over it. Nothing is cleared or lost by such a walk; it names what is not settled besides the head room.</summary>
+    internal bool HeadRoomAside { get; init; }
+
     public static readonly AccessNpcWalker Unknown = new((AccessBand?)null);
 
     /// <summary>The conditions of the trials this walk meets, by the calibration's own names (<see cref="AccessScopeConditions"/>).</summary>
@@ -151,9 +155,9 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
         };
     }
 
-    public bool Equals(AccessNpcWalker? o) => o is not null && Equals(HeadRoom, o.HeadRoom) && StandardBody == o.StandardBody && MeasuredBody == o.MeasuredBody && Point == o.Point
+    public bool Equals(AccessNpcWalker? o) => o is not null && Equals(HeadRoom, o.HeadRoom) && StandardBody == o.StandardBody && MeasuredBody == o.MeasuredBody && Point == o.Point && HeadRoomAside == o.HeadRoomAside
         && (Bodies is null ? o.Bodies is null : o.Bodies is not null && Bodies.Select(b => b.Key).SequenceEqual(o.Bodies.Select(b => b.Key)));
-    public override int GetHashCode() => HashCode.Combine(HeadRoom, StandardBody, MeasuredBody, Point, Bodies?.Count ?? -1);
+    public override int GetHashCode() => HashCode.Combine(HeadRoom, StandardBody, MeasuredBody, Point, HeadRoomAside, Bodies?.Count ?? -1);
 }
 
 /// <summary>What the head-room row says for one use (<see cref="AccessNpcBody.HeadRoomSpeaksFor"/>): the band its ends give,

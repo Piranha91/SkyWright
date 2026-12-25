@@ -37,7 +37,7 @@ public class AccessWallPerObjectTests
         Cases(Count("wardrobe, Jonna", depth, layer, Redguard, "RedguardRace", "female", 1f), Count("wardrobe, Lurbuk", depth, layer, Orc, "OrcRace", "male", 1.045f));
 
     /// <summary>The planted room: the door in the west part, a chair in the east part, the wardrobe over the link (or beside it).</summary>
-    static (Scene S, FixtureRef Chair, FixturePlugin Mod, FixtureRef Wardrobe) Room(string prefix, float wardrobeY = 256, bool secondWay = false, FormKey? lurbuk = null)
+    static (Scene S, FixtureRef Chair, FixturePlugin Mod, FixtureRef Wardrobe) Room(string prefix, float wardrobeY = 256, bool secondWay = false, FormKey? lurbuk = null, bool roofed = false)
     {
         var s = new Scene(prefix);
         // walking ground everywhere but a band x 448..576, crossed by one link 128 u wide at y 192..320 (and by a second one in the north)
@@ -50,6 +50,9 @@ public class AccessWallPerObjectTests
             s.L(s.F.Master.Actor(hall, npc, new Vector3(200, y, 0)), name.ToLowerInvariant());
             s.Bodies[npc] = (height, 1f, AccessNpcBodyKind.Adult); s.Races[npc] = (race, kin, sex);
         }
+        // as in the inn: a roof over everything, and a post where the door brings an NPC in
+        if (roofed) s.L(s.F.Master.Solid(hall, new Vector3(s.Width / 2, s.Depth / 2, 700), new Vector3(s.Width, s.Depth, 16)), "roof");
+        if (roofed) s.L(s.F.Master.Solid(hall, new Vector3(64, 256, 0), new Vector3(24, 24, 200)), "door post");
         var mod = s.F.Plugin("Mod");
         var wardrobe = s.L(mod.Solid(hall, new Vector3(512, wardrobeY, 0), new Vector3(162, 65, 184), MathF.PI / 2), "wardrobe");
         return (s, chair, mod, wardrobe);
@@ -96,6 +99,29 @@ public class AccessWallPerObjectTests
         var closed = Assert.Single(also.Prepend(why!), x => x.Code == NotAssessedCode.NpcWayClosedUnmeasured);
         Assert.Equal((s.Name(wardrobe), mod.FileName, "65", s.Name(chair)), (closed.Parts["object"], closed.Parts["mod"], closed.Parts["depth"], closed.Parts["target"]));
         Assert.Contains("jonna", s.Sub(closed.Parts["actor"])); Assert.Contains("lurbuk", s.Sub(closed.Parts["actor"]));
+    }
+
+    /// <summary>The inn as it is, under the shipped calibration: the lab measured no NPC of these two bodies under a ceiling and tried no such
+    /// wardrobe. The wardrobe that closes the way is said first, the head room beside it, and the door, whose own arrival stands in a
+    /// post, is no reason for the two NPCs who start in the room.</summary>
+    [Theory]
+    [InlineData(256f)]
+    [InlineData(60f)]
+    public void Under_a_ceiling_nobody_measured_the_wardrobe_across_the_way_is_still_named(float wardrobeY)
+    {
+        var (s, chair, mod, wardrobe) = Room("Wo4", wardrobeY, roofed: true);
+        using var _s = s;
+        var run = Run(s, mod, Scene.Calibration(Cal.Shipped));
+        Assert.DoesNotContain(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
+        var o = ByRoom(s, run.Npc).Outcome;
+        Assert.Equal(AccessOutcomeKind.NotAssessed, o.Kind);
+        var said = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!).ToList();
+        Assert.DoesNotContain(said, r => r.Code == NotAssessedCode.NpcStartObstructed);
+        var head = Assert.Single(said, r => r.Code == NotAssessedCode.NpcHeadRoomUnmeasured);
+        Assert.Contains("jonna", s.Sub(head.Parts["actor"])); Assert.Contains("lurbuk", s.Sub(head.Parts["actor"]));
+        if (wardrobeY != 256f) { Assert.DoesNotContain(said, r => r.Code == NotAssessedCode.NpcWayClosedUnmeasured); return; }
+        Assert.Equal(NotAssessedCode.NpcWayClosedUnmeasured, o.Reason!.Code);
+        Assert.Equal((s.Name(wardrobe), "65", s.Name(chair)), (o.Reason.Parts["object"], o.Reason.Parts["depth"], o.Reason.Parts["target"]));
     }
 
     /// <summary>The same measured wardrobe with a second way past it, or standing beside the link: it closes nothing, so the row that was
