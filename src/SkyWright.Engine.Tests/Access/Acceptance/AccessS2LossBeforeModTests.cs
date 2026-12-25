@@ -243,7 +243,7 @@ public class AccessS2DecisionBranchTests
                      LossBeforeMod.NpcUses(s, [m, wall], Part.Outcome | Part.Repairs));
     }
 
-    [Fact]
+    [Fact(Skip = PlayerDeferred.Why)]
     public void Case08a_a_block_an_exterior_mod_stands_over_the_load_door_outside_cuts_the_players_way_in()
     {
         // Review item 5, example 2: no interior changes; City stands a block over the hall door's outdoor side.

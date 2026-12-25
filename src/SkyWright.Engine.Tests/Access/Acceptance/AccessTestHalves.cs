@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using SkyWright.Engine;
@@ -155,5 +156,25 @@ public class AccessTestHalvesTests
     {
         Assert.Throws<InvalidOperationException>(() => new Expect().Warnings(1).NpcShare());
         Assert.Throws<InvalidOperationException>(() => new Expect().Warnings(0).Totals(0, 1, 1, 0).NpcShare());
+    }
+
+    /// <summary>Only the tests that ask the player check alone are skipped whole; every other deferred test keeps its NPC share
+    /// running under its own name, on every case it defers.</summary>
+    [Fact]
+    public void Only_the_two_tests_of_the_player_check_alone_are_deferred_whole()
+    {
+        var skipped = typeof(PlayerDeferred).Assembly.GetTypes().SelectMany(t => t.GetMethods())
+            .Where(m => m.GetCustomAttributes<FactAttribute>().Any(a => a.Skip == PlayerDeferred.Why)).ToList();
+        static List<string> Cases(MethodInfo m) => [.. m.GetCustomAttributes<InlineDataAttribute>().SelectMany(d => d.GetData(m)).Select(d => "(" + string.Join(", ", d) + ")")];
+        var whole = new List<string>();
+        foreach (var m in skipped)
+        {
+            if (!m.Name.EndsWith(PlayerDeferred.HalfEnding, StringComparison.Ordinal)) { whole.Add(m.Name); continue; }
+            var running = m.DeclaringType!.GetMethod(m.Name[..^PlayerDeferred.HalfEnding.Length]);
+            Assert.True(running?.GetCustomAttribute<FactAttribute>() is { Skip: null }, $"{m.Name} is deferred and its NPC share does not run");
+            Assert.Empty(Cases(m).Except(Cases(running!)));
+        }
+        Assert.Equal(["Case08a_a_block_an_exterior_mod_stands_over_the_load_door_outside_cuts_the_players_way_in",
+                      "Case26_the_only_door_to_one_of_two_seats_is_lost_and_the_other_seat_still_works"], whole.Order(StringComparer.Ordinal));
     }
 }

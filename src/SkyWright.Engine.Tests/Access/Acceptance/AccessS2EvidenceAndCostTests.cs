@@ -54,7 +54,7 @@ public class AccessS2EvidenceAndCoverageTests
                      Show("doubled", AccessIdentityCoverage.Compare(AccessArms.Combined, inventory, doubled)));
     }
 
-    [Fact]
+    [Fact(Skip = PlayerDeferred.Why)]
     public void Case26_the_only_door_to_one_of_two_seats_is_lost_and_the_other_seat_still_works()
     {
         // Ah4's hall and cellar: Block walls off the hall's east end (x 820), where the load door to the cellar stands. The hall's

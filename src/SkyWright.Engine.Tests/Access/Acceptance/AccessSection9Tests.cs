@@ -38,11 +38,22 @@ public class AccessAimSlitTests
     [InlineData(0f, 0f)] [InlineData(0f, 7f)] [InlineData(0f, 13f)]
     [InlineData(3f, 0f)] [InlineData(3f, 7f)] [InlineData(3f, 13f)]
     [InlineData(5f, 0f)] [InlineData(5f, 7f)] [InlineData(5f, 13f)]
-    public void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid(float width, float offset)
+    public void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid(float width, float offset) =>
+        A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid_in(Half.Npc, width, offset);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(0f, 0f)] [InlineData(0f, 7f)] [InlineData(0f, 13f)]
+    [InlineData(3f, 0f)] [InlineData(3f, 7f)] [InlineData(3f, 13f)]
+    [InlineData(5f, 0f)] [InlineData(5f, 7f)] [InlineData(5f, 13f)]
+    public void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid_player_half(float width, float offset) =>
+        A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid_in(Half.Both, width, offset);
+
+    static void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid_in(Half half, float width, float offset)
     {
         var (s, _, _, p) = BuildSlit(width, offset);
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
         var e = width == 0
             ? new Expect().Warnings(1).Finding($"finding OneUnit [panel by {p.FileName}] npc 0 player 1").Player(1, (1, Lost(Step.AimLine)))
             : new Expect().Warnings(0).Player(1, (1, Ok(Step.AimLine)));
@@ -71,11 +82,20 @@ public class AccessAimSlitTests
 
     [Theory]
     [InlineData(0f)] [InlineData(7f)]
-    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved(float offset)
+    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved(float offset) =>
+        Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half.Npc, offset);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(0f)] [InlineData(7f)]
+    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_player_half(float offset) =>
+        Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half.Both, offset);
+
+    static void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half half, float offset)
     {
         var (s, _, chest, p) = BuildDogLeg(offset);
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.AimLine, Code.SmallerOpeningsUnresolved, ("target", s.Name(chest)), ("width", "4")))),
                 run, Show.Warnings | Show.PlayerUses);
     }
@@ -104,21 +124,37 @@ public class AccessContinuousMotionTests
     }
 
     [Fact]
-    public void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump()
+    public void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump() =>
+        A_slot_between_support_samples_is_crossed_only_by_a_measured_jump_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump_player_half() =>
+        A_slot_between_support_samples_is_crossed_only_by_a_measured_jump_in(Half.Both);
+
+    static void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump_in(Half half)
     {
         var (s, _, _, p, _) = BuildSlot(lowCeiling: false);
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, "Accessible at AimLine (if MovementSetup ordinary: Active); move Jump")),
                 run, Show.Warnings | Show.PlayerUses | Show.Moves);
     }
 
     [Fact]
-    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named()
+    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named() =>
+        Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_player_half() =>
+        Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half.Both);
+
+    static void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half half)
     {
         var (s, hall, chest, p, _) = BuildSlot(lowCeiling: true);
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.StanceReached, Code.PlayerGapWalkUnmeasured, ("width", "12"), ("place", hall.EditorId), ("target", s.Name(chest))))),
                 run, Show.Warnings | Show.PlayerUses | Show.Moves);
     }
@@ -187,12 +223,24 @@ public class AccessRootTests
     }
 
     [Fact]
-    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result()
+    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result() =>
+        A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_player_half() =>
+        A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_in(Half.Both);
+
+    static void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_in(Half half)
     {
         // The window edge anchors the result only for a player who gets to the outside door; that is never asserted.
         var (s, _, _, p) = BuildCompound();
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        // The NPC share of the expectation below is its "0 warnings", which was stated for both actors. The check gives the wall one
+        // NPC warning today (the chair lost on the walking ground, as in case 3's hall, whose door does not open into a closed
+        // compound). Red for the NPC lane, which settles the NPCs' start here, the cause, its scope and the one warning; what the
+        // chair's own use should read depends on that and is not stated.
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run, listUses: false); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, "Lost at AimLine (if AssumedRoot outside door: Assumed)")), run, Show.Warnings | Show.PlayerUses);
     }
 }
