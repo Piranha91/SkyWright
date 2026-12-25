@@ -342,7 +342,8 @@ public class AccessNpcUseEndsTests
     {
         var (s, e, attic, cellar, down, outside) = Away("Ue8", cut: false);
         using var _s = s;
-        Assert.Equal(NpcUseState.OutOfReachBefore, e.State);
+        // no route into the room was found in either setup, so the use is not settled, never "out of reach before"; what was measured is kept
+        Assert.Equal((NpcUseState.NotAssessed, AccessStep.Start, NotAssessedCode.NpcRouteNotFound), (e.State, e.Use.Outcome.Step, e.Use.Outcome.Reason?.Code));
         Assert.Equal(2, e.Walks.Count);   // the setup with the mod and the one without it, each with its own legs
         foreach (var w in e.Walks)
         {
@@ -356,10 +357,16 @@ public class AccessNpcUseEndsTests
     public void An_NPC_that_never_came_into_the_room_is_said_so_whatever_is_open_about_the_seat()
     {
         // the use ends at the start, before the seat is looked at: an entry side nobody knows is not what ended the walk
-        var (s, e, attic, _, _, _) = Away("Uea1", cut: false, unknownSide: true);
+        var (s, e, attic, cellar, down, outside) = Away("Uea1", cut: false, unknownSide: true);
         using var _s = s;
-        Assert.Equal((NpcUseState.OutOfReachBefore, AccessStep.Start), (e.State, e.Use.Outcome.Step));
-        Assert.All(e.Walks, w => Assert.Equal((NpcWalkEndKind.NeverCameIn, attic.Cell.ToString()), (w.Kind, w.StartsIn)));
+        Assert.Equal((NpcUseState.NotAssessed, AccessStep.Start, NotAssessedCode.NpcRouteNotFound), (e.State, e.Use.Outcome.Step, e.Use.Outcome.Reason?.Code));
+        Assert.Equal(2, e.Walks.Count);
+        Assert.All(e.Walks, w =>
+        {
+            Assert.Equal((NpcWalkEndKind.NeverCameIn, attic.Cell.ToString()), (w.Kind, w.StartsIn));
+            Assert.Equal([(attic.Cell.ToString(), down.Key, cellar.Cell.ToString(), NpcWalkLegEnd.Walked, false), (cellar.Cell.ToString(), outside.Key, (string?)null, NpcWalkLegEnd.LeadsOutdoors, true)],
+                         w.Legs.Select(l => (l.From, l.Door, l.To, l.End, l.Unexamined)));
+        });
     }
 
     [Fact]
