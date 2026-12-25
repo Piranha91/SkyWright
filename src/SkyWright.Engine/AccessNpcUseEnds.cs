@@ -409,7 +409,7 @@ sealed partial class NpcAccessRun
         {
             if (_obstacles.TryGetValue((g, kind, start), out var known)) return known;
             var found = new List<NpcStartObstacle>();
-            if (g.StartAt(p, AccessPass.Strict).Count == 0 && g.TriangleUnder(p) is { } tri)
+            if (g.StartAt(p, AccessPass.Strict).Count == 0 && g.GroundUnder(p))
             {
                 float radius = g.Body(AccessPass.Strict).Radius;
                 var measured = _cal.Entry(AccessBehaviours.NpcHeadRoom).Band;
@@ -424,7 +424,7 @@ sealed partial class NpcAccessRun
                     found.Add(Of(o, true, radius - MathF.Min(from, radius)));
                 }
                 if (found.Count == 0)
-                    foreach (int o in g.SamplesOf(tri).SelectMany(k => g.StoppersOn(p, g.Samples[k].P, AccessPass.Strict, null, unread: false)).Where(o => g.Scene.Refs[o].Key != self).Distinct().ToList())
+                    foreach (int o in g.StartPlaces(p).SelectMany(k => g.StoppersOn(p, g.Samples[k].P, AccessPass.Strict, null, unread: false)).Where(o => g.Scene.Refs[o].Key != self).Distinct().ToList())
                         found.Add(Of(o, false, null));
                 NpcStartObstacle Of(int o, bool here, float? overlap)
                 {

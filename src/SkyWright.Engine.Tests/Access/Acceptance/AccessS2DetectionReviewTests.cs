@@ -807,7 +807,7 @@ public class AccessS2DetectionReviewTests
         var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [m, rug]));
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NpcStartOnNarrowNavmesh")),
                      Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
-        Assert.Equal("12", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["width"]);
+        Assert.Equal("12", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["across"]);
     }
 
     [Fact]

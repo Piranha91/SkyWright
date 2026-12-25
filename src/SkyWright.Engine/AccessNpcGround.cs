@@ -312,8 +312,9 @@ public sealed class AccessNpcGround
                     if (!Inside(n, x, y)) continue;
                     float z = RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), x, y) ?? n.Centroid.Z;
                     var list = _at.TryGetValue((i, j), out var l) ? l : _at[(i, j)] = new();
-                    // a point on the edge two triangles share is one sample
-                    if (list.Any(k => MathF.Abs(_samples[k].P.Z - z) < 0.5f)) continue;
+                    // a point on the edge two triangles of one navmesh record share is one sample. Where two records hold the same place each keeps a
+                    // sample of its own, so that a walk goes on only by the links of the record it is on, whichever is read first (plan 13.232)
+                    if (list.Any(k => _samples[k].Tri.Mesh == tri.Mesh && MathF.Abs(_samples[k].P.Z - z) < 0.5f)) continue;
                     list.Add(_samples.Count);
                     _samples.Add(new AccessGroundSample(i, j, new Vector3(x, y, z), tri));
                 }
@@ -1641,9 +1642,11 @@ public sealed class AccessNpcGround
             {
                 var cell = (s.I + di * m, s.J + dj * m);
                 float cx = _minX + (cell.Item1 + 0.5f) * Step, cy = _minY + (cell.Item2 + 0.5f) * Step;
-                if (_at.TryGetValue(cell, out var land) && land.FirstOrDefault(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step, -1) is var n && n >= 0)
+                // every navmesh record that holds the place beyond is come down on: each leads on by its own links
+                var land = _at.TryGetValue(cell, out var there) ? there.Where(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step).ToList() : [];
+                foreach (int n in land)
                 {
-                    if (!ok[n]) break;
+                    if (!ok[n]) continue;
                     var t = _samples[n];
                     float width = 0; bool floor = true;
                     float len = Vector2.Distance(new(s.P.X, s.P.Y), new(t.P.X, t.P.Y));
@@ -1655,8 +1658,8 @@ public sealed class AccessNpcGround
                         if (!(Scene.Floors.Read(p.X, p.Y, p.Z) is { Found: true } r && MathF.Abs(r.FloorZ - p.Z) <= step)) { floor = false; break; }
                     }
                     if (floor && width > 0 && (any || GapCrossed(width, pass)) && !StoppersOn(s.P, t.P, pass, null, unread).Any() && seen.Add(n)) yield return (n, width);
-                    break;
                 }
+                if (land.Count > 0) break;
                 // nothing beyond the raster's last square, or no floor under the gap: no crossing this way
                 if (cx < _minX - Step || cy < _minY - Step || cx > _maxX + Step || cy > _maxY + Step) break;
                 if (!(Scene.Floors.Read(cx, cy, s.P.Z) is { Found: true } under && MathF.Abs(under.FloorZ - s.P.Z) <= step)) break;
@@ -1700,12 +1703,13 @@ public sealed class AccessNpcGround
                 var cell = (i + di, j + dj);
                 float x = _minX + (cell.Item1 + 0.5f) * Step, y = _minY + (cell.Item2 + 0.5f) * Step;
                 if (x < _minX - Step || y < _minY - Step || x > _maxX + Step || y > _maxY + Step) continue;
-                if (_at.TryGetValue(cell, out var here) && here.FirstOrDefault(n => MathF.Abs(_samples[n].P.Z - p.Z) <= up, -1) is var land && land >= 0)
+                var here = _at.TryGetValue(cell, out var there) ? there.Where(n => MathF.Abs(_samples[n].P.Z - p.Z) <= up).ToList() : [];
+                foreach (int land in here)
                 {
                     if (got.Contains(land) || !ok[land] || StoppersOn(p, _samples[land].P, pass, null, true).Any()) continue;
                     foreach (var n in Reach([land], pass)) if (got.Add(n)) { if (use.Contains(n)) return true; q.Enqueue((_samples[n].I, _samples[n].J, _samples[n].P)); }
-                    continue;
                 }
+                if (here.Count > 0) continue;
                 if (!(Scene.Floors.Read(x, y, p.Z) is { Found: true } floor && MathF.Abs(floor.FloorZ - p.Z) <= up)) continue;
                 var to = new Vector3(x, y, floor.FloorZ);
                 if (!open.Add((cell.Item1, cell.Item2, (int)MathF.Round(to.Z / 8))) || StoppersOn(p, to, pass, null, true).Any()) continue;
@@ -1807,23 +1811,84 @@ public sealed class AccessNpcGround
     }
 
     /// <summary>The samples a start at <paramref name="p"/> stands on in one pass (plan 13.17 (2): starts are local): those
-    /// of the navmesh triangle under it (nearest in height) with a clear line from <paramref name="p"/>. Off every triangle
+    /// of the navmesh triangles under it (<see cref="StartPlaces"/>) with a clear line from <paramref name="p"/>. Off every triangle
     /// the strict pass has no start; the generous pass takes the samples within one raster square, again by a clear line.</summary>
     /// <summary>Whether a stored navmesh triangle lies under <paramref name="p"/> near its height (walking ground underfoot),
     /// whether or not the raster put a sample in it (turn 7 ruling 4: a strip narrower than a raster square is still navmesh).</summary>
-    public bool GroundUnder(Vector3 p) => TriangleUnder(p) is not null;
+    public bool GroundUnder(Vector3 p) => Underfoot(p).Tris.Count > 0;
 
-    /// <summary>The stored navmesh triangle under <paramref name="p"/> nearest its height, within four raster squares; null: none.</summary>
-    public NavGraph.TriRef? TriangleUnder(Vector3 p)
+    /// <summary>The navmesh triangles a body at <paramref name="p"/> stands on, one list for every question about a start there (plan 13.232): every
+    /// stored triangle that holds the point in plan at the height of the one nearest to it, within four raster squares. Two records that hold the
+    /// same triangle are both in it; neither is picked by the order they are read in, and nothing links them.</summary>
+    (IReadOnlyList<NavGraph.TriRef> Tris, float Height) Underfoot(Vector3 p)
     {
-        NavGraph.TriRef? best = null; float bd = float.MaxValue;
-        foreach (var (t, n) in _stored)
+        var under = (Tabled ? TrianglesUnder(p) : _stored.Keys.Where(t => Inside(_stored[t], p.X, p.Y))).Select(t => (T: t, Z: HeightIn(t, p.X, p.Y))).Where(x => MathF.Abs(x.Z - p.Z) <= Step * 4).ToList();
+        if (under.Count == 0) return ([], 0);
+        float at = under.OrderBy(x => MathF.Abs(x.Z - p.Z)).ThenBy(x => x.Z).First().Z;
+        return ([.. under.Where(x => MathF.Abs(x.Z - at) < SameHeight).Select(x => x.T).OrderBy(t => t.Mesh.ToString(), StringComparer.Ordinal).ThenBy(t => t.Index)], at);
+    }
+
+    /// <summary>Two heights nearer than this are one floor.</summary>
+    const float SameHeight = 0.5f;
+
+    float HeightIn(NavGraph.TriRef t, float x, float y) { var n = _stored[t]; return RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), x, y) ?? n.Centroid.Z; }
+
+    /// <summary>The samples a start at <paramref name="p"/> is judged by: those of every triangle underfoot, near its height, in the raster's order.</summary>
+    public IReadOnlyList<int> StartPlaces(Vector3 p) =>
+        [.. Underfoot(p).Tris.SelectMany(SamplesOf).Where(k => MathF.Abs(_samples[k].P.Z - p.Z) <= Step * 4).Order()];
+
+    /// <summary>How wide the navmesh is where <paramref name="p"/> stands: the shortest straight line across it through that point, from edge to edge
+    /// over whatever triangles it is made of, measured in plan at every degree; <see cref="float.PositiveInfinity"/> where no line ends within
+    /// <paramref name="most"/> units. Where the ground goes on in more than one way (a ramp that starts over a floor) the farthest counts, whatever order
+    /// the triangles are listed in: a width is given only where no way on is wider.</summary>
+    public float WidthAt(Vector3 p, float most)
+    {
+        if (Underfoot(p) is not { Tris.Count: > 0 } foot) return 0;
+        var near = _stored.Values.Where(n => MathF.Min(n.A.X, MathF.Min(n.B.X, n.C.X)) <= p.X + most && MathF.Max(n.A.X, MathF.Max(n.B.X, n.C.X)) >= p.X - most
+                                          && MathF.Min(n.A.Y, MathF.Min(n.B.Y, n.C.Y)) <= p.Y + most && MathF.Max(n.A.Y, MathF.Max(n.B.Y, n.C.Y)) >= p.Y - most).ToList();
+        float width = float.PositiveInfinity;
+        for (int degree = 0; degree < 180; degree++)
         {
-            if (!Inside(n, p.X, p.Y)) continue;
-            float d = MathF.Abs((RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), p.X, p.Y) ?? n.Centroid.Z) - p.Z);
-            if (d <= Step * 4 && d < bd) { bd = d; best = t; }
+            var (uy, ux) = MathF.SinCos(degree * MathF.PI / 180);
+            float across = Out(1) + Out(-1);
+            if (across <= most) width = MathF.Min(width, across);
+            float Out(int way)
+            {
+                // the farthest point of the line over navmesh got to from underfoot, from triangle to triangle where they meet or overlap within a step
+                const float touch = 0.05f;
+                var cuts = near.Select(n => (N: n, Cut: Along(n, ux * way, uy * way))).Where(x => x.Cut is { To: >= -touch }).Select(x => (x.N, x.Cut!.Value.From, x.Cut.Value.To)).ToList();
+                var next = new Queue<(NavGraph.Node N, float From, float To)>(cuts.Where(c => c.From <= touch && MathF.Abs(HeightOn(c.N, 0) - foot.Height) < SameHeight));
+                cuts.RemoveAll(next.Contains);
+                float far = 0;
+                while (next.TryDequeue(out var c))
+                {
+                    far = MathF.Max(far, c.To);
+                    foreach (var o in cuts.Where(o => Meet(c, o)).ToList()) { cuts.Remove(o); next.Enqueue(o); }
+                }
+                return far;
+                bool Meet((NavGraph.Node N, float From, float To) a, (NavGraph.Node N, float From, float To) b)
+                {
+                    float from = MathF.Max(a.From, b.From), to = MathF.Min(a.To, b.To);
+                    return from <= to + touch && (Level(from) || Level(to));
+                    bool Level(float d) => MathF.Abs(HeightOn(a.N, d) - HeightOn(b.N, d)) <= Step;
+                }
+                float HeightOn(NavGraph.Node n, float d) => RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), p.X + ux * way * d, p.Y + uy * way * d) ?? n.Centroid.Z;
+            }
         }
-        return best;
+        return width;
+
+        (float From, float To)? Along(NavGraph.Node n, float ux, float uy)
+        {
+            float from = float.NegativeInfinity, to = float.PositiveInfinity;
+            float turn = (n.B.X - n.A.X) * (n.C.Y - n.A.Y) - (n.B.Y - n.A.Y) * (n.C.X - n.A.X) >= 0 ? 1 : -1;
+            foreach (var (a, b) in new[] { (n.A, n.B), (n.B, n.C), (n.C, n.A) })
+            {
+                float at = turn * ((b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X)), per = turn * ((b.X - a.X) * uy - (b.Y - a.Y) * ux);
+                if (MathF.Abs(per) < 1e-6f) { if (at < -1e-2f) return null; continue; }
+                if (per > 0) from = MathF.Max(from, -at / per); else to = MathF.Min(to, -at / per);
+            }
+            return from <= to ? (from, to) : null;
+        }
     }
 
     /// <summary>The raster samples of one stored triangle.</summary>
@@ -1834,14 +1899,8 @@ public sealed class AccessNpcGround
         return _byTri!.TryGetValue(t, out var l) ? l : [];
     }
 
-    /// <summary>How wide a stored triangle is at its narrowest: its least height over a side.</summary>
-    public float NarrowestAcross(NavGraph.TriRef t)
-    {
-        var n = _stored[t];
-        float area2 = Vector3.Cross(n.B - n.A, n.C - n.A).Length();
-        float side = MathF.Max(Vector3.Distance(n.A, n.B), MathF.Max(Vector3.Distance(n.B, n.C), Vector3.Distance(n.C, n.A)));
-        return side <= 0 ? 0 : area2 / side;
-    }
+    /// <summary>Whether the triangles underfoot hold samples at all, near the height of <paramref name="p"/> or not.</summary>
+    public bool AnyPlaceUnderfoot(Vector3 p) => Underfoot(p).Tris.Any(t => SamplesOf(t).Any());
 
     readonly Dictionary<(Vector3, AccessPass, int), IReadOnlyList<int>> _starts = new();
     readonly Dictionary<(FormKey, Vector3, AccessPass, int), IReadOnlyList<int>> _beforeDoor = new();
@@ -1860,15 +1919,9 @@ public sealed class AccessNpcGround
     {
         if (Tabled && _starts.TryGetValue((p, pass, except ?? -1), out var known)) return known;
         StartsFound++;
-        // every triangle under the point, its samples on the point's storey, in the raster's order
-        var under = (Tabled ? TrianglesUnder(p).SelectMany(SamplesOf).Order() : EverySample().Where(k => _stored.TryGetValue(_samples[k].Tri, out var n) && Inside(n, p.X, p.Y)))
-            .Select(k => (s: _samples[k], k)).Where(x => MathF.Abs(x.s.P.Z - p.Z) <= Step * 4).ToList();
+        var under = StartPlaces(p);
         IReadOnlyList<int> found;
-        if (under.Count > 0)
-        {
-            var tri = under.OrderBy(x => MathF.Abs(x.s.P.Z - p.Z)).First().s.Tri;
-            found = under.Where(x => x.s.Tri == tri && Clear(p, x.s.P, pass, except)).Select(x => x.k).ToList();
-        }
+        if (under.Count > 0) found = under.Where(k => Clear(p, _samples[k].P, pass, except)).ToList();
         else if (pass == AccessPass.Strict) found = [];
         else found = Near(p, Step, Step * 4).Where(k => Clear(p, _samples[k].P, pass, except)).ToList();
         return Tabled ? _starts[(p, pass, except ?? -1)] = found : found;
@@ -1986,6 +2039,11 @@ public sealed class AccessNpcGround
                                                   .Select(d => new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor))).ToHashSet();
         return Tabled ? tris.SelectMany(SamplesOf).Order().ToList() : EverySample().Where(k => tris.Contains(_samples[k].Tri)).ToList();
     }
+
+    /// <summary>The samples at the places of <paramref name="samples"/> in every navmesh record that holds them: where a walk ends is a place, while
+    /// where it goes on to is its own record's links to say.</summary>
+    public IReadOnlyList<int> SamePlaces(IReadOnlyList<int> samples) =>
+        [.. samples.SelectMany(k => _at[(_samples[k].I, _samples[k].J)].Where(n => MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) < SameHeight)).Distinct().Order()];
 
     internal bool Clear(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => !StoppersOn(a, b, pass, except).Any();
 }

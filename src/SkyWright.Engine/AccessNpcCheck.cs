@@ -1183,7 +1183,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>Why a start at <paramref name="p"/> (<paramref name="who"/> starting at <paramref name="start"/>; its own
     /// reference <paramref name="self"/>, if any, left out) has no strict place, by what stands there (plan 13.28 (2), 13.38
-    /// (3)). <paramref name="places"/>: the samples it had to reach, where they are not those of the triangle under it (a load door's
+    /// (3)). <paramref name="places"/>: the samples it had to reach, where they are not those underfoot (a load door's
     /// own triangle). <paramref name="getsThere"/>: whether the generous body gets from there to the use; where it does not, the head room is not
     /// all that is open, however one line to a place inside the same object reads.</summary>
     NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, string who, FormKey? self, Vector3 p, string start, string targetName, bool getsThere, IReadOnlyList<int>? places = null)
@@ -1200,14 +1200,21 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // three different things: want of head room, a solid the body overlaps where the actor stands, and a clear place none of whose
         // lines to the samples of the triangle under it is clear (a strict start is exactly those samples with a clear line)
         int? me = g.Scene.Refs.FirstOrDefault(r => r.Key == self)?.Index;
-        var own = (places ?? g.SamplesOf(g.TriangleUnder(p)!.Value).ToList()).Select(k => g.Samples[k].P).ToList();
+        var own = (places ?? g.StartPlaces(p)).Select(k => g.Samples[k].P).ToList();
         // plan 13.39 (2): stopped there only by a solid the generous body walks under: the head room is what is open
         if (own.Count > 0 && g.HeadRoomAtStart(p, own, me, getsThere) is { } room) return HeadRoomWhy(g, view, room, who, targetName);
         // (what only hangs over it, however high while no head room is measured, does not stand there)
         var over = g.StandingAt(p, own, me).FirstOrDefault(-1);
-        // turn 7 ruling 4: navmesh underfoot, nothing unread and nothing standing there: the triangle is too narrow for the raster
+        // turn 7 ruling 4: navmesh underfoot, nothing unread and nothing standing there, and no place of the raster falls on it. That is not a
+        // width (plan 13.232): the navmesh is called narrow only where it was measured there and is narrower than the NPC's body
         if (over < 0 && own.Count == 0)
-            return NotAssessedReason.Of(NotAssessedCode.NpcStartOnNarrowNavmesh, ("actor", who), ("start", start), ("width", Num(g.NarrowestAcross(g.TriangleUnder(p)!.Value))), ("target", targetName));
+        {
+            float body = 2 * g.Body(AccessPass.Strict).Radius;
+            bool any = g.AnyPlaceUnderfoot(p);
+            return !any && g.WidthAt(p, body) is var across && across < body
+                ? NotAssessedReason.Of(NotAssessedCode.NpcStartOnNarrowNavmesh, ("actor", who), ("start", start), ("across", Num(across)), ("target", targetName))
+                : NotAssessedReason.Of(NotAssessedCode.NpcStartNoPlace, ("actor", who), ("start", start), ("why", any ? NotAssessedReason.WhyPlacesOffHeight : NotAssessedReason.WhyNoPlaceOnTriangle), ("target", targetName));
+        }
         if (over < 0 && g.CutsStart(p, own, me) is { } cut)
         {
             if (cut.HeadRoom is { } height) return HeadRoomWhy(g, view, (cut.Owner, height), who, targetName);
@@ -1295,7 +1302,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var before = g.BeforeDoor(target);
             if (before.Count == 0) return new(kind, targetRef, at, [], [], [], true) { NoPlaceInDoorTriangle = true };
             var to = arrival ?? at;
-            return new(kind, targetRef, at, g.BeforeDoor(target, to, AccessPass.Strict, targetRef), g.BeforeDoor(target, to, AccessPass.Generous, targetRef), before, true) { To = to };
+            // a walk that stands at one of these places is at the door, whichever navmesh record's links it came by
+            return new(kind, targetRef, at, g.SamePlaces(g.BeforeDoor(target, to, AccessPass.Strict, targetRef)), g.SamePlaces(g.BeforeDoor(target, to, AccessPass.Generous, targetRef)), g.SamePlaces(before), true) { To = to };
         }
         bool on = g.GroundUnder(at);
         var strict = g.StartAt(at, AccessPass.Strict, targetRef);
