@@ -30,6 +30,19 @@ static class AccessSaved
         .Accessible(Npc("000A01")).NotAssessedAt(Npc("000A02"), AccessStep.WalkingGroundAtUsePoint)
         .Lost(Npc("000A03"), new Rep([BoxA, BoxB], Needed: [BoxA, BoxB])).Build();
 
+    /// <summary>A bundle with no joined file whose NPC check's receipt holds this status, as the scan writes it; the player check has none.</summary>
+    public static FindingsBundle WithoutJoin(string npcStatus, bool accepted = false)
+    {
+        var f = Bundle(null);
+        var receipts = Path.Combine(f.Dir, "receipts");
+        System.IO.File.Delete(Directory.EnumerateFiles(receipts, AccessKinds.PlayerCheckId + "__*").Single());
+        var npc = Directory.EnumerateFiles(receipts, AccessKinds.NpcCheckId + "__*").Single();
+        var r = JsonNode.Parse(System.IO.File.ReadAllText(npc))!;
+        r["result"]!["execution"] = npcStatus; r["validation"]!["accepted"] = accepted;
+        System.IO.File.WriteAllText(npc, r.ToJsonString());
+        return f;
+    }
+
     /// <summary>An NPC result in which every way was measured clear.</summary>
     public static AccessCheckResult NpcResultClear() => new ResultBuilder(AccessCheckKind.NpcAccess, Config()).Accessible(Npc("000A01")).Accessible(Npc("000A02")).Build();
 

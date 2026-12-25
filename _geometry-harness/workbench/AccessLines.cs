@@ -21,17 +21,12 @@ internal static class AccessLines
     /// <summary>Past this many interactions a warning's others fold behind <see cref="ShowAll"/>.</summary>
     internal const int FoldAt = 5;
 
-    /// <summary>Whether the section is drawn: not for a scan in which both checks were left unticked.</summary>
-    internal static bool Shown(AccessView v) =>
-        v.Recheck is not null || !(v.Banner == AccessBanner.NoCheck && v.NotInView.Count > 0 && v.NotInView.All(x => x.State == AccessProgramState.Skipped));
-
     /// <param name="decided">The modder's decision on what is shown of a warning, in words, or null; none is asked for when it is
     /// not given.</param>
     /// <param name="filter">The room and the check to list: only their interactions, with the counts of that part. A sentence that
     /// is a number of the whole scan (what was measured clear, a recheck's answers) is left out under one.</param>
     internal static IReadOnlyList<AccessLine> Of(AccessView v, IReadOnlySet<string> expanded, Func<AccessFilteredWarning, string?>? decided = null, AccessFilter? filter = null)
     {
-        if (!Shown(v)) return [];
         var lines = new List<AccessLine> { new(AccessLineKind.Heading, Heading) };
         var f = filter ?? AccessFilter.None;
         View(v, expanded, decided ?? (_ => null), f, lines);
@@ -52,6 +47,7 @@ internal static class AccessLines
         // of a refused join each check's part opens with a sentence that names the check and gives the same reason
         bool given = v.CheckViews.Count > 0 && v.CheckViews.All(x => x.Reason.Contains(v.Reason[1..], StringComparison.Ordinal));
         if (!given && (v.Banner != AccessBanner.OneCheckOnly || !v.NotInView.Any(x => x.Why is { Length: > 0 }))) Say(v.Reason);
+        if (v.Banner == AccessBanner.Off) return;   // the one sentence is all a check that was off has to say
         foreach (var x in v.NotInView) Say(x.Why);
         var part = AccessTally.Filter(v, f.Cell, f.CheckId);
         Say(part.CountWords);

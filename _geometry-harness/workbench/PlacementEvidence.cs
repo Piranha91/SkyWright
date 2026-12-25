@@ -69,7 +69,7 @@ internal sealed record PhysicalCoverage(string Check, string Status, string Why)
             return new(check, "unknown", "no result");
         var code = result.TryGetProperty("execution", out var ex) ? ex.GetString() : null;
         var note = result.TryGetProperty("note", out var n) ? n.GetString() : null;
-        if (code is "skipped-user" or "not-opted-in" or "held-back") return new(check, "skipped", note ?? code);
+        if (CheckAsked.Off(code)) return new(check, "skipped", note ?? code);
         if (code == "not-applicable") return new(check, "out of scope", note ?? code);
         if (code is "failed" or "aborted" or "interrupted") return new(check, "incomplete", note ?? code);
         if (!receipt.TryGetProperty("validation", out var val) || val.ValueKind != JsonValueKind.Object || !val.TryGetProperty("accepted", out var ok))

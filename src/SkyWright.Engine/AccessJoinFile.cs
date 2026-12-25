@@ -76,6 +76,15 @@ public static class AccessJoinFile
     public static string CannotOpen(string path, string why) =>
         $"The saved access findings file {path} could not be opened ({why}); check that it exists and that no other program holds it.";
 
+    /// <summary>What is said of access checks a scan did not run: they were off, or (<paramref name="applied"/> false) nothing in
+    /// the scan was theirs to check. No number and no all-clear.</summary>
+    public static string NotRun(bool npc, bool player, bool applied = true)
+    {
+        string who = npc && player ? "The NPC check and the player check" : player ? "The player check" : "The NPC check";
+        string how = !applied ? "had nothing to check in this scan" : npc && player ? "were off for this scan" : "was off for this scan";
+        return $"{who} {how}, so nothing is said here about {(npc && player ? "NPCs or the player" : player ? "the player" : "NPCs")} getting to chairs, beds and other objects.";
+    }
+
     /// <summary>Where a bundle holds its saved access findings and its saved recheck, from the bundle's folder.</summary>
     public const string BundleFile = "enrichment/access-join/access-join.json", BundleRecheckFile = "enrichment/access-join/access-recheck.json";
 

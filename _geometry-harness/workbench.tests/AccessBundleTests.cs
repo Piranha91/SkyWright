@@ -69,6 +69,53 @@ public class AccessBundleTests
         Assert.Contains("does not exist", v.Reason);
     }
 
+    const string OffWords = "The NPC check was off for this scan, so nothing is said here about NPCs getting to chairs, beds and other objects.";
+
+    static (AccessView View, string[] Lines) Reopened(FindingsBundle bundle)
+    {
+        using var f = bundle;
+        var v = AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!;
+        return (v, [.. AccessLines.Of(v, new HashSet<string>()).Select(l => l.Text)]);
+    }
+
+    [Theory]
+    [InlineData("held-back"), InlineData("not-opted-in"), InlineData("skipped-user")]
+    public void A_check_that_was_off_is_said_to_have_been_off_and_never_as_a_missing_file(string status)
+    {
+        var (v, lines) = Reopened(AccessSaved.WithoutJoin(status));
+        Assert.Equal((AccessBanner.Off, AccessCountKind.None), (v.Banner, v.CountKind));
+        Assert.Equal([AccessLines.Heading, OffWords], lines);
+        Assert.Null(AccessTally.Of(v));
+    }
+
+    [Theory]
+    [InlineData("completed", true), InlineData("skipped-budget", false), InlineData("stopped(deadline)", false), InlineData("rejected(exit-nonzero)", false)]
+    public void A_check_that_was_on_and_has_no_joined_file_is_a_missing_file_and_says_what_to_try(string status, bool accepted)
+    {
+        var (v, lines) = Reopened(AccessSaved.WithoutJoin(status, accepted));
+        Assert.Equal((AccessBanner.Missing, AccessCountKind.None), (v.Banner, v.CountKind));
+        Assert.DoesNotContain(lines, t => t.Contains(" off "));
+        Assert.Contains(lines, t => t.StartsWith("The NPC check was part of this scan, but the file that holds its warnings, ", StringComparison.Ordinal) && t.Contains("access-join.json")
+                                 && t.EndsWith(" does not exist, so none can be shown; scan the same mods again to make it.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_check_that_did_not_apply_to_the_scan_is_neither_off_nor_missing()
+    {
+        var (_, lines) = Reopened(AccessSaved.WithoutJoin("not-applicable"));
+        Assert.Equal([AccessLines.Heading, "The NPC check had nothing to check in this scan, so nothing is said here about NPCs getting to chairs, beds and other objects."], lines);
+    }
+
+    [Fact]
+    public void An_older_saved_file_of_a_scan_with_the_check_off_opens_with_the_same_words()
+    {
+        using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessSaved.Neither()));
+        var v = AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!;
+        Assert.Equal(AccessBanner.Off, v.Banner);
+        Assert.Equal("The NPC check and the player check were off for this scan, so nothing is said here about NPCs or the player getting to chairs, beds and other objects.",
+                     Assert.Single(AccessLines.Of(v, new HashSet<string>()), l => l.Kind == AccessLineKind.View).Text);
+    }
+
     static AccessView WithRecheck(string recheck)
     {
         using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessSaved.Both()));
@@ -128,7 +175,7 @@ public class AccessBundleTests
     public void A_view_with_neither_check_has_no_count_and_says_why_for_both()
     {
         var v = Access(AccessJoinFile.Write(AccessSaved.Neither()))!;
-        Assert.Equal((AccessBanner.NoCheck, AccessCountKind.None), (v.Banner, v.CountKind));
+        Assert.Equal((AccessBanner.Off, AccessCountKind.None), (v.Banner, v.CountKind));
         Assert.Equal([AccessSaved.NpcSkipped, AccessSaved.PlayerSkipped], v.NotInView.Select(x => x.Why));
     }
 

@@ -109,14 +109,14 @@ public class AccessLinesTests
         Assert.DoesNotContain(before, t => t.Contains("stopped before it finished"));
         Assert.Contains(CutShort, cut);
         Assert.DoesNotContain(cut, t => t.Contains("started"));
-        Assert.Empty(off);
+        Assert.Contains(" off for this scan", Assert.Single(off, t => t != AccessLines.Heading));
         Assert.DoesNotContain(clear, t => t.Contains("the NPC check"));
         Assert.All([before, cut], lines => Assert.DoesNotContain(lines, t => t.Contains("was measured clear")));
         Assert.Contains(clear, t => t.Contains("was measured clear"));
     }
 
     [Fact]
-    public void A_warnings_other_interactions_fold_and_open_and_a_scan_without_either_check_draws_nothing()
+    public void A_warnings_other_interactions_fold_and_open_and_a_scan_without_either_check_says_only_that_they_were_off()
     {
         var v = AccessRows.Of(AccessHand.TwentyChairs());
         Assert.Equal(AccessLines.FoldAt, AccessLines.Of(v, Nothing).Count(l => l.Kind == AccessLineKind.Interaction));
@@ -124,7 +124,7 @@ public class AccessLinesTests
         var open = AccessLines.Of(v, new HashSet<string> { AccessHand.Route });
         Assert.Equal(20, open.Count(l => l.Kind == AccessLineKind.Interaction));
         Assert.DoesNotContain(open, l => l.Kind == AccessLineKind.Fold);
-        Assert.Empty(AccessLines.Of(AccessRows.Of(AccessSaved.Neither()), Nothing));
+        Assert.Contains(" off for this scan", Assert.Single(AccessLines.Of(AccessRows.Of(AccessSaved.Neither()), Nothing), l => l.Kind != AccessLineKind.Heading).Text);
         Assert.Equal("no joined file", Assert.Single(AccessLines.Of(AccessRows.Missing("no joined file"), Nothing), l => l.Kind == AccessLineKind.View).Text);
     }
 

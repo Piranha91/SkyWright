@@ -6,7 +6,7 @@ namespace Workbench;
 /// check only (the other was skipped, stopped, stale, absent or failed); a view with neither check in it; a refused join; a
 /// scan whose joined result is missing; one whose joined result could not be read. Only the first two carry a count (plan
 /// 13.117 item 7: none of the others reads as zero).</summary>
-internal enum AccessBanner { Joined, OneCheckOnly, NoCheck, Refused, Missing, Unreadable }
+internal enum AccessBanner { Joined, OneCheckOnly, NoCheck, Refused, Missing, Unreadable, Off }
 
 /// <summary>What the access count counts: warnings of a verified join, or findings of one check only. No count at all is
 /// <see cref="None"/> (refused, missing, unreadable): never shown as a zero.</summary>
@@ -156,6 +156,41 @@ internal static class AccessRows
     /// <summary>A scan whose joined result is not there: no warning, no count, the reader's reason.</summary>
     internal static AccessView Missing(string why) => new(AccessBanner.Missing, AccessCountKind.None, why, [], [], NoHosts, [], [], []);
 
+    /// <summary>A scan these checks were off for: nothing was looked for, so nothing is missing and nothing is claimed.</summary>
+    internal static AccessView Off(IReadOnlyCollection<AccessCheckKind> kinds, bool applied = true)
+    {
+        bool npc = kinds.Contains(AccessCheckKind.NpcAccess), player = kinds.Contains(AccessCheckKind.PlayerAccess);
+        return new(AccessBanner.Off, AccessCountKind.None, AccessJoinFile.NotRun(npc, player, applied),
+                   [], [], NoHosts, [], [], []);
+    }
+
+    /// <summary>The access checks' receipts in a bundle, each with the status the scan recorded: what decides whether a joined
+    /// file that is not there was never to be made or is lost.</summary>
+    static List<(AccessCheckKind Kind, string Status)> Recorded(string dir)
+    {
+        var found = new List<(AccessCheckKind, string)>();
+        foreach (var f in Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json").Order(StringComparer.Ordinal))
+        {
+            var id = Path.GetFileNameWithoutExtension(f).Split("__")[0];
+            if (!IsAccessCheck(id)) continue;
+            using var d = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
+            string status = d.RootElement.TryGetProperty("result", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.Object
+                            && r.TryGetProperty("execution", out var e) && e.ValueKind == System.Text.Json.JsonValueKind.String ? e.GetString()! : "";
+            found.Add((string.Equals(id, NpcCheckId, StringComparison.OrdinalIgnoreCase) ? AccessCheckKind.NpcAccess : AccessCheckKind.PlayerAccess, status));
+        }
+        return found;
+    }
+
+    static AccessView WithoutJoin(string dir, string path)
+    {
+        var recorded = Recorded(dir);
+        var on = recorded.Where(x => !CheckAsked.Off(x.Status)).Select(x => x.Kind).Distinct().ToList();
+        if (recorded.Count > 0 && on.Count == 0) return Off(recorded.Select(x => x.Kind).ToHashSet());
+        if (recorded.Where(x => !CheckAsked.Off(x.Status)).All(x => x.Status == "not-applicable")) return Off(on, applied: false);
+        string who = on.Count > 1 ? "The NPC check and the player check were" : on is [AccessCheckKind.PlayerAccess] ? "The player check was" : "The NPC check was";
+        return Missing($"{who} part of this scan, but the file that holds {(on.Count > 1 ? "their" : "its")} warnings, {path}, does not exist, so none can be shown; scan the same mods again to make it.");
+    }
+
     /// <summary>A joined result that could not be read: no warning, no count, the reader's reason.</summary>
     internal static AccessView Unreadable(string why) => new(AccessBanner.Unreadable, AccessCountKind.None, why, [], [], NoHosts, [], [], []);
 
@@ -172,7 +207,8 @@ internal static class AccessRows
     internal static AccessView ReadBundle(string dir)
     {
         var names = HarnessShared.AccessNamesFile.In(dir);
-        var view = Read(AccessJoinFile.PathIn(dir));
+        string path = AccessJoinFile.PathIn(dir);
+        var view = File.Exists(path) ? Read(path) : WithoutJoin(dir, path);
         view = view with { Names = names, CheckViews = view.CheckViews.Select(v => v with { Names = names }).ToList() };
         // there only when the scan was given an earlier joined file to answer
         string recheck = AccessJoinFile.RecheckPathIn(dir);
@@ -184,7 +220,16 @@ internal static class AccessRows
 
     /// <summary>A saved join: its result, and the checks not in it with why, from the file's own receipts. A check the file
     /// holds no receipt of is not in the view either, and the view's own sentence says so.</summary>
-    internal static AccessView Of(AccessJoinSaved saved) =>
+    internal static AccessView Of(AccessJoinSaved saved)
+    {
+        var view = Whole(saved);
+        // a file saved by a scan both checks were off for: a check this version did not have was not switched off by anyone
+        if (view.Banner != AccessBanner.NoCheck || view.NotInView.Any(x => x.State != AccessProgramState.Skipped)) return view;
+        var off = view.NotInView.Where(x => x.Why?.Contains("is not part of this version", StringComparison.Ordinal) != true).Select(x => x.Kind).ToHashSet();
+        return off.Count == 0 ? view : Off(off) with { NotInView = view.NotInView };
+    }
+
+    static AccessView Whole(AccessJoinSaved saved) =>
         Of(saved.Join, saved.Receipts.Where(x => x.State == AccessProgramState.Ran && !string.IsNullOrEmpty(x.InputDigest))
                             .GroupBy(x => x.Kind).ToDictionary(g => g.Key, g => g.First().InputDigest)) with
     {
