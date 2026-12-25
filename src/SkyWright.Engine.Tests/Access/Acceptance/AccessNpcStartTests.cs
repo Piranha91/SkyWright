@@ -106,6 +106,57 @@ public class AccessNpcStartTests
         Assert.Equal("NotAssessed at Start: NpcHeadRoomUnmeasured actor=guest height=230 mod=MASTER object=trophy target=chair01", RoomsOwnUse(s, [s.F.Master, rug]));
     }
 
+    /// <summary>A room whose walls and ceiling are one object, as the game's room pieces are. The guest stands 40 u from a wall: nothing is in
+    /// its body's space but the ceiling 288 u up; the lines to the samples by the wall are blocked, the others are clear. A start needs
+    /// one line, so it is the head room that is open, whichever lines come first (by the west wall the blocked ones, by the east wall the clear ones).
+    /// With the wall at its feet it does start inside the object (that case reads the same without the rule: it is the control).</summary>
+    [Theory]
+    [InlineData("by the west wall", 40f, "NpcHeadRoomUnmeasured actor=guest height=288 mod=MASTER object=room piece target=chair01")]
+    [InlineData("by the east wall", 344f, "NpcHeadRoomUnmeasured actor=guest height=288 mod=MASTER object=room piece target=chair01")]
+    [InlineData("in the wall", 8f, "NpcStartObstructed actor=guest mod=MASTER object=room piece start=NsbRoom target=chair01")]
+    public void A_start_beside_a_wall_of_its_own_room_piece_is_a_head_room_question(string where, float x, string reason)
+    {
+        var s = new Scene("Nsb");
+        using var _s = s;
+        var room = RealShapes.Room(s, oneMesh: true).Room; var at = new Vector3(x, 136, 0);
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest");
+        s.L(s.F.Master.Actor(room, npc, at), "guest");
+        var rug = s.F.Plugin("Rug");
+        s.L(rug.Solid(room, new Vector3(200, 20, 0), new Vector3(16, 16, 16)), "crate");
+        Assert.Equal("NotAssessed at Start: " + reason, RoomsOwnUse(s, [s.F.Master, rug]));
+    }
+
+    /// <summary>A guest shut in a closed box of one mesh, 23 u to each side and 200 u high: its body (radius 22) fits, only the lid is in its column, and
+    /// every line to the navmesh outside runs into a side. On the static layer, which the test's calibration says stops every NPC, the wide body
+    /// is shut in as well, so the guest got nowhere before either and no start is asked about. On the clutter layer, which that calibration leaves open,
+    /// the wide body walks out and the start is not settled: the box is named, not its lid's height. The two tell a wall known to stop an NPC
+    /// from one whose layer is not settled. Neither says that the wall touches the body (it does not), and both read the same without the rule of one clear line.</summary>
+    [Theory]
+    [InlineData(true, "AlreadyOutOfReachBefore at OnTheWay")]
+    [InlineData(false, "NotAssessed at Start: NpcStartObstructed actor=guest mod=MASTER object=box start=NsxRoom target=chair01")]
+    public void A_start_shut_in_a_closed_box_is_out_of_reach_before_where_its_layer_is_known_to_stop_an_NPC_and_open_where_it_is_not(bool known, string line)
+    {
+        var s = new Scene("Nsx");
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room"); var at = new Vector3(205, 133, 0);
+        List<FixtureTriangle> box = []; var layer = known ? AccessFixture.Static : AccessFixture.Clutter;
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d) { box.Add(new(at + a, at + b, at + c, layer)); box.Add(new(at + a, at + c, at + d, layer)); }
+        const float r = 23; var up = new Vector3(0, 0, 200);
+        Vector3[] round = [new(-r, -r, 0), new(r, -r, 0), new(r, r, 0), new(-r, r, 0)];
+        for (int i = 0; i < 4; i++) Quad(round[i], round[(i + 1) % 4], round[(i + 1) % 4] + up, round[i] + up);
+        Quad(round[0] + up, round[1] + up, round[2] + up, round[3] + up);
+        RealShapes.Piece(s, room, "box", box);
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest");
+        s.L(s.F.Master.Actor(room, npc, at), "guest");
+        var rug = s.F.Plugin("Rug");
+        s.L(rug.Solid(room, new Vector3(360, 20, 0), new Vector3(16, 16, 16)), "crate");
+        Assert.Equal(line, RoomsOwnUse(s, [s.F.Master, rug]));
+    }
+
     /// <summary>The shape of the two real starts of ccTWBSSE001DwarvenPuzzleDungeon02 (door 001716 and pillar 001807, 2,776.6 u above it;
     /// 001B74 and 001BF3, 4,377.3 u above): the body fits where it starts, four boards 23 u off cut every line to the navmesh round it, and a
     /// pillar far overhead lies over those lines only. The boards are what shuts it off; it is inside nothing, and never in the pillar.</summary>

@@ -921,8 +921,12 @@ public sealed class AccessNpcGround
     public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except = null)
     {
         var here = RunsAt(p, AccessPass.Strict, except).Select(r => (r, p.Z)).ToList();
-        var lines = to.SelectMany(n => StrictRunsOn(p, n, except)).ToList();
+        var each = to.Select(n => StrictRunsOn(p, n, except).ToList()).ToList();
+        var lines = each.SelectMany(x => x).ToList();
         if (HeadRoom(here.Concat(lines)) is { } both) return both;
+        // a start needs one line, not all of them: where one is stopped by nothing but want of head room, a wall beside another is no obstruction,
+        // though it is one object with the ceiling (a room's wall and ceiling are one mesh). Of such lines, the one with the most head room
+        if (each.Select(HeadRoom).Where(x => x is not null).OrderByDescending(x => x!.Value.Height).FirstOrDefault() is { } most) return most;
         if (!here.Any(x => x.r.Stops) || HeadRoom(here) is not { } hung) return null;
         var over = here.Where(x => x.r.Stops).SelectMany(x => x.r.Named).ToHashSet();
         var generous = Body(AccessPass.Generous);
