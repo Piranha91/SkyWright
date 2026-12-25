@@ -71,16 +71,20 @@ public static class AccessSavedFile
 /// stopped and gone on with.</summary>
 public static class AccessRoomTables
 {
-    /// <summary>Drop from every table in <paramref name="folder"/> the lines of rooms not in <paramref name="done"/>: what a stopped run
-    /// wrote of a room it did not finish. The room is judged whole by the next run, so each of its uses then stands once. Lines of
-    /// finished rooms stay as they are. Returns how many lines went.</summary>
-    public static int KeepRooms(string folder, IReadOnlySet<string> done)
+    /// <summary>Drop from the run's own <paramref name="tables"/>, each named by its path and the header line the run gives it, the
+    /// lines of rooms not in <paramref name="done"/>: what a stopped run wrote of a room it did not finish. The room is judged whole by
+    /// the next run, so each of its uses then stands once. Lines of finished rooms stay as they are, and no other file in the folder is
+    /// opened. A file of that name with another header is not this run's: nothing is changed and the run is refused. Returns how many
+    /// lines went.</summary>
+    public static int KeepRooms(IReadOnlyList<(string Path, string Header)> tables, IReadOnlySet<string> done)
     {
+        foreach (var (path, header) in tables)
+            if (File.Exists(path) && File.ReadLines(path).FirstOrDefault() != header)
+                throw new InvalidDataException($"{path} is not a table of this check, so it is left as it is; name an empty folder.");
         int gone = 0;
-        foreach (var path in Directory.GetFiles(folder, "*.tsv").Order(StringComparer.Ordinal))
+        foreach (var (path, _) in tables.Where(t => File.Exists(t.Path)))
         {
             var lines = File.ReadAllLines(path);
-            if (lines.Length == 0 || !lines[0].StartsWith("room\t", StringComparison.Ordinal)) continue;
             var keep = lines.Where((l, i) => i == 0 || done.Contains(l.Split('\t')[0])).ToList();
             if (keep.Count == lines.Length) continue;
             gone += lines.Length - keep.Count;

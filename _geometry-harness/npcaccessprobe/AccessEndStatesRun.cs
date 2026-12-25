@@ -83,11 +83,14 @@ public static class AccessEndStatesRun
         string of = Path.Combine(input.Output, "made-by.txt");
         if (File.Exists(of) && File.ReadAllText(of) != made)
             throw new InvalidDataException($"{input.Output} holds rooms judged by another build, calibration or load order; name an empty folder.");
+        // every table this run writes room by room, by name: no other file of the folder is read or changed
+        var tables = new[] { (rooms, RoomsHead), (uses, UsesHead), (walks, WalksHead), (starts, StartsHead), (places, PlacesHead), (actors, ActorsHead) };
+        var done = File.Exists(rooms) ? File.ReadLines(rooms).Skip(1).Select(l => l.Split('\t')[0]).ToHashSet(StringComparer.Ordinal) : [];
+        int gone = AccessRoomTables.KeepRooms(tables, done);
         File.WriteAllText(of, made);
-        foreach (var (f, head) in new[] { (rooms, RoomsHead), (uses, UsesHead), (walks, WalksHead), (starts, StartsHead), (places, PlacesHead), (actors, ActorsHead) })
+        foreach (var (f, head) in tables)
             if (!File.Exists(f)) File.WriteAllText(f, head + "\n");
-        var done = File.ReadLines(rooms).Skip(1).Select(l => l.Split('\t')[0]).ToHashSet(StringComparer.Ordinal);
-        if (AccessRoomTables.KeepRooms(input.Output, done) is > 0 and var gone) log($"   {gone:N0} lines of rooms an earlier run did not finish are dropped; those rooms are judged again");
+        if (gone > 0) log($"   {gone:N0} lines of rooms an earlier run did not finish are dropped; those rooms are judged again");
 
         var (source, view, comb, _, shared) = Open(input, log);
         using var _1 = source; using var _2 = shared;
