@@ -816,6 +816,27 @@ public sealed class AccessNpcGround
             foreach (var u in UnreadAt(p, Body(pass).Radius)) yield return u;
     }
 
+    /// <summary>The references a strict body at <paramref name="p"/> has standing in its own space: of each run that stops it otherwise than for want
+    /// of head room, the parts the generous body does not walk under. With no head room measured the strict body has no upper end, so what hangs
+    /// thousands of units over the place stops it too; that is a question of head room, and never what a start is inside of. An object
+    /// that only hangs over the place itself is standing there all the same where it reaches down into the body on a line to one of
+    /// <paramref name="to"/>: a closed box over the start shows only its lid there (<see cref="HeadRoomAtStart"/>).</summary>
+    public IEnumerable<int> StandingAt(Vector3 p, IReadOnlyList<Vector3> to, int? except = null)
+    {
+        var generous = Body(AccessPass.Generous);
+        var here = RunsAt(p, AccessPass.Strict, except).Where(r => r.Stops).ToList();
+        foreach (var r in here.Where(r => !HeadRoomOnly(r, p.Z)))
+        {
+            var low = r.Parts.Where(q => r.Named.Contains(q.Owner) && !generous.WalksUnder(q.Underside - p.Z)).Select(q => q.Owner).Distinct().ToList();
+            foreach (var o in low.Count > 0 ? low : r.Named) yield return o;
+        }
+        var over = here.Where(r => HeadRoomOnly(r, p.Z)).SelectMany(r => r.Named).ToHashSet();
+        if (over.Count == 0) yield break;
+        foreach (var (r, feet) in to.SelectMany(n => StrictRunsOn(p, n, except)))
+            if (r.Stops && !HeadRoomOnly(r, feet))
+                foreach (var q in r.Parts) if (over.Contains(q.Owner) && !generous.WalksUnder(q.Underside - feet)) yield return q.Owner;
+    }
+
     // ---- head room (plan 13.39 (2)) -------------------------------------------------------------------------------------------
 
     /// <summary>Whether a run that stops the strict body stops it only for want of head room: the generous body walks under it.

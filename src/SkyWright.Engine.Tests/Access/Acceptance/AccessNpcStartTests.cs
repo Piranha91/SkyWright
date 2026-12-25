@@ -58,6 +58,25 @@ public class AccessNpcStartTests
     }
 
     [Fact]
+    public void A_start_beside_a_wall_names_the_wall_and_never_a_pillar_far_above_it()
+    {
+        // The scene above with a pillar 3,900 u over the guest, placed before the wall. No head room is measured, so the strict body has no
+        // upper end and the pillar stops it too; what the guest starts inside of is the wall (room 001B73 blamed such a pillar).
+        var s = new Scene("Ns2p");
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room");
+        s.L(s.F.Master.Solid(room, new Vector3(24, 136, 3900), new Vector3(64, 64, 512)), "pillar");
+        s.L(s.F.Master.Solid(room, new Vector3(8, 128, 0), new Vector3(16, 256, 256)), "wall");
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest");
+        s.L(s.F.Master.Actor(room, npc, new Vector3(24, 136, 0)), "guest");
+        var rug = s.F.Plugin("Rug");
+        s.L(rug.Solid(room, new Vector3(360, 20, 0), new Vector3(16, 16, 16)), "crate");
+        Assert.Equal("NotAssessed at Start: NpcStartObstructed actor=guest mod=MASTER object=wall start=Ns2pRoom target=chair01", RoomsOwnUse(s, [s.F.Master, rug]));
+    }
+
+    [Fact]
     public void A_start_under_a_trophy_hung_on_a_wall_is_a_head_room_question_about_its_underside()
     {
         // Plan 13.62 (2), Jarl's Longhouse's shape: a wall 256 u tall at x 0..16 and an elk trophy hung on it, x 16..48, its

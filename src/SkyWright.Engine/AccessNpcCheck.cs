@@ -1170,7 +1170,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var own = (places ?? g.SamplesOf(g.TriangleUnder(p)!.Value).ToList()).Select(k => g.Samples[k].P).ToList();
         // plan 13.39 (2): stopped there only by a solid the generous body walks under: the head room is what is open
         if (own.Count > 0 && g.HeadRoomAtStart(p, own, me) is { } room) return HeadRoomWhy(g, view, room, who, targetName);
-        var over = g.StoppersAt(p, AccessPass.Strict, me, unread: false).FirstOrDefault(-1);
+        // (what only hangs over it, however high while no head room is measured, does not stand there)
+        var over = g.StandingAt(p, own, me).FirstOrDefault(-1);
         // turn 7 ruling 4: navmesh underfoot, nothing unread and nothing standing there: the triangle is too narrow for the raster
         if (over < 0 && own.Count == 0)
             return NotAssessedReason.Of(NotAssessedCode.NpcStartOnNarrowNavmesh, ("actor", who), ("start", start), ("width", Num(g.NarrowestAcross(g.TriangleUnder(p)!.Value))), ("target", targetName));
