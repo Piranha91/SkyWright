@@ -193,6 +193,27 @@ public class AccessOneModTests
                              : settled, u.Outcome.Words(s.Name(chair)));
     }
 
+    /// <summary>Each of two mods closes half the way, and the scan cannot take the other's half out: every repair it finds is the first mod's.
+    /// With that mod and its masters alone the way is open, which is measured, so the loss stays a warning.</summary>
+    [Fact]
+    public void A_repair_that_could_not_be_tried_does_not_make_the_loss_one_mods_own()
+    {
+        var s = new Scene("Om10", masterName: "Skyrim");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 740, 740, 440)[0];
+        s.Focus(chair);
+        var other = s.F.Plugin("Other");
+        var half = other.Solid(hall, new Vector3(544, 128, 0), new Vector3(65, 256, 184));
+        var closes = s.F.Plugin("Closes");
+        closes.Solid(hall, new Vector3(544, 384, 0), new Vector3(65, 256, 184));
+        var input = s.Input(Cal.Test, [s.F.Master, other, closes]);
+        ((FixtureSceneSource)input.Scenes!).Refuse[half.Key.ToString()] = "the half cannot be taken out";
+        var u = NpcAccessCheck.Run(input).Uses.Single(x => x.Use.Target == chair.Key.ToString());
+        Assert.Equal(AccessOutcomeKind.Lost, u.Outcome.Kind);
+        Assert.All(u.Repairs.SelectMany(r => r.Units), x => Assert.Equal(closes.FileName, x.Plugin));
+    }
+
     [Fact]
     public void A_second_mod_that_only_renames_the_chair_has_no_part_in_the_loss()
     {
