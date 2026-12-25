@@ -238,6 +238,10 @@ public static class AccessNpcCheckRun
                     md.AppendLine($"| {view.Place(cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} | {sf.Npcs.Count()}: {string.Join(", ", sf.Npcs.Select(a => $"{a.Name} ({a.Tie})"))} | "
                                   + $"{string.Join(", ", sf.NotJudged.Select(a => $"{a.Name} ({a.Kind})"))} | {string.Join(" ", sf.NotRead.Select(a => a.NotReadWhy))} |");
         md.AppendLine();
+        md.AppendLine("## What an answer covers and leaves out\n\n| room | use | said |\n|---|---|---|");
+        foreach (var u in result.Uses.Where(u => u.Covers.Count > 0))
+            md.AppendLine($"| {u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {string.Join(" ", u.Covers)} |");
+        md.AppendLine();
         md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
         foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");
         md.AppendLine();
