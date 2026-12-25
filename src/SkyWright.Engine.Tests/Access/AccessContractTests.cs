@@ -451,4 +451,15 @@ public class AccessConnectionTests
         Assert.Equal("A lost connection names no record or no transition.",
                      AccessConnections.Resolve(AccessConnections.Obstacle(Wall, new AccessTransition("", "", "", false)), lost).Problem);
     }
+
+    /// <summary>The planted room under the shipped calibration (run t15r1): 17 uses tried, 16 with their start obstructed and 1 with the head room not
+    /// measured. The report and the command line called all 17 judged where the coverage says 0.</summary>
+    [Fact]
+    public void A_use_that_is_not_settled_is_counted_as_tried_and_never_as_settled()
+    {
+        Assert.Equal("NPC uses tried 17, settled 0, not settled 17", AccessCoverage.Tried("NPC uses", new Dictionary<string, int> { ["NotAssessed"] = 17 }));
+        Assert.Equal("NPC uses tried 1,017, settled 1,000, not settled 17",
+                     AccessCoverage.Tried("NPC uses", new Dictionary<string, int> { ["NotAssessed"] = 17, ["Accessible"] = 990, ["Lost"] = 10 }));
+        Assert.Equal("NPC uses tried 2, settled 2, not settled 0", AccessCoverage.Tried("NPC uses", new Dictionary<string, int> { ["Lost"] = 2 }));
+    }
 }

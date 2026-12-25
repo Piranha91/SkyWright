@@ -125,7 +125,16 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
 
 /// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
 public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDictionary<NotAssessedCode, int> NotAssessed,
-                                    IReadOnlyDictionary<string, int> SetAside);
+                                    IReadOnlyDictionary<string, int> SetAside)
+{
+    /// <summary>How many uses a run tried and how many of them it settled, in words: a use whose answer is "not settled" was tried and is never
+    /// counted as judged. <paramref name="outcomes"/> are the uses by their outcome's kind.</summary>
+    public static string Tried(string what, IReadOnlyDictionary<string, int> outcomes)
+    {
+        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed));
+        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open:N0}, not settled {open:N0}");
+    }
+}
 
 /// <summary>One access check's result. <paramref name="Implemented"/> is false only for the stage-S0 stubs.</summary>
 public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, AccessConfigurationIdentity? Configuration,

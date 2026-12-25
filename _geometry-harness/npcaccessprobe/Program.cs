@@ -27,7 +27,7 @@ using SkyWright.RunLog;
 // usage: npcaccessprobe --check --arm-orders FILE --instance DIR --profile NAME --game DIR --output DIR [--cells A,B]
 //                       [--calibration FILE] [--primitive-solidity FILE]
 //   runs the NPC access check (NpcAccessCheck.Run) on the evaluation's arms named by FILE, each arm read from the instance on
-//   its own (AccessRealScenes), and writes npc-access.json (the result as saved) and npc-access.md (uses judged, outcomes,
+//   its own (AccessRealScenes), and writes npc-access.json (the result as saved) and npc-access.md (uses tried and settled, outcomes,
 //   not-assessed by reason, the arms built, the rooms read, time per room and in total, peak memory) in --output.
 //   --cells    judge only the uses of these interior cells (editor ids or form keys), in the order given; every other cell stays readable, so the
 //              walks through doors still follow into them
@@ -209,7 +209,7 @@ try
         if (coverage) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses; {sum.Seconds:0.0} s; {Path.Combine(output, "screen-coverage.md")}"); return 0; }
         if (roomsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses in the judged rooms; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "footprint.md")}"); return 0; }
         if (inputsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} uses listed; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "inputs.md")}"); return 0; }
-        Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses judged ({string.Join(", ", sum.Outcomes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value:N0}"))}); "
+        Console.WriteLine($"npcaccessprobe: {AccessCoverage.Tried("NPC uses", sum.Outcomes)} ({string.Join(", ", sum.Outcomes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value:N0}"))}); "
                           + $"{sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "npc-access.md")}");
         return 0;
     }

@@ -7,7 +7,7 @@ using SkyWright.Engine;
 
 // npcaccessprobe --check (stage S3 part a): the NPC access check (NpcAccessCheck.Run) on an evaluation's own arms, read from
 // the MO2 instance through the real scene source (AccessRealScenes over AccessMo2ArmOpener), with the calibration and the
-// marker table named. It writes the result as saved (AccessJson) and a short summary: uses judged, outcomes by kind,
+// marker table named. It writes the result as saved (AccessJson) and a short summary: uses tried and settled, outcomes by kind,
 // not-assessed by reason code, the arms built, the rooms whose scenes were read, time per room and in total, peak memory.
 public static class AccessNpcCheckRun
 {
@@ -203,10 +203,10 @@ public static class AccessNpcCheckRun
         foreach (var line in sharedNames) md.AppendLine(line);
         md.AppendLine();
         md.AppendLine($"| measure | value |\n|---|---|");
-        md.AppendLine($"| NPC uses judged | {result.Uses.Count:N0} |");
+        md.AppendLine($"| what the run answered | {AccessCoverage.Tried("NPC uses", outcomes)} |");
         foreach (var (k, n) in outcomes.OrderByDescending(p => p.Value)) md.AppendLine($"| outcome {k} | {n:N0} |");
         foreach (var (k, n) in na.OrderByDescending(p => p.Value)) md.AppendLine($"| not assessed: {k} | {n:N0} |");
-        foreach (var c in result.Coverage) md.AppendLine($"| coverage \"{c.Population}\" | judged {c.Judged:N0} |");
+        foreach (var c in result.Coverage) md.AppendLine($"| coverage \"{c.Population}\" | settled {c.Judged:N0} |");
         md.AppendLine($"| earlier setups built, cause searches (result.Work) | {result.Work.EarlierSetupsBuilt}, {result.Work.CauseSearches} |");
         md.AppendLine($"| model files read (not from cache); seconds | {opener.ShapesRead:N0}; {N(opener.ShapeSeconds)} |");
         md.AppendLine($"| the check itself (s) | {N(checkSeconds)} |");
