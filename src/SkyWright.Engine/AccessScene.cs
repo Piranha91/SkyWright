@@ -63,6 +63,11 @@ public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBas
 /// race or NPC no plugin defines), <see cref="NotReadWhy"/> says why in one sentence and both heights are null.</summary>
 public sealed record AccessActorHeight(float? RaceHeight, string? RaceSource, float? OwnHeight, string? OwnSource, float PlacedScale, string? NotReadWhy)
 {
+    /// <summary>The race's record, its name, and the NPC's sex the heights were read for (null: not read).</summary>
+    public FormKey? Race { get; init; }
+    public string? RaceName { get; init; }
+    public AccessNpcSex? Sex { get; init; }
+
     /// <summary>The race's height times the own height setting, before the placed scale (null: not read).</summary>
     public float? Factor => NotReadWhy is null && RaceHeight is { } r && OwnHeight is { } o ? r * o : null;
 }

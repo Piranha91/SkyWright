@@ -50,8 +50,9 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under);
     }
 
-    /// <summary>The standard adult body of the lab's trials, walking.</summary>
-    public static readonly AccessActorScope Standard = new(AccessNpcBodyKind.Adult, 1.03f, 1f, 1f, AccessUnderside.Flat, AccessGait.Walk);
+    /// <summary>The standard adult body of the lab's trials, a man of NordRace, walking.</summary>
+    public static readonly AccessActorScope Standard = new(AccessNpcBodyKind.Adult, 1.03f, 1f, 1f, AccessUnderside.Flat, AccessGait.Walk)
+    { Race = FormKey.Factory("013746:Skyrim.esm"), RaceName = "NordRace", Sex = AccessNpcSex.Male };
 
     /// <summary>What the head-room row says for a use whose verdict speaks for <paramref name="actors"/> (plan 13.55 (1), 13.71
     /// (4)). THE ONE PLACE THE ROW'S SCOPE IS TESTED: each NPC's body is claimed through the calibration's
@@ -76,8 +77,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         AccessVerdictBand? band = null;
         foreach (var a in actors)
         {
-            if (a.RaceHeight is not { } race || a.OwnHeight is not { } own) return new(open, a, NotAssessedCode.NpcHeightUnread);
-            var body = new AccessActorScope(a.Body, race, own, a.PlacedScale, AccessUnderside.Flat, AccessGait.Walk);
+            if (a.Walking is not { } body) return new(open, a, NotAssessedCode.NpcHeightUnread);
             // each NPC's body reads only its own counts (the row lists several exact bodies, plan 13.85)
             var mine = cal.ForScope(id, new AccessScopeClaim(body, Pace: pace));
             if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) return new(mine, a, NotAssessedCode.NpcHeadRoomUnmeasured);
@@ -134,8 +134,7 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
 
     public static AccessNpcWalker Of(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors, AccessHeadRoomScope head)
     {
-        bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.RaceHeight is { } race && a.OwnHeight is { } own
-            && is_(new AccessActorScope(a.Body, race, own, a.PlacedScale, AccessUnderside.Flat, AccessGait.Walk)));
+        bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.Walking is { } body && is_(body));
         var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo?.Actors ?? [];
         return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))));
     }

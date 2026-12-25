@@ -825,7 +825,8 @@ public sealed partial class AccessOrderRead
         string raceName = $"{race.EditorId ?? n.Race.ToString()} ({n.Race}) from {Names[race.P]}, {(n.Female ? "female" : "male")} height";
         if (!(rh > 0 && float.IsFinite(rh))) return new(null, null, null, null, actor.Scale, $"The race {raceName} is {rh.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so the height of the NPC {npc} is not read.");
         if (!(n.Height > 0 && float.IsFinite(n.Height))) return new(null, null, null, null, actor.Scale, $"The NPC {npc} has the height {n.Height.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so its height is not read.");
-        return new AccessActorHeight(rh, raceName, n.Height, npc, actor.Scale, null);
+        return new AccessActorHeight(rh, raceName, n.Height, npc, actor.Scale, null)
+        { Race = n.Race, RaceName = race.EditorId, Sex = n.Female ? AccessNpcSex.Female : AccessNpcSex.Male };
     }
 
     string NpcName(FormKey k, PluginSet set) => Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var v) && v.N.EditorId is { } e ? $"{e} ({k})" : k.ToString();

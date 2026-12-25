@@ -75,7 +75,7 @@ public class AccessHeadRoomRulingsTests
     {
         // The shipped row's counts are all at a walk, so the standard body gets its settled strict end 136. The same file with
         // every head-room count at a run gives that body no end: the claim is at a walk.
-        var standard = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Factory("000801:Skyrim.esm"), "guest", 1.03f, 1f, 1f, AccessActorTie.Named);
+        var standard = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Factory("000801:Skyrim.esm"), "guest", 1.03f, 1f, 1f, AccessActorTie.Named) { Race = AccessNpcBody.Standard.Race, Sex = AccessNpcSex.Male };
         var shipped = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath);
         Assert.Equal((float?)136, AccessNpcBody.HeadRoomSpeaksFor(shipped, [standard]).Band.Band.Strict);
         var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.ShippedPath))!.AsObject();

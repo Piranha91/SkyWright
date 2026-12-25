@@ -228,6 +228,8 @@ public sealed class Scene : IDisposable
     /// sets them; otherwise a Nord adult (race height 1.03) at own height 1.0, and unread (both null) where
     /// <see cref="HeightFactors"/> says the height could not be read.</summary>
     public readonly Dictionary<Mutagen.Bethesda.Plugins.FormKey, (float Race, float Own, AccessNpcBodyKind Body)> Bodies = new();
+    /// <summary>The race and sex a scene gives an NPC base; any other NPC is the man of NordRace of the lab's trials.</summary>
+    public readonly Dictionary<Mutagen.Bethesda.Plugins.FormKey, (Mutagen.Bethesda.Plugins.FormKey Race, string Name, AccessNpcSex Sex)> Races = new();
 
     /// <summary>A change the test makes to every use the scene source gives (to stand in for what a reader would fill).</summary>
     public Func<AccessCandidateUse, AccessCandidateUse>? UseHook;

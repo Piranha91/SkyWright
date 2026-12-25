@@ -26,7 +26,7 @@ static class HeadRoom
         row["strict"] = strict; row["strictInclusive"] = true;
         row["generous"] = generous; row["generousInclusive"] = false;
         if (row["evidence"] is System.Text.Json.Nodes.JsonArray ev && ev.Count == 0) ev.Add("test: head room declared");
-        if (scoped) row["appliesTo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"actor\":{\"body\":\"adult\",\"raceHeight\":1.03,\"ownHeight\":1.0,\"placedScale\":1.0,\"underside\":\"flat\",\"gait\":\"walk\"}}");
+        if (scoped) row["appliesTo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"actor\":{\"body\":\"adult\",\"race\":\"013746:Skyrim.esm\",\"raceName\":\"NordRace\",\"sex\":\"male\",\"raceHeight\":1.03,\"ownHeight\":1.0,\"placedScale\":1.0,\"underside\":\"flat\",\"gait\":\"walk\"}}");
         var cal = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-head-room.json", allowTest: true);
         var b = (scoped ? cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(Standard)) : cal.ForVerdict(AccessBehaviours.NpcHeadRoom)).Band;
         Assert.Equal(((float?)strict, (float?)generous), (b.Strict, b.Generous));
@@ -37,7 +37,7 @@ static class HeadRoom
     public const float Standing = 128 * 1.03f;
 
     /// <summary>The overhead ladder's standard body, the test kit's default actor.</summary>
-    public static readonly AccessActorScope Standard = new(AccessNpcBodyKind.Adult, 1.03f, 1f, 1f, AccessUnderside.Flat, AccessGait.Walk);
+    public static readonly AccessActorScope Standard = AccessNpcBody.Standard;
 }
 
 public class AccessHeadRoomTests
@@ -182,7 +182,7 @@ public class AccessHeadRoomScopeTests
         Assert.True(line == start + " held=" + Scope + " " + rest, line);
     static void Ends(string line) => Assert.True(line.Contains(" held=" + Scope + " ", StringComparison.Ordinal), line);
 
-    static readonly string Scope = $"The ends of '{HeadRoom.Given(scoped: true).Entry(AccessBehaviours.NpcHeadRoom).Quantity}' hold only for the NPC body its trials measured (an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking); " + NotMeasured;
+    static readonly string Scope = $"The ends of '{HeadRoom.Given(scoped: true).Entry(AccessBehaviours.NpcHeadRoom).Quantity}' hold only for the NPC body its trials measured (an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking); " + NotMeasured;
 
     const string NotMeasured = "this NPC's body was not measured, so neither end is settled for it.";
 
@@ -219,7 +219,7 @@ public class AccessHeadRoomScopeTests
         // leaves walls on the navmesh open, which does). No case here expects a loss from the shipped file's generous end,
         // which reopens (plan 13.67).
         var shipped = Scene.Calibration(Cal.Shipped);
-        var me = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Null, "guest", 1.03f, 1f, 1f, AccessActorTie.Placed);
+        var me = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Null, "guest", 1.03f, 1f, 1f, AccessActorTie.Placed) { Race = AccessNpcBody.Standard.Race, Sex = AccessNpcSex.Male };
         var hr = AccessNpcBody.HeadRoomSpeaksFor(shipped, [me]);
         Assert.Equal(((NotAssessedCode?)null, (AccessUseActor?)null), (hr.Code, hr.Outside));
         Assert.Equal(shipped.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(HeadRoom.Standard, Pace: AccessPace.Walk)).Band, hr.Band.Band);

@@ -88,6 +88,15 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
 {
     public AccessNpcBodyKind Body { get; init; } = AccessNpcBodyKind.Adult;
     public string? NotReadWhy { get; init; }
+    /// <summary>Its race's record and that record's name, and its sex (null: not read). Equal heights do not make two bodies the same.</summary>
+    public FormKey? Race { get; init; }
+    public string? RaceName { get; init; }
+    public AccessNpcSex? Sex { get; init; }
+
+    /// <summary>Its body at a walk under a flat underside, every part apart, as the calibration's rows are asked about it; null where
+    /// its heights were not read.</summary>
+    public AccessActorScope? Walking => RaceHeight is { } race && OwnHeight is { } own
+        ? new AccessActorScope(Body, race, own, PlacedScale, AccessUnderside.Flat, AccessGait.Walk) { Race = Race, RaceName = RaceName, Sex = Sex } : null;
 }
 
 /// <summary>How an actor a use speaks for is taken (plan 13.70 (4)): an NPC the verdict speaks for; a creature or a mannequin,
@@ -109,7 +118,11 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
     public AccessUseActor ForCheck() =>
         new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
             Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
-        { Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy };
+        {
+            Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy,
+            Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,
+            Sex = Kind == AccessSpokenForKind.NotRead ? null : Height?.Sex,
+        };
 }
 
 /// <summary>Whom a use by the room's NPCs speaks for: every actor the records tie to it, in form key order. NPCs who arrive
