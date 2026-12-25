@@ -72,15 +72,17 @@ public class AccessNavmeshBreakTests
 
     /// <summary>The lab's ends for ground that stops before a chair are distances to the chair's centre (150 u not used, 100 u used); the check
     /// measures to an entry, so it reads that distance as open and never compares it with those ends.</summary>
-    [Fact]
-    public void A_distance_to_an_entry_is_never_compared_with_the_labs_distance_to_a_chairs_centre()
+    [Theory]
+    [InlineData(304)]
+    [InlineData(368)]
+    public void A_distance_to_an_entry_is_never_compared_with_the_labs_distance_to_a_chairs_centre(int navmeshEnds)
     {
-        var s = new Scene("Nb5");
+        var s = new Scene("Nb5" + navmeshEnds);
         using var _s = s;
         var hall = s.BuildHall();
         s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
         var mod = s.F.Plugin("Mod");
-        mod.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 800 && y > 304));
+        mod.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 800 && y > navmeshEnds));
         var (u, _) = RoomsOwn(s, Cal.Shipped, mod);
         Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.EntryBandUnmeasured), (u.Outcome.Kind, u.Outcome.Reason?.Code));
         Assert.DoesNotContain("100", u.Outcome.Reason!.StillOpen, StringComparison.Ordinal);

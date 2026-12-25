@@ -135,6 +135,27 @@ public class AccessWhoIsJudgedTests
         Assert.Equal((1, 2), (two.Select(u => u.TargetName).Distinct().Count(), two.Select(u => u.Use.Target).Distinct().Count()));
     }
 
+    /// <summary>Jail marker 000BC2 and 0FB8E7, confirmed on the real rooms: one run keeps the clear walk of the NPCs who come in through the door apart
+    /// from the named guard who is switched off, or who is elsewhere. Neither answer takes the other's.</summary>
+    [Theory]
+    [InlineData(true, NotAssessedCode.NpcNotThereAtLoad)]
+    [InlineData(false, NotAssessedCode.NpcRouteNotFound)]
+    public void A_clear_walk_from_the_door_and_a_named_NPC_who_is_not_there_are_two_answers(bool switchedOff, NotAssessedCode why)
+    {
+        var (s, chair, guest, mod, _) = FromElsewhere("Wj8" + (switchedOff ? "a" : "b"), switchedOff);
+        using var _s = s;
+        s.UseHook = u => AccessActors.IsToken(u.Use.ActorOrClass) && u.Use.Target == chair.Key.ToString() && u.Actors is { } here
+            ? u with { Actors = [.. here, new AccessUseActor(guest.Key, s.Name(guest), 1.03f, 1, 1, AccessActorTie.Named)] } : u;
+        var r = Run(s, s.F.Master, mod);
+        AccessUseResult door = RoomsOwn(s, r), named = Named(s, r);
+        Assert.Equal((AccessOutcomeKind.Accessible, (int?)0), (door.Outcome.Kind, door.SpeaksFor));
+        Assert.All(door.ReachedFrom, x => Assert.Equal(AccessStartKind.DoorArrival, x.Kind));
+        Assert.Equal([guest.Key.ToString()], door.NotTraced);
+        Assert.Equal(2, door.Covers.Count);
+        Assert.Equal((AccessOutcomeKind.NotAssessed, AccessStep.Start, why), (named.Outcome.Kind, named.Outcome.Step, named.Outcome.Reason?.Code));
+        Assert.Empty(named.ReachedFrom);
+    }
+
     /// <summary>Mzulft04z (014F2E), whose only start is door 0AF24C.</summary>
     [Fact]
     public void A_result_from_a_door_alone_says_it_covers_the_walk_from_that_door()

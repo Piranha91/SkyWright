@@ -37,11 +37,11 @@ public class AccessWallPerObjectTests
         Cases(Count("wardrobe, Jonna", depth, layer, Redguard, "RedguardRace", "female", 1f), Count("wardrobe, Lurbuk", depth, layer, Orc, "OrcRace", "male", 1.045f));
 
     /// <summary>The planted room: the door in the west part, a chair in the east part, the wardrobe over the link (or beside it).</summary>
-    static (Scene S, FixtureRef Chair, FixturePlugin Mod, FixtureRef Wardrobe) Room(string prefix, float wardrobeY = 256, bool secondWay = false, FormKey? lurbuk = null, bool roofed = false, string? sides = null)
+    static (Scene S, FixtureRef Chair, FixturePlugin Mod, FixtureRef Wardrobe) Room(string prefix, float wardrobeY = 256, bool secondWay = false, FormKey? lurbuk = null, bool roofed = false, string? sides = null, bool halves = false, bool gap = false)
     {
         var s = new Scene(prefix);
         // walking ground everywhere but a band x 448..576, crossed by one link 128 u wide at y 192..320 (and by a second one in the north)
-        var hall = s.BuildHall(omitNav: (x, y) => x is > 448 and < 576 && y is not (> 192 and < 320) && !(secondWay && y > 384));
+        var hall = s.BuildHall(omitNav: (x, y) => x is > 448 and < 576 && y is not (> 192 and < 320) && !(secondWay && y > 384) || gap && x is > 704 and < 768);
         var chair = s.Chairs(hall, 1, 960, 960, 440, sides is null ? null : s.F.Chair("Bed", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Lay", sides)]))[0];
         s.Focus(chair);
         foreach (var (name, race, kin, sex, height, y) in new[] { ("Jonna", Redguard, "RedguardRace", AccessNpcSex.Female, 1f, 150f), ("Lurbuk", lurbuk ?? Orc, "OrcRace", AccessNpcSex.Male, 1.045f, 350f) })
@@ -54,7 +54,8 @@ public class AccessWallPerObjectTests
         if (roofed) s.L(s.F.Master.Solid(hall, new Vector3(s.Width / 2, s.Depth / 2, 700), new Vector3(s.Width, s.Depth, 16)), "roof");
         if (roofed) s.L(s.F.Master.Solid(hall, new Vector3(64, 256, 0), new Vector3(24, 24, 200)), "door post");
         var mod = s.F.Plugin("Mod");
-        var wardrobe = s.L(mod.Solid(hall, new Vector3(512, wardrobeY, 0), new Vector3(162, 65, 184), MathF.PI / 2), "wardrobe");
+        var wardrobe = s.L(mod.Solid(hall, new Vector3(512, wardrobeY, 0), new Vector3(halves ? 81 : 162, 65, 184), MathF.PI / 2), "wardrobe");
+        if (halves) s.L(mod.Solid(hall, new Vector3(512, wardrobeY + 81, 0), new Vector3(81, 65, 184), MathF.PI / 2), "other half");
         return (s, chair, mod, wardrobe);
     }
 
@@ -136,6 +137,30 @@ public class AccessWallPerObjectTests
         var run = Run(s, mod, Wardrobe());
         Assert.DoesNotContain(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
         Assert.NotEqual(AccessOutcomeKind.Lost, ByRoom(s, run.Npc).Outcome.Kind);
+    }
+
+    /// <summary>Two halves of the wardrobe that close the link only together. Neither closes the way alone, and the measured case is one object that
+    /// does, so it says nothing of either and there is no measured loss.</summary>
+    [Fact]
+    public void Two_objects_that_close_the_way_only_together_are_not_taken_for_the_measured_one()
+    {
+        var (s, _, mod, _) = Room("Wo6", 215.5f, halves: true);
+        using var _s = s;
+        var run = Run(s, mod, Wardrobe());
+        Assert.DoesNotContain(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
+        Assert.Equal(AccessOutcomeKind.NotAssessed, ByRoom(s, run.Npc).Outcome.Kind);
+    }
+
+    /// <summary>The wardrobe across the link, and a break in the navmesh further on: with the wardrobe gone the navmesh still does not join up, so the
+    /// break is what is said, and the wardrobe is not said to close the only way.</summary>
+    [Fact]
+    public void A_wardrobe_before_a_break_in_the_navmesh_is_not_said_to_close_the_only_way()
+    {
+        var (s, _, mod, _) = Room("Wo7", gap: true);
+        using var _s = s;
+        var o = ByRoom(s, Run(s, mod, Scene.Calibration(Cal.Shipped)).Npc).Outcome;
+        var said = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!).ToList();
+        Assert.Equal("NpcGapUnmeasured", string.Join(", ", said.Select(r => r.Code)));
     }
 
     [Fact]
