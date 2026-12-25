@@ -105,10 +105,11 @@ public class AccessS2CausesTests
     }
 
     [Fact]
-    public void Case22_one_plugin_record_that_cuts_two_independent_ways_is_one_record_level_repair_with_two_impacts()
+    public void Case22_one_plugin_record_that_cuts_two_independent_ways_is_one_warning_per_way()
     {
         // A master partition along y 288 (x 512..1024) parts the hall's east half into a north lane and a south lane, each with a
         // chair. Strip's hall navmesh deletes the column x 576..640 in both lanes: two cuts with no edge in common, one record.
+        // Plan 13.183: each proved break is a warning of its own naming the same record. Values: impl/S3b/HANDBACK-6.md.
         var s = new Scene("S2d22");
         using var _s = s;
         bool Partition(float x, float y) => x > 512 && y > 256 && y < 320;
@@ -120,11 +121,12 @@ public class AccessS2CausesTests
         s.Focus(north, south);
         var strip = s.F.Plugin("Strip"); strip.Navmesh(hall, s.HallNavWithDoor((x, y) => Partition(x, y) || x > 576 && x < 640));
         var run = s.Run(Cal.Test, [m, strip]);
-        s.Check(new Expect().Warnings(1)
-                 .Finding($"finding RecordLevelCausesNotSeparated [navmesh Hall by {strip.FileName}] npc 2 player 0" +
-                          $"\n  impact NPC-ACCESS|sit|chair north|npcs-in-room|-: {Say.Lost(AccessStep.OnTheWay)}; repaired by navmesh Hall" +
+        s.Check(new Expect().Warnings(2)
+                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 1 player 0" +
+                          $"\n  impact NPC-ACCESS|sit|chair north|npcs-in-room|-: {Say.Lost(AccessStep.OnTheWay)}; repaired by navmesh Hall")
+                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 1 player 0" +
                           $"\n  impact NPC-ACCESS|sit|chair south|npcs-in-room|-: {Say.Lost(AccessStep.OnTheWay)}; repaired by navmesh Hall")
-                 .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+                 .Totals(2, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 
     [Fact]

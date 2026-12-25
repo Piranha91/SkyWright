@@ -19,7 +19,14 @@ public class AccessRealScenesTests
 {
     // the answers as saved, without the search counters: how many reaches serve the uses depends on the order the source lists
     // them in, not on what either source reads
-    static string Answers(AccessCheckResult r) => AccessJson.Write(r with { SearchWork = AccessSearchWork.None });
+    static string Answers(AccessCheckResult r) => WithoutTimes(AccessJson.Write(r with { SearchWork = AccessSearchWork.None }));
+
+    /// <summary>The saved answers, refused when they still hold a run time: two runs never take the same seconds.</summary>
+    static string WithoutTimes(string saved)
+    {
+        Assert.DoesNotMatch("\"\\w*[sS]econds\": (?!0[,\\s])", saved);
+        return saved;
+    }
 
     /// <summary>Opens an arm's plugins from the fixture's folder on disk; each model is read by the fixture's mesh reader for
     /// the arm's plugins.</summary>

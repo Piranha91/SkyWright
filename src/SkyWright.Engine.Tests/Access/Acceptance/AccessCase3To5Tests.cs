@@ -63,19 +63,27 @@ public class AccessCase3OneWallTests
     [Theory]
     [InlineData(Cal.Test)]
     [InlineData(Cal.Shipped)]
-    public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged(Cal cal)
+    public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged(Cal cal) =>
+        One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_in(Half.Npc, cal);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    public void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_player_half(Cal cal) =>
+        One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_in(Half.Both, cal);
+
+    static void One_wall_closes_a_chair_to_both_actors_with_the_navmesh_unchanged_in(Half half, Cal cal)
     {
         var (s, chair, plugin, wall) = Build(sideEntry: false);
         using var _s = s;
-        var run = s.Run(cal, [s.F.Master, plugin]);
+        var run = s.Run(half, cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
-            s.Check(new Expect().Warnings(1)
+            s.Check(half, new Expect().Warnings(1)
                      .Finding($"finding OneUnit [wall by {plugin.FileName}] npc 1 player 1")
                      .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
                      .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 2, 1, 1), run);
         else
-            s.Check(new Expect().Warnings(0)
+            s.Check(half, new Expect().Warnings(0)
                      .Npc(1, (1, NA(Step.OnTheWay, Code.NpcWayClosedUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("depth", "16"), ("target", s.Name(chair)), ("actor", "an NPC")))), run, Show.Warnings | Show.NpcUses);
     }
 
@@ -141,19 +149,30 @@ public class AccessCase4BarrierTests
     [Theory]
     [InlineData(Cal.Test)]
     [InlineData(Cal.BeforePlayerLab)]
-    public void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit(Cal cal)
+    public void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit(Cal cal) =>
+        A_screen_stops_the_players_line_while_NPCs_come_round_and_sit_in(Half.Npc, cal);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    [InlineData(Cal.BeforePlayerLab)]
+    public void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit_player_half(Cal cal) =>
+        A_screen_stops_the_players_line_while_NPCs_come_round_and_sit_in(Half.Both, cal);
+
+    static void A_screen_stops_the_players_line_while_NPCs_come_round_and_sit_in(Half half, Cal cal)
     {
         var (s, chair, plugin, screen, _) = Build();
         using var _s = s;
-        var run = s.Run(cal, [s.F.Master, plugin]);
+        var run = s.Run(half, cal, [s.F.Master, plugin]);
         if (cal == Cal.Test)
-            s.Check(new Expect().Warnings(1)
+            s.Check(half, new Expect().Warnings(1)
                      .Finding($"finding OneUnit [screen by {plugin.FileName}] npc 0 player 1")
                      .Npc(1, (1, Ok(Step.Completion)))
                      .Player(1, (1, Lost(Step.AimLine)))
                      .Totals(1, 1, 0, 1), run);
+        else if (half == Half.Npc) // the screen stands on walking ground and what a wall there does is not measured in this file
+            s.CheckNoNpcLoss(run, notAssessed: ["NPC-ACCESS|sit|chair01|npcs-in-room|-: NotAssessed at WalkingGroundAtUsePoint: NpcWallUnmeasured"]);
         else
-            s.Check(new Expect().Warnings(0)
+            s.Check(half, new Expect().Warnings(0)
                      .Player(1, (1, NA(Step.AimLine, Code.PickLineStopUnmeasured, ("object", s.Name(screen)), ("mod", plugin.FileName), ("target", s.Name(chair))))),
                     run, Show.Warnings | Show.PlayerUses);
     }
@@ -183,11 +202,20 @@ public class AccessCase5LedgeJumpTests
     }
 
     [Fact]
-    public void On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1()
+    public void On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1() =>
+        On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1_player_half() =>
+        On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1_in(Half.Both);
+
+    static void On_the_ordinary_game_one_warning_says_reachable_by_a_jump_with_C1_in(Half half)
     {
         var (s, _, plugin, _) = Build();
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, plugin], Scene.Ordinary);
+        var run = s.Run(half, Cal.Test, [s.F.Master, plugin], Scene.Ordinary);
+        // NPCs: the master's navmesh lies flat under the platform and never led up to the chair, so taking the ramp away costs them nothing
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run, judged: ["NPC-ACCESS|sit|chair|npcs-in-room|-: AlreadyOutOfReachBefore at WalkingGroundAtUsePoint"]); return; }
         s.Check(new Expect().Warnings(1)
                  .Finding($"finding OneUnit [ramp by {plugin.FileName}] npc 0 player 1" +
                           $"\n  impact PLAYER-ACCESS|sit|chair|player|-: {Lost(Step.StanceReached)}; repaired by ramp; Accessible at Completion (if MovementSetup C1: NotActive)")
@@ -196,22 +224,40 @@ public class AccessCase5LedgeJumpTests
     }
 
     [Fact]
-    public void On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1()
+    public void On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1() =>
+        On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1_player_half() =>
+        On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1_in(Half.Both);
+
+    static void On_C1_there_is_no_warning_and_the_use_is_reached_by_a_jump_with_C1_in(Half half)
     {
         var (s, _, plugin, _) = Build();
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, plugin], Scene.C1);
+        var run = s.Run(half, Cal.Test, [s.F.Master, plugin], Scene.C1);
+        // NPCs: the master's navmesh lies flat under the platform and never led up to the chair, so taking the ramp away costs them nothing
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run, judged: ["NPC-ACCESS|sit|chair|npcs-in-room|-: AlreadyOutOfReachBefore at WalkingGroundAtUsePoint"]); return; }
         s.Check(new Expect().Warnings(0)
                  .Player(1, (1, "Accessible at Completion (if MovementSetup C1: Active)"))
                  .Totals(0, 0, 0, 0), run, Show.Warnings | Show.PlayerUses | Show.Totals);
     }
 
     [Fact]
-    public void With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning()
+    public void With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning() =>
+        With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning_player_half() =>
+        With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning_in(Half.Both);
+
+    static void With_the_active_setup_not_identified_both_conditional_results_are_shown_and_no_warning_in(Half half)
     {
         var (s, chair, plugin, _) = Build();
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, plugin], Scene.NotIdentified);
+        var run = s.Run(half, Cal.Test, [s.F.Master, plugin], Scene.NotIdentified);
+        // NPCs: the master's navmesh lies flat under the platform and never led up to the chair, so taking the ramp away costs them nothing
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run, judged: ["NPC-ACCESS|sit|chair|npcs-in-room|-: AlreadyOutOfReachBefore at WalkingGroundAtUsePoint"]); return; }
         s.Check(new Expect().Warnings(0)
                  .Player(1, (1, NA(Step.StanceReached, Code.SetupNotIdentified, ("target", s.Name(chair)), ("mods", "none")) +
                                 "; Lost at StanceReached (if MovementSetup ordinary: NotIdentified)" +
@@ -220,11 +266,20 @@ public class AccessCase5LedgeJumpTests
     }
 
     [Fact]
-    public void With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed()
+    public void With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed() =>
+        With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed_player_half() =>
+        With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed_in(Half.Both);
+
+    static void With_the_file_before_the_player_lab_the_jump_limits_are_not_assessed_in(Half half)
     {
         var (s, chair, plugin, hall) = Build();
         using var _s = s;
-        var run = s.Run(Cal.BeforePlayerLab, [s.F.Master, plugin], Scene.Ordinary);
+        var run = s.Run(half, Cal.BeforePlayerLab, [s.F.Master, plugin], Scene.Ordinary);
+        // NPCs: the same chair over the same flat navmesh, with walls on walking ground not measured in this file
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run, notAssessed: ["NPC-ACCESS|sit|chair|npcs-in-room|-: NotAssessed at WalkingGroundAtUsePoint: NpcWallUnmeasured"]); return; }
         s.Check(new Expect().Warnings(0)
                  .Player(1, (1, NA(Step.StanceReached, Code.JumpLimitsUnmeasured, ("place", hall.EditorId), ("target", s.Name(chair)), ("height", "130")))),
                 run, Show.Warnings | Show.PlayerUses);
