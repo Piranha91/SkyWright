@@ -74,7 +74,7 @@ public class AccessWallPerObjectTests
         using var _s = s;
         var run = Run(s, mod, Wardrobe());
         var u = ByRoom(s, run.Npc);
-        Assert.Equal(AccessOutcomeKind.Lost, u.Outcome.Kind);
+        Assert.Equal((AccessOutcomeKind.Lost, AccessStep.OnTheWay), (u.Outcome.Kind, u.Outcome.Step));
         var unit = Assert.Single(Assert.Single(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess)).Units);
         Assert.Equal((wardrobe.Key.ToString(), mod.FileName), (unit.FormKey, unit.Plugin));
     }

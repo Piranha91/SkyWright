@@ -45,8 +45,8 @@ public class AccessWalkerTests
     public void A_wall_row_measured_on_the_standard_body_stops_that_body_and_is_open_for_another()
     {
         var cal = With(row => row(AccessBehaviours.NpcWallOnWalkingGround)["appliesTo"] = Conditions(AccessScopeConditions.StandardBodyWalking));
-        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Walled("Wk1", cal));
-        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk2", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
+        Assert.StartsWith("Lost at OnTheWay", Walled("Wk1", cal));
+        Assert.StartsWith("NotAssessed at OnTheWay", Walled("Wk2", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
     }
 
     [Fact]
@@ -54,15 +54,15 @@ public class AccessWalkerTests
     {
         var cal = With(row => row(AccessBehaviours.NpcWallOnWalkingGround)["appliesTo"] =
             Conditions(AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.StandardBodyWalking));
-        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk3", cal));
+        Assert.StartsWith("NotAssessed at OnTheWay", Walled("Wk3", cal));
     }
 
     [Fact]
     public void A_layer_row_measured_on_the_standard_body_is_open_for_another()
     {
         var cal = With(row => row("layers.static.blocks-npc-body")["appliesTo"] = Conditions(AccessScopeConditions.StandardBodyWalking));
-        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Walled("Wk4", cal));
-        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk5", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
+        Assert.StartsWith("Lost at OnTheWay", Walled("Wk4", cal));
+        Assert.StartsWith("NotAssessed at OnTheWay", Walled("Wk5", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
     }
 
     [Theory]
@@ -129,7 +129,7 @@ public class AccessWalkerTests
         var input = s.Input(Cal.Test, [s.F.Master, wall]) with { Calibration = HeadRoom.Given(scoped: true) };
         string Line(AccessCheckInput i) => AccessHeadRoomTests.Line(s, NpcAccessCheck.Run(i).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null));
         Assert.StartsWith("NotAssessed", Line(input));
-        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Line(input with { Scenes = new ThenActors(input.Scenes!, a => a with { OwnHeight = 1f }) }));
+        Assert.StartsWith("Lost at OnTheWay", Line(input with { Scenes = new ThenActors(input.Scenes!, a => a with { OwnHeight = 1f }) }));
     }
 
     /// <summary>One room's own use of a chair with the given entries, its front closed off by a selected plugin's walls where
@@ -179,7 +179,7 @@ public class AccessWalkerTests
         var line = Seat("Wk9", SidesOpen(), "Front, Left", front: true);
         Assert.True(line.StartsWith("NotAssessed at WalkingGroundAtUsePoint: EntrySideSenseUnmeasured", StringComparison.Ordinal), line);
         // where nobody gets near the seat at all, the unknown side changes nothing: the loss stands
-        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Seat("Wka", SidesOpen(), "Front, Left", front: false));
+        Assert.StartsWith("Lost at OnTheWay", Seat("Wka", SidesOpen(), "Front, Left", front: false));
     }
 
     [Fact]

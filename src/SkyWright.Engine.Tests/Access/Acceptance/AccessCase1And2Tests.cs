@@ -50,7 +50,7 @@ public class AccessCase1StrandedChairsTests
         if (cal == Cal.Test)
             s.Check(new Expect().Warnings(1)
                      .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 20 player 0")
-                     .Npc(20, (20, Lost(Step.WalkingGroundAtUsePoint)))
+                     .Npc(20, (20, Lost(Step.OnTheWay)))
                      .Player(20, (20, Ok(Step.Completion)))
                      .Totals(1, 20, 20, 0), run);
         else
@@ -110,7 +110,7 @@ public class AccessCase1StrandedChairsTests
         var run = s.Run(Cal.Test, [s.F.Master, strip]);
         s.Check(new Expect().Warnings(1)
                  .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 20 player 0")
-                 .Npc(20, (20, Lost(Step.WalkingGroundAtUsePoint)))
+                 .Npc(20, (20, Lost(Step.OnTheWay)))
                  .Totals(1, 20, 20, 0), run, Show.Warnings | Show.NpcUses | Show.Totals);
     }
 }
@@ -126,7 +126,7 @@ public class AccessCase1bRemovedLinkTests
         using var _s = s;
         var run = s.Run(cal, [s.F.Master, strip]);
         s.Check(new Expect().Warnings(0)
-                 .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.RemovedLinkOnly, ("mod", strip.FileName), ("place", hall.EditorId), ("target", s.Name(c))))).ToArray()),
+                 .Npc(20, chairs.Select(c => (1, NA(cal == Cal.Test ? Step.OnTheWay : Step.WalkingGroundAtUsePoint, Code.RemovedLinkOnly, ("mod", strip.FileName), ("place", hall.EditorId), ("target", s.Name(c))))).ToArray()),
                 run, Show.Warnings | Show.NpcUses);
     }
 }
@@ -165,10 +165,10 @@ public class AccessCase2CupboardTests
         {
             string route = $"finding OneUnit [navmesh Hall by {strip.FileName}] npc 20 player 0";
             for (int i = 0; i < 20; i++)
-                route += $"\n  impact NPC-ACCESS|sit|chair{i + 1:00}|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by navmesh Hall";
+                route += $"\n  impact NPC-ACCESS|sit|chair{i + 1:00}|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall";
             s.Check(new Expect().Warnings(1)
                      .Finding(route)
-                     .Npc(20, (20, Lost(Step.WalkingGroundAtUsePoint)))
+                     .Npc(20, (20, Lost(Step.OnTheWay)))
                      .Player(20, (19, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.Completion)))
                      .Totals(1, 20, 20, 0), run, Show.Warnings | Show.Impacts | Show.NpcUses | Show.PlayerUses | Show.Totals);
         }

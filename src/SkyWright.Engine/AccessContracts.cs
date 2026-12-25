@@ -180,6 +180,9 @@ public enum AccessStep
 {
     /// <summary>A start exists and is proved (NPC: the actor's own place or the room's arrivals; player: a proven root).</summary>
     Start,
+    /// <summary>NPC: the way from a start to the walking ground at the use point, which is there with room for the body on it. A use that
+    /// stops here is cut somewhere on the way, not at the use point.</summary>
+    OnTheWay,
     /// <summary>NPC: walking ground reached within the entry band of an allowed entry on the same storey.</summary>
     WalkingGroundAtUsePoint,
     /// <summary>NPC: body room at the entry point.</summary>
@@ -196,7 +199,7 @@ public enum AccessStep
 
 public static class AccessSteps
 {
-    static readonly AccessStep[] NpcSteps = [AccessStep.Start, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, AccessStep.SweepIntoSeat, AccessStep.Completion];
+    static readonly AccessStep[] NpcSteps = [AccessStep.Start, AccessStep.OnTheWay, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, AccessStep.SweepIntoSeat, AccessStep.Completion];
     static readonly AccessStep[] PlayerSteps = [AccessStep.Start, AccessStep.StanceReached, AccessStep.AimLine, AccessStep.Completion];
 
     /// <summary>The ordered steps of a use by this class (plan 2.5 step 4, 2.6 step 7). A use whose target has no seat
@@ -215,6 +218,17 @@ public static class AccessSteps
 
     /// <summary>Whether a measurement that established <paramref name="reached"/> got as far as <paramref name="claimed"/>.</summary>
     public static bool AtOrBeyond(ActorClass c, AccessStep reached, AccessStep claimed) => Index(c, reached) >= Index(c, claimed);
+
+    /// <summary>The last step established by a measurement that failed at <paramref name="failed"/>, or null when it failed at the start.
+    /// An NPC that fails for want of walking ground at the use point never got there either: nothing after its start is established.</summary>
+    public static AccessStep? LastBefore(ActorClass c, AccessStep failed)
+    {
+        int i = Index(c, failed);
+        return i == 0 ? null : c == ActorClass.Npc && failed == AccessStep.WalkingGroundAtUsePoint ? AccessStep.Start : Of(c)[i - 1];
+    }
+
+    /// <summary>Whether a use that now fails at <paramref name="now"/> passes the step it was lost at.</summary>
+    public static bool Past(ActorClass c, AccessStep lostAt, AccessStep now) => LastBefore(c, now) is { } s && AtOrBeyond(c, s, lostAt);
 }
 
 /// <summary>The two bounding measurements of one order (plan 2.4): generous resolves every unknown in favour of access,
@@ -1073,7 +1087,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     public AccessArmSelection? Arms { get; init; }
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-1";
+    public const string CurrentModelVersion = "access-model-2";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is

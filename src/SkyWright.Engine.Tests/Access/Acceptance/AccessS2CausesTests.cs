@@ -98,7 +98,7 @@ public class AccessS2CausesTests
         var npc = NpcAccessCheck.Run(input);
         var rows = AccessCauses.Findings([npc]).Rows.Select(r => s.Sub(r.Identity)).Where(r => r.StartsWith("NPC-ACCESS", StringComparison.Ordinal))
                                .Order(StringComparer.Ordinal).Select(r => "row " + r + "\n");
-        string Chair(int i) => Block($"NPC-ACCESS|sit|chair0{i}|npcs-in-room|-", "outcome Lost at WalkingGroundAtUsePoint", "cause not isolated among 5 changes");
+        string Chair(int i) => Block($"NPC-ACCESS|sit|chair0{i}|npcs-in-room|-", "outcome Lost at OnTheWay", "cause not isolated among 5 changes");
         Assert.Equal(Expected("npc", Chair(1), Chair(2), Chair(3)) +
                      string.Concat(Enumerable.Range(1, 3).Select(i => $"row NPC-ACCESS|sit|chair0{i}|npcs-in-room|-|unknown\n")),
                      Uses(s, npc, Part.Outcome | Part.NotIsolated) + string.Concat(rows));
@@ -122,8 +122,8 @@ public class AccessS2CausesTests
         var run = s.Run(Cal.Test, [m, strip]);
         s.Check(new Expect().Warnings(1)
                  .Finding($"finding RecordLevelCausesNotSeparated [navmesh Hall by {strip.FileName}] npc 2 player 0" +
-                          $"\n  impact NPC-ACCESS|sit|chair north|npcs-in-room|-: {Say.Lost(AccessStep.WalkingGroundAtUsePoint)}; repaired by navmesh Hall" +
-                          $"\n  impact NPC-ACCESS|sit|chair south|npcs-in-room|-: {Say.Lost(AccessStep.WalkingGroundAtUsePoint)}; repaired by navmesh Hall")
+                          $"\n  impact NPC-ACCESS|sit|chair north|npcs-in-room|-: {Say.Lost(AccessStep.OnTheWay)}; repaired by navmesh Hall" +
+                          $"\n  impact NPC-ACCESS|sit|chair south|npcs-in-room|-: {Say.Lost(AccessStep.OnTheWay)}; repaired by navmesh Hall")
                  .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 
@@ -141,7 +141,7 @@ public class AccessS2CausesTests
         IReadOnlyList<FixturePlugin> order = [s.F.Master, north, south, edit, crates];
         var narrowed = NpcAccessCheck.Run(s.Input(Cal.Test, order));
         var unfiltered = NpcAccessCheck.Run(s.Input(Cal.Test, order) with { UnfilteredCauseSearch = true });
-        var expected = Expected("npc", Block(LossBeforeMod.Npc, "outcome Lost at WalkingGroundAtUsePoint", "repairs [north box] Proved or [south box] Proved"));
+        var expected = Expected("npc", Block(LossBeforeMod.Npc, "outcome Lost at OnTheWay", "repairs [north box] Proved or [south box] Proved"));
         Assert.Equal("narrowed\n" + expected + "unfiltered\n" + expected,
                      "narrowed\n" + Uses(s, narrowed, Part.Outcome | Part.Repairs) + "unfiltered\n" + Uses(s, unfiltered, Part.Outcome | Part.Repairs));
     }

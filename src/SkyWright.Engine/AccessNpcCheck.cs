@@ -368,7 +368,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 return !settled ? Open(why) : proved.Count > 0 ? As(CauseStatus.Reclassified) : As(CauseStatus.StillBlocks);
             if (proved.Any(x => x.Units.Any(y => y.Cause == row.Cause))) return As(CauseStatus.StillBlocks);
             if (units.TryGetValue(row.Cause, out var unit) && Gone(unit, u.Cell)) return As(CauseStatus.Cleared);
-            if (settled && row.OtherUnits.Count == 0 && AccessSteps.Index(AccessKinds.ClassOf(row.Use.Kind), o.Step) > AccessSteps.Index(AccessKinds.ClassOf(row.Use.Kind), row.Outcome.Step)) return As(CauseStatus.Cleared);
+            if (settled && row.OtherUnits.Count == 0 && AccessSteps.Past(AccessKinds.ClassOf(row.Use.Kind), row.Outcome.Step, o.Step)) return As(CauseStatus.Cleared);
             return Open(why, use);
         }
 
@@ -703,7 +703,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     return new(AccessStep.Start, AccessStep.Start, view.Arrivals(cell!).FirstOrDefault(a => a.Door == target) is { } own
                         ? Evidence(() => ArrivalWhy(view, ground, target, own.Point, cell!, view.Name(target)))
                         : NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that judges a load door no NPC starts away from")), []);
-                return back.Why is { } lost ? new(AccessStep.WalkingGroundAtUsePoint, AccessStep.Start, lost, [])
+                return back.Why is { } lost ? new(AccessStep.OnTheWay, AccessStep.Start, lost, [])
                     : new(null, point.Last, null, [new AccessStart(AccessStartKind.DoorArrival, use.Target)]);
             }
             // a use by whichever NPCs are in the room or come into it: nobody is in it or comes in, or no body has a place to stand
@@ -719,7 +719,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             // plan 13.21 (1): a walk the depth budget stopped leaves a failed use open in both passes, whatever arrivals the
             // search found (a sealed pocket among them): the generous pass may still get there, and the strict pass says why
             // a way back that is gone is what the row says wherever the strict pass speaks; a loss is still the generous pass's
-            if (pass == AccessPass.Strict && back?.Why is { } gone) return r with { Failed = AccessStep.WalkingGroundAtUsePoint, Why = gone };
+            if (pass == AccessPass.Strict && back?.Why is { } gone) return r with { Failed = AccessStep.OnTheWay, Why = gone };
             if (r.Failed is null) return r;
             if (offGround is not null) return pass == AccessPass.Generous ? r with { Failed = null } : r with { Why = offGround };
             if (pass == AccessPass.Generous) return followStopped.ContainsKey(AccessPass.Generous) ? r with { Failed = null } : r;
@@ -1141,7 +1141,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (by.Count > 0) return new(null, point.Last, null, by);
         // at a marker whose own walking ground is reached and on which the body finds no room, the body room is what fails
         bool atGround = reach[pass].Any(r => point.Near.Any(r.Reach.Contains));
-        var failed = point.Kind == AccessTargetKind.IdleMarker && point.OnNavmesh && up.Count == 0 && atGround ? AccessStep.BodyRoomAtEntry : AccessStep.WalkingGroundAtUsePoint;
+        var failed = point.Kind == AccessTargetKind.IdleMarker && point.OnNavmesh && up.Count == 0 && atGround ? AccessStep.BodyRoomAtEntry
+            : up.Count > 0 && !atGround ? AccessStep.OnTheWay : AccessStep.WalkingGroundAtUsePoint;
         if (pass != AccessPass.Strict) return new(failed, failed, null, []);
         string targetName = view.Name(target);
         var place = new SeatApproach("front", true, point.At, point.At, point.At);
@@ -1307,8 +1308,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                                .Select(b => AccessSentences.SeatFrontBlockedSideOpen(view.Name(g.Scene.Refs[b.Stopper].Key), targetName, works.Side).Text).Take(1).ToList();
             return new(null, last, null, reachedFrom) { Notes = notes };
         }
-        var failed = best switch { 0 => AccessStep.WalkingGroundAtUsePoint, 1 => AccessStep.BodyRoomAtEntry, _ => AccessStep.SweepIntoSeat };
+        var failed = best switch { 0 => GroundAtUse() ? AccessStep.OnTheWay : AccessStep.WalkingGroundAtUsePoint, 1 => AccessStep.BodyRoomAtEntry, _ => AccessStep.SweepIntoSeat };
         var first = blocked.Where(b => b.Got == best && b.Stopper >= 0).Select(b => ((SeatApproach, int)?)(b.A, b.Stopper)).FirstOrDefault();
+
+        // whether some entry has walking ground of its own with room for the body: then the way there is what is cut
+        bool GroundAtUse() => stands.Any(a => !g.StoppersAt(a.Stand, pass, seatRef).Any()
+            && Near(g, a.Edge, BandOf(pass), g.Body(pass).StepUp).Any(k => !strict || OnThisSide(g, k, a, pass, seatRef)));
 
         // a side the entry flags name could not be placed: where anyone may get near the seat at all, it may be the one that still
         // works. Where nobody gets near it, on whichever side, the unplaced one changes nothing

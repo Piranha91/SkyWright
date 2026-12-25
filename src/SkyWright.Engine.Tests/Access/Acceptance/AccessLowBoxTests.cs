@@ -99,9 +99,9 @@ public class AccessLowBoxTests
     }
 
     [Theory]
-    [InlineData("Lb9", 100f, 48f, "NotAssessed at WalkingGroundAtUsePoint: NpcDeepTopUnmeasured height=48 mod=Lb9Mod.esp object=platform target=chair01")]
+    [InlineData("Lb9", 100f, 48f, "NotAssessed at OnTheWay: NpcDeepTopUnmeasured height=48 mod=Lb9Mod.esp object=platform target=chair01")]
     [InlineData("Lba", 20f, 48f, "Accessible at Completion")]
-    [InlineData("Lbb", 100f, 100f, "Lost at WalkingGroundAtUsePoint")]
+    [InlineData("Lbb", 100f, 100f, "Lost at OnTheWay")]
     public void A_low_top_too_deep_to_step_across_is_never_a_loss_and_says_what_is_not_known(string prefix, float deep, float high, string line)
     {
         var s = new Scene(prefix);

@@ -128,8 +128,8 @@ public class AccessS2EvidenceAndCoverageTests
         s.L(crate.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256))), new Vector3(896, 392, 0)), "crate");
         Assert.Equal(Expected("npc",
                          Block("NPC-ACCESS|sit|chairA|npcs-in-room|-", "outcome Accessible at Completion", "assessed Unchanged"),
-                         Block("NPC-ACCESS|sit|chairB|npcs-in-room|-", "outcome Lost at WalkingGroundAtUsePoint", "assessed Changed"),
-                         Block("NPC-ACCESS|sit|chairC|npcs-in-room|-", "outcome NotAssessed at WalkingGroundAtUsePoint: ShapeUnread", "assessed Unassessed")),
+                         Block("NPC-ACCESS|sit|chairB|npcs-in-room|-", "outcome Lost at OnTheWay", "assessed Changed"),
+                         Block("NPC-ACCESS|sit|chairC|npcs-in-room|-", "outcome NotAssessed at OnTheWay: ShapeUnread", "assessed Unassessed")),
                      LossBeforeMod.NpcUses(s, [m, box, crate], Part.Outcome | Part.Codes | Part.Assessment));
     }
 }

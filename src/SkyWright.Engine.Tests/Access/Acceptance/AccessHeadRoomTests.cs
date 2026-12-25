@@ -80,9 +80,9 @@ public class AccessHeadRoomTests
         // head room; without the beam the guest gets there, so the chair is lost.
         var cal = HeadRoom.Given();
         Assert.Equal("Accessible at Completion", Beam("Hr150", 150, cal));
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=guest height=132 mod=Hr132Bar.esp object=beam target=chair01", Beam("Hr132", 132, cal));
-        Assert.Equal("Lost at WalkingGroundAtUsePoint", Beam("Hr120", 120, cal));
-        Assert.Equal("Lost at WalkingGroundAtUsePoint", Beam("Hr60", 60, cal));
+        Assert.Equal("NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=guest height=132 mod=Hr132Bar.esp object=beam target=chair01", Beam("Hr132", 132, cal));
+        Assert.Equal("Lost at OnTheWay", Beam("Hr120", 120, cal));
+        Assert.Equal("Lost at OnTheWay", Beam("Hr60", 60, cal));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class AccessHeadRoomTests
     {
         // The test file leaves npc.head-room open: the strict body has no top and the generous body's top is the step, 64. A
         // beam at 150 stops the strict body (floating 150 > 20) and not the generous one (150 is not under 64).
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=guest height=150 mod=Ho150Bar.esp object=beam target=chair01", Beam("Ho150", 150, null));
+        Assert.Equal("NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=guest height=150 mod=Ho150Bar.esp object=beam target=chair01", Beam("Ho150", 150, null));
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class AccessHeadRoomTests
         // The row is given but the guest's height could not be read, so the row does not speak for it: the strict body has no
         // top and the generous body's is the step (64), so the beam at 132 stops only the strict body, and the reason says the
         // height could not be read.
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcHeightUnread actor=guest height=132 mod=HuBar.esp object=beam target=chair01", Beam("Hu", 132, HeadRoom.Given(), heightUnread: true));
+        Assert.Equal("NotAssessed at OnTheWay: NpcHeightUnread actor=guest height=132 mod=HuBar.esp object=beam target=chair01", Beam("Hu", 132, HeadRoom.Given(), heightUnread: true));
     }
 
     /// <summary>The one-mesh room of the real-shape scenes (ceiling at 288) with a chair by its north wall facing south, the
@@ -197,9 +197,9 @@ public class AccessHeadRoomScopeTests
         foreach (var (tag, body) in new[] { ("Hs2", (1.03f, 1.15f, AccessNpcBodyKind.Adult)), ("Hs3", (1.03f, 1f, AccessNpcBodyKind.Child)), ("Hs4", (1.03f, 1f, AccessNpcBodyKind.Creature)) })
         {
             var line = Beam150(tag, Scoped(), body);
-            Has(line, "NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=guest height=150", $"mod={tag}Bar.esp object=beam target=chair01");
+            Has(line, "NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=guest height=150", $"mod={tag}Bar.esp object=beam target=chair01");
         }
-        Is("NotAssessed at WalkingGroundAtUsePoint: NpcHeightUnread actor=guest height=150 mod=Hs5Bar.esp object=beam target=chair01", Beam150("Hs5", Scoped(), unread: true));
+        Is("NotAssessed at OnTheWay: NpcHeightUnread actor=guest height=150 mod=Hs5Bar.esp object=beam target=chair01", Beam150("Hs5", Scoped(), unread: true));
     }
 
     [Fact]
@@ -247,6 +247,6 @@ public class AccessHeadRoomScopeTests
         s.L(bar.Solid(hall, new Vector3(600, 256, 150), new Vector3(32, 512, 16)), "beam");
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar]) with { Calibration = Scoped() });
         var line = AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is null));
-        Has(line, "NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=kid height=150", "mod=Hr2Bar.esp object=beam target=chair01");
+        Has(line, "NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=kid height=150", "mod=Hr2Bar.esp object=beam target=chair01");
     }
 }

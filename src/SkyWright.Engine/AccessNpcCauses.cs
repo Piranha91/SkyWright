@@ -165,12 +165,7 @@ sealed partial class NpcAccessRun
 
     /// <summary>The last step a pass established: every step when nothing failed, else the step before the one that failed
     /// (null when it failed at the start).</summary>
-    static AccessStep? LastOf(NpcStepResult r)
-    {
-        if (r.Failed is not { } f) return r.Last;
-        int i = AccessSteps.Index(ActorClass.Npc, f);
-        return i == 0 ? null : AccessSteps.Of(ActorClass.Npc)[i - 1];
-    }
+    static AccessStep? LastOf(NpcStepResult r) => r.Failed is { } f ? AccessSteps.LastBefore(ActorClass.Npc, f) : r.Last;
 
     static IEnumerable<int[]> Combinations(int n, int k)
     {

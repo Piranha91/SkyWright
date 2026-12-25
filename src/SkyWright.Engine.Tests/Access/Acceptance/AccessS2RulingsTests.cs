@@ -49,7 +49,7 @@ public class AccessS2RulingsTests
     public void A_new_chair_its_own_mod_closes_off_is_out_of_reach_with_that_mod_and_its_masters_alone_and_no_warning()
     {
         var (line, use, seats) = NewChair("Ar1", Closed.ByItself);
-        Assert.Equal("OutOfReachWithItsMastersAlone at WalkingGroundAtUsePoint by Seats.esp", line);
+        Assert.Equal("OutOfReachWithItsMastersAlone at OnTheWay by Seats.esp", line);
         Assert.Equal(AccessPreviousState.MastersAlone(seats).Key, use.PreviousState!.Key);
         Assert.False(AccessCauses.IsLoss(use));
     }
@@ -58,17 +58,17 @@ public class AccessS2RulingsTests
     public void A_new_chair_within_reach_with_its_mod_alone_and_closed_by_a_mod_outside_the_selection_is_a_clash_with_its_repair()
     {
         var (line, use, seats) = NewChair("Ar2", Closed.OutsideTheSelection);
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs [wall] Proved", line);
+        Assert.Equal("Lost at OnTheWay; repairs [wall] Proved", line);
         Assert.Equal(AccessPreviousState.MastersAlone(seats).Key, use.PreviousState!.Key);
     }
 
     [Fact]
     public void In_a_pair_the_same_chair_is_already_out_of_reach_without_the_other_mod() =>
-        Assert.Equal("AlreadyOutOfReachWithoutOtherMod at WalkingGroundAtUsePoint by Seats.esp without Rugs.esp", NewChair("Ar3", Closed.OutsideTheSelection, pair: true).Line);
+        Assert.Equal("AlreadyOutOfReachWithoutOtherMod at OnTheWay by Seats.esp without Rugs.esp", NewChair("Ar3", Closed.OutsideTheSelection, pair: true).Line);
 
     [Fact]
     public void A_new_chair_not_settled_with_its_mod_and_masters_alone_is_not_settled_with_that_setups_reason() =>
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (SeatOpenSideUnmeasured crate)", NewChair("Ar4", Closed.OutsideAndUnsettledAlone).Line);
+        Assert.Equal("NotAssessed at OnTheWay (SeatOpenSideUnmeasured crate)", NewChair("Ar4", Closed.OutsideAndUnsettledAlone).Line);
 
     // ---- Codex 18:22 (c): the same pattern at a seat -------------------------------------------------------------------------
 
@@ -87,7 +87,7 @@ public class AccessS2RulingsTests
         var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.SeatEntryOffWalkingGround);
         row["strict"] = 110; row["generous"] = 110;
         var cal = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-wide-entry-band.json", allowTest: true);
-        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p]) with { Calibration = cal }), chair));
+        Assert.StartsWith("NotAssessed at OnTheWay", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, p]) with { Calibration = cal }), chair));
         Assert.Equal("Accessible", Line(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]) with { Calibration = cal }), chair));
     }
 
@@ -162,7 +162,7 @@ public class AccessS2RulingsTests
     {
         var (s, r, west, east, chair, _) = TwoDoors("Ar7", oneWay: true);
         using var _s = s;
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (NpcWayBackOneWay Ar7Chair (chair01))", Line(s, r, west));
+        Assert.Equal("NotAssessed at OnTheWay (NpcWayBackOneWay Ar7Chair (chair01))", Line(s, r, west));
         Assert.Equal("In Ar7Hall, an NPC who comes in through Ar7LoadDoor (hall door) walks to Ar7Chair (chair01), but the navmesh has no way back from there to Ar7LoadDoor (hall door). "
                      + "Whether the NPC still gets back to Ar7LoadDoor (hall door) depends on whether the game walks it against a navmesh link that leads one way.",
                      s.Sub(r.Uses.Single(u => u.Use.Target == west.Key.ToString()).Outcome.Reason!.Sentence));
@@ -176,7 +176,7 @@ public class AccessS2RulingsTests
         var (s, r, west, east, _, cook) = TwoDoors("Ar8", oneWay: true, guest: true);
         using var _s = s;
         Assert.Equal("Accessible", Line(s, r, west, cook));
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint (NpcWayBackOneWay Ar8Chair (chair01))", Line(s, r, west));
+        Assert.Equal("NotAssessed at OnTheWay (NpcWayBackOneWay Ar8Chair (chair01))", Line(s, r, west));
         Assert.Equal("Accessible", Line(s, r, east));
     }
 

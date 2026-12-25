@@ -215,11 +215,25 @@ public class AccessContractTests
     [Fact]
     public void Steps_are_ordered_per_class()
     {
-        Assert.Equal([AccessStep.Start, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, AccessStep.SweepIntoSeat, AccessStep.Completion],
+        Assert.Equal([AccessStep.Start, AccessStep.OnTheWay, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, AccessStep.SweepIntoSeat, AccessStep.Completion],
                      AccessSteps.Of(ActorClass.Npc));
         Assert.Equal([AccessStep.Start, AccessStep.StanceReached, AccessStep.AimLine, AccessStep.Completion], AccessSteps.Of(ActorClass.Player));
         Assert.False(AccessSteps.Belongs(ActorClass.Player, AccessStep.SweepIntoSeat));
     }
+
+    /// <summary>An NPC whose way is cut and one that has no ground at the use point have both not got there: neither is past the other, so a
+    /// change that only turns the one into the other repairs nothing.</summary>
+    [Theory]
+    [InlineData(ActorClass.Npc, AccessStep.OnTheWay, AccessStep.WalkingGroundAtUsePoint, false)]
+    [InlineData(ActorClass.Npc, AccessStep.WalkingGroundAtUsePoint, AccessStep.OnTheWay, false)]
+    [InlineData(ActorClass.Npc, AccessStep.OnTheWay, AccessStep.BodyRoomAtEntry, true)]
+    [InlineData(ActorClass.Npc, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, true)]
+    [InlineData(ActorClass.Npc, AccessStep.Start, AccessStep.WalkingGroundAtUsePoint, true)]
+    [InlineData(ActorClass.Npc, AccessStep.BodyRoomAtEntry, AccessStep.BodyRoomAtEntry, false)]
+    [InlineData(ActorClass.Player, AccessStep.StanceReached, AccessStep.AimLine, true)]
+    [InlineData(ActorClass.Player, AccessStep.AimLine, AccessStep.StanceReached, false)]
+    public void No_way_and_no_ground_at_the_use_point_are_not_past_each_other(ActorClass c, AccessStep lostAt, AccessStep now, bool past) =>
+        Assert.Equal(past, AccessSteps.Past(c, lostAt, now));
 
     [Fact]
     public void An_outcome_states_what_its_kind_needs()

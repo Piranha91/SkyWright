@@ -162,7 +162,7 @@ public class AccessContinuousMotionTests
         var (s, hall, chair, p) = BuildSliver(offset);
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcNarrowWalkingGroundUnmeasured, ("width", "6"), ("target", s.Name(chair)), ("place", hall.EditorId)))),
+        s.Check(new Expect().Warnings(0).Npc(1, (1, NA(Step.OnTheWay, Code.NpcNarrowWalkingGroundUnmeasured, ("width", "6"), ("target", s.Name(chair)), ("place", hall.EditorId)))),
                 run, Show.Warnings | Show.NpcUses);
     }
 }

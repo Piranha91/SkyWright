@@ -52,7 +52,7 @@ public class AccessHeadRoomRulingsTests
         // ridge (150, above the strict end) and the furrows within the body's width are at 130, under it: not credited, and the
         // reason gives the lowest point, 130. Furrows at 140 and ridges at 160: the lowest point is above the strict end, so the
         // guest walks under it.
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=guest height=130 mod=Ru1Bar.esp object=beam target=chair01",
+        Assert.Equal("NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=guest height=130 mod=Ru1Bar.esp object=beam target=chair01",
                      Ridged("Ru1", 130, 150).Line);
         Assert.Equal("Accessible at Completion", Ridged("Ru2", 140, 160).Line);
     }
@@ -96,7 +96,7 @@ public class AccessHeadRoomRulingsTests
         // The room's own use with an empty list (only visitors through the door, whom no record names): the beam at 130..150 is
         // a head-room question for no NPC, and the reason says so, apart from "this body was not measured".
         var (line, u) = Ridged("Rn1", 130, 150, named: false, hook: c => c.Use.OriginOrPackage is null ? c with { Actors = [] } : c);
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcNoneTiedToUse height=130 mod=Rn1Bar.esp object=beam target=chair01", line);
+        Assert.Equal("NotAssessed at OnTheWay: NpcNoneTiedToUse height=130 mod=Rn1Bar.esp object=beam target=chair01", line);
         Assert.Equal("The lowest part of beam from Rn1Bar.esp over an NPC's width is 130 units above the navmesh on the way to chair01, and no NPC is tied to chair01 in the records read. "
                      + "Head room was judged for no one, so whether an NPC walks under it depends on which NPCs come to use chair01.",
                      u);

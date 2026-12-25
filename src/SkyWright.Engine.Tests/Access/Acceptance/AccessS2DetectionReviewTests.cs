@@ -256,7 +256,7 @@ public class AccessS2DetectionReviewTests
         var wall = s.F.Plugin("Wall");
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at OnTheWay")),
                      Review.Named(s, [s.F.Master, wall, rug], Part.Outcome | Part.Codes));
     }
 
@@ -349,7 +349,7 @@ public class AccessS2DetectionReviewTests
     [InlineData(false, 4, "outcome Accessible at Completion")]
     [InlineData(false, 2, "outcome NotAssessed at Start: DoorFollowDepth")]
     [InlineData(true, 4, "outcome Accessible at Completion")]
-    [InlineData(true, 2, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorFollowDepth")]
+    [InlineData(true, 2, "outcome NotAssessed at OnTheWay: DoorFollowDepth")]
     public void Point13_the_direct_door_gone_and_the_only_detour_one_door_over_the_budget_is_open_never_lost(bool pocket, int depth, string outcome)
     {
         // Home holds the guest. Before the selection its west door leads straight into the hall by the chair (one door).
@@ -458,7 +458,7 @@ public class AccessS2DetectionReviewTests
         using var _s = s;
         var cal = ShortGapEnds();
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]) with { Calibration = cal });
-        Assert.Equal(Expected("npc", [.. chairs.Select(c => Block(LossBeforeMod.Npc.Replace("chair01", s.Sub(c.Key.ToString())), "outcome NotAssessed at WalkingGroundAtUsePoint: NpcGapUnmeasured"))]),
+        Assert.Equal(Expected("npc", [.. chairs.Select(c => Block(LossBeforeMod.Npc.Replace("chair01", s.Sub(c.Key.ToString())), "outcome NotAssessed at OnTheWay: NpcGapUnmeasured"))]),
                      Uses(s, r, Part.Outcome | Part.Codes));
         // turn 6 ruling 1: the reason carries the calibration's own held-open sentences as a field, word for word
         Assert.All(r.Uses.Where(u => s.InFocus(u.Use.Target)), u => Assert.Equal(Held(cal, AccessBehaviours.NpcWalkingGroundGap), u.Outcome.Reason!.Parts.GetValueOrDefault("held")));
@@ -518,7 +518,7 @@ public class AccessS2DetectionReviewTests
                      Uses(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar, rug])), Part.Outcome | Part.Codes, Named));
         var cal = LabRule.Short(row, strict, generous);
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar, rug]) with { Calibration = cal });
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: " + reason)),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at OnTheWay: " + reason)),
                      Uses(s, r, Part.Outcome | Part.Codes, Named));
         var why = r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!;
         Assert.Equal(Held(cal, row), why.Parts.GetValueOrDefault("held"));
@@ -553,7 +553,7 @@ public class AccessS2DetectionReviewTests
         var wall = s.F.Plugin("Wall");
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at OnTheWay")),
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
@@ -600,7 +600,7 @@ public class AccessS2DetectionReviewTests
         var wall = s.F.Plugin("Wall");
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at OnTheWay: OutdoorLegUnmeasured")),
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
@@ -627,16 +627,16 @@ public class AccessS2DetectionReviewTests
         var rug = Review.Rug(s, hall);
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
                      Review.Named(s, [m, rug], Part.Outcome | Part.Codes));
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at OnTheWay")),
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
     [Theory]
-    [InlineData(true, "read", "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")]
-    [InlineData(true, "geometry", "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
-    [InlineData(false, "geometry", "outcome Lost at WalkingGroundAtUsePoint")]
-    [InlineData(true, "shed", "outcome Lost at WalkingGroundAtUsePoint")]
-    [InlineData(true, "nothing", "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
+    [InlineData(true, "read", "outcome NotAssessed at OnTheWay: OutdoorLegUnmeasured")]
+    [InlineData(true, "geometry", "outcome NotAssessed at OnTheWay: DoorSceneUnread")]
+    [InlineData(false, "geometry", "outcome Lost at OnTheWay")]
+    [InlineData(true, "shed", "outcome Lost at OnTheWay")]
+    [InlineData(true, "nothing", "outcome NotAssessed at OnTheWay: DoorSceneUnread")]
     public void Ruling7_3_an_unread_room_with_a_door_from_outdoors_counts_only_by_a_known_door_on_to_the_use(bool intoHall, string hide, string outcome)
     {
         // Plan 13.32 (2), which corrects turn 7 ruling 3: "geometry", Store's geometry is unread and its records are read, so
@@ -694,11 +694,11 @@ public class AccessS2DetectionReviewTests
     }
 
     [Theory]
-    [InlineData(true, "read", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")]
-    [InlineData(true, "geometry", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
-    [InlineData(false, "geometry", 4, "outcome Lost at WalkingGroundAtUsePoint")]
-    [InlineData(true, "nothing", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
-    [InlineData(true, "read", 1, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorFollowDepth")]
+    [InlineData(true, "read", 4, "outcome NotAssessed at OnTheWay: OutdoorLegUnmeasured")]
+    [InlineData(true, "geometry", 4, "outcome NotAssessed at OnTheWay: DoorSceneUnread")]
+    [InlineData(false, "geometry", 4, "outcome Lost at OnTheWay")]
+    [InlineData(true, "nothing", 4, "outcome NotAssessed at OnTheWay: DoorSceneUnread")]
+    [InlineData(true, "read", 1, "outcome NotAssessed at OnTheWay: DoorFollowDepth")]
     public void Turn8_b_the_onward_walk_of_a_way_outdoors_goes_through_an_unread_rooms_known_doors_and_a_depth_stop_in_it_is_open(
         bool intoHall, string hide, int depth, string outcome)
     {

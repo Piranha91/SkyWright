@@ -49,7 +49,7 @@ public class AccessRoomsAskedTests
         var (s, hall, _, block) = Build("Sr1");
         using var _s = s;
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, block]) with { Cells = new HashSet<string> { hall.Cell.ToString() } });
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: RoomNotScanned place=Sr1Far target=chair01", Named(s, r));
+        Assert.Equal("NotAssessed at OnTheWay: RoomNotScanned place=Sr1Far target=chair01", Named(s, r));
         Assert.Empty(r.SearchWork.RoomsReadBeyond);
         Assert.All(r.SearchWork.Reaches, w => Assert.Equal(hall.Cell.ToString(), w.Cell));
         Assert.All(r.Uses, u => Assert.Equal(hall.Cell.ToString(), u.Cell));
@@ -63,6 +63,6 @@ public class AccessRoomsAskedTests
         var (s, _, _, block) = Build("Sr2");
         using var _s = s;
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, block]));
-        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured", Named(s, r));
+        Assert.StartsWith("NotAssessed at OnTheWay: OutdoorLegUnmeasured", Named(s, r));
     }
 }

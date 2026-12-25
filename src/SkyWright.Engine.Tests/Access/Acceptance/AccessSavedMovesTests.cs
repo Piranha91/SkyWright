@@ -73,7 +73,7 @@ public class AccessSavedMovesTests
         var lines = Same(s, s.Input(Cal.Test, [s.F.Master])).Split('\n');
         Assert.Contains("chair01 by guestlow: Accessible at Completion | from NamedActor:guestlow | also  | cmp ", lines);
         // the ledge's guest never reaches the chair, and never did in the earlier setup: already out of reach before, not lost
-        Assert.Contains(lines, l => l.StartsWith("chair01 by guesthigh: AlreadyOutOfReachBefore at WalkingGroundAtUsePoint", StringComparison.Ordinal) && l.Contains("| from  |"));
+        Assert.Contains(lines, l => l.StartsWith("chair01 by guesthigh: AlreadyOutOfReachBefore at OnTheWay", StringComparison.Ordinal) && l.Contains("| from  |"));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class AccessSavedMovesTests
         Guest(s, hall, "GuestEast", new Vector3(1500, 256, 0), chairs[^1]);
         var lines = Same(s, s.Input(Cal.Test, [s.F.Master, strip])).Split('\n');
         Assert.Contains("chair20 by guesteast: Accessible at Completion | from NamedActor:guesteast | also  | cmp ", lines);
-        Assert.Contains("chair20 by guestwest: Lost at WalkingGroundAtUsePoint | from  | also  | cmp Literal:Loss::WalkingGroundAtUsePoint:", lines);
+        Assert.Contains("chair20 by guestwest: Lost at OnTheWay | from  | also  | cmp Literal:Loss::OnTheWay:", lines);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class AccessSavedMovesTests
         var p = s.F.Plugin("Walls");
         s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "corner wall");
         var lines = Same(s, s.Input(Cal.Test, [s.F.Master, p])).Split('\n');
-        Assert.Contains("chair01 by npcs-in-room: Lost at WalkingGroundAtUsePoint | from  | also  | cmp Literal:Loss::WalkingGroundAtUsePoint:", lines);
+        Assert.Contains("chair01 by npcs-in-room: Lost at OnTheWay | from  | also  | cmp Literal:Loss::OnTheWay:", lines);
         // chair02's walking ground is reached from the door's arrival; what stops it is the body room at its entry, not the wall
         Assert.Contains(lines, l => l.StartsWith("chair02 by npcs-in-room: NotAssessed at BodyRoomAtEntry: SeatOpenSideUnmeasured", StringComparison.Ordinal) && l.Contains("| from DoorArrival:hall door |"));
     }

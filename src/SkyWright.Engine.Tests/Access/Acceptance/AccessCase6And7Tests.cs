@@ -92,7 +92,7 @@ public class AccessCase6AlternativesTests
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, north, south]);
         s.Check(new Expect()
-                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [north box] Proved or [south box 1 + south box 2] Proved; needed: none")),
+                 .Npc(1, (1, Lost(Step.OnTheWay) + "; repairs: [north box] Proved or [south box 1 + south box 2] Proved; needed: none")),
                 run, Show.NpcUses | Show.Repairs);
     }
 

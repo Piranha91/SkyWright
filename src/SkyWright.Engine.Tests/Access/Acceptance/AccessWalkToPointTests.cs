@@ -76,9 +76,9 @@ public class AccessWalkToPointTests
     {
         string p = "Wp" + kind;
         Assert.Equal($"Accessible at {Last(kind)}", Run(p + "1", kind, Setup.Clear));
-        Assert.Equal("Lost at WalkingGroundAtUsePoint", Run(p + "2", kind, Setup.ClosedByMod));
+        Assert.Equal("Lost at OnTheWay", Run(p + "2", kind, Setup.ClosedByMod));
         var open = Run(p + "3", kind, Setup.BeamBefore);
-        Assert.True(open.StartsWith("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured ", StringComparison.Ordinal) && open.Contains("object=beam"), open);
+        Assert.True(open.StartsWith("NotAssessed at OnTheWay: NpcHeadRoomUnmeasured ", StringComparison.Ordinal) && open.Contains("object=beam"), open);
     }
 
     [Theory]
@@ -88,7 +88,7 @@ public class AccessWalkToPointTests
     [InlineData(Kind.Chair)]
     public void Out_of_reach_in_both_setups_is_already_out_of_reach_before_these_mods_never_a_loss(Kind kind)
     {
-        Assert.Equal("AlreadyOutOfReachBefore at WalkingGroundAtUsePoint", Run("Wb" + kind, kind, Setup.ClosedBefore));
+        Assert.Equal("AlreadyOutOfReachBefore at OnTheWay", Run("Wb" + kind, kind, Setup.ClosedBefore));
     }
 
     [Theory]
@@ -101,7 +101,7 @@ public class AccessWalkToPointTests
         // the earlier setup stops the strict body at the beam (head room open) and lets the generous body under it; the selected
         // plugin then closes the target off: whether it was reached before is not settled, so neither is the loss
         var line = Run("Wn" + kind, kind, Setup.BeamBeforeClosedByMod);
-        Assert.True(line.StartsWith("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured ", StringComparison.Ordinal) && line.Contains("object=beam"), line);
+        Assert.True(line.StartsWith("NotAssessed at OnTheWay: NpcHeadRoomUnmeasured ", StringComparison.Ordinal) && line.Contains("object=beam"), line);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public class AccessWalkToPointTests
     {
         // the hall door brings visitors in at x 64, on the door's side of the wall at x 300: an NPC arriving there is at the door
         // already, so only the guest's walk counts, and the wall the selected plugin stands across the hall takes it away
-        Assert.Equal("Lost at WalkingGroundAtUsePoint", Run("Wd", Kind.Door, Setup.ClosedByMod));
+        Assert.Equal("Lost at OnTheWay", Run("Wd", Kind.Door, Setup.ClosedByMod));
     }
 
     [Fact]
