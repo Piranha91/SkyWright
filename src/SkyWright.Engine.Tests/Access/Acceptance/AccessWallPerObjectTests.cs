@@ -163,6 +163,46 @@ public class AccessWallPerObjectTests
         Assert.Equal("NpcGapUnmeasured", string.Join(", ", said.Select(r => r.Code)));
     }
 
+    /// <summary>A scene source that takes its time to name one object.</summary>
+    sealed class SlowToName(IAccessSceneSource inner, FormKey slow, int milliseconds) : IAccessSceneSource
+    {
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => Hook(inner.Build(arm, undo));
+        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => Hook(inner.Build(arm, undo, baseline));
+        AccessArmBuild Hook(AccessArmBuild b) => b.View is null ? b : b with { View = new View(b.View, slow, milliseconds) };
+
+        sealed class View(IAccessArmView v, FormKey slow, int milliseconds) : IAccessArmView
+        {
+            public IReadOnlyList<string> Cells => v.Cells;
+            public AccessScene? Scene(string cell) => v.Scene(cell);
+            public IReadOnlyList<AccessCandidateUse> Uses(string cell) => v.Uses(cell);
+            public IReadOnlyList<AccessArrival> Arrivals(string cell) => v.Arrivals(cell);
+            public string? CellOf(FormKey reference) => v.CellOf(reference);
+            public string Name(FormKey reference) { if (reference == slow) Thread.Sleep(milliseconds); return v.Name(reference); }
+            public string Place(string cell) => v.Place(cell);
+        }
+    }
+
+    /// <summary>Puzzle room 00268C read 222.89 s in all beside 437.75 s "naming why": the second walk was timed as naming, and the naming inside it
+    /// once more. The wardrobe is named only in the reason the second walk finds, slowly here, so time counted twice passes the room's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_rooms_phases_never_add_up_to_more_than_the_room_took(bool table)
+    {
+        const int Slow = 700;
+        var (s, _, mod, wardrobe) = Room(table ? "Wo8" : "Wo9", roofed: true);
+        using var _s = s;
+        var input = s.Input(Cal.Shipped, [s.F.Master, mod]);
+        var r = NpcAccessCheck.Run(input with { Scenes = new SlowToName(input.Scenes!, wardrobe.Key, Slow) }, new NpcAccessOptions { Table = table });
+        var room = Assert.Single(r.SearchWork.Rooms);
+        Assert.True(room.NamingSeconds >= Slow / 1000.0 * 0.95, $"naming {room.NamingSeconds}");
+        Assert.True(room.SecondWalkWholeSeconds >= Slow / 1000.0 * 0.95, $"second walk {room.SecondWalkWholeSeconds}");
+        foreach (var phase in new[] { room.ReadingSeconds, room.TableSeconds, room.NamingSeconds, room.SecondWalkSeconds }) Assert.True(phase >= -0.001, $"{room}");
+        Assert.True(room.PhaseSeconds <= room.Seconds + 0.005, $"the phases add up to {room.PhaseSeconds} s of {room.Seconds} s");
+        Assert.True(room.SecondsPerUse >= -0.005, $"{room.SecondsPerUse} s per use");
+        Assert.True(r.SearchWork.EvidenceSeconds <= room.Seconds + 0.005, $"evidence {r.SearchWork.EvidenceSeconds} s of {room.Seconds} s");
+    }
+
     [Fact]
     public void A_case_of_a_solid_across_the_way_names_its_layer_its_depth_and_the_NPC()
     {

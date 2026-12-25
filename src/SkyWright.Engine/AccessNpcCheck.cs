@@ -216,8 +216,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (_arms.TryGetValue(key, out var b)) return b;
         var was = (_step, _stepArm, _stepCell);
         Step("building a setup", key, "");
-        var reading = System.Diagnostics.Stopwatch.StartNew();
-        try { b = _undo.TryGetValue(key, out var u) ? input.Scenes!.Build(AccessArms.Combined, u.Units, u.Baseline) : input.Scenes!.Build(key, []); } finally { Step(was._step, was._stepArm, was._stepCell); _reading += reading.Elapsed.TotalSeconds; }
+        try { b = Phase(ref _reading, () => _undo.TryGetValue(key, out var u) ? input.Scenes!.Build(AccessArms.Combined, u.Units, u.Baseline) : input.Scenes!.Build(key, [])); } finally { Step(was._step, was._stepArm, was._stepCell); }
         if (AccessPreviousState.Parse(key)?.Kind is AccessPreviousKind.ModsOwnArm or AccessPreviousKind.MastersAlone or AccessPreviousKind.BaseGame) _built++;
         return _arms[key] = b;
     }
@@ -235,17 +234,14 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         Step("reading a room", arm, cell);
         AccessScene? scene;
         if (_closed.Any(x => x.Arm == arm && x.Cell == cell)) _readAgain++;
-        var reading = System.Diagnostics.Stopwatch.StartNew();
-        try { scene = view?.Scene(cell); } finally { Step(was._step, was._stepArm, was._stepCell); }
+        try { scene = Phase(ref _reading, () => view?.Scene(cell)); } finally { Step(was._step, was._stepArm, was._stepCell); }
         if (input.Cells is { } asked && !asked.Contains(cell)) _readBeyond.Add(new AccessRoomRead(arm, cell));
         // the grounds of one room share its saved moves, each under its own actor's body
         // and, from the table, the samples and the navmesh too
-        g = scene is null ? null
-            : Table && _grounds.FirstOrDefault(x => x.Key.Item1 == arm && x.Key.Item2 == cell && x.Value is not null).Value is { } room ? new AccessNpcGround(room, height)
-            : new AccessNpcGround(scene, _cal, height, _moves.TryGetValue((arm, cell), out var mv) ? mv : _moves[(arm, cell)] = new(scene, _cal)) { SavedMoves = SavedMoves, Table = Table };
+        g = scene is null ? null : Phase(ref _reading, () => Table && _grounds.FirstOrDefault(x => x.Key.Item1 == arm && x.Key.Item2 == cell && x.Value is not null).Value is { } room ? new AccessNpcGround(room, height)
+            : new AccessNpcGround(scene, _cal, height, _moves.TryGetValue((arm, cell), out var mv) ? mv : _moves[(arm, cell)] = new(scene, _cal)) { SavedMoves = SavedMoves, Table = Table });
         if (g is not null) g.Interrupt = () => { if (_step != "reach" || _stepCell != cell) Step("reach", arm, cell); BeatIfDue(); return Over(); };
         if (g is not null) g.Requested = pass => (_served.TryGetValue((arm, cell, pass), out var s) ? s : _served[(arm, cell, pass)] = new(StringComparer.Ordinal)).Add(_serving);
-        _reading += reading.Elapsed.TotalSeconds;
         return _grounds[(arm, cell, height)] = g;
     }
 
@@ -268,8 +264,30 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     T Evidence<T>(Func<T> name)
     {
         Step("naming why", _stepArm, _stepCell);
+        return Phase(ref _evidence, name);
+    }
+
+    /// <summary>The walk made once more with the head room set aside: its own part, and the whole of it with the reading, tables and naming
+    /// done during it.</summary>
+    double _again, _againWhole;
+
+    double TableSeconds() => _pointSeconds + _closed.Select(x => x.Work).Concat(_grounds.Values.OfType<AccessNpcGround>().Select(g => g.Work)).SelectMany(w => w.Values).Sum(w => w.Seconds);
+    double PhaseSeconds() => _reading + _evidence + _again + TableSeconds();
+
+    /// <summary>Runs <paramref name="work"/> and adds its seconds to one phase, less what other phases, or the same one entered again, counted
+    /// during it: every second belongs to one phase, so a room's phases never add up to more than the room took.</summary>
+    T Phase<T>(ref double phase, Func<T> work)
+    {
+        double before = PhaseSeconds();
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        try { return name(); } finally { _evidence += clock.Elapsed.TotalSeconds; }
+        try { return work(); }
+        finally { double inside = PhaseSeconds() - before; phase += clock.Elapsed.TotalSeconds - inside; }
+    }
+
+    NpcUseMeasure MeasuredAgain(AccessCandidateUse c)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { return Phase(ref _again, () => Measure(AccessArms.Combined, c, headRoomAside: true)); } finally { _againWhole += clock.Elapsed.TotalSeconds; }
     }
 
     AccessSearchWork SearchWork()
@@ -305,11 +323,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         using var timer = Options.Heartbeat is null ? null : new System.Threading.Timer(_ => Beat(), null, Options.HeartbeatInterval, Options.HeartbeatInterval);
         var all = comb.View.Cells.Where(Asked).SelectMany(cell => comb.View.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess)).ToList();
         (double Reading, double Table, double Slowest) room = default; AccessUseCost roomFrom = Spent(); int first = 0; double pointFrom = 0;
-        double TableSeconds() => _pointSeconds + _closed.Select(x => x.Work).Concat(_grounds.Values.OfType<AccessNpcGround>().Select(g => g.Work)).SelectMany(w => w.Values).Sum(w => w.Seconds);
+        (double Own, double Whole) again = default;
         for (int i = 0; i < all.Count; i++)
         {
             var c = all[i];
-            if (i == 0 || all[i - 1].Cell != c.Cell) { room = (_reading, TableSeconds(), 0); roomFrom = Spent(); first = i; pointFrom = _pointSeconds; }
+            if (i == 0 || all[i - 1].Cell != c.Cell) { room = (_reading, TableSeconds(), 0); roomFrom = Spent(); first = i; pointFrom = _pointSeconds; again = (_again, _againWhole); }
             _serving = c.Use.ToString();
             Step("measuring a use", AccessArms.Combined, c.Cell);
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, false));
@@ -327,7 +345,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             _reachOf.Clear(); _useAt.Clear(); _legs.Clear();
             if (i + 1 < all.Count && all[i + 1].Cell == c.Cell) continue;
             var whole = Since(roomFrom);
-            _roomCosts.Add(new AccessRoomCost(c.Cell, i + 1 - first, whole.Seconds, _reading - room.Reading, TableSeconds() - room.Table, whole.NamingSeconds, room.Slowest) { NarrowOpeningSeconds = _pointSeconds - pointFrom });
+            _roomCosts.Add(new AccessRoomCost(c.Cell, i + 1 - first, whole.Seconds, _reading - room.Reading, TableSeconds() - room.Table, whole.NamingSeconds, room.Slowest) 
+                { NarrowOpeningSeconds = _pointSeconds - pointFrom, SecondWalkSeconds = _again - again.Own, SecondWalkWholeSeconds = _againWhole - again.Whole });
             // the ground both setups were walked on already, where there is one, so nothing is built for the count alone; the earlier
             // setup goes by the name the comparisons built it under
             string earlierSetup = AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key;
@@ -508,7 +527,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     AccessOutcome BesidesHeadRoom(AccessCandidateUse c, NpcStepResult cs)
     {
         var plain = NotSettled(cs);
-        if (cs.Why is not { } first || Evidence(() => Measure(AccessArms.Combined, c, headRoomAside: true)).Strict is not { Failed: { } at, Why: { } why } further
+        if (cs.Why is not { } first || MeasuredAgain(c).Strict is not { Failed: { } at, Why: { } why } further
             || why.Code == NotAssessedCode.NotImplemented || why.Sentence == first.Sentence) return plain;
         // where the order names the head room first, it stands at the step it stopped the walk
         (AccessStep, NotAssessedReason)[] beyond = further.Beside is { } second ? [(at, why), (at, second)] : [(at, why)];
@@ -1537,9 +1556,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var nearG = Near(g, sd.Edge, AccessNpcGround.Step, g.Body(AccessPass.Generous).StepUp);
         if (nearG.Any(k => reach[AccessPass.Generous].Any(r => r.Reach.Contains(k)))) return SeatSideOpening.Narrowed;
         // an opening too narrow for any body is still an opening: the lab closed every side, or left one open, and nothing between
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        var out_ = g.Slim.Reach(nearG.ToList(), AccessPass.Generous);
-        _pointSeconds += clock.Elapsed.TotalSeconds;
+        var out_ = Phase(ref _pointSeconds, () => g.Slim.Reach(nearG.ToList(), AccessPass.Generous));
         return reach[AccessPass.Generous].Any(r => out_.Overlaps(r.Reach)) ? SeatSideOpening.Narrowed : SeatSideOpening.Closed;
     }
 

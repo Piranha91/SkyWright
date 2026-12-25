@@ -85,10 +85,18 @@ public sealed record AccessRoomTableWork(string Setup, string Cell, AccessPass P
 /// tables out and naming reasons, and the seconds of the slowest use after the first.</summary>
 public sealed record AccessRoomCost(string Cell, int Uses, double Seconds, double ReadingSeconds, double TableSeconds, double NamingSeconds, double SlowestLaterUse)
 {
-    /// <summary>Seconds per use beside reading, tables and naming.</summary>
     /// <summary>Of <see cref="TableSeconds"/>, what telling a narrow opening beside a seat from a closed side took.</summary>
     public double NarrowOpeningSeconds { get; init; }
-    public double SecondsPerUse => Uses == 0 ? 0 : Math.Max(0, Seconds - ReadingSeconds - TableSeconds - NamingSeconds) / Uses;
+    /// <summary>The walk made once more with the head room set aside, beside the reading, tables and naming done during it.</summary>
+    public double SecondWalkSeconds { get; init; }
+    /// <summary>That walk with the reading, tables and naming done during it: part of the other figures, never added to them.</summary>
+    public double SecondWalkWholeSeconds { get; init; }
+
+    /// <summary>Reading, tables, naming and the second walk: every second is counted in one of them, so together they never pass
+    /// <see cref="Seconds"/>.</summary>
+    public double PhaseSeconds => ReadingSeconds + TableSeconds + NamingSeconds + SecondWalkSeconds;
+    /// <summary>Seconds per use beside those phases. Below zero would mean that time was counted twice, and is not hidden.</summary>
+    public double SecondsPerUse => Uses == 0 ? 0 : (Seconds - PhaseSeconds) / Uses;
 }
 
 /// <summary>The NPC check's progress as it goes (coordinator, turn 10): <paramref name="UsesDone"/> of <paramref name="UsesTotal"/>
@@ -117,7 +125,7 @@ public sealed record AccessRoomRead(string Setup, string Cell);
 
 /// <summary>The search work of one check run (plan 13.51 (4), 13.54 (1)): the reaches per setup, room and pass, the rooms read
 /// beyond those asked for, and the seconds spent naming why a pass stopped (the evidence a finding states, apart from the
-/// reaches that decide it; the reaches walked to name a reason are counted in both).</summary>
+/// reaches that decide it and from the reading and table work done on the way).</summary>
 public sealed record AccessSearchWork(IReadOnlyList<AccessReachWork> Reaches, IReadOnlyList<AccessRoomRead> RoomsReadBeyond, double EvidenceSeconds)
 {
     public static readonly AccessSearchWork None = new([], [], 0);
