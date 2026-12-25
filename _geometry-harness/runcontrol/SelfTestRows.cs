@@ -70,6 +70,50 @@ public static partial class SelfTestFinalize
                 return Same("complete", Ev.Str(ev["complete"]), "True") ?? Same("claim", S(ev["claim"]), S(row["claim"]));
             });
         });
+        // the case of a real scan whose completed NPC check stood under "Missing checks" while its joined file was verified
+        Case("a completed check whose warnings the access join counts is not missing, and nothing is claimed about what it found", () =>
+        {
+            using var t = new Temp();
+            var plan = D(PyJson.Loads("{\"planId\": \"pj\", \"registry\": {\"registryVersion\": \"t\", \"sha256\": \"0123456789abcdef\"}, \"explicitDecisions\": {\"select\": null, \"exclude\": null}, "
+                + "\"states\": {\"notExplored\": [], \"selected\": []}, \"budgets\": {\"candidatesHeldBack\": []}, \"scope\": {\"unmeasured\": []}, \"checks\": ["
+                + string.Join(", ", new[] { AccessJoinBundle.NpcCheck, "geometry.x" }.Select(c => $"{{\"checkId\": \"{c}\", \"applicability\": \"yes\", \"applicabilityEvidence\": \"\", "
+                    + "\"required\": true, \"family\": \"functional\", \"arms\": [{\"armId\": \"baseline\"}], \"adapter\": {\"kind\": \"probe-json\"}}"))
+                + "], \"arms\": [{\"armId\": \"baseline\", \"kind\": \"baseline\", \"candidateFile\": null, \"payload\": {\"espOnly\": false, \"staged\": [], \"note\": \"the candidate reorders plugins already present in the configuration\"}, \"loadedInGameNote\": \"\"}]}"));
+            string page = "";
+            PyDict Built(string npcStatus, string other, string detail = "")
+            {
+                // as a plan and a ledger have it: a check left unticked is not required, and the time limit is the recorded cause
+                D(L(plan["checks"])[0])["required"] = npcStatus != "held-back";
+                string cause = npcStatus is "skipped-budget" or "stopped(deadline)" ? "\"budget-exhausted\"" : "null";
+                t.Write("ledger.json", PyJson.Utf8($"{{\"planId\": \"pj\", \"entries\": {{\"n\": {{\"checkId\": \"{AccessJoinBundle.NpcCheck}\", \"armId\": \"baseline\", \"part\": null, "
+                    + $"\"status\": \"{npcStatus}\", \"cause\": {cause}, \"detector\": null, \"validation\": {{\"rejections\": [{{\"detail\": \"{detail}\"}}]}}}}, \"x\": {{\"checkId\": \"geometry.x\", \"armId\": \"baseline\", \"part\": null, \"status\": \"completed\", \"detector\": {other}}}}}}}"));
+                var built = Disposition.Build(t.Root, plan, new Ledger(t.Root, plan), new PyDict(), new PyDict(), new PyDict());
+                page = StatusMd.Build(plan, built);
+                return D(built["evaluation"]);
+            }
+            string Missing(PyDict ev) => string.Join(",", L(ev["missing"]).Select(m => S(D(m)["checkId"])));
+            var ran = Built("completed", "\"no-finding\"");
+            // a scan whose joined file holds one lost use (made by hand) and whose other check found nothing: the page may not say
+            // that no check found anything
+            const string Nothing = "No completed check reported a finding. That is a statement about the completed checks only.";
+            const string Counted = "No completed check counted on this page reported a finding. The NPC check's warnings are counted in " + AccessJoinBundle.FileRel + ", not here.";
+            var file = AccessJoinStep.Make(new(AccessCheckKind.NpcAccess, AccessProgramState.Ran, "baseline", "inputs-1") { ResultPath = "npc-access.json", ResultText = SelfTestAccessJoin.Npc("000A01") },
+                new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = "off" }, []);
+            string withJoin = page;
+            Built("held-back", "\"no-finding\"");
+            string off = page;
+            if ((Same("lost uses in the joined file", file.Join.Totals.LostUses.ToString(), "1")
+                ?? Same("the page beside that file", withJoin.Contains(Nothing) ? Nothing : withJoin.Contains(Counted) ? Counted : "neither sentence", Counted)
+                ?? Same("the page of a scan with the check off", off.Contains(Nothing) && !off.Contains(AccessJoinBundle.FileRel) ? Nothing : "another sentence", Nothing)) is { } wrong) return wrong;
+            var joined = Ev.Items(ran.Get("completedJoined")).Select(D).ToList();
+            return Same("missing after it completed", Missing(ran), "")
+                ?? Same("listed as counted by the join", string.Join(",", joined.Select(j => S(j["checkId"]))), AccessJoinBundle.NpcCheck)
+                ?? Same("where its warnings are", S(joined[0]["countedIn"]), AccessJoinBundle.FileRel)
+                ?? Same("no number of its own", joined[0].ContainsKey("count") || joined[0].ContainsKey("findings") ? "a number" : "", "")
+                ?? Same("claim", S(ran["claim"]), "incomplete")
+                ?? Same("a check cut short is still missing", Missing(Built("stopped(deadline)", "\"no-finding\"")), AccessJoinBundle.NpcCheck)
+                ?? Same("another check without a detector result is still missing", Missing(Built("completed", "null")), "geometry.x");
+        });
         // case 566, revised when the names read moved in process (step 4): the third choice is houseCARL's records tool
         // compiled in, no longer the build's server program
         Case("case 566 the reader's default order: the flag, the environment, houseCARL in process", () =>

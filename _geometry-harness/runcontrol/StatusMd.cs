@@ -69,6 +69,10 @@ public static class StatusMd
                 L.Add($"| `{P(f["checkId"])}` | {P(f["armId"])} | {Or(f["part"], "-")} | {P(f["findings"])} | "
                     + $"{Or(f["verdict"], "-")} | {Or(f["strength"], "-")} |");
         }
+        else if (Ev.Items(ev.Get("completedJoined")).Select(D).ToList() is { Count: > 0 } joined)
+        {
+            L.Add("No completed check counted on this page reported a finding. " + string.Join(" ", joined.Select(c => AccessJoinBundle.CountedElsewhere(c["checkId"])).Distinct()));
+        }
         else L.Add("No completed check reported a finding. That is a statement about the completed checks only.");
         L.AddRange(["", "## Completed null checks", ""]);
         if (PyValue.Truthy(ev["completedNullChecks"]))
@@ -82,6 +86,12 @@ public static class StatusMd
                 L.Add($"- `{P(c["checkId"])}` [{P(c["armId"])}] — {P(c["count"])} {P(c["unit"])} catalogued "
                     + $"({P(c["kind"])}); a catalogue completes its check and is never a finding");
         else L.Add("- none");
+        if (PyValue.Truthy(ev.Get("completedJoined")))
+        {
+            L.AddRange(["", "## Completed access checks (warnings counted in the joined access file)", ""]);
+            foreach (var c in PyValue.Iter(ev["completedJoined"]).Select(D))
+                L.Add($"- `{P(c["checkId"])}` [{P(c["armId"])}] — completed; its warnings are in {P(c["countedIn"])}, and this index neither counts them nor says there are none");
+        }
         if (more?.AfterCatalogues is { } after) L.AddRange(after(disp));
         L.AddRange(["", "## Missing checks (each keeps the evaluation incomplete)", ""]);
         if (PyValue.Truthy(ev["missing"]))

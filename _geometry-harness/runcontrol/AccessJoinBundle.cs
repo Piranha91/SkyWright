@@ -91,6 +91,13 @@ public static class AccessJoinBundle
         return f with { ResultText = File.ReadAllText(path) };
     }
 
+    /// <summary>Whether this check's warnings are counted by the access join and not by the check's own result.</summary>
+    public static bool Counts(object? checkId) => checkId is NpcCheck or PlayerCheck;
+
+    /// <summary>What a page says that does not count this check's warnings.</summary>
+    public static string CountedElsewhere(object? checkId) =>
+        $"The {Of(checkId is PlayerCheck ? AccessCheckKind.PlayerAccess : AccessCheckKind.NpcAccess).Name}'s warnings are counted in {FileRel}, not here.";
+
     /// <summary>Whether the version of SkyWright this registry belongs to has the check and can run it.</summary>
     static bool Has(PyDict registry, AccessCheckKind kind) =>
         Registry.CheckById(registry, Of(kind).Check) is { } row && Ev.OrEmpty(row.Get("adapter")).Get("kind") is not "unsupported";

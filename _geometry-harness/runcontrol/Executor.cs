@@ -565,7 +565,9 @@ public sealed class Executor
             ["verdict"] = verdict ?? v.Get("verdict"),
         };
         if (PyValue.Truthy(v["accepted"]) && v["detector"] == null)
-            result["detectorUndetermined"] = "this adapter's output contract does not say where a finding count lives "
+            result["detectorUndetermined"] = AccessJoinBundle.Counts(check["checkId"])
+                ? $"the check's warnings are grouped and counted in the joined access file ({AccessJoinBundle.FileRel}), so its own result states no finding count"
+                : "this adapter's output contract does not say where a finding count lives "
                 + "(no adapter.findings path), so the detector result is undetermined rather than null-as-clean";
         bool launches = PyValue.Truthy(adapter.Get("exe")) && adapter.Get("kind") is string kind && Receipts.Launches(kind, MoreLaunchKinds);
         bool occlusion = OcclusionRun.Applies(check, adapter);
