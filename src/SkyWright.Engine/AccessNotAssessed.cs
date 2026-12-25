@@ -171,7 +171,9 @@ public sealed record NotAssessedReason
         if (!want.SetEquals(dict.Keys))
         {
             // another form of the code, chosen by exactly the values it was given
-            form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(dict.Keys));
+            string[] beside = [HeldPart, "passed", "refused"];
+            bool bed = dict.ContainsKey("furniture") && want.Overlaps(beside);
+            form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(bed ? dict.Keys.Except(beside) : dict.Keys));
             if (form is null)
                 throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
         }
@@ -232,7 +234,20 @@ public sealed record NotAssessedReason
         [NotAssessedCode.PlayerBodyUnmeasured] = [(
             "Every way to {target} found in this load order needs room for the player's body.",
             "Whether the player fits along it depends on the size of the player's body in the game.")],
+        // a bed is slept in, not sat on: {furniture} is given for a bed alone
+        [NotAssessedCode.EntrySideSenseUnmeasured] = [(
+            "The entry flags of {target} name the sides of the [{furniture}|{furniture}s] an NPC gets in from as {sides}.",
+            "Whether NPCs get in from those sides depends on which side of [the|each] {furniture} the game reads each flag as.")],
+        [NotAssessedCode.SeatNamesNoEntrySide] = [(
+            "Neither the record nor the model of {target} names a side of the [{furniture}|{furniture}s] an NPC gets in from.",
+            "Whether NPCs reach [it|them] depends on where the game sends an NPC to such a {furniture}.")],
+        [NotAssessedCode.EntryBandUnmeasured] = [(
+            "The nearest navmesh to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s], is {distance} units from [it|them].",
+            "Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")],
     };
+
+    /// <summary>The part, for the reasons above, that says the target is a bed.</summary>
+    public static (string, string)[] ForABed(bool bed) => bed ? [("furniture", "bed")] : [];
 
     /// <summary>The placeholders whose value is a measured number (units, a count, degrees).</summary>
     public static readonly IReadOnlySet<string> Numeric = new HashSet<string>(StringComparer.Ordinal)
@@ -509,7 +524,7 @@ public sealed record NotAssessedReason
             "Whether NPCs climb onto a top that deep and walk over it depends on how the game moves an NPC up onto it; the lab's steps were all shallow."),
         [NotAssessedCode.SeatNamesNoEntrySide] = (
             "Neither the record nor the model of {target} names a side a sitter comes in from.",
-            "Whether NPCs reach it depends on where the game sends a sitter to such a seat."),
+            "Whether NPCs reach [it|them] depends on where the game sends a sitter to such a seat."),
         [NotAssessedCode.NpcRouteNotFound] = (
             "{actor} starts in {start}, and no way from there into {place} was found through the rooms and doors read, with or without these mods.",
             "Whether {actor} gets to {target} depends on how the game brings {actor} into the room; the last stretch, from the door to {target}, was not measured for {actor}."),

@@ -42,7 +42,7 @@ public class AccessWallPerObjectTests
         var s = new Scene(prefix);
         // walking ground everywhere but a band x 448..576, crossed by one link 128 u wide at y 192..320 (and by a second one in the north)
         var hall = s.BuildHall(omitNav: (x, y) => x is > 448 and < 576 && y is not (> 192 and < 320) && !(secondWay && y > 384));
-        var chair = s.Chairs(hall, 1, 960, 960, 440, sides is null ? null : s.F.Chair("Bed", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", sides)]))[0];
+        var chair = s.Chairs(hall, 1, 960, 960, 440, sides is null ? null : s.F.Chair("Bed", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Lay", sides)]))[0];
         s.Focus(chair);
         foreach (var (name, race, kin, sex, height, y) in new[] { ("Jonna", Redguard, "RedguardRace", AccessNpcSex.Female, 1f, 150f), ("Lurbuk", lurbuk ?? Orc, "OrcRace", AccessNpcSex.Male, 1.045f, 350f) })
         {
@@ -162,7 +162,9 @@ public class AccessWallPerObjectTests
         using var _s = s;
         var o = ByRoom(s, Run(s, mod, Scene.Calibration(Cal.Shipped)).Npc).Outcome;
         var said = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!).ToList();
-        Assert.Contains(said, r => r.Code == NotAssessedCode.EntrySideSenseUnmeasured);
+        var side = Assert.Single(said, r => r.Code == NotAssessedCode.EntrySideSenseUnmeasured);
+        Assert.StartsWith($"The entry flags of {s.Name(bed)} name the sides of the bed", side.Sentence, StringComparison.Ordinal);
+        Assert.DoesNotContain("sitter", side.Sentence, StringComparison.Ordinal);
         Assert.Equal(roofed, said.Any(r => r.Code == NotAssessedCode.NpcHeadRoomUnmeasured));
         if (wardrobeY != 256f) { Assert.DoesNotContain(said, r => r.Code == NotAssessedCode.NpcWayClosedUnmeasured); return; }
         Assert.Equal((AccessStep.OnTheWay, NotAssessedCode.NpcWayClosedUnmeasured), (o.Step, o.Reason!.Code));

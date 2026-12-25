@@ -42,6 +42,30 @@ public class AccessCountedSentencesTests
     public void One_object_and_two_are_said_so(NotAssessedCode code, string one, string two) =>
         Assert.Equal((one, two), (Of(code, "Chair").Established, Of(code, "these 2 objects").Established));
 
+    /// <summary>Jail bedrolls 0EF425 and 0EF426: the reason spoke of "a sitter" and "the seat". The flags name sides; how the game reads them is open.</summary>
+    [Theory]
+    [InlineData(NotAssessedCode.EntrySideSenseUnmeasured, "Bedroll", "The entry flags of Bedroll name the sides of the bed an NPC gets in from as Left, Right. Whether NPCs get in from those sides depends on which side of the bed the game reads each flag as.")]
+    [InlineData(NotAssessedCode.EntrySideSenseUnmeasured, "these 2 objects", "The entry flags of these 2 objects name the sides of the beds an NPC gets in from as Left, Right. Whether NPCs get in from those sides depends on which side of each bed the game reads each flag as.")]
+    [InlineData(NotAssessedCode.SeatNamesNoEntrySide, "Bedroll", "Neither the record nor the model of Bedroll names a side of the bed an NPC gets in from. Whether NPCs reach it depends on where the game sends an NPC to such a bed.")]
+    [InlineData(NotAssessedCode.SeatNamesNoEntrySide, "these 2 objects", "Neither the record nor the model of these 2 objects names a side of the beds an NPC gets in from. Whether NPCs reach them depends on where the game sends an NPC to such a bed.")]
+    [InlineData(NotAssessedCode.EntryBandUnmeasured, "Bedroll", "The nearest navmesh to the left side of Bedroll, where an NPC gets into the bed, is 7 units from it. Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")]
+    [InlineData(NotAssessedCode.EntryBandUnmeasured, "these 2 objects", "The nearest navmesh to the left side of these 2 objects, where an NPC gets into the beds, is 7 units from them. Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")]
+    public void A_bed_is_spoken_of_as_a_bed(NotAssessedCode code, string target, string sentence)
+    {
+        (string, string)[] parts = [("target", target), .. code switch
+        {
+            NotAssessedCode.EntrySideSenseUnmeasured => new[] { ("sides", "Left, Right") },
+            NotAssessedCode.EntryBandUnmeasured => [("side", "left"), ("distance", "7"), (NotAssessedReason.HeldPart, "one lab game so far")],
+            _ => [],
+        }, .. NotAssessedReason.ForABed(true)];
+        var r = NotAssessedReason.Of(code, parts);
+        Assert.Equal(sentence, r.Sentence);
+        Assert.Null(AccessWording.Problem(r.Words));
+        Assert.Equal(sentence, NotAssessedReason.FromSaved(code.ToString(), r.Parts).Sentence);
+        // a result saved before this still reads, in the words it was given
+        Assert.Contains(target == "Bedroll" && code == NotAssessedCode.EntrySideSenseUnmeasured ? "a sitter" : "", NotAssessedReason.Of(code, [.. parts.Where(p => p.Item1 != "furniture")]).Sentence, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_name_keeps_its_own_spelling_at_the_start()
     {

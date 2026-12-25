@@ -1421,8 +1421,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             Evidence(() => EverySide(g, seat) is { } every ? ClosedWay(g, view, reachWith(AccessPass.Strict, null, false, true), GroundAt(g, every), seatRef, targetName, actor) : null) is { } closed
                 ? new(AccessStep.OnTheWay, AccessStep.Start, closed, from) { Beside = SidesOpen() } : new(step, last, SidesOpen(), from);
 
-        NotAssessedReason SidesOpen() => senseOpen ? NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", targetName), ("sides", SidesOf(g, seatRef)))
-            : NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, ("target", targetName));
+        NotAssessedReason SideSense() => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, [("target", targetName), ("sides", SidesOf(g, seatRef)), .. NotAssessedReason.ForABed(IsBed(seat))]);
+        NotAssessedReason SidesOpen() => senseOpen ? SideSense()
+            : NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, [("target", targetName), .. NotAssessedReason.ForABed(IsBed(seat))]);
 
         var from = new List<AccessStart>();
         int best = 0; // 1 walking ground, 2 body room, 3 swept in
@@ -1482,7 +1483,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             // no allowed entry passes: the seat's physical sides decide whether the use can be lost at all
             var sides = Sides(g, seat);
             if (sides is null)
-                return strict ? new(failed, failed, NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", targetName), ("sides", SidesOf(g, seatRef))), reachedFrom)
+                return strict ? new(failed, failed, SideSense(), reachedFrom)
                               : new(null, last, null, reachedFrom);
             var open = new Dictionary<string, SeatSideOpening>(StringComparer.Ordinal);
             foreach (var sd in sides) open[sd.Side] = SideOpening(g, seatRef, sd, reach);
@@ -1653,7 +1654,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (seat && _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName),
                                         ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))),
-                                        .. Held(AccessBehaviours.SeatEntryOffWalkingGround)]);
+                                        .. Held(AccessBehaviours.SeatEntryOffWalkingGround), .. NotAssessedReason.ForABed(g.Scene.Seats.FirstOrDefault(x => x.Ref == seatRef) is { } lies && IsBed(lies))]);
         return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what narrows an NPC's way where only the strict pass is stopped"));
     }
 
@@ -1709,6 +1710,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>The calibration's own sentences for the ends of <paramref name="row"/> it holds open (turn 6 ruling 1).</summary>
     (string Name, string Value)[] Held(string row) => NotAssessedReason.HeldOpen(_cal.ForVerdict(row));
+
+    /// <summary>Whether an NPC lies on it, by the animation of its first allowed entry, as the use's own action is read.</summary>
+    static bool IsBed(AccessSeatFacts seat) => seat.Entries.Count > 0 && AccessActions.For(AccessTargetKind.Furniture, seat.Entries[0].Animation) == AccessActions.Lay;
 
     static string SidesOf(AccessNpcGround g, int seatRef) =>
         string.Join(", ", g.Scene.Seats.First(s => s.Ref == seatRef).Entries.Select(e => e.Allowed.ToString()).Distinct());
