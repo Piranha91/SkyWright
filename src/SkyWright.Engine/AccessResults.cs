@@ -104,8 +104,9 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// to the modder and never part of the identity (plan 13.18).</summary>
     public string? OriginName { get; init; }
 
-    /// <summary>What the target and its room are called in the load order the check read: the editor id and, for the target, its form key in brackets;
-    /// null in a result saved before this was kept. The names step may know better names; these tell the objects of one result apart without it.</summary>
+    /// <summary>What the target and its room are called in the load order the check read: their editor ids, without a form
+    /// key; null where there is none or the result was saved before this was kept. Two objects of one name are told apart by the use's target, which is
+    /// the reference's id and plugin (plan 13.209).</summary>
     public string? TargetName { get; init; }
     public string? PlaceName { get; init; }
 
@@ -117,9 +118,19 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// the doors NPCs come in by, and named NPCs who start elsewhere (<see cref="NotTraced"/>).</summary>
     public IReadOnlyList<string> Covers { get; init; } = [];
 
-    /// <summary>How many NPCs the verdict speaks for: the actors the use's input lists who start in its room (plan 13.70 (3)); null when the input gave
-    /// no list. Visitors no record names are never counted.</summary>
+    /// <summary>How many known NPCs the verdict speaks for: the actors the use's input lists who start in its room (plan 13.70 (3)); null when the input
+    /// gave no list. Visitors no record names are never counted, and those of <see cref="SpeaksForNotRead"/> are counted there.</summary>
     public int? SpeaksFor { get; init; }
+
+    /// <summary>How many further actors the verdict was asked of whose kind the records do not say (a levelled list picks them when the game loads, a
+    /// faction's members, a presence not read). Null beside a <see cref="SpeaksFor"/> of an earlier version, which counted them as NPCs.</summary>
+    public int? SpeaksForNotRead { get; init; }
+
+    /// <summary>The two counts in words, the same in the file's page and in the app; null when the input gave no list.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SpeaksForText => SpeaksFor is not { } known ? null
+        : SpeaksForNotRead is not { } unread ? $"{known:N0} NPC{(known == 1 ? "" : "s")}, which may include some whose kind could not be read: the earlier scan did not count them apart"
+        : $"{known:N0} known NPC{(known == 1 ? "" : "s")}" + (unread == 0 ? "" : $" and {unread:N0} whose kind could not be read");
 
     /// <summary>Creatures placed in the use's room that the verdict does not speak for and that were not judged (plan 13.70 (4)).</summary>
     public int CreaturesNotJudged { get; init; }

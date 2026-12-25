@@ -417,7 +417,13 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var elsewhere = Elsewhere(c);
         var named = Arm(AccessArms.Combined).View;
-        return r with { TargetName = FormKey.TryFactory(c.Use.Target, out var target) ? named?.Name(target) : null, PlaceName = named?.Place(c.Cell), SpeaksFor = c.Actors?.Count - elsewhere.Count, NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged };
+        var here = c.Actors?.Where(a => !elsewhere.Any(e => e.Actor == a.Actor)).ToList();
+        return r with { TargetName = PlainName(named), PlaceName = named?.Place(c.Cell) is { } place && place != c.Cell ? place : null,
+                        SpeaksFor = here?.Count(a => a.KnownNpc), SpeaksForNotRead = here?.Count(a => !a.KnownNpc), NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged };
+
+        // the view names an object "editor id (form key)", and its form key twice where it has no editor id
+        string? PlainName(IAccessArmView? view) => FormKey.TryFactory(c.Use.Target, out var t) && view?.Name(t).Replace($" ({t})", "", StringComparison.Ordinal) is { Length: > 0 } plain
+            && plain != t.ToString() ? plain : null;
     }
 
     /// <summary>For a use by the room's NPCs: those a record names for it who are not placed in the room in the combined setup.</summary>

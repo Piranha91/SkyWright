@@ -88,6 +88,9 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
 {
     public AccessNpcBodyKind Body { get; init; } = AccessNpcBodyKind.Adult;
     public string? NotReadWhy { get; init; }
+    /// <summary>Whether the records say it is an NPC who is there: false for one a levelled list picks when the game loads, the members of a
+    /// faction and one whose presence was not read. Such an actor stays in the assessment and is never counted as a known NPC.</summary>
+    public bool KnownNpc { get; init; } = true;
     /// <summary>Its race's record and that record's name, and its sex (null: not read). Equal heights do not make two bodies the same.</summary>
     public FormKey? Race { get; init; }
     public string? RaceName { get; init; }
@@ -119,7 +122,7 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
         new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
             Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
         {
-            Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy,
+            Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind == AccessSpokenForKind.Npc,
             Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,
             Sex = Kind == AccessSpokenForKind.NotRead ? null : Height?.Sex,
         };
