@@ -129,7 +129,7 @@ public class AccessCase6AlternativesTests
         // app's AccessDecisionTests (A_warning_is_decided_only_when_every_member_is_and_a_new_member_reopens_it_by_name).
         var s = new Scene("Ac6d");
         using var _s = s;
-        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && y > 128 && y < 384 && !(y > 224 && y < 288));
+        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && y > 128 && y < 384 && !(y >= 224 && y <= 288));   // the two navmesh cells that meet at y 256 are centred on 224 and 288
         s.F.Master.Wall(hall, new Vector2(544, 128), new Vector2(544, 224));
         var piece = s.L(s.F.Master.Wall(hall, new Vector2(544, 224), new Vector2(544, 288)), "middle piece");
         s.F.Master.Wall(hall, new Vector2(544, 288), new Vector2(544, 384));

@@ -73,12 +73,30 @@ public class AccessFurtherGeometryTests
     // A full-height partition at x 544 with one doorway centred at y 256 + offset. The master's doorway is 128 wide; a later
     // plugin sets one static in it whose model is two jambs leaving <width> units. The test calibration's NPC body radius is
     // 22 (44 across) and the player's 20 (40 across). The opening row (npc.corridor-gap) is open in the test file; this test alone
-    // declares the shipped row's ends for it: an opening of 24 to 44 u blocks an NPC, one of 48 u or more lets it through.
+    // declares the shipped row's ends for it, for an opening the lab saw refused. The lab's 48 u openings were walked on their centre
+    // line, which no walk over a raster states, so for a room the shipped row is open: the test below holds that.
     [Theory]
     [InlineData(48f, 0f)] [InlineData(48f, 5f)] [InlineData(48f, 11f)]
     [InlineData(36f, 0f)] [InlineData(36f, 5f)] [InlineData(36f, 11f)]
-    public void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid(float width, float offset) =>
-        A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half.Npc, width, offset);
+    public void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid(float width, float offset)
+    {
+        if (width > 44) An_opening_the_lab_walked_through_is_never_a_loss(offset, Cal.Test);
+        else A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half.Npc, width, offset);
+    }
+
+    /// <summary>An opening of 48 u, which the lab's NPC walked through on its centre line: under the shipped file and with the row open it is not
+    /// settled, wherever it sits on the grid, and never a loss.</summary>
+    [Theory]
+    [InlineData(0f, Cal.Test)] [InlineData(5f, Cal.Test)] [InlineData(11f, Cal.Test)]
+    [InlineData(0f, Cal.Shipped)] [InlineData(5f, Cal.Shipped)] [InlineData(11f, Cal.Shipped)]
+    public void An_opening_the_lab_walked_through_is_never_a_loss(float offset, Cal cal)
+    {
+        var (s, _, p) = NarrowDoorway(48, offset);
+        using var _s = s;
+        var run = s.Run(Half.Npc, cal, [s.F.Master, p]);
+        Assert.DoesNotContain(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
+        Assert.All(run.Npc.Uses.Where(u => s.InFocus(u.Use.Target)), u => Assert.Contains(u.Outcome.Kind, new[] { AccessOutcomeKind.NotAssessed, AccessOutcomeKind.Accessible }));
+    }
 
     [Theory(Skip = PlayerDeferred.Why)]
     [InlineData(48f, 0f)] [InlineData(48f, 5f)] [InlineData(48f, 11f)]
@@ -86,10 +104,9 @@ public class AccessFurtherGeometryTests
     public void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_player_half(float width, float offset) =>
         A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half.Both, width, offset);
 
-    static void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half half, float width, float offset)
+    static (Scene S, FixtureRef Chair, FixturePlugin P) NarrowDoorway(float width, float offset)
     {
         var s = new Scene("Af2");
-        using var _s = s;
         float cy = 256 + offset;
         var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && MathF.Abs(y - cy) > 64);
         s.F.Master.Wall(hall, new Vector2(544, 0), new Vector2(544, cy - 64));
@@ -102,6 +119,13 @@ public class AccessFurtherGeometryTests
              new FixtureBox(new(-8, 64 - jamb, 0), new(8, 64, 256), AccessFixture.Static)], []));
         var p = s.F.Plugin("Narrow");
         s.L(p.Place(hall, jambs, new Vector3(544, cy, 0)), "jambs");
+        return (s, chair, p);
+    }
+
+    static void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half half, float width, float offset)
+    {
+        var (s, _, p) = NarrowDoorway(width, offset);
+        using var _s = s;
         var run = s.Run(half, Cal.Test, [s.F.Master, p], calibration: BodyRows.With((AccessBehaviours.NpcCorridorGap, 48, 44)));
         var e = width > 44
             ? new Expect().Warnings(0).Npc(1, (1, Ok(Step.Completion))).Player(1, (1, Ok(Step.Completion)))
@@ -512,15 +536,20 @@ public class AccessFurtherActorsAndDoorsTests
 
     static void A_door_lost_takes_the_room_behind_it_unless_the_room_has_a_second_entrance_in(Half half, bool secondEntrance)
     {
-        var (s, _, _, _, _, p) = BuildDoorAndCellar(secondEntrance);
+        var (s, _, _, cellarDoor, _, p) = BuildDoorAndCellar(secondEntrance);
         using var _s = s;
         var run = s.Run(half, Cal.Test, [s.F.Master, p]);
-        // The NPC share of the expectation below is its "npc 0": the wall costs NPCs nothing at the hall's side of the door, whose
-        // navmesh never carried a door triangle, with or without the wall. The cellar's own second entrance from outdoors does not
-        // by itself clear the hall-side door, so both cases state the same. The check gives one NPC warning in each today, and
-        // the use it lists is not the cellar door but the hall's own outdoor door at the other end (x 8), repaired by the block.
-        // Red for the NPC lane, which settles that door's cause, its scope and the one warning.
-        if (half == Half.Npc) { s.CheckNoNpcLoss(run, judged: ["NPC-ACCESS|open|cellar door|npcs-in-room|-: AlreadyOutOfReachBefore at WalkingGroundAtUsePoint"]); return; }
+        // The cellar door itself costs NPCs nothing: the hall's navmesh never carried its door triangle, with or without the wall. An
+        // NPC who comes in by it (a follower comes through any door with the player) stands at its arrival, on the wall's east side,
+        // and no longer gets to the hall's own outdoor door at the other end. The cellar's second entrance changes neither.
+        if (half == Half.Npc)
+        {
+            s.Check(new Expect().Warnings(1).Finding($"finding OneUnit [block by {p.FileName}] npc 1 player 0" +
+                                                     $"\n  impact NPC-ACCESS|open|hall door|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by block"),
+                    run, Show.Warnings | Show.Impacts);
+            Assert.Equal(AccessOutcomeKind.AlreadyOutOfReachBefore, run.Npc.Uses.Single(u => u.Use.Target == cellarDoor.Key.ToString() && AccessActors.IsToken(u.Use.ActorOrClass)).Outcome.Kind);
+            return;
+        }
         var e = new Expect().Warnings(1);
         if (secondEntrance)
             e.Finding($"finding OneUnit [block by {p.FileName}] npc 0 player 1")
