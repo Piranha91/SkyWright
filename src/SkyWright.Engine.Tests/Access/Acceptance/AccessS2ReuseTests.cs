@@ -214,17 +214,18 @@ public class AccessS2ReuseTests
         Assert.Contains(second.Result.Uses, u => u.Cell == at.Room && u.Use.Target == chair.Key.ToString());
     }
 
-    /// <summary>A room saved before the strict body took its full width between two samples (access-model-4) is measured again, and a room saved by
-    /// this model is not.</summary>
-    [Fact]
-    public void A_room_saved_by_the_model_before_the_body_kept_its_width_between_samples_is_judged_afresh()
+    /// <summary>A room saved before the strict body took its full width between two samples (access-model-4), or before an object of no known size
+    /// withheld its room (access-model-5), is measured again, and a room saved by this model is not.</summary>
+    [Theory]
+    [InlineData("access-model-4")] [InlineData("access-model-5")]
+    public void A_room_saved_by_the_model_before_the_body_kept_its_width_between_samples_is_judged_afresh(string earlier)
     {
         var s = new Scene("S2old");
         using var _s = s; using var store = new AccessSavedRunTests.StoreDir();
         var hall = s.BuildHall();
         s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
         var b = s.F.Plugin("Base"); b.Solid(hall, new Vector3(300, 100, 0), new Vector3(32, 32, 32));
-        Run(s, [s.F.Master, b], store, input => input with { ModelVersion = "access-model-4" });
+        Run(s, [s.F.Master, b], store, input => input with { ModelVersion = earlier });
         var again = Run(s, [s.F.Master, b], store).Of(hall.Cell.ToString());
         Assert.False(again.Reused); Assert.Contains("options", again.Why);
         Assert.True(Run(s, [s.F.Master, b], store).Of(hall.Cell.ToString()).Reused);
@@ -254,5 +255,43 @@ public class AccessS2ReuseTests
             Assert.True(u.Outcome is { Kind: AccessOutcomeKind.NotAssessed, Reason: { Code: NotAssessedCode.ShapeUnread } why } && why.Parts["object"].Contains("Veil"),
                 $"{(reused ? "read back" : "judged")}: {u.Outcome.Kind} {u.Outcome.Reason?.ToString() ?? "with no reason"}");
         }
+    }
+
+    /// <summary>A marker at the top of the only ramp, whose one step passes over the bounds of a mod's object without a readable model (both ends of the step
+    /// clear of them). The use is withheld for that object, judged and read back from the saved room alike, and the same in the run the two checks are joined from. With the object
+    /// away from the ramp the use is clear.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void A_use_at_the_top_of_a_ramp_over_unread_bounds_is_withheld_for_that_object_fresh_and_read_back(bool across)
+    {
+        var s = new Scene(across ? "S2ramp" : "S2rampb");
+        using var _s = s; using var store = new AccessSavedRunTests.StoreDir();
+        var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+        var nav = NavShape.Grid(0, 0, 96, 64, -4).AddGrid(120, 0, 280, 64, 8);
+        Vector3 a = new(96, 0, -4), b = new(120, 0, 8), c = new(120, 64, 8), d = new(96, 64, -4);
+        nav.Triangles.Add((a, b, c, false)); nav.Triangles.Add((a, c, d, false));
+        m.Navmesh(room, nav);
+        var marker = s.L(m.Place(room, s.F.IdleMarker("Idle"), new Vector3(216, 40, 8)), "idle01");
+        s.Focus(marker);
+        s.L(m.Actor(room, s.F.Npc("Guest").Npc, new Vector3(40, 40, -4)), "guest");
+        var p = s.F.Plugin("Sill");
+        s.L(p.Place(room, s.F.UnreadStatic("Sill", (new Vector3(-2, -64, 0), new Vector3(2, 64, 6))), new Vector3(across ? 134 : 600, 32, 0)), "sill");
+        AccessUseResult Of(IEnumerable<AccessUseResult> uses) => Assert.Single(uses, u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is null);
+        var said = new List<string>();
+        foreach (bool reused in new[] { false, true })
+        {
+            var run = Run(s, [m, p], store);
+            Assert.Equal(reused, run.Of(room.Cell.ToString()).Reused);
+            var u = Of(run.Result.Uses);
+            if (across) Assert.True(u.Outcome is { Kind: AccessOutcomeKind.NotAssessed, Reason: { Code: NotAssessedCode.ShapeUnread } why } && why.Parts["object"].Contains("Sill"), u.Outcome.ToString());
+            else Assert.True(u.Outcome.Kind == AccessOutcomeKind.Accessible, u.Outcome.ToString());
+            said.Add(AccessJson.Write(u.Outcome));
+        }
+        Assert.Equal(said[0], said[1]);
+        var joined = s.Run(Half.Npc, Cal.Test, [m, p]);
+        var own = Of(joined.Npc.Uses);
+        Assert.Equal(said[0], AccessJson.Write(own.Outcome));
+        // the join counts the use under its reason; the words are the use's own
+        Assert.Equal(across, joined.Join.Totals.NotAssessed.ContainsKey(NotAssessedCode.ShapeUnread));
     }
 }

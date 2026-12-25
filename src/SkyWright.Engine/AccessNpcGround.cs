@@ -1012,14 +1012,11 @@ public sealed class AccessNpcGround
     /// legs from a start to the samples of its triangle are long, and a thin shape can stand between two ends that are both clear of it.</summary>
     IEnumerable<int> UnreadAlong(Vector3 a, Vector3 b, float radius)
     {
-        foreach (var u in Scene.Unread)
+        foreach (var (unread, min, max) in UnreadBounds)
         {
-            if (u.KnownBounds is not { } kb) continue;
-            var r = Scene.Refs[u.Ref];
-            var w = SpatialOverlap.ToWorld(kb, r.Position, r.Rotation, r.Scale);
-            if (w.Max.Z <= MathF.Min(a.Z, b.Z)) continue;
+            if (max.Z <= MathF.Min(a.Z, b.Z)) continue;
             float from = 0, to = 1;
-            if (Within(a.X, b.X, w.Min.X - radius, w.Max.X + radius) && Within(a.Y, b.Y, w.Min.Y - radius, w.Max.Y + radius)) yield return u.Ref;
+            if (Within(a.X, b.X, min.X - radius, max.X + radius) && Within(a.Y, b.Y, min.Y - radius, max.Y + radius)) yield return unread;
             // the part of the leg between two sides of the bounds
             bool Within(float p, float q, float low, float high)
             {
@@ -1035,15 +1032,20 @@ public sealed class AccessNpcGround
     /// an unread shape's whole bounds).</summary>
     public IEnumerable<int> UnreadAt(Vector3 p, float radius)
     {
-        foreach (var u in Scene.Unread)
+        foreach (var (unread, min, max) in UnreadBounds)
         {
-            if (u.KnownBounds is not { } kb) continue;
-            var r = Scene.Refs[u.Ref];
-            var w = SpatialOverlap.ToWorld(kb, r.Position, r.Rotation, r.Scale);
-            if (w.Max.Z <= p.Z || p.X < w.Min.X - radius || p.X > w.Max.X + radius || p.Y < w.Min.Y - radius || p.Y > w.Max.Y + radius) continue;
-            yield return u.Ref;
+            if (max.Z <= p.Z || p.X < min.X - radius || p.X > max.X + radius || p.Y < min.Y - radius || p.Y > max.Y + radius) continue;
+            yield return unread;
         }
     }
+
+    /// <summary>Where the known bounds of each object without a readable model lie in the room.</summary>
+    IReadOnlyList<(int Ref, Vector3 Min, Vector3 Max)> UnreadBounds => _unreadBounds ??= Scene.Unread.Where(u => u.KnownBounds is not null).Select(u =>
+    {
+        var at = Scene.Refs[u.Ref]; var w = SpatialOverlap.ToWorld(u.KnownBounds!.Value, at.Position, at.Rotation, at.Scale);
+        return (u.Ref, new Vector3(w.Min.X, w.Min.Y, w.Min.Z), new Vector3(w.Max.X, w.Max.Y, w.Max.Z));
+    }).ToList();
+    IReadOnlyList<(int Ref, Vector3 Min, Vector3 Max)>? _unreadBounds;
 
     /// <summary>The references a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>: those named
     /// by a stopping run of the cut along the move (<see cref="RunsAlong"/>), plus, in the strict pass, the body's column at both
@@ -1051,11 +1053,14 @@ public sealed class AccessNpcGround
     public IEnumerable<int> StoppersOn(Vector3 a, Vector3 b, AccessPass pass, int? except = null, bool unread = true)
     {
         var seen = new HashSet<int>();
-        foreach (var o in RunsAlong(a, b, pass, except).Where(r => r.Stops).SelectMany(r => r.Named))
-            if (seen.Add(o)) yield return o;
+        foreach (var o in StoppersBetween(a, b, pass, except, unread)) if (seen.Add(o)) yield return o;
         if (pass == AccessPass.Strict)
-            foreach (var o in StoppersAt(a, pass, except, unread).Concat(StoppersAt(b, pass, except, unread)).Concat(unread ? UnreadAlong(a, b, Body(pass).Radius) : [])) if (seen.Add(o)) yield return o;
+            foreach (var o in StoppersAt(a, pass, except, unread).Concat(StoppersAt(b, pass, except, unread))) if (seen.Add(o)) yield return o;
     }
+
+    /// <summary>What a body of this pass meets on the leg between two places it stands at: the one owner of that question, for the room table and for every walk.</summary>
+    IEnumerable<int> StoppersBetween(Vector3 a, Vector3 b, AccessPass pass, int? except, bool unread) =>
+        RunsAlong(a, b, pass, except).Where(r => r.Stops).SelectMany(r => r.Named).Concat(unread && pass == AccessPass.Strict ? UnreadAlong(a, b, Body(pass).Radius) : []);
 
     /// <summary>Whether a body may stand on each sample, each tested when it is first asked for.</summary>
     sealed class Footing(int samples, Func<int, bool> stands)
@@ -1288,31 +1293,89 @@ public sealed class AccessNpcGround
         return 0;
     }
 
-    /// <summary>The first object whose model could not be read that the strict body meets on its way from <paramref name="inside"/> to
-    /// <paramref name="goal"/>, or, where that ground is reached, on from it to one of <paramref name="on"/>, walked as if no such object were
-    /// there; null where even that walk does not get there, or meets none.</summary>
-    public int? UnreadOnTheWay(IReadOnlySet<int> inside, IReadOnlySet<int> goal, IReadOnlyList<Vector3> on)
+    /// <summary>One object without a readable model on each way that gets there but for such objects, the shortest way's first; each next way is
+    /// looked for with the objects already found walked as walls. One object: every way found passes it. Several: no one of them is on all.</summary>
+    public IReadOnlyList<int> UnreadOnTheWays(IReadOnlySet<int> inside, IReadOnlyList<(IReadOnlySet<int> Ground, Vector3 Stand)> ends, int? except)
     {
-        if (inside.Count == 0 || !Scene.Unread.Any(u => u.KnownBounds is not null)) return null;
+        var found = new List<int>(); var shut = new HashSet<int>();
+        while (UnreadOnTheWay(inside, ends, except, shut) is { } u && shut.Add(u)) found.Add(u);
+        return found;
+    }
+
+    /// <summary>The first object whose model could not be read that the strict body meets on its way from <paramref name="inside"/> to the ground of
+    /// one of <paramref name="ends"/> and from there to where it stands at that same end, walked as if no such object were there; null where even that
+    /// walk does not get there, or meets none. A leg to an end that a read solid stops is no way. An object of <paramref name="shut"/> is walked as a wall.</summary>
+    int? UnreadOnTheWay(IReadOnlySet<int> inside, IReadOnlyList<(IReadOnlySet<int> Ground, Vector3 Stand)> ends, int? except, IReadOnlySet<int> shut)
+    {
+        if (inside.Count == 0 || UnreadBounds.Count == 0) return null;
         const AccessPass pass = AccessPass.Strict;
-        float radius = Body(pass).Radius;
-        int Met(Vector3 a, Vector3 b) => UnreadAlong(a, b, radius).FirstOrDefault(-1);
-        if (goal.Any(inside.Contains))
-            return goal.Where(inside.Contains).Order().SelectMany(k => on.Select(to => Met(_samples[k].P, to))).FirstOrDefault(o => o >= 0, -1) is var o && o >= 0 ? o : null;
-        var rules = new AccessNpcMoveRules(Body(pass), false, pass, false, true, Solids);
-        var ok = Passable(pass, false);
-        var met = new Dictionary<int, int>(); var q = new Queue<int>(inside.Order());
-        while (q.TryDequeue(out var k))
+        // the last leg from a sample to its own end: what it meets, or closed where no leg of its own is free of read solids
+        int Last(int k)
         {
-            if (goal.Contains(k)) return met[k] >= 0 ? met[k] : null;
-            foreach (var n in MovesOf(k, rules, ok))
-                if (!inside.Contains(n) && !met.ContainsKey(n))
-                {
-                    met[n] = met.TryGetValue(k, out var had) && had >= 0 ? had : Met(_samples[k].P, _samples[n].P);
-                    q.Enqueue(n);
-                }
+            var legs = ends.Where(e => e.Ground.Contains(k) && !StoppersOn(_samples[k].P, e.Stand, pass, except, unread: false).Any()).Select(e => Met(_samples[k].P, e.Stand, shut)).ToList();
+            return legs.Contains(NoneMet) ? NoneMet : legs.FirstOrDefault(o => o >= 0, ShutMet);
+        }
+        var ground = ends.SelectMany(e => e.Ground).ToHashSet();
+        var on = WalkOnPastUnread(inside, shut);
+        for (int i = 0; i < on.Order.Count; i++)
+        {
+            int k = on.Order[i];
+            if (ground.Contains(k) && Last(k) is var last && last != ShutMet) return on.Met[k] >= 0 ? on.Met[k] : last >= 0 ? last : null;
+            Expand(on, i);
         }
         return null;
+    }
+
+    const int NoneMet = -1, ShutMet = -2;
+
+    /// <summary>The object without a readable model whose bounds the strict body meets on a leg; <see cref="ShutMet"/> where it meets one of <paramref name="shut"/>.</summary>
+    int Met(Vector3 a, Vector3 b, IReadOnlySet<int> shut)
+    {
+        int first = NoneMet;
+        foreach (var o in UnreadAlong(a, b, Body(AccessPass.Strict).Radius)) { if (shut.Contains(o)) return ShutMet; if (first < 0) first = o; }
+        return first;
+    }
+
+    /// <summary>The strict body's walk on from one reach with the objects without a readable model left out, those of <paramref name="shut"/> walked as walls: the samples
+    /// in the order they are come to, and the first such object met on the way to each. It asks nothing of a target, so every use with the same reach and the same
+    /// walls reads the one walk, each only as far as its own ground.</summary>
+    sealed class WalkOn(IReadOnlySet<int> inside, IReadOnlySet<int> shut)
+    {
+        public readonly IReadOnlySet<int> Shut = shut;
+        public readonly int Inside = inside.Count;
+        public readonly List<int> Order = [.. inside.Order()];
+        public readonly Dictionary<int, int> Met = inside.ToDictionary(k => k, _ => NoneMet);
+        public int Expanded;
+        public bool Is(IReadOnlySet<int> i, IReadOnlySet<int> s) => s.SetEquals(Shut) && (ReferenceEquals(i, inside) || i.Count == Inside && inside.All(i.Contains));
+    }
+
+    readonly List<WalkOn> _walksOn = [];
+
+    WalkOn WalkOnPastUnread(IReadOnlySet<int> inside, IReadOnlySet<int> shut)
+    {
+        if (Tabled && _walksOn.FirstOrDefault(w => w.Is(inside, shut)) is { } known) return known;
+        var walk = new WalkOn(inside, shut.ToHashSet());
+        if (Tabled) _walksOn.Add(walk);
+        return walk;
+    }
+
+    /// <summary>Takes the moves out of the walk's sample <paramref name="i"/>, once. From a sample of the reach itself only a step that meets such an object can lead
+    /// out of it: the reach holds every other one.</summary>
+    void Expand(WalkOn walk, int i)
+    {
+        if (i < walk.Expanded) return;
+        const AccessPass pass = AccessPass.Strict;
+        int k = walk.Order[i];
+        var rules = new AccessNpcMoveRules(Body(pass), false, pass, false, !Tabled || GapCrossed(0, pass), Solids);
+        var ok = Passable(pass, false);
+        bool New(int n) => !walk.Met.ContainsKey(n) && Met(_samples[k].P, _samples[n].P, walk.Shut) is var m && m != ShutMet && (i >= walk.Inside || m != NoneMet);
+        foreach (var n in Tabled ? OutOf(k, rules, ok, New) : MovesOf(k, rules, ok))
+            if (!walk.Met.ContainsKey(n) && Met(_samples[k].P, _samples[n].P, walk.Shut) is var here && here != ShutMet)
+            {
+                walk.Met[n] = walk.Met[k] >= 0 ? walk.Met[k] : here;
+                walk.Order.Add(n);
+            }
+        walk.Expanded = i + 1;
     }
 
     /// <summary>The solids standing on the edge of <paramref name="inside"/> (a reach of this pass): those on a neighbouring sample
@@ -1469,8 +1532,8 @@ public sealed class AccessNpcGround
     }
 
     /// <summary>The moves out of a node of the room table: a sample's steps to its neighbours, into the strips of thin walking
-    /// ground it enters and across gaps; a strip's ways out. The samples led to are those <see cref="MovesOf"/> gives.</summary>
-    int[] OutOf(int node, AccessNpcMoveRules rules, Footing ok)
+    /// ground it enters and across gaps; a strip's ways out. The samples led to are those <see cref="MovesOf"/> gives, of the neighbours only those <paramref name="wanted"/> (null: all).</summary>
+    int[] OutOf(int node, AccessNpcMoveRules rules, Footing ok, Func<int, bool>? wanted = null)
     {
         var pass = rules.Body.Pass;
         if (node >= _samples.Count) return [.. ExitsOf(node - _samples.Count, pass, rules.Unread, ok)];
@@ -1480,11 +1543,11 @@ public sealed class AccessNpcGround
         var to = new List<int>(6);
         foreach (var n in Neighbours(node))
         {
-            if (!ok[n]) continue;
+            if (wanted?.Invoke(n) == false || !ok[n]) continue;
             work.Tested();
             var t = _samples[n];
             // both ends are footing already: what is left to test is the line between them
-            if (MathF.Abs(t.P.Z - s.P.Z) <= rules.Body.StepUp && MayStep(node, n, rules.Links) && !RunsAlong(s.P, t.P, pass).Any(r => r.Stops)) to.Add(n);
+            if (MathF.Abs(t.P.Z - s.P.Z) <= rules.Body.StepUp && MayStep(node, n, rules.Links) && !StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any()) to.Add(n);
         }
         if (rules.Strips)
         {
@@ -1505,7 +1568,7 @@ public sealed class AccessNpcGround
 
     /// <summary>Roughly how many bytes the room's samples, tables and body tests take (their entries by their sizes; the
     /// scene's own collision and navmesh are not counted).</summary>
-    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _reach.Values.Sum(v => v.Count * 16L);
+    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L);
 
     /// <summary>The pieces, samples grouped and moves kept of the default rules of a pass in this ground's room table.</summary>
     public (int Pieces, int Samples, long Moves) TableSize(AccessPass pass) =>

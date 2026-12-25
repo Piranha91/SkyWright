@@ -90,7 +90,23 @@ public sealed record AccessSceneRef(int Index, FormKey Key, string Plugin, FormK
                                     IReadOnlyList<string> Layers);
 
 /// <summary>A shape the scene could not read, with why and what is known of its extent (null: none, so it is unbounded).</summary>
-public sealed record AccessUnreadShape(int Ref, string What, string Why, Aabb? KnownBounds);
+public sealed record AccessUnreadShape(int Ref, string What, string Why, Aabb? KnownBounds)
+{
+    /// <summary>Why <see cref="KnownBounds"/> is null, in words: the record gives no size, or one of zero.</summary>
+    public string? NoSize { get; init; }
+
+    /// <summary>What a record's bounds say of an object whose model could not be read: nothing where it gives none, nothing where the two corners
+    /// are the same point (all zero, as a record made without a size has them), else the span between them; a panel flat in one direction is a span.</summary>
+    public static (Aabb? Span, string? NoSize) SizeOf((Vector3 Min, Vector3 Max)? bounds) => bounds switch
+    {
+        null => (null, "its record gives no size"),
+        { } b when b.Min == b.Max => (null, "its record gives a size of zero"),
+        { } b => (Aabb.Empty.Add(b.Min).Add(b.Max), null),
+    };
+
+    internal static AccessUnreadShape Of(int r, string what, string why, AccessBaseRecord b) =>
+        SizeOf(b.Bounds) is var (span, none) ? new(r, what, why, span) { NoSize = none } : throw new InvalidOperationException();
+}
 
 /// <summary>A navcut box: a reference on a layer that cuts the navmesh, with its world box.</summary>
 public sealed record AccessNavcut(int Ref, uint Layer, Aabb World);
@@ -218,12 +234,12 @@ public static class AccessSceneBuilder
                         foreach (var box in f.Collision) { layers.Add(box.Layer); AddBox(tris, idx, box, W); }
                         foreach (var t in f.Triangles) { layers.Add(t.Layer); tris.Add(new AccessWorldTriangle(W(t.A), W(t.B), W(t.C), idx, t.Layer)); }
                         if (!f.CollisionComplete)
-                            unread.Add(new AccessUnreadShape(idx, read.Path, "part of its collision could not be read", Bounds(b)));
+                            unread.Add(AccessUnreadShape.Of(idx, read.Path, "part of its collision could not be read", b));
                     }
                     else
                     {
                         state = AccessShapeState.Unread;
-                        unread.Add(new AccessUnreadShape(idx, read.Path, read.UnreadWhy ?? "the model could not be read", Bounds(b)));
+                        unread.Add(AccessUnreadShape.Of(idx, read.Path, read.UnreadWhy ?? "the model could not be read", b));
                     }
                 }
             }
@@ -258,9 +274,6 @@ public static class AccessSceneBuilder
     }
 
     static Vector3 V(Vec3 v) => new(v.X, v.Y, v.Z);
-
-    static Aabb? Bounds(AccessBaseRecord b) => b.Bounds is { } x
-        ? Aabb.Empty.Add(x.Min).Add(x.Max) : null;
 
     static Aabb WorldBox(List<AccessWorldTriangle> tris, int idx, PlacedRef r, AccessBaseRecord? b)
     {

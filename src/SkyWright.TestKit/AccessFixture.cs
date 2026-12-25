@@ -607,18 +607,25 @@ public sealed partial class AccessFixture
     }
 
     /// <summary>A static whose model is not in <see cref="Meshes"/> (its shape cannot be read); with
-    /// <paramref name="bounds"/> its record states object bounds (min, max), without them its size is unknown.</summary>
+    /// <paramref name="bounds"/> its record states object bounds (min, max); without them its record states a size of zero, as the library writes it.</summary>
     public FormKey UnreadStatic(string name, (Vector3 Min, Vector3 Max)? bounds)
     {
         var s = new Static(BaseKey(), Rel) { EditorID = _prefix + name, Model = new Model { File = $"{_prefix.ToLowerInvariant()}\\unread_{name.ToLowerInvariant()}.nif" } };
         if (bounds is { } b)
-            s.ObjectBounds = new ObjectBounds { First = new P3Int16((short)b.Min.X, (short)b.Min.Y, (short)b.Min.Z), Second = new P3Int16((short)b.Max.X, (short)b.Max.Y, (short)b.Max.Z) };
+            s.ObjectBounds = BoundsOf(b);
         return AddBase(s);
     }
 
     /// <summary>A static whose model the table holds as given (a bridge, a ledge, a shutter of any shape).</summary>
-    public FormKey StaticOf(string name, FixtureMesh mesh) =>
-        AddBase(new Static(BaseKey(), Rel) { EditorID = _prefix + name, Model = new Model { File = Mesh(name.ToLowerInvariant(), mesh) } });
+    public FormKey StaticOf(string name, FixtureMesh mesh, (Vector3 Min, Vector3 Max)? bounds = null)
+    {
+        var s = new Static(BaseKey(), Rel) { EditorID = _prefix + name, Model = new Model { File = Mesh(name.ToLowerInvariant(), mesh) } };
+        if (bounds is { } b) s.ObjectBounds = BoundsOf(b);
+        return AddBase(s);
+    }
+
+    static ObjectBounds BoundsOf((Vector3 Min, Vector3 Max) b) =>
+        new() { First = new P3Int16((short)b.Min.X, (short)b.Min.Y, (short)b.Min.Z), Second = new P3Int16((short)b.Max.X, (short)b.Max.Y, (short)b.Max.Z) };
 
     /// <summary>A seat: a furniture base whose model has a 48 x 48 x 40 u body (on <paramref name="layer"/>) and the given
     /// entries; by default one front entry at the seat point with heading 0, in the form of NobleChair02.nif's marker

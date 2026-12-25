@@ -676,7 +676,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (m.Generous!.Failed is not null && ps.NoPlaceWhy is { } unknown)
             return new(kind, from.Key, to, AccessComparisonVerdict.Open, null, ps.Failed, unknown);
         if (m.Generous!.Failed is null)
-            return new(kind, from.Key, to, AccessComparisonVerdict.Open, null, ps.Failed, ps.Why);
+            return new(kind, from.Key, to, AccessComparisonVerdict.Open, null, ps.Failed, cg.Failed is not null && ps.Why is { Code: NotAssessedCode.ShapeUnboundedInCell } unsized
+                ? NotAssessedReason.Of(unsized.Code, [.. unsized.Parts.Select(p => (p.Key, p.Value)), ("then", from.Mods.Count > 0 ? $"with {string.Join(" and ", from.Mods)} alone" : "before these mods")]) : ps.Why);
         return kind == AccessComparisonKind.ViableVersion
             ? new(kind, from.Key, to, AccessComparisonVerdict.NoPreviousUse, NoPreviousUseKind.MeasuredFailure, ps.Failed)
             : new(kind, from.Key, to, AccessComparisonVerdict.NoLoss, null, ps.Failed);
@@ -883,6 +884,18 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (pass == AccessPass.Generous) return followStopped.ContainsKey(AccessPass.Generous) ? r with { Failed = null } : r;
             return (followStopped.GetValueOrDefault(AccessPass.Strict) ?? followStopped.GetValueOrDefault(AccessPass.Generous)) is { } stop ? r with { Why = stop } : r;
         }
+        // nothing is called clear through space the check could not read: an object without a readable model or a known size may stand anywhere
+        // in its room, so a walk that gets there, through every room it was followed in, is not settled
+        NpcStepResult ClearOfUnsized(NpcStepResult r)
+        {
+            if (r.Failed is not null) return r;
+            var rooms = _legs.TryGetValue((arm, use.ToString(), AccessPass.Strict), out var leg) ? leg.Way.Reached.Keys.Append(cell!).Distinct() : [cell!];
+            foreach (var room in rooms)
+                if ((room == cell ? ground : Ground(arm, room, leg.Who))?.Scene is { } at && at.Unread.FirstOrDefault(u => u.KnownBounds is null) is { } u)
+                    return r with { Failed = r.Last, Why = NotAssessedReason.Of(NotAssessedCode.ShapeUnboundedInCell, ("object", view.Name(at.Refs[u.Ref].Key)), ("mod", at.Refs[u.Ref].Plugin),
+                        ("file", u.What), ("why", u.Why), ("size", u.NoSize ?? "its size is not known"), ("place", view.Place(room)), ("target", view.Name(target))) };
+            return r;
+        }
         NotAssessedReason? missingNavmesh = null; bool navmeshAsked = false;
         NotAssessedReason? MissingNavmesh()
         {
@@ -896,7 +909,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 .. row.Open is { } said ? [(NotAssessedReason.HeldPart, said)] : Array.Empty<(string, string)>()]);   // a yes/no row has no held end: its open answer is the sentence
         }
         var wide = One(AccessPass.Generous);
-        return new(null, One(AccessPass.Strict) with
+        return new(null, ClearOfUnsized(One(AccessPass.Strict)) with
         {
             NeverCameIn = neverCameIn, NoPlace = noPlace, NoPlaceWhy = wide.Failed is not null && noPlace.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), noPlace)) : null,
             Covered = covered, CoveredWhy = wide.Failed is not null && covered.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), covered)) : null,
@@ -1149,8 +1162,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>The walking ground at the seat's entries themselves: within the entry band, or the nearest where the band is open, since an open
     /// band makes every place of the room one the seat may be used from.</summary>
-    HashSet<int> GroundAt(AccessNpcGround g, List<SeatApproach> stands) =>
-        stands.SelectMany(a => float.IsInfinity(BandOf(AccessPass.Generous)) ? Nearest(g, a.Edge) : Near(g, a.Edge, BandOf(AccessPass.Generous), g.Body(AccessPass.Generous).StepUp)).ToHashSet();
+    HashSet<int> GroundAt(AccessNpcGround g, List<SeatApproach> stands) => stands.SelectMany(a => GroundAt(g, a)).ToHashSet();
+
+    IEnumerable<int> GroundAt(AccessNpcGround g, SeatApproach a) =>
+        float.IsInfinity(BandOf(AccessPass.Generous)) ? Nearest(g, a.Edge) : Near(g, a.Edge, BandOf(AccessPass.Generous), g.Body(AccessPass.Generous).StepUp);
+
+    /// <summary>The unread object whose bounds alone stop the strict body at an entry's stand or on its way into the seat; null where a read solid
+    /// stops it there, whatever the bounds say.</summary>
+    static AccessUnreadShape? BoundsAlone(AccessNpcGround g, SeatApproach a, int stopper, int seatRef) =>
+        g.Scene.Unread.FirstOrDefault(x => x.Ref == stopper && x.KnownBounds is not null) is { } shape
+        && !g.StoppersOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), AccessPass.Strict, seatRef, unread: false).Contains(stopper) ? shape : null;
 
     /// <summary>The same as a question about one sample: whether the seat is used from it.</summary>
     Func<int, bool>? UseHere(AccessNpcGround g, List<SeatApproach> stands, AccessPass pass)
@@ -1479,6 +1500,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
         var from = new List<AccessStart>();
         int best = 0; // 1 walking ground, 2 body room, 3 swept in
+        SeatApproach? works = null;   // the first entry the body gets all the way into
         var blocked = new List<(SeatApproach A, int Stopper, int Got)>();
         foreach (var a in stands)
         {
@@ -1493,7 +1515,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 stop = strict ? g.StoppersOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), pass, seatRef).FirstOrDefault(-1) : -1;
                 if (stop < 0) got = 3;
             }
-            if (got < 3) blocked.Add((a, stop, got));
+            if (got < 3) blocked.Add((a, stop, got)); else works ??= a;
             if (got > best) { best = got; from.Clear(); }
             if (got == best) from.AddRange(by);
         }
@@ -1501,9 +1523,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (best == 3)
         {
             // a lost front approach with another entry still working is a note on the use (plan 2.5 step 6, 11.7)
-            var works = stands.First(a => !blocked.Any(b => b.A == a) && reached.Any(r => g.Reaches(r.Reach, a.Edge, BandOf(pass), g.Body(pass).StepUp)));
-            var notes = blocked.Where(b => b.A.Side == "front" && b.Stopper >= 0 && works.Side != "front")
-                               .Select(b => AccessSentences.SeatFrontBlockedSideOpen(view.Name(g.Scene.Refs[b.Stopper].Key), targetName, works.Side).Text).Take(1).ToList();
+            var notes = blocked.Where(b => b.A.Side == "front" && b.Stopper >= 0 && works!.Side != "front")
+                               .Select(b => (strict && BoundsAlone(g, b.A, b.Stopper, seatRef) is not null
+                                   ? AccessSentences.SeatFrontUnreadSideOpen(view.Name(g.Scene.Refs[b.Stopper].Key), targetName, works!.Side)
+                                   : AccessSentences.SeatFrontBlockedSideOpen(view.Name(g.Scene.Refs[b.Stopper].Key), targetName, works!.Side)).Text).Take(1).ToList();
             return new(null, last, null, reachedFrom) { Notes = notes };
         }
         var failed = best switch { 0 => GroundAtUse() ? AccessStep.OnTheWay : AccessStep.WalkingGroundAtUsePoint, 1 => AccessStep.BodyRoomAtEntry, _ => AccessStep.SweepIntoSeat };
@@ -1530,6 +1553,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         bool gets = stands.Any(a => reach[AccessPass.Generous].Any(r => g.Reaches(r.Reach, a.Edge, BandOf(AccessPass.Generous), g.Body(AccessPass.Generous).StepUp)));
         if (best == 0 && (!gets || Sides(g, seat) is { } all && all.All(sd => g.StoppersAt(sd.Stand, pass, seatRef, unread: false).Any())))
             first = stands.Select(a => ((SeatApproach, int)?)(a, g.StoppersAt(a.Stand, pass, seatRef).FirstOrDefault(-1))).FirstOrDefault(x => x!.Value.Item2 >= 0);
+        // the bounds of an object whose model could not be read say where it may be, and nothing of a solid there or of the room it leaves
+        if (strict && first is { } at0 && BoundsAlone(g, at0.Item1, at0.Item2, seatRef) is { } shape)
+            return new(failed, failed, NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(g.Scene.Refs[shape.Ref].Key)), ("mod", g.Scene.Refs[shape.Ref].Plugin), ("file", shape.What), ("why", shape.Why),
+                       ("side", at0.Item1.Side), ("target", targetName)), reachedFrom);
         if (first is { } fb)
         {
             // no allowed entry passes: the seat's physical sides decide whether the use can be lost at all
@@ -1625,9 +1652,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         string place = view.Place(g.Scene.Cell.ToString());
         var strictNow = reachWith(AccessPass.Strict, null, false, true);
         // an object whose model could not be read is named only where the walk gets there with such objects left out, by the one that way meets
-        if (g.UnreadOnTheWay(strictNow, GroundAt(g, stands), stands.Select(a => a.Stand).ToList()) is { } veiled)
+        if (g.UnreadOnTheWays(strictNow, stands.Select(a => ((IReadOnlySet<int>)GroundAt(g, a).ToHashSet(), a.Stand)).ToList(), seatRef) is { Count: > 0 } veiled)
         {
-            var u = g.Scene.Unread.First(x => x.Ref == veiled && x.KnownBounds is not null);
+            if (veiled.Count > 1)
+                return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("target", targetName), ("objects", string.Join("; ", veiled.Take(5).Select(v => $"{view.Name(g.Scene.Refs[v].Key)} from {g.Scene.Refs[v].Plugin}"))
+                    + (veiled.Count > 5 ? $"; and {veiled.Count - 5} more" : "")));
+            var u = g.Scene.Unread.First(x => x.Ref == veiled[0] && x.KnownBounds is not null);
             return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(g.Scene.Refs[u.Ref].Key)), ("file", u.What), ("why", u.Why), ("target", targetName));
         }
         // a stored link removed where the triangles still share the edge: the strict body gets there with the generous links

@@ -229,6 +229,252 @@ public class AccessFurtherGeometryTests
         else Assert.True(got == says && (!says.Contains("Shape") || u.Outcome.Reason!.Parts["object"].Contains("Veil")), line);
     }
 
+    /// <summary>What a record's bounds say of an object without a readable model, in three states: no size, a size of zero, a span. A panel flat in one
+    /// direction is a span.</summary>
+    [Fact]
+    public void A_records_bounds_are_no_size_a_size_of_zero_or_a_span()
+    {
+        Assert.Equal((null, "its record gives no size"), AccessUnreadShape.SizeOf(null));
+        Assert.Equal((null, "its record gives a size of zero"), AccessUnreadShape.SizeOf((Vector3.Zero, Vector3.Zero)));
+        var flat = AccessUnreadShape.SizeOf((new(0, -128, 0), new(0, 128, 200)));
+        Assert.Null(flat.NoSize); Assert.Equal((0f, 256f, 200f), (flat.Span!.Value.Max.X - flat.Span.Value.Min.X, flat.Span.Value.Max.Y - flat.Span.Value.Min.Y, flat.Span.Value.Max.Z - flat.Span.Value.Min.Z));
+    }
+
+    /// <summary>An object whose model could not be read and whose record gives a size of zero may stand anywhere: nothing in its room is called clear,
+    /// wherever it is placed. A flat panel is as large as its record says, and stops the walk only where it is.</summary>
+    [Theory]
+    [InlineData("size of zero, across", NotAssessedCode.ShapeUnboundedInCell)]
+    [InlineData("size of zero, off the way", NotAssessedCode.ShapeUnboundedInCell)]
+    [InlineData("flat panel, across", NotAssessedCode.ShapeUnread)]
+    [InlineData("flat panel, off the way", null)]
+    public void An_unread_object_of_no_known_size_leaves_nothing_in_its_room_clear(string what, NotAssessedCode? says)
+    {
+        bool off = what.EndsWith("off the way");
+        var u = ToTheMarker((s, room, m, p) => s.L(p.Place(room, s.F.UnreadStatic("Veil", what.StartsWith("flat") ? (new Vector3(0, off ? -8 : -128, 0), new Vector3(0, off ? 8 : 128, 200)) : null),
+            new Vector3(104, off ? 236 : 128, 0)), "veil"), out string line);
+        if (says is null) Assert.True(u.Outcome.Kind == AccessOutcomeKind.Accessible, line);
+        else Assert.True((u.Outcome.Kind, u.Outcome.Reason?.Code) == (AccessOutcomeKind.NotAssessed, says) && u.Outcome.Reason!.Parts["object"].Contains("Veil"), line);
+        if (says == NotAssessedCode.ShapeUnboundedInCell)
+        {
+            Assert.Contains("could not be read", u.Outcome.Reason!.Sentence); Assert.Contains("its record gives a size of zero, so how far it reaches is not known", u.Outcome.Reason.Sentence);
+            Assert.Contains("the check cannot say that the way to", u.Outcome.Reason.Sentence);
+        }
+    }
+
+    /// <summary>A mod's wall closes the only way. Where an object of no known size stood in the room before as well, whether anyone got there before is
+    /// not known: no loss, no repair and no blame. Where the mod brought that object too, the loss stands on what was read.</summary>
+    [Theory]
+    [InlineData("before as well")] [InlineData("with the wall")] [InlineData("wall before as well")]
+    public void An_object_of_no_known_size_leaves_a_loss_standing_only_where_it_came_with_it(string when)
+    {
+        var u = ToTheMarker((s, room, m, p) =>
+        {
+            s.L((when == "with the wall" ? p : m).Place(room, s.F.UnreadStatic("Lump", null), new Vector3(300, 236, 0)), "lump");
+            s.L((when == "wall before as well" ? m : p).Solid(room, new Vector3(240, 128, 0), new Vector3(32, 256, 200)), "wall");
+            if (when == "wall before as well") p.Solid(room, new Vector3(480, 220, 0), new Vector3(16, 16, 16));
+        }, out string line);
+        if (when == "with the wall") { Assert.True(u.Outcome.Kind == AccessOutcomeKind.Lost, line); return; }
+        if (when == "wall before as well") { Assert.True(u.Outcome.Kind == AccessOutcomeKind.AlreadyOutOfReachBefore, line); return; }
+        Assert.True((u.Outcome.Kind, u.Outcome.Reason?.Code) == (AccessOutcomeKind.NotAssessed, NotAssessedCode.ShapeUnboundedInCell), line);
+        Assert.Matches("NPCs cannot get to .* now\\. Whether they got there before these mods is not known, because that object could not be read\\.", u.Outcome.Reason!.Sentence);
+        Assert.Empty(u.Repairs); Assert.Empty(u.Needed);
+    }
+
+    /// <summary>The bounds of an object without a readable model say where it may be. Across a chair's one entry they withhold the sit and claim
+    /// no solid and no width; the same box read says what stands there.</summary>
+    [Fact]
+    public void Unread_bounds_across_a_chairs_entry_are_not_said_to_be_an_object_standing_there()
+    {
+        NotAssessedReason Of(bool read)
+        {
+            using var s = new Scene("Af6");
+            var hall = s.BuildHall();
+            var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+            s.Focus(chair);
+            var p = s.F.Plugin("Cupboard");
+            var (low, high) = (new Vector3(-48, -20, 0), new Vector3(48, 20, 180));
+            s.L(p.Place(hall, read ? s.F.StaticOf("Box", new FixtureMesh([new FixtureBox(low, high, AccessFixture.Static)], [])) : s.F.UnreadStatic("Box", (low, high)),
+                new Vector3(chair.Position.X, chair.Position.Y - 56, 0)), "box");
+            var u = Assert.Single(s.Run(Half.Npc, Cal.Test, [s.F.Master, p]).Npc.Uses, u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is null);
+            Assert.True(u.Outcome.Kind == AccessOutcomeKind.NotAssessed, AccessHeadRoomTests.Line(s, u));
+            return u.Outcome.Reason!;
+        }
+        var loaded = Of(true); var bounds = Of(false);
+        Assert.Equal(NotAssessedCode.SeatOpenSideUnmeasured, loaded.Code);
+        Assert.Equal(NotAssessedCode.ShapeUnread, bounds.Code);
+        Assert.Contains("its bounds lie across the front entry of", bounds.Sentence);
+        Assert.DoesNotContain("stands", bounds.Sentence); Assert.False(bounds.Parts.ContainsKey("width"));
+    }
+
+    /// <summary>A chair with a front and a left entry, 200 units clear of the wall on its left. A read box across the front is said to stand there; the bounds of a box
+    /// whose model could not be read are said to lie there. Both leave the use clear, by the left: with a read box at the left stand as well, it is clear no more.</summary>
+    [Theory]
+    [InlineData(true, false)] [InlineData(false, false)] [InlineData(true, true)] [InlineData(false, true)]
+    public void Unread_bounds_across_the_front_of_a_chair_used_from_its_left_are_said_as_bounds(bool read, bool leftClosed)
+    {
+        var u = TwoSided((s, hall, chair, p) =>
+        {
+            var (low, high) = (new Vector3(-40, -8, 0), new Vector3(40, 8, 180));
+            s.L(p.Place(hall, read ? s.F.StaticOf("Box", new FixtureMesh([new FixtureBox(low, high, AccessFixture.Static)], [])) : s.F.UnreadStatic("Box", (low, high)),
+                chair + new Vector3(0, -48, 0)), "box");
+            // the seated actor faces south, so their left is the way x grows
+            if (leftClosed) s.L(p.Solid(hall, chair + new Vector3(48, 0, 0), new Vector3(16, 48, 180)), "left box");
+        }, out string line);
+        if (leftClosed) { Assert.True(u.Outcome.Kind != AccessOutcomeKind.Accessible, line); Assert.Empty(u.Notes); return; }
+        Assert.True(u.Outcome.Kind == AccessOutcomeKind.Accessible, line);
+        string note = Assert.Single(u.Notes);
+        Assert.Contains("the space on its left is still open", note, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(read, note.Contains("stands in front of")); Assert.Equal(!read, note.Contains("could not be read; its bounds lie across the front of"));
+    }
+
+    /// <summary>A ramp whose one step from (8, y, 0) to (24, y, 8) passes over the bounds of an object without a readable model, x 36..40 and 6 high: the lower end stands 28 units
+    /// short of them and the upper end above them, so only the step between meets them. The room table and a walk that tests each move apart both
+    /// refuse it, up and down; with such objects left out, and with the bounds moved away, both take it.</summary>
+    [Theory]
+    [InlineData(true, false)] [InlineData(true, true)] [InlineData(false, false)] [InlineData(false, true)]
+    public void A_step_up_a_ramp_over_unread_bounds_is_refused_by_the_table_as_by_the_walk(bool table, bool down)
+    {
+        foreach (bool across in new[] { true, false })
+        {
+            using var s = new Scene(across ? "Afa" : "Afb");
+            var room = s.L(s.F.Room("Ramp"));
+            var nav = NavShape.Grid(24, 0, 120, 64, 8);
+            Vector3 a = new(0, 0, -4), b = new(24, 0, 8), c = new(24, 64, 8), d = new(0, 64, -4);
+            nav.Triangles.Add((a, b, c, false)); nav.Triangles.Add((a, c, d, false));
+            s.F.Master.Navmesh(room, nav);
+            s.F.Master.Place(room, s.F.UnreadStatic("Sill", (new Vector3(-2, -64, 0), new Vector3(2, 64, 6))), new Vector3(across ? 38 : 400, 32, 0));
+            var scene = new FixtureSceneSource(s, [s.F.Master], []).Build(AccessArms.Combined, []).View!.Scene(room.Cell.ToString())!;
+            var g = new AccessNpcGround(scene, Scene.Calibration(Cal.Test)) { Table = table };
+            int low = Enumerable.Range(0, g.Samples.Count).Single(k => g.Samples[k].P is { X: 8, Y: 24 }), high = Enumerable.Range(0, g.Samples.Count).Single(k => g.Samples[k].P is { X: 24, Y: 24 });
+            Assert.Equal(0, g.Samples[low].P.Z, 0.001f); Assert.Equal(8, g.Samples[high].P.Z, 0.001f);
+            Assert.Empty(g.StoppersAt(g.Samples[low].P, AccessPass.Strict)); Assert.Empty(g.StoppersAt(g.Samples[high].P, AccessPass.Strict));
+            var (from, to) = down ? (high, low) : (low, high);
+            Assert.True(g.Reach([from], AccessPass.Strict, unread: false).Contains(to), "the step is not open with such objects left out");
+            Assert.Equal(!across, g.Reach([from], AccessPass.Strict).Contains(to));
+        }
+    }
+
+    /// <summary>An unread post is named only on a leg from a piece of ground to the end that ground belongs to, and only where no read solid stops that leg.
+    /// "another end": the leg to its own end is walled off, and the post lies toward the stand of an end whose ground is beyond the wall. "beyond a wall": the
+    /// post lies on the leg to its own end, behind a read wall. "its own": no wall, and the post on that leg.</summary>
+    [Theory]
+    [InlineData("another end", false)] [InlineData("beyond a wall", false)] [InlineData("its own", true)]
+    public void An_unread_object_is_named_only_on_a_leg_to_the_end_that_ground_belongs_to(string where, bool isNamed)
+    {
+        using var s = new Scene("Af4");
+        var room = RealShapes.Plain(s, "Room");
+        const float mid = RealShapes.RoomX / 2, y = 136;
+        if (where != "its own") s.F.Master.Solid(room, new Vector3(mid, RealShapes.RoomY / 2, 0), new Vector3(8, RealShapes.RoomY, 200));
+        var post = s.F.Master.Place(room, s.F.UnreadStatic("Post", (new Vector3(-2, -2, 0), new Vector3(2, 2, 200))), where == "another end" ? new Vector3(mid - 40, y - 48, 0) : new Vector3(mid + 40, y, 0));
+        var g = RealShapes.Ground(s, room);
+        int At(float x, float y1) => Enumerable.Range(0, g.Samples.Count).MinBy(k => Vector2.DistanceSquared(new(g.Samples[k].P.X, g.Samples[k].P.Y), new(x, y1)));
+        int near = At(mid - 40, y), far = At(mid + 40, y - 96);
+        var ends = new List<(IReadOnlySet<int>, Vector3)> { (new HashSet<int> { near }, new Vector3(mid + 80, y, 0)) };
+        if (where == "another end") ends.Add((new HashSet<int> { far }, new Vector3(mid - 40, y - 96, 0)));
+        var named = g.UnreadOnTheWays(new HashSet<int> { near }, ends, null);
+        Assert.Equal(isNamed ? [post.Key] : [], named.Select(i => g.Scene.Refs[i].Key));
+    }
+
+    static AccessUseResult TwoSided(Action<Scene, FixtureRoom, Vector3, FixturePlugin> place, out string line)
+    {
+        using var s = new Scene("Af5");
+        var hall = s.BuildHall();
+        var at = new Vector3(800, 440, 0);
+        var chair = s.Chairs(hall, 1, at.X, at.X, at.Y, s.F.Chair("Two", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front, Left")]))[0];
+        s.Focus(chair);
+        var p = s.F.Plugin("Pieces");
+        place(s, hall, chair.Position, p);
+        var u = Assert.Single(s.Run(Half.Npc, Cal.Test, [s.F.Master, p]).Npc.Uses, u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is null);
+        line = AccessHeadRoomTests.Line(s, u);
+        return u;
+    }
+
+    /// <summary>Two ways, each past another object without a readable model: both are named and neither is said to be on the only way. One way: it is.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void Two_ways_past_two_unread_objects_name_both(bool two)
+    {
+        var u = ToTheMarker((s, room, m, p) =>
+        {
+            // a block in the middle leaves a way north and a way south of it
+            s.L(p.Solid(room, two ? new Vector3(240, 128, 0) : new Vector3(240, 176, 0), two ? new Vector3(32, 64, 200) : new Vector3(32, 160, 200)), "block");
+            s.L(p.Place(room, s.F.UnreadStatic("South", (new Vector3(-8, -48, 0), new Vector3(8, 48, 200))), new Vector3(240, 48, 0)), "south");
+            if (two) s.L(p.Place(room, s.F.UnreadStatic("North", (new Vector3(-8, -48, 0), new Vector3(8, 48, 200))), new Vector3(240, 208, 0)), "north");
+        }, out string line);
+        Assert.True((u.Outcome.Kind, u.Outcome.Reason?.Code) == (AccessOutcomeKind.NotAssessed, NotAssessedCode.ShapeUnread), line);
+        string says = u.Outcome.Reason!.Sentence;
+        Assert.Contains("South", says);
+        Assert.Equal(two, says.Contains("North")); Assert.Equal(!two, says.Contains("the only way to"));
+    }
+
+    /// <summary>Three parts of a room in a row with a guest in the middle one, each side part behind an object without a readable model and with a marker in it. Each
+    /// marker's row names its own object. With <paramref name="other"/>, an NPC in the east part has the west marker as their task: they meet the east object first,
+    /// and their row names that one, though the target is the same.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Uses_of_one_room_each_name_the_unread_object_on_their_own_way(bool other)
+    {
+        using var s = new Scene("Af8");
+        var m = s.F.Master;
+        var room = s.L(s.F.Room("Room"));
+        m.Floor(room, 0, 0, 640, 256);
+        m.Navmesh(room, NavShape.Grid(0, 0, 640, 256, 0, 256));
+        var west = s.L(m.Place(room, s.F.IdleMarker("West"), new Vector3(72, 136, 0)), "west"); var east = s.L(m.Place(room, s.F.IdleMarker("East"), new Vector3(568, 136, 0)), "east");
+        s.Focus(west, east);
+        s.L(m.Actor(room, s.F.Npc("Guest").Npc, new Vector3(328, 136, 0)), "guest");
+        if (other) s.L(m.Actor(room, s.F.Npc("Other", west).Npc, new Vector3(568, 200, 0)), "other");
+        var p = s.F.Plugin("Veil");
+        foreach (var (x, name) in new[] { (200f, "WestVeil"), (440f, "EastVeil") })
+            s.L(p.Place(room, s.F.UnreadStatic(name, (new Vector3(-8, -128, 0), new Vector3(8, 128, 200))), new Vector3(x, 128, 0)), name);
+        var uses = s.Run(Half.Npc, Cal.Test, [m, p]).Npc.Uses.Where(u => s.InFocus(u.Use.Target)).ToList();
+        string Named(FixtureRef target, bool own) => uses.Single(u => u.Use.Target == target.Key.ToString() && AccessActors.IsToken(u.Use.ActorOrClass) != own).Outcome is { Reason: { Code: NotAssessedCode.ShapeUnread } r } ? r.Parts["object"] : "-";
+        Assert.Contains("WestVeil", Named(west, false));
+        if (other) Assert.Contains("EastVeil", Named(west, true));
+        else Assert.Contains("EastVeil", Named(east, false));
+    }
+
+    /// <summary>The same three parts asked on one ground, one question after another: from the middle and from the east part to the west end, and from the middle to the
+    /// east end. Each names the object met first on its own way, whatever was asked before, and again when it is asked twice.</summary>
+    [Fact]
+    public void One_grounds_questions_from_different_places_do_not_answer_each_other()
+    {
+        using var s = new Scene("Afc");
+        var room = s.L(s.F.Room("Room"));
+        s.F.Master.Navmesh(room, NavShape.Grid(0, 0, 640, 256, 0, 256));
+        var veils = new[] { 200f, 440f }.Select((x, i) => s.F.Master.Place(room, s.F.UnreadStatic("Veil" + i, (new Vector3(-8, -128, 0), new Vector3(8, 128, 200))), new Vector3(x, 128, 0))).ToArray();
+        var g = RealShapes.Ground(s, room);
+        IReadOnlySet<int> Part(float from, float to) => Enumerable.Range(0, g.Samples.Count).Where(k => g.Samples[k].P.X > from && g.Samples[k].P.X < to).ToHashSet();
+        IReadOnlySet<int> west = Part(0, 160), east = Part(480, 640);
+        // what is asked from is a whole reach, as the check asks it
+        IReadOnlySet<int> From(float x) => g.Reach([Enumerable.Range(0, g.Samples.Count).MinBy(k => Vector2.DistanceSquared(new(g.Samples[k].P.X, g.Samples[k].P.Y), new(x, 136)))], AccessPass.Strict);
+        IReadOnlySet<int> middle = From(320), inEast = From(568);
+        Assert.False(middle.Overlaps(west) || middle.Overlaps(inEast));
+        string[] Named(IReadOnlySet<int> inside, IReadOnlySet<int> end, float x) => [.. g.UnreadOnTheWays(inside, [(end, new Vector3(x, 136, 0))], null).Select(i => g.Scene.Refs[i].Key.ToString())];
+        for (int again = 0; again < 2; again++)
+        {
+            Assert.Equal([veils[0].Key.ToString()], Named(middle, west, 72));
+            Assert.Equal([veils[1].Key.ToString()], Named(inEast, west, 72));
+            Assert.Equal([veils[1].Key.ToString()], Named(middle, east, 568));
+        }
+    }
+
+    static AccessUseResult ToTheMarker(Action<Scene, FixtureRoom, FixturePlugin, FixturePlugin> place, out string line)
+    {
+        using var s = new Scene("Af7");
+        var m = s.F.Master;
+        var room = s.L(s.F.Room("Room"));
+        m.Floor(room, 0, 0, 512, 256);
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 256, 0, 256));
+        var marker = s.L(m.Place(room, s.F.IdleMarker("Idle"), new Vector3(440, 40, 0)), "idle01");
+        s.Focus(marker);
+        s.L(m.Actor(room, s.F.Npc("Guest").Npc, new Vector3(40, 40, 0)), "guest");
+        var p = s.F.Plugin("Veil");
+        place(s, room, m, p);
+        var u = Assert.Single(s.Run(Half.Npc, Cal.Test, [m, p]).Npc.Uses, u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is null);
+        line = AccessHeadRoomTests.Line(s, u);
+        return u;
+    }
+
     static void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half half, float width, float offset)
     {
         var (s, _, p) = NarrowDoorway(width, offset);

@@ -223,6 +223,8 @@ public sealed record NotAssessedReason
     static HashSet<string> PlaceholdersOf((string Established, string StillOpen) t) =>
         Placeholder.Matches(t.Established + " " + t.StillOpen).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
+    const string Unsized = "The model of {object} from {mod} ({file}) in {place} could not be read ({why}), and {size}, so how far it reaches is not known.";
+
     /// <summary>Further forms of a code, each in the two parts of plan 11.1, for a case the code's own template does not fit;
     /// a reason reads in the form whose placeholders are exactly the values it was given (plan 13.34 (4)).
     /// <see cref="NotAssessedCode.LayerUnmeasured"/> for a surface the player would stand on (no {effect}: what is open is
@@ -230,6 +232,14 @@ public sealed record NotAssessedReason
     /// player's body needs).</summary>
     public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)[]> OtherForms = new Dictionary<NotAssessedCode, (string, string)[]>
     {
+        // the bounds lie across the entry of a seat; or there are several ways, each past another such object
+        [NotAssessedCode.ShapeUnread] = [(
+            "The model of {object} from {mod} ({file}) could not be read ({why}); its bounds lie across the {side} entry of {target}.",
+            "Whether an NPC can sit down there depends on the shape of that object."), (
+            "Every way to {target} found in this load order passes an object whose model could not be read: {objects}.",
+            "Whether one of those ways is open depends on the shapes of those objects.")],
+        [NotAssessedCode.ShapeUnboundedInCell] = [(Unsized,
+            "NPCs cannot get to {target} now. Whether they got there {then} is not known, because that object could not be read.")],
         [NotAssessedCode.LayerUnmeasured] = [(
             "{object}, on the collision layer {layer}, is the only surface to stand on along the way to {target}.",
             "Whether the player can stand on it depends on what the game lets a player stand on for that kind of collision.")],
@@ -412,7 +422,7 @@ public sealed record NotAssessedReason
     public static readonly IReadOnlyDictionary<NotAssessedCode, string[]> MeasuredValues = new Dictionary<NotAssessedCode, string[]>
     {
         [NotAssessedCode.ShapeUnread] = ["object", "file", "why", "target"],
-        [NotAssessedCode.ShapeUnboundedInCell] = ["object", "file", "why", "place"],
+        [NotAssessedCode.ShapeUnboundedInCell] = ["object", "mod", "file", "why", "size", "place"],
         [NotAssessedCode.SearchLimit] = ["place", "rooms", "doors"],
         [NotAssessedCode.BlameSearchLimit] = ["place", "tried", "changes", "target"],
         [NotAssessedCode.RunBudgetReached] = ["seconds", "place"],
@@ -494,8 +504,7 @@ public sealed record NotAssessedReason
             "The collision shape of {object} ({file}) could not be read ({why}), and the only way to {target} found in this load order passes it.",
             "Whether that way is open depends on that shape."),
         [NotAssessedCode.ShapeUnboundedInCell] = (
-            "The collision shape of {object} ({file}) in {place} could not be read ({why}), and nothing else in {place} bounds how far it reaches.",
-            "Whether any use in {place} is lost depends on how far that shape reaches."),
+            Unsized, "Because of that the check cannot say that the way to {target} is free."),
         [NotAssessedCode.SearchLimit] = (
             "The ways into {place} were followed through {rooms} rooms and {doors} doors, the second time in a larger search of {place} on its own.",
             "Whether {target} can still be reached from further away than that depends on the rooms and doors beyond them."),
@@ -881,6 +890,12 @@ public static class AccessSentences
     /// <see cref="NotAssessedCode.SeatOpenSideUnmeasured"/> instead.</summary>
     public static AccessSentence SeatFrontBlockedSideOpen(string obj, string target, string side) => new(
         $"{obj} stands in front of {target}; the space on its {side} is still open.",
+        $"That open space shows only that the seat is not enclosed, not which side a sitter uses: {LabFrontBox}; {LabSideEntries}.");
+
+    /// <summary>The same note where only the bounds of an object whose model could not be read lie across the front: they say where it may be, and
+    /// nothing of an object standing there.</summary>
+    public static AccessSentence SeatFrontUnreadSideOpen(string obj, string target, string side) => new(
+        $"The model of {obj} could not be read; its bounds lie across the front of {target}. The space on its {side} is still open.",
         $"That open space shows only that the seat is not enclosed, not which side a sitter uses: {LabFrontBox}; {LabSideEntries}.");
 
     /// <summary>Plan 11.6 as measured: every side of the seat physically enclosed, whatever its entry flags say. A loss, with

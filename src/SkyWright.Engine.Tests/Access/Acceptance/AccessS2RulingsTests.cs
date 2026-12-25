@@ -67,8 +67,16 @@ public class AccessS2RulingsTests
         Assert.Equal("AlreadyOutOfReachWithoutOtherMod at OnTheWay by Seats.esp without Rugs.esp", NewChair("Ar3", Closed.OutsideTheSelection, pair: true).Line);
 
     [Fact]
-    public void A_new_chair_not_settled_with_its_mod_and_masters_alone_is_not_settled_with_that_setups_reason() =>
-        Assert.Equal("NotAssessed at OnTheWay (SeatOpenSideUnmeasured crate)", NewChair("Ar4", Closed.OutsideAndUnsettledAlone).Line);
+    public void A_new_chair_not_settled_with_its_mod_and_masters_alone_is_not_settled_with_that_setups_reason()
+    {
+        // the crate's model could not be read and its bounds lie across every way to the chair with Seats and its masters alone
+        var (line, use, seats) = NewChair("Ar4", Closed.OutsideAndUnsettledAlone);
+        Assert.Equal("NotAssessed at OnTheWay (ShapeUnread crate)", line);
+        Assert.Equal(AccessPreviousState.MastersAlone(seats).Key, use.PreviousState!.Key);
+        Assert.False(AccessCauses.IsLoss(use));
+        Assert.Empty(use.Repairs);
+        Assert.Null(use.Outcome.Mod);
+    }
 
     // ---- Codex 18:22 (c): the same pattern at a seat -------------------------------------------------------------------------
 
