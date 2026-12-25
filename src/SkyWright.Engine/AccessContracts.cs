@@ -1103,7 +1103,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     public AccessArmSelection? Arms { get; init; }
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-4";
+    public const string CurrentModelVersion = "access-model-5";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is

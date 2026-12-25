@@ -122,6 +122,113 @@ public class AccessFurtherGeometryTests
         return (s, chair, p);
     }
 
+    /// <summary>A use at the far end of a hall whose only doorway (x 512..576, 128 u wide, its middle on a row of samples) holds a sheet 1 u thick with
+    /// a slit from <paramref name="south"/> below that middle to <paramref name="north"/> above it, at <paramref name="x"/>. The samples of the walk
+    /// stand at x 536 and 552. The answer for the chair is read with the seat's rows settled and the opening row holding the lab's two ends, so that
+    /// only the walk decides; the answer for the idle marker is read under the shipped file, which holds nothing open at a marker but the walk.</summary>
+    internal static AccessUseResult PastASheet(float x, float south, float north, bool marker, out Scene scene, out FixtureRef sheet, AccessCalibration? cal = null, float cy = 280)
+    {
+        var s = scene = new Scene("Af9");
+        var hall = s.BuildHall(omitNav: (px, py) => px > 512 && px < 576 && MathF.Abs(py - cy) > 64);
+        s.F.Master.Wall(hall, new Vector2(544, 0), new Vector2(544, cy - 64));
+        s.F.Master.Wall(hall, new Vector2(544, cy + 64), new Vector2(544, Scene.HallY));
+        var use = marker ? s.L(s.F.Master.Place(hall, s.F.IdleMarker("Idle"), new Vector3(960, 440, 0)), "idle01") : s.Chairs(hall, 1, 960, 960, 440)[0];
+        if (marker) s.L(s.F.Master.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
+        s.Focus(use);
+        var boxes = new List<FixtureBox> { new(new(-0.5f, -64, 0), new(0.5f, -south, 256), AccessFixture.Static) };
+        if (north < 64) boxes.Add(new(new(-0.5f, north, 0), new(0.5f, 64, 256), AccessFixture.Static));
+        var p = s.F.Plugin("Sheet");
+        sheet = s.L(p.Place(hall, s.F.StaticOf("Sheet", new FixtureMesh(boxes, [])), new Vector3(x, cy, 0)), "sheet");
+        var run = marker ? s.Run(Half.Npc, Cal.Shipped, [s.F.Master, p])
+            : s.Run(Half.Npc, cal is null ? Cal.Test : Cal.Shipped, [s.F.Master, p], calibration: cal ?? BodyRows.With((AccessBehaviours.NpcCorridorGap, 48, 44)));
+        return Assert.Single(run.Npc.Uses, u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is null);
+    }
+
+    static readonly float[] AlongALeg = [536, 537, 540, 543.5f, 544, 546, 549, 551, 552];
+
+    /// <summary>Which of the two uses gets a clear answer past a slit of this width (0: a sheet on one side only), at each place along the leg.</summary>
+    static List<string> Clear(float width, float cy, List<string> others)
+    {
+        var clear = new List<string>();
+        foreach (bool marker in new[] { false, true })
+            foreach (float x in AlongALeg)
+            {
+                var u = PastASheet(x, width > 0 ? width / 2 : 23, width > 0 ? width / 2 : 64, marker, out var s, out _, cy: cy);
+                string at = $"{(marker ? "marker" : "chair")} {x.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                using (s) if (u.Outcome.Kind == AccessOutcomeKind.Accessible) clear.Add(at); else others.Add($"{at}: {u.Outcome.Kind} {u.Outcome.Reason}");
+            }
+        return clear;
+    }
+
+    /// <summary>The strict body is 48 u across, so it never walks through a slit it does not fit, wherever the sheet stands between two samples of
+    /// the walk: at one of them, a unit from it or halfway. At exactly 48 u it touches both sides, and touching stops it. Under the shipped file
+    /// (the marker) as with the seat's rows settled (the chair). This is the check's own model of the space between its samples and says nothing of
+    /// how the game crosses a slit.</summary>
+    [Theory]
+    [InlineData(44f, 280f)] [InlineData(46f, 280f)] [InlineData(47.99f, 280f)] [InlineData(48f, 280f)]
+    [InlineData(44f, 264f)] [InlineData(46f, 264f)] [InlineData(47.99f, 264f)] [InlineData(48f, 264f)]
+    public void A_slit_the_body_does_not_fit_stops_it_wherever_it_stands_between_two_samples(float width, float cy)
+    {
+        var clear = Clear(width, cy, []);
+        Assert.True(clear.Count == 0, $"a slit of {width} u is walked through at {string.Join(", ", clear)}");
+    }
+
+    /// <summary>The controls: a slit 2 u wider than the body, and a sheet with one side only, are walked past at all nine places.</summary>
+    [Theory]
+    [InlineData(50f)] [InlineData(0f)]
+    public void A_slit_the_body_fits_is_walked_through_wherever_it_stands_between_two_samples(float width)
+    {
+        var others = new List<string>(); var clear = Clear(width, 280, others);
+        Assert.True(clear.Count == 2 * AlongALeg.Length, string.Join(" | ", others));
+    }
+
+    /// <summary>A LIMIT OF THE CHECK, and no answer it should give: with the slit's middle on the row y 264 the samples at x 520 and 584 lie on a
+    /// diagonal of the navmesh, so the walk has to turn off the row beside the slit, and the 50 u slit leaves it 1 u for that. It finds the way only
+    /// where the sheet is as far as can be from both turns; elsewhere the use is withheld, never lost.</summary>
+    [Fact]
+    public void A_slit_two_units_wider_than_the_body_is_withheld_where_the_navmesh_makes_the_walk_turn_beside_it()
+    {
+        var others = new List<string>(); var clear = Clear(50, 264, others);
+        Assert.Equal(["chair 543.5", "chair 544", "marker 543.5", "marker 544"], clear);
+        Assert.All(others, o => Assert.Contains(": NotAssessed ", o));
+    }
+
+    /// <summary>A guest whose way to an idle marker starts with a leg of 128 u inside one large navmesh triangle, and an object 2 u thick across the whole
+    /// room halfway along that leg, more than the body's width from both its ends. Where its model cannot be read, its record's bounds close the way
+    /// and the reason names it; it never comes out clear.</summary>
+    [Theory]
+    [InlineData("none", "Accessible")]
+    [InlineData("loaded", null)]
+    [InlineData("unread", "NotAssessed ShapeUnread")]
+    [InlineData("unread, off the way", "Accessible")]
+    [InlineData("unread, after another", "NotAssessed ShapeUnread")]
+    [InlineData("unread, before another", "NotAssessed ShapeUnread")]
+    public void An_unread_object_across_a_long_first_leg_is_named_and_never_walked_through(string what, string? says)
+    {
+        var s = new Scene("Af7");
+        using var _s = s;
+        var m = s.F.Master;
+        var room = s.L(s.F.Room("Room"));
+        m.Floor(room, 0, 0, 512, 256);
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 256, 0, 256));
+        var marker = s.L(m.Place(room, s.F.IdleMarker("Idle"), new Vector3(440, 40, 0)), "idle01");
+        s.Focus(marker);
+        s.L(m.Actor(room, s.F.Npc("Guest").Npc, new Vector3(40, 40, 0)), "guest");
+        var p = s.F.Plugin("Veil");
+        bool off = what.EndsWith("off the way");
+        var (low, high) = (new Vector3(-1, off ? -8 : -128, 0), new Vector3(1, off ? 8 : 128, 200));
+        var veil = what.StartsWith("unread") ? s.F.UnreadStatic("Veil", (low, high)) : s.F.StaticOf("Veil", new FixtureMesh([new FixtureBox(low, high, AccessFixture.Static)], []));
+        void Another() => s.L(p.Place(room, s.F.UnreadStatic("Other", (new Vector3(-8, -8, 0), new Vector3(8, 8, 200))), new Vector3(300, 236, 0)), "other");
+        if (what.EndsWith("after another")) Another();
+        if (what == "none") p.Solid(room, new Vector3(480, 220, 0), new Vector3(16, 16, 16));
+        else s.L(p.Place(room, veil, new Vector3(104, off ? 236 : 128, 0)), "veil");
+        if (what.EndsWith("before another")) Another();
+        var u = Assert.Single(s.Run(Half.Npc, Cal.Shipped, [m, p]).Npc.Uses, u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is null);
+        string got = $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}".Trim(), line = AccessHeadRoomTests.Line(s, u);
+        if (says is null) Assert.True(u.Outcome.Kind != AccessOutcomeKind.Accessible, line);
+        else Assert.True(got == says && (!says.Contains("Shape") || u.Outcome.Reason!.Parts["object"].Contains("Veil")), line);
+    }
+
     static void A_narrow_doorway_is_judged_the_same_wherever_it_sits_on_the_grid_in(Half half, float width, float offset)
     {
         var (s, _, p) = NarrowDoorway(width, offset);

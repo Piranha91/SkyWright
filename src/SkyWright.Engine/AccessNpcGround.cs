@@ -682,15 +682,25 @@ public sealed class AccessNpcGround
 
     /// <summary>The runs of joined collision a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>:
     /// the triangles in the vertical sheet over the line between them (a full-width cut), from the lower end's feet to the
-    /// body's top, each clipped to the line's thin strip and joined as <see cref="RunsAt"/> joins them.</summary>
-    public IReadOnlyList<AccessBodyRun> RunsAlong(Vector3 a, Vector3 b, AccessPass pass, int? except = null)
+    /// body's top, each clipped to the line's thin strip and joined as <see cref="RunsAt"/> joins them. The strict body also takes its
+    /// full width with it: what stands beside the line, between its two ends, stops it as it would at an end. That only ever adds a stop
+    /// for the strict body, so whatever it can do the generous body still can.</summary>
+    public IReadOnlyList<AccessBodyRun> RunsAlong(Vector3 a, Vector3 b, AccessPass pass, int? except = null) =>
+        RunsOver(a, b, pass, except, pass == AccessPass.Strict ? Body(pass).Radius : 0);
+
+    /// <summary>The runs on the bare line from <paramref name="a"/> to <paramref name="b"/>, for measuring how far off a solid is: no body is taken
+    /// along it, so what stands beside the line is not met.</summary>
+    public IReadOnlyList<AccessBodyRun> RunsOnLine(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => RunsOver(a, b, pass, except, 0);
+
+    IReadOnlyList<AccessBodyRun> RunsOver(Vector3 a, Vector3 b, AccessPass pass, int? except, float side)
     {
         if (NoSolidStops(pass)) return [];
         const float w = 1e-3f;
         float feet = MathF.Min(a.Z, b.Z);
         Vector2 a2 = new(a.X, a.Y), b2 = new(b.X, b.Y);
         SpaceSearches++; _work[pass].BodyTests++;
-        var hits = Scene.Collision.Sheet(a2, b2, w, feet, MathF.Max(High(feet, Body(AccessPass.Strict)), High(feet, Body(AccessPass.Generous))));
+        float wide = MathF.Max(side, w);
+        var hits = Scene.Collision.Sheet(a2, b2, wide, feet, MathF.Max(High(feet, Body(AccessPass.Strict)), High(feet, Body(AccessPass.Generous))));
         var d = b2 - a2;
         Vector2[] strip;
         if (d.LengthSquared() < 1e-8f) strip = [new(a.X - w, a.Y - w), new(a.X + w, a.Y - w), new(a.X + w, a.Y + w), new(a.X - w, a.Y + w)];
@@ -699,7 +709,11 @@ public sealed class AccessNpcGround
             var u = Vector2.Normalize(d) * w; var n = new Vector2(-u.Y, u.X);
             strip = [a2 - u - n, b2 + u - n, b2 + u + n, a2 - u + n];
         }
-        return Runs(hits, strip, null, feet, pass, except, [a with { Z = feet }, b with { Z = feet }]);
+        Vector3[] stands = [a with { Z = feet }, b with { Z = feet }];
+        var runs = Runs(hits, strip, null, feet, pass, except, stands);
+        if (wide == w || d.LengthSquared() < 1e-8f || runs.Any(r => r.Stops)) return runs;
+        var off = Vector2.Normalize(new Vector2(-d.Y, d.X)) * wide;
+        return [.. runs, .. Runs(hits, [a2 - off, b2 - off, b2 + off, a2 + off], null, feet, pass, except, stands).Where(r => r.Stops)];
     }
 
     /// <summary>How far round a place an object's joined shape is read to tell whether it stands on the floor or floats: the widest
@@ -994,6 +1008,29 @@ public sealed class AccessNpcGround
         return best;
     }
 
+    /// <summary>Unread shapes whose known bounds the strict body meets anywhere on the leg from <paramref name="a"/> to <paramref name="b"/>: the
+    /// legs from a start to the samples of its triangle are long, and a thin shape can stand between two ends that are both clear of it.</summary>
+    IEnumerable<int> UnreadAlong(Vector3 a, Vector3 b, float radius)
+    {
+        foreach (var u in Scene.Unread)
+        {
+            if (u.KnownBounds is not { } kb) continue;
+            var r = Scene.Refs[u.Ref];
+            var w = SpatialOverlap.ToWorld(kb, r.Position, r.Rotation, r.Scale);
+            if (w.Max.Z <= MathF.Min(a.Z, b.Z)) continue;
+            float from = 0, to = 1;
+            if (Within(a.X, b.X, w.Min.X - radius, w.Max.X + radius) && Within(a.Y, b.Y, w.Min.Y - radius, w.Max.Y + radius)) yield return u.Ref;
+            // the part of the leg between two sides of the bounds
+            bool Within(float p, float q, float low, float high)
+            {
+                if (p == q) return p >= low && p <= high;
+                float s = (low - p) / (q - p), e = (high - p) / (q - p);
+                from = MathF.Max(from, MathF.Min(s, e)); to = MathF.Min(to, MathF.Max(s, e));
+                return from <= to;
+            }
+        }
+    }
+
     /// <summary>Unread shapes whose known bounds the strict body at <paramref name="p"/> meets (plan 2.4: the strict pass blocks
     /// an unread shape's whole bounds).</summary>
     public IEnumerable<int> UnreadAt(Vector3 p, float radius)
@@ -1017,7 +1054,7 @@ public sealed class AccessNpcGround
         foreach (var o in RunsAlong(a, b, pass, except).Where(r => r.Stops).SelectMany(r => r.Named))
             if (seen.Add(o)) yield return o;
         if (pass == AccessPass.Strict)
-            foreach (var o in StoppersAt(a, pass, except, unread).Concat(StoppersAt(b, pass, except, unread))) if (seen.Add(o)) yield return o;
+            foreach (var o in StoppersAt(a, pass, except, unread).Concat(StoppersAt(b, pass, except, unread)).Concat(unread ? UnreadAlong(a, b, Body(pass).Radius) : [])) if (seen.Add(o)) yield return o;
     }
 
     /// <summary>Whether a body may stand on each sample, each tested when it is first asked for.</summary>
@@ -1249,6 +1286,33 @@ public sealed class AccessNpcGround
             }
         }
         return 0;
+    }
+
+    /// <summary>The first object whose model could not be read that the strict body meets on its way from <paramref name="inside"/> to
+    /// <paramref name="goal"/>, or, where that ground is reached, on from it to one of <paramref name="on"/>, walked as if no such object were
+    /// there; null where even that walk does not get there, or meets none.</summary>
+    public int? UnreadOnTheWay(IReadOnlySet<int> inside, IReadOnlySet<int> goal, IReadOnlyList<Vector3> on)
+    {
+        if (inside.Count == 0 || !Scene.Unread.Any(u => u.KnownBounds is not null)) return null;
+        const AccessPass pass = AccessPass.Strict;
+        float radius = Body(pass).Radius;
+        int Met(Vector3 a, Vector3 b) => UnreadAlong(a, b, radius).FirstOrDefault(-1);
+        if (goal.Any(inside.Contains))
+            return goal.Where(inside.Contains).Order().SelectMany(k => on.Select(to => Met(_samples[k].P, to))).FirstOrDefault(o => o >= 0, -1) is var o && o >= 0 ? o : null;
+        var rules = new AccessNpcMoveRules(Body(pass), false, pass, false, true, Solids);
+        var ok = Passable(pass, false);
+        var met = new Dictionary<int, int>(); var q = new Queue<int>(inside.Order());
+        while (q.TryDequeue(out var k))
+        {
+            if (goal.Contains(k)) return met[k] >= 0 ? met[k] : null;
+            foreach (var n in MovesOf(k, rules, ok))
+                if (!inside.Contains(n) && !met.ContainsKey(n))
+                {
+                    met[n] = met.TryGetValue(k, out var had) && had >= 0 ? had : Met(_samples[k].P, _samples[n].P);
+                    q.Enqueue(n);
+                }
+        }
+        return null;
     }
 
     /// <summary>The solids standing on the edge of <paramref name="inside"/> (a reach of this pass): those on a neighbouring sample

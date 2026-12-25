@@ -213,4 +213,46 @@ public class AccessS2ReuseTests
         // the affected uses are in the result, whether they were reused or judged again
         Assert.Contains(second.Result.Uses, u => u.Cell == at.Room && u.Use.Target == chair.Key.ToString());
     }
+
+    /// <summary>A room saved before the strict body took its full width between two samples (access-model-4) is measured again, and a room saved by
+    /// this model is not.</summary>
+    [Fact]
+    public void A_room_saved_by_the_model_before_the_body_kept_its_width_between_samples_is_judged_afresh()
+    {
+        var s = new Scene("S2old");
+        using var _s = s; using var store = new AccessSavedRunTests.StoreDir();
+        var hall = s.BuildHall();
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+        var b = s.F.Plugin("Base"); b.Solid(hall, new Vector3(300, 100, 0), new Vector3(32, 32, 32));
+        Run(s, [s.F.Master, b], store, input => input with { ModelVersion = "access-model-4" });
+        var again = Run(s, [s.F.Master, b], store).Of(hall.Cell.ToString());
+        Assert.False(again.Reused); Assert.Contains("options", again.Why);
+        Assert.True(Run(s, [s.F.Master, b], store).Of(hall.Cell.ToString()).Reused);
+    }
+
+    /// <summary>A use withheld for an object without a readable model across its only way is withheld for that object in the saved answer too, when
+    /// the room is read back and not walked again.</summary>
+    [Fact]
+    public void An_unread_object_across_the_only_way_is_still_named_when_the_room_is_read_back()
+    {
+        var s = new Scene("S2veil");
+        using var _s = s; using var store = new AccessSavedRunTests.StoreDir();
+        var m = s.F.Master; var room = s.L(s.F.Room("Room"));
+        m.Floor(room, 0, 0, 512, 256);
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 256, 0, 256));
+        var marker = s.L(m.Place(room, s.F.IdleMarker("Idle"), new Vector3(440, 40, 0)), "idle01");
+        s.Focus(marker);
+        s.L(m.Actor(room, s.F.Npc("Guest").Npc, new Vector3(40, 40, 0)), "guest");
+        var p = s.F.Plugin("Veil");
+        s.L(p.Place(room, s.F.UnreadStatic("Other", (new Vector3(-8, -8, 0), new Vector3(8, 8, 200))), new Vector3(300, 236, 0)), "other");
+        s.L(p.Place(room, s.F.UnreadStatic("Veil", (new Vector3(-1, -128, 0), new Vector3(1, 128, 200))), new Vector3(104, 128, 0)), "veil");
+        foreach (bool reused in new[] { false, true })
+        {
+            var run = Run(s, [m, p], store);
+            Assert.Equal(reused, run.Of(room.Cell.ToString()).Reused);
+            var u = Assert.Single(run.Result.Uses, u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is null);
+            Assert.True(u.Outcome is { Kind: AccessOutcomeKind.NotAssessed, Reason: { Code: NotAssessedCode.ShapeUnread } why } && why.Parts["object"].Contains("Veil"),
+                $"{(reused ? "read back" : "judged")}: {u.Outcome.Kind} {u.Outcome.Reason?.ToString() ?? "with no reason"}");
+        }
+    }
 }

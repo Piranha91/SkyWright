@@ -1602,7 +1602,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         d = Vector2.Normalize(d);
         Vector3 Out(float w) => new(sd.Edge.X + d.X * w, sd.Edge.Y + d.Y * w, sd.Edge.Z);
         for (float w = 0; w < 2 * g.Body(AccessPass.Strict).Radius; w++)
-            if (g.RunsAlong(Out(-2), Out(w), AccessPass.Strict, seatRef).Where(x => x.Stops).SelectMany(x => x.Named).FirstOrDefault(-1) is var o && o >= 0) return (w + 1, o);
+            if (g.RunsOnLine(Out(-2), Out(w), AccessPass.Strict, seatRef).Where(x => x.Stops).SelectMany(x => x.Named).FirstOrDefault(-1) is var o && o >= 0) return (w + 1, o);
         return null;
     }
 
@@ -1623,14 +1623,14 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // whether a reach comes within one raster square of an allowed entry's edge (the use point reached at all)
         bool AtUse(IReadOnlySet<int> r, AccessPass pass) => stands.Any(a => Near(g, a.Edge, AccessNpcGround.Step, g.Body(pass).StepUp).Any(r.Contains));
         string place = view.Place(g.Scene.Cell.ToString());
-        foreach (var u in g.Scene.Unread)
+        var strictNow = reachWith(AccessPass.Strict, null, false, true);
+        // an object whose model could not be read is named only where the walk gets there with such objects left out, by the one that way meets
+        if (g.UnreadOnTheWay(strictNow, GroundAt(g, stands), stands.Select(a => a.Stand).ToList()) is { } veiled)
         {
-            if (u.KnownBounds is null) continue;
-            var r = g.Scene.Refs[u.Ref];
-            return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(r.Key)), ("file", u.What), ("why", u.Why), ("target", targetName));
+            var u = g.Scene.Unread.First(x => x.Ref == veiled && x.KnownBounds is not null);
+            return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(g.Scene.Refs[u.Ref].Key)), ("file", u.What), ("why", u.Why), ("target", targetName));
         }
         // a stored link removed where the triangles still share the edge: the strict body gets there with the generous links
-        var strictNow = reachWith(AccessPass.Strict, null, false, true);
         if (!AtUse(strictNow, AccessPass.Strict) && AtUse(reachWith(AccessPass.Strict, AccessPass.Generous, false, true), AccessPass.Strict)
             && g.UnlinkedStep(strictNow, AccessPass.Strict) is { } cut)
             return NotAssessedReason.Of(NotAssessedCode.RemovedLinkOnly, [("mod", g.PluginOf(g.Samples[cut.From].Tri)), ("place", place), ("target", targetName), .. Held(AccessBehaviours.NpcWalkingGroundUnlinkedEdges)]);
