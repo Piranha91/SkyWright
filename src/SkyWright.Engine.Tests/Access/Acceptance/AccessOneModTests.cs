@@ -63,6 +63,42 @@ public class AccessOneModTests
         Assert.Equal(2, run.Join.Totals.NpcImpacts);
     }
 
+    /// <summary>The planted inn (Moorside Inn 0138CE, a wardrobe of one test plugin, two chairs of another): both chairs are reached with their
+    /// plugin alone and lost with the wardrobe's, by one proved repair that restores the same joins for both. One warning lists both; neither
+    /// plugin alone gives one, and the base game's two stay with the wardrobe's plugin and its masters alone.</summary>
+    [Fact]
+    public void Two_uses_lost_to_one_wardrobe_share_one_proved_repair_and_one_warning_and_neither_plugin_alone_gives_any()
+    {
+        var (s, hall, chairs, _, closes, wardrobe) = Closed("Om9");
+        using var _s = s;
+        var seats = s.F.Plugin("Seats");
+        var added = new[] { 880f, 960 }.Select((x, i) => s.L(seats.Place(hall, s.F.Chair(), new Vector3(x, 440, 0), MathF.PI), "seat " + i)).ToList();
+        s.Focus([.. chairs, .. added]);
+        static IEnumerable<AccessFinding> Warnings(AccessRun r) => r.Join.Warnings.Where(w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
+
+        var chairsAlone = s.Run(Cal.Test, [s.F.Master, seats]);
+        Assert.Empty(Warnings(chairsAlone));
+        Assert.All(added.Concat(chairs), x => Assert.Equal(AccessOutcomeKind.Accessible, Of(chairsAlone, x).Outcome.Kind));
+        var wardrobeAlone = s.Run(Cal.Test, [s.F.Master, closes]);
+        Assert.Empty(Warnings(wardrobeAlone));
+        Assert.DoesNotContain(wardrobeAlone.Npc.Uses, u => added.Any(x => x.Key.ToString() == u.Use.Target));
+
+        var both = s.Run(Cal.Test, [s.F.Master, seats, closes]);
+        var lost = added.Select(x => Of(both, x)).ToList();
+        Assert.All(lost, u =>
+        {
+            Assert.Equal((AccessOutcomeKind.Lost, AccessStep.OnTheWay), (u.Outcome.Kind, u.Outcome.Step));
+            Assert.True(u.Search!.Complete);
+            var repair = Assert.Single(u.Repairs);
+            Assert.Equal(RepairStrength.Proved, repair.Strength);
+            Assert.Equal((wardrobe.Key.ToString(), closes.FileName), (Assert.Single(repair.Units).FormKey, repair.Units[0].Plugin));
+            Assert.NotEmpty(repair.Restores);
+        });
+        Assert.Equal(lost[0].Repairs[0].Restores.Select(r => r.Key).Order(), lost[1].Repairs[0].Restores.Select(r => r.Key).Order());
+        Assert.Equal(added.Select(x => x.Key.ToString()).Order(), Assert.Single(Warnings(both)).Impacts.Where(i => i.Use.Kind == AccessCheckKind.NpcAccess).Select(i => i.Use.Target).Order());
+        Assert.All(chairs, x => Assert.Equal((AccessOutcomeKind.OutOfReachWithItsMastersAlone, closes.FileName), (Of(both, x).Outcome.Kind, Of(both, x).Outcome.Mod)));
+    }
+
     [Fact]
     public void A_chair_of_the_wardrobes_own_plugin_is_no_warning()
     {
