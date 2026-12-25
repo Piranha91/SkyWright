@@ -779,14 +779,16 @@ public class AccessS2DetectionReviewTests
                      Review.Named(s, [m, gone, rug], Part.Outcome | Part.Codes));
     }
 
-    [Fact]
-    public void Ruling7_4_a_guest_on_a_navmesh_strip_too_narrow_to_stand_on_is_not_said_to_have_no_navmesh()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ruling7_4_a_guest_on_a_navmesh_strip_too_narrow_to_stand_on_is_not_said_to_have_no_navmesh(bool pillarFarAbove)
     {
         // Turn 7 ruling 4 (plan 13.30 (3)): Home's navmesh leaves out x 128..256 except a strip 12 u wide (y 250..262), and the
         // guest stands on that strip at (192, 256); the floor is whole and nothing stands there. The strip is navmesh under the
         // guest, too narrow for a strict start, so the use is open with the reason that says so and its width, never "no
-        // navmesh".
-        var s = new Scene("S2t7r4");
+        // navmesh". A pillar 3,900 u over the guest changes nothing: it does not stand there.
+        var s = new Scene(pillarFarAbove ? "S2t7r4p" : "S2t7r4");
         using var _s = s;
         var hall = s.BuildHall();
         var m = s.F.Master;
@@ -800,6 +802,7 @@ public class AccessS2DetectionReviewTests
         m.Navmesh(home, nav);
         Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
         Review.PlaceGuest(s, home, new Vector3(192, 256, 0), chair);
+        if (pillarFarAbove) s.L(m.Solid(home, new Vector3(192, 256, 3900), new Vector3(64, 64, 512)), "pillar");
         var rug = Review.Rug(s, hall);
         var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [m, rug]));
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NpcStartOnNarrowNavmesh")),

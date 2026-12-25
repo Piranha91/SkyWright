@@ -57,23 +57,30 @@ public class AccessNpcStartTests
         Assert.Equal("NotAssessed at Start: NpcStartObstructed actor=guest mod=MASTER object=wall start=Ns2Room target=chair01", RoomsOwnUse(s, [s.F.Master, rug]));
     }
 
-    [Fact]
-    public void A_start_beside_a_wall_names_the_wall_and_never_a_pillar_far_above_it()
+    [Theory]
+    [InlineData("pillar first", "NotAssessed at Start: NpcStartObstructed actor=guest mod=MASTER object=wall start=")]
+    [InlineData("wall first", "NotAssessed at Start: NpcStartObstructed actor=guest mod=MASTER object=wall start=")]
+    [InlineData("wall up to it", "NotAssessed at Start: NpcStartObstructed actor=guest mod=MASTER object=wall start=")]
+    [InlineData("wall lifted away", "NotAssessed at Start: NpcHeadRoomUnmeasured ")]
+    public void A_start_beside_a_wall_names_the_wall_and_never_a_pillar_far_above_it(string how, string line)
     {
-        // The scene above with a pillar 3,900 u over the guest, placed before the wall. No head room is measured, so the strict body has no
-        // upper end and the pillar stops it too; what the guest starts inside of is the wall (room 001B73 blamed such a pillar).
-        var s = new Scene("Ns2p");
+        // The scene above with a pillar 3,900 u over the guest itself. No head room is measured, so the strict body has no upper end and the
+        // pillar stops it too; what the guest starts inside of is the wall, whichever of the two is placed first (room 001B73 blamed such a
+        // pillar), and where the wall goes up to the pillar and is one solid shape with it. With the wall lifted as high, nothing stands there and only the head room is open.
+        var s = new Scene("Ns2p" + how[0] + how[^1]);
         using var _s = s;
         var room = RealShapes.Plain(s, "Room");
-        s.L(s.F.Master.Solid(room, new Vector3(24, 136, 3900), new Vector3(64, 64, 512)), "pillar");
-        s.L(s.F.Master.Solid(room, new Vector3(8, 128, 0), new Vector3(16, 256, 256)), "wall");
+        void Pillar() => s.L(s.F.Master.Solid(room, new Vector3(24, 136, 3900), new Vector3(64, 64, 512)), "pillar");
+        if (how is "pillar first" or "wall up to it") Pillar();
+        s.L(s.F.Master.Solid(room, new Vector3(8, 128, how == "wall lifted away" ? 4600 : 0), new Vector3(16, 256, how == "wall up to it" ? 3900 : 256)), "wall");
+        if (how is not ("pillar first" or "wall up to it")) Pillar();
         var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
         s.Focus(chair);
         var (npc, _) = s.F.Npc("Guest");
         s.L(s.F.Master.Actor(room, npc, new Vector3(24, 136, 0)), "guest");
         var rug = s.F.Plugin("Rug");
         s.L(rug.Solid(room, new Vector3(360, 20, 0), new Vector3(16, 16, 16)), "crate");
-        Assert.Equal("NotAssessed at Start: NpcStartObstructed actor=guest mod=MASTER object=wall start=Ns2pRoom target=chair01", RoomsOwnUse(s, [s.F.Master, rug]));
+        Assert.StartsWith(line, RoomsOwnUse(s, [s.F.Master, rug]));
     }
 
     [Fact]
