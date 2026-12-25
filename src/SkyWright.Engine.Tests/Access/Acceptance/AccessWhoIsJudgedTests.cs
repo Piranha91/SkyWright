@@ -187,6 +187,33 @@ public class AccessWhoIsJudgedTests
         Assert.Empty(u.ReachedFrom);
     }
 
+    /// <summary>The way through a load door's own triangle, cut between the door's arrival and that triangle: with the shipped rows, or with an
+    /// opening width declared, the run stopped with "this is a fault in SkyWright" where the ground under the
+    /// door itself was clear.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_load_door_shut_off_from_its_own_ground_is_answered_not_a_fault(bool shipped)
+    {
+        var (s, hall, cellar, block) = WhoAndHowFar.HallAndCellar("Wj10" + (shipped ? "s" : "d"));
+        using var _s = s;
+        var (cook, _) = s.F.Npc("Cook");
+        s.L(s.F.Master.Actor(cellar, cook, new Vector3(256, 400, 0)), "cook");
+        var cal = shipped ? Scene.Calibration(Cal.Shipped) : BodyRows.With((AccessBehaviours.NpcCorridorGap, 48, 44));
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, block]) with { Calibration = cal });
+        var door = Assert.Single(r.Uses, u => u.Cell == cellar.Cell.ToString() && AccessActors.IsToken(u.Use.ActorOrClass));
+        if (shipped)
+        {
+            // the block's face is 24 units from where the door brings an NPC out: the shipped strict body (24) touches it there, the test
+            // file's (22) does not and is shut off beyond it; the shipped body is not measured at such a start, so it is said, and no loss
+            Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcStartObstructed), (door.Outcome.Kind, door.Outcome.Reason!.Code));
+            Assert.Contains(block.FileName, door.Outcome.Reason.Sentence, StringComparison.OrdinalIgnoreCase);
+            return;
+        }
+        Assert.Equal(AccessOutcomeKind.Lost, door.Outcome.Kind);
+        Assert.Equal([block.FileName], door.Repairs.SelectMany(x => x.Units).Select(x => x.Plugin).Distinct());
+    }
+
     /// <summary>A creature stands in the room's cut-off part with the chair: it is listed apart, so it makes no way there.</summary>
     [Fact]
     public void An_actor_the_order_read_leaves_out_is_no_start()

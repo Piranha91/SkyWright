@@ -1148,10 +1148,13 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>Why a start at <paramref name="p"/> (<paramref name="who"/> starting at <paramref name="start"/>; its own
     /// reference <paramref name="self"/>, if any, left out) has no strict place, by what stands there (plan 13.28 (2), 13.38
-    /// (3)).</summary>
-    NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, string who, FormKey? self, Vector3 p, string start, string targetName)
+    /// (3)). <paramref name="places"/>: the samples it had to reach, where they are not those of the triangle under it (a load door's
+    /// own triangle).</summary>
+    NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, string who, FormKey? self, Vector3 p, string start, string targetName, IReadOnlyList<int>? places = null)
     {
-        if (!g.GroundUnder(p)) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
+        if (places is null && !g.GroundUnder(p)) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
+        NotAssessedReason ShutOff(int by) => NotAssessedReason.Of(NotAssessedCode.NpcStartShutOff, ("actor", who), ("object", view.Name(g.Scene.Refs[by].Key)), ("mod", g.Scene.Refs[by].Plugin),
+                                                                  ("start", start), ("target", targetName));
         NotAssessedReason UnreadShape(int u)
         {
             var why = g.Scene.Unread.First(x => x.Ref == u);
@@ -1161,23 +1164,26 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // three different things: want of head room, a solid the body overlaps where the actor stands, and a clear place none of whose
         // lines to the samples of the triangle under it is clear (a strict start is exactly those samples with a clear line)
         int? me = g.Scene.Refs.FirstOrDefault(r => r.Key == self)?.Index;
-        var tri = g.TriangleUnder(p)!.Value;
-        var own = g.SamplesOf(tri).Select(k => g.Samples[k].P).ToList();
+        var own = (places ?? g.SamplesOf(g.TriangleUnder(p)!.Value).ToList()).Select(k => g.Samples[k].P).ToList();
         // plan 13.39 (2): stopped there only by a solid the generous body walks under: the head room is what is open
         if (own.Count > 0 && g.HeadRoomAtStart(p, own, me) is { } room) return HeadRoomWhy(g, view, room, who, targetName);
         var over = g.StoppersAt(p, AccessPass.Strict, me, unread: false).FirstOrDefault(-1);
         // turn 7 ruling 4: navmesh underfoot, nothing unread and nothing standing there: the triangle is too narrow for the raster
         if (over < 0 && own.Count == 0)
-            return NotAssessedReason.Of(NotAssessedCode.NpcStartOnNarrowNavmesh, ("actor", who), ("start", start), ("width", Num(g.NarrowestAcross(tri))), ("target", targetName));
+            return NotAssessedReason.Of(NotAssessedCode.NpcStartOnNarrowNavmesh, ("actor", who), ("start", start), ("width", Num(g.NarrowestAcross(g.TriangleUnder(p)!.Value))), ("target", targetName));
         if (over < 0 && g.CutsStart(p, own, me) is { } cut)
         {
             if (cut.HeadRoom is { } height) return HeadRoomWhy(g, view, (cut.Owner, height), who, targetName);
             if (g.Scene.Unread.Any(x => x.Ref == cut.Owner)) return UnreadShape(cut.Owner);
-            return NotAssessedReason.Of(NotAssessedCode.NpcStartShutOff, ("actor", who), ("object", view.Name(g.Scene.Refs[cut.Owner].Key)), ("mod", g.Scene.Refs[cut.Owner].Plugin),
-                                        ("start", start), ("target", targetName));
+            return ShutOff(cut.Owner);
         }
         if (over < 0)
-            throw new InvalidOperationException($"The NPC check found no reason why {who} has no start at {start}; this is a fault in SkyWright, please report it with this load order.");
+        {
+            // a solid on the way that stands clear of both ends, as the strict body's own test of the line names it
+            int on = own.OrderBy(n => Vector3.DistanceSquared(n, p)).Select(n => g.StoppersOn(p, n, AccessPass.Strict, me).FirstOrDefault(-1)).FirstOrDefault(x => x >= 0, -1);
+            if (on < 0) throw new InvalidOperationException($"The NPC check found no reason why {who} has no start at {start}; this is a fault in SkyWright, please report it with this load order.");
+            return g.Scene.Unread.Any(x => x.Ref == on) ? UnreadShape(on) : ShutOff(on);
+        }
         return NotAssessedReason.Of(NotAssessedCode.NpcStartObstructed, ("actor", who), ("object", view.Name(g.Scene.Refs[over].Key)), ("mod", g.Scene.Refs[over].Plugin),
                                     ("start", start), ("target", targetName));
     }
@@ -1226,6 +1232,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// an NPC goes off its navmesh to use it is not measured: the generous pass takes any walking ground on its storey.</summary>
     sealed record NpcPoint(AccessTargetKind Kind, int Ref, Vector3 At, IReadOnlyList<int> Strict, IReadOnlyList<int> Generous, IReadOnlyList<int> Near, bool OnNavmesh)
     {
+        /// <summary>For a load door with a triangle of its own: the point the last approach is measured to (where an NPC comes through it on this
+        /// side), which need not lie over that triangle. Null: the place itself, among the places round it.</summary>
+        public Vector3? To { get; init; }
+
         /// <summary>A load door whose own navmesh triangle holds no place to stand (Codex 18:22 (b)): no substitute place is
         /// taken; the use is not settled, with that reason.</summary>
         public bool NoPlaceInDoorTriangle { get; init; }
@@ -1248,7 +1258,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var before = g.BeforeDoor(target);
             if (before.Count == 0) return new(kind, targetRef, at, [], [], [], true) { NoPlaceInDoorTriangle = true };
             var to = arrival ?? at;
-            return new(kind, targetRef, at, g.BeforeDoor(target, to, AccessPass.Strict, targetRef), g.BeforeDoor(target, to, AccessPass.Generous, targetRef), before, true);
+            return new(kind, targetRef, at, g.BeforeDoor(target, to, AccessPass.Strict, targetRef), g.BeforeDoor(target, to, AccessPass.Generous, targetRef), before, true) { To = to };
         }
         bool on = g.GroundUnder(at);
         var strict = g.StartAt(at, AccessPass.Strict, targetRef);
@@ -1314,7 +1324,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // the door's own triangle reached but no place from which the door itself is: what stands between them is named
         var why = up.Count > 0 || point.Kind == AccessTargetKind.LoadDoor && atGround ? Evidence(() => WalkWhy(g, view, [place], point.Ref, targetName, reachWith, actor, seat: false))
             : !point.OnNavmesh ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", targetName), ("place", view.Place(g.Scene.Cell.ToString())))
-            : Evidence(() => StartCovered(g, view, "an NPC at " + targetName, target, point.At, view.Place(g.Scene.Cell.ToString()), targetName));
+            : Evidence(() => StartCovered(g, view, "an NPC at " + targetName, target, point.To ?? point.At, view.Place(g.Scene.Cell.ToString()), targetName,
+                                          point.To is null ? null : point.Near));
         return new(failed, failed, why, []);
     }
 
