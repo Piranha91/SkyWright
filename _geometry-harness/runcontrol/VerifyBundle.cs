@@ -313,6 +313,8 @@ public static class VerifyBundle
             ["note"] = "every path is bundle-relative, so a relocated bundle validates identically; bundle "
                 + "integrity and evaluation completion are two states and both are written here",
         };
+        // from the ledger, so that a bundle made before the disposition said it is answered too
+        if (AccessJoinBundle.Said(Ev.OrEmpty(Loaded(At("ledger.json")).Get("entries"))) is { } access) verify["accessChecks"] = access;
         // only a bundle that has such rows says so: every other bundle's verify.json is as it was
         if (complete && recordExclusions.Count > 0) verify["recordExclusions"] = recordExclusions;
         if (notChecked.Count > 0) PyValue.Dict(verify["bundle"])["notChecked"] = notChecked;

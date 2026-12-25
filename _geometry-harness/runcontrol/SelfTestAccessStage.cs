@@ -175,6 +175,17 @@ public static partial class SelfTestFinalize
                 : Same("the join", $"{Ev.Str(said!.Get("status"))}, {saved.Receipts[0].State}, {saved.Join.Totals.LostUses} blocked", "one-check, Ran, 1 blocked");
         });
 
+        Case("access scan: resumed with the check kept from before, verify-bundle points to its warnings as after the first run", () =>
+        {
+            using var s = new AccessScan(ticked: true);
+            if (s.NoRow is { } none) return none;
+            s.Evaluate(); s.Evaluate();
+            var (dir, _, _) = s.Bundle();
+            Captured(() => VerifyBundle.Run(dir, quiet: true));
+            var counted = Ev.Items(Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks")).Get("counted")).ToList();
+            return Same("the check", s.Status(), "reused") ?? Same("what verify-bundle says of it", counted.Count == 1 ? Ev.Str(counted[0]) : "nothing", AccessJoinBundle.CountedElsewhere(AccessJoinBundle.NpcCheck));
+        });
+
         Case("access scan: not ticked, no check process starts, and the bundle has no joined file and says nothing of access", () =>
         {
             using var s = new AccessScan(ticked: false);
@@ -184,7 +195,9 @@ public static partial class SelfTestFinalize
             if (Directory.Exists(s.OutDir)) return "the check has an output folder";
             var (dir, said, saved) = s.Bundle();
             var manifest = D(PyJson.LoadEvalFile(Path.Combine(dir, "manifest.json")));
+            Captured(() => VerifyBundle.Run(dir, quiet: true));
             return Same("the check", s.Status(), "held-back")
+                ?? Same("what verify-bundle says of it", Ev.Str(Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks")).Get("off") ?? "nothing"), AccessJoinFile.NotRun(npc: true, player: false))
                 ?? (said is not null || saved is not null || Directory.Exists(Path.Combine(dir, "enrichment")) || manifest.ContainsKey("enrichmentStatus") ? "the bundle got an access join" : null);
         });
 

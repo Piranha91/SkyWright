@@ -100,11 +100,33 @@ public static partial class SelfTestFinalize
             var file = AccessJoinStep.Make(new(AccessCheckKind.NpcAccess, AccessProgramState.Ran, "baseline", "inputs-1") { ResultPath = "npc-access.json", ResultText = SelfTestAccessJoin.Npc("000A01") },
                 new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = "off" }, []);
             string withJoin = page;
+            // a resumed scan keeps the row as "reused": the page points to its warnings all the same
+            string? Pointed(PyDict ev) => Ev.Items(Ev.OrEmpty(ev.Get("accessChecks")).Get("counted")).ToList() is { Count: 1 } one ? Ev.Str(one[0]) : "nothing";
+            if ((Same("what a resumed scan's result says of the check", Pointed(Built("reused", "\"no-finding\"")), AccessJoinBundle.CountedElsewhere(AccessJoinBundle.NpcCheck))
+                ?? Same("a resumed scan's page", page.Contains(Counted) ? Counted : "another sentence", Counted)) is { } resumed) return resumed;
+            // what the page says of the check in each state a scan can leave it in, whole lines, so that no two read the same
+            const string Limit = "this run's budget of 12.0 minute(s) was reached 12.0 minutes into this run, before this check launched: it was planned and not evaluated";
+            string Row(string status) => $"| `functional.npc-interaction-access` | baseline | `{status}` | budget-exhausted |";
+            foreach (var (state, status, detail, says) in new[]
+            {
+                ("ran clean", "completed", "", "No completed check counted on this page reported a finding. The NPC check's warnings are counted in enrichment/access-join/access-join.json, not here.\n"
+                    + "- `functional.npc-interaction-access` [baseline] — completed; its warnings are in enrichment/access-join/access-join.json, and this index neither counts them nor says there are none"),
+                ("off", "held-back", "", "- The NPC check was off for this scan, so nothing is said here about NPCs getting to chairs, beds and other objects."),
+                ("ticked, and left out of the selection", "skipped-user", "", "- The NPC check was off for this scan, so nothing is said here about NPCs getting to chairs, beds and other objects."),
+                ("never started", "skipped-budget", Limit, "- The scan reached its 12-minute limit before the NPC check started, so no NPC walk was judged.\n" + Row("skipped-budget")),
+                ("cut short", "stopped(deadline)", "", "- The NPC check did not finish in this run, so its uses are not in this view.\n" + Row("stopped(deadline)")),
+            })
+            {
+                Built(status, "\"no-finding\"", detail);
+                string lines = string.Join("\n", page.Split('\n').Where(l => l.Contains("NPC check") || l.Contains("npc-interaction-access")));
+                if (lines != says) return $"the page of a scan whose NPC check was in the state '{state}' says: {lines}";
+            }
             Built("held-back", "\"no-finding\"");
             string off = page;
             if ((Same("lost uses in the joined file", file.Join.Totals.LostUses.ToString(), "1")
                 ?? Same("the page beside that file", withJoin.Contains(Nothing) ? Nothing : withJoin.Contains(Counted) ? Counted : "neither sentence", Counted)
-                ?? Same("the page of a scan with the check off", off.Contains(Nothing) && !off.Contains(AccessJoinBundle.FileRel) ? Nothing : "another sentence", Nothing)) is { } wrong) return wrong;
+                ?? Same("the page of a scan with the check off", off.Contains(Nothing) && !off.Contains(AccessJoinBundle.FileRel) ? Nothing : "another sentence", Nothing)
+                ?? Same("what that page says of the check", off.Split('\n').FirstOrDefault(l => l.Contains("NPC check")) ?? "nothing", "- " + AccessJoinFile.NotRun(npc: true, player: false))) is { } wrong) return wrong;
             var joined = Ev.Items(ran.Get("completedJoined")).Select(D).ToList();
             return Same("missing after it completed", Missing(ran), "")
                 ?? Same("listed as counted by the join", string.Join(",", joined.Select(j => S(j["checkId"]))), AccessJoinBundle.NpcCheck)

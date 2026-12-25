@@ -33,6 +33,31 @@ public static class AccessJoinBundle
     static string Minutes(string limit) =>
         double.TryParse(limit, NumberStyles.Float, CultureInfo.InvariantCulture, out double m) ? m.ToString("0.##", CultureInfo.InvariantCulture) : limit;
 
+    /// <summary>The state and the sentence of a check whose ledger entry says it left no result.</summary>
+    static (AccessProgramState State, string Why) Ended(AccessCheckKind kind, object? e)
+    {
+        string name = Of(kind).Name, status = Ev.Str(Ev.G(e, "status"));
+        string detail = Ev.Items(Ev.G(Ev.OrEmpty(Ev.G(e, "validation")), "rejections")).Select(r => Ev.Str(Ev.G(r, "detail"))).FirstOrDefault() ?? "";
+        return status switch
+        {
+            _ when NotRun(status) =>
+                (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
+            // the same status for a load order that --max-candidates left out: the time did not run out for it
+            "skipped-budget" when detail.Contains("--max-candidates", StringComparison.Ordinal) =>
+                (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
+            "planned" or "pending" or "skipped-budget" =>
+                (AccessProgramState.NotStarted, $"The scan {(Executor.LimitIn(detail) is { } limit ? $"reached its {Minutes(limit)}-minute limit" : "ended")} before the {name} started, so "
+                    + (kind == AccessCheckKind.NpcAccess ? "no NPC walk was judged." : "nothing the player walks to was judged.")),
+            "running" or "interrupted" or "stopped" or "stopped(deadline)" or "timed-out" or "rejected(stopped-by-you)" =>
+                (AccessProgramState.Stopped, CutShort(name)),
+            _ when status.StartsWith("rejected(tool-changed", StringComparison.Ordinal) || status.StartsWith("rejected(evidence", StringComparison.Ordinal) =>
+                (AccessProgramState.Stale, $"The {name}'s result was made by another build or from inputs that changed, so its uses are not in this view."),
+            _ when status.StartsWith("blocked", StringComparison.Ordinal) =>
+                (AccessProgramState.Failed, $"The {name} could not be run in this run, so its uses are not in this view."),
+            _ => (AccessProgramState.Failed, $"The {name} failed in this run, so its uses are not in this view."),
+        };
+    }
+
     /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it. The check is
     /// planned on the scanned load order alone, so a scan leaves one entry.</summary>
     public static AccessCheckFile? FileOf(string d, AccessCheckKind kind)
@@ -56,25 +81,7 @@ public static class AccessJoinBundle
 
         if (!EvalStore.IsTerminalOk(status))
         {
-            string detail = Ev.Items(Ev.G(Ev.G(e, "validation"), "rejections")).Select(r => Ev.Str(Ev.G(r, "detail"))).FirstOrDefault() ?? "";
-            var (state, why) = status switch
-            {
-                _ when NotRun(status) =>
-                    (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
-                // the same status for a load order that --max-candidates left out: the time did not run out for it
-                "skipped-budget" when detail.Contains("--max-candidates", StringComparison.Ordinal) =>
-                    (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
-                "planned" or "pending" or "skipped-budget" =>
-                    (AccessProgramState.NotStarted, $"The scan {(Executor.LimitIn(detail) is { } limit ? $"reached its {Minutes(limit)}-minute limit" : "ended")} before the {name} started, so "
-                        + (kind == AccessCheckKind.NpcAccess ? "no NPC walk was judged." : "nothing the player walks to was judged.")),
-                "running" or "interrupted" or "stopped" or "stopped(deadline)" or "timed-out" or "rejected(stopped-by-you)" =>
-                    (AccessProgramState.Stopped, CutShort(name)),
-                _ when status.StartsWith("rejected(tool-changed", StringComparison.Ordinal) || status.StartsWith("rejected(evidence", StringComparison.Ordinal) =>
-                    (AccessProgramState.Stale, $"The {name}'s result was made by another build or from inputs that changed, so its uses are not in this view."),
-                _ when status.StartsWith("blocked", StringComparison.Ordinal) =>
-                    (AccessProgramState.Failed, $"The {name} could not be run in this run, so its uses are not in this view."),
-                _ => (AccessProgramState.Failed, $"The {name} failed in this run, so its uses are not in this view."),
-            };
+            var (state, why) = Ended(kind, e);
             return f with { State = state, Why = why };
         }
         var output = Ev.Items(receipt?.Get("outputs")).Select(PyValue.Dict)
@@ -93,6 +100,22 @@ public static class AccessJoinBundle
 
     /// <summary>Whether this check's warnings are counted by the access join and not by the check's own result.</summary>
     public static bool Counts(object? checkId) => checkId is NpcCheck or PlayerCheck;
+
+    /// <summary>What a page that does not list access warnings says of the access checks, from the ledger's entries: "off", the
+    /// sentence for those that were off, "open", the joined file's own sentence for each that never started, was cut short or failed, and "counted", one sentence for each that finished, in this run or in the run it resumes. Null when it has nothing to say.</summary>
+    public static PyDict? Said(PyDict entries)
+    {
+        var rows = entries.Select(kv => PyValue.Dict(kv.Value)).Where(e => Counts(e.Get("checkId"))).ToList();
+        var by = rows.ToLookup(e => Ev.Str(e["checkId"]), e => Ev.Str(e.Get("status")));
+        bool Off(string check) => by[check].Any() && by[check].All(CheckAsked.Off);
+        var said = new PyDict();
+        if (Off(NpcCheck) || Off(PlayerCheck)) said["off"] = AccessJoinFile.NotRun(Off(NpcCheck), Off(PlayerCheck));
+        var open = rows.Where(e => !EvalStore.IsTerminalOk(e.Get("status"))).Select(e => Ended(e["checkId"] is PlayerCheck ? AccessCheckKind.PlayerAccess : AccessCheckKind.NpcAccess, e))
+                       .Where(x => x.State != AccessProgramState.Skipped).Select(x => (object?)x.Why).Distinct().ToList();
+        if (open.Count > 0) said["open"] = open;
+        if (by.Where(g => g.Any(EvalStore.IsTerminalOk)).Select(g => (object?)CountedElsewhere(g.Key)).ToList() is { Count: > 0 } counted) said["counted"] = counted;
+        return said.Count == 0 ? null : said;
+    }
 
     /// <summary>What a page says that does not count this check's warnings.</summary>
     public static string CountedElsewhere(object? checkId) =>

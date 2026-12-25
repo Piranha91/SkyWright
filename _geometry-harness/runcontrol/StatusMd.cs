@@ -86,6 +86,9 @@ public static class StatusMd
                 L.Add($"- `{P(c["checkId"])}` [{P(c["armId"])}] — {P(c["count"])} {P(c["unit"])} catalogued "
                     + $"({P(c["kind"])}); a catalogue completes its check and is never a finding");
         else L.Add("- none");
+        if (Ev.OrEmpty(ev.Get("accessChecks")).Get("off") is string notRun) L.AddRange(["", "## Access checks that were off", "", "- " + notRun]);
+        if (Ev.Items(Ev.OrEmpty(ev.Get("accessChecks")).Get("open")).ToList() is { Count: > 0 } open)
+            L.AddRange(["", "## Access checks without a result", "", .. open.Select(w => "- " + P(w))]);
         if (PyValue.Truthy(ev.Get("completedJoined")))
         {
             L.AddRange(["", "## Completed access checks (warnings counted in the joined access file)", ""]);

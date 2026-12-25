@@ -203,7 +203,8 @@ public static class Disposition
                         joined.Add(new PyDict { ["checkId"] = cid, ["armId"] = aid, ["part"] = e.Get("part"), ["countedIn"] = AccessJoinBundle.FileRel });
                         continue;
                     }
-                    if (!counted) continue;
+                    // an access check that was off is named as off (accessChecks), so it is not listed as missing too
+                    if (!counted || AccessJoinBundle.Counts(cid) && SkyWright.Engine.CheckAsked.Off(status as string)) continue;
                     bool ok = terminal && detector is "finding" or "no-finding" or "catalogue";
                     // an arm-level not-applicable is an answer, not an absence
                     if ((PyValue.Truthy(status) ? (string)status! : "").StartsWith("not-applicable", StringComparison.Ordinal)) ok = true;
@@ -345,6 +346,7 @@ public static class Disposition
         if (budgets.Count > 0) disposition["budgetsInForce"] = budgets;
         disposition["catalogues"] = catalogues;
         if (joined.Count > 0) PyValue.Dict(disposition["evaluation"])["completedJoined"] = joined;
+        if (AccessJoinBundle.Said(ledger.Entries) is { } access) PyValue.Dict(disposition["evaluation"])["accessChecks"] = access;
         disposition["ledgerCounts"] = Counts(ledger);
         return disposition;
     }
