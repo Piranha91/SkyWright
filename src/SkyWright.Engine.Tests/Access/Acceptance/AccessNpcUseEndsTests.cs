@@ -311,8 +311,9 @@ public class AccessNpcUseEndsTests
 
     /// <summary>A guest placed in the attic is sent to the hall's chair; the attic's door leads down to the cellar, and nothing leads
     /// into the hall, which has an NPC of its own on good ground. With <paramref name="cut"/> the attic's navmesh lacks the squares from x
-    /// 256 to 320, so the door at its east end is not walked to.</summary>
-    static (Scene S, NpcUseEnd End, FixtureRoom Attic, FixtureRoom Cellar, FixtureRef Down, FixtureRef Out) Away(string prefix, bool cut)
+    /// 256 to 320, so the door at its east end is not walked to; with <paramref name="unknownSide"/> the chair's one entry is on its left,
+    /// and which side the game reads that flag as is open.</summary>
+    static (Scene S, NpcUseEnd End, FixtureRoom Attic, FixtureRoom Cellar, FixtureRef Down, FixtureRef Out) Away(string prefix, bool cut, bool unknownSide = false)
     {
         var s = new Scene(prefix);
         var hall = s.BuildHall(outsideDoor: false);
@@ -331,7 +332,8 @@ public class AccessNpcUseEndsTests
         AccessSavedMovesTests.Guest(s, hall, "Host", new Vector3(200, 256, 0), chair);
         var other = s.F.Plugin("Other");
         s.L(other.Solid(hall, new Vector3(960, 100, 0), new Vector3(32, 32, 90)), "far box");
-        var end = Of(s, NpcAccessUseEnds.Run(s.Input(Cal.Test, [m, other]) with { Calibration = HeadRoom.Given() }), e => Named(e) && e.Walks.Count > 0);
+        if (unknownSide) other.Rebase(chair, s.F.Chair("SideSeat", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Left")]));
+        var end = Of(s, NpcAccessUseEnds.Run(s.Input(Cal.Test, [m, other]) with { Calibration = unknownSide ? AccessWalkerTests.SidesOpen() : HeadRoom.Given() }), e => Named(e) && e.Walks.Count > 0);
         return (s, end, attic, cellar, down, outside);
     }
 
@@ -348,6 +350,16 @@ public class AccessNpcUseEndsTests
             Assert.Equal([(attic.Cell.ToString(), down.Key, cellar.Cell.ToString(), NpcWalkLegEnd.Walked, false), (cellar.Cell.ToString(), outside.Key, (string?)null, NpcWalkLegEnd.LeadsOutdoors, true)],
                          w.Legs.Select(l => (l.From, l.Door, l.To, l.End, l.Unexamined)));
         }
+    }
+
+    [Fact]
+    public void An_NPC_that_never_came_into_the_room_is_said_so_whatever_is_open_about_the_seat()
+    {
+        // the use ends at the start, before the seat is looked at: an entry side nobody knows is not what ended the walk
+        var (s, e, attic, _, _, _) = Away("Uea1", cut: false, unknownSide: true);
+        using var _s = s;
+        Assert.Equal((NpcUseState.OutOfReachBefore, AccessStep.Start), (e.State, e.Use.Outcome.Step));
+        Assert.All(e.Walks, w => Assert.Equal((NpcWalkEndKind.NeverCameIn, attic.Cell.ToString()), (w.Kind, w.StartsIn)));
     }
 
     [Fact]

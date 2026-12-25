@@ -262,6 +262,8 @@ sealed partial class NpcAccessRun
         { Starts = places.Count, StartsWithGround = places.Count(p => g.StartAt(p, AccessPass.Generous).Count > 0) };
         // a named NPC starts where it is placed and nowhere else
         if (!AccessActors.IsToken(c.Use.ActorOrClass)) end = NamedStart(arm, view, FormKey.Factory(c.Use.ActorOrClass), g.Walker, reach.Count > 0);
+        // nobody has any ground in the room: the walk ended there, whatever the seat or the place itself leaves open
+        if (reach.Count == 0) return end;
 
         IReadOnlySet<int> at; Vector3 place; int? except = null;
         if (c.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.LoadDoor or AccessTargetKind.NamedReference)
@@ -275,7 +277,6 @@ sealed partial class NpcAccessRun
             if (stands.Count == 0) return end with { Kind = senseOpen ? NpcWalkEndKind.EntrySideUnknown : NpcWalkEndKind.NoEntry };
             (at, place, except) = (UsePoint(g, stands, AccessPass.Generous)!, stands[0].Edge, targetRef);
         }
-        if (reach.Count == 0) return end;
         if (at.Count == 0) return end with { Kind = NpcWalkEndKind.NoWalkingGroundAtUse, Gap = g.Samples.Count == 0 ? null : g.Samples.Min(s => Vector3.Distance(s.P, place)) };
         // the walk got to the ground at the use: what is left is the body's room there and the seat's sides
         if (at.Any(reach.Contains)) return end with { Kind = NpcWalkEndKind.AtTheUse, Solids = Solids(g.RunsAt(place, AccessPass.Generous, except).Where(x => x.Stops).Select(x => (x, place.Z))) };
