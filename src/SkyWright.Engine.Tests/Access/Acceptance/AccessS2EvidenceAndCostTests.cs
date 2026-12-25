@@ -227,10 +227,37 @@ public class AccessS2CostSoundnessTests
     [Fact]
     public void Case29_the_real_filter_reader_compares_a_written_mesh_whose_filter_alone_changed()
     {
-        // Plan 13.11 (3): beside the hand-built content above, the real filter reader runs on a mesh written to bytes (a box
-        // whose collision filter word alone differs, same layer and volume) and its comparison says "compared". The reader is
-        // written in a later turn of stage S2; until then this instance is red and names what it waits for.
-        const string pending = "not run: the filter reader that reads a written mesh's collision filter word is not written yet";
-        Assert.Equal("the real filter reader on a written mesh, filter only: compared", pending);
+        // Plan 13.11 (3): beside the hand-built content above, the real reader (HarnessShared.AccessOrderRead.ReadShape) runs on
+        // two meshes written to bytes whose collision filter word alone differs (same layer, same box), and the arm census's
+        // comparison of what it read must say "compared". Until the reader keeps the word, both read as the same mesh.
+        byte[] plain = BoxMesh(0), changed = BoxMesh(0x4000);
+        Assert.NotEqual(Convert.ToHexString(plain), Convert.ToHexString(changed));
+        static AccessShapeRead Read(byte[] mesh) => HarnessShared.AccessOrderRead.ReadShape("s2f29\\written.nif", mesh, "AxMeshes.bsa");
+        var (a, b) = (Read(plain), Read(changed));
+        static string Solid(AccessShapeRead r) => $"complete {r.Facts!.CollisionComplete}\n" + string.Join("\n", r.Facts.Triangles.Select(t => $"{t.A} {t.B} {t.C} {t.Layer}"));
+        Assert.NotEmpty(a.Facts!.Triangles);
+        Assert.Equal(Solid(a), Solid(b));
+        var outcome = HarnessShared.AccessArmCompare.Outcome(HarnessShared.AccessArmCompare.ContentOf(a), HarnessShared.AccessArmCompare.ContentOf(b));
+        string verdict = outcome is HarnessShared.AccessMeshOutcome.Identical or HarnessShared.AccessMeshOutcome.NoAccessContent ? "no access change" : "compared";
+        Assert.Equal("the real filter reader on a written mesh, filter only: compared", $"the real filter reader on a written mesh, filter only: {verdict}");
+    }
+
+    /// <summary>A mesh whose one static body is a box, its collision filter word's upper half <paramref name="group"/>.</summary>
+    static byte[] BoxMesh(ushort group)
+    {
+        var f = new NiflySharp.NifFile();
+        f.Create(new NiflySharp.NiVersion { FileVersion = NiflySharp.NiVersion.ToFile("20.2.0.7"), UserVersion = 12, StreamVersion = 100 }, withRootNode: true);
+        var root = f.GetRootNodes().First();
+        int shape = f.AddBlock(new NiflySharp.Blocks.bhkBoxShape { Dimensions = Vector3.One });
+        var body = new NiflySharp.Blocks.bhkRigidBody { Shape = new(shape) };
+        var info = body.RigidBodyInfo_bRBCI2010;
+        var inner = info.HavokFilter; inner.Layer_SL = NiflySharp.Enums.SkyrimLayer.SKYL_STATIC; inner.Group = group; info.HavokFilter = inner;
+        body.RigidBodyInfo_bRBCI2010 = info;
+        var outer = body.HavokFilter; outer.Layer_SL = NiflySharp.Enums.SkyrimLayer.SKYL_STATIC; outer.Group = group; body.HavokFilter = outer;
+        int at = f.AddBlock(body);
+        root.CollisionObject = new(f.AddBlock(new NiflySharp.Blocks.bhkCollisionObject { Body = new(at), Target = new(f.Blocks.IndexOf(root)) }));
+        using var ms = new MemoryStream();
+        if (f.Save(ms) != 0) throw new InvalidOperationException("the box mesh failed to save");
+        return ms.ToArray();
     }
 }
