@@ -938,7 +938,7 @@ public class AccessS2DetectionReviewTests
             // the reading of an earlier saved reason that lacks its values
             Assert.DoesNotContain("walking ground", NotAssessedReason.FromSaved(code.ToString(), new Dictionary<string, string>()).Sentence, StringComparison.OrdinalIgnoreCase);
         }
-        Assert.Equal("Guest starts at Hall inside Cover from Cover.esp, on navmesh that is still there. " +
+        Assert.Equal("Guest starts at Hall with its body reaching into Cover from Cover.esp, on navmesh that is still there. " +
                      "Whether Guest then walks to chair01 depends on where the game puts an actor that starts inside an object.",
             NotAssessedReason.Of(NotAssessedCode.NpcStartObstructed, ("actor", "Guest"), ("start", "Hall"), ("object", "Cover"), ("mod", "Cover.esp"), ("target", "chair01")).Sentence);
     }

@@ -83,6 +83,8 @@ public enum NotAssessedCode
     NpcStartOffWalkingGround,
     /// <summary>A named actor starts on intact walking ground inside an object (plan 13.28 (2)).</summary>
     NpcStartObstructed,
+    /// <summary>Nothing overlaps the body where an NPC starts, and every line from there to the navmesh under it is cut by a solid.</summary>
+    NpcStartShutOff,
     /// <summary>A named actor starts on navmesh too narrow for a strict start, with nothing over it (turn 7 ruling 4).</summary>
     NpcStartOnNarrowNavmesh,
     /// <summary>A door on a named actor's way brings it out where there is no navmesh (plan 13.28 (3), 13.30 (4)): what the game
@@ -310,6 +312,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.OriginNotFollowed] = ("that {actor} starts outside the rooms followed to {target}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts where there is no navmesh", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartObstructed] = ("that {actor} starts inside {object}", "starting place", "where {actor} starts"),
+        [NotAssessedCode.NpcStartShutOff] = ("that {object} stands between the place where {actor} starts and the navmesh round it", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ("that {object} brings an NPC out where there is no navmesh", "name of the place", "where the door brings an NPC out"),
         [NotAssessedCode.NpcUsePointOffWalkingGround] = ("that {target} stands where there is no navmesh", "name of the place", "where {target} stands"),
         [NotAssessedCode.NpcWayBackOneWay] = ("that the navmesh links from {object} lead no way back to {target}", "name of the place", "whether an NPC walks back to {target}"),
@@ -408,6 +411,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.OriginNotFollowed] = ["actor", "start", "target"],
         [NotAssessedCode.NpcStartOffWalkingGround] = ["actor", "start"],
         [NotAssessedCode.NpcStartObstructed] = ["actor", "object", "mod", "start"],
+        [NotAssessedCode.NpcStartShutOff] = ["actor", "object", "mod", "start"],
         [NotAssessedCode.NpcStartOnNarrowNavmesh] = ["actor", "start", "width"],
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ["object", "place"],
         [NotAssessedCode.NpcUsePointOffWalkingGround] = ["target", "place"],
@@ -576,8 +580,11 @@ public sealed record NotAssessedReason
             "{actor} starts at {start}, where there is no navmesh.",
             "Whether {actor} then walks to {target} depends on where the game puts an actor that starts off the navmesh."),
         [NotAssessedCode.NpcStartObstructed] = (
-            "{actor} starts at {start} inside {object} from {mod}, on navmesh that is still there.",
+            "{actor} starts at {start} with its body reaching into {object} from {mod}, on navmesh that is still there.",
             "Whether {actor} then walks to {target} depends on where the game puts an actor that starts inside an object."),
+        [NotAssessedCode.NpcStartShutOff] = (
+            "{actor} starts at {start} with room for its body, and {object} from {mod} stands between that place and the navmesh round it.",
+            "Whether {actor} gets out and walks to {target} depends on how the game moves an NPC from a place that tight."),
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = (
             "{object} in {place} brings an NPC out where there is no navmesh.",
             "Whether an NPC then gets to {target} depends on where the game puts it."),
@@ -641,7 +648,7 @@ public static class NotAssessedOrder
     [
         NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
-        NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
+        NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart,

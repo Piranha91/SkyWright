@@ -994,22 +994,30 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, string who, FormKey? self, Vector3 p, string start, string targetName)
     {
         if (!g.GroundUnder(p)) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
-        if (g.UnreadAt(p, g.Body(AccessPass.Strict).Radius).FirstOrDefault(-1) is var u && u >= 0)
+        NotAssessedReason UnreadShape(int u)
         {
             var why = g.Scene.Unread.First(x => x.Ref == u);
             return NotAssessedReason.Of(NotAssessedCode.ShapeUnread, ("object", view.Name(g.Scene.Refs[u].Key)), ("file", why.What), ("why", why.Why), ("target", targetName));
         }
-        // a solid where the actor stands, else one between it and the samples of the triangle under it (a strict start is
-        // exactly those samples with a clear line, so with samples there and none clear a solid is on one of these lines)
+        if (g.UnreadAt(p, g.Body(AccessPass.Strict).Radius).FirstOrDefault(-1) is var u && u >= 0) return UnreadShape(u);
+        // three different things: want of head room, a solid the body overlaps where the actor stands, and a clear place none of whose
+        // lines to the samples of the triangle under it is clear (a strict start is exactly those samples with a clear line)
+        int? me = g.Scene.Refs.FirstOrDefault(r => r.Key == self)?.Index;
         var tri = g.TriangleUnder(p)!.Value;
         var own = g.SamplesOf(tri).Select(k => g.Samples[k].P).ToList();
         // plan 13.39 (2): stopped there only by a solid the generous body walks under: the head room is what is open
-        if (own.Count > 0 && g.HeadRoomAtStart(p, own) is { } room) return HeadRoomWhy(g, view, room, who, targetName);
-        var over = g.StoppersAt(p, AccessPass.Strict, null, unread: false).Concat(own.SelectMany(n => g.StoppersOn(p, n, AccessPass.Strict, null, unread: false)))
-                    .Where(o => g.Scene.Refs[o].Key != self).FirstOrDefault(-1);
+        if (own.Count > 0 && g.HeadRoomAtStart(p, own, me) is { } room) return HeadRoomWhy(g, view, room, who, targetName);
+        var over = g.StoppersAt(p, AccessPass.Strict, me, unread: false).FirstOrDefault(-1);
         // turn 7 ruling 4: navmesh underfoot, nothing unread and nothing standing there: the triangle is too narrow for the raster
         if (over < 0 && own.Count == 0)
             return NotAssessedReason.Of(NotAssessedCode.NpcStartOnNarrowNavmesh, ("actor", who), ("start", start), ("width", Num(g.NarrowestAcross(tri))), ("target", targetName));
+        if (over < 0 && g.CutsStart(p, own, me) is { } cut)
+        {
+            if (cut.HeadRoom is { } height) return HeadRoomWhy(g, view, (cut.Owner, height), who, targetName);
+            if (g.Scene.Unread.Any(x => x.Ref == cut.Owner)) return UnreadShape(cut.Owner);
+            return NotAssessedReason.Of(NotAssessedCode.NpcStartShutOff, ("actor", who), ("object", view.Name(g.Scene.Refs[cut.Owner].Key)), ("mod", g.Scene.Refs[cut.Owner].Plugin),
+                                        ("start", start), ("target", targetName));
+        }
         if (over < 0)
             throw new InvalidOperationException($"The NPC check found no reason why {who} has no start at {start}; this is a fault in SkyWright, please report it with this load order.");
         return NotAssessedReason.Of(NotAssessedCode.NpcStartObstructed, ("actor", who), ("object", view.Name(g.Scene.Refs[over].Key)), ("mod", g.Scene.Refs[over].Plugin),

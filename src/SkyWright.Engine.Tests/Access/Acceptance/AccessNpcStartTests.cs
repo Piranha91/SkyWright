@@ -79,4 +79,51 @@ public class AccessNpcStartTests
         s.L(rug.Solid(room, new Vector3(360, 20, 0), new Vector3(16, 16, 16)), "crate");
         Assert.Equal("NotAssessed at Start: NpcHeadRoomUnmeasured actor=guest height=230 mod=MASTER object=trophy target=chair01", RoomsOwnUse(s, [s.F.Master, rug]));
     }
+
+    /// <summary>The shape of the two real starts of ccTWBSSE001DwarvenPuzzleDungeon02 (door 001716 and pillar 001807, 2,776.6 u above it;
+    /// 001B74 and 001BF3, 4,377.3 u above): the body fits where it starts, four boards 23 u off cut every line to the navmesh round it, and a
+    /// pillar far overhead lies over those lines only. The boards are what shuts it off; it is inside nothing, and never in the pillar.</summary>
+    [Theory]
+    [InlineData(2776.6f)]
+    [InlineData(4377.3f)]
+    public void A_start_whose_lines_are_cut_is_shut_off_and_not_inside_a_pillar_far_above(float up)
+    {
+        var line = InABox("Ns8", up, boards: 4);
+        Assert.StartsWith("NotAssessed at Start: NpcStartShutOff actor=guest", line);
+        Assert.Contains("object=board", line);
+    }
+
+    [Fact]
+    public void A_start_under_no_board_whose_lines_pass_only_under_a_far_pillar_is_a_head_room_question()
+    {
+        var line = InABox("Ns9", 2776.6f, boards: 0);
+        Assert.StartsWith("NotAssessed at Start: NpcHeadRoomUnmeasured actor=guest height=2777", line);
+    }
+
+    [Fact]
+    public void One_board_that_cuts_some_lines_while_others_are_clear_covers_no_start()
+    {
+        var line = InABox("Nsa", null, boards: 1);
+        Assert.DoesNotContain("at Start", line);
+    }
+
+    static string InABox(string prefix, float? pillarAt, int boards)
+    {
+        var s = new Scene(prefix);
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room");
+        var at = new Vector3(205, 133, 0);
+        if (pillarAt is { } up)
+            foreach (var (dx, dy, x, y) in new[] { (75f, 0f, 100f, 250f), (-75f, 0f, 100f, 250f), (0f, 75f, 50f, 100f), (0f, -75f, 50f, 100f) })
+                s.L(s.F.Master.Solid(room, at + new Vector3(dx, dy, up), new Vector3(x, y, 400)), "pillar");
+        foreach (var (dx, dy, x, y) in new[] { (25f, 0f, 4f, 54f), (-25f, 0f, 4f, 54f), (0f, 25f, 54f, 4f), (0f, -25f, 54f, 4f) }.Take(boards))
+            s.L(s.F.Master.Solid(room, at + new Vector3(dx, dy, 0), new Vector3(x, y, 100), layer: AccessFixture.Clutter), "board");   // a layer the test calibration leaves open
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest");
+        s.L(s.F.Master.Actor(room, npc, at), "guest");
+        var rug = s.F.Plugin("Rug");
+        s.L(rug.Solid(room, new Vector3(360, 20, 0), new Vector3(16, 16, 16)), "crate");
+        return RoomsOwnUse(s, [s.F.Master, rug]);
+    }
 }

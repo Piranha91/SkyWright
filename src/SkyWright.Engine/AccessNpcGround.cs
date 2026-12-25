@@ -852,6 +852,26 @@ public sealed class AccessNpcGround
                               && x.Item1.Parts.Any(q => over.Contains(q.Owner) && !generous.WalksUnder(q.Underside - x.Item2))) ? null : hung;
     }
 
+    /// <summary>What cuts the lines from a start to the samples round it, where no line is clear: a line on which nothing but want of head
+    /// room stops the strict body is a question of head room (the lowest such solid, with its height); where every line has a solid
+    /// standing in it, the one on the line to the nearest sample. Null where some line is clear.</summary>
+    public (int Owner, float? HeadRoom)? CutsStart(Vector3 p, IEnumerable<Vector3> to, int? except = null)
+    {
+        (int Owner, float? HeadRoom)? room = null, solid = null;
+        foreach (var n in to.OrderBy(n => Vector3.DistanceSquared(n, p)))
+        {
+            var runs = StrictRunsOn(p, n, except).Where(x => x.Item1.Stops).ToList();
+            if (runs.Count == 0)
+            {
+                if (UnreadAt(n, Body(AccessPass.Strict).Radius).FirstOrDefault(-1) is var u && u < 0) return null;
+                solid ??= (u, null);
+            }
+            else if (HeadRoom(runs) is { } h) { if (room is null || h.Height < room.Value.HeadRoom) room = (h.Owner, h.Height); }
+            else solid ??= (runs.First(x => !HeadRoomOnly(x.Item1, x.Item2)).Item1.Named[0], null);
+        }
+        return room ?? solid;
+    }
+
     /// <summary>Where a strict reach (<paramref name="inside"/>) ends: of the steps out of it the links and the step allow, those
     /// stopped only for want of head room, the lowest solid with its height above the navmesh (null: none).</summary>
     public (int Owner, float Height)? HeadRoomAtEdge(IReadOnlySet<int> inside, int? except)
