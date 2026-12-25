@@ -220,6 +220,38 @@ public class AccessSavedStoreCasesTests
         Assert.Equal(refusal is null ? "[\"mine\"]" : null, found.Hit?.Result);
     }
 
+    /// <summary>Two results put in place between a lookup's two looks, this key's own and another key's: the own one is used, whichever
+    /// was written last. The other one carries a part of its own, which shows that it is the room's newest result.</summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(2)]
+    [InlineData(1)]
+    public void A_result_saved_during_a_lookup_is_used_whatever_else_was_saved_beside_it(int otherAt)
+    {
+        using var d = new Dir();
+        Publish(d.Path, Other(Inputs), 0);
+        var found = AccessSavedResults.Find(d.Path, Room, Place, new AccessSavedKey(Parts()), () =>
+        {
+            Publish(d.Path, Saved("[\"mine\"]"), 2);
+            Publish(d.Path, Other("option selection"), otherAt);
+            if (otherAt != 2) Assert.Equal(otherAt > 2, AccessSavedResults.LatestParts(d.Path, Room)!.Contains("option selection"));
+        });
+        Assert.Null(found.Why);
+        Assert.Equal("[\"mine\"]", found.Hit?.Result);
+    }
+
+    /// <summary>Which of a room's results is its newest does not depend on the order the folder lists them in: the later written, and
+    /// of two written at one time the first by name.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_newest_result_does_not_depend_on_the_order_of_the_folder(bool reversed)
+    {
+        var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var files = new[] { ("a.json", t), ("b.json", t.AddMinutes(1)), ("c.json", t.AddMinutes(1)), ("d.json", t.AddMinutes(-1)) };
+        Assert.Equal(["b.json", "c.json", "a.json", "d.json"], (reversed ? files.Reverse() : files).NewestFirst());
+    }
+
     [Fact]
     public void Temporary_files_are_ignored_by_reads_and_only_the_stores_own_stale_ones_are_removed()
     {

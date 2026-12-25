@@ -92,12 +92,17 @@ public static class AccessSavedResults
             betweenLooks?.Invoke();
             // which parts changed since the room's latest readable saved result
             var latest = Latest(folder);
-            if (latest is null) return new(null, null);
-            var changed = key.Parts.Where(p => !latest.Parts.TryGetValue(p.Key, out var v) || v != p.Value).Select(p => p.Key)
-                .Concat(latest.Parts.Keys.Where(k => !key.Parts.ContainsKey(k))).Distinct().Order(StringComparer.Ordinal).ToList();
-            // nothing changed: the result of this very key was put in place between the two looks at the folder, so it is read below
-            if (changed.Count > 0)
-                return new(null, $"The saved result of {name} was made with another {string.Join(", ", changed)}, so the room is judged afresh.");
+            // another scan may have put this key's own result in place since the first look, beside a newer one of another key: it is
+            // looked for once more, and read below when it is there
+            if (!File.Exists(path))
+            {
+                if (latest is null) return new(null, null);
+                var changed = key.Parts.Where(p => !latest.Parts.TryGetValue(p.Key, out var v) || v != p.Value).Select(p => p.Key)
+                    .Concat(latest.Parts.Keys.Where(k => !key.Parts.ContainsKey(k))).Distinct().Order(StringComparer.Ordinal).ToList();
+                // nothing changed: the result of this very key was removed again after it was seen, and the read below says so
+                if (changed.Count > 0)
+                    return new(null, $"The saved result of {name} was made with another {string.Join(", ", changed)}, so the room is judged afresh.");
+            }
         }
         var saved = Read(path, out var damage);
         if (saved is null) return new(null, $"The saved result of {name} could not be used ({damage}); the room is judged afresh.");
@@ -122,10 +127,14 @@ public static class AccessSavedResults
         {
             if (!Directory.Exists(folder)) return null;
             return Directory.GetFiles(folder, "*.json").Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                .Select(f => (f, t: File.GetLastWriteTimeUtc(f))).OrderByDescending(x => x.t).Select(x => Read(x.f, out _)).FirstOrDefault(r => r is not null);
+                .Select(f => (f, t: File.GetLastWriteTimeUtc(f))).NewestFirst().Select(f => Read(f, out _)).FirstOrDefault(r => r is not null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>The files of a room by when they were last written, the newest first; of two written at one time the first by name.</summary>
+    internal static IEnumerable<string> NewestFirst(this IEnumerable<(string File, DateTime Written)> files) =>
+        files.OrderByDescending(x => x.Written).ThenBy(x => x.File, StringComparer.Ordinal).Select(x => x.File);
 
     /// <summary>A saved file as written, or null with what is wrong with it.</summary>
     static AccessSavedRoom? Read(string path, out string damage)
