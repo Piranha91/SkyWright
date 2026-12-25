@@ -10,7 +10,7 @@ public class AccessGameMoveNoteTests
 {
     static readonly RepairUnit Wall = Ref("000B01", "Walls.esp"), Hall = Nav("000D01");
     static readonly AccessGameMove Shipped = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath).GameMove;
-    const string Seen = "In SkyWright's test game, after an NPC had waited at the object, the game itself moved it past objects 32 units deep (12 of 12 attempts) and 54 units deep (14 of 14 attempts) "
+    const string Seen = "In SkyWright's test game, after an NPC had waited at the object, the game itself moved it past objects 32 units deep (16 of 16 attempts) and 54 units deep (14 of 14 attempts) "
                       + "and not past objects 256 units deep (0 of 4 attempts), in one step of 100 to 102 units.";
     const string Still = " A walk that needs that step is a blocked walk.";
 

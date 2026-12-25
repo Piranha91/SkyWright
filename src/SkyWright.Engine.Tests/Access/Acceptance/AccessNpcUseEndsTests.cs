@@ -39,6 +39,152 @@ public class AccessNpcUseEndsTests
         }
     }
 
+    /// <summary>Two halls of one chair each, the walking ground cut in both by one plugin.</summary>
+    static (Scene S, FixtureRoom[] Halls, FixtureRef[] Chairs, FixturePlugin Strip) TwoHalls(string prefix)
+    {
+        var s = new Scene(prefix);
+        var halls = new List<FixtureRoom>(); var chairs = new List<FixtureRef>(); var cut = new List<NavShape>();
+        foreach (string name in new[] { "First", "Second" })
+        {
+            var hall = s.BuildHall(name);
+            halls.Add(hall); chairs.Add(s.Chairs(hall, 1, 960, 960, 440)[0]);
+            cut.Add(s.HallNavWithDoor((x, _) => x > 512 && x < 576));
+        }
+        var strip = s.F.Plugin("Strip");
+        for (int i = 0; i < 2; i++) strip.Navmesh(halls[i], cut[i]);
+        return (s, [.. halls], [.. chairs], strip);
+    }
+
+    static string Text(NpcUseEndsResult r) => string.Join("\n", r.Ends.Select(e => $"{e.Use.Use.Target} {e.State} " + string.Join(" | ", e.Walks.Select(w => $"{w.Setup} {w.Kind} {w.Starts}/{w.StartsWithGround} {w.Gap} {w.Solids.Count}"))))
+                                                     + "\n" + string.Join("\n", r.Starts.Select(x => $"{x.Room} {x.Place.Kind} {x.Place.Start} {x.Place.Found}"));
+
+    [Theory]
+    [InlineData(true, true)]     // as a scan runs: each room's table is let go of when its last use is judged
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Every_use_keeps_both_its_walks_after_the_check_let_go_of_them_and_of_its_room(bool table, bool savedMoves)
+    {
+        var (s, halls, chairs, strip) = TwoHalls("Uea");
+        using var _s = s;
+        var input = s.Input(Cal.Test, [s.F.Master, strip]);
+        var options = new NpcAccessOptions { Table = table, SavedMoves = savedMoves };
+        var r = NpcAccessUseEnds.Run(input, options);
+        foreach (var chair in chairs)
+        {
+            var e = Assert.Single(r.Ends, x => x.Use.Use.Target == chair.Key.ToString() && x.State == NpcUseState.Lost);
+            Assert.Equal([NpcWalkEndKind.NoLinkedWay, NpcWalkEndKind.Reached], e.Walks.Select(w => w.Kind));
+        }
+        Assert.Equal(halls.Select(h => h.Cell.ToString()).Order(), r.Starts.Select(x => x.Room).Distinct().Order());
+        Assert.Equal(Text(NpcAccessUseEnds.Run(input)), Text(r));
+        // explaining changes no answer
+        Assert.Equal(NpcAccessCheck.Answers(NpcAccessCheck.Run(input, options)), NpcAccessCheck.Answers(r.Result));
+    }
+
+    [Fact]
+    public void A_use_left_out_of_the_run_has_no_end_and_one_the_budget_stopped_has_no_walk()
+    {
+        var (s, halls, chairs, strip) = TwoHalls("Ueb");
+        using var _s = s;
+        var input = s.Input(Cal.Test, [s.F.Master, strip]);
+        var one = NpcAccessUseEnds.Run(input with { Cells = new HashSet<string> { halls[1].Cell.ToString() } });
+        Assert.DoesNotContain(one.Ends, e => e.Use.Use.Target == chairs[0].Key.ToString());
+        Assert.Equal(2, Assert.Single(one.Ends, e => e.Use.Use.Target == chairs[1].Key.ToString() && e.State == NpcUseState.Lost).Walks.Count);
+        Assert.Equal([halls[1].Cell.ToString()], one.Starts.Select(x => x.Room).Distinct());
+        var none = NpcAccessUseEnds.Run(input, new NpcAccessOptions { Budget = TimeSpan.Zero });
+        Assert.Equal(none.Result.Uses.Count, none.Ends.Count);
+        Assert.NotEmpty(none.Ends);
+        Assert.All(none.Ends, e => Assert.Equal((NpcUseState.NotAssessed, NotAssessedCode.RunBudgetReached, 0), (e.State, e.Use.Outcome.Reason!.Code, e.Walks.Count)));
+    }
+
+    /// <summary>A hall with one chair behind a cut in its ground, two packages sending one guest to that chair.</summary>
+    static (Scene S, AccessCheckInput Input, string Room) TwoPackages(string prefix)
+    {
+        var s = new Scene(prefix);
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        var (guest, packs) = s.F.Npc("Guest", chair, chair);
+        s.L(s.F.Master.Actor(hall, guest, new Vector3(200, 256, 0)), "guest");
+        s.L(packs[0], "first task"); s.L(packs[1], "second task");
+        var strip = s.F.Plugin("Strip");
+        strip.Navmesh(hall, s.HallNavWithDoor((x, _) => x > 512 && x < 576));
+        return (s, s.Input(Cal.Test, [s.F.Master, strip]), hall.Cell.ToString());
+    }
+
+    /// <summary>The run stopped while it works out the end of one use (null: its last): the check says that use is judged just before,
+    /// and only from then on is the answer to "stop?" yes. A room in which nothing asks after that does not test this, and fails here.</summary>
+    static NpcUseEndsResult StoppedWhileExplaining(AccessCheckInput input, int? use = null)
+    {
+        bool judged = false; int asked = 0;
+        var r = NpcAccessUseEnds.Run(input, new NpcAccessOptions
+        {
+            Progress = p => judged |= p.Judged && p.UsesDone == (use ?? p.UsesTotal),
+            Stop = () => { if (judged) asked++; return judged; },
+        });
+        Assert.True(asked > 0, "the explanation never asked whether to stop, so this room does not test a stop there");
+        return r;
+    }
+
+    [Fact]
+    public void A_stop_while_the_last_end_is_worked_out_keeps_the_judgement_and_says_what_is_missing()
+    {
+        // one use, so its end is the first to walk the ground without its solids: a later use of the room finds that walk made
+        var s = new Scene("Uec");
+        using var _s = s;
+        var hall = s.BuildHall();
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+        var strip = s.F.Plugin("Strip");
+        strip.Navmesh(hall, s.HallNavWithDoor((x, _) => x > 512 && x < 576));
+        var input = s.Input(Cal.Test, [s.F.Master, strip]);
+        var whole = NpcAccessUseEnds.Run(input);
+        var cut = StoppedWhileExplaining(input);
+        Assert.False(whole.Unfinished);
+        Assert.All(whole.Ends, e => Assert.Null(e.Unexplained));
+        Assert.Equal(NpcAccessCheck.Answers(whole.Result), NpcAccessCheck.Answers(cut.Result));     // every use was judged
+        var last = cut.Ends[^1];
+        Assert.Equal((NpcUseState.Lost, 0), (last.State, last.Walks.Count));
+        Assert.StartsWith("The run reached its time limit while it was working this out, so what ended the walk is not known here; ", last.Unexplained);
+        Assert.All(cut.Ends.SkipLast(1), e => Assert.Null(e.Unexplained));
+        Assert.True(cut.Unfinished);
+    }
+
+    [Fact]
+    public void A_room_gone_on_with_after_a_stop_holds_each_use_once()
+    {
+        var (s, input, room) = TwoPackages("Ued");
+        using var _s = s;
+        string dir = Path.Combine(Path.GetTempPath(), "sw-ends-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string uses = Path.Combine(dir, "uses.tsv"), other = Path.Combine(dir, "sums.tsv");
+            IEnumerable<string> Lines(NpcUseEndsResult r) => r.Ends.Where(e => e.Use.Outcome.Reason?.Code != NotAssessedCode.RunBudgetReached).Select(e => string.Join('\t', room, e.Use.Use.Action, e.Use.Use.Target, e.Use.Use.ActorOrClass, e.Use.Use.OriginOrPackage ?? "-", e.State));
+            File.WriteAllLines(uses, ["room\taction\ttarget\tactor or class\tnamed by\tstate", "000001:Done.esp\tsit\ta\tb\tc\tLost"]);
+            File.WriteAllLines(other, ["setup\troom", "x\ty"]);
+            // stopped while the first use was explained: that use is written, the later ones were not judged
+            var cut = StoppedWhileExplaining(input, use: 1);
+            Assert.NotNull(cut.Ends[0].Unexplained);
+            Assert.NotEqual(NotAssessedCode.RunBudgetReached, cut.Ends[0].Use.Outcome.Reason?.Code);
+            Assert.All(cut.Ends.Skip(1), e => Assert.Equal(NotAssessedCode.RunBudgetReached, e.Use.Outcome.Reason?.Code));
+            File.AppendAllLines(uses, Lines(cut));
+            // the next run: the room was not marked done, so what stands of it goes and it is written whole
+            var done = new HashSet<string> { "000001:Done.esp" };
+            Assert.Equal(1, HarnessShared.AccessRoomTables.KeepRooms(dir, done));
+            var whole = NpcAccessUseEnds.Run(input);
+            File.AppendAllLines(uses, Lines(whole));
+            var rows = File.ReadAllLines(uses).Skip(1).ToList();
+            Assert.Equal(1 + whole.Ends.Count, rows.Count);
+            Assert.Equal(rows.Count, rows.Distinct().Count());
+            // the uses of one chair that come from two packages are two uses
+            Assert.Equal(2, rows.Select(r => r.Split('\t')).Where(r => s.InFocus(r[2]) && r[4] != "-").Select(r => (r[1], r[2], r[3])).GroupBy(k => k).Max(g => g.Count()));
+            Assert.Contains("000001:Done.esp\tsit\ta\tb\tc\tLost", rows);
+            Assert.Equal(["setup\troom", "x\ty"], File.ReadAllLines(other));     // a table not by room is left alone
+            Assert.Equal(0, HarnessShared.AccessRoomTables.KeepRooms(dir, new HashSet<string>(done) { room }));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void A_way_filled_by_a_box_ends_at_that_solid_with_its_heights()
     {
