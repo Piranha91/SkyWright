@@ -205,7 +205,10 @@ sealed partial class NpcAccessRun
         try
         {
             if (o.Kind == AccessOutcomeKind.Accessible) worksBefore = Measure(before, c) is { Unbuilt: null, Absent: null, Strict.Failed: null };
-            if (o.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod)
+            if (o.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod
+                // a named NPC whose way into the room was not found: the use is not settled, and what was measured of the way, its start and
+                // each door it came to in each setup, is kept beside that
+                || o.Reason?.Code == NotAssessedCode.NpcRouteNotFound)
                 walks = new[] { AccessArms.Combined, u.PreviousState?.Key ?? before }.Distinct().Select(arm => WalkEnd(arm, c)).ToList();
             if (o.Reason?.Code == NotAssessedCode.NpcStartObstructed)
                 // a start is blocked in the combined setup or, where the earlier setup is what is open, in that one
