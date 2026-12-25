@@ -254,6 +254,28 @@ public class AccessOrderReadTests
         Assert.Equal(AccessEvidenceClass.FurnitureNpcsCouldUse, Assert.Single(inEmpty, u => u.Use.Kind == AccessCheckKind.NpcAccess && u.Use.Target == lonely.Key.ToString()).Evidence);
     }
 
+    [Fact]
+    public void One_package_an_NPC_has_by_two_names_is_one_use_that_keeps_both_names()
+    {
+        // A package the NPC carries itself and through a quest alias is one walk; another package to the same chair is another use.
+        var f = new AccessFixture("Pt");
+        var room = f.Room("Hall"); var m = f.Master;
+        m.Navmesh(room, NavShape.Grid(0, 0, 512, 512, 0));
+        var chair = m.Place(room, f.Chair("Throne"), new Vector3(300, 300, 0));
+        var (npc, packs) = f.Npc("Jarl", chair, chair);
+        var actor = m.Actor(room, npc, new Vector3(250, 250, 0));
+        using var o = new Opened(f, m);
+        var r = o.Read;
+        var names = r.NamedTargets().ToDictionary(x => x.Key, x => x.Value.ToList());
+        names[chair.Key].Add((actor.Key, "Court alias Jarl PtJarlUse0", room.Cell, true, packs[0]));
+        var named = r.Population(r.ViewOf(room.Cell, r.Combined), names).Uses.Where(u => u.Use.Kind == AccessCheckKind.NpcAccess && u.Use.ActorOrClass == actor.Key.ToString()).ToList();
+        Assert.Equal(new[] { packs[0].ToString(), packs[1].ToString() }.Order(StringComparer.Ordinal), named.Select(u => u.Use.OriginOrPackage).Order(StringComparer.Ordinal));
+        var both = named.Single(u => u.Use.OriginOrPackage == packs[0].ToString());
+        Assert.Equal("PtJarlUse0 and Court alias Jarl PtJarlUse0", both.OriginName);
+        Assert.StartsWith("PtJarlUse0 and Court alias Jarl PtJarlUse0 name it for ", both.Inclusion);
+        Assert.Equal("PtJarlUse1", named.Single(u => u != both).OriginName);
+    }
+
     // ---- the cell rule -------------------------------------------------------------------------------------------------
 
     [Fact]

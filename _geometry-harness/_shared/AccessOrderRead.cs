@@ -724,12 +724,14 @@ public sealed partial class AccessOrderRead
                                  MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),
                                  DeadNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.StartsDead),
                              });
-                    foreach (var n in names ?? [])
-                        if (n.Actor is { } a)
+                    // one use for one NPC's one package, whatever names it: a package the NPC has itself and through a quest alias, or through
+                    // two aliases, is one walk to one place, and every name stays with it as evidence
+                    foreach (var same in (names ?? []).Where(n => n.Actor is not null).GroupBy(n => (n.Actor, n.Package)))
+                        if (same.First() is { Actor: { } a } n && same.Select(x => x.Origin).Distinct(StringComparer.Ordinal).ToList() is var origins && string.Join(" and ", origins) is var origin)
                             uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Package?.ToString()), cell, kind,
-                                                            $"{n.Origin} names it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
+                                                            $"{origin} {(origins.Count == 1 ? "names" : "name")} it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
                                                             n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed")
-                                     { Package = n.Package, OriginName = n.Origin, Actors = [NamedActor(a, n.Origin, combined.Set)] });
+                                     { Package = n.Package, OriginName = origin, Actors = [NamedActor(a, origin, combined.Set)] });
                 }
             }
         }
