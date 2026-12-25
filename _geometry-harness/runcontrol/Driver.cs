@@ -99,6 +99,7 @@ public sealed class Driver
                 else Report.Line($"preparation: not reused: {why}");
                 if (At(through) >= At("evaluate"))
                 {
+                    AccessSavedFolder.Note(a.ReusePreparationFrom, outDir);
                     var earlier = SweepPairResults.Earlier(a.ReusePreparationFrom, outDir, key);
                     if (earlier.Count > 0)
                         PyJson.WritePipelineFile(PyPath.Join(outDir, SweepPairResults.PriorFile), earlier);

@@ -181,6 +181,7 @@ public static class GenericRows
                 args.Add(path);
                 continue;
             }
+            if (token == "{savedRooms}") { args.Add(AccessSavedFolder.Of(ex.Run, outDir)); continue; }
             args.Add(token.Replace("{order}", Ev.Str(arm["candidatePath"])).Replace("{emit}", emit).Replace("{json}", emit)
                 .Replace("{out}", outDir).Replace("{run}", ex.Run).Replace("{arm}", armId));
         }

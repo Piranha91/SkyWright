@@ -186,6 +186,22 @@ public static partial class SelfTestFinalize
             return Same("the check", s.Status(), "reused") ?? Same("what verify-bundle says of it", counted.Count == 1 ? Ev.Str(counted[0]) : "nothing", AccessJoinBundle.CountedElsewhere(AccessJoinBundle.NpcCheck));
         });
 
+        Case("access scan: two scans from one Work Folder keep the judged rooms in the same place, and a scan without one keeps them in its own folder", () =>
+        {
+            string work = PyPath.Resolve(Path.Combine(Path.GetTempPath(), "rc-access-work-" + Guid.NewGuid().ToString("N")[..12]));
+            string? Folder(bool fromWork)
+            {
+                using var s = new AccessScan(ticked: true);
+                if (s.NoRow is { } none) return none;
+                if (fromWork) AccessSavedFolder.Note(work, s.Root);
+                s.Evaluate();
+                var argv = s.Launched[0].Split('|');
+                return Path.GetFullPath(argv[Array.IndexOf(argv, "--saved-results") + 1]).Replace(Path.GetFullPath(s.OutDir), "(its own)");
+            }
+            string shared = Path.GetFullPath(Path.Combine(work, "npc-access-saved"));
+            return Same("the first scan", Folder(true), shared) ?? Same("the second scan", Folder(true), shared) ?? Same("without a Work Folder", Folder(false), Path.Combine("(its own)", "saved"));
+        });
+
         Case("access scan: not ticked, no check process starts, and the bundle has no joined file and says nothing of access", () =>
         {
             using var s = new AccessScan(ticked: false);

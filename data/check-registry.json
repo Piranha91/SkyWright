@@ -840,7 +840,7 @@
           "--arm-orders",
           "{armOrders}",
           "--saved-results",
-          "{out}/saved",
+          "{savedRooms}",
           "--output",
           "{out}/{arm}"
         ],
