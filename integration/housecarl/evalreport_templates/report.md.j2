@@ -17,7 +17,9 @@
 > **{{ pred.verdict }}**
 {% if p.reader.get("access") %}>
 > {{ p.reader.access.count }}
-{% endif %}{% if pred.get("incompleteLine") %}>
+{% for line in p.reader.access.get("limits") or [] %}>
+> {{ line }}
+{% endfor %}{% endif %}{% if pred.get("incompleteLine") %}>
 > {{ pred.incompleteLine }}
 {% endif %}{% if pred.get("whatToDo") %}
 

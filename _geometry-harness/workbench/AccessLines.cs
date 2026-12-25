@@ -54,15 +54,16 @@ internal static class AccessLines
         foreach (var x in v.NotInView) Say(x.Why);
         var part = AccessTally.Filter(v, f.Cell, f.CheckId);
         Say(part.CountWords);
+        // how many are clear and how many are open stand beside the count: the single results below can be a long list
+        if (!f.Any) Say(v.Words?.KeepAccess);
+        var open = AccessTally.NotSettled(v, f);
+        if (open.Words is { Length: > 0 } notSettled) lines.Add(new(AccessLineKind.NotSettled, notSettled));
         var shown = part.Warnings.ToDictionary(x => x.Warning.FindingId, StringComparer.Ordinal);
         foreach (var w in v.Warnings.Concat(v.HostedUnder.OrderBy(h => h.Key, StringComparer.Ordinal).SelectMany(h => h.Value)))
             if (shown.TryGetValue(w.FindingId, out var x)) Warning(x, expanded, decided, lines);
         foreach (var u in v.NotAttributed.Where(u => f.Keeps(u.Use, u.Cell))) Interaction(u.Words, u.Use.Target, u.Cell, null, null, lines);
         foreach (var n in v.NotLost.Where(n => f.Keeps(n.Use, n.Cell)))
             if (n.Words is { Length: > 0 } said) lines.Add(new(AccessLineKind.Interaction, said, null, n.Use.Target, n.Cell));
-        if (!f.Any) Say(v.Words?.KeepAccess);
-        var open = AccessTally.NotSettled(v, f);
-        if (open.Words is { Length: > 0 } notSettled) lines.Add(new(AccessLineKind.NotSettled, notSettled));
         foreach (var g in open.Groups)
         {
             lines.Add(new(AccessLineKind.NotSettled, g.Words.Text));

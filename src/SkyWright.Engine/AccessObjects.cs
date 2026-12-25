@@ -1,35 +1,31 @@
 namespace SkyWright.Engine;
 
 /// <summary>Which placed objects a line of a joined result speaks of, for the app and the reports alike: the sentences say what was
-/// measured and carry no id, and what a modder needs to find the object stands beside them (plan 13.209).</summary>
+/// measured and carry no id, and what a modder needs to find the object stands beside them (plan 13.209). Every object has its id: another
+/// of its name can stand in the same room with the opposite result, and a clear one is on no line and has no name in the scan's files.</summary>
 public static class AccessObjects
 {
     /// <summary>At most this many objects are named after one reason; the others are counted.</summary>
     public const int NamedAtMost = 40;
 
-    /// <summary>The sentence of each interaction that is no warning although it is out of reach, by its key. Two that would read the same
-    /// carry the id of their object.</summary>
+    /// <summary>The sentence of each interaction that is no warning although it is out of reach, by its key, with its object's id.</summary>
     public static IReadOnlyDictionary<string, string> NotLost(AccessJoinResult j)
     {
         var target = j.NotLost.GroupBy(u => AccessIdentity.Use(u.Use), AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First().Use.Target, AccessIdentity.Same);
-        var said = j.NotLostWords.GroupBy(x => x.Use, AccessIdentity.Same).Select(g => g.First()).ToList();
-        var alike = said.GroupBy(x => x.Words, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
-        return said.ToDictionary(x => x.Use, x => alike.Contains(x.Words) && target.TryGetValue(x.Use, out var t) && AccessNames.Reference(t) is { } id ? $"{x.Words} ({id})" : x.Words, AccessIdentity.Same);
+        return j.NotLostWords.GroupBy(x => x.Use, AccessIdentity.Same).Select(g => g.First())
+                .ToDictionary(x => x.Use, x => target.TryGetValue(x.Use, out var t) ? x.Words + Id(t) : x.Words, AccessIdentity.Same);
     }
 
-    /// <summary>The objects of one reason's interactions not settled, each once with its room, and its id where another object not
-    /// settled in <paramref name="j"/> has both, or where the object has no name in the game.</summary>
+    /// <summary>The objects of one reason's interactions not settled, with their room and id: each counted and named once, however many
+    /// interactions it has.</summary>
     public static string? NotSettled(AccessJoinResult j, AccessNotSettledGroup g, AccessNames names)
     {
-        var all = j.NotSettled.DistinctBy(u => u.Use.Target.Trim(), AccessIdentity.Same).ToList();
-        var alike = all.GroupBy(u => (names.Object(u.Use.Target), names.Place(u.Cell))).Where(x => x.Count() > 1)
-                       .SelectMany(x => x).Select(u => u.Use.Target.Trim()).ToHashSet(AccessIdentity.Same);
         var of = g.Uses.ToHashSet(AccessIdentity.Same);
         var said = j.NotSettled.Where(u => of.Contains(AccessIdentity.Use(u.Use))).OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
-                    .DistinctBy(u => u.Use.Target.Trim(), AccessIdentity.Same)
-                    .Select(u => $"{names.Object(u.Use.Target)} in {names.Place(u.Cell)}"
-                                 + (alike.Contains(u.Use.Target.Trim()) || !names.HasName(u.Use.Target) ? $" ({AccessNames.Reference(u.Use.Target)})" : "")).ToList();
+                    .DistinctBy(u => u.Use.Target.Trim(), AccessIdentity.Same).Select(u => $"{names.Object(u.Use.Target)} in {names.Place(u.Cell)}{Id(u.Use.Target)}").ToList();
         if (said.Count == 0) return null;
-        return (said.Count == 1 ? "Object: " : "Objects: ") + string.Join("; ", said.Take(NamedAtMost)) + (said.Count > NamedAtMost ? $"; and {said.Count - NamedAtMost} more." : ".");
+        return (said.Count == 1 ? "Object: " : $"{said.Count} objects: ") + string.Join("; ", said.Take(NamedAtMost)) + (said.Count > NamedAtMost ? $"; and {said.Count - NamedAtMost} more." : ".");
     }
+
+    static string Id(string key) => AccessNames.Reference(key) is { } id ? $" ({id})" : "";
 }

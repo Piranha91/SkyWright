@@ -92,28 +92,28 @@ public static class AccessJoinBundle
     }
 
     /// <summary>What the bundle's joined file says, for a report: "count", its count sentence (or why the two results were not joined);
-    /// "found", each warning with its interactions, what was out of reach without being one, and what was measured clear; "open", how many
-    /// interactions were not settled and each reason with its objects. The sentences are the file's own, as the app lists them. Null when the bundle has no readable file or no check in it ran.</summary>
+    /// "limits", how many were measured clear and how many were not settled, which stand beside the count; "found", each warning with its
+    /// interactions and what was out of reach without being one; "open", each reason for what was not settled, with its objects. The sentences are the file's own, as the app lists them. Null when the bundle has no readable file or no check in it ran.</summary>
     public static PyDict? Results(string d)
     {
         if (AccessJoinFile.ReadFile(PyPath.Join(d, FileRel)).Saved is not { } saved || AccessJoinFile.TotalsDisagreement(saved) is not null) return null;
         bool refused = saved.Join.Refusals.Count > 0;
         if (!refused && saved.Join.Checks.Count == 0) return null;
         var names = AccessNamesFile.In(d);
-        List<object?> found = [], open = [];
+        List<object?> limits = [], found = [], open = [];
         void Say(List<object?> to, string? text) { if (text is { Length: > 0 }) to.Add(text); }
         foreach (var j in refused ? saved.Join.CheckViews : [saved.Join])
         {
-            if (refused) Say(found, j.Words?.Warnings);
+            if (refused) Say(limits, j.Words?.Warnings);
+            Say(limits, j.Words?.KeepAccess);
+            Say(limits, j.Words?.NotSettled);
             foreach (var w in j.Warnings)
                 Say(found, $"{w.Words?.Title ?? w.FindingId} {w.Words?.Repair} {string.Join(" ", w.Impacts.Select(i => i.Words?.Now).OfType<string>().Distinct(StringComparer.Ordinal))}".TrimEnd());
             foreach (var r in j.Rows) Say(found, r.Words is { } said && r.FindingId is null ? said.Now : null);
             foreach (var text in AccessObjects.NotLost(j).OrderBy(x => x.Key, StringComparer.Ordinal)) Say(found, text.Value);
-            Say(found, j.Words?.KeepAccess);
-            Say(open, j.Words?.NotSettled);
             foreach (var g in j.NotSettledGroups) { Say(open, g.Words.Text); Say(open, AccessObjects.NotSettled(j, g, names)); }
         }
-        return new PyDict { ["count"] = refused ? saved.Join.View : saved.Join.Words?.Warnings, ["found"] = found, ["open"] = open };
+        return new PyDict { ["count"] = refused ? saved.Join.View : saved.Join.Words?.Warnings, ["limits"] = limits, ["found"] = found, ["open"] = open };
     }
 
     /// <summary>What a page says that does not count this check's warnings.</summary>

@@ -31,7 +31,7 @@ public static partial class SelfTestFinalize
         var config = new AccessConfigurationIdentity("aaaa", ActiveSetup.OrdinaryStated("self-test"), [], "markers", AccessConfigurationIdentity.CurrentModelVersion)
         { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Target", ["Target.esp"], [])) };
         t.Write(output, PyJson.Utf8(AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config,
-            [Of("000D08", new(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint)), Of("000D03", new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Target.esp"))], [], []))));
+            [Of("000D08", new(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint)), Of("000D03", new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Target.esp")), Of("000D09", new(AccessOutcomeKind.Accessible, AccessStep.Completion))], [], []))));
         var r = D(PyJson.LoadEvalFile(t.At(receipt)));
         var o = D(L(r["outputs"])[0]);
         o["sha256"] = Hashing.Sha256File(t.At(output)); o["bytes"] = new FileInfo(t.At(output)).Length;
@@ -71,7 +71,10 @@ public static partial class SelfTestFinalize
     {
         var results = Ev.OrEmpty(Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks")).Get("results"));
         var found = Ev.Items(results.Get("found")).Select(Ev.Str).ToList();
+        if (join.Words is not { KeepAccess.Length: > 0 }) return "the case has no use measured clear to count";
         return Same("the count a report prints", Ev.Str(results.Get("count") ?? "nothing"), join.Words?.Warnings ?? "no words")
+            ?? Same("the counts beside it", string.Join("|", Ev.Items(results.Get("limits")).Select(Ev.Str)), string.Join("|", new[] { join.Words!.KeepAccess, join.Words.NotSettled }.Where(x => x.Length > 0)))
+            ?? Same("the counts among the single results", found.Count(x => x == join.Words!.KeepAccess).ToString(), "0")
             ?? Same("the lost chair in the results", found.Count(x => x.Contains(join.Rows.Single().Words!.Now, StringComparison.Ordinal)).ToString(), "1")
             ?? Same("the lantern switched off in the results", found.Count(x => x.Contains("Lantern", StringComparison.Ordinal)).ToString(), "1");
     }

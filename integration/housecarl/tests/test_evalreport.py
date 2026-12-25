@@ -1457,8 +1457,8 @@ def check_no_findings_headline(bundle: Path):
         joined = access
         access = access.get("reader") or {}
         # a bundle whose joined file was read: the report gives its numbers and reasons, not the name of a file to open
-        results = {"count": "2 warnings list 5 interactions by NPCs.", "found": ["Bed in the hall was already out of reach (reference 000A0001 in Beds.esp)."],
-                   "open": ["1 NPC interaction could not be settled, for 1 reason listed with it.", "Whether it fits is not known.", "Objects: Chair in the hall."]}
+        results = {"count": "2 warnings list 5 interactions by NPCs.", "limits": ["The approach was measured clear for 3 NPC interactions.", "1 NPC interaction could not be settled, for 1 reason listed with it."],
+                   "found": ["Bed in the hall was already out of reach (reference 000A0001 in Beds.esp)."], "open": ["Whether it fits is not known.", "Object: Chair in the hall."]}
         read = module.compile_plan(bundle, {"bundle": {"complete": True}, "accessChecks": dict(said, results=results),
                                             "evaluation": {"complete": False, "claim": "incomplete"}}, settings, priorities, str(bundle))
         # switched off and never started, side by side in one evaluation: neither has a start time, and they read differently
@@ -1481,8 +1481,11 @@ def check_no_findings_headline(bundle: Path):
             view_ = module.effective_view(compiled, settings["rowsPerGroup"], settings["figuresPerFinding"], priorities, settings["layout"])
             return re.sub(r"<[^>]+>|&#39;", lambda m: "'" if m[0] == "&#39;" else " ", module.env(html_).get_template(page_name).render(p=view_, css=""))
         text = page_of(read)
-        for line in [results["count"], *results["found"], *results["open"]]:
+        for line in [results["count"], *results["limits"], *results["found"], *results["open"]]:
             expect(text.count(line), 1, f"{label}: {page_name} gives the NPC check's own result once: {line}")
+        # how many are clear and how many are open stand with the count, above every single result
+        places = [text.find(line) for line in [results["count"], *results["limits"], results["found"][0], results["open"][0]]]
+        expect(-1 not in places and places == sorted(places), True, f"{label}: {page_name} gives the counts before the single results")
         expect(said["counted"][0] in text, False, f"{label}: {page_name} does not send the reader to a file when it gives the numbers")
         text = page_of(states)
         for line in (both["off"], both["open"][0]):

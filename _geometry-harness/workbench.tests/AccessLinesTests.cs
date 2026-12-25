@@ -24,7 +24,7 @@ public class AccessLinesTests
             foreach (var i in w.Impacts) all.UnionWith([i.Words!.Now, i.Words.Repair, .. i.Words.Notes]);
         }
         foreach (var x in j.Rows.Where(x => x.Words is not null)) all.UnionWith([x.Words!.Now, x.Words.Repair, .. x.Words.Notes]);
-        all.UnionWith(j.NotLostWords.Select(x => x.Words));
+        all.UnionWith(AccessObjects.NotLost(j).Values);
         all.UnionWith(j.NotSettledGroups.Select(g => g.Words.Text));
         all.UnionWith(j.NotSettledGroups.Select(g => AccessObjects.NotSettled(j, g, AccessNames.None)!));
         if (j.Words is { } v) all.UnionWith([v.Warnings, v.KeepAccess, v.NotSettled]);
@@ -142,8 +142,60 @@ public class AccessLinesTests
     static AccessUseResult Bed(string id, AccessOutcomeKind kind, NotAssessedReason? why = null) =>
         new(new AccessUse(AccessCheckKind.NpcAccess, "lay", id, AccessActors.NpcsInRoom, null), "000C01:Chairs.esp", new AccessOutcome(kind, AccessStep.WalkingGroundAtUsePoint, why), [], [], [], null, "test", []);
 
+    static AccessJoinSaved NpcBeds(Dictionary<string, AccessNamed> named, params AccessUseResult[] uses)
+    {
+        var b = new SkyWright.Engine.Tests.Access.Findings.ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config());
+        foreach (var u in uses) b.Use(u);
+        named["000C01:Chairs.esp"] = new("Great Hall", null);
+        return AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, b.Build()), AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), [], new AccessNames(named));
+    }
+
+    static AccessUseResult Clear(string id) => Bed(id, AccessOutcomeKind.Accessible) with { Outcome = new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion) };
+
+    static NotAssessedReason Sides(string id) => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right, Left"), ("target", $"CommonBed01 ({id})"));
+
+    /// <summary>Two ladders of one name in one room with opposite results: the one out of reach carries its id, so it is not taken for the
+    /// other, although no line names the other and the scan read no name for it.</summary>
+    [Fact]
+    public void An_object_out_of_reach_is_told_from_a_clear_one_of_its_name()
+    {
+        var names = new Dictionary<string, AccessNamed> { ["0A0001:Beds.esp"] = new("Ladder", "LadderDoor01") };
+        var saved = NpcBeds(names, Bed("0A0001:Beds.esp", AccessOutcomeKind.AlreadyOutOfReachBefore), Clear("0A0002:Beds.esp"));
+        var line = Assert.Single(AccessLines.Of(AccessRows.Of(saved) with { Names = new AccessNames(names) }, Nothing).Select(l => l.Text), t => t.StartsWith("Ladder in Great Hall", StringComparison.Ordinal));
+        Assert.EndsWith(" (reference 000A0001 in Beds.esp)", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>One bed that two quests send an NPC to is two interactions and one object.</summary>
+    [Fact]
+    public void A_bed_that_two_quests_use_is_counted_as_one_object()
+    {
+        AccessUseResult From(string quest) => Bed("0A0003:Beds.esp", AccessOutcomeKind.NotAssessed, Sides("0A0003:Beds.esp")) with { Use = new AccessUse(AccessCheckKind.NpcAccess, "lay", "0A0003:Beds.esp", AccessActors.NpcsInRoom, quest) };
+        var names = new Dictionary<string, AccessNamed> { ["0A0003:Beds.esp"] = new("Bed", null), ["0A0004:Beds.esp"] = new("Bed", null) };
+        var saved = NpcBeds(names, From("0B0001:Beds.esp"), From("0B0002:Beds.esp"), Bed("0A0004:Beds.esp", AccessOutcomeKind.NotAssessed, Sides("0A0004:Beds.esp")));
+        var lines = AccessLines.Of(AccessRows.Of(saved) with { Names = new AccessNames(names) }, Nothing).Select(l => l.Text).ToList();
+        Assert.Contains(lines, t => t.StartsWith("3 NPC interactions could not be settled", StringComparison.Ordinal));
+        Assert.Contains("2 objects: Bed in Great Hall (reference 000A0003 in Beds.esp); Bed in Great Hall (reference 000A0004 in Beds.esp).", lines);
+    }
+
+    /// <summary>How many were measured clear and how many are not settled stand right after the count of warnings, before any single
+    /// result, with and without a warning: a long list below must not hide what the count leaves open.</summary>
+    [Theory]
+    [InlineData(true), InlineData(false)]
+    public void The_counts_stand_before_the_single_results(bool warning)
+    {
+        var saved = warning ? AccessSaved.NpcOnly() : NpcBeds([], Bed("0A0001:Beds.esp", AccessOutcomeKind.AlreadyOutOfReachBefore), Clear("0A0002:Beds.esp"),
+                                                              Bed("0A0003:Beds.esp", AccessOutcomeKind.NotAssessed, Sides("0A0003:Beds.esp")));
+        Assert.Equal(warning, saved.Join.Warnings.Count > 0);
+        var lines = AccessLines.Of(AccessRows.Of(saved), Nothing).ToList();
+        int first = lines.FindIndex(l => l.Kind is AccessLineKind.Warning or AccessLineKind.Interaction), counted = lines.FindIndex(l => l.Text == saved.Join.Words!.Warnings);
+        Assert.True(counted > 0 && first > counted);
+        var counts = new[] { saved.Join.Words!.KeepAccess, saved.Join.Words.NotSettled }.Where(t => t.Length > 0).ToList();
+        Assert.True(counts.Count > (warning ? 0 : 1));
+        Assert.Equal(counts, lines.Skip(counted + 1).Take(counts.Count).Select(l => l.Text));
+    }
+
     /// <summary>Two beds of one name in one room are told apart by the id xEdit finds them with, those out of reach before the mods and
-    /// those not settled alike; a bed whose name says which it is has none.</summary>
+    /// those not settled alike.</summary>
     [Fact]
     public void Objects_that_read_the_same_carry_their_reference_id_and_each_unsettled_one_is_named()
     {
@@ -156,7 +208,7 @@ public class AccessLinesTests
         var saved = AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, b.Build()), AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), [], names);
         var lines = AccessLines.Of(AccessRows.Of(saved) with { Names = names }, Nothing).Select(l => l.Text).ToList();
         foreach (var id in new[] { "000A0001", "000A0002" }) Assert.Single(lines, t => t.StartsWith("Bed in Great Hall", StringComparison.Ordinal) && t.EndsWith($" (reference {id} in Beds.esp)", StringComparison.Ordinal));
-        Assert.Contains("Objects: Bed in Great Hall (reference 000A0003 in Beds.esp); Bed in Great Hall (reference 000A0004 in Beds.esp); Oak Bed in Great Hall.", lines);
+        Assert.Contains("3 objects: Bed in Great Hall (reference 000A0003 in Beds.esp); Bed in Great Hall (reference 000A0004 in Beds.esp); Oak Bed in Great Hall (reference 000A0005 in Beds.esp).", lines);
     }
 
     [Fact]
