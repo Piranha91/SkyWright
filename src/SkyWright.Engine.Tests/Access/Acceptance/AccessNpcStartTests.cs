@@ -97,7 +97,7 @@ public class AccessNpcStartTests
     public void A_start_under_no_board_whose_lines_pass_only_under_a_far_pillar_is_a_head_room_question()
     {
         var line = InABox("Ns9", 2776.6f, boards: 0);
-        Assert.StartsWith("NotAssessed at Start: NpcHeadRoomUnmeasured actor=guest height=2777", line);
+        Assert.StartsWith("NotAssessed at Start: NpcHeadRoomUnmeasured actor=guest height=2776.6", line);
     }
 
     [Fact]

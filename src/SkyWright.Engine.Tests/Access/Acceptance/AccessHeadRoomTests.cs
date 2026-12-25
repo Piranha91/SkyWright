@@ -249,4 +249,27 @@ public class AccessHeadRoomScopeTests
         var line = AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is null));
         Has(line, "NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=kid height=150", "mod=Hr2Bar.esp object=beam target=chair01");
     }
+
+    [Fact]
+    public void Every_NPC_the_head_room_row_does_not_speak_for_is_named_and_the_height_is_saved_as_measured()
+    {
+        var s = new Scene("Hr3");
+        using var _s = s;
+        var hall = s.BuildHall();
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+        foreach (var (name, y, body) in new[] { ("Kid", 150f, AccessNpcBodyKind.Child), ("Guest", 256f, AccessNpcBodyKind.Adult), ("Pup", 400f, AccessNpcBodyKind.Child) })
+        {
+            var (npc, _) = s.F.Npc(name);
+            s.L(s.F.Master.Actor(hall, npc, new Vector3(200, y, 0)), name.ToLowerInvariant());
+            s.Bodies[npc] = (1.03f, 1f, body);
+        }
+        var bar = s.F.Plugin("Bar");
+        s.L(bar.Solid(hall, new Vector3(600, 256, 129.25f), new Vector3(32, 512, 16)), "beam");
+        var u = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar]) with { Calibration = Scoped() }).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        Assert.Equal(NotAssessedCode.NpcHeadRoomUnmeasured, u.Outcome.Reason?.Code);
+        var who = s.Sub(u.Outcome.Reason!.Parts["actor"]).Split(" or ").Order(StringComparer.Ordinal).ToArray();
+        Assert.True(who.Length == 2 && who[0].Contains("kid", StringComparison.OrdinalIgnoreCase) && who[1].Contains("pup", StringComparison.OrdinalIgnoreCase), string.Join("|", who));
+        Assert.Equal(129.25f, float.Parse(u.Outcome.Reason.Parts["height"], System.Globalization.CultureInfo.InvariantCulture), 0.05f);
+        Assert.Contains("129 ", u.Outcome.Reason.Established, StringComparison.Ordinal);
+    }
 }

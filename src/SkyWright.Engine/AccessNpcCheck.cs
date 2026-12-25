@@ -1630,9 +1630,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var o = g.Scene.Refs[at.Owner];
         // plan 13.55 (1): the reason names the NPC the row does not speak for, and carries the calibration's sentences
         var code = _head.Code ?? NotAssessedCode.NpcHeadRoomUnmeasured;
-        string who = _head.Outside?.Name ?? actor;
+        string who = _head.OpenFor.Count > 0 ? Names(_head.OpenFor) : actor;
         (string, string)[] whose = code == NotAssessedCode.NpcNoneTiedToUse ? [] : [("actor", who)];
-        return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", Num(at.Height)), ("target", target), .. whose,
+        return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", at.Height.ToString("R", CultureInfo.InvariantCulture)), ("target", target), .. whose,
                                            .. NotAssessedReason.HeldOpen(_head.Band)]);
     }
 

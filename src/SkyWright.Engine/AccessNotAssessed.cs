@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace SkyWright.Engine;
@@ -190,7 +191,9 @@ public sealed record NotAssessedReason
     public static readonly IReadOnlySet<NotAssessedCode> SaidByTheLab = new HashSet<NotAssessedCode>
         { NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing };
 
-    string Fill(string template) => Placeholder.Replace(template, m => Parts[m.Groups[1].Value]);
+    // head room is saved as it was measured and rounded only in the sentence: 129 u reads apart from the lab's 128 u
+    string Fill(string template) => Placeholder.Replace(template, m => m.Groups[1].Value == "height" && Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse
+        && float.TryParse(Parts["height"], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) ? MathF.Round(h).ToString(CultureInfo.InvariantCulture) : Parts[m.Groups[1].Value]);
 
     public bool Equals(NotAssessedReason? other) => other is not null && other.Code == Code && other.Parts.Count == Parts.Count
                                                     && Parts.All(p => other.Parts.TryGetValue(p.Key, out var v) && v == p.Value);

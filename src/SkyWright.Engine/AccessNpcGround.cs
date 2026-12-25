@@ -75,15 +75,19 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // recorded) is open for it. A row the lab's rule does not govern (a test file's) has no trials to carry a pace
         var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;
         AccessVerdictBand? band = null;
+        // every NPC of the use is judged for itself; the reason names each one it stays open for
+        var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band)>();
         foreach (var a in actors)
         {
-            if (a.Walking is not { } body) return new(open, a, NotAssessedCode.NpcHeightUnread);
+            if (a.Walking is not { } body) { outside.Add((a, NotAssessedCode.NpcHeightUnread, open)); continue; }
             // each NPC's body reads only its own counts (the row lists several exact bodies, plan 13.85)
             var mine = cal.ForScope(id, new AccessScopeClaim(body, Pace: pace));
-            if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) return new(mine, a, NotAssessedCode.NpcHeadRoomUnmeasured);
+            if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) { outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, mine)); continue; }
             band = band is null ? mine : Both(band, mine);
         }
-        return new(band!, null, null);
+        if (outside.Count == 0) return new(band!, null, null);
+        var first = outside[0];
+        return new(first.Band, first.Who, first.Code) { OpenFor = [.. outside.Where(o => o.Code == first.Code).Select(o => o.Who.Name).Distinct(StringComparer.Ordinal)] };
     }
 
     /// <summary>The ends that hold for both of two NPCs' bodies: the highest strict end, the lowest generous end, and an end open
@@ -155,7 +159,11 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
 /// <summary>What the head-room row says for one use (<see cref="AccessNpcBody.HeadRoomSpeaksFor"/>): the band its ends give,
 /// and where they do not speak for every NPC the use is for, the first such NPC (null: none, or no NPC listed) and the code of
 /// the reason.</summary>
-public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor? Outside, NotAssessedCode? Code);
+public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor? Outside, NotAssessedCode? Code)
+{
+    /// <summary>The names of every NPC of the use the row does not speak for, for the reason of <see cref="Code"/>.</summary>
+    public IReadOnlyList<string> OpenFor { get; init; } = [];
+}
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
 public readonly record struct AccessRunPart(int Owner, float Underside, float Top);
