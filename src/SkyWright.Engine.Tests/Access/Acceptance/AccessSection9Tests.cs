@@ -265,7 +265,7 @@ public class AccessAttributionTests
             var room = s.L(s.F.Room(name));
             m.Floor(room, 0, 0, 512, 512);
             var (hs, rs) = m.LoadDoors(hall, new Vector3(1016, y, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(960, y, 0), room, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
-            doors.Add(hs);
+            doors.Add(s.L(hs, name.ToLowerInvariant() + " door"));
             m.Navmesh(room, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), rs.Key));
             chairs.Add(s.L(m.Place(room, s.F.Chair(), new Vector3(448, 256, 0), MathF.PI / 2), name.ToLowerInvariant() + " chair"));
         }
@@ -304,21 +304,25 @@ public class AccessAttributionTests
     }
 
     [Fact]
-    public void One_navmesh_record_with_two_unconnected_edits_to_two_doors_is_a_record_level_repair_with_causes_not_separated()
+    public void One_navmesh_record_with_two_unconnected_edits_to_two_doors_is_one_warning_per_break()
     {
         // 9.4. The hall has interior load doors to a Cellar (east wall, y 128) and an Attic (east wall, y 384). A guest in the
         // hall has packages naming a chair in each. A later plugin's hall navmesh deletes the triangles in front of each door
-        // (two edits with no edge in common).
+        // (two edits with no edge in common). Plan 13.183: each proved break is a warning of its own naming the same record; each
+        // holds the load door it cuts off and the chair behind it (13.170 (4)). Values: impl/S3b/HANDBACK-6.md.
         var (s, _, chairs, _, p) = BuildTwoDoorEdits();
         using var _s = s;
         var m = s.F.Master;
         s.Focus(chairs);
         var run = s.Run(Cal.Test, [m, p]);
-        s.Check(new Expect().Warnings(1)
-                 .Finding($"finding RecordLevelCausesNotSeparated [navmesh Hall by {p.FileName}] npc 2 player 0" +
-                          $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall" +
+        s.Check(new Expect().Warnings(2)
+                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
+                          $"\n  impact NPC-ACCESS|open|attic door|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by navmesh Hall" +
+                          $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall")
+                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
+                          $"\n  impact NPC-ACCESS|open|cellar door|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by navmesh Hall" +
                           $"\n  impact NPC-ACCESS|sit|cellar chair|guest|cellar task: {Lost(Step.Start)}; repaired by navmesh Hall")
-                 .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+                 .Totals(2, 4, 4, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 }
 
@@ -328,15 +332,17 @@ public class AccessAttributionControlTests
     public void An_edit_that_leaves_a_bypass_at_one_door_loses_only_the_other_doors_use()
     {
         // The control of 9.4: the same record cuts the attic door off but round the cellar door deletes only east of x 960,
-        // so the cellar door's triangle stays linked to the hall. One use is lost, under the record alone.
+        // so the cellar door's triangle stays linked to the hall. One way is cut, so one warning
+        // (plan 13.183), holding the attic door and the chair behind it (13.170 (4)). Values: impl/S3b/HANDBACK-6.md.
         var (s, _, chairs, _, p) = AccessAttributionTests.BuildTwoDoorEdits(bypassCellar: true);
         using var _s = s;
         s.Focus(chairs);
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect().Warnings(1)
-                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 1 player 0" +
+                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
+                          $"\n  impact NPC-ACCESS|open|attic door|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by navmesh Hall" +
                           $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall")
-                 .Totals(1, 1, 1, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+                 .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 }
 
