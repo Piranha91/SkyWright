@@ -78,13 +78,18 @@ public static class AccessSavedResults
     /// <summary>The saved result of <paramref name="room"/> for <paramref name="key"/>: a hit only when a file of that key
     /// exists, is whole, is of that key and room, and is complete. Otherwise the reason in one sentence ending in "the room is
     /// judged afresh.": the file's damage, or which parts changed since the room's most recent saved result.</summary>
-    public static AccessSavedLookup Find(string dir, string room, string place, AccessSavedKey key)
+    public static AccessSavedLookup Find(string dir, string room, string place, AccessSavedKey key) => Find(dir, room, place, key, null);
+
+    /// <param name="betweenLooks">Run between the look for the key's own file and the look at the room's other results: a test's
+    /// other writer.</param>
+    internal static AccessSavedLookup Find(string dir, string room, string place, AccessSavedKey key, Action? betweenLooks)
     {
         string name = $"{place} ({room})";
         string folder = FolderOf(dir, room);
         string path = Path.Combine(folder, key.Digest + ".json");
         if (!File.Exists(path))
         {
+            betweenLooks?.Invoke();
             // which parts changed since the room's latest readable saved result
             var latest = Latest(folder);
             if (latest is null) return new(null, null);

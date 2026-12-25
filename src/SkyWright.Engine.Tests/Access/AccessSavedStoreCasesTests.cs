@@ -167,6 +167,59 @@ public class AccessSavedStoreCasesTests
         Assert.True(told.IsEmpty, string.Join("\n", told.Distinct().Take(5)));
     }
 
+    /// <summary>Another scan's result put in the room's folder as this key's own, written at <paramref name="minutes"/>.</summary>
+    static void Publish(string dir, AccessSavedRoom saved, int minutes)
+    {
+        string path = AccessSavedResults.Save(dir, saved);
+        if (saved.Room != Room)
+        {
+            string here = System.IO.Path.Combine(AccessSavedResults.FolderOf(dir, Room), System.IO.Path.GetFileName(path));
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(here)!);
+            File.Move(path, here);
+            path = here;
+        }
+        File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(minutes));
+    }
+
+    /// <summary>A result of another key: this one but for <paramref name="part"/>, so a refusal that names the part names the file it was read from.</summary>
+    static AccessSavedRoom Other(string part) => Saved("[\"other\"]") with { Parts = new Dictionary<string, string>(Parts()) { [part] = AccessSavedKey.Of("changed") } };
+    static readonly string Inputs = $"inputs combined {Room}";
+
+    /// <summary>What a lookup says of a result does not depend on when it was put in place: before the lookup, or by another scan
+    /// between the lookup's two looks at the folder (the key's own file, then the room's other results). It is used, or refused with
+    /// a sentence that says what is wrong with it. In every case a result lies there that differs in the room's inputs alone, so
+    /// a sentence that names the inputs was made from that one and a sentence that names the calibration from the other.</summary>
+    [Theory]
+    [InlineData("this key", false, null)]
+    [InlineData("this key", true, null)]
+    [InlineData("another room inside", false, "could not be used (its file belongs to another room or key); the room is judged afresh.")]
+    [InlineData("another room inside", true, "could not be used (its file belongs to another room or key); the room is judged afresh.")]
+    [InlineData("not complete", false, "could not be used (its check did not finish every use); the room is judged afresh.")]
+    [InlineData("not complete", true, "could not be used (its check did not finish every use); the room is judged afresh.")]
+    [InlineData("another key", false, "was made with another calibration, so the room is judged afresh.")]
+    [InlineData("another key", true, "was made with another calibration, so the room is judged afresh.")]
+    [InlineData("another key, written earlier", false, "was made with another inputs combined 013A78:Skyrim.esm, so the room is judged afresh.")]
+    [InlineData("another key, written earlier", true, "was made with another inputs combined 013A78:Skyrim.esm, so the room is judged afresh.")]
+    public void A_result_put_in_place_before_or_during_a_lookup_is_judged_the_same_way(string what, bool during, string? refusal)
+    {
+        using var d = new Dir();
+        Publish(d.Path, Other(Inputs), 1);
+        int minutes = what == "another key, written earlier" ? 0 : 2;
+        var result = what switch
+        {
+            "this key" => Saved("[\"mine\"]"),
+            "another room inside" => Saved("[\"mine\"]") with { Room = "013A79:Skyrim.esm" },
+            "not complete" => Saved("[\"mine\"]") with { Complete = false },
+            _ => Other("calibration"),
+        };
+        bool looked = false;
+        if (!during) Publish(d.Path, result, minutes);
+        var found = AccessSavedResults.Find(d.Path, Room, Place, new AccessSavedKey(Parts()), () => { looked = true; if (during) Publish(d.Path, result, minutes); });
+        Assert.Equal(during || what.StartsWith("another key", StringComparison.Ordinal), looked);   // the key's own file is looked for first
+        Assert.Equal(refusal is null ? null : $"The saved result of {Place} ({Room}) {refusal}", found.Why);
+        Assert.Equal(refusal is null ? "[\"mine\"]" : null, found.Hit?.Result);
+    }
+
     [Fact]
     public void Temporary_files_are_ignored_by_reads_and_only_the_stores_own_stale_ones_are_removed()
     {
