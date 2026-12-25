@@ -211,6 +211,7 @@ try
         if (inputsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} uses listed; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "inputs.md")}"); return 0; }
         Console.WriteLine($"npcaccessprobe: {AccessCoverage.Tried("NPC uses", sum.Outcomes)} ({string.Join(", ", sum.Outcomes.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value:N0}"))}); "
                           + $"{sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "npc-access.md")}");
+        if (sum.Reasons is { } reasons) Console.WriteLine($"npcaccessprobe: {reasons}");
         return 0;
     }
     if (values.TryGetValue("--arm-orders", out var armFile))

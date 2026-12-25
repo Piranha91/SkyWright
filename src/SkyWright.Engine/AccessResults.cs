@@ -137,9 +137,11 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
 
     /// <summary>Mannequins placed in the use's room that the verdict does not speak for and that were not judged (plan 13.70 (4)).</summary>
     public int MannequinsNotJudged { get; init; }
+
 }
 
-/// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
+/// <summary>A coverage line: a population, how many were settled, how many were not by the code of their first reason
+/// (<see cref="AccessReasons"/> counts all of them), set aside by reason.</summary>
 public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDictionary<NotAssessedCode, int> NotAssessed,
                                     IReadOnlyDictionary<string, int> SetAside)
 {

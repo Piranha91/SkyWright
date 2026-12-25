@@ -53,7 +53,7 @@ public static class AccessNpcCheckRun
         public bool Diagnostic { get; init; }
     }
 
-    public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
+    public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, string? Reasons, double Seconds, long PeakMb,
                                  string Markdown);
 
     public static Summary Run(Input input, Action<string> log)
@@ -106,7 +106,7 @@ public static class AccessNpcCheckRun
             if (input.RoomsOnly)
             {
                 var self = Process.GetCurrentProcess(); self.Refresh();
-                return new Summary(footprint.NpcUses, new Dictionary<string, int>(), new Dictionary<string, int>(), total.Elapsed.TotalSeconds, self.PeakWorkingSet64 >> 20, "");
+                return new Summary(footprint.NpcUses, new Dictionary<string, int>(), null, total.Elapsed.TotalSeconds, self.PeakWorkingSet64 >> 20, "");
             }
         }
         if (input.InputsOnly) return Inputs(input, orders, source, comb, total, log);
@@ -188,7 +188,6 @@ public static class AccessNpcCheckRun
         File.WriteAllText(Path.Combine(input.Output, "npc-access.json"), AccessJson.Write(result));
 
         var outcomes = result.Uses.GroupBy(u => u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
-        var na = result.Uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code.ToString()).ToDictionary(g => g.Key, g => g.Count());
         var proc = Process.GetCurrentProcess(); proc.Refresh();
         long peak = proc.PeakWorkingSet64 >> 20;
 
@@ -205,7 +204,7 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| measure | value |\n|---|---|");
         md.AppendLine($"| what the run answered | {AccessCoverage.Tried("NPC uses", outcomes)} |");
         foreach (var (k, n) in outcomes.OrderByDescending(p => p.Value)) md.AppendLine($"| outcome {k} | {n:N0} |");
-        foreach (var (k, n) in na.OrderByDescending(p => p.Value)) md.AppendLine($"| not assessed: {k} | {n:N0} |");
+        foreach (var c in AccessReasons.Counts(result.Uses)) md.AppendLine($"| not settled for {c.Code}: as first reason, among all reasons | {c.First:N0}, {c.All:N0} |");
         foreach (var c in result.Coverage) md.AppendLine($"| coverage \"{c.Population}\" | settled {c.Judged:N0} |");
         md.AppendLine($"| earlier setups built, cause searches (result.Work) | {result.Work.EarlierSetupsBuilt}, {result.Work.CauseSearches} |");
         md.AppendLine($"| model files read (not from cache); seconds | {opener.ShapesRead:N0}; {N(opener.ShapeSeconds)} |");
@@ -229,6 +228,7 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| whole run (s) | {N(total.Elapsed.TotalSeconds)} |");
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
+        md.AppendLine(AccessReasons.Page(result.Uses));
         md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
         md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
         md.AppendLine("| room | target | counted in the result | NPCs | not judged (creatures, mannequins) | not read |\n|---|---|---|---|---|---|");
@@ -316,7 +316,7 @@ public static class AccessNpcCheckRun
             File.WriteAllText(Path.Combine(input.Output, "npc-access.md"), md.ToString());
             footprint?.Write(input.Output, orders, startup, new AccessFootprint.Checked(result, reuse, saved is null ? 0 : saved.OpenSeconds + saved.InputSeconds + saved.ModelSeconds + saved.LookupSeconds,
                                                                                       checkSeconds, total.Elapsed.TotalSeconds, peak));
-            return new Summary(result.Uses.Count, outcomes, na, total.Elapsed.TotalSeconds, peak, md.ToString());
+            return new Summary(result.Uses.Count, outcomes, AccessReasons.Line(result.Uses), total.Elapsed.TotalSeconds, peak, md.ToString());
         }
     }
 
@@ -337,12 +337,12 @@ public static class AccessNpcCheckRun
             md.AppendLine($"| {rule} | {f.Judged.Count:N0} | {left.Count:N0} | {missed.Count:N0} | {result.Uses.Count(u => left.Contains(u.Cell)):N0} |");
             tsv.AddRange(missed.Select(u => $"{rule}\t{u.Cell}\t{f.Combined.CellEditorId(FormKey.Factory(u.Cell))}\t{u.Use.Action} {u.Use.Target} {u.Use.ActorOrClass}\t{u.Outcome.Kind}\t{u.Outcome.Step}"));
         }
-        md.AppendLine("\n| outcome without a screen | uses |\n|---|---|");
+        md.AppendLine("\n| outcome without a screen (first reason) | uses |\n|---|---|");
         foreach (var g in result.Uses.GroupBy(u => $"{u.Outcome.Kind}{(u.Outcome.Reason is { } r ? $" ({r.Code})" : "")}").OrderByDescending(g => g.Count())) md.AppendLine($"| {g.Key} | {g.Count():N0} |");
         File.WriteAllText(Path.Combine(input.Output, "screen-coverage.md"), md.ToString());
         File.WriteAllLines(Path.Combine(input.Output, "screen-coverage.tsv"), tsv);
         var proc = Process.GetCurrentProcess(); proc.Refresh();
-        return new Summary(result.Uses.Count, new Dictionary<string, int>(), new Dictionary<string, int>(), total.Elapsed.TotalSeconds, proc.PeakWorkingSet64 >> 20, md.ToString());
+        return new Summary(result.Uses.Count, new Dictionary<string, int>(), null, total.Elapsed.TotalSeconds, proc.PeakWorkingSet64 >> 20, md.ToString());
     }
 
     /// <summary>--inputs-only: the judged rooms' inputs in every setup the check builds without an undo set (the combined arm,
@@ -375,7 +375,7 @@ public static class AccessNpcCheckRun
                       + $"\n| whole run (s) | {N(total.Elapsed.TotalSeconds)} |\n| peak working set (MB) | {peak:N0} |");
         File.WriteAllText(Path.Combine(input.Output, "inputs.md"), md.ToString());
         log($"   inputs: {lines.Count:N0} lines, {uses:N0} uses, written to inputs.txt");
-        return new Summary(uses, new Dictionary<string, int>(), new Dictionary<string, int>(), total.Elapsed.TotalSeconds, peak, md.ToString());
+        return new Summary(uses, new Dictionary<string, int>(), null, total.Elapsed.TotalSeconds, peak, md.ToString());
     }
 
     /// <summary>A scene reference as the summary names it: its name, kind, role and how its shape was read.</summary>
