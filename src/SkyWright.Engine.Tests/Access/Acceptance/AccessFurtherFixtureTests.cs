@@ -431,10 +431,12 @@ public class AccessFurtherActorsAndDoorsTests
         using var _s = s;
         var m = s.F.Master;
         var run = s.Run(Cal.Test, [m, p]);
+        // plan 13.170 (4): the load door the block cuts off is a use of its own, counted beside the chair behind it, one warning
         s.Check(new Expect().Warnings(1)
-                 .Finding($"finding OneUnit [block by {p.FileName}] npc 1 player 0" +
+                 .Finding($"finding OneUnit [block by {p.FileName}] npc 2 player 0" +
+                          $"\n  impact NPC-ACCESS|open|cellar door|npcs-in-room|-: {Lost(Step.WalkingGroundAtUsePoint)}; repaired by block" +
                           $"\n  impact NPC-ACCESS|sit|chair01|guest|guest package: {Lost(Step.Start)}; repaired by block")
-                 .Totals(1, 1, 1, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+                 .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 
     [Fact]

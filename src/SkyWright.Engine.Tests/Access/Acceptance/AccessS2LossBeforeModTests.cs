@@ -275,17 +275,18 @@ public class AccessS2DecisionBranchTests
     }
 
     [Fact]
-    public void Case08c_a_mod_that_closes_its_masters_chair_on_its_own_is_out_of_reach_with_it_and_its_masters_alone()
+    public void Case08c_a_mod_that_closes_the_working_chair_of_a_master_that_is_a_mod_is_a_counted_loss_with_its_repair()
     {
-        // 10R.5 (c) for a target of a master that is not the base game (Ag5 covers a base-game target).
+        // Plan 13.24 (2): the chair is its master's, and that master is a mod, so losing it is the counted loss with its repair. "Out of
+        // reach with it and its masters alone" is for base-game content only (Ag5).
         var s = new Scene("S2a8c");
         using var _s = s;
         var hall = s.BuildHall();
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
         s.Focus(chair);
         var walls = LossBeforeMod.CornerWalls(s, hall);
-        Assert.Equal(Expected("npc", Block(LossBeforeMod.Npc, $"kind OutOfReachWithItsMastersAlone by {walls.FileName}")),
-                     LossBeforeMod.NpcUses(s, [s.F.Master, walls], Part.Kind));
+        Assert.Equal(Expected("npc", Block(LossBeforeMod.Npc, "kind Lost", "repairs [wall] Proved")),
+                     LossBeforeMod.NpcUses(s, [s.F.Master, walls], Part.Kind | Part.Repairs));
     }
 
     /// <summary>10R.5 (d): the master's chair stands in its closed north-east corner; Mover moves it to the south-east corner
