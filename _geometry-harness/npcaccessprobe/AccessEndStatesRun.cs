@@ -18,7 +18,7 @@ public static class AccessEndStatesRun
     const string RoomsHead = "room\tplace\tuses\tseconds\tof those, explaining\tstopped";
     const string UsesHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tNPCs it speaks for\tstate\tstep\treason\tsentence\tearlier setup\topen in";
     const string ActorsHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tNPC\tits name\tbody\trace height\town height\tplaced scale\ttied to the use by\twhy not read\thead room for this NPC alone";
-    const string WalksHead = "room\tplace\taction\ttarget\tactor or class\tstate\tsetup\twalk ended by\tstarts\tstarts on walking ground\tgap\tsolids at the edge (plugin, underside, top)\tthe named NPC starts in\tdoors on its way (left open: not examined)";
+    const string WalksHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tstate\tsetup\twalk ended by\tstarts\tstarts on walking ground\tgap\tsolids at the edge (plugin, underside, top)\tthe named NPC starts in\tdoors on its way (left open: not examined)";
     const string StartsHead = "room\tplace\tuse\tstart\tstart reference\tat\tobject\tits plugin\tform\tmodel\twhere\toverlap\tbody radius\tunderside\ttop\tsize x\tsize y\tsize z\tclear with the measured head room";
 
     const string PlacesHead = "room\tplace\tstart\tkey\tx\ty\tz\tthe check found walking ground\tit looked this far up and down\tnearest triangle straight up or down\tnearest edge in that height range\tnearest edge at any height\tits height over the start\tnavmesh from\tnavmesh to";
@@ -87,6 +87,7 @@ public static class AccessEndStatesRun
         foreach (var (f, head) in new[] { (rooms, RoomsHead), (uses, UsesHead), (walks, WalksHead), (starts, StartsHead), (places, PlacesHead), (actors, ActorsHead) })
             if (!File.Exists(f)) File.WriteAllText(f, head + "\n");
         var done = File.ReadLines(rooms).Skip(1).Select(l => l.Split('\t')[0]).ToHashSet(StringComparer.Ordinal);
+        if (AccessRoomTables.KeepRooms(input.Output, done) is > 0 and var gone) log($"   {gone:N0} lines of rooms an earlier run did not finish are dropped; those rooms are judged again");
 
         var (source, view, comb, _, shared) = Open(input, log);
         using var _1 = source; using var _2 = shared;
@@ -119,20 +120,22 @@ public static class AccessEndStatesRun
                                            new NpcAccessOptions { Budget = remaining });
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { problem = ex.Message; }
-            // a room the budget cut short is judged whole by the next run: the uses it got to are written, the room is not marked done
-            bool cut = res?.Ends.Any(e => e.Use.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) == true;
+            // a room the budget cut short, while a use was judged or while its end was worked out, is judged whole by the next run: the
+            // uses it got to are written, the room is not marked done
+            bool cut = res?.Unfinished == true;
             var ofRoom = view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList();
             var useLines = new List<string>(); var walkLines = new List<string>(); var startLines = new HashSet<string>(StringComparer.Ordinal);
             string Named(string key) => FormKey.TryFactory(key, out var k) ? T(view.Name(k)) : key;
             foreach (var e in (res?.Ends ?? []).Where(e => e.Use.Outcome.Reason?.Code != NotAssessedCode.RunBudgetReached))
             {
                 var u = e.Use; var o = u.Outcome;
-                string state = e.State.ToString(), id = $"{cell}\t{T(place)}\t{u.Use.Action}\t{Named(u.Use.Target)}\t{Named(u.Use.ActorOrClass)}";
+                string state = e.State.ToString(), id = $"{cell}\t{T(place)}\t{u.Use.Action}\t{Named(u.Use.Target)}\t{Named(u.Use.ActorOrClass)}", by = T(u.OriginName ?? u.Use.OriginOrPackage);
                 useLines.Add($"{id}\t{T(u.OriginName ?? u.Use.OriginOrPackage)}\t{u.SpeaksFor?.ToString() ?? "-"}\t{state}\t{o.Step}\t{o.Reason?.Code.ToString() ?? "-"}\t{T(o.Reason?.Sentence)}\t{u.PreviousState?.Key ?? "-"}\t"
                              + T(string.Join(", ", u.Comparisons.Where(c => c.Verdict == AccessComparisonVerdict.Open).Select(c => c.From).Distinct()) is { Length: > 0 } open ? open : null));
-                foreach (var w in e.Walks) walkLines.Add($"{id}\t{state}\t{w.Setup}\t{w.Kind}\t{w.Starts}\t{w.StartsWithGround}\t{N(w.Gap)}\t{T(w.Solids.Count == 0 ? null : string.Join("; ", w.Solids.Select(x => $"{x.Object} ({x.Plugin}, {N(x.Underside)}, {N(x.Top)})")))}\t{(w.StartsIn is { } h ? T(view.Place(h)) : "-")}\t"
+                foreach (var w in e.Walks) walkLines.Add($"{id}\t{by}\t{state}\t{w.Setup}\t{w.Kind}\t{w.Starts}\t{w.StartsWithGround}\t{N(w.Gap)}\t{T(w.Solids.Count == 0 ? null : string.Join("; ", w.Solids.Select(x => $"{x.Object} ({x.Plugin}, {N(x.Underside)}, {N(x.Top)})")))}\t{(w.StartsIn is { } h ? T(view.Place(h)) : "-")}\t"
                                                              + T(w.Legs.Count == 0 ? w.Kind == NpcWalkEndKind.NeverCameIn ? "its room has no door out" : null
                                                                  : string.Join("; ", w.Legs.Select(l => $"{view.Place(l.From)} by {view.Name(l.Door)} to {(l.To is { } to ? view.Place(to) : "outdoors")}: {l.End}{(l.Unexamined ? ", left open" : "")}"))));
+                if (e.Unexplained is { } missing) walkLines.Add($"{id}\t{by}\t{state}\t-\tNotWorkedOut\t-\t-\t-\t-\t-\t{T(missing)}");
                 foreach (var s in e.AtStarts)
                     startLines.Add($"{cell}\t{T(place)}\t{u.Use.Action} {Named(u.Use.Target)} by {Named(u.Use.ActorOrClass)}\t{s.StartKind}\t{T(view.Name(s.Start))}\t{N(s.At.X)} {N(s.At.Y)} {N(s.At.Z)}\t{T(s.Name)}\t{s.Plugin}\t{s.BaseType ?? "-"}\t{T(s.Model)}\t"
                                    + $"{(s.AtStart ? "at the start" : "between the start and the walking ground under it")}\t{N(s.Overlap)}\t{N(s.BodyRadius)}\t{N(s.Underside)}\t{N(s.Top)}\t{N(s.Size.X)}\t{N(s.Size.Y)}\t{N(s.Size.Z)}\t{(s.ClearWithMeasuredHeadRoom is { } clear ? clear ? "yes" : "no" : "-")}");
@@ -158,7 +161,7 @@ public static class AccessEndStatesRun
                     string key = $"{NpcUseState.NotAssessed}: {RoomStopped}"; states[key] = states.GetValueOrDefault(key) + 1; total++;
                 }
             if (problem is not null) { stopped++; log($"   {place} ({cell}): the check stopped: {problem}"); }
-            // the room's own line comes last: a run cut off before it judges the room again, and its lines are then written twice
+            // the room's own line comes last: a run cut off before it judges the room again, and its lines are dropped first
             File.AppendAllLines(uses, useLines); File.AppendAllLines(walks, walkLines); File.AppendAllLines(starts, startLines); File.AppendAllLines(actors, actorLines);
             if (cut) { left++; source.ForgetRooms(); continue; }
             int listed = res?.Ends.Count ?? ofRoom.Count;

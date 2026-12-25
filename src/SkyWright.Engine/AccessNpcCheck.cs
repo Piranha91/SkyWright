@@ -192,6 +192,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             }
             _grounds.Remove(key); _moves.Remove((key.Item1, key.Item2));
         }
+        LetGoOfEnds();
     }
 
     static IEnumerable<ShapeDependency> ShapesOf(AccessScene scene) => scene.ShapesRead.Select(x => new ShapeDependency(x.Path, x.Provider ?? "", x.Sha256 ?? ""));
@@ -318,9 +319,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var cost = Since(before);
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, !_stopped) { Cost = cost });
             if (i > first) room.Slowest = Math.Max(room.Slowest, cost.Seconds);
-            // the reaches of a use are kept for its own cause search alone
+            if (ExplainEnds) Explain(done, c);
+            // the reaches of a use are kept for its own cause search, and for the explanation of its end, alone
             _reachOf.Clear(); _useAt.Clear();
             if (i + 1 < all.Count && all[i + 1].Cell == c.Cell) continue;
+            if (ExplainEnds) ExplainStarts(comb.View, c.Cell);
             var whole = Since(roomFrom);
             _roomCosts.Add(new AccessRoomCost(c.Cell, i + 1 - first, whole.Seconds, _reading - room.Reading, TableSeconds() - room.Table, whole.NamingSeconds, room.Slowest) { NarrowOpeningSeconds = _pointSeconds - pointFrom });
             // the ground both setups were walked on already, where there is one, so nothing is built for the count alone; the earlier

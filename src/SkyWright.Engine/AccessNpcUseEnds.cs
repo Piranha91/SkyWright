@@ -140,20 +140,28 @@ public sealed record NpcStartPlace(AccessStartKind Kind, FormKey Start, Vector3 
 }
 
 /// <summary>One use with its end state, what ended its walk in the setups the answer rests on, and the obstacles at its starts.</summary>
-public sealed record NpcUseEnd(AccessUseResult Use, NpcUseState State, IReadOnlyList<NpcWalkEnd> Walks, IReadOnlyList<NpcStartObstacle> AtStarts);
+public sealed record NpcUseEnd(AccessUseResult Use, NpcUseState State, IReadOnlyList<NpcWalkEnd> Walks, IReadOnlyList<NpcStartObstacle> AtStarts)
+{
+    /// <summary>Why the walks and the starts are missing although the use was judged: the run was stopped while it worked them out.
+    /// Null: nothing is missing.</summary>
+    public string? Unexplained { get; init; }
+}
 
 /// <summary>A run of the check with every use's end, and the seconds explaining the ends took after the check was done.</summary>
-public sealed record NpcUseEndsResult(AccessCheckResult Result, IReadOnlyList<NpcUseEnd> Ends, IReadOnlyList<(string Room, NpcStartPlace Place)> Starts, double ExplainSeconds);
+public sealed record NpcUseEndsResult(AccessCheckResult Result, IReadOnlyList<NpcUseEnd> Ends, IReadOnlyList<(string Room, NpcStartPlace Place)> Starts, double ExplainSeconds)
+{
+    /// <summary>Whether the budget stopped the run before every use was judged and explained: its rooms are then not finished.</summary>
+    public bool Unfinished => Ends.Any(e => e.Unexplained is not null || e.Use.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached);
+}
 
 public static class NpcAccessUseEnds
 {
     public static NpcUseEndsResult Run(AccessCheckInput input, NpcAccessOptions? options = null)
     {
-        var run = new NpcAccessRun(input) { Options = options ?? new() };
+        var o = options ?? new();
+        var run = new NpcAccessRun(input) { SavedMoves = o.SavedMoves, Table = o.Table, Options = o, ExplainEnds = true };
         var result = run.Run();
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        var ends = run.Ends(result);
-        return new(result, ends, run.StartPlaces(result), clock.Elapsed.TotalSeconds);
+        return new(result, run.Ends, run.Starts, run.ExplainSeconds);
     }
 
     public static NpcUseState StateOf(AccessOutcome o, bool worksBefore) => o.Kind switch
@@ -170,48 +178,58 @@ public static class NpcAccessUseEnds
 
 sealed partial class NpcAccessRun
 {
-    /// <summary>The end of every use of <paramref name="result"/>, this run's own. A use the budget stops here keeps its answer and
-    /// goes without the walks.</summary>
-    public IReadOnlyList<NpcUseEnd> Ends(AccessCheckResult result)
-    {
-        if (Arm(AccessArms.Combined).View is not { } view) return [];
-        var asked = view.Cells.Where(Asked).SelectMany(cell => view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess)).ToList();
-        if (asked.Count != result.Uses.Count) throw new InvalidOperationException("The NPC check's uses were listed differently the second time; this is a fault in SkyWright, please report it.");
-        var list = new List<NpcUseEnd>();
-        foreach (var (u, c) in result.Uses.Zip(asked))
-        {
-            var o = u.Outcome;
-            string before = AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key;
-            bool worksBefore = false;
-            IReadOnlyList<NpcWalkEnd> walks = []; IReadOnlyList<NpcStartObstacle> starts = [];
-            try
-            {
-                if (o.Kind == AccessOutcomeKind.Accessible) worksBefore = Measure(before, c) is { Unbuilt: null, Absent: null, Strict.Failed: null };
-                if (o.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod)
-                    walks = new[] { AccessArms.Combined, u.PreviousState?.Key ?? before }.Distinct().Select(arm => WalkEnd(arm, c)).ToList();
-                if (o.Reason?.Code == NotAssessedCode.NpcStartObstructed) 
-                    // a start is blocked in the combined setup or, where the earlier setup is what is open, in that one
-                    starts = u.Comparisons.Where(x => Equals(x.Open, o.Reason)).Select(x => x.From).Prepend(AccessArms.Combined).Distinct()
-                              .Select(arm => StartObstacles(arm, c)).FirstOrDefault(x => x.Count > 0) ?? [];
-            }
-            catch (NpcBudgetStop) { }
-            list.Add(new(u, NpcAccessUseEnds.StateOf(o, worksBefore), walks, starts));
-        }
-        return list;
-    }
-
+    /// <summary>Whether the run also explains the end of every use it judges. A use is explained right after it is judged, while the
+    /// check still holds its walks: the check lets go of them after each use, and of a room's ground after the room. What is kept is
+    /// the short record of the end, never a walk or a ground.</summary>
+    public bool ExplainEnds { get; init; }
+    readonly List<NpcUseEnd> _ends = [];
+    readonly List<(string Room, NpcStartPlace Place)> _startPlaces = [];
+    readonly System.Diagnostics.Stopwatch _explaining = new();
+    /// <summary>The end of every use judged, in the order of the result's uses.</summary>
+    public IReadOnlyList<NpcUseEnd> Ends => _ends;
     /// <summary>Every start of the rooms the uses stand in, each once, in the combined setup: the doors NPCs come in through and the
     /// actors placed there.</summary>
-    public IReadOnlyList<(string, NpcStartPlace)> StartPlaces(AccessCheckResult result)
+    public IReadOnlyList<(string Room, NpcStartPlace Place)> Starts => _startPlaces;
+    public double ExplainSeconds => _explaining.Elapsed.TotalSeconds;
+
+    /// <summary>The end of the use just judged. A use the budget stops here keeps its answer and says that its walks
+    /// are missing and why.</summary>
+    void Explain(AccessUseResult u, AccessCandidateUse c)
     {
-        var list = new List<(string, NpcStartPlace)>();
-        if (Arm(AccessArms.Combined).View is not { } view) return list;
-        foreach (var cell in result.Uses.Select(u => u.Cell).Distinct())
-            if (Ground(AccessArms.Combined, cell) is { } g)
-                list.AddRange(view.Arrivals(cell).Select(a => (AccessStartKind.DoorArrival, a.Door, a.Point)).Concat(g.Scene.Actors.Select(a => g.Scene.Refs[a.Ref]).Select(r => (AccessStartKind.PlacedActor, r.Key, V(r.Position))))
-                                  .Select(s => (cell, NpcStartPlace.Of(g, s.Item1, s.Item2, s.Item3))));
-        return list;
+        _explaining.Start();
+        var o = u.Outcome;
+        string before = AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key;
+        bool worksBefore = false;
+        string? unexplained = null;
+        IReadOnlyList<NpcWalkEnd> walks = []; IReadOnlyList<NpcStartObstacle> starts = [];
+        try
+        {
+            if (o.Kind == AccessOutcomeKind.Accessible) worksBefore = Measure(before, c) is { Unbuilt: null, Absent: null, Strict.Failed: null };
+            if (o.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod)
+                walks = new[] { AccessArms.Combined, u.PreviousState?.Key ?? before }.Distinct().Select(arm => WalkEnd(arm, c)).ToList();
+            if (o.Reason?.Code == NotAssessedCode.NpcStartObstructed)
+                // a start is blocked in the combined setup or, where the earlier setup is what is open, in that one
+                starts = u.Comparisons.Where(x => Equals(x.Open, o.Reason)).Select(x => x.From).Prepend(AccessArms.Combined).Distinct()
+                          .Select(arm => StartObstacles(arm, c)).FirstOrDefault(x => x.Count > 0) ?? [];
+        }
+        // the judgement stands; what is missing is said, so that nobody reads an empty list as "nothing ended the walk"
+        catch (NpcBudgetStop) { unexplained = "The run reached its time limit while it was working this out, so what ended the walk is not known here; run it again with the same output folder to go on with this room."; }
+        _ends.Add(new(u, NpcAccessUseEnds.StateOf(o, worksBefore), walks, starts) { Unexplained = unexplained });
+        _explaining.Stop();
     }
+
+    /// <summary>The starts of a room whose uses are all judged, while its ground is still held.</summary>
+    void ExplainStarts(IAccessArmView view, string cell)
+    {
+        _explaining.Start();
+        if (Ground(AccessArms.Combined, cell) is { } g)
+            _startPlaces.AddRange(view.Arrivals(cell).Select(a => (AccessStartKind.DoorArrival, a.Door, a.Point)).Concat(g.Scene.Actors.Select(a => g.Scene.Refs[a.Ref]).Select(r => (AccessStartKind.PlacedActor, r.Key, V(r.Position))))
+                                      .Select(s => (cell, NpcStartPlace.Of(g, s.Item1, s.Item2, s.Item3))));
+        _explaining.Stop();
+    }
+
+    /// <summary>The explanations' own copies of grounds go when the check lets go of a room, so that none keeps a ground alive.</summary>
+    void LetGoOfEnds() { _open.Clear(); _headed.Clear(); _between.Clear(); _obstacles.Clear(); }
 
     readonly Dictionary<AccessNpcGround, AccessNpcGround> _open = new(ReferenceEqualityComparer.Instance);
 
