@@ -343,8 +343,9 @@ public class AccessAttributionControlTests
     public void A_door_cut_off_is_lost_on_the_way_and_a_door_with_no_ground_before_it_stops_at_its_use_point(string cut, string outcome)
     {
         // Plan 13.218: the step says where the walk stops. The door's own triangle left: there is ground to use the door from and no way to it.
-        // That triangle gone as well: there is no ground at the use point, and since no other ground is ever taken for it, whether the door can
-        // still be used from the ground that is left stays open.
+        // That triangle gone as well: there is no ground at the use point, and how far from its navmesh the game lets an NPC go to use a door is not
+        // measured, so the walk is open there, never lost (plan 13.220). The entry left behind, naming the deleted triangle, is read as a triangle
+        // with no place in it.
         var (s, _, _, doors, p) = AccessAttributionTests.BuildTwoDoorEdits(cellar: cut == "ring" ? AccessAttributionTests.Cut.Closed
             : cut == "stale entry" ? AccessAttributionTests.Cut.StaleEntry : AccessAttributionTests.Cut.GroundToo, attic: AccessAttributionTests.Cut.None);
         using var _s = s;
