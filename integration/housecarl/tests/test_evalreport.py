@@ -1456,6 +1456,16 @@ def check_no_findings_headline(bundle: Path):
                                       settings, priorities, str(bundle)))
         joined = access
         access = access.get("reader") or {}
+        # a bundle whose joined file was read: the report gives its numbers and reasons, not the name of a file to open
+        results = {"count": "2 warnings list 5 interactions by NPCs.", "found": ["Bed in the hall was already out of reach (reference 000A0001 in Beds.esp)."],
+                   "open": ["1 NPC interaction could not be settled, for 1 reason listed with it.", "Whether it fits is not known.", "Objects: Chair in the hall."]}
+        read = module.compile_plan(bundle, {"bundle": {"complete": True}, "accessChecks": dict(said, results=results),
+                                            "evaluation": {"complete": False, "claim": "incomplete"}}, settings, priorities, str(bundle))
+        # switched off and never started, side by side in one evaluation: neither has a start time, and they read differently
+        both = {"off": "The player check was off for this scan, so nothing is said here about the player getting to chairs, beds and other objects.",
+                "open": ["The scan reached its 12-minute limit before the NPC check started, so no NPC walk was judged."]}
+        states = module.compile_plan(bundle, {"bundle": {"complete": True}, "accessChecks": both,
+                                              "evaluation": {"complete": False, "claim": "incomplete"}}, settings, priorities, str(bundle))
     finally:
         module.Bundle = original_bundle
     # one statement on a check: the pages as a modder reads them, not only the plan
@@ -1467,6 +1477,16 @@ def check_no_findings_headline(bundle: Path):
                f"{label}: {page_name} does not also list the finished check as one without a result")
         expect("functional.player-access" in text or "running the evaluation again resumes it" in text, True,
                f"{label}: {page_name} still lists the check that was cut short")
+        def page_of(compiled):
+            view_ = module.effective_view(compiled, settings["rowsPerGroup"], settings["figuresPerFinding"], priorities, settings["layout"])
+            return re.sub(r"<[^>]+>|&#39;", lambda m: "'" if m[0] == "&#39;" else " ", module.env(html_).get_template(page_name).render(p=view_, css=""))
+        text = page_of(read)
+        for line in [results["count"], *results["found"], *results["open"]]:
+            expect(text.count(line), 1, f"{label}: {page_name} gives the NPC check's own result once: {line}")
+        expect(said["counted"][0] in text, False, f"{label}: {page_name} does not send the reader to a file when it gives the numbers")
+        text = page_of(states)
+        for line in (both["off"], both["open"][0]):
+            expect(text.count(line), 1, f"{label}: {page_name} says once which check was off and which never started: {line}")
     expect([f["checkId"] for f in joined["findings"] if f["kind"] == "missing"], ["functional.player-access"],
            f"{label}: only the check that was cut short is a missing check")
     # the access checks are not among this report's rows: what verify-bundle says of them stands beside the verdict

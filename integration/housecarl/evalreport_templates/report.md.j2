@@ -15,7 +15,9 @@
 ## {{ p.reader.sectionHeadings.prediction }}
 
 > **{{ pred.verdict }}**
-{% if pred.get("incompleteLine") %}>
+{% if p.reader.get("access") %}>
+> {{ p.reader.access.count }}
+{% endif %}{% if pred.get("incompleteLine") %}>
 > {{ pred.incompleteLine }}
 {% endif %}{% if pred.get("whatToDo") %}
 
@@ -79,7 +81,12 @@
 
 {% endfor %}
 
-## {{ p.reader.sectionHeadings.coverage }}
+{% if p.reader.get("access") %}## Access to chairs, beds and other objects
+
+{% for line in p.reader.access.found + p.reader.access.open %}- {{ line }}
+{% endfor %}
+
+{% endif %}## {{ p.reader.sectionHeadings.coverage }}
 
 {% for line in cov.lines %}- **{{ line.reason }}:**{% if line.count is not none %} {{ line.count|n }}{% if line.get("unit") %} {{ line.unit }}{% endif %}{% if line.subject %} —{% endif %}{% endif %}{% if line.subject %} {{ line.subject.rstrip(".") }}{% endif %}.{% if line.get("anchor") %} [Evidence](evidence-index.md#{{ line.anchor }}){% endif %}{{ "" }}
 {% else %}- No check on the setup with the evaluated mods reported anything it could not judge.

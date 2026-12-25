@@ -81,7 +81,7 @@ internal sealed record AccessWarningRow(string FindingId, FindingShape Shape, IR
 /// option lost with the interaction kept. Listed, never a warning.</summary>
 internal sealed record AccessNotLostRow(string UseKey, AccessUse Use, string Cell, AccessOutcomeKind Kind, string? Mod, string? OtherMod)
 {
-    /// <summary>The joined file's sentence for it.</summary>
+    /// <summary>The joined file's sentence for it, with its object's id where another reads the same.</summary>
     public string? Words { get; init; }
 }
 
@@ -166,9 +166,9 @@ internal static class AccessRows
 
     /// <summary>The access checks' receipts in a bundle, each with the status the scan recorded: what decides whether a joined
     /// file that is not there was never to be made or is lost.</summary>
-    static List<(AccessCheckKind Kind, string Status)> Recorded(string dir)
+    static List<(AccessCheckKind Kind, string Status, string Detail, string? Receipt)> Recorded(string dir)
     {
-        var found = new List<(AccessCheckKind, string)>();
+        var found = new List<(AccessCheckKind, string, string, string?)>();
         foreach (var f in Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json").Order(StringComparer.Ordinal))
         {
             var id = Path.GetFileNameWithoutExtension(f).Split("__")[0];
@@ -176,7 +176,11 @@ internal static class AccessRows
             using var d = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
             string status = d.RootElement.TryGetProperty("result", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.Object
                             && r.TryGetProperty("execution", out var e) && e.ValueKind == System.Text.Json.JsonValueKind.String ? e.GetString()! : "";
-            found.Add((string.Equals(id, NpcCheckId, StringComparison.OrdinalIgnoreCase) ? AccessCheckKind.NpcAccess : AccessCheckKind.PlayerAccess, status));
+            string detail = d.RootElement.TryGetProperty("validation", out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Object
+                            && v.TryGetProperty("rejections", out var why) && why.ValueKind == System.Text.Json.JsonValueKind.Array && why.GetArrayLength() > 0
+                            && why[0].ValueKind == System.Text.Json.JsonValueKind.Object && why[0].TryGetProperty("detail", out var said) && said.ValueKind == System.Text.Json.JsonValueKind.String ? said.GetString()! : "";
+            string? receipt = d.RootElement.TryGetProperty("receiptId", out var own) && own.ValueKind == System.Text.Json.JsonValueKind.String ? own.GetString() : null;
+            found.Add((string.Equals(id, NpcCheckId, StringComparison.OrdinalIgnoreCase) ? AccessCheckKind.NpcAccess : AccessCheckKind.PlayerAccess, status, detail, receipt));
         }
         return found;
     }
@@ -195,12 +199,28 @@ internal static class AccessRows
     internal static AccessView Unreadable(string why) => new(AccessBanner.Unreadable, AccessCountKind.None, why, [], [], NoHosts, [], [], []);
 
     /// <summary>The joined file at <paramref name="path"/>. A file that is not there, is of another format version, is damaged
-    /// or whose totals are not what its own rows give lists nothing and counts nothing: the engine's one sentence says why.</summary>
-    internal static AccessView Read(string path)
+    /// or whose totals are not what its own rows give lists nothing and counts nothing: the engine's one sentence says why.
+    /// <paramref name="dir"/>: the bundle it is in, whose receipts say how a check without a result ended.</summary>
+    internal static AccessView Read(string path, string? dir = null)
     {
         var read = AccessJoinFile.ReadFile(path);
-        if (read.Saved is { } saved) return AccessJoinFile.TotalsDisagreement(saved) is { } wrong ? Unreadable(wrong) : Of(saved);
+        if (read.Saved is { } saved) return AccessJoinFile.TotalsDisagreement(saved) is { } wrong ? Unreadable(wrong) : Of(dir is null ? saved : Ended(dir, saved));
         return File.Exists(path) ? Unreadable(read.Refusal!) : Missing(read.Refusal!);
+    }
+
+    /// <summary><paramref name="saved"/> with a check it calls stopped said as the check's own receipt records it: earlier versions
+    /// called a check that never started stopped. The receipt is the one the joined file was made from, or it says nothing here.</summary>
+    static AccessJoinSaved Ended(string dir, AccessJoinSaved saved)
+    {
+        if (saved.Receipts.All(r => r.State != AccessProgramState.Stopped)) return saved;
+        foreach (var (kind, status, detail, receipt) in Recorded(dir))
+        {
+            if (status is "" or "completed" or "reused" || saved.Receipts.FirstOrDefault(r => r.Kind == kind) is not { State: AccessProgramState.Stopped } was
+                || was.ReceiptId is null || was.ReceiptId != receipt) continue;
+            var (state, why) = HarnessShared.AccessEnds.Of(kind, status, detail);
+            if (state is AccessProgramState.NotStarted or AccessProgramState.Skipped) saved = AccessJoin.WithEnd(saved, kind, state, why);
+        }
+        return saved;
     }
 
     /// <summary>A bundle's access view: its joined file, with the recheck beside it when there is one.</summary>
@@ -208,7 +228,7 @@ internal static class AccessRows
     {
         var names = HarnessShared.AccessNamesFile.In(dir);
         string path = AccessJoinFile.PathIn(dir);
-        var view = File.Exists(path) ? Read(path) : WithoutJoin(dir, path);
+        var view = File.Exists(path) ? Read(path, dir) : WithoutJoin(dir, path);
         view = view with { Names = names, CheckViews = view.CheckViews.Select(v => v with { Names = names }).ToList() };
         // there only when the scan was given an earlier joined file to answer
         string recheck = AccessJoinFile.RecheckPathIn(dir);
@@ -260,7 +280,7 @@ internal static class AccessRows
                          .ToDictionary(g => g.Key, g => (IReadOnlyList<AccessWarningRow>)g.Select(x => x.Row).ToList(), StringComparer.Ordinal);
         var inside = rows.Where(x => x.Finding.InsideOneMod is not null).Select(x => x.Row).ToList();
 
-        var said = r.NotLostWords.GroupBy(x => x.Use, AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First().Words, AccessIdentity.Same);
+        var said = AccessObjects.NotLost(r);
         var notLost = r.NotLost.Select(u => new AccessNotLostRow(AccessIdentity.Use(u.Use), u.Use, u.Cell, u.Outcome.Kind, u.Outcome.Mod, u.Outcome.OtherMod)
                                             { Words = said.GetValueOrDefault(AccessIdentity.Use(u.Use)) })
                                .OrderBy(n => n.UseKey, StringComparer.Ordinal).ToList();

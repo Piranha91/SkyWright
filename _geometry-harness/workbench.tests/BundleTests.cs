@@ -133,6 +133,17 @@ public class BundleTests : IClassFixture<R3Bundle>
     }
 
     [Fact]
+    public void A_bundle_without_a_file_it_must_have_is_refused_by_that_files_name()
+    {
+        var dir = _b.Copy();
+        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "manifest.json")));
+        var gone = manifest.RootElement.GetProperty("required").EnumerateArray().Select(x => x.GetString()!).Last(x => File.Exists(Path.Combine(dir, x)));
+        File.Delete(Path.Combine(dir, gone));
+        var ex = Assert.ThrowsAny<Exception>(() => BundleConflicts.Open(dir, "baseline", Path.Combine(dir + "-work", "verify.json"), RunEngine.OfBuiltIn(R3Bundle.Runcontrol)));
+        Assert.Contains($"does not verify ({gone}: ", ex.Message);
+    }
+
+    [Fact]
     public void A_bundle_with_one_byte_changed_in_an_emit_is_refused_in_one_sentence()
     {
         var dir = _b.Copy();
@@ -144,6 +155,7 @@ public class BundleTests : IClassFixture<R3Bundle>
         File.WriteAllBytes(p, bytes);
         var ex = Assert.ThrowsAny<Exception>(() => BundleConflicts.Open(dir, "baseline", Path.Combine(dir + "-work", "verify.json"), RunEngine.OfBuiltIn(R3Bundle.Runcontrol)));
         Assert.Contains("does not verify", ex.Message);
+        Assert.Contains(Overlap, ex.Message);
         Assert.DoesNotContain('\n', ex.Message.Trim());
     }
 

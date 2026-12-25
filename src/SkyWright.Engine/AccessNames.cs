@@ -36,6 +36,17 @@ public sealed class AccessNames
         return new(all, _mods);
     }
 
+    /// <summary>Whether the record has a name in the game.</summary>
+    public bool HasName(string key) => _records.TryGetValue(key.Trim(), out var r) && !string.IsNullOrWhiteSpace(r.Name);
+
+    /// <summary>A placed object's id as a modder looks it up in xEdit, "reference 00000A01 in Chairs.esp": a field of its own, never part of
+    /// a sentence (plan 13.209). Null for a key that is not one.</summary>
+    public static string? Reference(string key)
+    {
+        int colon = key.IndexOf(':');
+        return colon < 1 ? null : $"reference {key[..colon].Trim().ToUpperInvariant().PadLeft(8, '0')} in {key[(colon + 1)..].Trim()}";
+    }
+
     public string Object(string key) => Of(key, "an object");
     public string Place(string key) => Of(key, "a room");
     public string Actor(string key) => Of(key, "an NPC");

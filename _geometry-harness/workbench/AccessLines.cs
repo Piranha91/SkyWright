@@ -46,7 +46,10 @@ internal static class AccessLines
         // it, and the view's longer sentence (which speaks of what the other check might add) only when there is no such one
         // of a refused join each check's part opens with a sentence that names the check and gives the same reason
         bool given = v.CheckViews.Count > 0 && v.CheckViews.All(x => x.Reason.Contains(v.Reason[1..], StringComparison.Ordinal));
-        if (!given && (v.Banner != AccessBanner.OneCheckOnly || !v.NotInView.Any(x => x.Why is { Length: > 0 }))) Say(v.Reason);
+        // with neither check in it, each check's own sentence says how it ended, and the view's would say it a second time
+        bool own = v.Banner == AccessBanner.OneCheckOnly ? v.NotInView.Any(x => x.Why is { Length: > 0 })
+                 : v.Banner == AccessBanner.NoCheck && v.NotInView.Count > 0 && v.NotInView.All(x => x.Why is { Length: > 0 });
+        if (!given && !own) Say(v.Reason);
         if (v.Banner == AccessBanner.Off) return;   // the one sentence is all a check that was off has to say
         foreach (var x in v.NotInView) Say(x.Why);
         var part = AccessTally.Filter(v, f.Cell, f.CheckId);
@@ -60,7 +63,11 @@ internal static class AccessLines
         if (!f.Any) Say(v.Words?.KeepAccess);
         var open = AccessTally.NotSettled(v, f);
         if (open.Words is { Length: > 0 } notSettled) lines.Add(new(AccessLineKind.NotSettled, notSettled));
-        foreach (var g in open.Groups) lines.Add(new(AccessLineKind.NotSettled, g.Words.Text));
+        foreach (var g in open.Groups)
+        {
+            lines.Add(new(AccessLineKind.NotSettled, g.Words.Text));
+            if (v.Source is { } whole && AccessObjects.NotSettled(whole, g, v.Names) is { } objects) lines.Add(new(AccessLineKind.Detail, objects));
+        }
         foreach (var one in v.CheckViews) View(one, expanded, decided, f, lines);
     }
 

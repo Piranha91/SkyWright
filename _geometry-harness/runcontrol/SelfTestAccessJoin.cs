@@ -385,7 +385,7 @@ internal static class SelfTestAccessJoin
             });
 
         test("access join A12: the scan's own sentence for its time limit is the one the join reads the limit from", () =>
-            Require(Executor.LimitIn(Budget) == "12.0" && Executor.LimitIn("arm candidate-02 was held back by --max-candidates 1: it was planned and not evaluated") == null, "the limit was not read"));
+            Require(AccessEnds.LimitIn(Budget) == "12.0" && AccessEnds.LimitIn("arm candidate-02 was held back by --max-candidates 1: it was planned and not evaluated") == null, "the limit was not read"));
 
         test("access join A7: a result file changed after its receipt is stated as stale and its uses are not read", () =>
         {

@@ -183,7 +183,11 @@ public static partial class SelfTestFinalize
             var (dir, _, _) = s.Bundle();
             Captured(() => VerifyBundle.Run(dir, quiet: true));
             var counted = Ev.Items(Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks")).Get("counted")).ToList();
-            return Same("the check", s.Status(), "reused") ?? Same("what verify-bundle says of it", counted.Count == 1 ? Ev.Str(counted[0]) : "nothing", AccessJoinBundle.CountedElsewhere(AccessJoinBundle.NpcCheck));
+            // this fixture's manifest is not a whole bundle's: its results are withheld, and the pointer to them is still given
+            var verified = D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json")));
+            return Same("the check", s.Status(), "reused") ?? Same("what verify-bundle says of it", counted.Count == 1 ? Ev.Str(counted[0]) : "nothing", AccessJoinBundle.CountedElsewhere(AccessJoinBundle.NpcCheck))
+                ?? (Ev.OrEmpty(verified.Get("bundle")).Get("complete") is true ? "the fixture's bundle verifies as whole, so it no longer shows that the results of one that is not are withheld" : null)
+                ?? (Ev.OrEmpty(verified.Get("accessChecks")).ContainsKey("results") ? "the results of a bundle that is not whole are given" : null);
         });
 
         Case("access scan: two scans from one Work Folder keep the judged rooms in the same place, and a scan without one keeps them in its own folder", () =>

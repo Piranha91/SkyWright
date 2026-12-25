@@ -52,9 +52,29 @@ public static class AccessJoin
     /// <summary>What stands where a number of a check without a result in the view would.</summary>
     static string Gone(AccessReceipt r) => $"the {Name(r.Kind)} {StateWords(r)}";
 
+    /// <summary><paramref name="saved"/> with the check <paramref name="kind"/>, which left no result, said to have ended as
+    /// <paramref name="state"/>: its receipt, and the view's sentences that name how it ended. No use, row or number changes.</summary>
+    public static AccessJoinSaved WithEnd(AccessJoinSaved saved, AccessCheckKind kind, AccessProgramState state, string why)
+    {
+        var was = saved.Receipts.Single(r => r.Kind == kind);
+        string Said(string s) => s.Replace($"the {Name(kind)} {StateWords(was.State)}", $"the {Name(kind)} {StateWords(state)}", StringComparison.Ordinal);
+        var j = saved.Join;
+        return saved with
+        {
+            Receipts = saved.Receipts.Select(r => r.Kind == kind ? r with { State = state, Why = why } : r).ToList(),
+            Join = j with
+            {
+                View = Said(j.View), WithoutNumber = j.WithoutNumber.Select(Said).ToList(),
+                Words = j.Words is { } w ? new(Said(w.Warnings), Said(w.KeepAccess), Said(w.NotSettled)) : null,
+            },
+        };
+    }
+
     static string Name(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? "NPC check" : "player check";
 
-    static string StateWords(AccessReceipt r) => r.NotInThisVersion ? "is not part of this version of SkyWright" : r.State switch
+    static string StateWords(AccessReceipt r) => r.NotInThisVersion ? "is not part of this version of SkyWright" : StateWords(r.State);
+
+    static string StateWords(AccessProgramState state) => state switch
     {
         AccessProgramState.Skipped => "did not run",
         AccessProgramState.Stopped => "was stopped before it finished",

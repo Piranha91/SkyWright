@@ -1,4 +1,3 @@
-using System.Globalization;
 using HarnessShared;
 using SkyWright.Engine;
 
@@ -25,38 +24,9 @@ public static class AccessJoinBundle
 
     static readonly AccessCheckKind[] Kinds = [AccessCheckKind.NpcAccess, AccessCheckKind.PlayerAccess];
 
-    // the statuses of a check the scan did not run: left off, left out, or nothing for it to check
-    static bool NotRun(string status) => status is "not-opted-in" or "held-back" or "skipped" or "skipped-user" or "not-applicable" or "unknown-applicability" or "excluded";
-
-    static string CutShort(string name) => $"The {name} did not finish in this run, so its uses are not in this view.";
-
-    static string Minutes(string limit) =>
-        double.TryParse(limit, NumberStyles.Float, CultureInfo.InvariantCulture, out double m) ? m.ToString("0.##", CultureInfo.InvariantCulture) : limit;
-
     /// <summary>The state and the sentence of a check whose ledger entry says it left no result.</summary>
-    static (AccessProgramState State, string Why) Ended(AccessCheckKind kind, object? e)
-    {
-        string name = Of(kind).Name, status = Ev.Str(Ev.G(e, "status"));
-        string detail = Ev.Items(Ev.G(Ev.OrEmpty(Ev.G(e, "validation")), "rejections")).Select(r => Ev.Str(Ev.G(r, "detail"))).FirstOrDefault() ?? "";
-        return status switch
-        {
-            _ when NotRun(status) =>
-                (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
-            // the same status for a load order that --max-candidates left out: the time did not run out for it
-            "skipped-budget" when detail.Contains("--max-candidates", StringComparison.Ordinal) =>
-                (AccessProgramState.Skipped, $"The {name} was not run in this run, so its uses are not in this view."),
-            "planned" or "pending" or "skipped-budget" =>
-                (AccessProgramState.NotStarted, $"The scan {(Executor.LimitIn(detail) is { } limit ? $"reached its {Minutes(limit)}-minute limit" : "ended")} before the {name} started, so "
-                    + (kind == AccessCheckKind.NpcAccess ? "no NPC walk was judged." : "nothing the player walks to was judged.")),
-            "running" or "interrupted" or "stopped" or "stopped(deadline)" or "timed-out" or "rejected(stopped-by-you)" =>
-                (AccessProgramState.Stopped, CutShort(name)),
-            _ when status.StartsWith("rejected(tool-changed", StringComparison.Ordinal) || status.StartsWith("rejected(evidence", StringComparison.Ordinal) =>
-                (AccessProgramState.Stale, $"The {name}'s result was made by another build or from inputs that changed, so its uses are not in this view."),
-            _ when status.StartsWith("blocked", StringComparison.Ordinal) =>
-                (AccessProgramState.Failed, $"The {name} could not be run in this run, so its uses are not in this view."),
-            _ => (AccessProgramState.Failed, $"The {name} failed in this run, so its uses are not in this view."),
-        };
-    }
+    static (AccessProgramState State, string Why) Ended(AccessCheckKind kind, object? e) => AccessEnds.Of(kind, Ev.Str(Ev.G(e, "status")),
+        Ev.Items(Ev.G(Ev.OrEmpty(Ev.G(e, "validation")), "rejections")).Select(r => Ev.Str(Ev.G(r, "detail"))).FirstOrDefault() ?? "");
 
     /// <summary>What the bundle holds of one access check, or null when the run's ledger has no entry for it. The check is
     /// planned on the scanned load order alone, so a scan leaves one entry.</summary>
@@ -119,6 +89,31 @@ public static class AccessJoinBundle
             said["countedChecks"] = by.Where(g => g.Any(EvalStore.IsTerminalOk)).Select(g => (object?)g.Key).ToList();
         }
         return said.Count == 0 ? null : said;
+    }
+
+    /// <summary>What the bundle's joined file says, for a report: "count", its count sentence (or why the two results were not joined);
+    /// "found", each warning with its interactions, what was out of reach without being one, and what was measured clear; "open", how many
+    /// interactions were not settled and each reason with its objects. The sentences are the file's own, as the app lists them. Null when the bundle has no readable file or no check in it ran.</summary>
+    public static PyDict? Results(string d)
+    {
+        if (AccessJoinFile.ReadFile(PyPath.Join(d, FileRel)).Saved is not { } saved || AccessJoinFile.TotalsDisagreement(saved) is not null) return null;
+        bool refused = saved.Join.Refusals.Count > 0;
+        if (!refused && saved.Join.Checks.Count == 0) return null;
+        var names = AccessNamesFile.In(d);
+        List<object?> found = [], open = [];
+        void Say(List<object?> to, string? text) { if (text is { Length: > 0 }) to.Add(text); }
+        foreach (var j in refused ? saved.Join.CheckViews : [saved.Join])
+        {
+            if (refused) Say(found, j.Words?.Warnings);
+            foreach (var w in j.Warnings)
+                Say(found, $"{w.Words?.Title ?? w.FindingId} {w.Words?.Repair} {string.Join(" ", w.Impacts.Select(i => i.Words?.Now).OfType<string>().Distinct(StringComparer.Ordinal))}".TrimEnd());
+            foreach (var r in j.Rows) Say(found, r.Words is { } said && r.FindingId is null ? said.Now : null);
+            foreach (var text in AccessObjects.NotLost(j).OrderBy(x => x.Key, StringComparer.Ordinal)) Say(found, text.Value);
+            Say(found, j.Words?.KeepAccess);
+            Say(open, j.Words?.NotSettled);
+            foreach (var g in j.NotSettledGroups) { Say(open, g.Words.Text); Say(open, AccessObjects.NotSettled(j, g, names)); }
+        }
+        return new PyDict { ["count"] = refused ? saved.Join.View : saved.Join.Words?.Warnings, ["found"] = found, ["open"] = open };
     }
 
     /// <summary>What a page says that does not count this check's warnings.</summary>
@@ -309,7 +304,7 @@ public static class AccessJoinBundle
         AccessCheckFile Held(AccessCheckKind kind, AccessCheckFile? f)
         {
             if (f is not { State: AccessProgramState.NotStarted }) return f ?? AsSaved(kind);
-            var older = f with { State = AccessProgramState.Stopped, Why = CutShort(Of(kind).Name) };
+            var older = f with { State = AccessProgramState.Stopped, Why = AccessEnds.CutShort(kind) };
             return read.Saved!.Receipts.Any(r => r.Kind == kind && r.State == older.State && r.Why == older.Why) ? older : f;
         }
         var npc = Held(AccessCheckKind.NpcAccess, found[0]);

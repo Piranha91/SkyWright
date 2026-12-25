@@ -26,6 +26,7 @@ public class AccessLinesTests
         foreach (var x in j.Rows.Where(x => x.Words is not null)) all.UnionWith([x.Words!.Now, x.Words.Repair, .. x.Words.Notes]);
         all.UnionWith(j.NotLostWords.Select(x => x.Words));
         all.UnionWith(j.NotSettledGroups.Select(g => g.Words.Text));
+        all.UnionWith(j.NotSettledGroups.Select(g => AccessObjects.NotSettled(j, g, AccessNames.None)!));
         if (j.Words is { } v) all.UnionWith([v.Warnings, v.KeepAccess, v.NotSettled]);
         foreach (var one in j.CheckViews) all.UnionWith(Sentences(one));
         if (r is not null) all.UnionWith([.. r.Warnings.Select(w => w.Words), .. r.Members.Select(m => m.Words)]);
@@ -87,32 +88,75 @@ public class AccessLinesTests
         Assert.Contains(AccessWords.Counts(c), lines.Select(l => l.Text));
     }
 
-    /// <summary>What a reopened scan says of an NPC check that did not start, was cut short, was left off, or ran and found nothing
-    /// lost: four different things, and only the last may speak of what was measured.</summary>
-    [Fact]
-    public void A_reopened_scan_tells_a_check_that_never_started_from_one_cut_short_one_left_off_and_one_that_found_nothing()
+    const string NotStarted = "The scan reached its 12-minute limit before the NPC check started, so no NPC walk was judged.";
+    const string CutShort = "The NPC check did not finish in this run, so its uses are not in this view.";
+    const string Limit = "this run's budget of 12.0 minute(s) was reached 12.0 minutes into this run, before this check launched: it was planned and not evaluated";
+
+    /// <summary>A bundle reopened as the list shows it: its joined file (null: none was made) and the NPC check's receipt.</summary>
+    static string[] Reopened(AccessCheckFile? joined, string execution, string? detail = null, string? started = null, string receipt = "r1")
     {
-        const string NotStarted = "The scan reached its 12-minute limit before the NPC check started, so no NPC walk was judged.";
-        const string CutShort = "The NPC check did not finish in this run, so its uses are not in this view.";
-        static AccessCheckFile Player() => AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
-        static string[] Reopened(AccessCheckFile npc)
+        var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        using var f = AccessSaved.Bundle(joined is null ? null : AccessJoinFile.Write(AccessJoinStep.Make(joined with { ReceiptId = "r1" }, player, [])));
+        System.IO.File.Delete(System.IO.Path.Combine(f.Dir, "receipts", AccessKinds.PlayerCheckId + "__candidate-01__arm.json"));
+        System.IO.File.WriteAllText(System.IO.Path.Combine(f.Dir, "receipts", AccessKinds.NpcCheckId + "__candidate-01__arm.json"), System.Text.Json.JsonSerializer.Serialize(new
         {
-            using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessJoinStep.Make(npc, Player(), [])), npcRan: npc.State == AccessProgramState.Ran, playerRan: false);
-            return [.. AccessLines.Of(AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!, Nothing).Select(l => l.Text)];
-        }
-        var before = Reopened(AccessSaved.NotRun(AccessCheckKind.NpcAccess, AccessProgramState.NotStarted, NotStarted));
-        var cut = Reopened(AccessSaved.NotRun(AccessCheckKind.NpcAccess, AccessProgramState.Stopped, CutShort));
-        var off = Reopened(AccessSaved.NotRun(AccessCheckKind.NpcAccess, AccessProgramState.Skipped, AccessSaved.NpcSkipped));
-        var clear = Reopened(AccessSaved.File(AccessCheckKind.NpcAccess, AccessSaved.NpcResultClear()));
-        Assert.Contains(NotStarted, before);
-        Assert.Contains(before, t => t.Contains("the NPC check had not started when the scan ended"));
-        Assert.DoesNotContain(before, t => t.Contains("stopped before it finished"));
-        Assert.Contains(CutShort, cut);
-        Assert.DoesNotContain(cut, t => t.Contains("started"));
-        Assert.Contains(" off for this scan", Assert.Single(off, t => t != AccessLines.Heading));
-        Assert.DoesNotContain(clear, t => t.Contains("the NPC check"));
-        Assert.All([before, cut], lines => Assert.DoesNotContain(lines, t => t.Contains("was measured clear")));
+            receiptId = receipt, checkId = AccessKinds.NpcCheckId, armId = "candidate-01", startedUtc = started, result = new { execution },
+            validation = new { accepted = execution == "completed", rejections = detail is null ? [] : new[] { new { cause = "budget-exhausted", detail } } }, outputs = Array.Empty<string>(),
+        }));
+        return [.. AccessLines.Of(AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!, Nothing).Select(l => l.Text)];
+    }
+
+    static AccessCheckFile Npc(AccessProgramState state, string why) => AccessSaved.NotRun(AccessCheckKind.NpcAccess, state, why);
+
+    /// <summary>The five states an NPC check can end in, each with the whole text a reopened scan shows for it. What decides is the
+    /// receipt's status with its reason: a check that was off and one the scan never got to both have no start time.</summary>
+    [Fact]
+    public void A_reopened_scan_says_once_whether_the_check_was_off_left_out_never_started_cut_short_or_ran()
+    {
+        string off = AccessJoinFile.NotRun(true, false);
+        Assert.Contains("was off for this scan", off);
+        // no start time in any of these: switched off, not selected, never started
+        Assert.Equal([AccessLines.Heading, off], Reopened(null, "held-back"));
+        Assert.Equal([AccessLines.Heading, off], Reopened(null, "not-opted-in"));
+        Assert.Equal([AccessLines.Heading, off], Reopened(null, "skipped-user"));
+        Assert.Equal([AccessLines.Heading, NotStarted, AccessSaved.PlayerSkipped], Reopened(Npc(AccessProgramState.NotStarted, NotStarted), "skipped-budget", Limit));
+        Assert.Equal([AccessLines.Heading, CutShort, AccessSaved.PlayerSkipped], Reopened(Npc(AccessProgramState.Stopped, CutShort), "stopped(deadline)", null, "2026-12-24T17:42:24Z"));
+        var clear = Reopened(AccessSaved.File(AccessCheckKind.NpcAccess, AccessSaved.NpcResultClear()), "completed", null, "2026-12-24T17:42:24Z");
         Assert.Contains(clear, t => t.Contains("was measured clear"));
+        Assert.DoesNotContain(clear, t => t == off || t == NotStarted || t == CutShort || t.Contains("the NPC check"));
+    }
+
+    /// <summary>A joined file of an earlier version calls a check that never started stopped. The receipt it was made from says
+    /// which it was; the receipt of another run says nothing about it.</summary>
+    [Fact]
+    public void An_older_joined_file_that_calls_a_check_stopped_is_corrected_by_its_own_receipt_only()
+    {
+        var older = Npc(AccessProgramState.Stopped, CutShort);
+        Assert.Equal([AccessLines.Heading, NotStarted, AccessSaved.PlayerSkipped], Reopened(older, "skipped-budget", Limit));
+        Assert.Equal([AccessLines.Heading, CutShort, AccessSaved.PlayerSkipped], Reopened(older, "skipped-budget", Limit, receipt: "r2"));
+        Assert.Equal([AccessLines.Heading, CutShort, AccessSaved.PlayerSkipped], Reopened(older, "timed-out", null, "2026-12-24T17:42:24Z"));
+        // a load order left out by the limit on their number: the time did not run out for it
+        Assert.DoesNotContain(Reopened(older, "skipped-budget", "arm candidate-01 was held back by --max-candidates 1: it was planned and not evaluated"), t => t.Contains("started") || t == CutShort);
+    }
+
+    static AccessUseResult Bed(string id, AccessOutcomeKind kind, NotAssessedReason? why = null) =>
+        new(new AccessUse(AccessCheckKind.NpcAccess, "lay", id, AccessActors.NpcsInRoom, null), "000C01:Chairs.esp", new AccessOutcome(kind, AccessStep.WalkingGroundAtUsePoint, why), [], [], [], null, "test", []);
+
+    /// <summary>Two beds of one name in one room are told apart by the id xEdit finds them with, those out of reach before the mods and
+    /// those not settled alike; a bed whose name says which it is has none.</summary>
+    [Fact]
+    public void Objects_that_read_the_same_carry_their_reference_id_and_each_unsettled_one_is_named()
+    {
+        static NotAssessedReason Open(string id) => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("sides", "Right, Left"), ("target", $"CommonBed01 ({id})"));
+        var b = new SkyWright.Engine.Tests.Access.Findings.ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config());
+        foreach (var id in new[] { "0A0001:Beds.esp", "0A0002:Beds.esp" }) b.Use(Bed(id, AccessOutcomeKind.AlreadyOutOfReachBefore));
+        foreach (var id in new[] { "0A0003:Beds.esp", "0A0004:Beds.esp", "0A0005:Beds.esp" }) b.Use(Bed(id, AccessOutcomeKind.NotAssessed, Open(id)));
+        var names = new AccessNames(new[] { "0A0001", "0A0002", "0A0003", "0A0004" }.ToDictionary(x => x + ":Beds.esp", _ => new AccessNamed("Bed", "CommonBed01"))
+                                    .Append(new("0A0005:Beds.esp", new AccessNamed("Oak Bed", null))).Append(new("000C01:Chairs.esp", new AccessNamed("Great Hall", null))).ToDictionary(x => x.Key, x => x.Value));
+        var saved = AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, b.Build()), AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), [], names);
+        var lines = AccessLines.Of(AccessRows.Of(saved) with { Names = names }, Nothing).Select(l => l.Text).ToList();
+        foreach (var id in new[] { "000A0001", "000A0002" }) Assert.Single(lines, t => t.StartsWith("Bed in Great Hall", StringComparison.Ordinal) && t.EndsWith($" (reference {id} in Beds.esp)", StringComparison.Ordinal));
+        Assert.Contains("Objects: Bed in Great Hall (reference 000A0003 in Beds.esp); Bed in Great Hall (reference 000A0004 in Beds.esp); Oak Bed in Great Hall.", lines);
     }
 
     [Fact]

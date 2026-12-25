@@ -60,8 +60,19 @@ public static partial class SelfTestFinalize
             if (read.Saved is not { } saved) return "the joined file does not read back: " + read.Refusal;
             return Same("the lost chair", saved.Join.Rows.Single().Words?.Now, "NPCs' walk to Other thing in Cell One is blocked.")
                 ?? Same("the lantern switched off", saved.Join.NotLostWords.Single().Words, "Target Mod (catalogue) switches Lantern in Cell One off or changes what switches it on, so this is not a blocked approach.")
-                ?? (Captured(() => VerifyBundle.Run(dir, quiet: true)).exit == 0 ? null : "the finished bundle does not verify");
+                ?? (Captured(() => VerifyBundle.Run(dir, quiet: true)).exit == 0 ? null : "the finished bundle does not verify")
+                ?? ResultsGiven(dir, saved.Join);
         }
         finally { (ReaderClient.Open, EnrichCommit.Tool, BundleSteps.Timer) = (open, tool, timer); }
     });
+
+    // what a report prints of the check is in verify.json, in the joined file's own words
+    static string? ResultsGiven(string dir, AccessJoinResult join)
+    {
+        var results = Ev.OrEmpty(Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks")).Get("results"));
+        var found = Ev.Items(results.Get("found")).Select(Ev.Str).ToList();
+        return Same("the count a report prints", Ev.Str(results.Get("count") ?? "nothing"), join.Words?.Warnings ?? "no words")
+            ?? Same("the lost chair in the results", found.Count(x => x.Contains(join.Rows.Single().Words!.Now, StringComparison.Ordinal)).ToString(), "1")
+            ?? Same("the lantern switched off in the results", found.Count(x => x.Contains("Lantern", StringComparison.Ordinal)).ToString(), "1");
+    }
 }

@@ -11460,7 +11460,8 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
     # the access checks' warnings are not rows of this report: verify-bundle, their owner, says where they are counted
     # and which check was off, never started or did not finish, and its sentences stand here as given
     access_said = verify.get("accessChecks") or {}
-    if access_said.get("counted"):
+    access_results = access_said.get("results") or None
+    if access_said.get("counted") and not access_results:
         verdict += " " + " ".join(access_said["counted"])
     limitations = ([access_said["off"]] if access_said.get("off") else []) + list(access_said.get("open") or [])
     if missing:
@@ -11724,7 +11725,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
     title = (f"{title_subject} with {', '.join(map(patch_label, supplied))} — patch review" if supplied else
              f"{title_subject} within the measured load order — conflict review")
     reader = {"title": title,
-              "scopeLine": scope_line, "verdict": verdict, "limitations": limitations,
+              "scopeLine": scope_line, "verdict": verdict, "limitations": limitations, "access": access_results,
               "routeCutLeadsWords": (reader_data.get("prediction") or {}).get("routeCutLeads") or {},
               "sectionHeadings": {"regressions": f"Problems introduced by {alternative_subject}",
                                   "changes": f"Changes made by {alternative_subject}"},

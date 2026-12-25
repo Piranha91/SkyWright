@@ -472,9 +472,9 @@ internal sealed class BundleConflicts
         var b = v.GetProperty("bundle");
         if (!b.GetProperty("structurallyValid").GetBoolean() || !b.GetProperty("complete").GetBoolean())
         {
-            string why = b.GetProperty("defects").EnumerateArray().Select(d => d.GetProperty("detail").GetString()).FirstOrDefault()
-                         ?? (b.GetProperty("mismatched").GetArrayLength() > 0 ? $"{b.GetProperty("mismatched").GetArrayLength()} file(s) do not hash to what the manifest recorded"
-                         : b.GetProperty("missing").GetArrayLength() > 0 ? $"{b.GetProperty("missing").GetArrayLength()} file(s) the manifest lists are missing" : "it is not structurally valid");
+            string why = b.GetProperty("defects").EnumerateArray().Select(d => (d.GetProperty("path").ValueKind == JsonValueKind.String ? d.GetProperty("path").GetString() + ": " : "") + d.GetProperty("detail").GetString()).FirstOrDefault()
+                         ?? (b.GetProperty("mismatched").GetArrayLength() > 0 ? $"{b.GetProperty("mismatched").GetArrayLength()} file(s) do not hash to what the manifest recorded, the first {b.GetProperty("mismatched")[0].GetProperty("path").GetString()}"
+                         : b.GetProperty("missing").GetArrayLength() > 0 ? $"{b.GetProperty("missing").GetArrayLength()} file(s) the manifest lists are missing, the first {b.GetProperty("missing")[0].GetString()}" : "it is not structurally valid");
             throw new InvalidOperationException($"the bundle at '{dir}' does not verify ({why}); open a bundle that runcontrol verify-bundle passes.");
         }
         var guarantee = v.GetProperty("toolIdentity").GetProperty("guarantee").GetString();
