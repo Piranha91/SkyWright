@@ -826,7 +826,7 @@ public static class AccessSentences
     /// <summary>What an outcome says beside itself for a use no NPC placed in the room, no owner and no package is tied to.</summary>
     public static AccessSentence NoNpcTied(string target) => new(
         $"No NPC is tied to {target} in the records read.",
-        $"Who uses {target}, if anyone, depends on which NPCs come to it.");
+        $"Whether any NPC comes to {target} is not known, because no record of this load order says who does.");
 
     /// <summary>What a result covers whose only starts are doors NPCs come in by.</summary>
     public static AccessSentence CoversFromDoors(string doors, string target) => new(

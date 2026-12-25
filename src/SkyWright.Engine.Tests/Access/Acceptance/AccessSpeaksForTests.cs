@@ -40,6 +40,11 @@ public class AccessSpeaksForTests
     }
 
     [Fact]
+    public void A_use_no_record_ties_to_an_NPC_says_what_is_not_known_and_why() =>
+        Assert.Equal("No NPC is tied to the chair in the records read. Whether any NPC comes to the chair is not known, because no record of this load order says who does.",
+                     AccessSentences.NoNpcTied("the chair").Text);
+
+    [Fact]
     public void A_use_with_no_actor_list_speaks_for_no_counted_NPCs()
     {
         // The reader gave no list (null): the result does not claim a count.
