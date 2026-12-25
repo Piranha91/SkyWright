@@ -202,6 +202,25 @@ public static partial class SelfTestFinalize
             return Same("the first scan", Folder(true), shared) ?? Same("the second scan", Folder(true), shared) ?? Same("without a Work Folder", Folder(false), Path.Combine("(its own)", "saved"));
         });
 
+        Case("access scan: every check of the shipped registry can be planned, whether or not it is selected", () =>
+        {
+            string? root = HarnessShared.CheckoutLayout.Locate(null, out _)?.Checkout;
+            if (root == null) return "this build is not inside a SkyWright checkout, so its registry was not read";
+            var checks = PyValue.Iter(Registry.Load(HarnessShared.CheckoutLayout.Registry(root)).Get("checks")).Select(D).ToList();
+            return checks.Any(c => S(c["id"]) == AccessJoinBundle.NpcCheck) ? checks.Select(RunControl.Plan.Unfillable).FirstOrDefault(w => w != null) : "the registry has no NPC check";
+        });
+
+        Case("access scan: a placeholder nothing fills is refused, and so is one that would reach a probe unfilled inside a longer argument", () =>
+        {
+            string? Of(string arg) => RunControl.Plan.Unfillable(new PyDict { ["id"] = "x", ["adapter"] = new PyDict { ["args"] = new List<object?> { "--saved-results", arg } } });
+            foreach (string whole in new[] { "{savedRooms}", "{out}/{arm}", "{target}" })
+                if (Of(whole) is { } why) return $"{whole} was refused: {why}";
+            if (Of("{nobody}")?.Contains("{nobody}, which this controller cannot fill") != true) return "an unknown placeholder was not refused";
+            foreach (string part in new[] { "{savedRooms}/more", "--saved-results={savedRooms}", "{armOrders}.json", "x{target}" })
+                if (Of(part) is not { } said || !said.Contains($"'{part}'")) return $"{part} was not refused, so the probe would be handed it as it is written";
+            return null;
+        });
+
         Case("access scan: not ticked, no check process starts, and the bundle has no joined file and says nothing of access", () =>
         {
             using var s = new AccessScan(ticked: false);

@@ -6,7 +6,14 @@ namespace RunControl;
 /// Work Folder keeps its rooms in its own output folder.</summary>
 internal static class AccessSavedFolder
 {
-    internal const string Name = "npc-access-saved", NoteFile = "npc-access-saved.json";
+    internal const string Name = "npc-access-saved", NoteFile = "npc-access-saved.json", Token = "{savedRooms}";
+
+    /// <summary>Fills <see cref="Token"/> in the check's arguments.</summary>
+    internal static (string status, string why)? Fill(Executor ex, PyDict plan, PyDict check, PyDict arm, List<string> args)
+    {
+        args.Add(Of(ex.Run, PyPath.Join(ex.Run, "outputs", Ev.Str(check["checkId"]))));
+        return null;
+    }
 
     /// <summary>Record in the run's folder which Work Folder's rooms its NPC check uses.</summary>
     internal static void Note(string work, string outDir) =>

@@ -67,6 +67,8 @@ public static class GenericRows
         ["{rest}"] = LightingArrangements.Fill("rest"),
         // the access check's two load orders and the selected mods (AccessArmsStage)
         [AccessArmsStage.Token] = AccessArmsStage.Fill,
+        // the folder the access check keeps its judged rooms in
+        [AccessSavedFolder.Token] = AccessSavedFolder.Fill,
     };
 
     /// <summary>runcontrol's own rules over a built command line (each may add to it, or refuse the row with a status
@@ -181,7 +183,6 @@ public static class GenericRows
                 args.Add(path);
                 continue;
             }
-            if (token == "{savedRooms}") { args.Add(AccessSavedFolder.Of(ex.Run, outDir)); continue; }
             args.Add(token.Replace("{order}", Ev.Str(arm["candidatePath"])).Replace("{emit}", emit).Replace("{json}", emit)
                 .Replace("{out}", outDir).Replace("{run}", ex.Run).Replace("{arm}", armId));
         }
