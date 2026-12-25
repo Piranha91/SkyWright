@@ -320,7 +320,7 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// are settled results, said in one sentence each.</summary>
     public string? Words(string target) => Kind switch
     {
-        AccessOutcomeKind.OutOfReachWithItsMastersAlone => $"{target} is out of reach with {Mod} and its masters alone.",
+        AccessOutcomeKind.OutOfReachWithItsMastersAlone => $"{target} is out of reach with {Mod} and its masters alone." + (Note is null ? "" : " " + Note),
         AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod => $"{target} is already out of reach without {OtherMod}: {Mod} against the rest of the load order.",
         AccessOutcomeKind.ClosedByEachAlone => $"Each of {Mod} and {OtherMod} closes {target} alone.",
         AccessOutcomeKind.AlreadyOutOfReachBefore => $"{target} was already out of reach before these mods.",
@@ -569,12 +569,14 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
     public static AccessPreviousState OfArm(string arm) => new(AccessPreviousKind.Arm, arm, []);
     public static AccessPreviousState ModsOwnArm(params string[] mods) => new(AccessPreviousKind.ModsOwnArm, null, mods);
     public static AccessPreviousState MastersAlone(string mod) => new(AccessPreviousKind.MastersAlone, null, [mod]);
+    public static AccessPreviousState BaseGameAlone { get; } = new(AccessPreviousKind.BaseGame, null, []);
 
     /// <summary>The state a <see cref="Key"/> names, or null when the text is not exactly a key this record writes.</summary>
     public static AccessPreviousState? Parse(string? key)
     {
         if (string.IsNullOrEmpty(key)) return null;
-        AccessPreviousState? s = key.StartsWith("arm:", StringComparison.Ordinal) ? OfArm(key[4..])
+        AccessPreviousState? s = key == "base-game" ? BaseGameAlone
+            : key.StartsWith("arm:", StringComparison.Ordinal) ? OfArm(key[4..])
             : key.StartsWith("i:", StringComparison.Ordinal) ? AccessCanonical.Read(key[2..], "mod") is { Count: > 0 } mods ? ModsOwnArm([.. mods]) : null
             : key.StartsWith("ii:", StringComparison.Ordinal) ? MastersAlone(key[3..]) : null;
         return s is not null && s.Problem() is null && s.Key == key ? s : null;
@@ -586,6 +588,7 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
         AccessPreviousKind.Arm => "arm:" + Arm,
         AccessPreviousKind.ModsOwnArm => "i:" + AccessCanonical.Of("mod", Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal)),
         AccessPreviousKind.MastersAlone => "ii:" + Mods[0].Trim().ToLowerInvariant(),
+        AccessPreviousKind.BaseGame => "base-game",
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
     };
 
@@ -598,12 +601,14 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
         AccessPreviousKind.ModsOwnArm => Arm is not null || Mods.Count == 0 || Mods.Any(string.IsNullOrWhiteSpace) ? "The previous state (i) names no mod."
             : Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Count() != Mods.Count ? "The previous state (i) names a mod twice." : null,
         AccessPreviousKind.MastersAlone => Arm is null && Mods.Count == 1 && !string.IsNullOrWhiteSpace(Mods[0]) ? null : "The previous state (ii) names other than one mod.",
+        AccessPreviousKind.BaseGame => Arm is null && Mods.Count == 0 ? null : "The base game alone names a mod or a setup.",
         _ => $"The previous state has a kind ({(int)Kind}) that does not exist.",
     };
 }
 
-/// <summary>The kinds of previous state of plan 10R.4.</summary>
-public enum AccessPreviousKind { Arm, ModsOwnArm, MastersAlone }
+/// <summary>The kinds of previous state of plan 10R.4, and the base game's own plugins with nothing else (10R.5 (c): "the base game for a
+/// vanilla target").</summary>
+public enum AccessPreviousKind { Arm, ModsOwnArm, MastersAlone, BaseGame }
 
 /// <summary>What a scene source built for one arm with one undo set (plan 10R.7): the arm, the units it undid, the plugin
 /// paths in load order and the mesh reader over that arm's own folders; or, when it could not be built, why (one plain

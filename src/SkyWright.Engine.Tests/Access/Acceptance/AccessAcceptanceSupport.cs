@@ -514,6 +514,7 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
         if (arm == AccessArms.Combined) return order;
         if (arm == AccessArms.WithoutSelection || arm == AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key) return without;
         if (AccessPreviousState.Parse(arm) is not { } prev) return null;
+        if (prev.Kind == AccessPreviousKind.BaseGame) return order.Where(p => HarnessShared.BaseGamePlugins.IsBaseGame(p.FileName)).ToList();
         var named = selected.Where(p => prev.Mods.Contains(p.FileName, StringComparer.OrdinalIgnoreCase)).ToList();
         int loose = prev.Mods.Count(m => scene.LooseMods.Contains(m, StringComparer.OrdinalIgnoreCase));
         if (named.Count + loose != prev.Mods.Count) return null;

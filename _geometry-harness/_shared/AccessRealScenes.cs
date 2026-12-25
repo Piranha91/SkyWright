@@ -152,8 +152,10 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
         var masters = comb.Read.Names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => (IReadOnlyList<string>)comb.Mods[x.i].ModHeader.MasterReferences
                                                        .Select(r => r.Master.FileName.String).ToList(), StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<string>? MastersOf(string p) => masters.TryGetValue(p, out var l) ? l : null;
-        string label = prevState.Kind == AccessPreviousKind.ModsOwnArm ? $"(i) {string.Join(" + ", names)}" : $"(ii) {names[0]}";
-        var syn = prevState.Kind == AccessPreviousKind.ModsOwnArm
+        string label = prevState.Kind == AccessPreviousKind.BaseGame ? "the base game alone" : prevState.Kind == AccessPreviousKind.ModsOwnArm ? $"(i) {string.Join(" + ", names)}" : $"(ii) {names[0]}";
+        var syn = prevState.Kind == AccessPreviousKind.BaseGame
+            ? AccessArmSynthesis.BaseGame(_cand.Plugins, _cand.Mods, MastersOf, BaseGamePlugins.IsBaseGame, comb.ProviderOf, label)
+            : prevState.Kind == AccessPreviousKind.ModsOwnArm
             ? AccessArmSynthesis.ArmI(_o, _prev.Plugins, _prev.Mods, _cand.Plugins, _cand.Mods, names, MastersOf, label)
             : AccessArmSynthesis.ArmII(_o.Selection.First(s => s.Mod == names[0]), _cand.Plugins, _cand.Mods, MastersOf, BaseGamePlugins.IsBaseGame, comb.ProviderOf, label);
         if (syn.Refusal is { } why) return (Failed(arm, why.TrimEnd('.')), "not built: " + why);

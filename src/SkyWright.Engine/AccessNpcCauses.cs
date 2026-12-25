@@ -163,6 +163,48 @@ sealed partial class NpcAccessRun
         return lost with { Repairs = repairs, Needed = needed, Search = search };
     }
 
+    static bool Owns(AccessSelectedMod m, RepairUnit u) =>
+        new[] { m.Mod }.Concat(m.Plugins).Concat(m.Folders).Contains(u.Plugin, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Plan 13.24 (5) with 13.27 (1): whether a loss that is there with a mod and its masters alone needs the changes of a master
+    /// that is itself a mod. Every change in the rooms followed that is not the mod's own is put back to the base game's version: within
+    /// reach then, the others are needed. Out of reach then says so only of the mod itself where the same setup without the mod's own
+    /// changes is within reach; otherwise the limit is returned, in one sentence.</summary>
+    (bool Needed, string? Limit) OthersPart(AccessCandidateUse c, AccessSelectedMod m, AccessStep lostAt)
+    {
+        var game = AccessPreviousState.BaseGameAlone.Key;
+        static IEnumerable<string> Names(AccessArmBuild b) => b.LoadOrder.Select(p => Path.GetFileName(p)!);
+        var masters = Names(Arm(AccessPreviousState.MastersAlone(m.Mod).Key)).Except(Names(Arm(game)).Concat(m.Plugins), StringComparer.OrdinalIgnoreCase).ToList();
+        if (masters.Count == 0) return (false, null);
+        string target = FormKey.TryFactory(c.Use.Target, out var tk) ? Arm(AccessArms.Combined).View!.Name(tk) : c.Use.Target;
+        var untested = new List<NotAssessedReason>();
+        var all = Candidates(c, game, untested, target, out _);
+        // a record the mod only carries on as another mod left it is that other mod's change (plan 13.24 (3))
+        var rest = input.Arms!.Selection.Select(x => x.Mod).Where(x => x != m.Mod).ToArray();
+        var without = (rest.Length == 0 ? AccessPreviousState.OfArm(AccessArms.WithoutSelection) : AccessPreviousState.ModsOwnArm(rest)).Key;
+        var own = Candidates(c, without, untested, target, out _).Where(u => Owns(m, u)).Select(u => (u.Kind, u.Cause)).ToHashSet();
+        var others = all.Where(u => !own.Contains((u.Kind, u.Cause))).ToList();
+        (bool, string?) Limit(string why) =>
+            (false, $"Whether {target} would be out of reach without the changes of {string.Join(" and ", masters)} is not known, because {why}.");
+        if (untested.Count > 0) return Limit("not every change in the rooms on the way could be compared with the base game");
+        if (others.Count == 0) return (false, null);
+        bool Reaches(NpcStepResult? r) => r is not null && LastOf(r) is { } s && AccessSteps.AtOrBeyond(ActorClass.Npc, s, lostAt);
+        NpcUseMeasure Of(IReadOnlyList<RepairUnit> units)
+        {
+            var r = Measure(UndoArm(units, game), c);
+            foreach (var (pass, got) in new[] { (AccessPass.Strict, r.Strict), (AccessPass.Generous, r.Generous) })
+                _measurements.Add(new AccessMeasurement("m" + (_measurements.Count + 1).ToString(CultureInfo.InvariantCulture), AccessIdentity.Use(c.Use), SetupName, "",
+                                                        AccessArms.Combined, game, units, pass, got is null ? AccessMeasurementStatus.Aborted : AccessMeasurementStatus.Completed,
+                                                        got is null ? null : LastOf(got), got is null ? r.Unbuilt ?? "the target or its NPC is not in the setup with this undone" : null));
+            return r;
+        }
+        var alone = Of(others);
+        if (alone.Unbuilt is { } why) return Limit($"the setup with them undone could not be built: {why.TrimEnd('.')}");
+        if (Reaches(alone.Strict)) return (true, null);
+        if (alone.Generous is null || Reaches(alone.Generous)) return Limit($"the walk with only the changes of {m.Mod} was not settled");
+        return Reaches(Of(all).Strict) ? (false, null) : Limit($"the way is cut with them undone even without {m.Mod}");
+    }
+
     /// <summary>The last step a pass established: every step when nothing failed, else the step before the one that failed
     /// (null when it failed at the start).</summary>
     static AccessStep? LastOf(NpcStepResult r) => r.Failed is { } f ? AccessSteps.LastBefore(ActorClass.Npc, f) : r.Last;

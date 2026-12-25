@@ -216,7 +216,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         Step("building a setup", key, "");
         var reading = System.Diagnostics.Stopwatch.StartNew();
         try { b = _undo.TryGetValue(key, out var u) ? input.Scenes!.Build(AccessArms.Combined, u.Units, u.Baseline) : input.Scenes!.Build(key, []); } finally { Step(was._step, was._stepArm, was._stepCell); _reading += reading.Elapsed.TotalSeconds; }
-        if (AccessPreviousState.Parse(key)?.Kind is AccessPreviousKind.ModsOwnArm or AccessPreviousKind.MastersAlone) _built++;
+        if (AccessPreviousState.Parse(key)?.Kind is AccessPreviousKind.ModsOwnArm or AccessPreviousKind.MastersAlone or AccessPreviousKind.BaseGame) _built++;
         return _arms[key] = b;
     }
 
@@ -478,7 +478,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
         // the cause search runs only on a loss already decided, and changes nothing of it (plan 13.2, 13.5)
         if (cg.Failed is { } lostAt && cmp.FirstOrDefault(x => x.Verdict == AccessComparisonVerdict.Loss) is { } loss)
-            return Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, cs, cg);
+            return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, cs, cg), loss.From, cs, cg);
         if (cg.Failed is null)
             return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, cs.Why), prev, cmp);
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
@@ -489,6 +489,52 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // a named NPC who never came into the room, now or before: no walk to the target was measured, so nothing says it was cut before
         return cs.NeverCameIn is { } never && said.Outcome.Kind is (AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone)
             ? said with { Outcome = said.Outcome with { Kind = AccessOutcomeKind.NotAssessed, Step = AccessStep.Start, Reason = never, Mod = null }, Assessment = AccessAssessment.Unassessed } : said;
+    }
+
+    /// <summary>Plan 10R.5 (c) with 13.22 and 13.24, decided by measurement and never by a list of masters: a loss is one mod's own work
+    /// against the base game, shown and not a warning, when (1) with the base game's plugins alone the use stands there as it does now and
+    /// everyone who got there before got there then, (2) with one evaluated mod and its masters alone nobody gets there, and (3) where one of
+    /// those masters is itself a mod, its changes have no part in it (<see cref="OthersPart"/>). Any of them measured otherwise, or (1) or (2)
+    /// not measured: the loss stays a clash. (3) not settled is said with the outcome.</summary>
+    AccessUseResult OneModsOwn(AccessCandidateUse c, AccessUseResult lost, string from, NpcStepResult cs, NpcStepResult cg)
+    {
+        if (input.Arms is not { } arms) return lost;
+        // a mod that closes the way by itself has a part in whatever opens it again
+        var mods = arms.Selection.Where(m => lost.Repairs.All(r => r.Units.Any(u => Owns(m, u)))).ToList();
+        if (mods.Count == 0) return lost;
+        var game = AccessPreviousState.BaseGameAlone;
+        if (Measure(game.Key, c).Strict is not { Failed: null } vanilla || Measure(from, c).Strict is not { } before || !SameTarget(c, game.Key)
+            || !before.ReachedFrom.Select(s => s.Subject).ToHashSet(StringComparer.Ordinal).IsSubsetOf(vanilla.ReachedFrom.Select(s => s.Subject))) return lost;
+        foreach (var m in mods)
+        {
+            var state = AccessPreviousState.MastersAlone(m.Mod);
+            var alone = Compare(AccessComparisonKind.ViableVersion, state, c, cs, cg);
+            if (alone.NoPreviousUse != NoPreviousUseKind.MeasuredFailure || !SameTarget(c, state.Key)) continue;
+            var (needed, limit) = OthersPart(c, m, lost.Outcome.Step);
+            if (needed) continue;
+            return lost with
+            {
+                Outcome = new AccessOutcome(AccessOutcomeKind.OutOfReachWithItsMastersAlone, lost.Outcome.Step, Mod: m.Mod, Note: limit), PreviousState = state,
+                Comparisons = [.. lost.Comparisons, Compare(AccessComparisonKind.ViableVersion, game, c, cs, cg), alone],
+            };
+        }
+        return lost;
+    }
+
+    /// <summary>Whether a setup places the use's target, and a named use's NPC, as the combined setup does: the same base, place, size and
+    /// entries. A mod that only renames a base-game chair changes none of them (plan 13.24 (3)).</summary>
+    bool SameTarget(AccessCandidateUse c, string arm)
+    {
+        if (Arm(arm).View is not { } a || Arm(AccessArms.Combined).View is not { } b || !FormKey.TryFactory(c.Use.Target, out var t)) return false;
+        static string? Of(IAccessArmView v, FormKey k)
+        {
+            if (v.CellOf(k) is not { } cell || v.Scene(cell) is not { } s || s.Refs.FirstOrDefault(r => r.Key == k) is not { } r) return null;
+            var seat = s.Seats.FirstOrDefault(x => x.Ref == r.Index);
+            string entries = seat is null ? "" : string.Join(";", seat.Entries.Select(e => FormattableString.Invariant($"{e.Point}|{e.Heading}|{e.Animation}|{e.Allowed}")));
+            return FormattableString.Invariant($"{cell}|{r.Base}|{r.Position}|{r.Rotation}|{r.Scale}|{entries}");
+        }
+        bool Same(FormKey k) => Of(a, k) is { } x && x == Of(b, k);
+        return Same(t) && (AccessActors.IsToken(c.Use.ActorOrClass) || FormKey.TryFactory(c.Use.ActorOrClass, out var who) && Same(who));
     }
 
     /// <summary>Plan 13.111 ruling 1 with 10R.5 (d): a use out of reach now that the setup without the evaluated mods never had

@@ -977,6 +977,15 @@ public static class AccessArmSynthesis
         return new AccessSynthesisedArm(plugins, folders, [sm.Mod], MissingMaster(plugins, mastersOf, label));
     }
 
+    /// <summary>The base game's plugins alone, with the folders that provide them, in the candidate arm's order.</summary>
+    public static AccessSynthesisedArm BaseGame(IReadOnlyList<string> candPlugins, IReadOnlyList<string> candMods, Func<string, IReadOnlyList<string>?> mastersOf,
+        Func<string, bool> isBaseGame, Func<string, string?> providerOf, string label)
+    {
+        var plugins = candPlugins.Where(isBaseGame).ToList();
+        var providers = plugins.Select(providerOf).Where(x => x is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new AccessSynthesisedArm(plugins, candMods.Where(providers.Contains).ToList(), [], MissingMaster(plugins, mastersOf, label));
+    }
+
     /// <summary>One sentence when a plugin of the list needs a master the list does not load (or a listed plugin is not known);
     /// null when every master is there.</summary>
     public static string? MissingMaster(IReadOnlyList<string> plugins, Func<string, IReadOnlyList<string>?> mastersOf, string label)
