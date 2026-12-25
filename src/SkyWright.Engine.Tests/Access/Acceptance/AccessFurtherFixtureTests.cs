@@ -72,7 +72,8 @@ public class AccessFurtherGeometryTests
 
     // A full-height partition at x 544 with one doorway centred at y 256 + offset. The master's doorway is 128 wide; a later
     // plugin sets one static in it whose model is two jambs leaving <width> units. The test calibration's NPC body radius is
-    // 22 (44 across) and the player's 20 (40 across).
+    // 22 (44 across) and the player's 20 (40 across). The opening row (npc.corridor-gap) is open in the test file; this test alone
+    // declares the shipped row's ends for it: an opening of 24 to 44 u blocks an NPC, one of 48 u or more lets it through.
     [Theory]
     [InlineData(48f, 0f)] [InlineData(48f, 5f)] [InlineData(48f, 11f)]
     [InlineData(36f, 0f)] [InlineData(36f, 5f)] [InlineData(36f, 11f)]
@@ -101,7 +102,7 @@ public class AccessFurtherGeometryTests
              new FixtureBox(new(-8, 64 - jamb, 0), new(8, 64, 256), AccessFixture.Static)], []));
         var p = s.F.Plugin("Narrow");
         s.L(p.Place(hall, jambs, new Vector3(544, cy, 0)), "jambs");
-        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p], calibration: BodyRows.With((AccessBehaviours.NpcCorridorGap, 48, 44)));
         var e = width > 44
             ? new Expect().Warnings(0).Npc(1, (1, Ok(Step.Completion))).Player(1, (1, Ok(Step.Completion)))
             : new Expect().Warnings(1).Finding($"finding OneUnit [jambs by {p.FileName}] npc 1 player 1")
