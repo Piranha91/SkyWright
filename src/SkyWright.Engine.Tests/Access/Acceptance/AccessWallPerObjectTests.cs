@@ -37,12 +37,12 @@ public class AccessWallPerObjectTests
         Cases(Count("wardrobe, Jonna", depth, layer, Redguard, "RedguardRace", "female", 1f), Count("wardrobe, Lurbuk", depth, layer, Orc, "OrcRace", "male", 1.045f));
 
     /// <summary>The planted room: the door in the west part, a chair in the east part, the wardrobe over the link (or beside it).</summary>
-    static (Scene S, FixtureRef Chair, FixturePlugin Mod, FixtureRef Wardrobe) Room(string prefix, float wardrobeY = 256, bool secondWay = false, FormKey? lurbuk = null, bool roofed = false)
+    static (Scene S, FixtureRef Chair, FixturePlugin Mod, FixtureRef Wardrobe) Room(string prefix, float wardrobeY = 256, bool secondWay = false, FormKey? lurbuk = null, bool roofed = false, string? sides = null)
     {
         var s = new Scene(prefix);
         // walking ground everywhere but a band x 448..576, crossed by one link 128 u wide at y 192..320 (and by a second one in the north)
         var hall = s.BuildHall(omitNav: (x, y) => x is > 448 and < 576 && y is not (> 192 and < 320) && !(secondWay && y > 384));
-        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        var chair = s.Chairs(hall, 1, 960, 960, 440, sides is null ? null : s.F.Chair("Bed", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", sides)]))[0];
         s.Focus(chair);
         foreach (var (name, race, kin, sex, height, y) in new[] { ("Jonna", Redguard, "RedguardRace", AccessNpcSex.Female, 1f, 150f), ("Lurbuk", lurbuk ?? Orc, "OrcRace", AccessNpcSex.Male, 1.045f, 350f) })
         {
@@ -147,5 +147,25 @@ public class AccessWallPerObjectTests
             c.Remove(part);
             Assert.Contains("does not name its collision layer, its depth and the NPC body", Assert.ThrowsAny<Exception>(() => Cases(c)).Message, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>The inn's bed names its left and right as the sides a sleeper gets in from, and which side the game reads each as is not
+    /// settled. The wardrobe closes the way to every side of it, which is measured whichever they are: it is said first, the unknown side
+    /// and the head room beside it. Where the wardrobe closes nothing, nothing is said of it.</summary>
+    [Theory]
+    [InlineData(256f, true)]
+    [InlineData(256f, false)]
+    [InlineData(60f, true)]
+    public void A_wardrobe_across_the_only_way_is_named_for_a_bed_whose_sides_are_not_known(float wardrobeY, bool roofed)
+    {
+        var (s, bed, mod, wardrobe) = Room("Wo5", wardrobeY, roofed: roofed, sides: "Left, Right");
+        using var _s = s;
+        var o = ByRoom(s, Run(s, mod, Scene.Calibration(Cal.Shipped)).Npc).Outcome;
+        var said = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!).ToList();
+        Assert.Contains(said, r => r.Code == NotAssessedCode.EntrySideSenseUnmeasured);
+        Assert.Equal(roofed, said.Any(r => r.Code == NotAssessedCode.NpcHeadRoomUnmeasured));
+        if (wardrobeY != 256f) { Assert.DoesNotContain(said, r => r.Code == NotAssessedCode.NpcWayClosedUnmeasured); return; }
+        Assert.Equal((AccessStep.OnTheWay, NotAssessedCode.NpcWayClosedUnmeasured), (o.Step, o.Reason!.Code));
+        Assert.Equal((s.Name(wardrobe), "65", s.Name(bed)), (o.Reason.Parts["object"], o.Reason.Parts["depth"], o.Reason.Parts["target"]));
     }
 }

@@ -71,6 +71,8 @@ sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReas
 {
     /// <summary>Notes on the use (plan 2.5 step 6): a lost entry with another still working.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
+    /// <summary>A second reason the use is not settled, found at the same step beside <see cref="Why"/>.</summary>
+    public NotAssessedReason? Beside { get; init; }
     /// <summary>The starts at which no body has a place to stand (a solid stands there, or no navmesh lies under them): where the game
     /// puts an NPC there is not known, so nothing it can or cannot reach is.</summary>
     public IReadOnlySet<AccessStart> NoPlace { get; init; } = new HashSet<AccessStart>();
@@ -481,7 +483,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (cg.Failed is { } lostAt && cmp.FirstOrDefault(x => x.Verdict == AccessComparisonVerdict.Loss) is { } loss)
             return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, cs, cg), loss.From, cs, cg);
         if (cg.Failed is null)
-            return Done(headRoomOpen ? BesidesHeadRoom(c, cs) : new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, cs.Why), prev, cmp);
+            return Done(headRoomOpen ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp);
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
         if (cs.NoPlaceWhy is { } unknown) return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, unknown), prev, cmp);
         // the NPCs that got there before now start where something stands: it is their start that is not settled
@@ -498,13 +500,18 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// order of <see cref="NotAssessedOrder"/>. Where that walk gets there, the head room is all that is open.</summary>
     AccessOutcome BesidesHeadRoom(AccessCandidateUse c, NpcStepResult cs)
     {
-        var plain = new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed!.Value, cs.Why);
-        if (cs.Why is not { } first || Evidence(() => Measure(AccessArms.Combined, c, headRoomAside: true)).Strict is not { Failed: { } at, Why: { } why }
+        var plain = NotSettled(cs);
+        if (cs.Why is not { } first || Evidence(() => Measure(AccessArms.Combined, c, headRoomAside: true)).Strict is not { Failed: { } at, Why: { } why } further
             || why.Code == NotAssessedCode.NotImplemented || why.Sentence == first.Sentence) return plain;
         // where the order names the head room first, it stands at the step it stopped the walk
-        var both = NotAssessedOrder.Outcome(ActorClass.Npc, [(at, why), (at, first)]);
-        return both.Reason!.Code == first.Code ? NotAssessedOrder.Outcome(ActorClass.Npc, [(plain.Step, first), (at, why)]) : both;
+        (AccessStep, NotAssessedReason)[] beyond = further.Beside is { } second ? [(at, why), (at, second)] : [(at, why)];
+        var both = NotAssessedOrder.Outcome(ActorClass.Npc, [.. beyond, (at, first)]);
+        return both.Reason!.Code == first.Code ? NotAssessedOrder.Outcome(ActorClass.Npc, [(plain.Step, first), .. beyond]) : both;
     }
+
+    static AccessOutcome NotSettled(NpcStepResult cs) => cs is { Why: { } why, Beside: { } second }
+        ? NotAssessedOrder.Outcome(ActorClass.Npc, [(cs.Failed!.Value, why), (cs.Failed.Value, second)])
+        : new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed!.Value, cs.Why);
 
     /// <summary>Plan 10R.5 (c) with 13.22 and 13.24, decided by measurement and never by a list of masters: a loss is one mod's own work
     /// against the base game, shown and not a warning, when (1) with the base game's plugins alone the use stands there as it does now and
@@ -1399,8 +1406,13 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         {
             // no side a sitter comes in from can be placed: nothing is known of the way to it, so the seat is neither lost nor
             // was it out of reach before
-            return strict ? new(AccessStep.WalkingGroundAtUsePoint, AccessStep.Start, SidesOpen(), []) : new(null, last, null, []);
+            return strict ? SidesOrWay(AccessStep.WalkingGroundAtUsePoint, AccessStep.Start, []) : new(null, last, null, []);
         }
+
+        // which side is used is not known; that one object closes the way to every side of the seat is measured all the same, and is said first
+        NpcStepResult SidesOrWay(AccessStep step, AccessStep last, IReadOnlyList<AccessStart> from) =>
+            Evidence(() => EverySide(g, seat) is { } every ? ClosedWay(g, view, reachWith(AccessPass.Strict, null, false, true), GroundAt(g, every), seatRef, targetName, actor) : null) is { } closed
+                ? new(AccessStep.OnTheWay, AccessStep.Start, closed, from) { Beside = SidesOpen() } : new(step, last, SidesOpen(), from);
 
         NotAssessedReason SidesOpen() => senseOpen ? NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", targetName), ("sides", SidesOf(g, seatRef)))
             : NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, ("target", targetName));
@@ -1443,7 +1455,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
         // a side the entry flags name could not be placed: where anyone may get near the seat at all, it may be the one that still
         // works. Where nobody gets near it, on whichever side, the unplaced one changes nothing
-        if (senseOpen && !KnownSide() && NearSeat()) return strict ? new(failed, failed, SidesOpen(), reachedFrom) : new(null, last, null, reachedFrom);
+        if (senseOpen && !KnownSide() && NearSeat()) return strict ? SidesOrWay(failed, failed, reachedFrom) : new(null, last, null, reachedFrom);
         bool KnownSide() => stands.Any(a => reach[AccessPass.Generous].Any(r => g.Reaches(r.Reach, a.Edge, BandOf(AccessPass.Generous), g.Body(AccessPass.Generous).StepUp))
                                            && !g.StoppersAt(a.Stand, AccessPass.Generous, seatRef).Any());
         bool NearSeat()
@@ -1494,7 +1506,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 ("width", Width(g, s.Item2, s.Item1.Marker)), ("side", s.Item1.Side), ("target", targetName)),
             _ => Evidence(() => WalkWhy(g, view, stands, seatRef, targetName, reachWith, actor)),
         };
-        return new(failed, failed, reason, reachedFrom);
+        return new(reason?.Code == NotAssessedCode.NpcWayClosedUnmeasured ? AccessStep.OnTheWay : failed, failed, reason, reachedFrom);
     }
 
     /// <summary>Whether walking ground within the entry band is on the seat's side of anything between them (Codex 18:22 (c)): the
@@ -1636,6 +1648,27 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                                         ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))),
                                         .. Held(AccessBehaviours.SeatEntryOffWalkingGround)]);
         return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what narrows an NPC's way where only the strict pass is stopped"));
+    }
+
+    /// <summary>The one solid the calibration does not settle that closes the whole way from a strict reach to every place of
+    /// <paramref name="goal"/>, with how deep it is along the way; null where no single one does.</summary>
+    NotAssessedReason? ClosedWay(AccessNpcGround g, IAccessArmView view, IReadOnlySet<int> strictNow, HashSet<int> goal, int seatRef, string targetName, string actor)
+    {
+        if (strictNow.Count == 0 || g.CutsOff(-1, strictNow, goal)) return null;
+        foreach (var w in g.FrontierSolids(strictNow, AccessPass.Strict, seatRef))
+            if (g.WallFor(w) != AccessWalkAnswer.Blocked && g.DepthAcrossWay(w) is { } depth && g.CutsOff(w, strictNow, goal))
+                return NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
+                    ("depth", Num(depth)), ("target", targetName), ("actor", _walkers ?? actor));
+        return null;
+    }
+
+    /// <summary>The seat's four sides at each of its entries, whichever of them the game uses; null where an entry is turned by other than a
+    /// quarter turn, whose sides are not known.</summary>
+    List<SeatApproach>? EverySide(AccessNpcGround g, AccessSeatFacts seat)
+    {
+        float turned = g.Scene.Refs[seat.Ref].Rotation.Z;
+        if (seat.Entries.Count == 0 || seat.Entries.Any(e => MathF.Abs(MathF.Sin(2 * (e.Heading - turned))) > 1e-3f)) return null;
+        return seat.Entries.SelectMany(e => Enumerable.Range(0, 4).Select(k => Approach(g, seat.Ref, e.Point, FurnitureEntrySides.Front(turned + k * MathF.PI / 2), "", e.Point, true))).ToList();
     }
 
     /// <summary>A solid over the way the generous body walks under and the strict body does not (plan 13.39 (2)): the head room
