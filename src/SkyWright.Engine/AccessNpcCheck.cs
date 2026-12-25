@@ -416,7 +416,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     AccessUseResult Whom(AccessUseResult r, AccessCandidateUse c)
     {
         var elsewhere = Elsewhere(c);
-        return r with { SpeaksFor = c.Actors?.Count - elsewhere.Count, NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged };
+        var named = Arm(AccessArms.Combined).View;
+        return r with { TargetName = FormKey.TryFactory(c.Use.Target, out var target) ? named?.Name(target) : null, PlaceName = named?.Place(c.Cell), SpeaksFor = c.Actors?.Count - elsewhere.Count, NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged };
     }
 
     /// <summary>For a use by the room's NPCs: those a record names for it who are not placed in the room in the combined setup.</summary>

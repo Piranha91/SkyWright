@@ -77,6 +77,26 @@ public class AccessWhoIsJudgedTests
         Assert.Contains($"This does not cover {s.Name(guest)}", Assert.Single(u.Covers), StringComparison.Ordinal);
     }
 
+    /// <summary>Two chairs of one kind in one warning: the result itself says which is which, in which room, with no names step.</summary>
+    [Fact]
+    public void A_result_names_its_target_and_its_room_and_keeps_them_when_saved()
+    {
+        var s = new Scene("Wj6");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chairs = s.Chairs(hall, 2, 640, 900, 440);
+        s.Focus([.. chairs]);
+        var mod = s.F.Plugin("Mod");
+        s.L(mod.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var saved = Run(s, s.F.Master, mod);   // read back from its saved form
+        foreach (var chair in chairs)
+        {
+            var u = saved.Uses.First(x => x.Use.Target == chair.Key.ToString());
+            Assert.Equal((s.Name(chair), "Wj6Hall"), (u.TargetName, u.PlaceName));
+        }
+        Assert.Equal(2, saved.Uses.Where(u => s.InFocus(u.Use.Target)).Select(u => u.TargetName).Distinct().Count());
+    }
+
     /// <summary>Mzulft04z (014F2E), whose only start is door 0AF24C.</summary>
     [Fact]
     public void A_result_from_a_door_alone_says_it_covers_the_walk_from_that_door()

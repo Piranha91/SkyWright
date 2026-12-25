@@ -104,6 +104,11 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// to the modder and never part of the identity (plan 13.18).</summary>
     public string? OriginName { get; init; }
 
+    /// <summary>What the target and its room are called in the load order the check read: the editor id and, for the target, its form key in brackets;
+    /// null in a result saved before this was kept. The names step may know better names; these tell the objects of one result apart without it.</summary>
+    public string? TargetName { get; init; }
+    public string? PlaceName { get; init; }
+
     /// <summary>For a use by the room's NPCs: the NPCs a record names for it who do not start in this room (their placed references). Their
     /// own way here is their own use; this result neither clears nor condemns them.</summary>
     public IReadOnlyList<string> NotTraced { get; init; } = [];
