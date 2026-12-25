@@ -143,6 +143,14 @@ public sealed class NavShape
         return this;
     }
 
+    readonly List<(Vector3 P, Vector3 Q, FormKey Navmesh, int Triangle)> _links = new();
+
+    /// <summary>A link over the outer edge p to q to a triangle of another navmesh, stored by this one alone.</summary>
+    public NavShape LinkTo(Vector3 p, Vector3 q, FormKey navmesh, int triangle) { _links.Add((p, q, navmesh, triangle)); return this; }
+
+    /// <summary>The triangle that holds the edge p to q, in this shape's own numbering.</summary>
+    public int TriangleAt(Vector3 p, Vector3 q) => Triangles.FindIndex(t => new[] { (t.A, t.B), (t.B, t.C), (t.C, t.A) }.Any(e => Key(e.Item1, e.Item2) == Key(p, q)));
+
     internal List<((int, int) Pair, (Vector3, Vector3) Edge)> SharedEdges()
     {
         var byEdge = new Dictionary<(Vector3, Vector3), int>();
@@ -196,6 +204,15 @@ public sealed class NavShape
             };
             if (del) t.Flags |= NavmeshTriangle.Flag.Deleted;
             d.Triangles.Add(t);
+        }
+        foreach (var (p, q, navmesh, target) in _links)
+        {
+            int at = TriangleAt(p, q), slot = Slot(tris[at], p, q);
+            short entry = (short)d.EdgeLinks.Count;
+            d.EdgeLinks.Add(new EdgeLink { Mesh = new FormLink<INavigationMeshGetter>(navmesh), TriangleIndex = (short)target });
+            var t = d.Triangles[at];
+            if (slot == 0) t.EdgeLink_0_1 = entry; else if (slot == 1) t.EdgeLink_1_2 = entry; else t.EdgeLink_2_0 = entry;
+            t.Flags |= (NavmeshTriangle.Flag)(1 << slot);
         }
         foreach (var (tri, door) in DoorTriangles.OrderBy(p => p.Key))
             d.DoorTriangles.Add(new DoorTriangle { Door = new FormLink<IPlacedObjectGetter>(door), TriangleBeforeDoor = (short)tri });

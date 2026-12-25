@@ -322,7 +322,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, !_stopped) { Cost = cost });
             if (i > first) room.Slowest = Math.Max(room.Slowest, cost.Seconds);
             // the reaches of a use are kept for its own cause search alone
-            _reachOf.Clear(); _useAt.Clear();
+            _reachOf.Clear(); _useAt.Clear(); _legs.Clear();
             if (i + 1 < all.Count && all[i + 1].Cell == c.Cell) continue;
             var whole = Since(roomFrom);
             _roomCosts.Add(new AccessRoomCost(c.Cell, i + 1 - first, whole.Seconds, _reading - room.Reading, TableSeconds() - room.Table, whole.NamingSeconds, room.Slowest) { NarrowOpeningSeconds = _pointSeconds - pointFrom });
@@ -728,6 +728,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 {
                     var (samples, stopped) = Follow(arm, view, actor, actorCell, cell!, view.Name(target), pass, point is null ? UseHere(ground, stands, pass) : point.Of(pass).ToHashSet().Contains, h);
                     starts.Add((new AccessStart(AccessStartKind.NamedActor, use.ActorOrClass), samples, pass));
+                    _legs[(arm, use.ToString(), pass)] = (h, _followed);
                     if (stopped is not null) followStopped[pass] = stopped;
                 }
                 if (actorCell != cell && starts.All(s => s.Samples.Count == 0) && offGround is null && followStopped.Count == 0)
@@ -832,6 +833,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     (IReadOnlyList<int> Samples, NotAssessedReason? Stopped) Follow(string arm, IAccessArmView view, FormKey actor, string actorCell, string targetCell, string targetName, AccessPass pass,
                                                                     Func<int, bool>? usePoint, AccessNpcWalker h)
     {
+        _followed = new([], []);
         var g0 = Ground(arm, actorCell, h);
         var r0 = g0?.Scene.Refs.FirstOrDefault(r => r.Key == actor);
         if (g0 is null && !Asked(actorCell))
@@ -839,6 +841,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (g0 is null || r0 is null) return ([], null);
         var arrived = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         var reached = new Dictionary<string, List<IReadOnlySet<int>>>(StringComparer.Ordinal);
+        var ways = new List<(string From, IReadOnlyList<int> Before, string To)>();
+        _followed = new(reached, ways);
         bool Got(string cell, int x) => reached.TryGetValue(cell, out var l) && l.Any(s => s.Contains(x));
         var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
         var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
@@ -881,6 +885,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (arrival.Count == 0 || pass == AccessPass.Generous && gt.StartAt(V(d.Arrival), AccessPass.Strict).Count == 0)
                     noStart.Add((door, there, V(d.Arrival)));
                 if (arrival.Count == 0) continue;
+                ways.Add((cell, g.BeforeDoor(door, here, pass).Where(now.Contains).ToList(), there));
                 if (depth + 1 > input.Limits.DoorFollowDepth) beyond.Add((there, arrival));
                 else Arrive(there, arrival, depth + 1);
             }
