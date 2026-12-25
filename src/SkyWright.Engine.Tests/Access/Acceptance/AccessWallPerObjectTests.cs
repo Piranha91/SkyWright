@@ -1,0 +1,125 @@
+using System.Numerics;
+using System.Text.Json.Nodes;
+using Mutagen.Bethesda.Plugins;
+using SkyWright.Engine;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+/// <summary>The planted room (Moorside Inn, Morthal): two parts joined by one narrow piece of walking ground, and a mod's wardrobe, 162 u wide, 65 u
+/// deep and 184 u high, across it, for Jonna (a woman of RedguardRace) and Lurbuk (a man of OrcRace, 1.045 high). The wall row is asked of
+/// each object, with its own collision layer and depth and whether it closes the whole way.</summary>
+public class AccessWallPerObjectTests
+{
+    static readonly FormKey Redguard = FormKey.Factory("013748:Skyrim.esm"), Orc = FormKey.Factory("013747:Skyrim.esm");
+    const string Wall = AccessBehaviours.NpcWallOnWalkingGround;
+
+    static JsonObject Count(string cls, float depth, string layer, FormKey race, string name, string sex, float height, int stopped = 4) => new()
+    {
+        ["class"] = cls, ["numerator"] = stopped, ["denominator"] = 4, ["scored"] = true, ["depth"] = depth, ["solidLayer"] = layer,
+        ["conditions"] = new JsonArray(AccessScopeConditions.SolidClosesTheWay),
+        ["games"] = new JsonArray(new JsonObject { ["game"] = "T1", ["trials"] = 2 }, new JsonObject { ["game"] = "T2", ["trials"] = 2 }),
+        ["actor"] = new JsonObject { ["body"] = "adult", ["race"] = race.ToString(), ["raceName"] = name, ["sex"] = sex, ["raceHeight"] = height, ["ownHeight"] = 1, ["placedScale"] = 1, ["underside"] = "flat", ["gait"] = "walk" },
+    };
+
+    /// <summary>The diagnostic calibration, whose wall row is read by cases and holds only these.</summary>
+    internal static AccessCalibration Cases(params JsonObject[] counts)
+    {
+        var path = Path.Combine(Path.GetDirectoryName(Contracts.AccessCalibrationTests.TestPath())!, "test-diagnostic-solids.json");
+        var doc = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == Wall);
+        row.Remove("answer"); row["status"] = "cases"; row["counts"] = new JsonArray([.. counts]);
+        return AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-wardrobe.json", allowTest: true);
+    }
+
+    static AccessCalibration Wardrobe(float depth = 65, string layer = AccessFixture.Static) =>
+        Cases(Count("wardrobe, Jonna", depth, layer, Redguard, "RedguardRace", "female", 1f), Count("wardrobe, Lurbuk", depth, layer, Orc, "OrcRace", "male", 1.045f));
+
+    /// <summary>The planted room: the door in the west part, a chair in the east part, the wardrobe over the link (or beside it).</summary>
+    static (Scene S, FixtureRef Chair, FixturePlugin Mod, FixtureRef Wardrobe) Room(string prefix, float wardrobeY = 256, bool secondWay = false, FormKey? lurbuk = null)
+    {
+        var s = new Scene(prefix);
+        // walking ground everywhere but a band x 448..576, crossed by one link 128 u wide at y 192..320 (and by a second one in the north)
+        var hall = s.BuildHall(omitNav: (x, y) => x is > 448 and < 576 && y is not (> 192 and < 320) && !(secondWay && y > 384));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        foreach (var (name, race, kin, sex, height, y) in new[] { ("Jonna", Redguard, "RedguardRace", AccessNpcSex.Female, 1f, 150f), ("Lurbuk", lurbuk ?? Orc, "OrcRace", AccessNpcSex.Male, 1.045f, 350f) })
+        {
+            var (npc, _) = s.F.Npc(name);
+            s.L(s.F.Master.Actor(hall, npc, new Vector3(200, y, 0)), name.ToLowerInvariant());
+            s.Bodies[npc] = (height, 1f, AccessNpcBodyKind.Adult); s.Races[npc] = (race, kin, sex);
+        }
+        var mod = s.F.Plugin("Mod");
+        var wardrobe = s.L(mod.Solid(hall, new Vector3(512, wardrobeY, 0), new Vector3(162, 65, 184), MathF.PI / 2), "wardrobe");
+        return (s, chair, mod, wardrobe);
+    }
+
+    static AccessRun Run(Scene s, FixturePlugin mod, AccessCalibration cal)
+    {
+        var input = s.Input(Cal.Test, [s.F.Master, mod]) with { Calibration = cal };
+        var npc = NpcAccessCheck.Run(input);
+        var player = PlayerAccessCheck.Run(input);
+        var arms = s.Selection([s.F.Master, mod]);
+        string setup = Scene.Ordinary.Setup!.Name;
+        return new(npc, player, AccessCauses.Findings([npc, player]), AccessJoin.Join(Scene.Receipt(npc, setup: setup, arms: arms), Scene.Receipt(player, setup: setup, arms: arms), []));
+    }
+
+    static AccessUseResult ByRoom(Scene s, AccessCheckResult r) => r.Uses.Single(u => s.InFocus(u.Use.Target));
+
+    [Fact]
+    public void A_wardrobe_measured_for_these_two_NPCs_gives_one_warning_that_names_it()
+    {
+        var (s, chair, mod, wardrobe) = Room("Wo1");
+        using var _s = s;
+        var run = Run(s, mod, Wardrobe());
+        var u = ByRoom(s, run.Npc);
+        Assert.Equal(AccessOutcomeKind.Lost, u.Outcome.Kind);
+        var unit = Assert.Single(Assert.Single(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess)).Units);
+        Assert.Equal((wardrobe.Key.ToString(), mod.FileName), (unit.FormKey, unit.Plugin));
+    }
+
+    [Theory]
+    [InlineData("another depth")]
+    [InlineData("another layer")]
+    [InlineData("another NPC")]
+    [InlineData("the shipped file")]
+    public void A_wardrobe_nobody_tried_is_not_settled_and_the_sentence_says_what_was_not_tried(string what)
+    {
+        var (s, chair, mod, wardrobe) = Room("Wo2", lurbuk: what == "another NPC" ? FormKey.Factory("013746:Skyrim.esm") : null);
+        using var _s = s;
+        var cal = what switch { "another depth" => Wardrobe(depth: 80), "another layer" => Wardrobe(layer: "SKYL_CLUTTER"), "another NPC" => Wardrobe(), _ => Scene.Calibration(Cal.Shipped) };
+        var run = Run(s, mod, cal);
+        Assert.DoesNotContain(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
+        var why = ByRoom(s, run.Npc).Outcome.Reason;
+        var also = ByRoom(s, run.Npc).Outcome.AlsoWithheldBy.Select(w => w.Reason);
+        var closed = Assert.Single(also.Prepend(why!), x => x.Code == NotAssessedCode.NpcWayClosedUnmeasured);
+        Assert.Equal((s.Name(wardrobe), mod.FileName, "65", s.Name(chair)), (closed.Parts["object"], closed.Parts["mod"], closed.Parts["depth"], closed.Parts["target"]));
+        Assert.Contains("jonna", s.Sub(closed.Parts["actor"])); Assert.Contains("lurbuk", s.Sub(closed.Parts["actor"]));
+    }
+
+    /// <summary>The same measured wardrobe with a second way past it, or standing beside the link: it closes nothing, so the row that was
+    /// measured on a closed way says nothing of it.</summary>
+    [Theory]
+    [InlineData(true, 256)]
+    [InlineData(false, 60)]
+    public void A_measured_wardrobe_that_leaves_a_way_open_is_no_loss(bool secondWay, float y)
+    {
+        var (s, _, mod, _) = Room("Wo3", y, secondWay);
+        using var _s = s;
+        var run = Run(s, mod, Wardrobe());
+        Assert.DoesNotContain(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
+        Assert.NotEqual(AccessOutcomeKind.Lost, ByRoom(s, run.Npc).Outcome.Kind);
+    }
+
+    [Fact]
+    public void A_case_of_a_solid_across_the_way_names_its_layer_its_depth_and_the_NPC()
+    {
+        foreach (var part in new[] { "solidLayer", "depth", "actor" })
+        {
+            var c = Count("wardrobe", 65, AccessFixture.Static, Redguard, "RedguardRace", "female", 1f);
+            c.Remove(part);
+            Assert.Contains("does not name its collision layer, its depth and the NPC body", Assert.ThrowsAny<Exception>(() => Cases(c)).Message, StringComparison.Ordinal);
+        }
+    }
+}

@@ -122,6 +122,10 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
 /// a room's objects are not the trials'.</summary>
 public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = false, bool MeasuredBody = false)
 {
+    /// <summary>The bodies the walk is for, each once, where a row of solids across the way names bodies (else none: walks no row tells
+    /// apart are one walk); null where one of them was not read.</summary>
+    public IReadOnlyList<AccessActorScope>? Bodies { get; init; } = [];
+
     /// <summary>Not a body but a point, to tell a narrow opening from a closed one: the generous pass needs no width.</summary>
     internal bool Point { get; init; }
 
@@ -136,11 +140,16 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
     {
         bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.Walking is { } body && is_(body));
         var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo?.Actors ?? [];
-        return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))));
+        return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))))
+        {
+            Bodies = !cal.NamesBodiesForASolid(AccessBehaviours.NpcWallOnWalkingGround) ? [] : actors is null || actors.Any(a => a.Walking is null) ? null
+                : [.. actors.Select(a => a.Walking!).DistinctBy(b => b.Key).OrderBy(b => b.Key, StringComparer.Ordinal)],
+        };
     }
 
-    public bool Equals(AccessNpcWalker? o) => o is not null && Equals(HeadRoom, o.HeadRoom) && StandardBody == o.StandardBody && MeasuredBody == o.MeasuredBody && Point == o.Point;
-    public override int GetHashCode() => HashCode.Combine(HeadRoom, StandardBody, MeasuredBody, Point);
+    public bool Equals(AccessNpcWalker? o) => o is not null && Equals(HeadRoom, o.HeadRoom) && StandardBody == o.StandardBody && MeasuredBody == o.MeasuredBody && Point == o.Point
+        && (Bodies is null ? o.Bodies is null : o.Bodies is not null && Bodies.Select(b => b.Key).SequenceEqual(o.Bodies.Select(b => b.Key)));
+    public override int GetHashCode() => HashCode.Combine(HeadRoom, StandardBody, MeasuredBody, Point, Bodies?.Count ?? -1);
 }
 
 /// <summary>What the head-room row says for one use (<see cref="AccessNpcBody.HeadRoomSpeaksFor"/>): the band its ends give,
@@ -336,10 +345,155 @@ public sealed class AccessNpcGround
         return !(neg && pos);
     }
 
-    /// <summary>Whether the calibration settles that a solid standing on intact walking ground stops an NPC
-    /// (npc.wall-on-walking-ground). While it is open the generous pass lets every solid stand aside (plan 2.4: unknowns
-    /// resolve for access) and the strict pass keeps them.</summary>
-    public bool WallsStop => _cal.AnswerFor(AccessBehaviours.NpcWallOnWalkingGround, Walker.Holds).Answer == "yes";
+    /// <summary>Whether the calibration settles for some solid of this room that it stops these NPCs
+    /// (npc.wall-on-walking-ground, asked of each solid: <see cref="WallFor"/>). A solid it is open for stands aside in the generous
+    /// pass (plan 2.4: unknowns resolve for access) and stays in the strict one.</summary>
+    public bool WallsStop => _wallsStop ??= AnyWall || _owners.Keys.Any(o => WallFor(o) == AccessWalkAnswer.Blocked);
+    bool? _wallsStop;
+
+    /// <summary>Whether the row answers for every solid alike, whatever it is (a file whose row states no layout).</summary>
+    bool AnyWall => _anyWall ??= _cal.WalkFor(AccessBehaviours.NpcWallOnWalkingGround, new AccessScopeClaim(Holds: Walker.Holds)).Walk == AccessWalkAnswer.Blocked;
+    bool? _anyWall;
+    readonly Dictionary<int, AccessWalkAnswer> _wallFor = new();
+
+    /// <summary>What the calibration says of one solid across these NPCs' way: asked with the solid's own collision layer and depth,
+    /// whether it is one box as the trials' boxes were, and whether it stands across the whole of the only way.</summary>
+    public AccessWalkAnswer WallFor(int owner)
+    {
+        const string row = AccessBehaviours.NpcWallOnWalkingGround;
+        if (AnyWall) return AccessWalkAnswer.Blocked;
+        if (_wallFor.TryGetValue(owner, out var known)) return known;
+        if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o) || o.Layers.Length != 1 || Walker.Bodies is not { } bodies
+            || !_cal.MayAnswerForASolid(row, Walker.Holds, bodies)) return _wallFor[owner] = AccessWalkAnswer.Open;
+        AccessWalkAnswer Ask(float depth)
+        {
+            var holds = new HashSet<string>(Walker.Holds, StringComparer.Ordinal) { AccessScopeConditions.SolidClosesTheWay };
+            if (TrialBox(owner, depth) is { } box) holds.Add(box);
+            var said = (bodies.Count == 0 ? [null] : bodies.Select(b => (AccessActorScope?)b))
+                .Select(b => _cal.WalkFor(row, new AccessScopeClaim(b, o.Layers[0], holds) { SolidDepth = depth }).Walk).Distinct().ToList();
+            return said.Count == 1 ? said[0] : AccessWalkAnswer.Open;
+        }
+        // the geometry of the way is looked at only where an answer hangs on it
+        var foot = FootprintOf(owner);
+        if (foot is not { } f || Ask(f.Across) == AccessWalkAnswer.Open && Ask(f.Along) == AccessWalkAnswer.Open) return _wallFor[owner] = AccessWalkAnswer.Open;
+        return _wallFor[owner] = DepthAcrossWay(owner) is { } depth ? Ask(depth) : AccessWalkAnswer.Open;
+    }
+
+    /// <summary>The layout of the wall trials a solid of this depth is, where it is one box standing on the floor as theirs were: with
+    /// no collision layer or on the static one, as high as an NPC walks or, for the two low ones, exactly theirs.</summary>
+    string? TrialBox(int owner, float depth)
+    {
+        var (min, max, layers) = _owners[owner];
+        if (!IsBox(owner)) return null;
+        bool bare = layers[0] == "box marker", tall = max.Z - min.Z >= 2 * AccessNpcBody.StandingUnit;
+        bool Is(float a, float b) => MathF.Abs(a - b) <= 0.5f;
+        return tall && bare && Is(depth, 32) ? AccessScopeConditions.FullWidthBoxNoLayer : tall && bare && Is(depth, 256) ? AccessScopeConditions.FullWidthBoxNoLayer256Deep
+            : tall && layers[0] == "SKYL_STATIC" && Is(depth, 32) ? AccessScopeConditions.FullWidthBoxStaticLayer
+            : bare && Is(depth, 128) && Is(max.Z - min.Z, 48) ? AccessScopeConditions.LowBox48High128Deep : bare && Is(depth, 100) && Is(max.Z - min.Z, 20) ? AccessScopeConditions.LowBox20High100Deep : null;
+    }
+
+    bool IsBox(int owner)
+    {
+        var tris = TrianglesOf(owner);
+        if (tris.Count != 12 || FootprintOf(owner) is not { } f) return false;
+        var (min, max, _) = _owners[owner];
+        return tris.SelectMany(t => new[] { t.A, t.B, t.C }).All(v => (MathF.Abs(v.Z - min.Z) < 0.1f || MathF.Abs(v.Z - max.Z) < 0.1f) && f.Corner(new(v.X, v.Y)));
+    }
+
+    /// <summary>A solid's footprint: the smallest rectangle round it in plan, over the directions of its own edges.</summary>
+    internal readonly record struct Footprint(Vector2 Middle, Vector2 LongWay, float Along, float Across)
+    {
+        Vector2 In(Vector2 p) => new(Vector2.Dot(p - Middle, LongWay), Vector2.Dot(p - Middle, new(-LongWay.Y, LongWay.X)));
+        public bool Holds(Vector2 p) { var q = In(p); return MathF.Abs(q.X) <= Along / 2 && MathF.Abs(q.Y) <= Across / 2; }
+        public bool Corner(Vector2 p) { var q = In(p); return MathF.Abs(MathF.Abs(q.X) - Along / 2) < 0.1f && MathF.Abs(MathF.Abs(q.Y) - Across / 2) < 0.1f; }
+    }
+    readonly Dictionary<int, Footprint?> _footprints = new();
+
+    internal Footprint? FootprintOf(int owner)
+    {
+        if (_footprints.TryGetValue(owner, out var known)) return known;
+        var pts = Hull(TrianglesOf(owner).SelectMany(t => new[] { t.A, t.B, t.C }).Select(v => new Vector2(v.X, v.Y)));
+        Footprint? best = null; float area = float.MaxValue;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var d = pts[(i + 1) % pts.Count] - pts[i]; if (d.LengthSquared() < 1e-6f) continue;
+            var u = Vector2.Normalize(d); var v = new Vector2(-u.Y, u.X);
+            float lo = pts.Min(p => Vector2.Dot(p, u)), hi = pts.Max(p => Vector2.Dot(p, u)), lo2 = pts.Min(p => Vector2.Dot(p, v)), hi2 = pts.Max(p => Vector2.Dot(p, v));
+            if ((hi - lo) * (hi2 - lo2) >= area - 1e-3f) continue;
+            area = (hi - lo) * (hi2 - lo2);
+            var mid = u * (lo + hi) / 2 + v * (lo2 + hi2) / 2;
+            best = hi - lo >= hi2 - lo2 ? new(mid, u, hi - lo, hi2 - lo2) : new(mid, v, hi2 - lo2, hi - lo);
+        }
+        return _footprints[owner] = best;
+    }
+
+    /// <summary>The corners of the smallest convex outline round some points, in order.</summary>
+    static List<Vector2> Hull(IEnumerable<Vector2> points)
+    {
+        var p = points.Distinct().OrderBy(v => v.X).ThenBy(v => v.Y).ToList();
+        if (p.Count < 3) return p;
+        List<Vector2> Half(IEnumerable<Vector2> of)
+        {
+            var h = new List<Vector2>();
+            foreach (var c in of)
+            {
+                while (h.Count > 1 && (h[^1].X - h[^2].X) * (c.Y - h[^2].Y) - (h[^1].Y - h[^2].Y) * (c.X - h[^2].X) <= 0) h.RemoveAt(h.Count - 1);
+                h.Add(c);
+            }
+            h.RemoveAt(h.Count - 1);
+            return h;
+        }
+        return [.. Half(p), .. Half(Enumerable.Reverse(p))];
+    }
+
+    /// <summary>Whether a solid's own collision crosses the step between two samples, from just over the floor to an NPC's height.</summary>
+    bool Crosses(int owner, int from, int to)
+    {
+        var (a, b) = (_samples[from].P, _samples[to].P);
+        float feet = MathF.Max(a.Z, b.Z);
+        return Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, feet + 1, feet + AccessNpcBody.StandingUnit).Any(h => Scene.Collision.Triangles[h.Triangle].Owner == owner);
+    }
+
+    IEnumerable<int> StepsPast(int k, int owner) =>
+        Neighbours(k).Where(n => MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= Body(AccessPass.Generous).StepUp && MayStep(k, n, AccessPass.Generous) && !Crosses(owner, k, n));
+
+    readonly Dictionary<int, float?> _depthAcross = new();
+    /// <summary>How deep a solid is along the way it closes; null where it closes none: the walking ground on its two sides is still
+    /// joined round it, whatever else stands there.</summary>
+    public float? DepthAcrossWay(int owner)
+    {
+        if (_depthAcross.TryGetValue(owner, out var known)) return known;
+        if (FootprintOf(owner) is not { } foot || Bounds(owner) is not { } box) return _depthAcross[owner] = null;
+        // the ground just outside the solid from which a step runs into it
+        var beside = Near(new Vector3(foot.Middle, box.Min.Z), foot.Along / 2 + foot.Across / 2 + 2 * Step, MathF.Max(box.Max.Z - box.Min.Z, 4 * Step))
+            .Where(k => !foot.Holds(new(_samples[k].P.X, _samples[k].P.Y)) && Neighbours(k).Any(n => Crosses(owner, k, n))).ToHashSet();
+        var sides = new List<List<int>>();
+        while (beside.Count > 0)
+        {
+            var side = new List<int> { beside.First() }; beside.Remove(side[0]);
+            var seen = new HashSet<int>(side); var q = new Queue<int>(side);
+            while (q.Count > 0 && beside.Count > 0)
+                foreach (var n in StepsPast(q.Dequeue(), owner))
+                    if (seen.Add(n)) { q.Enqueue(n); if (beside.Remove(n)) side.Add(n); }
+            sides.Add(side);
+        }
+        if (sides.Count < 2) return _depthAcross[owner] = null;
+        Vector2 Mean(List<int> s) => s.Aggregate(Vector2.Zero, (m, k) => m + new Vector2(_samples[k].P.X, _samples[k].P.Y)) / s.Count;
+        var two = sides.OrderByDescending(s => s.Count).Take(2).Select(Mean).ToList();
+        var over = two[1] - two[0];
+        return _depthAcross[owner] = MathF.Abs(Vector2.Dot(over, foot.LongWay)) > MathF.Abs(Vector2.Dot(over, new(-foot.LongWay.Y, foot.LongWay.X))) ? foot.Along : foot.Across;
+    }
+
+    /// <summary>Whether a solid alone keeps every sample of <paramref name="inside"/> from every one of <paramref name="to"/>.</summary>
+    public bool CutsOff(int owner, IReadOnlySet<int> inside, IReadOnlyCollection<int> to)
+    {
+        if (to.Count == 0 || to.Any(inside.Contains)) return false;
+        var goal = to.ToHashSet(); var seen = new HashSet<int>(inside); var q = new Queue<int>(inside);
+        while (q.Count > 0)
+            foreach (var n in StepsPast(q.Dequeue(), owner))
+                if (seen.Add(n)) { if (goal.Contains(n)) return false; q.Enqueue(n); }
+        return true;
+    }
 
     /// <summary>What the calibration answers for a collision layer and this walk: a row whose answer holds only under the
     /// conditions of its trials is open for a walk that does not state them.</summary>
@@ -353,12 +507,11 @@ public sealed class AccessNpcGround
 
     /// <summary>The yes/no answers the moves of this walk rest on, and both passes' bodies (an object's joined shape is read over the
     /// wider of the two): part of what saved moves are kept under.</summary>
-    string Solids => _solids ??= Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + WallsStop + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
+    string Solids => _solids ??= Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + (AnyWall ? "every" : string.Join("+", _owners.Keys.Where(o => WallFor(o) == AccessWalkAnswer.Blocked).Order())) + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
     string? _solids;
 
     /// <summary>Whether no solid stops this pass, whatever its layer: the body's space is then not searched at all.</summary>
-    bool NoSolidStops(AccessPass pass) => pass == AccessPass.Generous && !(_wallsStop ??= WallsStop);
-    bool? _wallsStop;
+    bool NoSolidStops(AccessPass pass) => pass == AccessPass.Generous && !WallsStop;
 
     /// <summary>What the calibration says of a reference's layers, as one word for a comparison between setups.</summary>
     internal string LayerAnswers(int owner) =>
@@ -394,22 +547,9 @@ public sealed class AccessNpcGround
     /// footprint's centre line along its longer side, sampled every unit, counted where a navmesh triangle lies under it.</summary>
     public int WalkingGroundSpan(int owner)
     {
-        var pts = Scene.Collision.Triangles.Where(t => t.Owner == owner).SelectMany(t => new[] { t.A, t.B, t.C }).Select(v => new Vector2(v.X, v.Y)).Distinct().ToList();
-        if (pts.Count < 2) return 0;
-        // the footprint's smallest enclosing rectangle over the directions of its own edges
-        (Vector2 U, float Lo, float Hi, float Lo2, float Hi2)? best = null; float area = float.MaxValue;
-        foreach (var a in pts) foreach (var b in pts)
-        {
-            var d = b - a; if (d.LengthSquared() < 1e-6f) continue;
-            var u = Vector2.Normalize(d); var v = new Vector2(-u.Y, u.X);
-            float lo = pts.Min(p => Vector2.Dot(p, u)), hi = pts.Max(p => Vector2.Dot(p, u)), lo2 = pts.Min(p => Vector2.Dot(p, v)), hi2 = pts.Max(p => Vector2.Dot(p, v));
-            if ((hi - lo) * (hi2 - lo2) < area - 1e-3f) { area = (hi - lo) * (hi2 - lo2); best = (u, lo, hi, lo2, hi2); }
-        }
-        var (bu, blo, bhi, blo2, bhi2) = best!.Value;
-        var bv = new Vector2(-bu.Y, bu.X);
-        if (bhi2 - blo2 > bhi - blo) { (bu, bv) = (bv, -bu); (blo, bhi, blo2, bhi2) = (blo2, bhi2, -bhi, -blo); }
-        float mid = (blo2 + bhi2) / 2; int covered = 0;
-        for (float t = blo + 0.5f; t < bhi; t += 1) if (OnNavmesh(bu * t + bv * mid)) covered++;
+        if (FootprintOf(owner) is not { } f) return 0;
+        int covered = 0;
+        for (float t = -f.Along / 2 + 0.5f; t < f.Along / 2; t += 1) if (OnNavmesh(f.Middle + f.LongWay * t)) covered++;
         return covered;
     }
 
@@ -420,7 +560,9 @@ public sealed class AccessNpcGround
     public bool LayerStops(int owner, AccessPass pass)
     {
         if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o)) return false;
-        if (NoSolidStops(pass)) return false;
+        if (pass == AccessPass.Generous && WallFor(owner) != AccessWalkAnswer.Blocked) return false;
+        // an answer for this very solid was asked with its layer
+        if (pass == AccessPass.Generous && !AnyWall) return true;
         foreach (var layer in o.Layers)
         {
             var a = LayerFor(layer);
@@ -439,6 +581,9 @@ public sealed class AccessNpcGround
         var under = beside.Where(k => StoppersAt(_samples[k].P, pass, null, unread: false).Contains(owner)).ToHashSet();
         return under.SelectMany(Neighbours).Any(n => !under.Contains(n) && !inside.Contains(n));
     }
+
+    /// <summary>Whether the generous body meets a solid; where it meets none in the room, whether the solid's layer is settled.</summary>
+    bool Met(int owner) => AnyWall || !WallsStop ? LayerSettled(owner) : LayerStops(owner, AccessPass.Generous);
 
     /// <summary>Whether the calibration settles that a reference's collision stops an NPC by its layers.</summary>
     bool LayerSettled(int owner) => _owners.TryGetValue(owner, out var o) && !_portals.Contains(owner)
@@ -529,11 +674,11 @@ public sealed class AccessNpcGround
             if (poly.Length == 0) continue;
             var lo = new Vector2(poly.Min(v => v.X), poly.Min(v => v.Y)); var hi = new Vector2(poly.Max(v => v.X), poly.Max(v => v.Y));
             parts.Add(new Part(h.Triangle, t.Owner, poly, poly.Min(v => v.Z), poly.Max(v => v.Z), lo, hi));
-            open |= pass == AccessPass.Strict && !LayerSettled(t.Owner);
+            open |= pass == AccessPass.Strict && !Met(t.Owner);
         }
         var runs = Joined(parts, own, feet, pass, stands);
         if (!open) return runs;
-        foreach (var r in Joined(parts.Where(p => LayerSettled(p.Owner)).ToList(), own, feet, pass, stands))
+        foreach (var r in Joined(parts.Where(p => Met(p.Owner)).ToList(), own, feet, pass, stands))
             if (r.Stops && !runs.Any(x => x.Stops && r.Parts.All(q => x.Parts.Any(y => y.Owner == q.Owner)))) runs.Add(r);
         return runs;
     }

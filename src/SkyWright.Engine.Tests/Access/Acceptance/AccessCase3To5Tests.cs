@@ -55,8 +55,8 @@ public class AccessCase3OneWallTests
         var wall = s.L(plugin.Wall(hall, new Vector2(512, 0), new Vector2(512, Scene.HallY)), "route wall");
         var run = s.Run(Cal.Test, [s.F.Master, plugin], testFile: "test-measured-wall-open.json");
         s.Check(new Expect().Warnings(0)
-                 .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName),
-                                ("width", "512"), ("target", s.Name(chair))))),
+                 .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWayClosedUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName),
+                                ("depth", "16"), ("target", s.Name(chair)), ("actor", "an NPC")))),
                 run, Show.Warnings | Show.NpcUses);
     }
 
@@ -76,7 +76,7 @@ public class AccessCase3OneWallTests
                      .Totals(1, 2, 1, 1), run);
         else
             s.Check(new Expect().Warnings(0)
-                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("width", "317"), ("target", s.Name(chair))))), run, Show.Warnings | Show.NpcUses);
+                     .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcWayClosedUnmeasured, ("object", s.Name(wall)), ("mod", plugin.FileName), ("depth", "16"), ("target", s.Name(chair)), ("actor", "an NPC")))), run, Show.Warnings | Show.NpcUses);
     }
 
     [Theory]

@@ -153,6 +153,9 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// <summary>What the trials landed on ("landing" in the file): its kind, its height above the take-off floor and its depth
     /// behind the edge, each as measured; null where the count states none.</summary>
     public AccessLanding? Landing { get; init; }
+    /// <summary>The collision layer of the solid across the way ("solidLayer" in the file), for a count of
+    /// <see cref="AccessScopeConditions.SolidClosesTheWay"/>; null for any other.</summary>
+    public string? SolidLayer { get; init; }
     /// <summary>What a settled value of this count does not show ("limits" in the file): one plain sentence, given with the value
     /// wherever a use reads it; null where the count states none.</summary>
     public string? Limits { get; init; }
@@ -316,7 +319,12 @@ public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, stri
 /// values only ("points") is read at <paramref name="Value"/>, the use's own value of the row's quantity, and where its trials
 /// landed on something, at that landing's height and depth (<paramref name="LedgeHeight"/>, <paramref name="TopDepth"/>).</summary>
 public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null, float? EyeDistance = null, AccessPace? Pace = null, float? LedgeHeight = null,
-                                      AccessPlayerBody? Player = null, float? Value = null, float? TopDepth = null);
+                                      AccessPlayerBody? Player = null, float? Value = null, float? TopDepth = null)
+{
+    /// <summary>How deep the solid across the way is, along the way, in u (null: not stated). With <see cref="Layer"/> it is what a case
+    /// that holds <see cref="AccessScopeConditions.SolidClosesTheWay"/> is asked by.</summary>
+    public float? SolidDepth { get; init; }
+}
 
 /// <summary>The conditions a row's trials had that a detector must establish for a use before it reads the row's ends: one
 /// name each, the same in the file and in code (plan 13.45 (1), 13.47).</summary>
@@ -355,6 +363,9 @@ public static class AccessScopeConditions
     /// <summary>The solid is the static mesh wall of the trials: nine counters, each one static mesh, 54.1 u deep (no other mesh was
     /// measured).</summary>
     public const string FullWidthMeshWall = "solid is the static mesh wall of its trials, nine counters built into one wall 54.1 u deep, across the whole of the only way";
+    /// <summary>A solid of any make stands from side to side of the only way. A case that states it names the solid's collision layer
+    /// and depth and the NPC's body beside it, and answers only for that layer, that depth and that body.</summary>
+    public const string SolidClosesTheWay = "a solid of the stated layer and depth stands across the whole of the only way, the walking ground whole under it";
     /// <summary>The solid is one box with no collision layer, 256 u deep, from side to side of the only way.</summary>
     public const string FullWidthBoxNoLayer256Deep = "solid is one box with no collision layer, 256 u deep, across the whole of the only way";
     /// <summary>The solid is the static mesh beam of the trials, 54.1 u deep, its underside 120 u above the floor.</summary>
@@ -441,7 +452,7 @@ public static class AccessScopeConditions
     public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
         { BoxBeforeChair81, MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
-        { WayBox128Free576, WayBox256Free512, WayBox600Free340, WayPostCentred, WayPostBeside, TwoEqualWaysUsedOneClosed, TwoEqualWaysOtherClosed, TwoWaysShortClosed, HoleAcrossTheWay, HoleWithBoxAcrossTheWay, LowBox48High128Deep, LowBox20High100Deep, FullWidthMeshBeamAt128,
+        { SolidClosesTheWay, WayBox128Free576, WayBox256Free512, WayBox600Free340, WayPostCentred, WayPostBeside, TwoEqualWaysUsedOneClosed, TwoEqualWaysOtherClosed, TwoWaysShortClosed, HoleAcrossTheWay, HoleWithBoxAcrossTheWay, LowBox48High128Deep, LowBox20High100Deep, FullWidthMeshBeamAt128,
           InRoomWhenLoaded, StartsDisabled, TwoWidePieces400Apart, TwoNarrowPieces256Apart, JustEnabledNoPackageEvaluation, SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
@@ -915,8 +926,12 @@ public sealed partial class AccessCalibration
 
     /// <summary>A yes/no row's answer for a use that has established the conditions in <paramref name="holds"/>, or null with one
     /// plain sentence that says why it is open: not settled, resting on a single game, or a condition of its trials not met.</summary>
-    public (string? Answer, string? Open) AnswerFor(string id, IReadOnlySet<string> holds)
+    public (string? Answer, string? Open) AnswerFor(string id, IReadOnlySet<string> holds) => AnswerFor(id, new AccessScopeClaim(Holds: holds));
+
+    /// <summary>The same for a claim that also states a solid's layer and depth and the NPC's body.</summary>
+    (string? Answer, string? Open) AnswerFor(string id, AccessScopeClaim claim)
     {
+        var holds = claim.Holds ?? new HashSet<string>();
         var e = Entry(id);
         if (e.Type != AccessEntryType.Category) throw new ArgumentException($"'{id}' is not a yes-or-no behaviour");
         if (e.Status == "single game")
@@ -924,7 +939,7 @@ public sealed partial class AccessCalibration
         if (e.Status == "cases")
         {
             if (TwoStarts(e, holds) is { } two) return (null, two);
-            var (answer, open) = AnswerOfCase(e, holds);
+            var (answer, open) = AnswerOfCase(e, claim);
             return (answer, answer is null ? NotSettled(e, Entries, holds) ?? Plain(open) : open);
         }
         if (e.Status != "measured") return (null, NotSettled(e, Entries, holds) ?? Plain($"'{id}' has not been settled by the lab's trials."));
@@ -1199,9 +1214,9 @@ public sealed partial class AccessCalibration
             if (c.TryGetProperty("actor", out var cb) && cb.ValueKind != JsonValueKind.Null)
             {
                 countBody = Body(cb, id, source);
-                if (appliesTo is not { Actors.Count: > 0 })
+                if (status != "cases" && appliesTo is not { Actors.Count: > 0 })
                     throw Refuse(source, $"the count '{cls}' of '{id}' names an NPC body, and its row states none");
-                if (!appliesTo.Actors.Any(a => a.Matches(countBody)))
+                if (status != "cases" && !appliesTo!.Actors.Any(a => a.Matches(countBody)))
                     throw Refuse(source, $"the count '{cls}' of '{id}' names an NPC body that is not one of the bodies its scope of trials lists");
             }
             else if (appliesTo is { Actors.Count: > 1 } && at.Count > 0)
@@ -1220,11 +1235,17 @@ public sealed partial class AccessCalibration
             // a count that settles no end, with the sentence a use at its pace is shown (plan 13.95, 13.96)
             string held = Str(c, "heldOpen", source, optional: true);
             var (conditions, lane, depth, attempts, attemptsIn) = CaseFields(c, id, status, $"the count '{cls}' of '{id}'", ni, di, games, source);
+            string solidLayer = Str(c, "solidLayer", source, optional: true);
+            bool ofSolid = conditions.Contains(AccessScopeConditions.SolidClosesTheWay);
+            if (ofSolid && (solidLayer.Length == 0 || depth is null || countBody is null))
+                throw Refuse(source, $"the count '{cls}' of '{id}' is of a solid across the way and does not name its collision layer, its depth and the NPC body");
+            if (!ofSolid && (solidLayer.Length > 0 || status == "cases" && countBody is not null))
+                throw Refuse(source, $"the count '{cls}' of '{id}' names a solid's layer or an NPC body without the condition of a solid across the way");
             string limits = Str(c, "limits", source, optional: true);
             counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source))
                        { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null,
                          PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null, Player = player, PlayerNote = playerNote, Landing = landing, Limits = limits.Length > 0 ? limits.Trim() : null,
-                         Conditions = conditions, Lane = lane, Depth = depth, Attempts = attempts, AttemptsIn = attemptsIn });
+                         Conditions = conditions, Lane = lane, Depth = depth, SolidLayer = ofSolid ? solidLayer : null, Attempts = attempts, AttemptsIn = attemptsIn });
         }
         // an exemption leaves with the counts that replace it (coordinator, turn 14 item 2): a row on the list of earlier source
         // records holds no count of this lab's games, so the list can never shield one from the rule

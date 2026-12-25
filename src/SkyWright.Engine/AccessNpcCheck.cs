@@ -599,6 +599,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // each setup is measured with its own NPCs: a mod may change an NPC's height or scale, or which NPCs the room holds
         var actors = ActorsIn(arm, view, cell, c);
         _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors);
+        _walkers = actors is { Count: > 0 } ? Names([.. actors.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]) : null;
         var h = AccessNpcWalker.Of(_cal, actors, _head);
         string actorWord = "an NPC";
         if (!AccessActors.IsToken(use.ActorOrClass) && FormKey.TryFactory(use.ActorOrClass, out var named)) actorWord = view.Name(named);
@@ -967,6 +968,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// counts).</summary>
     IReadOnlySet<int>? UsePoint(AccessNpcGround g, List<SeatApproach> stands, AccessPass pass) =>
         stands.Count == 0 ? null : stands.SelectMany(a => Near(g, a.Edge, BandOf(pass), g.Body(pass).StepUp)).ToHashSet();
+
+    /// <summary>The walking ground at the seat's entries themselves: within the entry band, or the nearest where the band is open, since an open
+    /// band makes every place of the room one the seat may be used from.</summary>
+    HashSet<int> GroundAt(AccessNpcGround g, List<SeatApproach> stands) =>
+        stands.SelectMany(a => float.IsInfinity(BandOf(AccessPass.Generous)) ? Nearest(g, a.Edge) : Near(g, a.Edge, BandOf(AccessPass.Generous), g.Body(AccessPass.Generous).StepUp)).ToHashSet();
 
     /// <summary>The same as a question about one sample: whether the seat is used from it.</summary>
     Func<int, bool>? UseHere(AccessNpcGround g, List<SeatApproach> stands, AccessPass pass)
@@ -1461,8 +1467,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 return Named(NotAssessedCode.NpcFloatWallUnmeasured, fw, fo, AccessBehaviours.NpcFloatWall);
         }
         // an object as low as the measured step, but too deep to step across: no trial says whether an NPC climbs onto such a top
-        if (g.WallsStop && stepV.Band.Strict is { } up && strictNow.Count > 0)
-            foreach (var w in g.FrontierSolids(strictNow, AccessPass.Strict, seatRef))
+        if (stepV.Band.Strict is { } up && strictNow.Count > 0)
+            foreach (var w in g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).Where(w => g.WallFor(w) == AccessWalkAnswer.Blocked))
             {
                 var (_, top, mid) = g.Extent(w);
                 float high = top - g.Samples[strictNow.Order().MinBy(k => Vector2.DistanceSquared(new(g.Samples[k].P.X, g.Samples[k].P.Y), mid))].P.Z;
@@ -1471,18 +1477,28 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             }
         // plan 13.39 (2): the strict reach ends where only a solid the generous body walks under stops it
         if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, seatRef) is { } edge) return HeadRoomWhy(g, view, edge, actor, targetName);
-        if (!g.WallsStop)
+        // each solid on its own: one the calibration settles stops the generous body too, any other is what is not settled
         {
-            NotAssessedReason Wall(int w) => NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)),
-                ("mod", g.Scene.Refs[w].Plugin), ("width", Num(g.WalkingGroundSpan(w))), ("target", targetName));
+            bool Unsettled(int w) => g.WallFor(w) != AccessWalkAnswer.Blocked;
+            var goal = GroundAt(g, stands);
+            // where the navmesh does not join up no solid closes the way; where the walk gets to the ground at the entry, only what stands between the two is in it
+            bool joined = !g.CutsOff(-1, strictNow, goal);
+            var there = goal.Where(strictNow.Contains).ToList();
+            bool Closes(int w) => strictNow.Count > 0 && joined && g.DepthAcrossWay(w) is not null && g.CutsOff(w, strictNow, goal);
+            bool Between(int w) => there.Count == 0 || there.Any(k => stands.Any(a => g.StoppersOn(g.Samples[k].P, a.Stand, AccessPass.Strict, seatRef, unread: false).Contains(w)));
+            NotAssessedReason Wall(int w) => Closes(w)
+                ? NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
+                    ("depth", Num(g.DepthAcrossWay(w)!.Value)), ("target", targetName), ("actor", _walkers ?? actor))
+                : NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)),
+                    ("mod", g.Scene.Refs[w].Plugin), ("width", Num(g.WalkingGroundSpan(w))), ("target", targetName));
             // a solid where the body stands to enter the seat
             foreach (var a in stands)
                 if (g.StoppersAt(a.Stand, AccessPass.Strict, seatRef, unread: false).Concat(g.StoppersAt(a.Edge, AccessPass.Strict, seatRef, unread: false))
-                     .FirstOrDefault(-1) is var w && w >= 0)
+                     .Where(Unsettled).FirstOrDefault(-1) is var w && w >= 0)
                     return Wall(w);
-            // a solid across the route: the one standing most often on the edge of the strict reach
-            if (g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).FirstOrDefault(-1) is var across && across >= 0)
-                return Wall(across);
+            // a solid across the route: one that closes the whole way by itself, else the one standing most often on the edge of the strict reach
+            var frontier = g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).Where(w => Unsettled(w) && Between(w)).ToList();
+            if (frontier.Count > 0) return Wall(frontier.Where(Closes).DefaultIfEmpty(frontier[0]).First());
         }
         if (seat && _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName),
@@ -1503,6 +1519,14 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", Num(at.Height)), ("target", target), .. whose,
                                            .. NotAssessedReason.HeldOpen(_head.Band)]);
     }
+
+    /// <summary>The NPCs the use being measured speaks for, in words; null where none is known.</summary>
+    string? _walkers;
+
+    static string Names(IReadOnlyList<string> n) => n.Count switch
+    {
+        1 => n[0], 2 => $"{n[0]} or {n[1]}", 3 => $"{n[0]}, {n[1]} or {n[2]}", _ => $"{n[0]}, {n[1]} or one of {n.Count - 2} other NPCs",
+    };
 
     /// <summary>What the head-room row says for the use being measured (set at the start of each measurement).</summary>
     AccessHeadRoomScope _head = new(new AccessVerdictBand(new AccessBand(null, false, null, false), null, null), null, NotAssessedCode.NpcHeightUnread);
