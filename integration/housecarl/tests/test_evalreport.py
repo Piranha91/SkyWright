@@ -1444,8 +1444,19 @@ def check_no_findings_headline(bundle: Path):
         plan = module.compile_plan(bundle, {"bundle": {"complete": True},
                                             "evaluation": {"complete": True, "claim": "no-findings-in-completed-checks"}},
                                    settings, priorities, str(bundle))
+        said = {"off": "The player check was off.", "open": ["The NPC check did not finish."], "counted": ["The NPC check's warnings are counted elsewhere, not here."]}
+        access = (module.compile_plan(bundle, {"bundle": {"complete": True}, "accessChecks": said,
+                                               "evaluation": {"complete": False, "claim": "incomplete"}},
+                                      settings, priorities, str(bundle)).get("reader") or {})
     finally:
         module.Bundle = original_bundle
+    # the access checks are not among this report's rows: what verify-bundle says of them stands beside the verdict
+    expect(str(headline(access) or access.get("verdict") or "").endswith(said["counted"][0]), True,
+           f"{label}: the verdict says where a finished access check's warnings are counted")
+    expect(said["off"] in (access.get("limitations") or []), True,
+           f"{label}: the limits say which access check was off")
+    expect(said["open"][0] in (access.get("limitations") or []), True,
+           f"{label}: the limits say which access check has no result, and why")
     reader = plan.get("reader") or {}
     verdict = str(headline(reader) or reader.get("verdict") or "")
     expect(verdict, "The completed checks found no problem in what they examined.",
