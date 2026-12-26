@@ -166,8 +166,16 @@ public sealed class AccessMo2ArmOpener(string profile, string game, AccessArmOpe
             if (_template is null) throw new InvalidOperationException("A synthesised arm was asked for before the candidate arm was opened.");
             Directory.CreateDirectory(workDir);
             string safe = string.Concat(label.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_'));
-            arm = AccessArmOpen.Synthesise(label, Path.Combine(workDir, safe + ".json"), _template, plugins.ToList(), mods.ToList(),
-                                           "synthesised by npcaccessprobe --check", profile, game, lay, log, reading, shared);
+            try
+            {
+                arm = AccessArmOpen.Synthesise(label, Path.Combine(workDir, safe + ".json"), _template, plugins.ToList(), mods.ToList(),
+                                               "synthesised by npcaccessprobe --check", profile, game, lay, log, reading, shared);
+            }
+            // the setup's file is this run's own, in a folder of this run: why it could not be opened is the same in every run, and is kept in results
+            catch (Exception ex) when (ex is not OutOfMemoryException && ex.Message.Contains(workDir, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException(ex.Message.Replace(workDir + Path.DirectorySeparatorChar, "", StringComparison.OrdinalIgnoreCase), ex);
+            }
         }
         arm.Archives = _archives;
         var providers = arm.Cfg.Plugins.ToDictionary(p => p.Name, p => p.Provider, StringComparer.OrdinalIgnoreCase);
