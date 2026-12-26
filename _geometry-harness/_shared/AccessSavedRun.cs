@@ -32,6 +32,8 @@ public sealed record AccessRoomReuse(string Room, string Place, bool Reused, str
     public bool? SameAsSaved { get; init; }
     /// <summary>Whether the room's result was saved, and complete.</summary>
     public bool Saved { get; init; }
+    /// <summary>For a reused room: when the scan it comes from wrote its result (null: not known).</summary>
+    public DateTime? SavedAt { get; init; }
     public bool Complete { get; init; }
     /// <summary>Who provides each model file the room's setups place, as this run's setups give it (setup and model, provider): read
     /// again on every run, so a reused room never names the mod that provided the file when its result was saved.</summary>
@@ -360,7 +362,7 @@ public sealed class AccessSavedRun
             _partsSaved[room] = _hits[room].Parts.Count;
             configuration ??= saved.Configuration;
             shapes.AddRange((saved.Configuration?.Shapes ?? []).Select(x => x with { Provider = AccessModelIdentity.ProviderIn(_comb.ModelDigest(x.Model)) }));
-            res.Add(new AccessRoomReuse(room, _comb.Place(room), true, null) { Saved = true, Complete = true, Providers = _providers[room] });
+            res.Add(new AccessRoomReuse(room, _comb.Place(room), true, null) { Saved = true, SavedAt = AccessSavedResults.WrittenAt(_store, _hits[room]), Complete = true, Providers = _providers[room] });
         }
         var order = _rooms.Select((r, i) => (r, i)).ToDictionary(x => x.r, x => x.i, StringComparer.Ordinal);
         res = res.OrderBy(r => order[r.Room]).ToList();

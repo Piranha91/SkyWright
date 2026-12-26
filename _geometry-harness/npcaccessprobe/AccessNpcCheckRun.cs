@@ -156,7 +156,7 @@ public static class AccessNpcCheckRun
             }
             log($"   ground of {view.Place(cell)} (combined): {g.Samples.Count:N0} samples, built in {built:0.00} s; {Reach(AccessPass.Strict)}; {Reach(AccessPass.Generous)}");
         }
-        log($"   check: {source.Log.Count} arm(s) open; judging {(footprint is not null ? $"{footprint.Judged.Count:N0} rooms (rooms.tsv)" : input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
+        log($"   check: {source.Log.Count} arm(s) open; judging {(footprint is not null ? $"{saved?.Judge.Count ?? footprint.Judged.Count:N0} of the {footprint.Judged.Count:N0} rooms selected (rooms.tsv)" : input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
         var checkClock = Stopwatch.StartNew();
         AccessCheckResult Check(AccessCheckInput ci)
         {
@@ -201,7 +201,7 @@ public static class AccessNpcCheckRun
         md.AppendLine("# npcaccessprobe --check");
         md.AppendLine();
         md.AppendLine($"Arm orders: `{input.ArmOrders}`; profile `{input.Profile}`; calibration `{input.Calibration}`; marker table `{input.MarkerTable}` ({tableSha[..Math.Min(12, tableSha.Length)]}).");
-        md.AppendLine($"Rooms judged, in this order: {(footprint is not null ? $"the {footprint.Judged.Count:N0} rooms rooms.tsv marks" : input.Cells is null ? "every interior cell of the combined arm, in form key order" : string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}.");
+        md.AppendLine($"{(footprint is not null ? "Rooms selected for the check" : "Rooms judged, in this order")}: {(footprint is not null ? $"the {footprint.Judged.Count:N0} rooms rooms.tsv marks, which also says what became of each in this run" : input.Cells is null ? "every interior cell of the combined arm, in form key order" : string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}.");
         if (input.Diagnostic) md.AppendLine("**diagnostic: test calibration.** Nothing here says what the game does; never put these numbers beside a run with the shipped calibration.");
         md.AppendLine("Times were taken beside other work on a shared machine and are provisional.");
         foreach (var line in sharedNames) md.AppendLine(line);

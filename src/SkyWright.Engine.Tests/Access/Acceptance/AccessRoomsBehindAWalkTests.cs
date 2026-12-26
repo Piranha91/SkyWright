@@ -536,6 +536,56 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         public int GetHashCode((string[], string[]) x) => 0;
     }
 
+    /// <summary>footprint.md and rooms.tsv say of each room whether it is selected for the check, and what became of it in this run: a room is
+    /// said to be checked only when it was. A run asked for the rooms alone, one stopped by its time limit before a room, and one that used a
+    /// saved result did not check that room.</summary>
+    [Fact]
+    public void The_footprint_says_what_became_of_each_room_and_never_calls_a_room_checked_that_was_not()
+    {
+        // Hall and Back differ and are selected; Cellar, behind Back's door, is in question for the player only
+        var (hall, back, _, _) = Write(new Selected(700, true, false), cellar: true);
+        (string Hall, string Back, string Cellar) States(string output)
+        {
+            var lines = File.ReadAllLines(At(output, "rooms.tsv")).Select(l => l.Split('\t')).ToList();
+            Assert.Equal(["room", "place", "in closure", "NPC check", "why selected or screened", "differing units", "NPC uses", "player uses", "selected for the NPC check", "in this run"], lines[0]);
+            string Of(string room, bool selected) { var l = lines.Single(x => x[0] == room); Assert.Equal(selected.ToString(), l[8]); return l[9]; }
+            return (Of(hall, true), Of(back, true), Of(_cellar!, false));
+        }
+        string[] Page(string output) => File.ReadAllLines(At(output, "footprint.md"));
+        string Counts(string output) => Page(output).Single(l => l.StartsWith("| of the selected rooms: ", StringComparison.Ordinal)).Split('|')[2].Trim();
+        const string Only = "**Footprint only.** No room was checked for this page. It was written before the check, and the run was asked for the rooms alone or ended before its check did.";
+
+        // no check runs: nothing on the page may say that a room was judged
+        Run("--check", "out", "--diagnostic-calibration", "--evaluated-rooms", "--rooms-only");
+        Assert.Empty(Page("out").Where(l => l.Contains("judged", StringComparison.Ordinal)));
+        Assert.Equal(("footprint only", "footprint only", "-"), States("out"));
+        Assert.Contains(Only, Page("out"));
+        Assert.Equal("0; 0; 0; 0; 2", Counts("out"));
+
+        Scan("out", [.. Evaluated, "--budget", "0.000001"]);
+        Assert.Equal(("footprint only", "footprint only", "-"), States("out"));
+        Assert.Equal("0; 0; 0; 0; 2", Counts("out"));
+
+        Scan("out", Saved(Evaluated));
+        Assert.Equal(("checked", "checked", "-"), States("out"));
+        Assert.Equal("2; 0; 0; 0; 0", Counts("out"));
+        Assert.DoesNotContain(Only, Page("out"));
+        // a use's cause is searched for in the check, so its seconds are in the check's
+        Assert.Contains("Not in these figures: the player check, which is not part of this program. The seconds of the NPC check include its search for what causes a lost use.", Page("out"));
+
+        string Reused(string room) => $"reused: saved {File.GetLastWriteTime(Assert.Single(Directory.GetFiles(AccessSavedResults.FolderOf(At(Store), room), "*.json"))):yyyy-MM-dd HH:mm}";
+        Scan("out", Saved(Evaluated));
+        Assert.Equal((Reused(hall), Reused(back), "-"), States("out"));
+        Assert.Equal("0; 0; 2; 0; 0", Counts("out"));
+        Assert.DoesNotContain(Page("out"), l => l.Contains("judged", StringComparison.Ordinal));
+
+        string kept = Reused(back);
+        Write(new Selected(720, true, false), cellar: true);
+        Scan("out", Saved(Evaluated));
+        Assert.Equal(("checked", kept, "-"), States("out"));
+        Assert.Equal("1; 0; 1; 0; 0", Counts("out"));
+    }
+
     /// <summary>The table of the changes put back names the change that is needed, or says why that is not told.</summary>
     [Fact]
     public void The_table_of_changes_put_back_says_why_a_change_is_not_called_needed()

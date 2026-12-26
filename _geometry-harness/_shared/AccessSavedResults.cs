@@ -150,6 +150,13 @@ public static class AccessSavedResults
 
     static string FileName(string digest) => digest + ".json";
 
+    /// <summary>When a saved result was written, by its file's time, in local time (null: its file is gone or cannot be looked at).</summary>
+    public static DateTime? WrittenAt(string dir, AccessSavedRoom saved)
+    {
+        try { var f = new FileInfo(Path.Combine(FolderOf(dir, saved.Room), FileName(new AccessSavedKey(saved.Parts).Digest))); return f.Exists ? f.LastWriteTime : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>Whether <paramref name="file"/> is a name <see cref="Save"/> gives a room's result, or its writer's temporary file.</summary>
     public static bool IsFileName(string file)
     {
