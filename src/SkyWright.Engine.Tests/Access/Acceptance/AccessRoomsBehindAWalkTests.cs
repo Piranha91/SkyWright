@@ -324,6 +324,16 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (Answer(every, target, guest).Kind, Answer(every, target, guest).Reason?.Code));
     }
 
+    /// <summary>What a run that weighs or walks otherwise than the check says is neither saved nor taken from what the check saved.</summary>
+    [Theory] [InlineData("--every-room-outdoors")] [InlineData("--no-room-table")]
+    public void A_run_the_check_is_compared_with_takes_no_part_in_the_saved_results(string option)
+    {
+        WriteOutdoors(false, false);
+        var refused = Assert.Throws<Xunit.Sdk.TrueException>(() => Scan("out", [.. Saved(Evaluated), option]));
+        Assert.Contains($"exit 2: npcaccessprobe could not finish: {option} is a run the check's answers are compared with, so it neither uses nor saves results; leave out --saved-results", refused.Message);
+        Assert.False(Directory.Exists(At(Store)));
+    }
+
     void OnDisk(Scene s, FixturePlugin sel, FixturePlugin? between = null)
     {
         foreach (var d in new[] { "instance", "game" }) if (Directory.Exists(At(d))) Directory.Delete(At(d), true);

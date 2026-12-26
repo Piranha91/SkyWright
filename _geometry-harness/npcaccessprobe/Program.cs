@@ -58,7 +58,8 @@ using SkyWright.RunLog;
 //   --compare-walks  do both and stop where any answer differs
 //   --input-shares  also count, per judged room, the walking-ground samples whose surroundings differ between the setups
 //   --every-room-outdoors  weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to
-//              the target: the slow run the narrowed one is compared with
+//              the target: the slow run the narrowed one is compared with; it may leave a use open that the check settles, so it does
+//              not go with --saved-results (nor does --no-room-table)
 //   --memory-at TEXT[,TEXT]  measurement only: write live managed size beside private memory before and after each use whose text holds
 //              one of these, when the check ends and around the save; the answers stay the same, the run gets slower
 //   --diagnostic-calibration  allow --calibration to be a test file; every page of the run is labelled "diagnostic: test calibration"
@@ -237,6 +238,9 @@ try
     string? savedDir = values.TryGetValue("--saved-results", out var sd) ? Path.GetFullPath(sd) : null;
     if (!check && savedDir is not null || inputsOnly && savedDir is not null) throw new InvalidDataException("--saved-results goes with --check and not with --inputs-only; leave it out of this run.");
     if (savedDir is not null && setups == "separate") throw new InvalidDataException("--saved-results saves each plugin's reading once for every setup, so it goes with --setups shared; leave out --setups separate.");
+    // a run that weighs or walks otherwise than the check does may say otherwise, and a saved result does not say which run it is of
+    if (savedDir is not null && (extra.Contains("--every-room-outdoors") ? "--every-room-outdoors" : extra.Contains("--no-room-table") ? "--no-room-table" : null) is { } compared)
+        throw new InvalidDataException($"{compared} is a run the check's answers are compared with, so it neither uses nor saves results; leave out --saved-results.");
     if (savedVerify && savedDir is null) throw new InvalidDataException("--saved-verify compares with saved results; name their folder with --saved-results.");
     if (savedDir is not null && OutputFolderPolicy.ReadOnlyWorkRefusal(savedDir, layout) is { } savedRefusal) throw new InvalidDataException(savedRefusal);
     if (check)
