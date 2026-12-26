@@ -63,7 +63,6 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     /// <summary>Every setup asked for with changes put back, in order.</summary>
     public readonly List<UndoneSetup> Undone = new();
     AccessOpenedArm? _combined, _previousArm;
-    AccessArmBuild? _previous;
 
     /// <summary>Every arm asked for, in order: the key, how it was answered (opened with so many plugins, the same as another
     /// arm, or why it was not built) and the seconds it took.</summary>
@@ -127,6 +126,14 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     {
         if (undo.Count > 0) return new(arm, undo, [], null, $"the scan was not told which earlier setup to put {Words(undo)} back to");
         if (_built.TryGetValue(arm, out var b)) return b;
+        // the setup compared with is asked for by two names: one answer for both, that it could not be opened included
+        if (arm != _o.Previous.Arm && AccessPreviousState.Parse(arm) is { Kind: AccessPreviousKind.Arm } p && p.Arm == _o.Previous.Arm)
+        {
+            var one = Build(_o.Previous.Arm, []);
+            if (_opened.TryGetValue(_o.Previous.Arm, out var open)) _opened[arm] = open;
+            Log.Add((arm, $"the same as {_o.Previous.Arm}", 0));
+            return _built[arm] = one with { Arm = arm };
+        }
         var sw = Stopwatch.StartNew();
         string how;
         try { (b, how) = BuildArm(arm); }
@@ -208,13 +215,10 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     {
         if (arm == AccessArms.Combined) return Opened(arm, Combined(), $"opened, {Combined().Paths.Count} plugins");
         var prevState = AccessPreviousState.Parse(arm);
-        if (arm == _o.Previous.Arm || prevState is { Kind: AccessPreviousKind.Arm } pa && pa.Arm == _o.Previous.Arm)
+        if (arm == _o.Previous.Arm)
         {
-            if (_previous is { } known) { _opened[arm] = _opened[known.Arm]; return (known with { Arm = arm }, $"the same as {known.Arm}"); }
-            var opened = _previousArm = Keep(_opener.Open(_o.Previous.Arm, _prev.Plugins, _prev.Mods, _o.Previous.Candidate));
-            var r = Opened(arm, opened, $"opened, {opened.Paths.Count} plugins");
-            _previous = r.Item1;
-            return r;
+            var opened = _previousArm = Keep(_opener.Open(arm, _prev.Plugins, _prev.Mods, _o.Previous.Candidate));
+            return Opened(arm, opened, $"opened, {opened.Paths.Count} plugins");
         }
         if (prevState is null || prevState.Problem() is not null || prevState.Kind == AccessPreviousKind.Arm)
             return (Failed(arm, $"the evaluation builds no setup named '{arm}'"), "not built: no such setup");

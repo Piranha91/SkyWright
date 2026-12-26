@@ -605,6 +605,56 @@ public class AccessSavedRunTests
         AccessUseResult Chair(Ran r) => Assert.Single(r.Result.Uses, u => u.Use.Target == chair.Key.ToString());
     }
 
+    /// <summary>The load order without the selected mods is asked for by two names, and has one answer in a scan: when it could not be opened for
+    /// the one, it is not opened for the other a moment later. A saved result's key says what the first name was answered, so a result
+    /// made with an answer the key does not name would be reused in a scan where that load order cannot be opened at all.</summary>
+    [Fact]
+    public void The_load_order_without_the_selected_mods_has_one_answer_in_a_scan_under_both_its_names()
+    {
+        var s = new Scene("Sv8");
+        var hall = s.BuildHall();
+        var kind = s.F.Chair();
+        var chair = s.F.Master.Place(hall, kind, new Vector3(960, 440, 0), MathF.PI);
+        var crates = s.F.Plugin("Crates");
+        crates.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To);
+        s.NotSelected.Add(crates);
+        var seats = s.F.Plugin("Seats");
+        seats.Place(hall, kind, new Vector3(500, 256, 0), MathF.PI);
+        using var f = new Fixture(s, seats, crates, hall, hall);
+        FixturePlugin[] order = [s.F.Master, crates, seats];
+        using var store = new StoreDir();
+        const string busy = "the plugin is open in another program";
+        AccessOutcomeKind Chair(IReadOnlyList<AccessUseResult> uses) => Assert.Single(uses, u => u.Use.Target == chair.Key.ToString()).Outcome.Kind;
+
+        // the first opening is refused, a second would be let through
+        var one = Go(f, order, store, refused: (l, n) => l == AccessArms.WithoutSelection && n == 1 ? busy : null);
+        Assert.True(one.Of(f.HallKey) is { Saved: true, Complete: true });
+        // then it is refused however often it is asked for
+        var two = Go(f, order, store, refused: (l, _) => l == AccessArms.WithoutSelection ? busy : null);
+        Assert.Equal((AccessOutcomeKind.NotAssessed, AccessOutcomeKind.NotAssessed), (Chair(two.Result.Uses), Chair(two.FreshUses)));
+        Assert.Equal(two.Fresh, AccessSavedRun.Answers(two.Result));
+        Assert.True(two.Of(f.HallKey).Reused, two.Of(f.HallKey).Why);
+        Assert.Equal(one.Fresh, AccessSavedRun.Answers(one.Result));
+        string other = AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key;
+        Assert.Equal(new[] { (AccessArms.WithoutSelection, $"not built: {busy}"), (other, $"the same as {AccessArms.WithoutSelection}") },
+                     one.Setups.Where(x => x.Arm is AccessArms.WithoutSelection || x.Arm == other));
+        // the premise: opened, that load order gives the chair another answer
+        using var opened = new StoreDir();
+        var open = Go(f, order, opened);
+        Assert.Equal(AccessOutcomeKind.AlreadyOutOfReachBefore, Chair(open.Result.Uses));
+        Assert.Equal(new[] { (AccessArms.WithoutSelection, "opened, 2 plugins"), (other, $"the same as {AccessArms.WithoutSelection}") },
+                     open.Setups.Where(x => x.Arm is AccessArms.WithoutSelection || x.Arm == other));
+        // in that same folder: it cannot be opened, so the hall is judged afresh; then it opens again, and the first scan's result, which
+        // rests on the very same inputs and still stands beside the second's, is used. Every scan answers as one without saved results
+        var shut = Go(f, order, opened, refused: (l, _) => l == AccessArms.WithoutSelection ? busy : null);
+        var again = Go(f, order, opened);
+        Assert.Equal((AccessOutcomeKind.NotAssessed, AccessOutcomeKind.AlreadyOutOfReachBefore), (Chair(shut.Result.Uses), Chair(again.Result.Uses)));
+        Assert.Equal((false, false, true), (open.Of(f.HallKey).Reused, shut.Of(f.HallKey).Reused, again.Of(f.HallKey).Reused));
+        Assert.Contains($"inputs {AccessArms.WithoutSelection} {f.HallKey}", shut.Of(f.HallKey).Why);
+        Assert.All(new[] { open, shut, again }, r => Assert.Equal(r.Fresh, AccessSavedRun.Answers(r.Result)));
+        Assert.Equal(open.Fresh, again.Fresh);
+    }
+
     /// <summary>Two load orders that differ in one selected plugin, Skin or Skim, each of which makes the check build a setup of its own on
     /// demand (Strip with it), and of which Skim also places one more chair in Den: Den then has other uses, so another answer, in the two.</summary>
     static (Fixture F, FixturePlugin[] A, FixturePlugin[] B) TwoOnDemand()
