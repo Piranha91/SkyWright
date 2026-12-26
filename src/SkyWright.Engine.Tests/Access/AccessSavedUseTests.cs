@@ -301,6 +301,24 @@ public sealed class AccessSavedUseTests : IDisposable
         finally { Deny(shut, FileSystemRights.ListDirectory, false); }
     }
 
+    /// <summary>A folder the clean-up cannot even look at is not passed over as one that is not there: the clean-up says that it could not look
+    /// through everything.</summary>
+    [Fact]
+    public void A_folder_the_clean_up_cannot_look_at_is_not_taken_for_an_absent_one()
+    {
+        string build = Path.Combine(Dir, "models", Old), version = Path.Combine(build, SkyWright.Engine.MotionDiskCache.FolderName);
+        Directory.CreateDirectory(Path.Combine(version, "aa"));
+        Deny(version, FileSystemRights.ReadAttributes, true); Deny(build, FileSystemRights.ListDirectory, true);
+        try
+        {
+            Assert.False(new DirectoryInfo(version).Exists);   // the premise: Windows' own question answers "not there"
+            using var use = Take("new");
+            Assert.Equal(AccessSavedCleaning.Failed, use.Cleaning);
+            Assert.StartsWith($"The saved results folder {Dir} could not all be looked through for files that this build of SkyWright cannot reuse (", Assert.Single(use.Problems));
+        }
+        finally { Deny(build, FileSystemRights.ListDirectory, false); Deny(version, FileSystemRights.ReadAttributes, false); }
+    }
+
     static void Deny(string folder, FileSystemRights right, bool on)
     {
         var d = new DirectoryInfo(folder);
