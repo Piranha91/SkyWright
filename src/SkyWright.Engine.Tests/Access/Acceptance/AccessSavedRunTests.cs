@@ -563,6 +563,7 @@ public class AccessSavedRunTests
     /// results then gives the hall's chair another answer: the hall is judged again, for that setup and nothing else.</summary>
     [Theory]
     [InlineData("the same as another setup")]
+    [InlineData("not opened")]
     public void A_setup_answered_without_opening_it_is_in_the_key_so_the_room_is_judged_again_when_it_changes(string first)
     {
         bool same = first == "the same as another setup";
