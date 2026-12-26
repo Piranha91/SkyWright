@@ -35,6 +35,10 @@ public static class AccessSavedFile
         finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
     }
 
+    /// <summary>The name a writer's temporary file is to be put in place as; any other name as it is.</summary>
+    public static string FinalName(string file) => TempEnd.Replace(file, "");
+    static readonly Regex TempEnd = new(@"\.\d+-[0-9a-f]{32}" + Regex.Escape(TempSuffix) + @"\z");
+
     /// <summary>Remove the temporary files a stopped writer left in <paramref name="folder"/>: only files whose whole name
     /// <paramref name="name"/> matches (its group 1 the writer's process id), whose process is not running and that were last
     /// written before this process started. Nothing else is touched. Returns how many were removed.</summary>
@@ -44,6 +48,9 @@ public static class AccessSavedFile
         try
         {
             if (!Directory.Exists(folder)) return 0;
+            // nothing behind a link to another place is removed, whether the folder is one or the folder it is in
+            foreach (var d in new[] { new DirectoryInfo(folder), Directory.GetParent(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))) })
+                if (d?.Attributes.HasFlag(FileAttributes.ReparsePoint) == true) return 0;
             DateTime started;
             using (var me = System.Diagnostics.Process.GetCurrentProcess()) started = me.StartTime.ToUniversalTime();
             foreach (var f in Directory.GetFiles(folder, "*" + TempSuffix))

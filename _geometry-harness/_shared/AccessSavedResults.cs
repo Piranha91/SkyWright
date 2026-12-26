@@ -24,6 +24,8 @@ public sealed record AccessSavedKey(IReadOnlyDictionary<string, string> Parts)
     /// <summary>A part's value: SHA-256 of bytes, lower-case hex.</summary>
     public static string Of(byte[] bytes) => Hex(SHA256.HashData(bytes));
 
+    /// <summary>Whether <paramref name="s"/> is written as a digest here is: 64 lower-case hex digits.</summary>
+    internal static bool IsDigest(string s) => s.Length == 64 && s.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
     internal static string Hex(byte[] b) => Convert.ToHexString(b).ToLowerInvariant();
 }
 
@@ -41,7 +43,8 @@ public static class AccessSavedResults
     static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
     /// <summary>Where a room's results are kept: one folder per room under <paramref name="dir"/>, one file per key.</summary>
-    public static string FolderOf(string dir, string room) => Path.Combine(dir, string.Concat(room.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_')));
+    public static string FolderOf(string dir, string room) => Path.Combine(dir, FolderName(room));
+    static string FolderName(string room) => (string.Concat(room.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_')));
 
     /// <summary>Save a room's result under its key: written to a temporary name and renamed, carrying the key, its parts and a
     /// SHA-256 of its own body.</summary>
@@ -60,7 +63,7 @@ public static class AccessSavedResults
         Directory.CreateDirectory(folder);
         // each writer its own temporary file in the room's folder, put in place in one step (AccessSavedFile.Replace): a reader sees
         // the old file or the new one, never part of one; of two writers of one key the last to finish wins
-        string path = Path.Combine(folder, key + ".json");
+        string path = Path.Combine(folder, FileName(key));
         AccessSavedFile.Replace(path, new UTF8Encoding(false).GetBytes(text));
         return path;
     }
@@ -86,7 +89,7 @@ public static class AccessSavedResults
     {
         string name = $"{place} ({room})";
         string folder = FolderOf(dir, room);
-        string path = Path.Combine(folder, key.Digest + ".json");
+        string path = Path.Combine(folder, FileName(key.Digest));
         if (!File.Exists(path))
         {
             betweenLooks?.Invoke();
@@ -135,6 +138,28 @@ public static class AccessSavedResults
     /// <summary>The files of a room by when they were last written, the newest first; of two written at one time the first by name.</summary>
     internal static IEnumerable<string> NewestFirst(this IEnumerable<(string File, DateTime Written)> files) =>
         files.OrderByDescending(x => x.Written).ThenBy(x => x.File, StringComparer.Ordinal).Select(x => x.File);
+
+    static string FileName(string digest) => digest + ".json";
+
+    /// <summary>Whether <paramref name="file"/> is a name <see cref="Save"/> gives a room's result, or its writer's temporary file.</summary>
+    public static bool IsFileName(string file)
+    {
+        file = AccessSavedFile.FinalName(file);
+        return file.Length > 64 && AccessSavedKey.IsDigest(file[..64]) && file == FileName(file[..64]);
+    }
+
+    /// <summary>Whether <paramref name="name"/> is the folder of a room: its form key, six digits and the plugin, written as
+    /// <see cref="FolderOf"/> writes it.</summary>
+    public static bool IsRoomFolder(string name) =>
+        name.Length > 7 && name[..6].All(char.IsAsciiHexDigit) && Path.GetExtension(name).ToLowerInvariant() is ".esp" or ".esm" or ".esl" && FolderName(name[..6] + ":" + name[7..]) == name;
+
+    /// <summary>Whether no scan of these builds can use the saved result at <paramref name="path"/>: another build made it, or it is
+    /// damaged. A file that cannot be read now throws what the system says.</summary>
+    internal static bool IsOfAnotherBuild(string path, string engine, string reader)
+    {
+        using (File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { }
+        return Read(path, out _) is not { } r || r.Parts.GetValueOrDefault("build engine") != engine || r.Parts.GetValueOrDefault("build reader") != reader;
+    }
 
     /// <summary>A saved file as written, or null with what is wrong with it.</summary>
     static AccessSavedRoom? Read(string path, out string damage)

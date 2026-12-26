@@ -61,7 +61,7 @@ public static class AccessEndStatesRun
         var (table, _) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
         AccessRealScenes? source = null;
-        var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, "plugins"), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null);
+        var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, AccessExtractStore.FolderName), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null) { Use = input.Readings is { } used ? AccessSavedUse.Take(used) : null };
         try
         {
             // every room's walking ground is left until the room is asked for, as in the evaluation's own check

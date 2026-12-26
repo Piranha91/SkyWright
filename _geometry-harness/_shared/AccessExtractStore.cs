@@ -20,7 +20,8 @@ public sealed partial class AccessOrderRead
 {
     /// <summary>The reading an extraction was made for, as its saved file names it: the content of an extraction depends on
     /// whether the reading is whole, for named rooms, or for named rooms with the outdoors whole, never on which rooms.</summary>
-    public static string ReadingKind(RoomsScope? scope) => scope is null ? "whole" : scope.ExteriorWhole ? "rooms-outdoors-whole" : "rooms";
+    public static string ReadingKind(RoomsScope? scope) => scope is null ? Readings[0] : scope.ExteriorWhole ? Readings[2] : Readings[1];
+    public static readonly string[] Readings = ["whole", "rooms", "rooms-outdoors-whole"];
 
     /// <summary>Write an extraction's content to <paramref name="w"/>: everything a walk replays but the cells, of which only the
     /// number is written (the shared world read holds the cells of the same plugin bytes).</summary>
@@ -267,9 +268,29 @@ public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
     /// <summary>Where the extraction of a plugin of this content and name, for this reading, by this build, is kept.</summary>
     public string PathOf(string digest, string name, string reading, string? build = null)
     {
-        string safe = string.Concat(name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
-        return Path.Combine(Folder, (build ?? Build)[..16], $"{safe}.{reading}.{digest}.extract");
+        return Path.Combine(Folder, (build ?? Build)[..16], FileName(digest, name, reading));
     }
+
+    /// <summary>The store's folder in the folder of saved results.</summary>
+    public const string FolderName = "plugins";
+
+    static string FileName(string digest, string name, string reading) =>
+        string.Concat(name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_')) + $".{reading}.{digest}.extract";
+
+    /// <summary>Whether <paramref name="file"/> is a name this store gives a plugin's extraction, or its writer's temporary file: the name
+    /// is taken apart and made again, and only one that comes out the same is the store's.</summary>
+    public static bool IsFileName(string file)
+    {
+        file = AccessSavedFile.FinalName(file);
+        int digestAt = file.Length - 64 - ".extract".Length;
+        if (digestAt < 1 || !file.EndsWith(".extract", StringComparison.Ordinal)) return false;
+        string digest = file.Substring(digestAt, 64);
+        return AccessSavedKey.IsDigest(digest) && AccessOrderRead.Readings.Any(r =>
+            digestAt - r.Length - 2 is > 0 and var n && Path.GetExtension(file[..n]) is ".esp" or ".esm" or ".esl" && FileName(digest, file[..n], r) == file);
+    }
+
+    /// <summary>Whether <paramref name="name"/> is a folder name of this store: the first 16 digits of a build.</summary>
+    public static bool IsBuildFolder(string name) => name.Length == 16 && AccessSavedKey.IsDigest(name.PadRight(64, '0'));
 
     /// <summary>The saved extraction of <paramref name="plugin"/>, which the order names <paramref name="name"/>, for
     /// <paramref name="scope"/>'s reading: the extraction, or null with why not (null why: nothing was saved for it).</summary>

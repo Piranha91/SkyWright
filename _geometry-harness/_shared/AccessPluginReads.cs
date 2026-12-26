@@ -23,6 +23,11 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
     readonly Dictionary<string, (IEnumerator<ICellGetter> Next, List<ICellGetter> Seen)> _cells = new(StringComparer.OrdinalIgnoreCase);
     bool _cleaned;
 
+    /// <summary>This run's use of the folder its store is in, let go when this is disposed.</summary>
+    public AccessSavedUse? Use { get; init; }
+    /// <summary>The store, unless this run could not take its place in its folder.</summary>
+    AccessExtractStore? Store => Use is { Off: not null } ? null : store;
+
     /// <summary>Test seam: called with a plugin's path after its bytes are hashed and just before it is parsed.</summary>
     internal Action<string>? BeforeParse { get; set; }
 
@@ -44,10 +49,11 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
     /// <summary>Saved extractions that could not be used, each with why; the plugin was read again.</summary>
     public List<AccessExtractMiss> Refused { get; } = new();
     /// <summary>Why this run's extractions could not be saved, in one sentence (null: they were, or there is no store).</summary>
-    public string? SaveProblem { get; private set; }
+    public string? SaveProblem { get => _saveProblem ?? Use?.Off; private set => _saveProblem = value; }
+    string? _saveProblem;
 
     /// <summary>The plugin files of a load order about to be walked: with a store, their cells are then opened together.</summary>
-    public void Order(IEnumerable<string> paths) => store?.Cells.Order(paths, Held);
+    public void Order(IEnumerable<string> paths) => Store?.Cells.Order(paths, Held);
 
     public ISkyrimModGetter Open(string path)
     {
@@ -83,11 +89,11 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
             if (_ex.TryGetValue(key, out var hit)) { Reuses++; return hit; }
             HeldPlugin? plugin = null;
             var sw = Stopwatch.StartNew();
-            if (store is not null)
+            if (Store is not null)
             {
                 plugin = Held(full);
                 sw.Restart();
-                var (saved, why) = store.Find(plugin, name, scope, place => SavedCell(plugin, name, place));
+                var (saved, why) = Store.Find(plugin, name, scope, place => SavedCell(plugin, name, place));
                 LoadSeconds += sw.Elapsed.TotalSeconds;
                 if (saved is not null) { Loaded++; return _ex[key] = saved; }
                 if (why is not null) Refused.Add(new AccessExtractMiss(name, why));
@@ -97,18 +103,18 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
             var e = AccessOrderRead.Extract(Open(full), name, scope);
             ParseSeconds += sw.Elapsed.TotalSeconds;
             Reads++;
-            if (store is not null && SaveProblem is null)
+            if (Store is not null && SaveProblem is null)
             {
                 sw.Restart();
                 try
                 {
-                    if (!_cleaned) { _cleaned = true; AccessSavedFile.CleanStale(Path.GetDirectoryName(store.PathOf(plugin!.ContentSha, name, AccessOrderRead.ReadingKind(scope)))!, StaleName); }
-                    store.Save(plugin!, e); Saved++;
+                    if (!_cleaned) { _cleaned = true; AccessSavedFile.CleanStale(Path.GetDirectoryName(Store.PathOf(plugin!.ContentSha, name, AccessOrderRead.ReadingKind(scope)))!, StaleName); }
+                    Store.Save(plugin!, e); Saved++;
                 }
                 catch (Exception ex) when (ex is WorldReadException or IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                 {
                     // a store that cannot be written never costs the reading: the extraction stands, and the run says so once
-                    SaveProblem = $"The plugin readings of this scan could not be saved to {store.Folder} ({ex.Message.TrimEnd('.')}), so the next scan reads these plugins again. Check that the folder exists and has free space.";
+                    SaveProblem = $"The plugin readings of this scan could not be saved to {Store.Folder} ({ex.Message.TrimEnd('.')}), so the next scan reads these plugins again. Check that the folder exists and has free space.";
                 }
                 SaveSeconds += sw.Elapsed.TotalSeconds;
             }
@@ -143,5 +149,6 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
         lock (_held) { foreach (var h in _held.Values) h.Dispose(); _held.Clear(); }
         lock (_mods) { foreach (var m in _mods.Values) (m as IDisposable)?.Dispose(); _mods.Clear(); }
         lock (_ex) _ex.Clear();
+        Use?.Dispose();
     }
 }

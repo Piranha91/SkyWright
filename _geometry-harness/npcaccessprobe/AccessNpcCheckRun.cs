@@ -66,9 +66,14 @@ public static class AccessNpcCheckRun
         if (input.Diagnostic) log("   diagnostic: test calibration. Nothing here says what the game does.");
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
+        // no clean-up runs in the folder of saved results while this run uses it; a run that cannot take its place there keeps off it
+        string engineBuild = AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location), readerBuild = AccessRunParts.FileDigest(typeof(AccessNpcCheckRun).Assembly.Location);
+        using var use = input.SavedResults is { } kept ? AccessSavedUse.Take(kept, engineBuild, readerBuild) : null;
+        string? savedResults = use is { Off: null } ? input.SavedResults : null;
+        foreach (var line in use?.Lines() ?? []) log("   " + line);
         // with saved results each plugin's reading is saved as well, under the plugin file's digest (AccessExtractStore)
         using var shared = input.SharedReads || input.SavedResults is not null
-            ? new AccessPluginReads(input.SavedResults is { } st ? new AccessExtractStore(Path.Combine(st, "plugins"), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null) : null;
+            ? new AccessPluginReads(savedResults is { } st ? new AccessExtractStore(Path.Combine(st, AccessExtractStore.FolderName), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null) : null;
         var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log, input.Reading, shared);
         using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log, input.CellOrder);
         var comb = source.Build(AccessArms.Combined, []);
@@ -100,7 +105,7 @@ public static class AccessNpcCheckRun
         {
             footprint = AccessFootprint.Of(source, calibration, input.Screen, AccessLimits.Default.DoorFollowDepth,
                                            input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal),
-                                           input.SavedResults is { } md0 ? new MotionDiskCache(Path.Combine(md0, "models")) : null, log);
+                                           savedResults is { } md0 ? new MotionDiskCache(Path.Combine(md0, "models")) : null, log);
             footprint.OpenSeconds = source.Log.Sum(l => l.Seconds);
             footprint.Write(input.Output, orders, startup, null);
             if (input.RoomsOnly)
@@ -119,9 +124,9 @@ public static class AccessNpcCheckRun
         { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks };
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
         AccessSavedRun? saved = null;
-        if (input.SavedResults is { } store)
+        if (savedResults is { } store)
         {
-            var parts = new AccessRunParts(AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location), AccessRunParts.FileDigest(typeof(AccessNpcCheckRun).Assembly.Location),
+            var parts = new AccessRunParts(engineBuild, readerBuild,
                                            AccessRunParts.FileDigest(input.Calibration), tableSha,
                                            AccessSavedKey.Of(AccessJson.Write(checkInput.Limits) + "|" + AccessJson.Write(checkInput.Setup)));
             saved = new AccessSavedRun(source, orders, asked, parts, store, input.SavedVerify, footprint is null ? null : footprint.Rooms.Ways);
@@ -212,6 +217,7 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| the check itself (s) | {N(checkSeconds)} |");
         md.AppendLine($"| start-up before the run (s) | {N(startup)} |");
         md.AppendLine($"| answers (SHA-256 of the result without its work counters) | {answers} |");
+        foreach (var line in use?.Lines() ?? []) md.AppendLine($"| saved results | {line} |");
         if (saved is not null && reuse is not null)
         {
             md.AppendLine($"| saved results: rooms reused / judged | {reuse.Count(r => r.Reused):N0} / {reuse.Count(r => !r.Reused):N0} |");

@@ -40,6 +40,8 @@ public sealed class MotionDiskCache
     // One folder per leading hex digit. Bound both payload bytes and the
     // number of small files without scanning the whole cache on each write.
     const int MaxBytes = 32 * 1024 * 1024;
+    /// <summary>This version's folder in the cache folder. A new version gets another, and removes this one's files by their own names.</summary>
+    public const string FolderName = "motion-v2";
     const int MaxDependencies = 4096;
     readonly int bucketBytes, bucketFiles;
     readonly string root;
@@ -55,7 +57,7 @@ public sealed class MotionDiskCache
     internal MotionDiskCache(string directory, int bucketBytes, int bucketFiles)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        root = Path.Combine(Path.GetFullPath(directory), "motion-v2");
+        root = Path.Combine(Path.GetFullPath(directory), FolderName);
         this.bucketBytes = bucketBytes;
         this.bucketFiles = bucketFiles;
     }

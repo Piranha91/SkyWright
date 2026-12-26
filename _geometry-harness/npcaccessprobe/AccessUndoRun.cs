@@ -30,7 +30,7 @@ public static class AccessUndoRun
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
         var calibration = AccessCalibration.ReadFile(input.Calibration, allowTest: true);
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
-        using var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, "plugins"), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null);
+        using var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, AccessExtractStore.FolderName), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null) { Use = input.Readings is { } used ? AccessSavedUse.Take(used) : null };
         var opener = new AccessMo2ArmOpener(input.Profile, input.Game, AccessArmOpen.Layout.Of(input.Instance, input.Game), Path.Combine(input.Output, "synthesised-arms"), log,
                                             new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase), ExteriorWhole: true), shared);
         using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log);

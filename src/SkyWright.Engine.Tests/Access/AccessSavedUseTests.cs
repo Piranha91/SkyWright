@@ -1,0 +1,310 @@
+using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.RegularExpressions;
+using HarnessShared;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access;
+
+// Plan 13.231 (2), (3) and (5): what another build of SkyWright saved is removed when a scan starts, and nothing else ever is: no file
+// the savers do not name, nothing behind a link, nothing while a scan uses the folder. A scan that cannot take its place keeps off it.
+public sealed class AccessSavedUseTests : IDisposable
+{
+    const string Hall = "0133C8:Skyrim.esm", Den = "0133C9:Skyrim.esm";
+    readonly string _root = Directory.CreateTempSubdirectory("sw-saved-use-").FullName;
+    readonly List<string> _links = new();
+    string Dir => Path.Combine(_root, "saved");
+    string Outside => Path.Combine(_root, "outside");
+    public void Dispose()
+    {
+        foreach (var l in _links) if (Directory.Exists(l)) Directory.Delete(l);   // the link alone, never what it points at
+        try { Directory.Delete(_root, true); } catch (IOException) { }
+    }
+
+    static string Hex(char c, int n) => new(c, n);
+    static readonly string Old = Hex('0', 16), D = Hex('a', 64), Reading = $"a.esp.rooms.{D}.extract";
+    static Dictionary<string, string> Parts(string build) => new() { ["build engine"] = build + "-engine", ["build reader"] = build + "-reader", ["options"] = "o" };
+    static string SaveRoom(string dir, string room, string build) => AccessSavedResults.Save(dir, new AccessSavedRoom(room, "Hall", Parts(build), true, "[]", []));
+    AccessSavedUse Take(string build, TimeSpan? wait = null) => AccessSavedUse.Take(Dir, build + "-engine", build + "-reader", wait);
+    static string Put(string dir, string relative)
+    {
+        string p = Path.Combine(dir, relative.Replace('/', '\\'));
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, relative);
+        return p;
+    }
+    static HashSet<string> Files(string dir) => Directory.Exists(dir) ? Directory.GetFiles(dir, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.Ordinal) : [];
+    static long Bytes(IEnumerable<string> files) => files.Sum(f => new FileInfo(f).Length);
+
+    /// <summary>The savers' own forms, written out here apart from the code that makes and tests the names.</summary>
+    static readonly Regex OwnForm = new(@"\\(plugins\\[0-9a-f]{16}\\[^\\]+\.es[pml]\.(whole|rooms|rooms-outdoors-whole)\.[0-9a-f]{64}\.extract|[0-9A-Fa-f]{6}_[^\\]+\.es[pml]\\[0-9a-f]{64}\.json)(\.\d+-[0-9a-f]{32}\.saving)?\z");
+
+    /// <summary>A clean-up by the new build: every file that went had the savers' own form, and they are the ones it says it removed.</summary>
+    AccessSavedUse CleanedByNew(params string[] gone)
+    {
+        var before = Files(Dir); var outside = Files(Outside); long bytes = Bytes(gone);
+        var use = Take("new");
+        var went = before.Except(Files(Dir)).Order().ToList();
+        Assert.All(went, f => Assert.Matches(OwnForm, f));
+        Assert.Equal(gone.Order(), went);
+        Assert.Equal(went, use.Removed.Order());
+        Assert.Equal(bytes, use.RemovedBytes);
+        Assert.Equal(outside, Files(Outside));
+        return use;
+    }
+
+    [Fact]
+    public void Only_what_another_build_saved_is_removed_and_files_with_look_alike_names_are_left_and_listed()
+    {
+        string damaged = SaveRoom(Dir, Den, "old"); File.WriteAllText(damaged, "cut");
+        string[] gone =
+        [
+            SaveRoom(Dir, Hall, "old"), damaged, Put(Dir, $"plugins/{Old}/{Reading}"), Put(Dir, $"plugins/{Old}/my_mod-2.esm.whole.{D}.extract"),
+            Put(Dir, $"plugins/{Old}/a.esl.rooms-outdoors-whole.{D}.extract"), Put(Dir, $"plugins/{Old}/{Reading}.123-{Hex('b', 32)}.saving"),
+        ];
+        string[] ours =
+        [
+            SaveRoom(Dir, Hall, "new"), Put(Dir, $"plugins/{AccessExtractStore.Build[..16]}/{Reading}"), Put(Dir, $"models/motion-v1/3/{Hex('B', 64)}.bin"),
+        ];
+        string[] others =
+        [
+            Put(Dir, "notes.txt"), Put(Dir, $"{D}.json"), Put(Dir, $"plugins/{Reading}"), Put(Dir, $"plugins/mine/{Reading}"), Put(Dir, $"mine/{D}.json"),
+            Put(Dir, $"plugins/{Old}/notes.txt"), Put(Dir, $"plugins/{Old}/notes.extract"), Put(Dir, $"plugins/{Old}/a.esp.extract"),
+            Put(Dir, $"plugins/{Old}/a.esp.rooms.{Hex('a', 63)}.extract"), Put(Dir, $"plugins/{Old}/a.esp.rooms.{Hex('C', 64)}.extract"),
+            Put(Dir, $"plugins/{Old}/a.esp.cells.{D}.extract"), Put(Dir, $"plugins/{Old}/a.txt.rooms.{D}.extract"), Put(Dir, $"plugins/{Old}/B.esp.rooms.{D}.extract"),
+            Put(Dir, $"plugins/{Old}/my mod.esp.rooms.{D}.extract"), Put(Dir, $"plugins/{Old}/{Reading}.saving"), Put(Dir, $"plugins/{Old}/{Reading}.bak"),
+            Put(Dir, $"plugins/{Old}/more/{Reading}"),
+            Put(Dir, "0133C8_Skyrim.esm/notes.json"), Put(Dir, $"0133C8_Skyrim.esm/{Hex('a', 63)}.json"), Put(Dir, $"0133C8_Skyrim.esm/{D}.json.bak"),
+            Put(Dir, $"0133C8_Skyrim.esm/more/{D}.json"), Put(Dir, $"0133C8_notes/{D}.json"),
+        ];
+        using (var use = CleanedByNew(gone))
+        {
+            Assert.Equal((AccessSavedCleaning.Done, null), (use.Cleaning, use.Off));
+            Assert.Empty(use.Problems);
+            Assert.Equal(others.Order(), use.NotOurs.Order());
+            Assert.Equal(Bytes(ours.Concat(others)), use.Bytes);
+        }
+        using var again = CleanedByNew();
+        Assert.Equal(AccessSavedCleaning.Done, again.Cleaning);
+    }
+
+    void Link(string at, string to)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+        using var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{at}\" \"{to}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;
+        string said = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        Assert.True(Directory.Exists(at) && new DirectoryInfo(at).Attributes.HasFlag(FileAttributes.ReparsePoint), "the test could not make a junction, so this case did not run: " + said);
+        _links.Add(at);
+    }
+
+    /// <summary>Folders that lead to another place, holding files named exactly as the savers name them.</summary>
+    [Theory]
+    [InlineData("plugins")]
+    [InlineData("models")]
+    [InlineData("plugins/0000000000000000")]
+    [InlineData("models/motion-v2")]
+    [InlineData("0133C8_Skyrim.esm")]
+    [InlineData("mine")]
+    public void Nothing_behind_a_link_is_measured_or_removed_and_the_link_is_named(string link)
+    {
+        string old = SaveRoom(Dir, Den, "old"), own = SaveRoom(Dir, Den, "new");
+        string room = SaveRoom(Outside, Hall, "old");
+        Put(Outside, $"{Old}/{Reading}"); Put(Outside, Reading); Put(Outside, $"{D}.json"); Put(Outside, $"motion-v1/3/{Hex('B', 64)}.bin");
+        File.Copy(room, Path.Combine(Outside, Path.GetFileName(room)));
+        string at = Path.Combine(Dir, link.Replace('/', '\\'));
+        Link(at, Outside);
+        var outside = Files(Outside);
+        Assert.Equal(6, outside.Count);
+        using var use = Take("new");
+        Assert.Equal(outside, Files(Outside));
+        Assert.Equal([old], use.Removed);
+        Assert.Equal([at], use.Links);
+        Assert.Equal(new FileInfo(own).Length, use.Bytes);
+        Assert.Empty(use.NotOurs);
+        Assert.Contains($"{at} is a link to another place, so it was left out.", use.Lines());
+    }
+
+    /// <summary>A folder of saved results that is itself a link, or whose in-use file is one: nothing behind it is opened, changed or measured,
+    /// also not the mark of an older build's clean-up, and the scan keeps off it and says why.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_scan_keeps_off_a_folder_of_saved_results_that_is_a_link_and_leaves_everything_behind_it(bool known)
+    {
+        string room = SaveRoom(Outside, Hall, "old"), mark = Put(Outside, AccessSavedUse.CleanedName);
+        Put(Outside, $"plugins/{Old}/{Reading}");
+        var before = Files(Outside).ToDictionary(f => f, f => (File.ReadAllText(f), File.GetLastWriteTimeUtc(f)));
+        using var alone = new FileStream(room, FileMode.Open, FileAccess.Read, FileShare.None);   // a read of it would be refused
+        using var marked = new FileStream(mark, FileMode.Open, FileAccess.Read, FileShare.None);
+        Link(Dir, Outside);
+        using (var use = known ? Take("new") : AccessSavedUse.Take(Dir))
+        {
+            Assert.Equal($"The saved results in {Dir} were not used or measured, because {Dir} is a link to another place and was left alone; to have results saved for the next scan, put an ordinary folder in its place.", use.Off);
+            Assert.Equal([use.Off!], use.Lines());
+            Assert.Equal((AccessSavedCleaning.NotAsked, null, $"{Dir} is a link to another place and was left alone"), (use.Cleaning, use.Bytes, use.SizeWhy));
+        }
+        alone.Dispose(); marked.Dispose();
+        Assert.Equal(before, Files(Outside).ToDictionary(f => f, f => (File.ReadAllText(f), File.GetLastWriteTimeUtc(f))));
+    }
+
+    /// <summary>A stopped writer's temporary file behind a link is not this folder's to remove.</summary>
+    [Theory]
+    [InlineData("0133C8_Skyrim.esm", "")]
+    [InlineData("", "0133C8_Skyrim.esm")]
+    public void A_temporary_file_behind_a_link_is_left(string link, string below)
+    {
+        string kept = Put(Path.Combine(Outside, below), $"{D}.json.999999999-{Hex('b', 32)}.saving");
+        File.SetLastWriteTimeUtc(kept, DateTime.UtcNow.AddDays(-2));
+        Link(Path.Combine(Dir, link).TrimEnd('\\'), Outside);
+        Assert.Equal(0, AccessSavedResults.CleanStale(Dir, Hall));
+        Assert.True(File.Exists(kept));
+        Assert.Equal(1, AccessSavedResults.CleanStale(link == "" ? Outside : MovedIn(kept), Hall));
+    }
+
+    /// <summary>The same file in an ordinary room folder, as the control: there it is removed.</summary>
+    string MovedIn(string file)
+    {
+        string dir = Path.Combine(_root, "ordinary", "0133C8_Skyrim.esm");
+        Directory.CreateDirectory(dir);
+        string to = Path.Combine(dir, Path.GetFileName(file));
+        File.Copy(file, to);
+        File.SetLastWriteTimeUtc(to, DateTime.UtcNow.AddDays(-2));
+        return Path.Combine(_root, "ordinary");
+    }
+
+    /// <summary>No scan that kept results here ever used another version of the model answers. Whoever gives them a new version retires this
+    /// one too: AccessSavedUse removes nothing of the model cache, and the old folder would stay for ever.</summary>
+    [Fact]
+    public void The_model_answers_version_is_the_one_whose_predecessors_were_never_saved_here() =>
+        Assert.True(SkyWright.Engine.MotionDiskCache.FolderName == "motion-v2",
+            "the model answers have a new version: have MotionDiskCache remove its own older folders, by its own file names, then change this test");
+
+    [Theory]
+    [InlineData("read-only")]
+    [InlineData("in use")]
+    public void A_file_that_cannot_be_removed_is_told_by_name_and_removed_by_a_later_scan(string why)
+    {
+        string stuck = Put(Dir, $"plugins/{Old}/{Reading}"), other = SaveRoom(Dir, Hall, "old");
+        FileStream? held = null;
+        if (why == "read-only") File.SetAttributes(stuck, FileAttributes.ReadOnly); else held = new FileStream(stuck, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            using var use = CleanedByNew(other);
+            Assert.Equal((AccessSavedCleaning.Failed, null), (use.Cleaning, use.Off));
+            string told = Assert.Single(use.Problems);
+            Assert.StartsWith($"{stuck}, saved by another version of SkyWright, could not be removed (", told);
+            Assert.EndsWith("); check that it is not read-only or open in another program, and the next scan tries again.", told);
+            Assert.Contains(told, use.Lines());
+        }
+        finally { held?.Dispose(); File.SetAttributes(stuck, FileAttributes.Normal); }
+        using var next = CleanedByNew(stuck);
+        Assert.Equal(AccessSavedCleaning.Done, next.Cleaning);
+    }
+
+    [Fact]
+    public void Nothing_is_removed_while_a_scan_uses_the_folder_and_it_is_once_every_scan_has_ended()
+    {
+        var reader = Take("old");
+        string[] old = [SaveRoom(Dir, Hall, "old"), Put(Dir, $"plugins/{Old}/{Reading}")];
+        using (var other = CleanedByNew())
+        {
+            Assert.Equal((AccessSavedCleaning.AnotherScan, null), (other.Cleaning, other.Off));
+            Assert.Empty(other.Problems);
+            Assert.NotNull(AccessSavedResults.Find(Dir, Hall, "Hall", new AccessSavedKey(Parts("old"))).Hit);
+            reader.Dispose();
+            using var third = CleanedByNew();
+            Assert.Equal(AccessSavedCleaning.AnotherScan, third.Cleaning);
+        }
+        using var after = CleanedByNew(old);
+        Assert.Equal(AccessSavedCleaning.Done, after.Cleaning);
+    }
+
+    /// <summary>The new build cleans up and uses the folder; the old build joins and saves a room; both end. The new build's next scan
+    /// removes that room, though its own clean-up was the last one.</summary>
+    [Fact]
+    public void A_room_another_build_saved_while_this_builds_scan_ran_is_removed_by_this_builds_next_scan()
+    {
+        string room;
+        using (Take("new"))
+        using (Take("old")) room = SaveRoom(Dir, Hall, "old");
+        using var next = CleanedByNew(room);
+        Assert.Equal(AccessSavedCleaning.Done, next.Cleaning);
+    }
+
+    /// <summary>A scan that starts while another cleans up waits for it, and keeps off the folder, saying so, when that takes too long.</summary>
+    [Fact]
+    public void A_scan_waits_for_another_scans_clean_up_and_keeps_off_when_it_does_not_end()
+    {
+        using (Take("new")) { }
+        var cleaning = new FileStream(Path.Combine(Dir, AccessSavedUse.UseName), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using (var kept = Take("new", TimeSpan.FromSeconds(1)))
+        {
+            Assert.Equal($"The saved results in {Dir} were not used, because another scan was still cleaning them up; run the scan again when that scan has ended.", kept.Off);
+            Assert.Equal([kept.Off!], kept.Lines());
+        }
+        AccessSavedUse? got = null;
+        var scan = new Thread(() => got = Take("new"));
+        scan.Start();
+        Assert.False(scan.Join(400), "the scan did not wait for the clean-up");
+        cleaning.Dispose();
+        Assert.True(scan.Join(TimeSpan.FromSeconds(30)));
+        using (got) using (var other = Take("new"))
+        {
+            Assert.Null(got!.Off);
+            Assert.Equal(AccessSavedCleaning.AnotherScan, other.Cleaning);
+        }
+    }
+
+    /// <summary>A place in the folder that cannot be taken for another reason than a scan is not called a scan; a run given such a use
+    /// reads its plugins, neither reads nor writes the store, and says why.</summary>
+    [Fact]
+    public void A_folder_that_cannot_be_opened_keeps_the_scan_off_it_and_says_so()
+    {
+        Directory.CreateDirectory(Path.Combine(Dir, AccessSavedUse.UseName));
+        string old = Put(Dir, $"plugins/{Old}/{Reading}");
+        var use = Take("new");
+        Assert.StartsWith($"The saved results in {Dir} were not used, because the folder could not be opened (", use.Off);
+        Assert.EndsWith("); check that it can be read and written.", use.Off);
+        Assert.Equal((AccessSavedCleaning.NotAsked, null, true), (use.Cleaning, use.Bytes, File.Exists(old)));
+        string path = Path.Combine(_root, "Plugin.esp");
+        var mod = new SkyrimMod(ModKey.FromFileName("Plugin.esp"), SkyrimRelease.SkyrimSE);
+        mod.Furniture.AddNew("Chair");
+        mod.WriteToBinary(path);
+        var before = Files(Dir);
+        using var reads = new AccessPluginReads(new AccessExtractStore(Path.Combine(Dir, "plugins"), new AccessPluginCells(Path.Combine(_root, "world")))) { Use = use };
+        reads.Order([path]);
+        reads.Extract(path, "Plugin.esp", null);
+        Assert.Equal((1, 0, 0, use.Off), (reads.Reads, reads.Loaded, reads.Saved, reads.SaveProblem));
+        Assert.Equal(before, Files(Dir));
+        Assert.False(Directory.Exists(Path.Combine(_root, "world")));
+    }
+
+    /// <summary>A folder's size is measured, or measured as nothing, or not known with the reason; a clean-up that could not look is a
+    /// failure, not another scan.</summary>
+    [Fact]
+    public void A_folder_that_cannot_be_read_is_neither_empty_nor_in_use_by_another_scan()
+    {
+        using (var fresh = Take("new")) { Assert.Equal(0L, fresh.Bytes); Assert.Contains($"Results are saved in {Dir}, which holds nothing yet.", fresh.Lines()); }
+        string old = Put(Dir, $"plugins/{Old}/{Reading}");
+        var plugins = new DirectoryInfo(Path.Combine(Dir, "plugins"));
+        var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var acl = plugins.GetAccessControl(); acl.AddAccessRule(rule); plugins.SetAccessControl(acl);
+        try
+        {
+            Assert.IsType<UnauthorizedAccessException>(Record.Exception(() => plugins.GetDirectories()));
+            using var use = Take("new");
+            Assert.Equal((AccessSavedCleaning.Failed, null, 0), (use.Cleaning, use.Off, use.Removed.Count));
+            Assert.StartsWith($"The results that another version of SkyWright saved in {Dir} could not all be looked for (", Assert.Single(use.Problems));
+            Assert.Null(use.Bytes);
+            Assert.Contains(use.Lines(), l => l.StartsWith($"Results are saved in {Dir}, whose size could not be read (", StringComparison.Ordinal));
+        }
+        finally { acl = plugins.GetAccessControl(); acl.RemoveAccessRule(rule); plugins.SetAccessControl(acl); }
+        using var next = CleanedByNew(old);
+        Assert.Equal(AccessSavedCleaning.Done, next.Cleaning);
+    }
+}
