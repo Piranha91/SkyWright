@@ -132,6 +132,21 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
 
     static readonly System.Text.RegularExpressions.Regex StaleName = new(@"^.+\.extract\.(\d+)-[0-9a-f]{32}\.saving$");
 
+    /// <summary>What a later look at a plugin file found that is not as it was, in one sentence (null: its size and time of last change are the
+    /// same). Its content is not read again.</summary>
+    public static string? Changed(string name, string full, long length, DateTime writtenUtc)
+    {
+        long now; DateTime at;
+        try { var info = new FileInfo(full); now = info.Length; at = info.LastWriteTimeUtc; }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        { return $"{name} is no longer at {full}, where this scan first read it; put it back or take it out of the load order, then run the scan again."; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return $"{name} could not be looked at again ({ex.Message.TrimEnd('.')}), so whether it is as this scan first read it is not known; check that the file can be read, then run the scan again."; }
+        const string check = "check that no other program is changing it, then run the scan again.";
+        return now != length ? $"{name} is {now:N0} bytes long, and it was {length:N0} when this scan first read it ({full}), so its content changed; {check}"
+             : at != writtenUtc ? $"{name} has another time of last change than when this scan first read it ({full}). Its size is the same, and its content was not compared again; {check}" : null;
+    }
+
     /// <summary>A cell record of a plugin whose extraction was loaded, by its place in the plugin: the plugin is opened when a
     /// walk first reads such a cell's navmeshes, and only when the file is still the one that was hashed.</summary>
     ICellGetter SavedCell(HeldPlugin was, string name, int place)
@@ -139,9 +154,7 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
         string full = was.Path;
         lock (_cells)
         {
-            var info = new FileInfo(full);
-            if (!info.Exists || info.Length != was.Length || info.LastWriteTimeUtc != was.WrittenUtc)
-                throw new InvalidDataException($"{name} changed on disk while this scan was reading it ({full}); run the scan again.");
+            if (Changed(name, full, was.Length, was.WrittenUtc) is { } changed) throw new InvalidDataException(changed);
             if (!_cells.TryGetValue(full, out var c))
                 _cells[full] = c = (PlacementExtract.CellRecords(Open(full)).Select(x => x.Cell).GetEnumerator(), new List<ICellGetter>());
             while (c.Seen.Count <= place && c.Next.MoveNext()) c.Seen.Add(c.Next.Current);

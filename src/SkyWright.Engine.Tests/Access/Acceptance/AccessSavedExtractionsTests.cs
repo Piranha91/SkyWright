@@ -6,6 +6,8 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
 using SkyWright.TestKit;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Xunit;
 
 namespace SkyWright.Engine.Tests.Access.Acceptance;
@@ -304,7 +306,8 @@ public class AccessSavedExtractionsTests
     }
 
     /// <summary>A loaded extraction reads a room's walking ground from the plugin later, and only while the file is the one that
-    /// was hashed: a plugin changed in between is refused in one sentence, never read as the old one.</summary>
+    /// was hashed: a plugin whose time of last change is another by then is refused in one sentence, never read as the old one.
+    /// Its content is not looked at again, and the sentence says so: here it did not change, for the scan holds the file.</summary>
     [Fact]
     public void A_plugin_changed_while_its_loaded_extraction_is_in_use_is_refused()
     {
@@ -319,11 +322,40 @@ public class AccessSavedExtractionsTests
             var e = r.Extract(path, name, scope);
             Assert.Equal((0, 1), (r.Reads, r.Loaded));
             int later = e.Cells.First(c => c.Later >= 0).Later;
-            File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+            var written = File.GetLastWriteTimeUtc(path);
+            Assert.IsType<IOException>(Record.Exception(() => File.AppendAllText(path, "x")));
+            File.SetLastWriteTimeUtc(path, written.AddMinutes(1));
             var ex = Record.Exception(() => e.LaterCell(later));
             Assert.True(ex is InvalidDataException, $"a plugin changed after it was hashed was read: {ex}");
-            Assert.Equal($"{name} changed on disk while this scan was reading it ({Path.GetFullPath(path)}); run the scan again.", ex.Message);
+            Assert.Equal($"{name} has another time of last change than when this scan first read it ({Path.GetFullPath(path)}). Its size is the same, and its content was not compared again; check that no other program is changing it, then run the scan again.", ex.Message);
         }
+    }
+
+    /// <summary>What a later look at a plugin file finds is said as what it was: nothing changed, only the time, the size, the file gone, or a
+    /// file that could not be looked at.</summary>
+    [Theory]
+    [InlineData("nothing", null)]
+    [InlineData("time", "P.esp has another time of last change than when this scan first read it (@). Its size is the same, and its content was not compared again; check that no other program is changing it, then run the scan again.")]
+    [InlineData("size", "P.esp is 4 bytes long, and it was 3 when this scan first read it (@), so its content changed; check that no other program is changing it, then run the scan again.")]
+    [InlineData("gone", "P.esp is no longer at @, where this scan first read it; put it back or take it out of the load order, then run the scan again.")]
+    [InlineData("denied", "P.esp could not be looked at again (Access to the path '@' is denied), so whether it is as this scan first read it is not known; check that the file can be read, then run the scan again.")]
+    public void A_later_look_at_a_plugin_file_says_what_it_found(string what, string? told)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(StoreDir(), "look")); string path = Path.Combine(folder.FullName, "P.esp");
+        File.WriteAllText(path, "abc");
+        var written = File.GetLastWriteTimeUtc(path);
+        void Deny(FileSystemInfo at, FileSystemRights right, bool on)
+        {
+            var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, right, AccessControlType.Deny);
+            if (at is DirectoryInfo d) { var a = d.GetAccessControl(); if (on) a.AddAccessRule(rule); else a.RemoveAccessRule(rule); d.SetAccessControl(a); }
+            else { var f = (FileInfo)at; var a = f.GetAccessControl(); if (on) a.AddAccessRule(rule); else a.RemoveAccessRule(rule); f.SetAccessControl(a); }
+        }
+        if (what == "time") File.SetLastWriteTimeUtc(path, written.AddMinutes(1));
+        if (what == "size") { File.WriteAllText(path, "abcd"); File.SetLastWriteTimeUtc(path, written); }
+        if (what == "gone") File.Delete(path);
+        if (what == "denied") { Deny(new FileInfo(path), FileSystemRights.ReadAttributes, true); Deny(folder, FileSystemRights.ListDirectory, true); }
+        try { Assert.Equal(told?.Replace("@", path), AccessPluginReads.Changed("P.esp", path, 3, written)); }
+        finally { if (what == "denied") { Deny(folder, FileSystemRights.ListDirectory, false); Deny(new FileInfo(path), FileSystemRights.ReadAttributes, false); } }
     }
 
     /// <summary>The ways another program puts new content at a plugin's path: into the file, or a new file in its place.</summary>
