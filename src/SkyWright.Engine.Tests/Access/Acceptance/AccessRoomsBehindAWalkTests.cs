@@ -334,6 +334,26 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.False(Directory.Exists(At(Store)));
     }
 
+    /// <summary>A run asked to compare the room tables with the walks compares every use, and says so; one that would compare none or only
+    /// some of them is refused.</summary>
+    [Fact]
+    public void Comparing_the_walks_covers_every_use_or_is_refused()
+    {
+        WriteOutdoors(false, false);
+        string Refused(params string[] more) => Assert.Throws<Xunit.Sdk.TrueException>(() => Run("--check", "cmp", ["--diagnostic-calibration", "--compare-walks", .. more])).Message;
+        Assert.Contains("exit 2: npcaccessprobe could not finish: --compare-walks compares nothing in a run that may stop at a budget; leave out --budget", Refused("--budget", "100000"));
+        // every room of this scan has a saved result that would be used, so none would be compared
+        Scan("out", Saved(Evaluated));
+        Assert.All(Scan("out", Saved(Evaluated)).Reused.Values, Assert.True);
+        Assert.Contains("exit 2: npcaccessprobe could not finish: --compare-walks compares only what this run checks, and a saved result is not checked; leave out --saved-results", Refused(Saved(Evaluated)));
+        foreach (string only in new[] { "--inputs-only", "--rooms-only" })
+            Assert.Contains($"exit 2: npcaccessprobe could not finish: --compare-walks compares the answers of a check, and {only} runs none; leave out one of them", Refused([.. Evaluated, only]));
+        string said = Run("--check", "cmp", ["--diagnostic-calibration", "--compare-walks", .. Evaluated]);
+        int uses = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At("cmp", "npc-access.json")))!.Uses.Count;
+        Assert.True(uses > 0);
+        Assert.Contains($"room tables and walks compared for {uses} of {uses} uses: the same answers", said);
+    }
+
     void OnDisk(Scene s, FixturePlugin sel, FixturePlugin? between = null)
     {
         foreach (var d in new[] { "instance", "game" }) if (Directory.Exists(At(d))) Directory.Delete(At(d), true);

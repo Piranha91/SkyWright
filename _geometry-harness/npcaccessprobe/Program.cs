@@ -55,7 +55,8 @@ using SkyWright.RunLog;
 //              later scan parses only plugins whose bytes changed; it implies --setups shared
 //   --saved-verify  with --saved-results: judge every room afresh and say whether each result is byte-equal to the saved one
 //   --no-room-table  answer each use by walking from every start instead of from its room's table (the same answers, slower)
-//   --compare-walks  do both and stop where any answer differs
+//   --compare-walks  do both for every use of the run and stop where any answer differs; not with --budget, --saved-results,
+//              --inputs-only or --rooms-only, which would leave uses out of the comparison
 //   --input-shares  also count, per judged room, the walking-ground samples whose surroundings differ between the setups
 //   --every-room-outdoors  weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to
 //              the target: the slow run the narrowed one is compared with; it may leave a use open that the check settles, so it does
@@ -232,6 +233,13 @@ try
     if (!check && (values.ContainsKey("--heartbeat") || values.ContainsKey("--budget"))) throw new InvalidDataException("--heartbeat and --budget go with --check; leave them out of this run.");
     if (extra.Count > 0 && !check) throw new InvalidDataException($"{extra.First()} goes with --check; leave it out of this run.");
     if (extra.Contains("--compare-walks") && extra.Contains("--no-room-table")) throw new InvalidDataException("--compare-walks compares the room table with the walks, so it cannot go with --no-room-table; leave one out.");
+    // a comparison that covers no use, or some of them, is not given as one
+    if (extra.Contains("--compare-walks"))
+    {
+        if (values.ContainsKey("--budget")) throw new InvalidDataException("--compare-walks compares nothing in a run that may stop at a budget; leave out --budget.");
+        if (values.ContainsKey("--saved-results")) throw new InvalidDataException("--compare-walks compares only what this run checks, and a saved result is not checked; leave out --saved-results.");
+        if (inputsOnly || roomsOnly) throw new InvalidDataException($"--compare-walks compares the answers of a check, and {(inputsOnly ? "--inputs-only" : "--rooms-only")} runs none; leave out one of them.");
+    }
     string setups = values.GetValueOrDefault("--setups") ?? (values.ContainsKey("--saved-results") ? "shared" : "separate");
     if (setups is not ("separate" or "shared")) throw new InvalidDataException($"--setups takes separate or shared, not '{setups}'.");
     if (!check && values.ContainsKey("--setups")) throw new InvalidDataException("--setups goes with --check; leave it out of this run.");
