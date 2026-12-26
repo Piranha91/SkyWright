@@ -236,6 +236,61 @@ public class AccessWallPerObjectTests
         Assert.Equal((s.Name(wardrobe), "65", s.Name(bed)), (o.Reason.Parts["object"], o.Reason.Parts["depth"], o.Reason.Parts["target"]));
     }
 
+    /// <summary>How deep a solid is across the way takes a walk over the room's steps. It is measured only where a solid may close the way: where the
+    /// bed is come to already (the wardrobe stands aside) nothing closes it. The scan's time is asked in that walk too.</summary>
+    [Theory]
+    [InlineData(256f, true)]
+    [InlineData(60f, false)]
+    public void How_deep_a_solid_is_is_measured_only_where_it_may_close_the_way(float wardrobeY, bool measured)
+    {
+        var (s, bed, mod, _) = Room(measured ? "Wo11" : "Wo12", wardrobeY, sides: "Left, Right");
+        using var _s = s;
+        static bool Here() => Environment.StackTrace.Contains("DepthAcrossWay", StringComparison.Ordinal);
+        bool inside = false;
+        AccessOutcome Said(Func<bool> stop) => ByRoom(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { Stop = stop })).Outcome;
+        var whole = Said(() => { inside |= Here(); return false; });
+        Assert.Equal(measured, inside);
+        Assert.Equal(measured ? NotAssessedCode.NpcWayClosedUnmeasured : NotAssessedCode.EntrySideSenseUnmeasured, whole.Reason!.Code);
+        if (!measured) return;
+        // time that ends there, or in the walk past a solid: nothing is said of the wardrobe, which was not worked out to the end
+        foreach (var walk in new[] { "DepthAcrossWay", "PastSolid" })
+        {
+            var cut = Said(() => Environment.StackTrace.Contains(walk, StringComparison.Ordinal));
+            Assert.True(cut.Reason!.Code == NotAssessedCode.RunBudgetReached, walk + ": " + cut.Reason);
+            Assert.False(cut.Reason.Parts.ContainsKey("object"));
+            Assert.Empty(cut.AlsoWithheldBy);
+        }
+    }
+
+    /// <summary>Whether the navmesh joins up toward a use takes a walk that reads every step of the room from the collision. A low beam across the way ends the
+    /// narrow-margin walk for want of head room, which is said whatever that walk finds: no step is read. Where the wardrobe closes the way the steps are read.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void No_step_is_read_to_tell_whether_the_navmesh_joins_up_where_the_head_room_ends_the_walk(bool beam)
+    {
+        var (s, chair, mod, _) = Room(beam ? "Wo13" : "Wo14", beam ? 60f : 256f);
+        using var _s = s;
+        if (beam) s.L(s.F.Master.Solid(chair.Room!, new Vector3(720, s.Depth / 2, 300), new Vector3(32, s.Depth, 16)), "beam");
+        var grounds = new List<AccessNpcGround>();
+        var o = ByRoom(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { GroundBuilt = grounds.Add })).Outcome;
+        int read = grounds.Sum(g => g.StepsRead);
+        if (beam)
+        {
+            // what the check was given: a place by the chair the narrow-margin body stands at, not come to by it, and come to by the wide-margin one
+            var g = grounds[0];
+            var from = g.Near(new Vector3(200, 256, 0), 24, 64);
+            var strict = g.Reach(from, AccessPass.Strict); var generous = g.Reach(from, AccessPass.Generous);
+            var goal = g.Near(chair.Position with { Y = chair.Position.Y - 64 }, 24, 64).Where(k => g.Reach([k], AccessPass.Strict).Contains(k)).ToList();
+            Assert.NotEmpty(strict);
+            Assert.NotEmpty(goal);
+            Assert.DoesNotContain(goal, strict.Contains);
+            Assert.Contains(goal, generous.Contains);
+        }
+        Assert.Equal(beam ? NotAssessedCode.NpcHeadRoomUnmeasured : NotAssessedCode.NpcWayClosedUnmeasured, o.Reason!.Code);
+        if (beam) Assert.Equal(0, read); else Assert.True(read > 0);
+    }
+
     /// <summary>What closes a way is asked of every solid beside it, for every use of the room. The steps of the room are read from the collision
     /// once, whichever solid is asked about and however often, and each solid still gets its own answer.</summary>
     [Theory]

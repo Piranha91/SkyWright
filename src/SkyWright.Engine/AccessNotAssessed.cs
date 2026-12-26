@@ -175,12 +175,13 @@ public sealed record NotAssessedReason
         var want = Placeholders(code);
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if ((MeasuredStillOpen.ContainsKey(code) || SaidByTheLab.Contains(code)) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
+        if (code == NotAssessedCode.NpcWallUnmeasured && dict.ContainsKey(AtUsePart)) want.Add(AtUsePart);
         (string, string)? form = null;
         if (!want.SetEquals(dict.Keys))
         {
             // another form of the code, chosen by exactly the values it was given
-            string[] beside = [HeldPart, "passed", "refused"];
-            bool bed = dict.ContainsKey("furniture") && want.Overlaps(beside);
+            string[] beside = [HeldPart, "passed", "refused", AtUsePart];
+            bool bed = (dict.ContainsKey("furniture") || dict.ContainsKey("floor") || dict.ContainsKey(AtUsePart)) && want.Overlaps(beside);
             form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(bed ? dict.Keys.Except(beside) : dict.Keys));
             if (form is null)
                 throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
@@ -220,6 +221,21 @@ public sealed record NotAssessedReason
     public bool Equals(NotAssessedReason? other) => other is not null && other.Code == Code && other.Parts.Count == Parts.Count
                                                     && Parts.All(p => other.Parts.TryGetValue(p.Key, out var v) && v == p.Value);
     public override int GetHashCode() => HashCode.Combine(Code, Sentence);
+
+    /// <summary>What is said of a solid met on a way that also stands where the use is entered.</summary>
+    public const string AlsoAtUse = "It is also in the way right where the use is entered. ";
+
+    /// <summary>The one reason two walks give for the same thing, or null where they are two: equal, or the same solid with the same measurements named once as met on a way and once right at the
+    /// use, which keeps both. The solid is told apart by its reference, which <c>object</c> holds beside the name, never by the sentence; another measurement of it is another reason.</summary>
+    internal static NotAssessedReason? One(NotAssessedReason a, NotAssessedReason b)
+    {
+        if (a.Equals(b)) return a;
+        if (a.Code != NotAssessedCode.NpcWallUnmeasured || b.Code != a.Code) return null;
+        static HashSet<KeyValuePair<string, string>> Measured(NotAssessedReason r) => r.Parts.Where(p => p.Key is not ("met" or AtUsePart)).ToHashSet();
+        if (!Measured(a).SetEquals(Measured(b)) || (a.Parts.GetValueOrDefault("met") ?? b.Parts.GetValueOrDefault("met")) is not { } met) return null;
+        if (!a.Parts.ContainsKey(AtUsePart) && !b.Parts.ContainsKey(AtUsePart)) return null;
+        return Of(a.Code, [.. Measured(a).Select(p => (p.Key, p.Value)), ("met", met.StartsWith(AlsoAtUse, StringComparison.Ordinal) ? met : AlsoAtUse + met), (AtUsePart, AtUse)]);
+    }
     public override string ToString() => $"{Code}: {Sentence}";
 
     static readonly Regex Placeholder = new(@"\{([a-z]+)\}", RegexOptions.CultureInvariant);
@@ -247,6 +263,35 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = [(
             "The way to {target} crosses thin triangles of the navmesh at {place}, which this check can miss: it looks at one spot every 16 units. How wide the navmesh is there could not be measured: it is too narrow for this check, or it folds or crosses over itself there.",
             "Whether NPCs cross there depends on the game's pathfinding.")],
+        // the floor was read at every unit of the break; a result saved before that was done for the break's own floor has no such part and says nothing of it
+        [NotAssessedCode.NpcGapUnmeasured] = [(
+            "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it, and the floor {floor}.",
+            "Whether NPCs walk across a break that long depends on the game's pathfinding."), (
+            "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it, and {pit}.",
+            OpenPit), (
+            "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it, and {raised}.",
+            "Whether NPCs walk across a break that long, over something that high, depends on the game's pathfinding."), (
+            "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it, and {high}.",
+            OpenTall), (
+            "The navmesh on the way to {target} now has {count} breaks at {place}, one after the other where this check crosses them, {width} units in all. {breaks}.",
+            "{open}"), (
+            "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it. The model of {object} from {mod} ({file}) could not be read ({why}); the size its record states takes in part of that break.",
+            "Whether there is a floor for NPCs to cross on depends on the shape of that object.")],
+        // an object that keeps the walk from its room with no navmesh under it, or with none that could be looked for: not said to stand on any
+        [NotAssessedCode.NpcWallUnmeasured] = [(
+            "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; no navmesh was found under the line down its middle.",
+            OpenBeside), (
+            "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; how much of the navmesh it stands on could not be measured, because {why}.",
+            OpenBeside), (
+            "{object} from {mod} now stands across {width} units of the navmesh on the way to {target}, and the navmesh under it is still there. {met}.",
+            OpenPast), (
+            "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; no navmesh was found under the line down its middle. {met}.",
+            OpenBeside), (
+            "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; how much of the navmesh it stands on could not be measured, because {why}. {met}.",
+            OpenBeside)],
+        [NotAssessedCode.NpcNavmeshMissing] = [(
+            "The navmesh of {place} does not join up on the way to {target}, and how long the break is could not be measured: {why}.",
+            "Whether NPCs walk over floor with no navmesh depends on the game's pathfinding.")],
         [NotAssessedCode.ShapeUnboundedInCell] = [(Unsized,
             "NPCs cannot get to {target} now. Whether they got there {then} is not known, because that object could not be read.")],
         [NotAssessedCode.LayerUnmeasured] = [(
@@ -266,6 +311,66 @@ public sealed record NotAssessedReason
             "The nearest navmesh to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s], is {distance} units from [it|them].",
             "Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")],
     };
+
+    /// <summary>The floor of a <see cref="NotAssessedCode.NpcGapUnmeasured"/> whose floor was read at every unit of the break.</summary>
+    public const string FloorAllAlong = "is still there all along it";
+    public const string OpenBreaks = "Whether NPCs walk across those breaks depends on the game's pathfinding.";
+    public const string OpenRaised = "Whether NPCs walk across those breaks, over something that high, depends on the game's pathfinding.";
+    const string OpenPast = "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid.";
+
+    /// <summary>What is known of a solid named because it stops the walk where the walk first ends on one way toward the use: no walk was made without it.</summary>
+    public const string OneWayTried = "This check met it on one way there. It looked at that way with every object in place, so something else could still block it if this one were moved";
+    /// <summary>The same of a solid whose record in force is that of the plugin that made the room.</summary>
+    public const string OneWayTriedOwn = "It is the room's own: its record is that of the plugin that made the room. " + OneWayTried;
+
+    /// <summary>The same of a solid an earlier scan named: which way it was met on was not saved.</summary>
+    public const string EarlierTried = "An earlier scan named it where the walk stopped, and looked at no way with it moved, so something else could still block the way if this one were moved";
+    /// <summary>The part that says a solid stands right where the use is entered, or between that place and the ground NPCs get to: kept in the saved result, in no sentence.</summary>
+    public const string AtUsePart = "at", AtUse = "the use";
+
+    public const string OpenBeside = "Whether NPCs pass beside it depends on how close to an object the game lets them walk.";
+    /// <summary>Why it is not measured what navmesh an object stands on.</summary>
+    public const string WhyNoOutline = "its collision has no outline on the ground", WhyTooSmall = "it is smaller than the 1 unit between the places this check looks at";
+    public const string OpenTall = "Whether NPCs get past what stands there depends on the game's pathfinding.";
+    public const string OpenPit = "Whether NPCs get across depends on what carries them there: this check follows an NPC over a break only where it has read a floor at walking height.";
+    public const string OpenShape = "Whether there is a floor for NPCs to cross on depends on the shape of each object that could not be read.";
+
+    /// <summary>Several breaks one after the other on the line this check crosses them on, each with its own length and what lies under it.</summary>
+    public static string BreaksSaid(IReadOnlyList<AccessNpcGround.PitFloor> all, Func<int, string> unread, Func<int, string> name)
+    {
+        static string Units(int n) => n == 1 ? "1 unit" : FormattableString.Invariant($"{n} units");
+        return string.Join(". ", all.Select((b, i) => (i == 0 ? "The first is " : $"After {Units(b.After)} of navmesh the next is ") + $"{Units(b.Width)} long, and "
+            + (b.Unread is { } r ? $"the model of {unread(r)}; the size its record states takes in part of that break" : PitPart(b, name) is { } part ? part.Item2 : "the floor " + FloorAllAlong)));
+    }
+
+    /// <summary>What was found under a break without floor within a step of the way: how far down the next floor is, or that there is none.</summary>
+    /// <summary>Beside it, what stands in the break with the height of its top. The part's name chooses the form, so what is still open: a floor that is missing, else a solid higher
+    /// than the step, else a top within it. Null where the floor is there all along.</summary>
+    public static (string, string)? PitPart(AccessNpcGround.PitFloor b, Func<int, string> name)
+    {
+        static string Heights(float a, float z) => MathF.Round(a) == MathF.Round(z) ? FormattableString.Invariant($"{MathF.Round(a)}") : FormattableString.Invariant($"{MathF.Round(a)} to {MathF.Round(z)}");
+        string Along(int n) => n >= b.Width ? "all of it" : FormattableString.Invariant($"{n} of them");
+        var said = new List<string>();
+        if (b.Missing > 0) said.Add(Pit(b));
+        if (b.Tall > 0)
+            said.Add($"along {Along(b.Tall)} {name(b.By[0])}{(b.By.Count == 1 ? " is" : FormattableString.Invariant($" and {b.By.Count - 1} more {(b.By.Count == 2 ? "object" : "objects")} are"))} in the way, with a top {Heights(b.TallLow, b.TallHigh)} units above walking height, where this check takes steps of {(b.StepLimitIn ? "up to" : "less than")} {MathF.Round(b.StepLimit)}");
+        if (b.Raised > 0) said.Add($"along {Along(b.Raised)} there is something solid with its top {Heights(b.Low, b.High)} units above walking height");
+        if (said.Count == 0) return null;
+        if (b.Missing == 0 && b.Tall + b.Raised < b.Width) said.Add("a floor was read along the rest");
+        return (b.Missing > 0 ? "pit" : b.Tall > 0 ? "high" : "raised", string.Join("; ", said));
+    }
+
+    static string Pit(AccessNpcGround.PitFloor pit)
+    {
+        string along = pit.Missing >= pit.Width ? "all of it" : FormattableString.Invariant($"{pit.Missing} of them");
+        if (pit.Nearest is not { } near) return $"no floor was found along {along}, at any depth";
+        string deep = MathF.Round(near) == MathF.Round(pit.Furthest!.Value) ? FormattableString.Invariant($"{MathF.Round(near)}") : FormattableString.Invariant($"{MathF.Round(near)} to {MathF.Round(pit.Furthest.Value)}");
+        return $"no floor at walking height was found along {along}; " + (pit.NoneAtAll == 0 ? $"the floor there is {deep} units lower"
+            : FormattableString.Invariant($"along {pit.Missing - pit.NoneAtAll} of those there is one {deep} units lower, and along {pit.NoneAtAll} none at any depth"));
+    }
+
+    /// <summary>Why no break is measured where the navmesh does not join up.</summary>
+    public const string WhyNoStraightWay = "no straight way across the break without something in it was found";
 
     /// <summary>The part, for the reasons above, that says the target is a bed.</summary>
     public static (string, string)[] ForABed(bool bed) => bed ? [("furniture", "bed")] : [];
@@ -335,7 +440,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcGapUnmeasured] = ("a break in the navmesh on the way to {target}", "width", "whether NPCs can cross it"),
         [NotAssessedCode.RemovedLinkOnly] = ("a removed navmesh link on the way to {target}", "place or mod", "where the link was or which mod removed it"),
         [NotAssessedCode.NpcNavmeshMissing] = ("a stretch with no navmesh on the way to {target}", "calibration", "what the lab saw NPCs do there"),
-        [NotAssessedCode.NpcWallUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "width", "how much of the navmesh it covers"),
+        [NotAssessedCode.NpcWallUnmeasured] = ("{object} in the way to {target}", "width", "how much of the navmesh it covers"),
         [NotAssessedCode.NpcWayClosedUnmeasured] = ("{object} standing across the whole of the only way to {target}", "depth", "how deep it is along the way"),
         [NotAssessedCode.NpcStepUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs step up it"),
         [NotAssessedCode.NpcDeepTopUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs climb onto its top"),
@@ -408,7 +513,11 @@ public sealed record NotAssessedReason
     {
         if (Enum.TryParse<NotAssessedCode>(code, out var c) && Enum.IsDefined(c) && c != NotAssessedCode.EarlierScanWithoutValues)
         {
-            try { return Of(c, parts.Select(p => (p.Key, p.Value)).ToArray()); }
+            // the 0 an earlier version saved here also stood for an object it had measured nothing of
+            bool zero = c == NotAssessedCode.NpcWallUnmeasured && parts.GetValueOrDefault("width") == "0";
+            // a solid saved before the result told on what ground it is named
+            bool untold = c == NotAssessedCode.NpcWallUnmeasured && !parts.ContainsKey("met") && !parts.ContainsKey(AtUsePart);
+            try { if (!zero) return Of(c, [.. parts.Select(p => (p.Key, p.Value)), .. untold ? new[] { ("met", EarlierTried) } : []]); }
             catch (ArgumentException) { }
             if (EarlierReadings.TryGetValue(c, out var e))
             {
@@ -531,8 +640,8 @@ public sealed record NotAssessedReason
             "In {place}, {tried} combinations of the {changes} changes on the way to {target} were undone and measured, the last of them in a larger search of {place} on its own, and none of them brought {target} back.",
             "Which change keeps {target} out of reach depends on larger combinations of those changes."),
         [NotAssessedCode.NpcGapUnmeasured] = (
-            "The navmesh on the way to {target} now has a {width}-unit break at {place}, on a floor that is still there.",
-            "Whether NPCs walk across a break that wide depends on the game's pathfinding."),
+            "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it.",
+            "Whether NPCs walk across a break that long depends on the game's pathfinding."),
         [NotAssessedCode.RemovedLinkOnly] = (
             "{mod} removed the stored link between two navmesh triangles at {place} on the way to {target}; the two triangles still touch and the floor under them is still there.",
             "Whether NPCs going about their own routines still cross there depends on whether the game's pathfinding needs that link; in the lab a removed link alone did not stop an NPC sent across by command."),
@@ -769,6 +878,10 @@ public static class NotAssessedOrder
             if (!steps.Contains(w.Step)) throw new ArgumentException($"the step {w.Step} is not a step of a {c} use");
             if (w.Reason is null) throw new ArgumentException($"a report at the step {w.Step} names no reason");
         }
+        // two walks may name the same thing: it is one report
+        for (int i = 0; i < all.Count; i++)
+            for (int j = all.Count - 1; j > i; j--)
+                if (all[i].Step == all[j].Step && NotAssessedReason.One(all[i].Reason, all[j].Reason) is { } one) { all[i] = (all[i].Step, one); all.RemoveAt(j); }
         return all.OrderBy(w => steps.IndexOf(w.Step))
                   .ThenBy(w => NamesSpecific(w.Reason) ? 0 : 1)
                   .ThenBy(w => Rank(w.Reason.Code))

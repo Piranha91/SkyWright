@@ -63,7 +63,7 @@ public class AccessCase1StrandedChairsTests
                      .Totals(1, 20, 20, 0), run);
         else
             s.Check(half, new Expect().Warnings(0)
-                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, [("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId), .. Held(cal, AccessBehaviours.NpcWalkingGroundGap)]))).ToArray()),
+                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, [("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId), ("floor", NotAssessedReason.FloorAllAlong), .. Held(cal, AccessBehaviours.NpcWalkingGroundGap)]))).ToArray()),
                     run, Show.Warnings | Show.NpcUses);
     }
 
@@ -190,7 +190,7 @@ public class AccessCase2CupboardTests
         }
         else
             s.Check(half, new Expect().Warnings(0)
-                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, [("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId), .. Held(cal, AccessBehaviours.NpcWalkingGroundGap)]))).ToArray()),
+                     .Npc(20, chairs.Select(c => (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcGapUnmeasured, [("target", s.Name(c)), ("width", "64"), ("place", hall.EditorId), ("floor", NotAssessedReason.FloorAllAlong), .. Held(cal, AccessBehaviours.NpcWalkingGroundGap)]))).ToArray()),
                     run, Show.Warnings | Show.NpcUses);
     }
 

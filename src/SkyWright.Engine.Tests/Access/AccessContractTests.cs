@@ -119,9 +119,9 @@ public class AccessContractTests
     public void The_plan_sentences_read_as_written()
     {
         // plan 11.1's gap example (its lab clause is left out: plan 11.6 does not record that result)
-        Assert.Equal("The navmesh on the way to chair07 now has a 64-unit break at Hall, on a floor that is still there. " +
-                     "Whether NPCs walk across a break that wide depends on the game's pathfinding.",
-            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "chair07"), ("width", "64"), ("place", "Hall")).Sentence);
+        Assert.Equal("The navmesh on the way to chair07 now has a break at Hall, 64 units long where this check crosses it, and the floor is still there all along it. " +
+                     "Whether NPCs walk across a break that long depends on the game's pathfinding.",
+            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "chair07"), ("width", "64"), ("place", "Hall"), ("floor", "is still there all along it")).Sentence);
         // plan 11.1's shape example
         Assert.Equal("The collision shape of Rock (000B01:AxRock.esp) (meshes\\rock.nif) could not be read (no file at that path is in this load order), " +
                      "and the only way to chair01 found in this load order passes it. Whether that way is open depends on that shape.",

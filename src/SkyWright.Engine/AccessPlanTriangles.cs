@@ -42,6 +42,18 @@ public sealed class AccessPlanTriangles
 
     bool Holds(int i, Vector2 p) { Tested++; return AccessNpcGround.InPlan(_t[i].A, _t[i].B, _t[i].C, p.X, p.Y); }
 
+    /// <summary>Whether a point lies over a triangle that is between two heights there: navmesh over or under them is another floor's.</summary>
+    public bool Contains(Vector2 p, float low, float high) => Contains(p, z => z >= low && z <= high);
+
+    /// <summary>Whether a point lies over a triangle whose height there is one of those asked for.</summary>
+    public bool Contains(Vector2 p, Func<float, bool> height)
+    {
+        bool There(int i) => Holds(i, p) && height(AccessNpcGround.HeightOver(_t[i].A, _t[i].B, _t[i].C, p.X, p.Y));
+        if (_near.TryGetValue((At(p.X), At(p.Y)), out var near)) foreach (int i in near) if (There(i)) return true;
+        foreach (int i in _always) if (There(i)) return true;
+        return false;
+    }
+
     public bool Contains(Vector2 p)
     {
         if (_near.TryGetValue((At(p.X), At(p.Y)), out var near)) foreach (int i in near) if (Holds(i, p)) return true;

@@ -46,6 +46,32 @@ public class AccessNavmeshBreakTests
         Assert.Contains("which of the two an NPC already in the room resembles is being measured", said, StringComparison.Ordinal);
     }
 
+    /// <summary>The two pieces lie corner to corner over a floor that has a pit between them, so no floor leads from one to the other and no straight line crosses the pit.
+    /// A crate stands beside what NPCs walk, on no way to the chair: what is said is that the navmesh does not lead there, and nothing of the crate.</summary>
+    [Fact]
+    public void A_crate_beside_the_walk_is_not_named_where_the_navmesh_does_not_lead_to_the_use()
+    {
+        using var s = new Scene("Nb8");
+        var hall = s.BuildHall(pitX: (320, 640));
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+        var mod = s.F.Plugin("Mod");
+        mod.Navmesh(hall, s.HallNavWithDoor((x, y) => !(x < 512 && y < 320 || x > 512 && y > 384)));
+        var crate = s.L(mod.Solid(hall, new Vector3(200, 100, 0), new Vector3(64, 64, 100)), "crate");
+        var grounds = new List<AccessNpcGround>();
+        var o = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { GroundBuilt = grounds.Add })
+            .Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)).Outcome;
+        // what the check was given: the crate is what stops the walk at an edge, and the chair's piece is not joined to it with every solid gone
+        var g = grounds.First(x => x.Scene.Refs.Any(r => r.Key == crate.Key));
+        var walked = g.Reach(g.Near(new Vector3(100, 240, 0), 24, 64), AccessPass.Strict);
+        var there = g.Near(new Vector3(960, 400, 0), 100, 64);
+        Assert.Contains(g.Scene.Refs.Single(r => r.Key == crate.Key).Index, g.FrontierSolids(walked, AccessPass.Strict, null));
+        Assert.NotEmpty(there);
+        Assert.True(g.CutsOff(-1, walked, there));
+        var said = o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!).ToList();
+        Assert.Equal((NotAssessedCode.NpcNavmeshMissing, NotAssessedReason.WhyNoStraightWay), (o.Reason!.Code, o.Reason.Parts.GetValueOrDefault("why")));
+        Assert.DoesNotContain(said, r => r.Parts.TryGetValue("object", out var named) && named.Contains(s.Name(crate), StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_same_break_with_a_wall_across_the_floor_is_a_loss()
     {
