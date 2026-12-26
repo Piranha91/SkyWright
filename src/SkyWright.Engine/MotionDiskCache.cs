@@ -41,6 +41,8 @@ public sealed class MotionDiskCache
     // number of small files without scanning the whole cache on each write.
     const int MaxBytes = 32 * 1024 * 1024;
     /// <summary>This version's folder in the cache folder. A new version gets another, and removes this one's files by their own names.</summary>
+    /// <remarks>A build's entries are of no use to another build and do not say whose they are. An owner of a cache folder that wants to
+    /// retire them gives each build a folder of its own (<see cref="BuildOf"/>).</remarks>
     public const string FolderName = "motion-v2";
     const int MaxDependencies = 4096;
     readonly int bucketBytes, bucketFiles;
@@ -82,6 +84,35 @@ public sealed class MotionDiskCache
         return string.IsNullOrWhiteSpace(local) ? null : new(Path.Combine(local, "SkyWright"));
     }
 
+    /// <summary>The builds an answer rests on: the one place the entry's key and <see cref="BuildOf"/> take them from.</summary>
+    readonly record struct Builds(Guid Engine, Guid Core, Guid Parser, Guid Caller, string Runtime)
+    {
+        public static Builds Of(System.Reflection.Module caller) => new(typeof(MotionDiskCache).Module.ModuleVersionId, typeof(SkyWright.Core.AssetResolver).Module.ModuleVersionId,
+            typeof(NiflySharp.NifFile).Module.ModuleVersionId, caller.ModuleVersionId, Environment.Version.ToString());
+    }
+
+    /// <summary>A name for the builds whose answers <paramref name="caller"/> can use, 16 lower-case hex digits: another build of it, of the
+    /// engine or of what the engine reads with gives another name.</summary>
+    public static string BuildOf(System.Reflection.Module caller) => Hash(JsonSerializer.SerializeToUtf8Bytes(Builds.Of(caller)))[..16].ToLowerInvariant();
+
+    const string Lease = ".writer";
+    enum Kind { Other, Entry, Unfinished }
+
+    /// <summary>What a file of the bucket <paramref name="bucket"/> is, by its name.</summary>
+    static Kind KindOf(char bucket, string name) =>
+        name.Length < 68 || name[0] != bucket || name.AsSpan(0, 64).ContainsAnyExcept("0123456789ABCDEF") ? Kind.Other
+        : name.Length == 105 && name.AsSpan(64, 5).SequenceEqual(".bin.") && Guid.TryParseExact(name.AsSpan(69, 32), "N", out _) && name.EndsWith(".tmp", StringComparison.Ordinal) ? Kind.Unfinished
+        : name.Length == 68 && name.EndsWith(".bin", StringComparison.Ordinal) ? Kind.Entry : Kind.Other;
+
+    /// <summary>Whether <paramref name="path"/> ends as the files this cache writes do: a version's folder, a bucket, and in it an entry, one that was
+    /// not finished or the bucket's lease.</summary>
+    public static bool IsOwnFile(string path)
+    {
+        var at = path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return at.Length >= 3 && at[^3].StartsWith("motion-v", StringComparison.Ordinal) && at[^2].Length == 1 && "0123456789ABCDEF".Contains(at[^2][0])
+            && (at[^1] == Lease || KindOf(at[^2][0], at[^1]) != Kind.Other);
+    }
+
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     sealed record Entry<T>(string Key, Dictionary<string, string?> Inputs, T Value);
     static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
@@ -100,14 +131,12 @@ public sealed class MotionDiskCache
         string key;
         try
         {
+            var builds = Builds.Of(compute.Method.Module);
             key = Hash(JsonSerializer.SerializeToUtf8Bytes(new
             {
                 operation, nif = Hash(nif), parameters, resolver = read != null, type = typeof(T).FullName,
-                engine = typeof(MotionDiskCache).Module.ModuleVersionId,
-                core = typeof(SkyWright.Core.AssetResolver).Module.ModuleVersionId,
-                parser = typeof(NiflySharp.NifFile).Module.ModuleVersionId,
-                caller = compute.Method.Module.ModuleVersionId,
-                runtime = Environment.Version.ToString(), culture = System.Globalization.CultureInfo.CurrentCulture.Name
+                engine = builds.Engine, core = builds.Core, parser = builds.Parser, caller = builds.Caller,
+                runtime = builds.Runtime, culture = System.Globalization.CultureInfo.CurrentCulture.Name
             }, Json));
         }
         catch (Exception ex) when (Unavailable(ex))
@@ -180,7 +209,7 @@ public sealed class MotionDiskCache
 
     FileStream? TryLease(string bucket)
     {
-        try { return new FileStream(Path.Combine(bucket, ".writer"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
+        try { return new FileStream(Path.Combine(bucket, Lease), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None); }
         catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020)) // ERROR_SHARING_VIOLATION
         {
             Interlocked.Increment(ref busy);
@@ -199,16 +228,14 @@ public sealed class MotionDiskCache
         foreach (var file in new DirectoryInfo(bucket).EnumerateFiles())
         {
             string name = file.Name;
-            if (name.Length < 68 || name[0] != key[0] || name.AsSpan(0, 64).ContainsAnyExcept("0123456789ABCDEF") ||
-                (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-            if (name.Length == 105 && name.AsSpan(64, 5).SequenceEqual(".bin.") &&
-                Guid.TryParseExact(name.AsSpan(69, 32), "N", out _) && name.EndsWith(".tmp", StringComparison.Ordinal))
+            var kind = KindOf(key[0], name);
+            if (kind == Kind.Other || (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+            if (kind == Kind.Unfinished)
             {
                 file.Delete(); // left behind by an interrupted publisher
                 continue;
             }
-            if (name.Length != 68 || !name.EndsWith(".bin", StringComparison.Ordinal) ||
-                name.AsSpan(0, 64).SequenceEqual(key)) continue;
+            if (name.AsSpan(0, 64).SequenceEqual(key)) continue;
             total += file.Length;
             files.Add(file);
         }

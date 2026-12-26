@@ -3,7 +3,7 @@ using Xunit;
 namespace SkyWright.Engine.Tests;
 
 [Trait("tier", "unit")]
-public sealed class MotionDiskCacheTests : IDisposable
+public sealed class MotionDiskCacheTests(Xunit.Abstractions.ITestOutputHelper output) : IDisposable
 {
     readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("sw-motion-test-");
     MotionDiskCache Cache() => new(directory.FullName);
@@ -210,5 +210,78 @@ public sealed class MotionDiskCacheTests : IDisposable
         Assert.Equal(new string('a', 128), Get());
         Assert.True(disk.Hits >= 1);
         Assert.Empty(directory.GetFiles("*.tmp", SearchOption.AllDirectories));
+    }
+
+    static string Sha(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    static Guid Module(Type t) => t.Module.ModuleVersionId;
+    string OnlyEntry() => Path.GetFileNameWithoutExtension(Assert.Single(Directory.GetFiles(directory.FullName, "*.bin", SearchOption.AllDirectories)));
+
+    /// <summary>The key of an entry, written out here apart from the cache: the call, the model and the builds that made the answer. Every
+    /// user of the cache keeps its entries only while this stays.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEntryKeepsItsKey(bool resolver)
+    {
+        const string nif = "039058C6F2C0CB492C533B0A4D14EF77CC0F78ABCCCED5287D84A1A2011CFB81";   // the SHA-256 of the bytes 1, 2, 3
+        Assert.Equal("ab", Cache().GetOrCompute("pinned", [1, 2, 3], new { frames = 4, name = "x" }, resolver ? _ => null : null, _ => "ab", _ => true));
+        string builds = $"\"engine\":\"{Module(typeof(MotionDiskCache))}\",\"core\":\"{Module(typeof(SkyWright.Core.AssetResolver))}\",\"parser\":\"{Module(typeof(NiflySharp.NifFile))}\",\"caller\":\"{Module(typeof(MotionDiskCacheTests))}\",\"runtime\":\"{Environment.Version}\"";
+        Assert.Equal(Sha($"{{\"operation\":\"pinned\",\"nif\":\"{nif}\",\"parameters\":{{\"frames\":4,\"name\":\"x\"}},\"resolver\":{(resolver ? "true" : "false")},\"type\":\"System.String\",{builds},\"culture\":\"{System.Globalization.CultureInfo.CurrentCulture.Name}\"}}"), OnlyEntry());
+    }
+
+    /// <summary>The name of a caller's build stands for the same builds as the key, all of them and nothing else.</summary>
+    [Fact]
+    public void ABuildsNameStandsForTheBuildsInTheKey()
+    {
+        string Of(Type caller) => Sha($"{{\"Engine\":\"{Module(typeof(MotionDiskCache))}\",\"Core\":\"{Module(typeof(SkyWright.Core.AssetResolver))}\",\"Parser\":\"{Module(typeof(NiflySharp.NifFile))}\",\"Caller\":\"{Module(caller)}\",\"Runtime\":\"{Environment.Version}\"}}")[..16].ToLowerInvariant();
+        Assert.Equal(Of(typeof(MotionDiskCacheTests)), MotionDiskCache.BuildOf(typeof(MotionDiskCacheTests).Module));
+        Assert.Equal(Of(typeof(Assert)), MotionDiskCache.BuildOf(typeof(Assert).Module));
+        Assert.NotEqual(Of(typeof(Assert)), Of(typeof(MotionDiskCacheTests)));
+    }
+
+    /// <summary>The cache knows every file it writes by its place and name, and no other.</summary>
+    [Fact]
+    public void OnlyTheFilesTheCacheWritesAreItsOwn()
+    {
+        Cache().GetOrCompute("one", [1], 1, null, _ => 7, _ => true);
+        var written = Directory.GetFiles(directory.FullName, "*", SearchOption.AllDirectories);
+        Assert.Equal(2, written.Length);
+        Assert.All(written, f => Assert.True(MotionDiskCache.IsOwnFile(f), f));
+        string h = "A" + new string('1', 63);
+        Assert.True(MotionDiskCache.IsOwnFile($@"x\motion-v2\A\{h}.bin.{Guid.NewGuid():N}.tmp"));
+        Assert.All(new[] { $@"x\motion-v2\B\{h}.bin", $@"x\motion-v2\a\{h}.bin", $@"x\motion-v2\{h}.bin", $@"x\other\A\{h}.bin", $@"x\motion-v2\A\{h[1..]}.bin", $@"x\motion-v2\A\{h}.txt",
+            $@"x\motion-v2\A\{h}.bin.bak", $@"x\motion-v2\A\{h}.bin.notes.tmp", $@"x\motion-v2\A\{h.ToLowerInvariant()}.bin", @"x\motion-v2\A\notes.txt", @"x\motion-v2\.writer", @"x\motion-v2\G\.writer" },
+            f => Assert.False(MotionDiskCache.IsOwnFile(f), f));
+    }
+
+    /// <summary>Entries that go while a run reads and writes them (another build's clean-up does that) cost it the answer's work again,
+    /// never the run: every answer stands and nothing is thrown.</summary>
+    [Fact]
+    public void EntriesRemovedUnderAReaderAreWorkedOutAgain()
+    {
+        string root = Path.Combine(directory.FullName, "motion-v2");
+        var cache = Cache();
+        int Get(int n, Action? during = null) => cache.GetOrCompute("gone", [(byte)n], n, null, _ => { during?.Invoke(); return n * 3; }, v => v == n * 3);
+        Assert.Equal(3, Get(1)); Assert.Equal(3, Get(1));
+        Assert.Equal((1, 1), (cache.Hits, cache.Misses));
+        Directory.Delete(root, true);
+        Assert.Equal(3, Get(1));                                       // gone between two reads
+        Assert.Equal(6, Get(2, () => Directory.Delete(root, true)));   // everything gone while an answer is worked out
+        Assert.Equal((1, 3, 0), (cache.Hits, cache.Misses, cache.Errors));
+        Assert.Equal(6, Get(2));
+        Assert.Equal(2, cache.Hits);
+        // and gone at any moment between the look for an entry and its reading
+        using var stop = new CancellationTokenSource();
+        long removed = 0;
+        var remover = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+                foreach (var f in Directory.Exists(root) ? Directory.GetFiles(root, "*", SearchOption.AllDirectories) : [])
+                    try { File.Delete(f); removed++; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        });
+        Parallel.For(0, 8000, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => Assert.Equal(i % 16 * 3, Get(i % 16)));
+        stop.Cancel(); remover.Wait();
+        Assert.True(removed > 0 && cache.Hits > 2 && cache.Misses > 19, $"{removed} removed, {cache.Hits} hits, {cache.Misses} misses: the entries did not come and go");
+        output.WriteLine($"{removed} files removed, {cache.Hits} hits, {cache.Misses} misses, {cache.Errors} reads or writes that failed");
     }
 }

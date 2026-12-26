@@ -101,6 +101,15 @@ public sealed class AccessSavedUse : IDisposable
         {
             foreach (var d in Inside(new DirectoryInfo(Path.Combine(_dir, AccessExtractStore.FolderName))))
                 if (AccessExtractStore.IsBuildFolder(d.Name) && d.Name != AccessExtractStore.Build[..16]) Empty(d, AccessExtractStore.IsFileName, _ => true);
+            // each build's model answers have a folder of their own; the ones directly in the models folder are of builds before that
+            var models = new DirectoryInfo(Path.Combine(_dir, ModelsName));
+            foreach (var d in Inside(models))
+                if (d.Name == SkyWright.Engine.MotionDiskCache.FolderName) EmptyModels(d);
+                else if (AccessExtractStore.IsBuildFolder(d.Name) && d.Name != ModelsBuild)
+                {
+                    EmptyModels(new DirectoryInfo(Path.Combine(d.FullName, SkyWright.Engine.MotionDiskCache.FolderName)));
+                    RemoveEmpty(d);
+                }
             // a room's result names its builds inside it: the results are looked into only when the last clean-up was for other builds
             if (Marked(mark) != now)
             {
@@ -118,6 +127,14 @@ public sealed class AccessSavedUse : IDisposable
     IEnumerable<DirectoryInfo> Inside(DirectoryInfo folder) =>
         !folder.Exists || AccessSavedFile.IsLink(folder) ? [] : folder.GetDirectories().Where(d => !AccessSavedFile.IsLink(d)).ToList();
 
+    /// <summary>Remove a model cache's own files, asked of the cache, and the folders that are empty then.</summary>
+    void EmptyModels(DirectoryInfo version)
+    {
+        var buckets = Inside(version).ToList();
+        foreach (var b in buckets) Empty(b, n => SkyWright.Engine.MotionDiskCache.IsOwnFile(Path.Combine(b.FullName, n)), _ => true);
+        if (buckets.Count > 0) RemoveEmpty(version);
+    }
+
     void Empty(DirectoryInfo folder, Func<string, bool> ours, Func<FileInfo, bool> old)
     {
         foreach (var f in folder.GetFiles())
@@ -127,7 +144,14 @@ public sealed class AccessSavedUse : IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { Problems.Add($"{f.FullName}, saved by another version of SkyWright, could not be removed ({ex.Message.TrimEnd('.')}); check that it is not read-only or open in another program, and the next scan tries again."); }
         }
-        if (!folder.EnumerateFileSystemInfos().Any()) folder.Delete();
+        RemoveEmpty(folder);
+    }
+
+    /// <summary>Remove a folder with nothing in it. One that stays, because an older build saves into it at this moment, costs nothing.</summary>
+    static void RemoveEmpty(DirectoryInfo folder)
+    {
+        if (folder.EnumerateFileSystemInfos().Any()) return;
+        try { folder.Delete(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>One walk over the folder after the clean-up: its size, the files SkyWright did not name and the links.</summary>
@@ -147,7 +171,7 @@ public sealed class AccessSavedUse : IDisposable
         {
             Walk(new DirectoryInfo(_dir), _ => false, d =>
                 d.Name == AccessExtractStore.FolderName ? f => AccessExtractStore.IsBuildFolder(f.Directory!.Name) && AccessExtractStore.IsFileName(f.Name)
-                : d.Name == ModelsName ? _ => true
+                : d.Name == ModelsName ? f => OwnModel(Path.GetRelativePath(d.FullName, f.FullName))
                 : AccessSavedResults.IsRoomFolder(d.Name) ? f => f.DirectoryName == d.FullName && AccessSavedResults.IsFileName(f.Name)
                 : _ => false);
             Bytes = bytes;
@@ -155,15 +179,23 @@ public sealed class AccessSavedUse : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SizeWhy = ex.Message.TrimEnd('.'); }
     }
 
-    /// <summary>The model answers' folder (MotionDiskCache's).</summary>
+    /// <summary>The folder of the model answers; in it each build of SkyWright gives MotionDiskCache a folder of its own.</summary>
     public const string ModelsName = "models";
+    static readonly string ModelsBuild = SkyWright.Engine.MotionDiskCache.BuildOf(typeof(AccessSavedUse).Module);
+
+    /// <summary>Whether a file of the models folder is the model cache's, in a build's folder or, from builds before those, directly.</summary>
+    static bool OwnModel(string relative)
+    {
+        var at = relative.Split(Path.DirectorySeparatorChar);
+        return (at.Length == 3 || at.Length == 4 && AccessExtractStore.IsBuildFolder(at[0])) && SkyWright.Engine.MotionDiskCache.IsOwnFile(relative);
+    }
 
     /// <summary>The saved model answers of this folder; null when this scan keeps off it, or when a link leads out of the place of its version of
     /// them anywhere, so that the cache is then neither read nor written.</summary>
     public SkyWright.Engine.MotionDiskCache? ModelAnswers() =>
-        Off is null && !Links.Any(OfModels) && AccessSavedFile.Redirected(_dir, Answers) is null ? new(Path.Combine(_dir, ModelsName)) : null;
+        Off is null && !Links.Any(OfModels) && AccessSavedFile.Redirected(_dir, Answers) is null ? new(Answers) : null;
 
-    string Answers => Path.Combine(_dir, ModelsName, SkyWright.Engine.MotionDiskCache.FolderName);
+    string Answers => Path.Combine(_dir, ModelsName, ModelsBuild);
     bool OfModels(string link) => link == Path.Combine(_dir, ModelsName) || link == Answers || link.StartsWith(Answers + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
     /// <summary>What a link costs the scan, by what it stands in for (null: nothing this scan would use).</summary>

@@ -41,7 +41,7 @@ public sealed class AccessSavedUseTests : IDisposable
     static long Bytes(IEnumerable<string> files) => files.Sum(f => new FileInfo(f).Length);
 
     /// <summary>The savers' own forms, written out here apart from the code that makes and tests the names.</summary>
-    static readonly Regex OwnForm = new(@"\\(plugins\\[0-9a-f]{16}\\[^\\]+\.es[pml]\.(whole|rooms|rooms-outdoors-whole)\.[0-9a-f]{64}\.extract|[0-9A-Fa-f]{6}_[^\\]+\.es[pml]\\[0-9a-f]{64}\.json)(\.\d+-[0-9a-f]{32}\.saving)?\z");
+    static readonly Regex OwnForm = new(@"\\(plugins\\[0-9a-f]{16}\\[^\\]+\.es[pml]\.(whole|rooms|rooms-outdoors-whole)\.[0-9a-f]{64}\.extract|models\\([0-9a-f]{16}\\)?motion-v2\\([0-9A-F])\\(\.writer|\4[0-9A-F]{63}\.bin(\.[0-9a-f]{32}\.tmp)?)|[0-9A-Fa-f]{6}_[^\\]+\.es[pml]\\[0-9a-f]{64}\.json)(\.\d+-[0-9a-f]{32}\.saving)?\z");
 
     /// <summary>A clean-up by the new build: every file that went had the savers' own form, and they are the ones it says it removed.</summary>
     AccessSavedUse CleanedByNew(params string[] gone)
@@ -68,7 +68,7 @@ public sealed class AccessSavedUseTests : IDisposable
         ];
         string[] ours =
         [
-            SaveRoom(Dir, Hall, "new"), Put(Dir, $"plugins/{AccessExtractStore.Build[..16]}/{Reading}"), Put(Dir, $"models/motion-v1/3/{Hex('B', 64)}.bin"),
+            SaveRoom(Dir, Hall, "new"), Put(Dir, $"plugins/{AccessExtractStore.Build[..16]}/{Reading}"), Put(Dir, $"models/motion-v1/B/{Hex('B', 64)}.bin"),
         ];
         string[] others =
         [
@@ -130,6 +130,40 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Contains($"{at} is a link to another place, so it was left out.", use.Lines());
     }
 
+    static readonly string ModelsBuild = SkyWright.Engine.MotionDiskCache.BuildOf(typeof(AccessSavedUseTests).Module);
+
+    /// <summary>What another build worked out of the models goes, in its own folder and in the older place without one; what this build worked
+    /// out is used again, and files of other names or in other places stay and are listed.</summary>
+    [Fact]
+    public void The_model_answers_of_other_builds_are_removed_and_this_builds_are_used_again()
+    {
+        using (var first = Take("new")) Assert.Equal((false, false, false, false), Scan(Dir, first, out _, out _));
+        string mine = Path.Combine(Dir, "models", ModelsBuild);
+        Assert.Equal(2, Files(mine).Count);
+        Assert.Equal(Files(mine), Files(Path.Combine(Dir, "models")));
+        string b = Hex('B', 64), id = Hex('c', 32);
+        var gone = new List<string>();
+        foreach (string place in new[] { "models/motion-v2", $"models/{Old}/motion-v2" })
+            gone.AddRange([Put(Dir, $"{place}/B/{b}.bin"), Put(Dir, $"{place}/B/{b}.bin.{id}.tmp"), Put(Dir, $"{place}/B/.writer"), Put(Dir, $"{place}/3/{Hex('3', 64)}.bin")]);
+        string[] others =
+        [
+            Put(Dir, "models/notes.txt"), Put(Dir, $"models/{b}.bin"), Put(Dir, "models/motion-v2/notes.txt"), Put(Dir, $"models/motion-v2/{b}.bin"),
+            Put(Dir, "models/motion-v2/B/notes.bin"), Put(Dir, $"models/motion-v2/3/{b}.bin"), Put(Dir, $"models/motion-v2/B/{b}.bin.bak"), Put(Dir, $"models/motion-v2/B/more/{b}.bin"),
+            Put(Dir, $"models/motion-v2/mine/{b}.bin"), Put(Dir, $"models/{Old}/notes.txt"), Put(Dir, $"models/{Old}/B/{b}.bin"), Put(Dir, $"models/mine/motion-v2/B/{b}.bin"),
+            Put(Dir, $"models/{Old}/{Old}/motion-v2/B/{b}.bin"),
+        ];
+        using (var use = CleanedByNew([.. gone]))
+        {
+            Assert.Equal((AccessSavedCleaning.Done, others.Length), (use.Cleaning, use.NotOurs.Count));
+            Assert.Equal(others.Order(), use.NotOurs.Order());
+            Assert.Equal((true, true, true, true), Scan(Dir, use, out _, out _));
+        }
+        foreach (var f in others) File.Delete(f);
+        string last = Put(Dir, $"models/{Hex('1', 16)}/motion-v2/B/{b}.bin");
+        using (CleanedByNew(last)) { }
+        Assert.False(Directory.Exists(Path.Combine(Dir, "models", Hex('1', 16))), "an emptied folder of another build stayed");
+    }
+
     static readonly byte[] Nif = [1, 2, 3];
     static AccessSavedKey Key(string build) => new(Parts(build));
 
@@ -181,7 +215,7 @@ public sealed class AccessSavedUseTests : IDisposable
         using (var second = Take("new")) Assert.Equal((true, true, true, true), Scan(Dir, second, out _, out _));   // the control: all four are reused
         string build = AccessExtractStore.Build[..16];
         string bucket = Path.GetFileName(Path.GetDirectoryName(Assert.Single(Directory.GetFiles(Path.Combine(Dir, "models"), "*.bin", SearchOption.AllDirectories)))!);
-        string at = Path.Combine(Dir, link.Replace("BUILD", build).Replace("BUCKET", bucket).Replace('/', '\\'));
+        string at = Path.Combine(Dir, link.Replace("BUILD", build).Replace("MODELS", ModelsBuild).Replace("BUCKET", bucket).Replace('/', '\\'));
         if (Directory.Exists(at)) { Copy(at, Outside); Directory.Delete(at, true); } else { File.Delete(at); Put(Outside, "notes.txt"); }
         if (behind == "cut") foreach (var f in Files(Outside)) File.WriteAllText(f, "cut");
         if (behind == "nothing") { Directory.Delete(Outside, true); Directory.CreateDirectory(Outside); }
@@ -210,7 +244,7 @@ public sealed class AccessSavedUseTests : IDisposable
     sealed class CombinatorialLinksAttribute : Xunit.Sdk.DataAttribute
     {
         public override IEnumerable<object[]> GetData(System.Reflection.MethodInfo m) =>
-            from link in new[] { "plugins", "plugins/BUILD", "models", "models/motion-v2", "models/motion-v2/BUCKET", "0133C8_Skyrim.esm", AccessSavedUse.CleanedName }
+            from link in new[] { "plugins", "plugins/BUILD", "models", "models/MODELS", "models/MODELS/motion-v2", "models/MODELS/motion-v2/BUCKET", "0133C8_Skyrim.esm", AccessSavedUse.CleanedName }
             from behind in new[] { "whole", "cut", "nothing" } select new object[] { link, behind };
     }
 
@@ -310,6 +344,28 @@ public sealed class AccessSavedUseTests : IDisposable
         finally { held?.Dispose(); File.SetAttributes(stuck, FileAttributes.Normal); }
         using var next = CleanedByNew(stuck);
         Assert.Equal(AccessSavedCleaning.Done, next.Cleaning);
+    }
+
+    /// <summary>An emptied folder that cannot go (an older build saves into it at that moment) is no failure, and the clean-up goes on.</summary>
+    [Fact]
+    public void An_emptied_folder_that_stays_is_no_failure_of_the_clean_up()
+    {
+        string first = Put(Dir, $"plugins/{Old}/{Reading}"), second = SaveRoom(Dir, Hall, "old");
+        var at = new DirectoryInfo(Path.GetDirectoryName(first)!);
+        var me = WindowsIdentity.GetCurrent().User!;
+        void Deny(DirectoryInfo d, FileSystemRights right, bool on)
+        {
+            var rule = new FileSystemAccessRule(me, right, AccessControlType.Deny);
+            var acl = d.GetAccessControl(); if (on) acl.AddAccessRule(rule); else acl.RemoveAccessRule(rule); d.SetAccessControl(acl);
+        }
+        Deny(at, FileSystemRights.Delete, true); Deny(at.Parent!, FileSystemRights.DeleteSubdirectoriesAndFiles, true);
+        try
+        {
+            using var use = CleanedByNew(first, second);
+            Assert.Empty(use.Problems);
+            Assert.Equal((AccessSavedCleaning.Done, true), (use.Cleaning, Directory.Exists(at.FullName)));
+        }
+        finally { Deny(at.Parent!, FileSystemRights.DeleteSubdirectoriesAndFiles, false); Deny(at, FileSystemRights.Delete, false); }
     }
 
     [Fact]
