@@ -632,11 +632,9 @@ public class AccessSavedRunTests
         Assert.Equal(AccessConfigurationIdentity.Listed(read), AccessConfigurationIdentity.Listed(read.Reverse()));
     }
 
-    /// <summary>The load order without the selected mods is asked for by two names, and has one answer in a scan: when it could not be opened for
-    /// the one, it is not opened for the other a moment later. A saved result's key says what the first name was answered, so a result
-    /// made with an answer the key does not name would be reused in a scan where that load order cannot be opened at all.</summary>
-    [Fact]
-    public void The_load_order_without_the_selected_mods_has_one_answer_in_a_scan_under_both_its_names()
+    /// <summary>A hall whose far chair is out of reach before the selected mod is added: Crates, not selected, closes its corner, and Seats,
+    /// selected, places another chair elsewhere. Whether the far chair was within reach before rests on the load order without Seats.</summary>
+    static (Fixture F, FixturePlugin[] Order, FixtureRef Chair) OutOfReachBefore()
     {
         var s = new Scene("Sv8");
         var hall = s.BuildHall();
@@ -647,8 +645,40 @@ public class AccessSavedRunTests
         s.NotSelected.Add(crates);
         var seats = s.F.Plugin("Seats");
         seats.Place(hall, kind, new Vector3(500, 256, 0), MathF.PI);
-        using var f = new Fixture(s, seats, crates, hall, hall);
-        FixturePlugin[] order = [s.F.Master, crates, seats];
+        return (new Fixture(s, seats, crates, hall, hall), [s.F.Master, crates, seats], chair);
+    }
+
+    /// <summary>A saved result's key holds why a load order could not be opened, not only that it could not: when the reason is another in the
+    /// next scan, the room is judged again and the use says why it is not assessed now.</summary>
+    [Fact]
+    public void A_load_order_not_opened_for_another_reason_judges_the_room_again_and_says_the_reason_of_now()
+    {
+        var (f, order, chair) = OutOfReachBefore();
+        using var _f = f;
+        using var store = new StoreDir();
+        const string busy = "the plugin is open in another program", gone = "no file named Crates.esp is there";
+        string Said(IReadOnlyList<AccessUseResult> uses) => Assert.Single(uses, u => u.Use.Target == chair.Key.ToString()).Outcome.Reason!.Established;
+        static string Of(string why) => $"The load order without the selected mods could not be built: its plugins could not be read ({why}).";
+        var one = Go(f, order, store, refused: (l, _) => l == AccessArms.WithoutSelection ? busy : null);
+        Assert.Equal((Of(busy), true), (Said(one.Result.Uses), one.Of(f.HallKey).Saved));
+        var two = Go(f, order, store, refused: (l, _) => l == AccessArms.WithoutSelection ? gone : null);
+        Assert.Equal((Of(gone), Of(gone)), (Said(two.Result.Uses), Said(two.FreshUses)));
+        Assert.Equal(two.Fresh, AccessSavedRun.Answers(two.Result));
+        Assert.False(two.Of(f.HallKey).Reused);
+        // the same reason again: nothing changed, and that scan's result is used
+        var three = Go(f, order, store, refused: (l, _) => l == AccessArms.WithoutSelection ? gone : null);
+        Assert.True(three.Of(f.HallKey).Reused, three.Of(f.HallKey).Why);
+        Assert.Equal(two.Fresh, AccessSavedRun.Answers(three.Result));
+    }
+
+    /// <summary>The load order without the selected mods is asked for by two names, and has one answer in a scan: when it could not be opened for
+    /// the one, it is not opened for the other a moment later. A saved result's key says what the first name was answered, so a result
+    /// made with an answer the key does not name would be reused in a scan where that load order cannot be opened at all.</summary>
+    [Fact]
+    public void The_load_order_without_the_selected_mods_has_one_answer_in_a_scan_under_both_its_names()
+    {
+        var (f, order, chair) = OutOfReachBefore();
+        using var _f = f;
         using var store = new StoreDir();
         const string busy = "the plugin is open in another program";
         AccessOutcomeKind Chair(IReadOnlyList<AccessUseResult> uses) => Assert.Single(uses, u => u.Use.Target == chair.Key.ToString()).Outcome.Kind;
