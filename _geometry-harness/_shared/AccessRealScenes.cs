@@ -407,12 +407,15 @@ public sealed class AccessReadArmView : IAccessArmView
     public IReadOnlyList<AccessCandidateUse> Uses(string cell)
     {
         if (!_cellSet.Contains(cell) || !Judged(cell)) return [];
-        var uses = _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell)).Uses;
+        var uses = UsesOf(cell);
         UsesAsked.Add((cell, uses.Count, Clock.Elapsed));
         Listed[cell] = uses;
         Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: judging {uses.Count} uses in {Place(cell)}");
         return uses;
     }
+
+    public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) =>
+        !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell)).Uses;
 
     public IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use) =>
         FormKey.TryFactory(use.Use.Target, out var target) && _read.LastOf(target) is { Interior: true } l

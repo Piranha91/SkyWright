@@ -691,6 +691,10 @@ public interface IAccessArmView
     /// point, and the cell the far door stands in (null: outside).</summary>
     IReadOnlyList<AccessArrival> Arrivals(string cell);
 
+    /// <summary>The uses of a room as this arm's records have them, whether or not the room is judged: what another setup's use is compared
+    /// with. <see cref="Uses"/> gives those of a judged room alone.</summary>
+    IReadOnlyList<AccessCandidateUse> UsesOf(string cell) => Uses(cell);
+
     /// <summary>Whether a load door in the room leads outdoors, by the door's own record: a door from outdoors into the room says nothing
     /// of a way out. Null: not known (the view does not tell, or a door leads to one that no plugin places).</summary>
     bool? LeadsOutdoors(string cell) => null;

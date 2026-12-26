@@ -298,6 +298,16 @@ public sealed record NotAssessedReason
             OpenBeside), (
             "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; how much of the navmesh it stands on could not be measured, because {why}. {met}.",
             OpenBeside)],
+        // the same of the load order the use is compared with, which may have the target in another room
+        [NotAssessedCode.RoomNotScanned] = [(
+            "{setup} has {target} in {place}, which this scan did not read because it is not among the rooms the scan was asked to measure.",
+            "Whether {target} [was|were] within reach before depends on what stands in {place} there.")],
+        [NotAssessedCode.NpcNoStart] = [(
+            "{setup} has {target} in {place}, where nobody this check judges is placed or comes in through a load door.",
+            "Whether anyone could get to {target} before is not known, because that depends on how an NPC gets into {place}, for instance by a script.")],
+        [NotAssessedCode.NpcKindUnread] = [(
+            "{setup} has {target} in {place}, and which NPCs use [it|them] there could not be read.",
+            "Whether anyone could get to {target} before is not known, because that depends on who they are and where they start.")],
         [NotAssessedCode.NpcNavmeshMissing] = [(
             "The navmesh of {place} does not join up on the way to {target}, and how long the break is could not be measured: {why}.",
             "Whether NPCs walk over floor with no navmesh depends on the game's pathfinding.")],
