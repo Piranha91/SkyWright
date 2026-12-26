@@ -147,7 +147,7 @@ public sealed class AccessSavedRun
         var read = _comb.Cells.Where(c => rooms is null || rooms.Contains(c)).ToList();
         var near = Joined(read, open);
         _open = open;
-        var homes = _homes = open.SelectMany(v => v.NamedHomes()).Distinct().ToLookup(n => n.Room, n => n.Home, StringComparer.Ordinal);   // read once per setup
+        var homes = _homes = open.SelectMany(v => v.NamedHomes()).Concat(_rooms.SelectMany(r => open.SelectMany(v => HomesIn(v, r)).Select(h => (Home: h, Room: r)))).Distinct().ToLookup(n => n.Room, n => n.Home, StringComparer.Ordinal);   // read once per setup
         _walks = _rooms.ToDictionary(r => r, r => homes[r].SelectMany(h => near.GetValueOrDefault(h) ?? []).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         _unread = Unread(read, views.Where(v => v.Build.View is AccessReadArmView).Select(v => (v.Arm, (AccessReadArmView)v.Build.View!)).ToList(), homes);
 
@@ -220,6 +220,11 @@ public sealed class AccessSavedRun
     /// of its named uses stand in or could walk to, and those another setup has something of the room in.</summary>
     IEnumerable<string> KeyRooms(string room) => _joined[room].Concat(WayRooms(room)).Concat(_walks[room].Order(StringComparer.Ordinal)).Concat(_open.SelectMany(v => StoodIn(v, room))).Distinct(StringComparer.Ordinal);
 
+    /// <summary>The rooms in which <paramref name="v"/> has the NPCs that the combined setup names for a use in <paramref name="room"/>: the walk there
+    /// starts from them, whether or not that setup names the NPC for the use.</summary>
+    IEnumerable<string> HomesIn(AccessReadArmView v, string room) => _comb.Uses(room).Where(u => !AccessActors.IsToken(u.Use.ActorOrClass))
+        .Select(u => FormKey.TryFactory(u.Use.ActorOrClass, out var actor) ? v.CellOf(actor) : null).OfType<string>().Distinct(StringComparer.Ordinal);
+
     readonly Dictionary<(AccessReadArmView View, string Room), IReadOnlyList<string>> _stoodIn = new();
     readonly Dictionary<string, List<FormKey>> _placed = new(StringComparer.Ordinal);
 
@@ -248,7 +253,7 @@ public sealed class AccessSavedRun
     /// setup does not list the use and the NPC stands in a room this key names no inputs of.</summary>
     string WhomIn(AccessReadArmView v, string room) => ReferenceEquals(v, _comb) || !_comb.Cells.Contains(room) || !_comb.Judged(room) ? ""
         : _whomIn.TryGetValue((v, room), out var had) ? had
-        : _whomIn[(v, room)] = _comb.Uses(room) is { Count: > 0 } uses ? " NPCs " + AccessSavedKey.Of(string.Join("\n", uses.Select(u => $"{AccessIdentity.Use(u.Use)} {AccessJson.Write(v.ActorsOf(u))}").Order(StringComparer.Ordinal))) : "";
+        : _whomIn[(v, room)] = _comb.Uses(room) is { Count: > 0 } uses ? " NPCs " + AccessSavedKey.Of(string.Join("\n", uses.Select(u => $"{AccessIdentity.Use(u.Use)} in {(FormKey.TryFactory(u.Use.ActorOrClass, out var actor) ? v.CellOf(actor) : null)} {AccessJson.Write(v.ActorsOf(u))}").Order(StringComparer.Ordinal))) : "";
 
     string InputsOf(AccessArmBuild build, string room) => RoomIn(build, room) + (build.View is AccessReadArmView v ? WhomIn(v, room) : "");
 
@@ -409,7 +414,7 @@ public sealed class AccessSavedRun
             var build = _source.Build(arm, []);
             if (_homes[room].Any() || WholeScanIn(arm, build).Named.Contains(room)) key[new AccessKeyPart(WholeScanPart, arm).Name] = WholeScanIn(arm, build).Value;
             // a room only this setup has something of the room in: its inputs there alone, since the check reads it in no other setup for that
-            foreach (var r in KeyRooms(room).Concat(build.View is AccessReadArmView its ? StoodIn(its, room) : []).Distinct(StringComparer.Ordinal))
+            foreach (var r in KeyRooms(room).Concat(build.View is AccessReadArmView its ? StoodIn(its, room).Concat(HomesIn(its, room)) : []).Distinct(StringComparer.Ordinal))
             {
                 key[InputsPart(arm, r)] = InputsOf(build, r);
                 if (build.View is not AccessReadArmView v || !v.Cells.Contains(r)) continue;

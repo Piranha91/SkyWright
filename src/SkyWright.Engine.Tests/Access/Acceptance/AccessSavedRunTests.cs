@@ -989,6 +989,51 @@ public class AccessSavedRunTests
     static AccessUseResult ByTheRoomsNpcs(IReadOnlyList<AccessUseResult> uses, FixtureRef target) =>
         Assert.Single(uses, u => u.Use.Target == target.Key.ToString() && AccessActors.IsToken(u.Use.ActorOrClass));
 
+    /// <summary>The selected mod alone sends an NPC to Hall's chair and places the NPC in HomeC. Before it the NPC stood in HomeA or in HomeB, with the same
+    /// records in every other way and the same doors. A way that was not followed names the room it starts in, so when the earlier home alone changes,
+    /// Hall is judged again and names the home a fresh scan names, whether the scan may read neither home or HomeB alone.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void A_room_is_judged_again_when_the_home_its_named_npc_had_before_changed(bool aFirst, bool readB)
+    {
+        using var store = new StoreDir();
+        (Ran Ran, string Hall, string Before) Once(bool inA)
+        {
+            var s = new Scene("Sv12");
+            using var _s = s;
+            var m = s.F.Master;
+            var hall = s.BuildHall("Hall", outsideDoor: false);
+            var homes = new[] { "HomeA", "HomeB", "HomeC" }.Select(n => s.BuildHall(n, outsideDoor: false)).ToArray();
+            var chair = m.Place(hall, s.F.Chair(), new Vector3(800, 256, 0), MathF.PI);
+            for (int i = 0; i < 3; i++)
+                m.LoadDoors(homes[i], new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0), hall, new Vector3(8, 128 + 128 * i, 0), Review.Facing(1, 0), new Vector3(64, 128 + 128 * i, 0));
+            var npc = s.F.Npc("One", chair).Npc;
+            var record = m.Mod.Npcs.Single(n => n.FormKey == npc);
+            var actor = m.Actor(homes[inA ? 0 : 1], npc, new Vector3(200, 256, 0));
+            var sel = s.F.Plugin("Sel");
+            sel.Mod.Npcs.Add(record.DeepCopy());
+            sel.Rescale(actor with { Room = homes[2] }, 1);
+            record.Packages.Clear();
+            string key = hall.Cell.ToString();
+            var ran = Go(s, s.Input(Cal.Test, [m, sel]), [m, sel], store, _ => Parts, _ => null, judged: new HashSet<string> { key },
+                         readable: readB ? new HashSet<string> { key, homes[1].Cell.ToString() } : new HashSet<string> { key });
+            var row = Assert.Single(ran.FreshUses, u => u.Use.ActorOrClass == actor.Key.ToString() && u.Use.Target == chair.Key.ToString());
+            return (ran, key, AccessJson.Write(row.Comparisons));
+        }
+        var first = Once(aFirst); var then = Once(!aFirst);
+        // premises: the first result was saved; a fresh scan names the earlier home it does not read, and no other
+        Assert.True(first.Ran.Of(first.Hall).Saved);
+        foreach (var (before, inA) in new[] { (first.Before, aFirst), (then.Before, !aFirst) })
+            Assert.Equal((inA, !inA && !readB), (before.Contains("Sv12HomeA", StringComparison.Ordinal), before.Contains("Sv12HomeB", StringComparison.Ordinal)));
+        Assert.False(then.Ran.Of(then.Hall).Reused, "Hall's saved result was used after its NPC's earlier home had changed");
+        Assert.Equal(then.Ran.Fresh, AccessSavedRun.Answers(then.Ran.Result));
+        // with nothing changed it is used, unless it holds a loss, which is always judged again
+        Assert.Equal(!then.Ran.FreshUses.Any(u => u.Search is not null), Once(!aFirst).Ran.Of(then.Hall).Reused);
+    }
+
     /// <summary>One NPC stands in Home, which the scan is not asked for, and only the selected mod sends that NPC to Hall's chair: the earlier setup lists
     /// no such use, so nothing in Hall's own inputs there says who the NPC was. Whether the NPC was there before, was known to be a person and was alive is
     /// said with the comparison, so when that alone changes in the earlier setup, Hall is judged again, and says what a fresh scan says.</summary>
@@ -1035,6 +1080,11 @@ public class AccessSavedRunTests
         Assert.Equal(first.Hall, then.Hall);
         Assert.True(first.Ran.Of(first.Hall).Saved);
         Assert.NotEqual(first.Row, then.Row);
+        // what the comparison with the earlier setup says of the NPC there: with the one thing not so, and with nothing changed
+        static (string?, string?) Before(string row) => AccessJson.Read<AccessUseResult>(row).Comparisons[0].Open is { } open ? (open.Code.ToString(), open.Parts.GetValueOrDefault("what")) : (null, null);
+        (string?, string?) said = what switch { "presence" => ("NpcPresenceUnread", null), "kind" => ("NpcNoPersonBefore", "an actor whose kind is not read"), _ => ("NpcNoPersonBefore", "dead when the room loads") };
+        Assert.Equal(said, Before(knownFirst ? then.Row : first.Row));
+        Assert.NotEqual(said, Before(knownFirst ? first.Row : then.Row));
         Assert.False(then.Ran.Of(then.Hall).Reused, "Hall's saved result was used after who its NPC was in the earlier setup had changed");
         Assert.Equal(then.Ran.Fresh, AccessSavedRun.Answers(then.Ran.Result));
         // with nothing changed it is used
