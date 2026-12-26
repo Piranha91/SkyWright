@@ -347,15 +347,16 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     lab = Lab(tmp / "a")
     argv = lab.argv(workers=3)
     env = lab.env({"candidate-03": {"hang": True}})
-    end = time.perf_counter() + 12
+    limit = 120   # seconds the capture may take to get that far, on a machine however busy; the stop does not wait for them
+    runner = Runner("outer-stop", deadline=time.perf_counter() + limit)
     job = {"id": "outer", "argv": argv, "env": {k: env[k] for k in ("FAKE_CAPTURE_DIR", "FAKE_CAPTURE_SCRIPT", "EVALRECORDS_MEMORY_FILE", "SKYWRIGHT_RUNLOG_DIR")}}
     # Each reader is held by an identity-bound handle taken as its start event appears, so while it runs and BEFORE the
     # stop from outside; one that cannot be bound (gone already, or its number now another process's) counts as gone.
-    watched, seen, running, planted = [], set(), threading.Event(), []
+    watched, seen, running, ready, planted = [], set(), threading.Event(), threading.Event(), []
     plant = os.environ.get("RECORDS_PARALLEL_PLANT_11") == "survivor"
 
     def bind():
-        while not running.is_set() and time.perf_counter() < end - 0.3:
+        while not running.is_set():
             try:
                 rows = lab.starts()
             except (OSError, ValueError):  # a start line being written: read again
@@ -373,16 +374,23 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
                 if (r["pid"], r["t"]) not in seen:
                     seen.add((r["pid"], r["t"]))
                     watched.extend(watch_readers([r]))
+            # The stop comes when the case it is about stands: the hung arm is reading, held, and the others are finished.
+            # A stop at a fixed time found the capture still starting on a busy machine.
+            if not ready.is_set() and any(w.label == "candidate-03" for w in watched) and all(lab.checkpoint(a) for a in ARMS[:3]):
+                ready.set()
+                runner.deadline = time.perf_counter()
             time.sleep(0.1)
 
     binder = threading.Thread(target=bind, daemon=True)
     binder.start()
     try:
-        res = Runner("outer-stop", deadline=end).run([job], echo=False)[0]
+        # observed, because only an observed run looks at its deadline again while the job runs
+        res = runner.run([job], echo=False, observer=lambda event: None)[0]
     finally:
         stopped, stopped_mono = time.time(), time.monotonic()
         running.set()
         binder.join()
+    T.check(ready.is_set(), f"11: within {limit} s the hung arm was reading and the other arms had finished")
     T.expect(res.get("stopped"), "deadline", "11: the outer stop reached its deadline with the hung arm still reading")
     T.check(res.get("treeStopped") is True, "11: the whole tree is confirmed gone")
     unbound = [r for r in lab.starts() if (r["pid"], r["t"]) not in seen]
