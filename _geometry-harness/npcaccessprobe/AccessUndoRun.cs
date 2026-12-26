@@ -78,7 +78,7 @@ public static class AccessUndoRun
         static string Word(RepairUnit u) => $"{u.Label ?? u.FormKey} ({u.Undo}, {u.Plugin})";
         foreach (var u in result.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost))
             md.AppendLine($"| {view.Place(u.Cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} by {u.Use.ActorOrClass} | {u.Outcome.Step} | "
-                          + $"{string.Join(" or ", u.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(Word))}] {r.Strength}"))} | {string.Join(" + ", u.Needed.Select(n => Word(n.Unit)))} | "
+                          + $"{string.Join(" or ", u.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(Word))}] {r.Strength}"))} | {(u.Search?.NeededNotTold ?? string.Join(" + ", u.Needed.Select(n => Word(n.Unit))))} | "
                           + $"{u.Search?.Candidates.Count} | {u.Search?.Measurements} | {u.Search?.Complete} | {u.Search?.StoppedAt?.Sentence} {u.Search?.StoppedAfterRepairs} {string.Join(" ", (u.Search?.UntestedUndos ?? []).Take(3).Select(x => x.Sentence))} |");
 
         // the warnings are made from the result as it reads back from disk, so what is shown is what a reopened result gives

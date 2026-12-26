@@ -60,7 +60,7 @@ sealed partial class NpcAccessRun
         var view = Arm(AccessArms.Combined).View!;
         string targetName = FormKey.TryFactory(c.Use.Target, out var tk) ? view.Name(tk) : c.Use.Target;
         var untested = new List<NotAssessedReason>();
-        var cands = Candidates(c, baseline, untested, targetName, out bool onlyThese);
+        var cands = Candidates(c, baseline, untested, targetName, out bool onlyThese, out string? notScanned);
         var targetBase = view.Scene(c.Cell)?.Refs.FirstOrDefault(r => r.Key == tk)?.Base?.ToString();
         var refused = new HashSet<string>(StringComparer.Ordinal);
         int n = _measurements.Count;
@@ -157,6 +157,8 @@ sealed partial class NpcAccessRun
             : null;
         var search = new RepairSearch(!stopped && untested.Count == 0, tried, stopAt, untested)
         {
+            NeededNotTold = needed.Count == 0 && notScanned is not null && cands.Count == 1 && every.Count == 1 && untested.Count == 0
+                ? $"Whether another change would do instead could not be told, because {notScanned} was not scanned." : null,
             Candidates = cands, InEveryRepair = needed.Count > 0 ? new List<RepairUnit>() : every, StoppedAfterRepairs = after,
             NotIsolatedAmong = repairs.Count == 0 && needed.Count == 0 ? cands.Count : null,
         };
@@ -203,12 +205,13 @@ sealed partial class NpcAccessRun
     /// reached, those touching the combined setup's generous reach, then the rest; within each, by identity. The reach is the
     /// target's room's; a change in a room behind its doors is among the rest. <paramref name="onlyThese"/>: nothing else is
     /// known to differ or left unlooked at (the target is the same in both setups, every room behind the doors was compared).</summary>
-    List<RepairUnit> Candidates(AccessCandidateUse c, string baseline, List<NotAssessedReason> untested, string targetName, out bool onlyThese)
+    List<RepairUnit> Candidates(AccessCandidateUse c, string baseline, List<NotAssessedReason> untested, string targetName, out bool onlyThese, out string? notScanned)
     {
         // a use of the room's own NPCs starts at the room's arrivals and placed actors: a change elsewhere reaches it only
         // through an arrival; a named actor's walk comes through the other rooms, so each of them has to be compared
         bool named = !AccessActors.IsToken(c.Use.ActorOrClass);
         onlyThese = true;
+        notScanned = null;   // a room behind the doors that is not among the scan's rooms
         var comb = Arm(AccessArms.Combined).View!;
         var prev = Arm(baseline).View;
         var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, c.Actors);
@@ -228,7 +231,11 @@ sealed partial class NpcAccessRun
                     {
                         // a door whose far side no record places, or outdoors, or a room not asked for, or past the depth: not compared
                         if (v.CellOf(d.OtherDoor) is { } there && Asked(there) && (depth < input.Limits.DoorFollowDepth || cells.Contains(there))) Visit(there, depth + 1);
-                        else if (named) onlyThese = false;
+                        else if (named)
+                        {
+                            onlyThese = false;
+                            if (v.CellOf(d.OtherDoor) is { } left && !Asked(left)) notScanned ??= v.Place(left);
+                        }
                     }
         }
 

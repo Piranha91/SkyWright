@@ -278,6 +278,11 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal(Repair(all.Uses, target, guest), Repair(fresh.Uses, target, guest));
         // only a scan that read Cellar may say that no other change differs in the rooms behind the doors
         Assert.Equal(cellar == "not in the scan" ? (1, 0) : (0, 0), (Row(all.Uses, target, guest).Needed.Count, Row(fresh.Uses, target, guest).Needed.Count));
+        // where that is not said because Cellar was not scanned, the result file says so and names it
+        string? Told(string output) => System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(At(output, "npc-access.json")))!["uses"]!.AsArray()
+            .Single(u => (string?)u!["use"]!["target"] == target && (string?)u["use"]!["actorOrClass"] == guest)!["search"]!["neededNotTold"]?.GetValue<string>();
+        Assert.Null(Told("all"));
+        Assert.Equal(cellar == "not in the scan" ? "Whether another change would do instead could not be told, because Bw1Cellar was not scanned." : null, Told("fresh"));
         if (cellar != "reused") return;
         var some = Scan("some", Saved(Evaluated));
         Assert.Single(some.Reused, p => p.Value);

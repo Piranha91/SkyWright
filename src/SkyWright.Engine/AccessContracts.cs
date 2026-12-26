@@ -1063,6 +1063,10 @@ public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedRe
     /// setup reached, those touching the combined setup's generous reach, then the rest.</summary>
     public IReadOnlyList<RepairUnit> Candidates { get; init; } = [];
 
+    /// <summary>Why the one change in every repair is not said to be needed, when a room behind the doors was not scanned (null: said, or not
+    /// said for another reason).</summary>
+    public string? NeededNotTold { get; init; }
+
     /// <summary>The units in every repair found, where "needed" is not proved for them (plan 2.8): "part of every repair found".</summary>
     public IReadOnlyList<RepairUnit> InEveryRepair { get; init; } = [];
 
