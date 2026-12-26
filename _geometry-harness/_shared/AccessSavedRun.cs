@@ -242,7 +242,17 @@ public sealed class AccessSavedRun
     static string InputsPart(string arm, string room) => new AccessKeyPart(AccessKeyPart.Inputs, arm, room).Name;
     static string DoorsPart(string room) => new AccessKeyPart(AccessKeyPart.Doors, null, room).Name;
 
-    string InputsOf(AccessArmBuild build, string room)
+    readonly Dictionary<(AccessReadArmView View, string Room), string> _whomIn = new();
+
+    /// <summary>Whom the uses of a room speak for in a setup, by that setup's own records: the check asks this of every use it compares, also where the
+    /// setup does not list the use and the NPC stands in a room this key names no inputs of.</summary>
+    string WhomIn(AccessReadArmView v, string room) => ReferenceEquals(v, _comb) || !_comb.Cells.Contains(room) || !_comb.Judged(room) ? ""
+        : _whomIn.TryGetValue((v, room), out var had) ? had
+        : _whomIn[(v, room)] = _comb.Uses(room) is { Count: > 0 } uses ? " NPCs " + AccessSavedKey.Of(string.Join("\n", uses.Select(u => $"{AccessIdentity.Use(u.Use)} {AccessJson.Write(v.ActorsOf(u))}").Order(StringComparer.Ordinal))) : "";
+
+    string InputsOf(AccessArmBuild build, string room) => RoomIn(build, room) + (build.View is AccessReadArmView v ? WhomIn(v, room) : "");
+
+    string RoomIn(AccessArmBuild build, string room)
     {
         if (build.View is not AccessReadArmView v) return $"not built: {build.Failure}";
         if (!v.Cells.Contains(room)) return "the room is not in this setup";

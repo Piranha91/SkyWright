@@ -989,6 +989,58 @@ public class AccessSavedRunTests
     static AccessUseResult ByTheRoomsNpcs(IReadOnlyList<AccessUseResult> uses, FixtureRef target) =>
         Assert.Single(uses, u => u.Use.Target == target.Key.ToString() && AccessActors.IsToken(u.Use.ActorOrClass));
 
+    /// <summary>One NPC stands in Home, which the scan is not asked for, and only the selected mod sends that NPC to Hall's chair: the earlier setup lists
+    /// no such use, so nothing in Hall's own inputs there says who the NPC was. Whether the NPC was there before, was known to be a person and was alive is
+    /// said with the comparison, so when that alone changes in the earlier setup, Hall is judged again, and says what a fresh scan says.</summary>
+    [Theory]
+    [InlineData("presence", true)]
+    [InlineData("presence", false)]
+    [InlineData("kind", true)]
+    [InlineData("kind", false)]
+    [InlineData("dead", true)]
+    [InlineData("dead", false)]
+    public void A_room_is_judged_again_when_only_who_its_named_npc_was_before_changed(string what, bool knownFirst)
+    {
+        using var store = new StoreDir();
+        (Ran Ran, string Hall, string Row) Once(bool known)
+        {
+            var s = new Scene("Sv11");
+            using var _s = s;
+            var m = s.F.Master;
+            var hall = s.BuildHall("Hall", outsideDoor: false);
+            var home = s.BuildHall("Home", outsideDoor: false);
+            var chair = m.Place(hall, s.F.Chair(), new Vector3(800, 256, 0), MathF.PI);
+            m.LoadDoors(home, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0), hall, new Vector3(8, 256, 0), Review.Facing(1, 0), new Vector3(64, 256, 0));
+            var npc = s.F.Npc("One", chair).Npc;
+            var record = m.Mod.Npcs.Single(n => n.FormKey == npc);
+            var actor = m.Actor(home, npc, new Vector3(200, 256, 0), startsDead: what == "dead" && !known);
+            var sel = s.F.Plugin("Sel");
+            sel.Mod.Npcs.Add(record.DeepCopy());
+            sel.Rescale(actor, 1, startsDead: false);
+            record.Packages.Clear();
+            if (what == "kind" && !known) record.Race.SetTo(new Mutagen.Bethesda.Plugins.FormKey(m.Key, 0xABC));
+            if (what == "presence" && !known)
+            {
+                var to = new Mutagen.Bethesda.Skyrim.EnableParent(); to.Reference.SetTo(new Mutagen.Bethesda.Plugins.FormKey(m.Key, 0xDEAD));
+                m.Cell(home).Temporary.Concat(m.Cell(home).Persistent).OfType<PlacedNpc>().Single(r => r.FormKey == actor.Key).EnableParent = to;
+            }
+            string key = hall.Cell.ToString();
+            var rooms = new HashSet<string> { key };
+            var ran = Go(s, s.Input(Cal.Test, [m, sel]), [m, sel], store, _ => Parts, _ => null, judged: rooms, readable: rooms);
+            var row = Assert.Single(ran.FreshUses, u => u.Use.ActorOrClass == actor.Key.ToString() && u.Use.Target == chair.Key.ToString());
+            return (ran, key, AccessJson.Write(row));
+        }
+        var first = Once(knownFirst); var then = Once(!knownFirst);
+        // premises: the first result was saved and nothing of it held it back, and a fresh scan says another thing now
+        Assert.Equal(first.Hall, then.Hall);
+        Assert.True(first.Ran.Of(first.Hall).Saved);
+        Assert.NotEqual(first.Row, then.Row);
+        Assert.False(then.Ran.Of(then.Hall).Reused, "Hall's saved result was used after who its NPC was in the earlier setup had changed");
+        Assert.Equal(then.Ran.Fresh, AccessSavedRun.Answers(then.Ran.Result));
+        // with nothing changed it is used
+        Assert.True(Once(!knownFirst).Ran.Of(then.Hall).Reused);
+    }
+
     /// <summary>A selected mod moves a chair from a room whose saved result is used to one that is judged. Whether it was lost is measured in the
     /// room it stood in before, with that room's own NPCs, though that room is not judged: the answer is a fresh scan's.</summary>
     [Fact]
