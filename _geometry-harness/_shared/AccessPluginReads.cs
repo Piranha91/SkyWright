@@ -23,6 +23,9 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
     readonly Dictionary<string, (IEnumerator<ICellGetter> Next, List<ICellGetter> Seen)> _cells = new(StringComparer.OrdinalIgnoreCase);
     bool _cleaned;
 
+    /// <summary>Test seam: called with a plugin's path after its bytes are hashed and just before it is parsed.</summary>
+    internal Action<string>? BeforeParse { get; set; }
+
     /// <summary>Extractions read from their plugin (parsed), asked for again in this run and reused, and loaded from the store.</summary>
     public int Reads { get; private set; }
     public int Reuses { get; private set; }
@@ -46,13 +49,16 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
             return _mods.TryGetValue(full, out var m) ? m : _mods[full] = PluginOpen.Open(full, "npcaccessprobe's arm walk");
     }
 
-    /// <summary>SHA-256 of a plugin file's bytes, hashed once per file in a run.</summary>
+    /// <summary>SHA-256 of a plugin file's bytes, hashed once per file in a run. The plugin is opened first and stays open to the end of
+    /// the run, and while it is open no other program can write, replace or rename it: the bytes hashed, the bytes parsed and the bytes
+    /// a room's navmeshes are read from later are the same, so nothing is saved under the digest of other content.</summary>
     public string Digest(string path)
     {
         string full = Path.GetFullPath(path);
         lock (_digests)
         {
             if (_digests.TryGetValue(full, out var d)) return d.Digest;
+            Open(full);
             var sw = Stopwatch.StartNew();
             var info = new FileInfo(full);
             var res = (AccessExtractStore.FileDigest(full), info.Length, info.LastWriteTimeUtc);
@@ -79,6 +85,7 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
                 if (saved is not null) { Loaded++; return _ex[key] = saved; }
                 if (why is not null) Refused.Add(new AccessExtractMiss(name, why));
             }
+            BeforeParse?.Invoke(full);
             sw.Restart();
             var e = AccessOrderRead.Extract(Open(full), name, scope);
             ParseSeconds += sw.Elapsed.TotalSeconds;

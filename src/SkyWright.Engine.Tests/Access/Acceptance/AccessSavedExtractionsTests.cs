@@ -321,6 +321,154 @@ public class AccessSavedExtractionsTests
         }
     }
 
+    /// <summary>The ways another program puts new content at a plugin's path: into the file, or a new file in its place.</summary>
+    static void Put(string way, string content, string path)
+    {
+        if (way == "write in place") { File.Copy(content, path, overwrite: true); return; }
+        File.Copy(content, path + ".new", overwrite: true);
+        try { if (way == "move over") File.Move(path + ".new", path, overwrite: true); else File.Replace(path + ".new", path, null); }
+        finally { File.Delete(path + ".new"); }
+    }
+
+    static bool Refused(Exception? ex) => ex is IOException or UnauthorizedAccessException;
+
+    /// <summary>One plugin (A) in a folder of its own and a second version of it (B) with other placements and as many cells.</summary>
+    static (string Path, string A, string B, string Name, AccessOrderRead.RoomsScope? Scope, AccessOrderRead.PluginExtract OfA, AccessOrderRead.PluginExtract OfB, List<CellPlacements> LaterOfA, AccessExtractStore Store, IDisposable Files) TwoVersions()
+    {
+        var (s, order, hall, side, _, _, _, _) = AccessRoomsReadingTests.Build();
+        var (o, orderB, _, _, _, _, _, _) = AccessRoomsReadingTests.Build((_, m, later, h) => later.Place(h, m.Mod.Furniture.Records.First().FormKey, new Vector3(1500, 800, 0)));
+        var scope = ScopeOf("rooms", hall, side);
+        string dir = StoreDir(), name = order[1].FileName, path = Path.Combine(dir, name), a = path + ".a", b = path + ".b";
+        Directory.CreateDirectory(dir);
+        using (s) File.Copy(s.Order.Paths[order[1].Key], a);
+        using (o) File.Copy(o.Order.Paths[orderB[1].Key], b);
+        (AccessOrderRead.PluginExtract E, List<CellPlacements> Later) Of(string version)
+        {
+            File.Copy(version, path, overwrite: true);
+            using var r = new AccessPluginReads();
+            var e = r.Extract(path, name, scope);
+            return (e, ReadLater(e));
+        }
+        var (ofB, ofA) = (Of(b), Of(a));
+        Assert.Equal(ofA.E.Cells.Count, ofB.E.Cells.Count);
+        Assert.NotNull(Diff(ofA.E, ofB.E));
+        Assert.NotNull(Diff(ofA.Later, ofB.Later));
+        return (path, a, b, name, scope, ofA.E, ofB.E, ofA.Later, new AccessExtractStore(Path.Combine(dir, "store")), new Folder(dir));
+    }
+
+    /// <summary>The cells a walk reads whole later, read now.</summary>
+    static List<CellPlacements> ReadLater(AccessOrderRead.PluginExtract e) =>
+        e.Cells.Where(c => c.Later >= 0).Select(c => PlacementExtract.FromCell(e.LaterCell(c.Later), FormKey.Null)).ToList();
+
+    sealed class Folder(string dir) : IDisposable
+    {
+        // a file still held is the test's own finding, never hidden behind the clean-up's error
+        public void Dispose() { try { Directory.Delete(dir, recursive: true); } catch (Exception ex) when (Refused(ex)) { } }
+    }
+
+    /// <summary>A plugin that another program tries to replace after it was hashed and before it is parsed, and that is itself again
+    /// afterwards: what is saved under a digest is the reading of the bytes of that digest, so the next scan never takes the other
+    /// version's records for this one's.</summary>
+    [Theory]
+    [InlineData("write in place")]
+    [InlineData("move over")]
+    [InlineData("File.Replace")]
+    public void A_plugin_replaced_between_its_digest_and_its_parse_is_never_saved_under_the_old_digest(string way)
+    {
+        var (path, a, b, name, scope, ofA, ofB, _, store, files) = TwoVersions();
+        using var _f = files;
+        Exception? told = null;
+        bool asked = false;
+        using (var r = new AccessPluginReads(store) { BeforeParse = p => { asked = true; told = Record.Exception(() => Put(way, b, p)); } })
+            r.Extract(path, name, scope);
+        Assert.True(asked);
+        File.Copy(a, path, overwrite: true);
+        using (var r = new AccessPluginReads(store))
+        {
+            var next = r.Extract(path, name, scope);
+            Assert.Null(Diff(ofA, next, "the next scan"));
+            Assert.Equal((0, 1), (r.Reads, r.Loaded));
+        }
+        Assert.True(Refused(told), $"the other program was not told that the plugin is in use: {told}");
+        // the scan has ended: the other version goes in, is read as itself and is saved under its own digest
+        Put(way, b, path);
+        using (var r = new AccessPluginReads(store)) { Assert.Null(Diff(ofB, r.Extract(path, name, scope), "the other version")); Assert.Equal((1, 0), (r.Reads, r.Loaded)); }
+        using (var r = new AccessPluginReads(store)) { Assert.Null(Diff(ofB, r.Extract(path, name, scope), "the other version again")); Assert.Equal((0, 1), (r.Reads, r.Loaded)); }
+    }
+
+    /// <summary>A loaded extraction reads a room's walking ground from the plugin later: from its first use to the end of the scan the
+    /// plugin cannot be replaced, so what is read later is still the version whose digest found the extraction.</summary>
+    [Theory]
+    [InlineData("write in place")]
+    [InlineData("move over")]
+    [InlineData("File.Replace")]
+    public void A_plugin_cannot_be_replaced_while_its_loaded_extraction_is_in_use(string way)
+    {
+        var (path, _, b, name, scope, ofA, _, laterOfA, store, files) = TwoVersions();
+        using var _f = files;
+        using (var r = new AccessPluginReads(store)) r.Extract(path, name, scope);
+        using (var r = new AccessPluginReads(store))
+        {
+            var e = r.Extract(path, name, scope);
+            Assert.Equal((0, 1), (r.Reads, r.Loaded));
+            var told = Record.Exception(() => Put(way, b, path));
+            Assert.True(Refused(told), $"the plugin was replaced while a loaded extraction of it was in use: {told}");
+            Assert.Null(Diff(ofA, e, "loaded"));
+            Assert.Null(Diff(laterOfA, ReadLater(e), "read later"));
+        }
+    }
+
+    /// <summary>A scan lets its plugins go however it ends: finished, stopped by an error or cancelled, and also when the file is no
+    /// plugin at all.</summary>
+    [Theory]
+    [InlineData("finished")]
+    [InlineData("error")]
+    [InlineData("cancelled")]
+    [InlineData("not a plugin")]
+    public void A_plugin_can_be_replaced_again_once_the_scan_has_ended(string end)
+    {
+        var (path, _, b, name, scope, _, ofB, _, store, files) = TwoVersions();
+        using var _f = files;
+        if (end == "not a plugin") File.WriteAllText(path, "this is no plugin, only text long enough to be read as a header");
+        var ended = Record.Exception(() =>
+        {
+            using var r = new AccessPluginReads(store)
+            {
+                BeforeParse = _ => { if (end == "error") throw new InvalidOperationException("stopped"); if (end == "cancelled") throw new OperationCanceledException(); },
+            };
+            r.Extract(path, name, scope);
+        });
+        Assert.Equal(end == "finished", ended is null);
+        Assert.Null(Record.Exception(() => Put("write in place", b, path)));
+        using var next = new AccessPluginReads(store);
+        Assert.Null(Diff(ofB, next.Extract(path, name, scope), "the next scan"));
+        Assert.Equal((1, 0), (next.Reads, next.Loaded));
+    }
+
+    /// <summary>A version put in between two scans is seen by its bytes: one of the same length with the same time is read again.</summary>
+    [Fact]
+    public void Another_version_of_the_same_length_and_time_is_not_taken_for_the_saved_one()
+    {
+        var (path, _, _, name, _, _, _, _, store, files) = TwoVersions();
+        using var _f = files;
+        using (var r = new AccessPluginReads(store)) r.Extract(path, name, null);
+        var time = File.GetLastWriteTimeUtc(path);
+        var bytes = File.ReadAllBytes(path);
+        var (was, now) = ("Rr1Side\0"u8.ToArray(), "Rr1Sidf\0"u8.ToArray());
+        int at = bytes.AsSpan().IndexOf(was);
+        Assert.True(at >= 0, "the fixture's plugin no longer names the room Rr1Side");
+        now.CopyTo(bytes, at);
+        File.WriteAllBytes(path, bytes);
+        File.SetLastWriteTimeUtc(path, time);
+        Assert.Equal((bytes.LongLength, time), (new FileInfo(path).Length, File.GetLastWriteTimeUtc(path)));
+        using (var r = new AccessPluginReads(store))
+        {
+            var e = r.Extract(path, name, null);
+            Assert.Equal((1, 0), (r.Reads, r.Loaded));
+            Assert.Contains(e.Cells, c => c.Cp.CellEditorId == "Rr1Sidf");
+        }
+    }
+
     /// <summary>Two writers of one plugin's extraction leave one whole file and a reader meanwhile sees one of the two whole
     /// extractions or none, never part of one; no temporary file is left.</summary>
     [Fact]
