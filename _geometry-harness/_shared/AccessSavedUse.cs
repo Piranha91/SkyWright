@@ -191,15 +191,15 @@ public sealed class AccessSavedUse : IDisposable
             if (AccessSavedFile.IsLink(d)) { Links.Add(d.FullName); return; }
             foreach (var f in d.GetFiles())
                 if (AccessSavedFile.IsLink(f)) Links.Add(f.FullName);
-                else if (d.FullName == _dir && f.Name is (UseName or CleanedName)) continue;   // this class's own two
+                else if (AccessSavedFile.Same(d.FullName, _dir) && (AccessSavedFile.Same(f.Name, UseName) || AccessSavedFile.Same(f.Name, CleanedName))) continue;   // this class's own two
                 else { bytes += f.Length; if (!ours(f)) NotOurs.Add(f.FullName); }
             foreach (var s in d.GetDirectories()) { var o = below(s); Walk(s, o, _ => o); }
         }
         try
         {
             Walk(new DirectoryInfo(_dir), _ => false, d =>
-                d.Name == AccessExtractStore.FolderName ? f => AccessExtractStore.IsBuildFolder(f.Directory!.Name) && AccessExtractStore.IsFileName(f.Name)
-                : d.Name == ModelsName ? f => OwnModel(Path.GetRelativePath(d.FullName, f.FullName))
+                AccessSavedFile.Same(d.Name, AccessExtractStore.FolderName) ? f => AccessExtractStore.IsBuildFolder(f.Directory!.Name) && AccessExtractStore.IsFileName(f.Name)
+                : AccessSavedFile.Same(d.Name, ModelsName) ? f => OwnModel(Path.GetRelativePath(d.FullName, f.FullName))
                 : AccessSavedResults.IsRoomFolder(d.Name) ? f => f.DirectoryName == d.FullName && AccessSavedResults.IsFileName(f.Name)
                 : _ => false);
             Bytes = bytes;
@@ -218,24 +218,33 @@ public sealed class AccessSavedUse : IDisposable
         return (at.Length == 3 || at.Length == 4 && AccessExtractStore.IsBuildFolder(at[0])) && SkyWright.Engine.MotionDiskCache.IsOwnFile(relative);
     }
 
-    /// <summary>The saved model answers of this folder; null when this scan keeps off it, or when a link leads out of the place of its version of
-    /// them anywhere, so that the cache is then neither read nor written.</summary>
-    public SkyWright.Engine.MotionDiskCache? ModelAnswers() =>
-        Off is null && !Links.Any(OfModels) && AccessSavedFile.Redirected(_dir, Answers) is null ? new(Answers) : null;
+    /// <summary>The saved model answers of this folder; null when this scan keeps off it, when a link leads out of the place of its version of
+    /// them anywhere, or when that is not known because the folder could not be looked through whole: the cache is then neither read nor
+    /// written.</summary>
+    public SkyWright.Engine.MotionDiskCache? ModelAnswers() => Off is null && NoModelAnswers() is null ? new(Answers) : null;
+
+    /// <summary>Why this scan keeps off the saved model answers of a folder it otherwise uses, in one sentence (null: it does not).</summary>
+    string? NoModelAnswers()
+    {
+        const string no = "This scan neither uses nor adds saved model answers, because";
+        return Links.FirstOrDefault(OfModels) is { } link ? $"{no} {link} is a link."
+             : Bytes is null ? $"{no} the saved results folder {_dir} could not be looked through for links ({SizeWhy}); check that it can be read."
+             : AccessSavedFile.Redirected(_dir, Answers) is { } why ? $"{no} {why}; check that it is an ordinary folder that can be read." : null;
+    }
 
     string Answers => Path.Combine(_dir, ModelsName, ModelsBuild);
-    bool OfModels(string link) => link == Path.Combine(_dir, ModelsName) || link == Answers || link.StartsWith(Answers + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    bool OfModels(string link) => AccessSavedFile.Same(link, Path.Combine(_dir, ModelsName)) || AccessSavedFile.Same(link, Answers)
+        || link.StartsWith(Answers + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What a link costs the scan, by what it stands in for (null: nothing this scan would use).</summary>
     string? Cost(string link)
     {
         string plugins = Path.Combine(_dir, AccessExtractStore.FolderName);
-        if (link == plugins || link == Path.Combine(plugins, AccessExtractStore.Build[..16]))
+        if (AccessSavedFile.Same(link, plugins) || AccessSavedFile.Same(link, Path.Combine(plugins, AccessExtractStore.Build[..16])))
             return $"This scan neither uses nor saves plugin readings in {link}, so it reads the plugins themselves.";
-        if (OfModels(link)) return $"This scan neither uses nor adds saved model answers, because {link} is a link.";
-        if (link == Path.Combine(_dir, CleanedName))
+        if (AccessSavedFile.Same(link, Path.Combine(_dir, CleanedName)))
             return $"The list of room results a clean-up has looked at is neither read from {link} nor saved there. When this folder can be cleaned up, SkyWright must check each saved room result; this scan tried to open {RoomResultsRead:N0}.";
-        return Path.GetDirectoryName(link) == _dir && AccessSavedResults.IsRoomFolder(Path.GetFileName(link))
+        return AccessSavedFile.Same(Path.GetDirectoryName(link)!, _dir) && AccessSavedResults.IsRoomFolder(Path.GetFileName(link))
             ? $"This scan neither uses nor saves results in {link}, so if it checks that room it judges it afresh." : null;
     }
 
@@ -299,5 +308,6 @@ public sealed class AccessSavedUse : IDisposable
             yield return $"{l} is a link to another place, so it was left out.";
             if (Cost(l) is { } cost) yield return cost;
         }
+        if (NoModelAnswers() is { } no) yield return no;
     }
 }

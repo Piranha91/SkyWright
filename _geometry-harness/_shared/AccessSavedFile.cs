@@ -17,6 +17,10 @@ public static class AccessSavedFile
         System.Text.Json.Nodes.JsonNode.Parse(json, null, Strict) as System.Text.Json.Nodes.JsonObject
         ?? throw new System.Text.Json.JsonException("not one JSON object");
 
+    /// <summary>Whether two paths or names are one to Windows, which does not tell capital from small letters. A folder set to tell them apart
+    /// may hold both: they are then taken for one, so that a link among them counts for either.</summary>
+    public static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Whether a file or folder is a link to another place (a symbolic link or a junction).</summary>
     public static bool IsLink(FileSystemInfo f) => f.Attributes.HasFlag(FileAttributes.ReparsePoint);
 

@@ -100,11 +100,12 @@ public static class AccessSavedResults
         {
             betweenLooks?.Invoke();
             // which parts changed since the room's latest readable saved result
-            var latest = Latest(folder);
+            var latest = Latest(folder, out var unlisted);
             // another scan may have put this key's own result in place since the first look, beside a newer one of another key: it is
             // looked for once more, and read below when it is there
             if (!File.Exists(path))
             {
+                if (unlisted is not null) return new(null, $"The saved results of {name} could not be looked through ({unlisted}); the room is judged afresh.");
                 if (latest is null) return new(null, null);
                 var changed = key.Parts.Where(p => !latest.Parts.TryGetValue(p.Key, out var v) || v != p.Value).Select(p => p.Key)
                     .Concat(latest.Parts.Keys.Where(k => !key.Parts.ContainsKey(k))).Distinct().Order(StringComparer.Ordinal).ToList();
@@ -126,19 +127,21 @@ public static class AccessSavedResults
     /// the parts that result named beyond the ones every lookup computes (a setup the check built only when it needed it).</summary>
     public static IReadOnlyCollection<string>? LatestParts(string dir, string room)
     {
-        return AccessSavedFile.Redirected(dir, FolderOf(dir, room)) is null ? Latest(FolderOf(dir, room))?.Parts.Keys.ToList() : null;
+        return AccessSavedFile.Redirected(dir, FolderOf(dir, room)) is null ? Latest(FolderOf(dir, room), out _)?.Parts.Keys.ToList() : null;
     }
 
-    /// <summary>The most recently written readable saved result in a room's folder (null: none, or the folder cannot be listed).</summary>
-    static AccessSavedRoom? Latest(string folder)
+    /// <summary>The most recently written readable saved result in a room's folder (null: none, or the folder cannot be listed, and
+    /// <paramref name="unlisted"/> says why).</summary>
+    static AccessSavedRoom? Latest(string folder, out string? unlisted)
     {
+        unlisted = null;
         try
         {
             if (!Directory.Exists(folder)) return null;
             return Directory.GetFiles(folder, "*.json").Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                 .Select(f => (f, t: File.GetLastWriteTimeUtc(f))).NewestFirst().Select(f => Read(f, out _)).FirstOrDefault(r => r is not null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unlisted = ex.Message.TrimEnd('.'); return null; }
     }
 
     /// <summary>The files of a room by when they were last written, the newest first; of two written at one time the first by name.</summary>

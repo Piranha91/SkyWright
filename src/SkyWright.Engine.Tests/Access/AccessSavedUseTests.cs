@@ -241,6 +241,88 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.True(new DirectoryInfo(at).Attributes.HasFlag(FileAttributes.ReparsePoint), "the link was replaced");
     }
 
+    /// <summary>The nested link once more, in a models folder written with other capitals than SkyWright writes, which is the same folder to
+    /// Windows: the link is found to be in the model answers' place, they are kept off, and the run says so.</summary>
+    [Theory]
+    [InlineData("MODELS", null)]
+    [InlineData("models", "upper")]
+    public void A_link_below_a_models_folder_of_other_capitals_keeps_the_scan_off_the_model_answers(string models, string? build)
+    {
+        using (var first = Take("new")) Scan(Dir, first, out _, out _);
+        string cache = Path.Combine(Dir, "models", ModelsBuild, "motion-v2");
+        string bucket = Path.GetFileName(Path.GetDirectoryName(Assert.Single(Directory.GetFiles(cache, "*.bin", SearchOption.AllDirectories)))!);
+        string named = build is null ? ModelsBuild : ModelsBuild.ToUpperInvariant();
+        Directory.Move(Path.Combine(Dir, "models", ModelsBuild), Path.Combine(_root, "aside"));
+        Directory.Delete(Path.Combine(Dir, "models"));
+        Directory.CreateDirectory(Path.Combine(Dir, models));
+        Directory.Move(Path.Combine(_root, "aside"), Path.Combine(Dir, models, named));
+        using (var control = Take("new")) Assert.Equal((true, true, true, true), Scan(Dir, control, out _, out _));   // the same folder to Windows
+        string at = Path.Combine(Dir, models, named, "motion-v2", bucket);
+        Copy(at, Outside); Directory.Delete(at, true);
+        var before = Whole(Outside);
+        Link(at, Outside);
+        using var use = Take("new");
+        Assert.Equal([at], use.Links);
+        Assert.Equal((true, true, true, false), Scan(Dir, use, out _, out _));
+        Assert.Equal(before, Whole(Outside));
+        Assert.Null(use.ModelAnswers());
+        Assert.Contains($"This scan neither uses nor adds saved model answers, because {at} is a link.", use.Lines());
+        Assert.Empty(use.NotOurs);
+    }
+
+    /// <summary>A store that could not be looked through whole may hold a link that was not seen: here one is there, below the model answers.
+    /// Whether one is there or not, the model answers are kept off and the run says why; what is behind the link stays byte for byte.</summary>
+    [Theory]
+    [InlineData("0133C8_Skyrim.esm", true)]
+    [InlineData("0133C8_Skyrim.esm", false)]
+    [InlineData("models/MODELS/motion-v2", true)]
+    [InlineData("plugins", true)]
+    public void A_folder_not_looked_through_whole_keeps_the_scan_off_the_model_answers(string denied, bool linked)
+    {
+        using (var first = Take("new")) Scan(Dir, first, out _, out _);
+        string cache = Path.Combine(Dir, "models", ModelsBuild, "motion-v2");
+        string at = Path.GetDirectoryName(Assert.Single(Directory.GetFiles(cache, "*.bin", SearchOption.AllDirectories)))!;
+        if (linked) { Copy(at, Outside); Directory.Delete(at, true); Link(at, Outside); } else Directory.CreateDirectory(Outside);
+        string notes = Put(Dir, "notes.txt");
+        var before = Whole(Outside);
+        string shut = Path.Combine(Dir, denied.Replace("MODELS", ModelsBuild).Replace('/', '\\'));
+        Deny(shut, FileSystemRights.ListDirectory, true);
+        try
+        {
+            using var use = Take("new");
+            Assert.Null(use.Bytes);
+            bool reused = Scan(Dir, use, out _, out _).Model;
+            Assert.Equal(before, Whole(Outside));
+            Assert.Null(use.ModelAnswers());
+            Assert.False(reused);
+            if (!use.Links.Contains(at)) Assert.Contains(use.Lines(), l => l.StartsWith($"This scan neither uses nor adds saved model answers, because the saved results folder {Dir} could not be looked through for links (", StringComparison.Ordinal));
+            Assert.Contains($"SkyWright did not recognize at least 1 file in the saved results folder and left it: {notes}.", use.Lines());
+        }
+        finally { Deny(shut, FileSystemRights.ListDirectory, false); }
+    }
+
+    static void Deny(string folder, FileSystemRights right, bool on)
+    {
+        var d = new DirectoryInfo(folder);
+        var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, right, AccessControlType.Deny);
+        var acl = d.GetAccessControl(); if (on) acl.AddAccessRule(rule); else acl.RemoveAccessRule(rule); d.SetAccessControl(acl);
+    }
+
+    /// <summary>A room's folder that cannot be listed is not one in which nothing was saved: the room's reason says so.</summary>
+    [Fact]
+    public void A_room_folder_that_cannot_be_listed_is_not_said_to_hold_nothing()
+    {
+        SaveRoom(Dir, Hall, "old");
+        string folder = AccessSavedResults.FolderOf(Dir, Hall);
+        Deny(folder, FileSystemRights.ListDirectory, true);
+        AccessSavedLookup found;
+        try { found = AccessSavedResults.Find(Dir, Hall, "Hall", Key("new")); } finally { Deny(folder, FileSystemRights.ListDirectory, false); }
+        Assert.Null(found.Hit);
+        Assert.StartsWith($"The saved results of Hall ({Hall}) could not be looked through (", found.Why);
+        Assert.EndsWith("); the room is judged afresh.", found.Why);
+        Assert.Equal(new AccessSavedLookup(null, null), AccessSavedResults.Find(Dir, Den, "Den", Key("new")));
+    }
+
     sealed class CombinatorialLinksAttribute : Xunit.Sdk.DataAttribute
     {
         public override IEnumerable<object[]> GetData(System.Reflection.MethodInfo m) =>
