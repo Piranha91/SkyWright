@@ -235,12 +235,8 @@ public sealed class AccessSavedRun
     string RoomResult(string room, IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? run)
     {
         var shapes = KeyRooms(room).Where(_comb.SceneSeconds.ContainsKey).SelectMany(c => _comb.Scene(c)?.ShapesRead ?? []).Select(x => new ShapeDependency(x.Path, "", x.Sha256 ?? ""));
-        return AccessJson.Write(new RoomAnswers(uses, run is null ? null : run with { Arms = null, Shapes = Ordered(shapes) }));
+        return AccessJson.Write(new RoomAnswers(uses, run is null ? null : run with { Arms = null, Shapes = AccessConfigurationIdentity.Listed(shapes) }));
     }
-
-    /// <summary>Each file once, by path and provider, as the check lists the files of a run.</summary>
-    static List<ShapeDependency> Ordered(IEnumerable<ShapeDependency> shapes) =>
-        shapes.DistinctBy(x => (x.Model, x.Provider, x.ContentSha256.ToLowerInvariant())).OrderBy(x => x.Model, StringComparer.Ordinal).ThenBy(x => x.Provider, StringComparer.Ordinal).ToList();
 
     /// <summary>The answers of a result: everything but the work counters, which say what this run did rather than what it found.</summary>
     public static string Answers(AccessCheckResult r) => AccessJson.Write(r with { SearchWork = AccessSearchWork.None, Work = new AccessWork(0, 0) });
@@ -297,7 +293,7 @@ public sealed class AccessSavedRun
         // the coverage line as NpcAccessCheck writes it (a test pins the whole result equal to the check's own on a fresh run)
         var na = all.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", all.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
-        configuration = configuration is null ? null : configuration with { Arms = _source.Selection, Shapes = Ordered(shapes) };
+        configuration = configuration is null ? null : configuration with { Arms = _source.Selection, Shapes = AccessConfigurationIdentity.Listed(shapes) };
         var result = new AccessCheckResult(AccessCheckKind.NpcAccess, true, configuration, all, [coverage], [])
         {
             PaceClaim = AccessSentences.NpcPace, Work = fresh?.Work ?? new AccessWork(0, 0), SearchWork = fresh?.SearchWork ?? AccessSearchWork.None,

@@ -605,6 +605,33 @@ public class AccessSavedRunTests
         AccessUseResult Chair(Ran r) => Assert.Single(r.Result.Uses, u => u.Use.Target == chair.Key.ToString());
     }
 
+    /// <summary>The model files a result lists stand in one order, whether rooms were saved, reused or judged without saved results: by path in one
+    /// form, whatever letters a record writes it with. The result's answers, compared as text, are then the same.</summary>
+    [Fact]
+    public void The_model_files_of_a_result_stand_in_one_order_with_and_without_saved_results()
+    {
+        using var f = Build();
+        // a crate whose record writes its model in capitals: before the chair's by its letters, after it by its path
+        var crate = f.S.F.StaticOf("Wide", new FixtureMesh([new FixtureBox(new(-8, -8, 0), new(8, 8, 20), "SKYL_STATIC")], []));
+        var record = f.S.F.Master.Mod.Statics.Single(r => r.FormKey == crate);
+        record.Model!.File = record.Model.File.GivenPath.ToUpperInvariant();
+        f.S.F.Master.Place(f.Hall, crate, new Vector3(1400, 700, 0));
+        using var store = new StoreDir();
+        FixturePlugin[] order = [f.S.F.Master, f.Sel];
+        var saved = Go(f, order, store);
+        var listed = saved.Result.Configuration!.Shapes;
+        Assert.NotEqual(listed.OrderBy(x => x.Path, StringComparer.Ordinal), listed.OrderBy(x => x.Model, StringComparer.Ordinal));
+        Assert.Equal(saved.Fresh, AccessSavedRun.Answers(saved.Result));
+        var reused = Go(f, order, store);
+        Assert.All(reused.Rooms, r => Assert.True(r.Reused, r.Why));
+        Assert.Equal(reused.Fresh, AccessSavedRun.Answers(reused.Result));
+
+        // one file that two records write differently is listed once, and the same way whichever was read first
+        ShapeDependency[] read = [new("b.nif", "M", "1"), new("Meshes\\A.nif", "M", "2"), new("a.NIF", "M", "2"), new("a.nif", "L", "2")];
+        Assert.Equal([new("a.nif", "L", "2"), new("Meshes\\A.nif", "M", "2"), new("b.nif", "M", "1")], AccessConfigurationIdentity.Listed(read));
+        Assert.Equal(AccessConfigurationIdentity.Listed(read), AccessConfigurationIdentity.Listed(read.Reverse()));
+    }
+
     /// <summary>The load order without the selected mods is asked for by two names, and has one answer in a scan: when it could not be opened for
     /// the one, it is not opened for the other a moment later. A saved result's key says what the first name was answered, so a result
     /// made with an answer the key does not name would be reused in a scan where that load order cannot be opened at all.</summary>

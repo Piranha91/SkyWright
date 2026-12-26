@@ -1134,6 +1134,12 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     /// (the stage-S0 stubs); two runs of which only one names it are not compared.</summary>
     public AccessArmSelection? Arms { get; init; }
 
+    /// <summary>The model files of a run as a result lists them: each path, provider and content once, by path in one form and then by
+    /// provider. The one owner of that order: a result's text is compared as it stands.</summary>
+    public static List<ShapeDependency> Listed(IEnumerable<ShapeDependency> shapes) =>
+        shapes.OrderBy(x => x.Path, StringComparer.Ordinal).ThenBy(x => x.Provider, StringComparer.Ordinal).ThenBy(x => x.Model, StringComparer.Ordinal)
+              .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant())).ToList();
+
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
     public const string CurrentModelVersion = "access-model-1";
 

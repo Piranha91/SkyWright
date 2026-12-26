@@ -395,10 +395,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// and every shape the combined setup's rooms read in this run (path, provider, content hash), each once.</summary>
     AccessConfigurationIdentity Identity()
     {
-        var shapes = _grounds.Where(g => g.Key.Item1 == AccessArms.Combined && g.Value is not null).Select(g => g.Value!.Scene).Distinct()
-                             .SelectMany(ShapesOf).Concat(_closed.SelectMany(x => x.Shapes))
-                             .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant()))
-                             .OrderBy(x => x.Path, StringComparer.Ordinal).ThenBy(x => x.Provider, StringComparer.Ordinal).ToList();
+        var shapes = AccessConfigurationIdentity.Listed(_grounds.Where(g => g.Key.Item1 == AccessArms.Combined && g.Value is not null).Select(g => g.Value!.Scene).Distinct()
+                             .SelectMany(ShapesOf).Concat(_closed.SelectMany(x => x.Shapes)));
         return new AccessConfigurationIdentity(_cal.Sha256, input.Setup, shapes, input.MarkerTableSha256, input.ModelVersion) { Arms = input.Arms };
     }
 
