@@ -271,14 +271,25 @@ public class StateBundleTests
         Assert.Equal(finding ? 1 : 0, bundle.Findings.Count);
         Assert.Equal(bundle.Findings.Count, c.Rows);
         Assert.Equal(0, c.Before);
-        if (n is null) Assert.Contains("not recorded", Assert.Single(c.Lines));
-        else if (n == 0) Assert.Empty(c.Lines);
-        else
-        {
-            string line = Assert.Single(c.Lines);
-            Assert.StartsWith(n + (n == 1 ? " contact " : " contacts "), line);
-            Assert.Contains("mesh could not be read", line);
-        }
+        // The fixture saves no surface measurements. That is said once, last, apart from the contact line.
+        Assert.Equal(NoSurfaces, c.Lines[^1]);
+        var contact = c.Lines.Take(c.Lines.Count - 1).ToList();
+        if (n is null) Assert.Equal("Contact coverage was not recorded.", Assert.Single(contact));
+        else if (n == 0) Assert.Empty(contact);
+        else Assert.Equal($"{n} {(n == 1 ? "contact" : "contacts")} could not be assessed. The mesh could not be read.", Assert.Single(contact));
+    }
+
+    const string NoSurfaces = "This scan saved no surface measurements for switch changes.";
+
+    [Fact]
+    public void A_scan_with_surface_measurements_says_so_beside_the_contact_line()
+    {
+        var measured = new ConflictFile("stateprobe", "test", "now", [], [Contacts(1),
+            new("state-overlap changed obstructing references", 3, null), new("state-overlap placed surface pairs", 7, null)]);
+        var c = Assert.Single(Read(measured).Checks);
+        Assert.Equal(new[] { "1 contact could not be assessed. The mesh could not be read.",
+            "Placed surfaces measured for 3 changes across switch conditions. 7 pairs checked." }, c.Lines);
+        Assert.Equal(0, c.Rows);
     }
 
     [Theory]
@@ -305,8 +316,14 @@ public class StateBundleTests
     {
         var clean = new ConflictFile("stateprobe", "test", "now", [], [Contacts(0)]);
         var check = Assert.Single(Read(clean, extra: clean with { Coverage = [Contacts(2)] }).Checks);
-        Assert.StartsWith("later.json — 2 contacts could not be assessed.", Assert.Single(check.Lines));
+        // Each output's lines carry its file name. The clear first file adds no contact line and hides nothing.
+        string first = Assert.Single(check.Lines, line => !line.StartsWith("later.json — ", StringComparison.Ordinal));
+        Assert.EndsWith(" — " + NoSurfaces, first);
+        Assert.Equal(new[] { "later.json — 2 contacts could not be assessed. The mesh could not be read.", "later.json — " + NoSurfaces },
+            check.Lines.Where(line => line.StartsWith("later.json — ", StringComparison.Ordinal)));
+        Assert.Equal(3, check.Lines.Count);
         Assert.Equal(0, check.Rows);
+        Assert.Empty(Read(clean, extra: clean with { Coverage = [Contacts(2)] }).Findings);
     }
 
     [Fact]
@@ -329,7 +346,7 @@ public class StateBundleTests
             var c = Assert.Single(b.Checks);
             var coverage = file.Coverage!.Single(x => x.Population == "contact pairs");
             long n = coverage.Unjudgeable!["Unmeasured"];
-            if (n > 0) Assert.Contains($"{n:N0} contact", Assert.Single(c.Lines));
+            if (n > 0) Assert.Contains($"{n:N0} contact", Assert.Single(c.Lines, line => line.Contains(" could not be assessed.", StringComparison.Ordinal) && line.Contains("contact", StringComparison.Ordinal)));
             Assert.Equal(b.Findings.Count, c.Rows);
             Assert.Equal(0, c.Before);
             File.WriteAllText(Path.ChangeExtension(path, "projection.txt"), JsonSerializer.Serialize(new {

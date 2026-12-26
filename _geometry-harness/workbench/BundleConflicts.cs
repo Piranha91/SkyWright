@@ -774,7 +774,10 @@ internal sealed class BundleConflicts
                 else foreach (var (path, contactLine) in contacts)
                     foreach (string detail in CheckStatusWords.ContactLines(contactLine))
                         lines.Add($"{Path.GetFileName(path)} — {detail}");
-                lines.AddRange(surfaces.Values);
+                // The same rule for the surface measurements: each output's own sentence, named when there are several.
+                if (surfaces.Count <= 1) lines.AddRange(surfaces.Values);
+                else foreach (var (path, surfaceLine) in surfaces)
+                    lines.Add($"{Path.GetFileName(path)} — {surfaceLine}");
             }
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, showBefore ? before : null)
                        { Lines = lines, Execution = exec,
