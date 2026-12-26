@@ -159,17 +159,22 @@ public static class AccessSavedResults
     public static bool IsRoomFolder(string name) =>
         name.Length > 7 && name[..6].All(char.IsAsciiHexDigit) && Path.GetExtension(name).ToLowerInvariant() is ".esp" or ".esm" or ".esl" && FolderName(name[..6] + ":" + name[7..]) == name;
 
-    /// <summary>Whether no scan of these builds can use the saved result at <paramref name="path"/>: another build made it, or it is
-    /// damaged, whoever made it. A file that cannot be read now throws what the system says.</summary>
+    /// <summary>Whether no scan of these builds can use the saved result at <paramref name="path"/>: another build made it, or a
+    /// whole read shows it to be damaged (cut, broken, a field missing, or not matching its checksum or key), whoever made it. A file that cannot be read now is neither: it throws with the reason.</summary>
     internal static bool NotReusable(string path, string engine, string reader)
     {
-        using (File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { }
-        return Read(path, out _) is not { } r || r.Parts.GetValueOrDefault("build engine") != engine || r.Parts.GetValueOrDefault("build reader") != reader;
+        var saved = Read(path, out var why, out bool unread);
+        if (unread) throw new IOException(why);
+        return saved is not { } r || r.Parts.GetValueOrDefault("build engine") != engine || r.Parts.GetValueOrDefault("build reader") != reader;
     }
 
     /// <summary>A saved file as written, or null with what is wrong with it.</summary>
-    static AccessSavedRoom? Read(string path, out string damage)
+    static AccessSavedRoom? Read(string path, out string damage) => Read(path, out damage, out _);
+
+    /// <param name="unread">The file was not read whole, so whether it is damaged is not known.</param>
+    static AccessSavedRoom? Read(string path, out string damage, out bool unread)
     {
+        unread = true;
         if ((damage = AccessSavedFile.Redirected(Path.GetDirectoryName(path)!, path) ?? "") != "") return null;
         try
         {
@@ -178,6 +183,7 @@ public static class AccessSavedResults
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var sr = new StreamReader(fs, new UTF8Encoding(false)))
                 raw = sr.ReadToEnd();
+            unread = false;
             var outer = AccessSavedFile.ParseStrict(raw);
             string? sha = outer?["sha256"]?.GetValue<string>(), body = outer?["body"]?.GetValue<string>();
             if (sha is null || body is null) { damage = "its file is cut short or not a saved result"; return null; }

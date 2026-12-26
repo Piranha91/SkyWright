@@ -641,6 +641,70 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Empty(next.Problems);
     }
 
+    /// <summary>A file is removed as damaged only after a whole read shows damage. Here the start of this build's good result is locked
+    /// by another program: it can be opened and not read. It stays byte for byte, the run says which file could not be read, the damaged
+    /// result beside it goes, and when the lock is gone the next scan reuses the result.</summary>
+    [Fact]
+    public void A_good_result_whose_read_fails_is_kept_and_reused_when_it_can_be_read_again()
+    {
+        string mine = SaveRoom(Dir, Hall, "new"), damaged = SaveRoom(Dir, Den, "new");
+        byte[] whole = File.ReadAllBytes(mine);
+        File.WriteAllBytes(damaged, whole[..100]);
+        using (var other = new FileStream(mine, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete))
+        {
+            other.Lock(0, 16);
+            using (File.OpenHandle(mine, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { }   // it opens
+            Assert.Throws<IOException>(() => { using var r = new FileStream(mine, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); r.ReadExactly(new byte[16]); });
+            using (var use = CleanedByNew(damaged))
+            {
+                Assert.True(File.Exists(mine), "a good result was removed because it could not be read just then");
+                Assert.Equal(AccessSavedCleaning.Failed, use.Cleaning);
+                string told = Assert.Single(use.Problems);
+                Assert.StartsWith($"{mine} could not be read to see whether this build of SkyWright can reuse it (", told);
+                Assert.Contains(told, use.Lines());
+            }
+            other.Unlock(0, 16);
+        }
+        Assert.Equal(whole, File.ReadAllBytes(mine));
+        using var next = CleanedByNew();
+        Assert.Equal((AccessSavedCleaning.Done, 1), (next.Cleaning, next.RoomResultsRead));   // looked at again: the list does not name it
+        Assert.NotNull(AccessSavedResults.Find(Dir, Hall, "Hall", Key("new")).Hit);
+    }
+
+    /// <summary>Every kind of damage that a whole read shows, each in a result that names this build: these are removed, and nothing else of this
+    /// build is. The sound result beside it stays.</summary>
+    [Theory]
+    [InlineData("cut")]
+    [InlineData("checksum")]
+    [InlineData("key")]
+    [InlineData("file name")]
+    [InlineData("broken body")]
+    [InlineData("field missing outside")]
+    [InlineData("field missing inside")]
+    [InlineData("field twice")]
+    public void A_result_that_a_whole_read_shows_to_be_damaged_is_removed(string damage)
+    {
+        string sound = SaveRoom(Dir, Den, "new"), at = SaveRoom(Dir, Hall, "new"), raw = File.ReadAllText(at);
+        string body = System.Text.Json.Nodes.JsonNode.Parse(raw)!["body"]!.GetValue<string>();
+        static string Sealed(string b) => System.Text.Json.JsonSerializer.Serialize(new System.Text.Json.Nodes.JsonObject { ["sha256"] = AccessSavedKey.Of(b), ["body"] = b });
+        string Changed(string old, string by) { Assert.Contains(old, body); return body.Replace(old, by); }
+        string key = Path.GetFileNameWithoutExtension(at), other = Path.Combine(Path.GetDirectoryName(at)!, D + ".json");
+        if (damage == "file name") { File.Move(at, other); at = other; }
+        else File.WriteAllText(at, damage switch
+        {
+            "cut" => raw[..100],
+            "checksum" => System.Text.Json.JsonSerializer.Serialize(new System.Text.Json.Nodes.JsonObject { ["sha256"] = D, ["body"] = body }),
+            "key" => Sealed(Changed(key, D)),
+            "broken body" => Sealed(body[..^1]),
+            "field missing outside" => System.Text.Json.JsonSerializer.Serialize(new System.Text.Json.Nodes.JsonObject { ["body"] = body }),
+            "field missing inside" => Sealed(Changed("\"complete\":true,", "")),
+            _ => Sealed(Changed("\"complete\":true,", "\"complete\":true,\"complete\":true,")),
+        });
+        using var use = CleanedByNew(at);
+        Assert.Empty(use.Problems);
+        Assert.True(File.Exists(sound));
+    }
+
     /// <summary>The clean-up looked through everything; only its own list could not be saved, and that is what it says.</summary>
     [Fact]
     public void A_list_that_cannot_be_saved_is_not_a_folder_that_could_not_be_looked_through()
