@@ -127,7 +127,7 @@ public sealed partial class Expect
             if (t[2] != npcImpacts) throw new InvalidOperationException($"the totals say {t[2]} NPC impacts and the findings {npcImpacts}");
             if (t[5] != 0 && !_npcShown) throw new InvalidOperationException("uses out of reach with their masters alone are counted and not stated");
             int inside = t[5] == 0 ? 0 : _npc.Where(l => l.Line.StartsWith("OutOfReachWithItsMastersAlone ", StringComparison.Ordinal)).Sum(l => l.N);
-            e._totals = [e._w, t[2], t[2], 0, 0, inside];
+            e._totals = [e._w, t[3] == 0 ? t[1] : t[2], t[2], 0, 0, inside];   // with no player impact every lost use stated is an NPC's, also one in no warning
         }
         return e;
     }

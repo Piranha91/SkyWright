@@ -726,8 +726,11 @@ public class AccessFurtherAttributionTests
         var p = s.F.Plugin("Barricade");
         for (int i = 0; i < 3; i++) s.L(p.Solid(hall, new Vector3(544, 192 + 64 * i, 0), new Vector3(32, 64, 256)), $"piece {i + 1}");
         var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        // after output (turn 20): two of the pieces are alternatives that are likely and not proved, because the piece on the shorter way then still stands there
+        var use = run.Npc!.Uses.Single(u => s.Sub(u.Use.Target) == "chair01");
+        Assert.Equal("piece 1 Likely NpcWayRoundUnmeasured, piece 2 Likely NpcWayRoundUnmeasured, piece 3 Proved", string.Join(", ", use.Repairs.Select(r => $"{s.Sub(r.Combination)} {r.Strength} {r.Unknown?.Code}".Trim()).Order(StringComparer.Ordinal)));
         s.Check(half, new Expect().Warnings(1)
-                 .Finding($"finding Alternatives [piece 1 by {p.FileName} | piece 2 by {p.FileName} | piece 3 by {p.FileName}] npc 1 player 1")
+                 .Finding($"finding Alternatives [piece 3 by {p.FileName}] or likely [piece 1 by {p.FileName} | piece 2 by {p.FileName}] npc 1 player 1")
                  .Totals(1, 2, 1, 1), run, Show.Warnings | Show.Totals);
     }
 

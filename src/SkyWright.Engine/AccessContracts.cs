@@ -97,6 +97,31 @@ public sealed record AccessUse(AccessCheckKind Kind, string Action, string Targe
     public ActorClass Class => AccessKinds.ClassOf(Kind);
 }
 
+/// <summary>How a sentence names a use: what is done, to what and by whom, and through which package where one NPC has two on one target. Only for reading: a use is told apart by
+/// <see cref="AccessIdentity.Use"/>, never by these words.</summary>
+public sealed class AccessUseWords(IEnumerable<AccessUse> uses)
+{
+    readonly HashSet<string> _twice = uses.GroupBy(Bare, StringComparer.Ordinal).Where(g => g.Select(AccessIdentity.Use).Distinct(StringComparer.Ordinal).Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+
+    static string Bare(AccessUse u) => AccessIdentity.Use(u with { OriginOrPackage = null });
+
+    public string Of(AccessUse u, string? targetName = null, string? originName = null)
+    {
+        static string Named(string id, string? name) => name is null ? id : $"{name} ({id})";
+        string who = u.ActorOrClass switch { AccessActors.NpcsInRoom => "the room's NPCs", AccessActors.Player => "the player", var actor => actor };
+        string by = !_twice.Contains(Bare(u)) ? "" : u.OriginOrPackage is { } p ? $" (package {Named(p, originName)})" : " (through no package)";
+        return $"{u.Action} {Named(u.Target, targetName)} by {who}{by}";
+    }
+
+    /// <summary>One, two or three by name; of more, the first two and how many others.</summary>
+    public static string Listed(IReadOnlyList<string> all) => all.Count switch
+    {
+        <= 2 => string.Join(" and ", all),
+        3 => $"{all[0]}, {all[1]} and {all[2]}",
+        _ => $"{all[0]}, {all[1]} and {all.Count - 2} more",
+    };
+}
+
 /// <summary>The row identity of the access checks (plan 2.10 and 9.5): written by the probe, read verbatim by every reader
 /// (the --base predicates, the diff, the sweep's copy, both readers, stored decisions, the tests). Directional and never
 /// sorted: <c>kind|action|target|actor or class|origin or package|cause</c>. The origin slot is always present, "-" when the
@@ -317,13 +342,14 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     public string? OtherMod { get; init; }
 
     /// <summary>The sentence of the outcomes of plan 10R.5 (b) to (d) for the named target, or null for any other kind. These
-    /// are settled results, said in one sentence each.</summary>
+    /// are settled results, said in one sentence each; for a loss, only what is not known of another mod's part in it.</summary>
     public string? Words(string target) => Kind switch
     {
         AccessOutcomeKind.OutOfReachWithItsMastersAlone => $"{target} is out of reach with {Mod} and its masters alone." + (Note is null ? "" : " " + Note),
         AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod => $"{target} is already out of reach without {OtherMod}: {Mod} against the rest of the load order.",
         AccessOutcomeKind.ClosedByEachAlone => $"Each of {Mod} and {OtherMod} closes {target} alone.",
         AccessOutcomeKind.AlreadyOutOfReachBefore => $"{target} was already out of reach before these mods.",
+        AccessOutcomeKind.Lost => Note,
         _ => null,
     };
 
@@ -711,6 +737,13 @@ public sealed record AccessMeasurement(string Id, string UseKey, string Setup, s
 {
     public IReadOnlyList<NeededDimension> Varied { get; init; } = [];
 
+    /// <summary>For a strict walk that gets to the use's walking ground only in a way this check does not call open: why. <see cref="LastStep"/> is then the last step before that way.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NotAssessedReason? Held { get; init; }
+    /// <summary>What stops that walk further on, past the way; null: nothing does.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NotAssessedReason? Further { get; init; }
+
     /// <summary>Whether this measurement completed and established <paramref name="claimed"/> or a later step: a comparison
     /// may fail earlier; a success may not stop earlier.</summary>
     public bool Reached(AccessStep claimed) =>
@@ -844,6 +877,10 @@ public sealed record AccessRepair(string UseKey, string Setup, AccessStep Claime
     /// names one of them. Empty when the search recorded none.</summary>
     public IReadOnlyList<AccessConnection> Restores { get; init; } = [];
 
+    /// <summary>Whether the units are every change found in the rooms followed, tried together because fewer left the way open but not settled: the
+    /// way is then the one the earlier setup had, proved by its own strict walk.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool AsBefore { get; init; }
+
     /// <summary>The tested combination, as the row states it: the units' FormKeys in the order the search undid them.</summary>
     public string Combination => string.Join(" + ", Units.Select(u => u.FormKey));
 
@@ -906,7 +943,10 @@ public sealed record AccessRepair(string UseKey, string Setup, AccessStep Claime
         {
             var w = Enumerable.Range(0, arr.Length).Where(i => (mask & (1 << i)) != 0).Select(i => arr[i]).ToList();
             if (!bySet.TryGetValue(SetKey(w.Select(u => u.Identity)), out var l)) return $"No saved measurement with {Name(w)}.";
-            if (l[0].Reached(ClaimedStep)) return $"The use was reached with {Name(w)}, so the set is not minimal.";
+            // a smaller set that leaves a way which its own strict walk does not settle is no smaller proof
+            if (l[0].Reached(ClaimedStep) && !(Strength == RepairStrength.Proved
+                && table.Peers(UseKey, Setup, baseline).Any(m => m.Pass == AccessPass.Strict && !m.Reached(ClaimedStep) && m.UndoneSet.SetEquals(l[0].UndoneSet))))
+                return $"The use was reached with {Name(w)}, so the set is not minimal.";
         }
 
         // The whole table: a measurement the proof does not cite still counts. Any completed measurement of a proper subset
@@ -1038,13 +1078,28 @@ public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedRe
     /// <summary>Where the search stopped at its budget after it had found repairs (plan 2.8: the repairs found so far are
     /// listed and the row says where it stopped); null when it did not stop so.</summary>
     public string? StoppedAfterRepairs { get; init; }
+
+    /// <summary>Where a repair was proved and combinations round a likely one were left untried because of it: the sentence that says so; null when none were.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public string? LeftUntried { get; init; }
 }
 
 /// <summary>The two statuses a row keeps apart after --base or a recheck (plan 2.10).</summary>
 public enum CauseStatus { StillBlocks, Cleared, NotMeasured, Reclassified }
 public enum UseStatus { WorksAgain, StillOutOfReach, NotMeasured }
+/// <summary>What a later scan says of a use that was lost with only likely repairs.</summary>
+public enum LikelyAgain { StillUnconfirmed, NowProved, NoneNow, AnotherNow, Unusable, Open, NotKnown, OtherOutcome }
 public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy = null)
 {
+    /// <summary>For a use that was lost with only likely repairs: which of the outcomes <see cref="CauseWhy"/> says.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public LikelyAgain? Likely { get; init; }
+
+    /// <summary>For a use still lost whose earlier cause this scan does not show to block it: why, in the modder's words.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? CauseWhy { get; init; }
+
+    /// <summary>The status of a cause that putting back is only likely to help now.</summary>
+    public static RowStatus NotShown(AccessRow row, string why, UseStatus use, string? useWhy, AccessStep step) =>
+        new(CauseStatus.NotMeasured, use, useWhy) { LastFailingStep = step, CauseWhy = $"It is {(row.Likely is null ? "no longer" : "not")} shown to block: {why}" };
+
     /// <summary>The use's last failing step as the earlier result saved it, kept beside a use that is not measured now
     /// (plan 13.6).</summary>
     public AccessStep? LastFailingStep { get; init; }
@@ -1103,7 +1158,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     public AccessArmSelection? Arms { get; init; }
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-9";
+    public const string CurrentModelVersion = "access-model-10";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is

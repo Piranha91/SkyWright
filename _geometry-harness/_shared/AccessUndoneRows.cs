@@ -23,6 +23,7 @@ public static class AccessUndoneRows
                 {
                     null => "not measured: the strict walk was not taken",
                     { Status: AccessMeasurementStatus.Aborted } m => $"not measured: {m.AbortReason}",
+                    { Held: { } held } m => $"not settled: {held.Sentence}{(m.Further is { } on ? " Further on: " + on.Sentence : "")}",
                     var m => of(m),
                 };
                 return new AccessUndoneRow(key, g.First().Undone, $"{g.Key.Arm} against {g.Key.Baseline}, configuration {g.Key.ConfigurationKey[..Math.Min(8, g.Key.ConfigurationKey.Length)]}",
@@ -31,6 +32,11 @@ public static class AccessUndoneRows
                                            Answer(m => m.Reached(AccessStep.Completion) ? "yes" : $"not shown: it gets to {m.LastStep?.ToString() ?? "nowhere"}"));
             })];
     }
+
+    /// <summary>The changes a lost use's search found to put back, each with how far that is proved; for one that is not proved, what is left open with it put back.</summary>
+    public static string Repairs(AccessUseResult use, Func<RepairUnit, string> word) =>
+        string.Join(" or ", use.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(word))}] {(r.Strength == RepairStrength.Proved ? r.AsBefore ? $"Proved: {AccessRepairWords.Undoing(r, use.Use.Target, word)} restores the way as it was measured before" : "Proved" : $"Likely, not proved: with this put back, {r.Unknown?.Sentence}")}"))
+        + (use.Search?.LeftUntried is { } left ? " " + left : "");
 
     /// <summary>Who the rows of a use speak for, in one sentence. Only a use by one named NPC, from its own place in every row, is the
     /// same NPC measured again; a use by the room's NPCs is an answer for the group.</summary>

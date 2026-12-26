@@ -33,6 +33,9 @@ public delegate AccessMeshFacts? AccessMeshReader(string modelPath);
 public sealed record AccessLimits(int DoorFollowDepth = 4, int MeasurementsPerCell = 64, int MaxUndoSetSize = AccessRepair.MaxUnits, int MaxFloorCellsPerCell = 200_000,
                                   int ContinuedDoorFollowDepth = 8, int ContinuedMeasurementsPerCell = 512)
 {
+    /// <summary>How many larger combinations of changes the blame search looks at for one use after it found only likely repairs.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int UndoSetsPastLikely { get; init; } = 32;
+
     public static readonly AccessLimits Default = new();
 
     /// <summary>The limits' problem, or null: the search may not try sets larger than a repair proof accepts, and each
@@ -87,6 +90,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
 
     /// <summary>The previous state the use was decided against (plan 10R.4): the previous arm, (i) with its mods, or (ii).</summary>
     public AccessPreviousState? PreviousState { get; init; }
+
+    /// <summary>Set where <see cref="Outcome"/> stops at a step whose way there is not shown to be walked: why. The steps before it are then not passed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NotAssessedReason? WayNotProved { get; init; }
 
     /// <summary>The two observations of plan 13.1, each with its direction.</summary>
     public IReadOnlyList<AccessComparison> Comparisons { get; init; } = [];
@@ -191,6 +198,9 @@ public enum FindingShape
     /// <summary>A record-level repair (one navmesh record holding unconnected edits) whose shared edge or cut is not proved:
     /// "causes not separated", the impacts kept distinct.</summary>
     RecordLevelCausesNotSeparated,
+    /// <summary>A measured loss for which no repair is proved and at least one is likely: the likely ones are in <see cref="AccessFinding.LikelyRepairs"/>, no change is named as proved, nothing is
+    /// joined to it and a recheck never takes it as cleared.</summary>
+    LikelyOnly,
 }
 
 /// <summary>One lost use listed under a finding: the outcome, which tested combination repaired it, the other members it also
@@ -199,6 +209,12 @@ public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string R
 {
     /// <summary>The use's conditional outcomes per calibrated setup ("reachable by a jump with C1").</summary>
     public IReadOnlyList<AccessOutcome> BySetup { get; init; } = [];
+
+    /// <summary>The sentence that says other combinations of changes were not tried (<see cref="RepairSearch.LeftUntried"/>); null: none were left.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? NotTried { get; init; }
+
+    /// <summary>For a use of a <see cref="FindingShape.LikelyOnly"/> warning: the changes that could not be taken out, each with why; null: none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<NotAssessedReason>? NotUndone { get; init; }
 }
 
 /// <summary>One warning (plan 2.9): a unit or a set of alternatives with its impacts. <paramref name="RefersTo"/>: other finding
@@ -212,6 +228,13 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     /// reopens, never a warning of their own.</summary>
     public IReadOnlyList<AccessPartialRepair> PartialRepairs { get; init; } = [];
 
+    /// <summary>Repairs of this warning's uses that are likely and not proved. <see cref="AccessFinding.Units"/>, the impacts' repairs and the lost connections hold only what is proved:
+    /// nothing is shown as clearing the way, or joined to another check's row, by a likely one. Null: none is likely; a warning saved before this was told apart reads so too.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessLikelyRepair>? LikelyRepairs { get; init; }
+
+    /// <summary>What another warning proves of a change that is only likely for a use here, or the other way round. Null: nothing.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessSeeAlso>? SeeAlso { get; init; }
+
     /// <summary>The lost connections every impact's repair restores (plan 9.4, 13.5): the shared edge or cut that makes one
     /// warning of a navmesh record's impacts, and what another check's row must name to host the finding. Empty when no
     /// connection is common to every impact.</summary>
@@ -222,9 +245,32 @@ public sealed record AccessFinding(string FindingId, FindingShape Shape, IReadOn
     public IReadOnlyList<string> Hosts { get; init; } = [];
 }
 
+/// <summary>One sentence about another warning, by its id.</summary>
+public sealed record AccessSeeAlso(string FindingId, string Sentence);
+
 /// <summary>A repair that reopens only some of a warning's uses (plan 13.35 (6)): its units and the use keys
 /// (<see cref="AccessIdentity.Use"/>) it reopens.</summary>
 public sealed record AccessPartialRepair(IReadOnlyList<RepairUnit> Units, IReadOnlyList<string> Uses);
+
+/// <summary>A set of changes put back, in the modder's words.</summary>
+public static class AccessRepairWords
+{
+    /// <summary>"undoing A and putting B back": the use's own target last.</summary>
+    public static string Undoing(AccessRepair r, string target, Func<RepairUnit, string> word) => Undoing(r.Units, target, word);
+
+    public static string Undoing(IReadOnlyList<RepairUnit> units, string target, Func<RepairUnit, string> word) =>
+        string.Join(" and ", units.OrderBy(Back).ThenBy(u => u.FormKey == target).GroupBy(Back).Select(g => g.Key ? $"putting {string.Join(" and ", g.Select(word))} back" : $"undoing {string.Join(" and ", g.Select(word))}"));
+
+    static bool Back(RepairUnit u) => u.Undo is UndoKind.ReferencePutBack or UndoKind.ReferenceRestored;
+
+    /// <summary>A repair that is likely and not proved, with what is left open.</summary>
+    public static string Unconfirmed(IReadOnlyList<RepairUnit> units, NotAssessedReason why, string target, Func<RepairUnit, string> word) => $"{Undoing(units, target, word)}; not confirmed, because: {why.Sentence}";
+
+    public static string Name(RepairUnit u) => u.Label ?? u.FormKey;
+}
+
+/// <summary>A set of changes that is likely and not proved to bring uses back: its units, the keys of those uses, and what is left open once it is put back.</summary>
+public sealed record AccessLikelyRepair(IReadOnlyList<RepairUnit> Units, IReadOnlyList<string> Uses, NotAssessedReason Why);
 
 /// <summary>One saved row: (lost use, cause), its identity written by <see cref="AccessIdentity.Row"/>, its finding, its
 /// outcome and, after --base or a recheck, its two statuses.</summary>
@@ -236,6 +282,15 @@ public sealed record AccessRow(string Identity, AccessUse Use, string Cause, str
     /// <summary>The other units of the verified repair this row's cause belongs to (empty: the cause alone repaired the use).
     /// A recheck credits the cause as cleared from the use passing its failed step only when the cause was a repair alone.</summary>
     public IReadOnlyList<RepairUnit> OtherUnits { get; init; } = [];
+
+    /// <summary>For a cause whose repair is likely and not proved: what is left open once it is put back. No recheck takes such a cause as cleared from another step alone.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public NotAssessedReason? Likely { get; init; }
+
+    /// <summary>For a use with likely repairs and no proved one: the sets of changes of all of them; null: it has none, or a proved one stands beside them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<IReadOnlyList<RepairUnit>>? LikelyOnly { get; init; }
+
+    /// <summary>For such a cause: every set of changes, it among them, that is proved to bring the use back when all of the set are put back, each an alternative; null: no such set was proved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<IReadOnlyList<RepairUnit>>? ProvedTogether { get; init; }
 }
 
 /// <summary>What AccessCauses returns for one or more check results: the findings and the rows they own.</summary>

@@ -277,6 +277,7 @@ public sealed partial class Scene : IDisposable
         var npc = NpcAccessCheck.Run(input);
         var player = PlayerAccessCheck.Run(input);
         var findings = AccessCauses.Findings([npc, player]);
+        SkyWright.Engine.Tests.Access.Findings.LossPlaces.Check(findings, npc, player);
         string setupName = (setup ?? Ordinary).Setup?.Name ?? "not identified";
         var arms = Selection(order);
         var join = AccessJoin.Join(Receipt(npc, setup: setupName, arms: arms), Receipt(player, setup: setupName, arms: arms), others ?? []);
@@ -313,7 +314,7 @@ public sealed partial class Scene : IDisposable
     {
         var sb = new StringBuilder();
         int npc = f.Impacts.Count(i => i.Use.Kind == AccessCheckKind.NpcAccess), player = f.Impacts.Count - npc;
-        sb.Append($"finding {f.Shape} [{Units(f)}] npc {npc} player {player}");
+        sb.Append($"finding {f.Shape} [{Units(f)}]{(f.LikelyRepairs is { } l ? $" or likely [{string.Join(" | ", l.Select(r => string.Join(" + ", r.Units.Select(u => $"{Sub(u.FormKey)} by {u.Plugin}"))).Distinct().Order(StringComparer.Ordinal))}]" : "")} npc {npc} player {player}");
         if (f.HostedBy is not null) sb.Append(" hosted by ").Append(Sub(f.HostedBy));
         foreach (var refId in f.RefersTo.Select(x => byId.TryGetValue(x, out var u) ? "[" + u + "]" : Sub(x)).Order(StringComparer.Ordinal))
             sb.Append(" refers to ").Append(refId);

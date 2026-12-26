@@ -204,7 +204,7 @@ sealed partial class NpcAccessRun
         IReadOnlyList<NpcWalkEnd> walks = []; IReadOnlyList<NpcStartObstacle> starts = [];
         try
         {
-            if (o.Kind == AccessOutcomeKind.Accessible) worksBefore = Measure(before, c) is { Unbuilt: null, Absent: null, Strict.Failed: null };
+            if (o.Kind == AccessOutcomeKind.Accessible) worksBefore = Proved(before, c) is { Unbuilt: null, Absent: null, Strict.Failed: null };
             if (o.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod
                 // a named NPC whose way into the room was not found: the use is not settled, and what was measured of the way, its start and
                 // each door it came to in each setup, is kept beside that

@@ -375,8 +375,45 @@ public sealed partial class AccessNpcGround
 
 sealed partial class NpcAccessRun
 {
-    /// <summary>For the use being judged in the combined setup: the target's room, the NPC's body and the target itself.</summary>
-    readonly Dictionary<string, (string Cell, AccessNpcWalker Walker, int Target)> _walks = new();
+    /// <summary>For the use being judged, in each setup it was measured in: the target's room, the NPC's body and the target itself.</summary>
+    readonly Dictionary<(string Arm, string Use), (string Cell, AccessNpcWalker Walker, int Target)> _walks = new();
+    readonly Dictionary<(string Arm, string Use), NotAssessedReason?> _rounds = new();
+
+    /// <summary>IS THIS WALK A PROOF? The one question for every place that reads a walk of the strict body as proof that NPCs get to a use: the answer of the combined setup, an earlier setup a loss is
+    /// decided against, and each set of changes put back. It is asked of every step a walk passes, not once of the whole: a walk that fails at the seat has still passed the way there. A walk that nobody
+    /// takes, one through a room in which an object of no known size may stand anywhere, and one that gets there only past an object that stands on a short way (<see cref="WayRound"/>) is given back as a
+    /// walk that ends at its start, with the reason and, beside it, the walk as it was measured. Whatever else is open on a walk stops it at its own step.</summary>
+    internal NpcUseMeasure Proved(string arm, AccessCandidateUse c, NpcUseMeasure? walked = null)
+    {
+        var m = walked ?? Measure(arm, c);
+        if (m.Strict is not { } s || !PastTheWay(s)) return m;
+        NotAssessedReason? held;
+        if (NoWalk(s) is { } none) held = none;
+        else if (!Options.WaysRound) return m;
+        else if (!_rounds.TryGetValue((arm, c.Use.ToString()), out held)) held = _rounds[(arm, c.Use.ToString())] = WayRound(arm, c, s);
+        return held is null ? m : m with { Strict = s with { Failed = AccessStep.OnTheWay, Last = AccessStep.Start, Why = held, Beside = null, Held = held, AsWalked = s } };
+    }
+
+    /// <summary>Whether a walk is credited with the way to the use: it gets there, or fails at a step after it.</summary>
+    static bool PastTheWay(NpcStepResult r) => r.Failed is not { } f || AccessSteps.LastBefore(ActorClass.Npc, f) is { } l && l != AccessStep.Start;
+    /// <summary>For a walk that fails at a step after the way: why it shows no way at all; null where it does. No NPC took it, or nothing is known to be clear on it.</summary>
+    internal static NotAssessedReason? NoWalk(NpcStepResult r) => r.Failed is not null && (r.WalkedFrom.Count == 0 || Unsized(r)) ? r.Why : null;
+    static bool Unsized(NpcStepResult r) => r.Why is { Code: NotAssessedCode.ShapeUnboundedInCell };
+
+    /// <summary>The load orders a walk in <paramref name="arm"/> is compared with, to tell what changed on its ways. A load order none of the selected mods is in has nothing earlier: nothing is said of them there.</summary>
+    IReadOnlyList<AccessPreviousState> Before(string arm, AccessCandidateUse c)
+    {
+        var without = AccessPreviousState.OfArm(AccessArms.WithoutSelection);
+        if (arm == AccessArms.Combined) return [.. new[] { without, PreviousState(c.Use, c.Cell) }.DistinctBy(p => p.Key)];
+        // with changes put back the answer is the one a scan without them would give, also of whose version of the target stands there then; put back to the base game's versions, what is left is told apart from the base game alone
+        if (_undo.TryGetValue(arm, out var undone))
+            return AccessPreviousState.Parse(undone.Baseline) is not { } to ? [without] : to.Kind == AccessPreviousKind.BaseGame ? [to] : [.. new[] { without, PreviousState(c.Use, c.Cell, arm), to }.DistinctBy(p => p.Key)];
+        return AccessPreviousState.Parse(arm)?.Kind switch { AccessPreviousKind.ModsOwnArm => [without], AccessPreviousKind.MastersAlone => [AccessPreviousState.BaseGameAlone], _ => [] };
+    }
+
+    /// <summary>Why a walk of an earlier setup proves nothing, said of that setup.</summary>
+    static NotAssessedReason NotSettledThen(NotAssessedReason why, string then) => why.Code != NotAssessedCode.NpcWayRoundUnmeasured ? why
+        : NotAssessedReason.Of(why.Code, ("then", char.ToUpperInvariant(then[0]) + then[1..]), ("object", why.Parts["object"]), ("target", why.Parts["target"]));
 
     /// <summary>One leg of a walk that something stands across: where its NPC started, the door it came into the leg's room by (null: it started there), its room, the way, what stands there and the reference it leads to (whose own shape is left out).</summary>
     sealed record CutLeg(AccessStart Start, (string Cell, Vector3 At) From, (string Cell, FormKey Door, Vector3 Landing)? Through, string Cell, AccessNpcGround Ground, IReadOnlyList<Vector3> Way, IReadOnlyList<(int Object, float From, float To)> By, FormKey To);
@@ -388,21 +425,21 @@ sealed partial class NpcAccessRun
     /// <summary>For a use the strict body gets to: why it is not settled, where every such NPC gets there only past an object on a short way of a leg it is credited with, and the object, the NPC's start,
     /// the target or the walking ground of that way differs from before. Null: some NPC has short ways nothing stands on all along, or nothing of the four differs. An error in the look for
     /// short ways ends this use alone, with <see cref="NotAssessedCode.NpcShortWayUnread"/>. The earlier setup is measured only where something stands across a way.</summary>
-    NotAssessedReason? WayRound(AccessCandidateUse c, NpcStepResult strict)
+    NotAssessedReason? WayRound(string arm, AccessCandidateUse c, NpcStepResult strict)
     {
-        if (!_walks.TryGetValue(c.Use.ToString(), out var w) || strict.UsedAt.Count == 0) return null;
+        if (!_walks.TryGetValue((arm, c.Use.ToString()), out var w) || strict.UsedAt.Count == 0 || Before(arm, c) is not { Count: > 0 } earlier) return null;
         var cut = new List<CutLeg>(); var walked = new List<WalkedLeg>();
-        var view = Arm(AccessArms.Combined).View!;
+        var view = Arm(arm).View!;
         string target = view.Name(FormKey.Factory(c.Use.Target));
         static bool Fault(Exception ex) => ex is not (NpcBudgetStop or OutOfMemoryException or OperationCanceledException);
         NotAssessedReason Unread(Exception ex) => NotAssessedReason.Of(NotAssessedCode.NpcShortWayUnread, ("target", target), ("why", ex.Message.TrimEnd('.')));
-        try { foreach (var start in strict.ReachedFrom) if (Open(c, w, strict, start, cut, walked)) return null; }
+        try { foreach (var start in strict.WalkedFrom) if (Open(arm, c, w, strict, start, cut, walked)) return null; }
         catch (ShortWaysTooMany ex) { return NotAssessedReason.Of(NotAssessedCode.NpcShortWaysTooMany, ("target", target), ("ways", ex.Asked.ToString(System.Globalization.CultureInfo.InvariantCulture))); }
         catch (Exception ex) when (Fault(ex)) { return Unread(ex); }
         if (cut.Count == 0) return null;
         var goal = FormKey.Factory(c.Use.Target);
         NotAssessedReason? unmeasured = null, differs = null;
-        foreach (var from in new[] { AccessPreviousState.OfArm(AccessArms.WithoutSelection), PreviousState(c.Use, c.Cell) }.DistinctBy(p => p.Key))
+        foreach (var from in earlier)
         {
             var m = Measure(from.Key, c);
             if (m.Unbuilt is { } why)
@@ -415,7 +452,7 @@ sealed partial class NpcAccessRun
                 Ground(from.Key, cell, w.Walker) is { } g ? g.Across(way, g.Scene.Refs.FirstOrDefault(r => r.Key == to)?.Index ?? -1, plannedHere: false) : null;
             var clearThen = new Dictionary<WalkedLeg, bool>(ReferenceEqualityComparer.Instance);
             bool ClearThen(WalkedLeg x) => clearThen.TryGetValue(x, out bool known) ? known : clearThen[x] =
-                (x.Leads is not { } d || LedThere(from.Key, d, w.Walker)) && x.Ways.Any(way => Then(x.Cell, x.To, way) is { Count: 0 });
+                (x.Leads is not { } d || LedThere(from.Key, arm, d, w.Walker)) && x.Ways.Any(way => Then(x.Cell, x.To, way) is { Count: 0 });
             // whether before, by the same start, the same doors and the same target, one connected route by such ways goes through this leg, with nothing on any leg of it
             bool OpenAllAlong(CutLeg leg)
             {
@@ -433,7 +470,7 @@ sealed partial class NpcAccessRun
                 }
                 bool Goal(WalkedLeg x) => x.To == goal && ClearThen(x);
                 bool This(WalkedLeg x) => x.Through == leg.Through && x.Cell == leg.Cell && x.To == leg.To && x.Ways.Contains(leg.Way);
-                return Joined(null, This) && (leg.To == goal || legs.Any(x => This(x) && x.Leads is { } d && LedThere(from.Key, d, w.Walker) && Joined(d, Goal)));
+                return Joined(null, This) && (leg.To == goal || legs.Any(x => This(x) && x.Leads is { } d && LedThere(from.Key, arm, d, w.Walker) && Joined(d, Goal)));
             }
             foreach (var leg in cut)
             {
@@ -452,9 +489,9 @@ sealed partial class NpcAccessRun
                                              Stood: stood?.Any(y => then!.Scene.Refs[y.Object].Key == leg.Ground.Scene.Refs[x.Object].Key && y.From < x.To && y.To > x.From) == true))
                                .OrderBy(x => x.Mod is not null ? 0 : x.Stood ? 2 : 1).First();
                 string it = view.Name(leg.Ground.Scene.Refs[by.Object].Key);
-                List<string> moved = [.. new[] { StartMoved(from.Key, leg, w.Cell, w.Walker, view), Moved(from.Key, w.Cell, goal, w.Walker, view), leg.To == goal ? null : Moved(from.Key, leg.Cell, leg.To, w.Walker, view) }.OfType<string>()];
+                List<string> moved = [.. new[] { StartMoved(from.Key, arm, leg, w.Cell, w.Walker, view), Moved(from.Key, arm, w.Cell, goal, w.Walker, view), leg.To == goal ? null : Moved(from.Key, arm, leg.Cell, leg.To, w.Walker, view) }.OfType<string>()];
                 // the way that was there before is asked about for the same start and the same target alone
-                if (moved.Count == 0 && by.Mod is { } mod && m.Strict is { Failed: null } before && before.ReachedFrom.Contains(leg.Start) && openBefore)
+                if (moved.Count == 0 && by.Mod is { } mod && m.Strict is { } before && PastTheWay(before) && !Unsized(before) && before.WalkedFrom.Contains(leg.Start) && openBefore)
                     return NotAssessedReason.Of(NotAssessedCode.NpcWayRoundUnmeasured, ("object", it), ("mod", mod), ("target", target));
                 if (by.Mod is { } who) moved.Add($"{it} was put there or changed by {who}" + (moved.Count == 0 ? ", and no way that was open before was measured to compare with" : ""));
                 // the same start, target and object, across this stretch of the way now and not before: its ground changed, or what bore the object
@@ -467,7 +504,7 @@ sealed partial class NpcAccessRun
     }
 
     /// <summary>What differs of where a leg's NPC starts, or comes into a later room of its walk, against an earlier setup; null: nothing.</summary>
-    string? StartMoved(string arm, CutLeg leg, string cell, AccessNpcWalker walker, IAccessArmView view)
+    string? StartMoved(string arm, string now, CutLeg leg, string cell, AccessNpcWalker walker, IAccessArmView view)
     {
         bool door = leg.Start.Kind == AccessStartKind.DoorArrival;
         string name = view.Name(FormKey.Factory(leg.Start.Subject));
@@ -475,23 +512,23 @@ sealed partial class NpcAccessRun
         if (was.Count == 0) return door ? $"{name} did not lead there before these mods" : $"{name} was not there before these mods";
         if (!was.Contains(leg.From)) return door ? $"NPCs coming through {name} now arrive at another place than before these mods" : $"{name} now starts at another place than before these mods";
         // the leg's own beginning is the passage of this NPC: from the same room, by the same door, into the same room, to the same place in it
-        if (leg.Through is not { } by || LedThere(arm, by, walker)) return null;
+        if (leg.Through is not { } by || LedThere(arm, now, by, walker)) return null;
         return $"{name} now comes into a room on the way at another place than before these mods";
     }
 
     /// <summary>Whether a passage was there in an earlier setup: from the same room, by the same door, into the same room, to the same place in it.</summary>
-    bool LedThere(string arm, (string Cell, FormKey Door, Vector3 Landing) by, AccessNpcWalker walker)
+    bool LedThere(string arm, string nowArm, (string Cell, FormKey Door, Vector3 Landing) by, AccessNpcWalker walker)
     {
-        var (then, now) = (Ground(arm, by.Cell, walker)?.Scene, Ground(AccessArms.Combined, by.Cell, walker)!.Scene);
+        var (then, now) = (Ground(arm, by.Cell, walker)?.Scene, Ground(nowArm, by.Cell, walker)!.Scene);
         string? To(AccessScene scene, string of) => scene.LoadDoors.Where(d => scene.Refs[d.Ref].Key == by.Door && V(d.Arrival) == by.Landing).Select(d => Arm(of).View!.CellOf(d.OtherDoor)).FirstOrDefault();
-        return then is not null && To(then, arm) is { } into && into == To(now, AccessArms.Combined);
+        return then is not null && To(then, arm) is { } into && into == To(now, nowArm);
     }
 
     /// <summary>What differs of a target or a door on the way against an earlier setup; null: nothing.</summary>
-    string? Moved(string arm, string cell, FormKey key, AccessNpcWalker walker, IAccessArmView view)
+    string? Moved(string arm, string nowArm, string cell, FormKey key, AccessNpcWalker walker, IAccessArmView view)
     {
         AccessSceneRef? In(string a) => Ground(a, cell, walker)?.Scene.Refs.FirstOrDefault(r => r.Key == key);
-        if (In(AccessArms.Combined) is not { } now) return null;
+        if (In(nowArm) is not { } now) return null;
         if (In(arm) is not { } was) return $"{view.Name(key)} was not there before these mods";
         if (!was.Position.Equals(now.Position)) return $"{view.Name(key)} now stands at another place than before these mods, and this is the way to where it stands now";
         return was.Rotation.Equals(now.Rotation) && was.Scale == now.Scale && was.Base == now.Base ? null : $"{view.Name(key)} was turned or changed by these mods";
@@ -521,12 +558,12 @@ sealed partial class NpcAccessRun
     /// <summary>Whether an NPC of one start gets to the use along short ways nothing stands across, room after room; each leg it is credited with that something stands across is added to <paramref name="cut"/>.
     /// The look goes on through every room of the journey, past a leg that something stands across: the rooms are those of the doors the strict walk went through, each looked at once.
     /// Where a leg's short way was not found, it is neither open nor cut, and every leg with a way found is added to <paramref name="walked"/>.</summary>
-    bool Open(AccessCandidateUse c, (string Cell, AccessNpcWalker Walker, int Target) w, NpcStepResult strict, AccessStart start, List<CutLeg> cut, List<WalkedLeg> walked)
+    bool Open(string arm, AccessCandidateUse c, (string Cell, AccessNpcWalker Walker, int Target) w, NpcStepResult strict, AccessStart start, List<CutLeg> cut, List<WalkedLeg> walked)
     {
         var target = FormKey.Factory(c.Use.Target);
-        AccessNpcGround G(string cell) => Ground(AccessArms.Combined, cell, w.Walker)!;
+        AccessNpcGround G(string cell) => Ground(arm, cell, w.Walker)!;
         IReadOnlySet<int> Reach(string cell, Vector3 at) => G(cell).Reach(G(cell).StartAt(at, AccessPass.Strict), AccessPass.Strict);
-        var through = start.Kind == AccessStartKind.NamedActor && _legs.TryGetValue((AccessArms.Combined, c.Use.ToString(), AccessPass.Strict), out var followed) ? followed.Way.Through : [];
+        var through = start.Kind == AccessStartKind.NamedActor && _legs.TryGetValue((arm, c.Use.ToString(), AccessPass.Strict), out var followed) ? followed.Way.Through : [];
         // where the walk through a door, or to the use, ends for a body that is at a place: nothing where the strict body does not get there from it
         List<Vector3> Ends(string cell, Vector3 at, Vector3 place, IReadOnlyList<int> samples)
         {
@@ -558,7 +595,7 @@ sealed partial class NpcAccessRun
         // what stands on the ways is looked for in every room of the journey; whether a journey has nothing on it all along is told apart, by the places come to with every leg before them open. Those go
         // first, and a place is looked at once
         var places = new Queue<(string Cell, Vector3 At, (string, Vector3) From, (string, FormKey, Vector3)? By, bool Clear)>(); var later = new Queue<(string Cell, Vector3 At, (string, Vector3) From, (string, FormKey, Vector3)? By, bool Clear)>(); var been = new HashSet<(string, Vector3, (string, FormKey, Vector3)?)>();
-        foreach (var s in StartsAt(AccessArms.Combined, start, w.Cell, w.Walker)) places.Enqueue((s.Cell, s.At, s, null, true));
+        foreach (var s in StartsAt(arm, start, w.Cell, w.Walker)) places.Enqueue((s.Cell, s.At, s, null, true));
         while (places.TryDequeue(out var p) || later.TryDequeue(out p))
         {
             if (!been.Add((p.Cell, p.At, p.By))) continue;

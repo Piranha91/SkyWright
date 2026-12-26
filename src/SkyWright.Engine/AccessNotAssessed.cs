@@ -22,6 +22,8 @@ public enum NotAssessedCode
     RunBudgetReached,
     /// <summary>The blame search for one use stopped after its own continuation without a repair (plan 2.8, 11.2).</summary>
     BlameSearchLimit,
+    /// <summary>The blame search for one use found only repairs that are not proved, and stopped at its bound on larger combinations.</summary>
+    RepairSearchLimit,
     NpcGapUnmeasured,
     RemovedLinkOnly,
     /// <summary>No navmesh joins where the NPC starts to the target's place, and no solid is the reason: the floor between them goes on.</summary>
@@ -276,7 +278,10 @@ public sealed record NotAssessedReason
         // the start or the target differs from before, or the way was cut before: no earlier way is claimed, and what differs is said
         [NotAssessedCode.NpcWayRoundUnmeasured] = [(
             "{object} stands on a short way over the navmesh to {target}, and another way there is still open; {change}.",
-            WayRoundOpen)],
+            WayRoundOpen), (
+            // an earlier load order in which the use was there only past such an object
+            "{then}, {object} stood on a short way over the navmesh to {target}, and another way there was open.",
+            "Whether NPCs took the other way then was not measured here; in the lab, an NPC whose straight way was closed by a plain box stopped at it and did not walk round it.")],
         // the floor was read at every unit of the break; a result saved before that was done for the break's own floor has no such part and says nothing of it
         [NotAssessedCode.NpcGapUnmeasured] = [(
             "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it, and the floor {floor}.",
@@ -451,6 +456,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.SearchLimit] = ("that its search for the ways into {place} stopped at a limit", "count of the rooms and doors followed", "how far the search reached"),
         [NotAssessedCode.RunBudgetReached] = ("that it stopped at its budget in {place} before measuring the way to {target}", "budget", "how long the scan ran"),
         [NotAssessedCode.BlameSearchLimit] = ("that its search for what keeps {target} out of reach stopped at a limit", "count of the combinations tried", "how far the search reached"),
+        [NotAssessedCode.RepairSearchLimit] = ("that its search for a proved repair for {target} stopped at a limit", "count of the combinations tried", "how far the search reached"),
         [NotAssessedCode.NpcGapUnmeasured] = ("a break in the navmesh on the way to {target}", "width", "whether NPCs can cross it"),
         [NotAssessedCode.RemovedLinkOnly] = ("a removed navmesh link on the way to {target}", "place or mod", "where the link was or which mod removed it"),
         [NotAssessedCode.NpcNavmeshMissing] = ("a stretch with no navmesh on the way to {target}", "calibration", "what the lab saw NPCs do there"),
@@ -565,6 +571,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.ShapeUnboundedInCell] = ["object", "mod", "file", "why", "size", "place"],
         [NotAssessedCode.SearchLimit] = ["place", "rooms", "doors"],
         [NotAssessedCode.BlameSearchLimit] = ["place", "tried", "changes", "target"],
+        [NotAssessedCode.RepairSearchLimit] = ["place", "tried", "changes", "target"],
         [NotAssessedCode.RunBudgetReached] = ["seconds", "place"],
         [NotAssessedCode.NpcGapUnmeasured] = ["target", "width", "place"],
         [NotAssessedCode.RemovedLinkOnly] = ["mod", "place", "target"],
@@ -659,6 +666,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.BlameSearchLimit] = (
             "In {place}, {tried} combinations of the {changes} changes on the way to {target} were undone and measured, the last of them in a larger search of {place} on its own, and none of them brought {target} back.",
             "Which change keeps {target} out of reach depends on larger combinations of those changes."),
+        [NotAssessedCode.RepairSearchLimit] = (
+            "In {place}, putting back some of the {changes} changes on the way to {target} is likely to open a way, and none of the {tried} larger combinations tried after that was proved to open one.",
+            "Whether another combination does is not known, because there are more combinations of changes than this check tries."),
         [NotAssessedCode.NpcGapUnmeasured] = (
             "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it.",
             "Whether NPCs walk across a break that long depends on the game's pathfinding."),
@@ -880,7 +890,7 @@ public static class NotAssessedOrder
     public static readonly IReadOnlyList<NotAssessedCode> Fixed =
     [
         NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
-        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
+        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.RepairSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWayRoundUnmeasured, NotAssessedCode.NpcShortWayUnread, NotAssessedCode.NpcShortWaysTooMany, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,

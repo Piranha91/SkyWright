@@ -53,6 +53,11 @@ public sealed record AccessWork(int EarlierSetupsBuilt, int CauseSearches)
     /// <summary>Cause searches that stopped at the measurement budget of their room.</summary>
     public int BudgetStops { get; init; }
 
+    /// <summary>Larger sets tried where only likely repairs were found, over all uses; the combinations looked at for them; and the uses whose search stopped at its bound on them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int UndoSetsPastLikely { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int UndoSetsLookedAt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int PastLikelyStops { get; init; }
+
     /// <summary>Re-measurements of a room with units undone, per room and pass: how many undo sets were walked there.</summary>
     public IReadOnlyList<AccessRemeasurement> Remeasured { get; init; } = [];
 }

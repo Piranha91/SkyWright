@@ -5,6 +5,25 @@ using Xunit;
 
 namespace SkyWright.Engine.Tests.Access.Findings;
 
+/// <summary>Where the lost uses of a result are said, counted as distinct uses: each in a warning that names a proved change, in one that names only likely ones, or, where no change was found, in a row of its
+/// own that says so. Never in two of the three and never in none.</summary>
+static class LossPlaces
+{
+    public static (int Proved, int Likely, int None) Check(AccessFindings f, params AccessCheckResult[] results)
+    {
+        static HashSet<string> Uses(IEnumerable<AccessUse> uses) => uses.Select(AccessIdentity.Use).ToHashSet(StringComparer.Ordinal);
+        var lost = Uses(results.SelectMany(r => r.Uses.Where(u => u.Use.Kind == r.Kind && AccessCauses.IsLoss(u))).Select(u => u.Use));
+        var proved = Uses(f.Findings.Where(x => x.Shape != FindingShape.LikelyOnly).SelectMany(x => x.Impacts).Select(i => i.Use));
+        var listed = f.Findings.Where(x => x.Shape == FindingShape.LikelyOnly).SelectMany(x => x.Impacts).Select(i => i.Use).ToList(); var likely = Uses(listed);
+        var none = f.Rows.Where(r => r.FindingId is null).ToList(); var alone = Uses(none.Select(r => r.Use));
+        Assert.Equal(listed.Count, likely.Count);
+        Assert.All(none, r => Assert.True(r.Cause == AccessIdentity.UnknownCause && r.LikelyOnly is null && r.Likely is null, $"{r.Identity} is in no warning, and a change was found for it"));
+        Assert.Equal(lost.Order(StringComparer.Ordinal), proved.Concat(likely).Concat(alone).Order(StringComparer.Ordinal));
+        Assert.Equal(lost.Count, proved.Count + likely.Count + alone.Count);
+        return (proved.Count, likely.Count, alone.Count);
+    }
+}
+
 /// <summary>Hand-built access check results for the findings, the join and the recheck: each lost use with its repairs, each
 /// repair with a valid proof in the result's own measurement table (every unit undone reaches the use in the strict pass; each
 /// proper subset, in the generous pass, does not), and "needed" proved where asked.</summary>
@@ -68,7 +87,12 @@ sealed class ResultBuilder
             var units = rep.Units;
             var subsets = new List<string>();
             for (int mask = 0; mask < (1 << units.Length) - 1; mask++)
-                subsets.Add(M(key, AccessPass.Generous, AccessStep.Start, Enumerable.Range(0, units.Length).Where(i => (mask & (1 << i)) != 0).Select(i => units[i])).Id);
+            {
+                // a smaller set that is a likely repair of the same use was reached in the generous pass and not in the strict one
+                var some = Enumerable.Range(0, units.Length).Where(i => (mask & (1 << i)) != 0).Select(i => units[i]).ToList();
+                bool likely = repairs.Any(o => o.Likely && o.Units.Select(u => u.Identity).ToHashSet().SetEquals(some.Select(u => u.Identity)));
+                subsets.Add(M(key, AccessPass.Generous, likely ? AccessStep.Completion : AccessStep.Start, some).Id);
+            }
             AccessRepair r;
             if (!rep.Likely)
                 r = new AccessRepair(key, Setup, AccessStep.Completion, units, RepairStrength.Proved, M(key, AccessPass.Strict, AccessStep.Completion, units).Id, subsets);
@@ -113,7 +137,7 @@ sealed class ResultBuilder
         var sb = new StringBuilder();
         foreach (var x in f.Findings) sb.Append(Dump(x));
         foreach (var r in f.Rows)
-            sb.Append($"row {r.Identity} finding {r.FindingId ?? "none"} cause {r.Cause} outcome {r.Outcome.Kind}@{r.Outcome.Step} with [{string.Join(", ", r.OtherUnits.Select(u => u.Identity))}] prev {r.PreviousState?.Key}\n");
+            sb.Append($"row {r.Identity} finding {r.FindingId ?? "none"} cause {r.Cause} outcome {r.Outcome.Kind}@{r.Outcome.Step} with [{string.Join(", ", r.OtherUnits.Select(u => u.Identity))}] prev {r.PreviousState?.Key}{(r.Likely is { } why ? " likely " + why.Code + (r.ProvedTogether is { } all ? $" proved with [{string.Join(" | ", all.Select(l => string.Join(", ", l.Select(u => u.Identity))))}]" : "") : "")}\n");
         return sb.ToString();
     }
 
@@ -122,6 +146,7 @@ sealed class ResultBuilder
         var sb = new StringBuilder();
         sb.Append($"finding {x.FindingId} {x.Shape} [{string.Join(", ", x.Units.Select(u => u.Identity))}] refers [{string.Join(", ", x.RefersTo)}] hosted {x.HostedBy} hosts [{string.Join(", ", x.Hosts)}] inside {x.InsideOneMod}\n");
         foreach (var c in x.LostConnections) sb.Append($"  connection {c.Key}\n");
+        foreach (var l in x.LikelyRepairs ?? []) sb.Append($"  likely [{string.Join(", ", l.Units.Select(u => u.Identity))}] for [{string.Join(", ", l.Uses)}]: {l.Why.Code}\n");
         foreach (var p in x.PartialRepairs) sb.Append($"  partial [{string.Join(", ", p.Units.Select(u => u.Identity))}] reopens [{string.Join(", ", p.Uses)}]\n");
         foreach (var i in x.Impacts)
             sb.Append($"  impact {AccessIdentity.Use(i.Use)} {i.Outcome.Kind}@{i.Outcome.Step} by {i.RepairedBy} also [{string.Join(", ", i.AlsoNeeds.Select(u => u.Identity))}] listed {i.ListedUnder}\n");

@@ -67,6 +67,7 @@ public static class AccessUndoRun
         md.AppendLine("| measure | value |\n|---|---|");
         md.AppendLine($"| setups opened and compared (s) | {N(opened)} |\n| the check (s) | {N(check)} |\n| uses, lost | {result.Uses.Count}, {result.Uses.Count(u => u.Outcome.Kind == AccessOutcomeKind.Lost)} |");
         md.AppendLine($"| cause searches, sets of changes tried, searches stopped at their budget | {result.Work.CauseSearches}, {result.Work.UndoSetsTried}, {result.Work.BudgetStops} |");
+        md.AppendLine($"| larger sets tried where only likely repairs were found, combinations looked at for them, uses that reached the bound | {result.Work.UndoSetsPastLikely}, {result.Work.UndoSetsLookedAt}, {result.Work.PastLikelyStops} |");
         if (bySearch.Count > 0)
             md.AppendLine($"| setups with changes put back: given, refused | {bySearch.Count(b => b.Failure is null)}, {bySearch.Count(b => b.Failure is not null)} |"
                           + $"\n| giving one (s): median, longest | {N(Median(bySearch.Select(b => b.Seconds)))}, {N(bySearch.Max(b => b.Seconds))} |"
@@ -78,8 +79,8 @@ public static class AccessUndoRun
         static string Word(RepairUnit u) => $"{u.Label ?? u.FormKey} ({u.Undo}, {u.Plugin})";
         foreach (var u in result.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost))
             md.AppendLine($"| {view.Place(u.Cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} by {u.Use.ActorOrClass} | {u.Outcome.Step} | "
-                          + $"{string.Join(" or ", u.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(Word))}] {r.Strength}"))} | {string.Join(" + ", u.Needed.Select(n => Word(n.Unit)))} | "
-                          + $"{u.Search?.Candidates.Count} | {u.Search?.Measurements} | {u.Search?.Complete} | {u.Search?.StoppedAt?.Sentence} {u.Search?.StoppedAfterRepairs} {string.Join(" ", (u.Search?.UntestedUndos ?? []).Take(3).Select(x => x.Sentence))} |");
+                          + $"{AccessUndoneRows.Repairs(u, Word)} | {string.Join(" + ", u.Needed.Select(n => Word(n.Unit)))} | "
+                          + $"{u.Search?.Candidates.Count} | {u.Search?.Measurements} | {u.Search?.Complete} | {u.Search?.StoppedAt?.Sentence} {u.Search?.StoppedAfterRepairs} {u.Search?.LeftUntried} {string.Join(" ", (u.Search?.UntestedUndos ?? []).Take(3).Select(x => x.Sentence))} |");
 
         // the warnings are made from the result as it reads back from disk, so what is shown is what a reopened result gives
         string saved = Path.Combine(input.Output, "undo-uses.json"), written = AccessJson.Write(result);
@@ -87,9 +88,11 @@ public static class AccessUndoRun
         var again = AccessJson.Read<AccessCheckResult>(File.ReadAllText(saved));
         var warnings = AccessCauses.Findings([again]).Findings;
         bool same = AccessJson.Write(again) == written && AccessJson.Write(warnings) == AccessJson.Write(AccessCauses.Findings([result]).Findings);
-        md.AppendLine($"\n## Warnings\n\n{warnings.Count} from the saved result `{saved}`, read again: {(same ? "the same uses, answers and warnings as before it was saved" : "NOT the same as before it was saved")}.\n\n| warning | change to put back | uses it lists | uses |\n|---|---|---|---|");
+        md.AppendLine($"\n## Warnings\n\n{warnings.Count} from the saved result `{saved}`, read again: {(same ? "the same uses, answers and warnings as before it was saved" : "NOT the same as before it was saved")}.\n\n| warning | change to put back | uses it lists | uses | likely, not confirmed | not known of single uses |\n|---|---|---|---|---|---|");
         foreach (var f in warnings)
-            md.AppendLine($"| {f.Shape} | {string.Join(" or ", f.Units.Select(Word))} | {f.Impacts.Count} | {string.Join("; ", f.Impacts.Take(12).Select(i => $"{i.Use.Action} {view.Name(FormKey.Factory(i.Use.Target))} by {i.Use.ActorOrClass}"))} |");
+            md.AppendLine($"| {f.Shape} | {string.Join(" or ", f.Units.Select(Word))} | {f.Impacts.Count} | {string.Join("; ", f.Impacts.Take(12).Select(i => $"{i.Use.Action} {view.Name(FormKey.Factory(i.Use.Target))} by {i.Use.ActorOrClass}"))} | "
+                          + $"{string.Join(" ", (f.LikelyRepairs ?? []).Select(l => $"{l.Uses.Count} uses: {AccessRepairWords.Unconfirmed(l.Units, l.Why, "", AccessRepairWords.Name)}"))} | "
+                          + $"{string.Join(" ", f.Impacts.SelectMany(i => new[] { i.Outcome.Note, i.NotTried }.Concat((i.NotUndone ?? []).Select(x => x.Sentence))).Concat((f.SeeAlso ?? []).Select(x => x.Sentence)).Where(x => x is not null).Distinct())} |");
         log($"   {warnings.Count} warnings over {warnings.Sum(f => f.Impacts.Count)} uses; the saved result read again is {(same ? "the same" : "NOT the same")}");
 
         md.AppendLine("\n## Each lost use with changes put back\n\nThe load order is that of the arm orders named at the top. \"Reaches the lost step again\" is about the step the use was lost at; \"the whole use\" is yes only when the walk gets to its completion, which the check measures at seats and beds; at a marker, a door or a named reference it measures no step after the place itself.");

@@ -179,14 +179,29 @@ public class AccessCase2CupboardTests
         var run = s.Run(half, cal, [s.F.Master, strip, cupboard]);
         if (cal == Cal.Test)
         {
-            string route = $"finding OneUnit [navmesh Hall by {strip.FileName}] npc 20 player 0";
+            // after output (turn 20): with the strip put back the cupboard still stands before chair07 and on a short way to chair08, so for those two the
+            // strip is a likely repair and not a proved one: they are lost all the same, their rows are kept, and the likely repair says why
+            string route = $"finding OneUnit [navmesh Hall by {strip.FileName}] npc 18 player 0";
+            var kept = run.Npc!.Uses.Where(u => u.Repairs.Any(r => r.Strength == RepairStrength.Likely)).Select(u => $"{s.Sub(u.Use.Target)} {u.Outcome.Kind} {string.Join(" or ", u.Repairs.Select(r => $"[{s.Sub(r.Combination)}] {r.Strength} {r.Unknown?.Code}".Trim()).Order(StringComparer.Ordinal))}").Order(StringComparer.Ordinal).ToList();
+            string both = kept.Count == 0 ? "" : kept[0][kept[0].IndexOf('[')..];
+            Assert.Equal(["chair07 Lost " + both, "chair08 Lost " + both], kept);
+            Assert.EndsWith("] Proved or [navmesh Hall] Likely NpcWayRoundUnmeasured", both);
+            // after ruling (turn 20): the strip and the cupboard together are proved for the two, so they have a warning of their own beside the strip's, and each of the two warnings refers to the other once
+            var joint = Assert.Single(run.Findings.Findings, f => f.LikelyRepairs is not null); var alone = Assert.Single(run.Findings.Findings, f => f.LikelyRepairs is null);
+            Assert.Equal(["chair07 in the joint warning", "chair08 in the joint warning"], run.Findings.Rows.Where(r => kept.Any(k => k.StartsWith(s.Sub(r.Use.Target) + " ", StringComparison.Ordinal)))
+                .Select(r => $"{s.Sub(r.Use.Target)} in {(r.FindingId == joint.FindingId ? "the joint" : r.FindingId == alone.FindingId ? "the strip's" : "no")} warning").Distinct().Order(StringComparer.Ordinal));
+            Assert.True(alone.SeeAlso is { Count: > 0 }, "no cross-reference from the strip's warning to the joint one"); Assert.True(joint.SeeAlso is { Count: > 0 }, "no cross-reference from the joint warning to the strip's");
+            Assert.Equal((joint.FindingId, alone.FindingId), (Assert.Single(alone.SeeAlso!).FindingId, Assert.Single(joint.SeeAlso!).FindingId));
+            Assert.Equal(20, run.Findings.Rows.Select(r => r.Use.Target).Distinct().Count());
             for (int i = 0; i < 20; i++)
-                route += $"\n  impact NPC-ACCESS|sit|chair{i + 1:00}|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall";
-            s.Check(half, new Expect().Warnings(1)
-                     .Finding(route)
+                if (i is not (6 or 7)) route += $"\n  impact NPC-ACCESS|sit|chair{i + 1:00}|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall";
+            string pair = $"finding Alternatives [navmesh Hall by {strip.FileName} | cupboard by {cupboard.FileName}] or likely [navmesh Hall by {strip.FileName}] npc 2 player 0"
+                        + string.Concat(new[] { 7, 8 }.Select(i => $"\n  impact NPC-ACCESS|sit|chair{i:00}|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by [navmesh Hall + cupboard]"));
+            s.Check(half, new Expect().Warnings(2)
+                     .Finding(route).Finding(pair)
                      .Npc(20, (20, Lost(Step.OnTheWay)))
                      .Player(20, (19, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.Completion)))
-                     .Totals(1, 20, 20, 0), run, Show.Warnings | Show.Impacts | Show.NpcUses | Show.PlayerUses | Show.Totals);
+                     .Totals(2, 20, 20, 0), run, Show.Warnings | Show.Impacts | Show.NpcUses | Show.PlayerUses | Show.Totals);
         }
         else
             s.Check(half, new Expect().Warnings(0)
@@ -210,7 +225,9 @@ public class AccessCase2CupboardTests
         var run = s.Run(half, Cal.Test, [s.F.Master, strip, cupboard, fix]);
         // the cupboard also stands on the straight way from the hall's door to chair08, the next in the row
         s.Check(half, new Expect().Warnings(0)
-                 .Npc(20, (18, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.BodyRoomAtEntry)),
+                 // after output (turn 20): the way to chair07 itself is not settled either, and is said first; the seat's open side stays beside it
+                 .Npc(20, (18, Ok(Step.Completion)),
+                      (1, NA(Step.OnTheWay, Code.NpcWayRoundUnmeasured, ("object", s.Name(box)), ("mod", cupboard.FileName), ("target", s.Name(chairs[6]))) + "; also withheld: " + SitOpen(s, cupboard, box, chairs[6], Step.BodyRoomAtEntry)["NotAssessed at BodyRoomAtEntry: ".Length..]),
                       (1, NA(Step.OnTheWay, Code.NpcWayRoundUnmeasured, ("object", s.Name(box)), ("mod", cupboard.FileName), ("target", s.Name(chairs[7])))))
                  .Player(20, (19, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.Completion))), run, Show.Warnings | Show.Uses);
     }
