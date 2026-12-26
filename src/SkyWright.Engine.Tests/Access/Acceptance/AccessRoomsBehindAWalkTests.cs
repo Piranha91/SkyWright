@@ -20,18 +20,22 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     string At(params string[] parts) => Path.Combine([_dir, .. parts]);
     public void Dispose() { try { Directory.Delete(_dir, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
 
+    string? _loft;
+
     /// <summary>What the selected plugin does: the mark it places in Hall (at this x) and in Back, whether it cuts Back's walking ground
     /// between Back's two doors, whether it cuts Cellar's,
-    /// and whether it places a mark in Cellar.</summary>
-    sealed record Selected(float? HallMark, bool BackMark, bool BackCut, bool CellarCut = false, bool CellarMark = false);
+    /// whether it places a mark in Cellar, whether it takes away the walking ground
+    /// under the guest in Loft, and whether it gives Loft another name.</summary>
+    sealed record Selected(float? HallMark, bool BackMark, bool BackCut, bool CellarCut = false, bool CellarMark = false, bool LoftCut = false, bool LoftRenamed = false);
 
     /// <summary>Hall's walking ground is cut in two in the master; the guest stands in the west part and is sent to a marker in the east
     /// part. Back has a door to each part, so the way is out of Hall, through Back and in again; with <paramref name="mid"/> and
     /// <paramref name="mid2"/>, that many rooms more stand in a row before Back and after it. With <paramref name="loft"/> the guest
     /// stands in Loft, a room that has no door at all. With <paramref name="cellar"/>, a room Cellar hangs on Back by one door, and
     /// <paramref name="oneWay"/> adds doors that lead one way only: from Cellar into Hall's east part, or outdoors from Cellar or into
-    /// it, with one from outdoors into Hall's east part. Otherwise no room has a door outdoors.</summary>
-    (string Hall, string Back, string Target, string Guest) Write(Selected sel, int mid = 0, int mid2 = 0, bool cellar = false, string oneWay = "", bool loft = false)
+    /// it, with one from outdoors into Hall's east part. Otherwise no room has a door outdoors. With
+    /// <paramref name="shut"/> Back's walking ground is cut between its two doors in the master already.</summary>
+    (string Hall, string Back, string Target, string Guest) Write(Selected sel, int mid = 0, int mid2 = 0, bool cellar = false, string oneWay = "", bool loft = false, bool shut = false)
     {
         using var s = new Scene("Bw1");
         var m = s.F.Master;
@@ -94,7 +98,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
             var ground = NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), cellarDoor.Key);
             m.Navmesh(below, exit is null ? ground : ground.DoorAt(new Vector2(288, 480), exit.Key));
         }
-        m.Navmesh(back, Ground(west, east, false, toCellar));
+        m.Navmesh(back, Ground(west, east, shut, toCellar));
         m.Navmesh(hall, NavShape.Grid(0, 0, 1024, 512, 0, 64, (x, y) => x > 512 && x < 576).DoorAt(new Vector2(32, 256), hallWest.Key).DoorAt(new Vector2(992, 256), hallEast.Key));
         var idle = s.F.IdleMarker("Idle");
         var target = m.Place(hall, idle, new Vector3(800, 400, 0));
@@ -103,6 +107,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         if (loft)
         {
             stands = s.F.Room("Loft");
+            _loft = stands.Cell.ToString();
             m.Floor(stands, 0, 0, 512, 512);
             m.Navmesh(stands, NavShape.Grid(0, 0, 512, 512, 0, 64));
         }
@@ -112,6 +117,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         if (sel.HallMark is { } x) plugin.Place(hall, other, new Vector3(x, 100, 0));
         if (sel.BackMark) plugin.Place(back, other, new Vector3(100, 400, 0));
         if (sel.BackCut) plugin.Navmesh(back, Ground(west, east, true, toCellar));
+        if (sel.LoftRenamed) plugin.Cell(stands).EditorID = "Bw1Attic";
+        if (sel.LoftCut) plugin.Navmesh(stands, NavShape.Grid(0, 0, 512, 512, 0, 64, (x, y) => x < 320));
         if (sel.CellarMark) plugin.Place(below!, other, new Vector3(100, 400, 0));
         if (sel.CellarCut) plugin.Navmesh(below!, NavShape.Grid(0, 0, 512, 512, 0, 64, (x, y) => x > 192 && x < 320));
         OnDisk(s, plugin);
@@ -353,6 +360,69 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.False(again.Reused[hall]);
         Assert.Single(again.Reused, p => p.Value);
         Assert.Equal(Told(fresh.Uses, hall), Told(again.Uses, hall));
+    }
+
+    /// <summary>What is said of the guest in Hall rests on the room the guest stands in, though no door joins it to Hall and Hall's own
+    /// records stay the same: with Loft among the scan's rooms or not, and with the walking ground under the guest or without it, a scan
+    /// with saved results says what one without them says, whatever was saved before.</summary>
+    [Theory]
+    [InlineData("the list of rooms")]
+    [InlineData("the ground under the guest")]
+    public void A_saved_result_rests_on_the_room_the_guest_stands_in(string changes)
+    {
+        bool list = changes == "the list of rooms";
+        var before = new List<string>(); var hits = new List<bool>();
+        foreach (bool second in new[] { false, true, false })
+        {
+            var (hall, back, target, guest) = Write(new Selected(null, false, false, LoftCut: !list && second), loft: true);
+            string[] rooms = !list ? [] : ["--cells", string.Join(",", second ? [hall, back, _loft!] : new[] { hall, back })];
+            var fresh = Scan("fresh", rooms); var saved = Scan("kept", Saved(rooms));
+            before.Add(AccessJson.Write(Answer(fresh.Uses, target, guest)));
+            Assert.Equal(Told(fresh.Uses, hall), Told(saved.Uses, hall));
+            hits.Add(saved.Reused[hall]);
+            // nothing changed since: the saved results are used, and say the same
+            var again = Scan("again", Saved(rooms));
+            Assert.True(again.Reused[hall]);
+            Assert.Equal(Told(fresh.Uses, hall), Told(again.Uses, hall));
+        }
+        Assert.NotEqual(before[0], before[1]);   // the scans without saved results do differ, so the comparison shows something
+        Assert.Equal(before[0], before[2]);
+        Assert.Equal([false, false, true], hits);   // the third scan has what the first one saved
+    }
+
+    /// <summary>A reason that names the guest's room, which was not scanned, names it as it is called now, also from a saved result.</summary>
+    [Fact]
+    public void A_saved_reason_names_a_room_by_the_name_it_has_now()
+    {
+        var hits = new List<bool>();
+        foreach (var (renamed, name) in new[] { (false, "Bw1Loft"), (true, "Bw1Attic"), (false, "Bw1Loft") })
+        {
+            var (hall, back, target, guest) = Write(new Selected(null, false, false, LoftRenamed: renamed), loft: true);
+            var scan = Scan("kept", Saved(["--cells", $"{hall},{back}"]));
+            var saved = Answer(scan.Uses, target, guest);
+            Assert.Equal((NotAssessedCode.RoomNotScanned, name), (saved.Reason!.Code, saved.Reason.Parts["place"]));
+            hits.Add(scan.Reused[hall]);
+        }
+        Assert.Equal([false, false, true], hits);
+    }
+
+    /// <summary>A use left open for a room that was not scanned rests on that room's doors: when its door outdoors is gone, so is the reason,
+    /// and the saved result is not used.</summary>
+    [Fact]
+    public void A_saved_result_rests_on_the_doors_of_a_room_that_was_not_scanned()
+    {
+        var hits = new List<bool>();
+        foreach (var (way, kind) in new[] { ("Cellar to outdoors", AccessOutcomeKind.NotAssessed), ("outdoors to Cellar", AccessOutcomeKind.AlreadyOutOfReachBefore), ("Cellar to outdoors", AccessOutcomeKind.NotAssessed) })
+        {
+            // the way through Back was shut before the mod too, so no use is lost and nothing else makes a room be judged again
+            var (hall, back, target, guest) = Write(new Selected(null, false, false), cellar: true, oneWay: way, shut: true);
+            string[] rooms = ["--cells", $"{hall},{back}"];
+            var fresh = Scan("fresh", rooms); var saved = Scan("kept", Saved(rooms));
+            Assert.Equal(kind, Answer(fresh.Uses, target, guest).Kind);
+            Assert.Equal(Told(fresh.Uses, hall), Told(saved.Uses, hall));
+            hits.Add(saved.Reused[hall]);
+        }
+        Assert.Equal([false, false, true], hits);   // the third scan has what the first one saved
     }
 
     /// <summary>The way stays cut in Back while only Cellar, off the way, changes, or changes back, or nothing does: what a scan with saved

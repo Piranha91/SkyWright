@@ -47,6 +47,8 @@ public sealed class AccessSavedRun
     readonly List<string> _baseArms;
     readonly Dictionary<string, List<string>> _joined;
     readonly IReadOnlyDictionary<string, IReadOnlySet<string>>? _ways;
+    readonly Dictionary<string, HashSet<string>> _walks;
+    readonly Dictionary<string, SortedDictionary<string, string>> _unread;
     readonly Dictionary<string, Dictionary<string, string>> _providers = new(StringComparer.Ordinal);
     readonly Dictionary<string, Dictionary<string, string>> _own = new(StringComparer.Ordinal);
     readonly Dictionary<string, Dictionary<string, string>> _keys = new(StringComparer.Ordinal);
@@ -93,9 +95,21 @@ public sealed class AccessSavedRun
         var views = _baseArms.Select(a => (Arm: a, Build: source.Build(a, []))).ToList();
         OpenSeconds = clock.Elapsed.TotalSeconds;
 
+        // rooms joined by a load door in any setup are judged together, and each one's key holds the others' parts
+        // (unless the ways to each room's named uses are given: then each room is judged on its own inputs and those rooms')
+        var open = views.Select(v => v.Build.View).OfType<AccessReadArmView>().ToList();
+        _joined = _ways is not null ? _rooms.ToDictionary(r => r, r => new List<string> { r }, StringComparer.Ordinal) : Joined(_rooms, open);
+        // what is said of a use named for an actor rests on the room the actor stands in and on every room its walk could come to: all
+        // the scan may read that a load door joins to that room, leading either way, in any setup (more than a walk reaches, never less)
+        var read = _comb.Cells.Where(c => rooms is null || rooms.Contains(c)).ToList();
+        var near = Joined(read, open);
+        var homes = open.SelectMany(v => v.NamedHomes()).Distinct().ToLookup(n => n.Room, n => n.Home, StringComparer.Ordinal);   // read once per setup
+        _walks = _rooms.ToDictionary(r => r, r => homes[r].SelectMany(h => near.GetValueOrDefault(h) ?? []).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        _unread = Unread(read, views.Where(v => v.Build.View is AccessReadArmView).Select(v => (v.Arm, (AccessReadArmView)v.Build.View!)).ToList(), homes);
+
         // each room's own parts: its inputs in every setup, and each model file it places with its identity per setup
         double inputs = 0, models = 0;
-        foreach (var room in _rooms.Concat(_rooms.SelectMany(WayRooms)).Distinct(StringComparer.Ordinal).ToList())
+        foreach (var room in _rooms.Concat(_rooms.SelectMany(KeyRooms)).Distinct(StringComparer.Ordinal).ToList())
         {
             var who = _providers[room] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var own = _own[room] = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -118,10 +132,6 @@ public sealed class AccessSavedRun
             foreach (var (model, ids) in modelIds) own[$"model {model}"] = string.Join("; ", ids);
         }
         InputSeconds = inputs; ModelSeconds = models;
-
-        // rooms joined by a load door in any setup are judged together, and each one's key holds the others' parts
-        // (unless the ways to each room's named uses are given: then each room is judged on its own inputs and those rooms')
-        _joined = _ways is not null ? _rooms.ToDictionary(r => r, r => new List<string> { r }, StringComparer.Ordinal) : Joined(_rooms, views.Select(v => v.Build.View).OfType<AccessReadArmView>().ToList());
 
         clock.Restart();
         int stale = 0;
@@ -150,8 +160,9 @@ public sealed class AccessSavedRun
     }
 
     IEnumerable<string> WayRooms(string room) => _ways is not null && _ways.TryGetValue(room, out var w) ? w.Where(r => r != room) : [];
-    /// <summary>The rooms whose inputs a room's key holds: those judged with it, and those on the ways to its named uses.</summary>
-    IEnumerable<string> KeyRooms(string room) => _joined[room].Concat(WayRooms(room)).Distinct(StringComparer.Ordinal);
+    /// <summary>The rooms whose inputs a room's key holds: those judged with it, those on the ways to its named uses, and those the actors
+    /// of its named uses stand in or could walk to.</summary>
+    IEnumerable<string> KeyRooms(string room) => _joined[room].Concat(WayRooms(room)).Concat(_walks[room].Order(StringComparer.Ordinal)).Distinct(StringComparer.Ordinal);
 
     /// <summary>Whether every key names <paramref name="arm"/>: one of the setups every scan builds, or the previous setup by its other name.</summary>
     bool Always(string arm) => _baseArms.Contains(arm) || AccessPreviousState.Parse(arm) is { Kind: AccessPreviousKind.Arm, Arm: { } named } && _baseArms.Contains(named);
@@ -166,6 +177,34 @@ public sealed class AccessSavedRun
     /// <summary>The model files the room's placed references name in <paramref name="v"/>, as the scene builder asks for them.</summary>
     static IEnumerable<string> ModelsOf(AccessReadArmView v, string room) =>
         v.Read.ViewOf(FormKey.Factory(room), v.Read.Combined, only: r => r.Base is not null).Refs.Select(r => r.Base?.Model).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>For each room, the rooms outside the scan that a door joins to a room the actors of its named uses stand in or could walk to
+    /// (none for a room with no use named for an actor of another place), directly or through others outside the scan, each with
+    /// its name and its doors in every setup: a use left open because a room was not scanned rests on where that room's doors lead, and the
+    /// reason names it. A room outside the scan that an actor of a named use stands in is among them.</summary>
+    Dictionary<string, SortedDictionary<string, string>> Unread(List<string> read, List<(string Arm, AccessReadArmView View)> views, ILookup<string, string> homes)
+    {
+        var inScan = read.ToHashSet(StringComparer.Ordinal);
+        var next = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        void Link(string a, string b) => (next.TryGetValue(a, out var l) ? l : next[a] = new(StringComparer.Ordinal)).Add(b);
+        foreach (var (_, v) in views)
+            foreach (var c in v.Cells)
+                foreach (var from in v.Arrivals(c).Select(a => a.FromCell).OfType<string>().Where(f => f != c)) { Link(from, c); Link(c, from); }
+        var doors = new Dictionary<string, string>(StringComparer.Ordinal);
+        string DoorsOf(string cell) => doors.TryGetValue(cell, out var d) ? d : doors[cell] = AccessSavedKey.Of(string.Join("\n", views.Select(v =>
+            $"{v.Arm}: {v.View.Place(cell)}; outdoors {v.View.LeadsOutdoors(cell)?.ToString() ?? "not known"}; from {string.Join("; ", v.View.Arrivals(cell).Select(a => $"{a.FromCell} {a.Door} {a.Point} {a.PresenceUnresolved}").Order(StringComparer.Ordinal))}")));
+        var res = new Dictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var room in _rooms)
+        {
+            var parts = res[room] = new(StringComparer.Ordinal);
+            foreach (var h in homes[room].Where(h => !inScan.Contains(h))) parts[$"doors {h}"] = DoorsOf(h);
+            var seen = new HashSet<string>(StringComparer.Ordinal); var todo = new Stack<string>(_walks[room]);
+            while (todo.Count > 0)
+                foreach (var n in next.GetValueOrDefault(todo.Pop()) ?? [])
+                    if (!inScan.Contains(n) && seen.Add(n)) { parts[$"doors {n}"] = DoorsOf(n); todo.Push(n); }
+        }
+        return res;
+    }
 
     static Dictionary<string, List<string>> Joined(List<string> rooms, List<AccessReadArmView> views)
     {
@@ -200,6 +239,7 @@ public sealed class AccessSavedRun
         foreach (var r in KeyRooms(room))
             foreach (var (k, v) in _own[r])
                 key[k] = !key.TryGetValue(k, out var had) || had == v ? v : string.Join("; ", had.Split("; ").Concat(v.Split("; ")).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+        foreach (var (k, v) in _unread[room]) key[k] = v;
         // a setup built only when the check needed it: its inputs and the bytes of each model file it places in the rooms
         foreach (var arm in extraArms)
         {

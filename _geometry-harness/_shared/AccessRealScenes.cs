@@ -416,6 +416,15 @@ public sealed class AccessReadArmView : IAccessArmView
         FormKey.TryFactory(use.Use.Target, out var target) && _read.LastOf(target) is { Interior: true } l
             ? _read.ActorsOf(use, View(l.Cell), _named ??= _read.NamedTargets(_set)) : null;
 
+    /// <summary>Every use named for an actor that stands indoors: the actor's room, and the room of the use's target.</summary>
+    public IEnumerable<(string Home, string Room)> NamedHomes() =>
+        from t in _named ??= _read.NamedTargets(_set)
+        let at = _read.LastOf(t.Key)
+        where at is { Interior: true }
+        from n in t.Value
+        where n.ActorInterior && n.ActorCell is not null
+        select (n.ActorCell!.Value.ToString(), at.Value.Cell.ToString());
+
     public bool? LeadsOutdoors(string cell)
     {
         if (!_cellSet.Contains(cell)) return null;
