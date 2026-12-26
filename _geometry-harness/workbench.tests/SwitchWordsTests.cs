@@ -188,6 +188,26 @@ public sealed class SwitchWordsTests
     }
 
     [Fact]
+    public void An_item_that_loses_its_support_is_one_row_with_every_condition()
+    {
+        const string summary = "If Rebuilt (My House.esp) flips in Morthal (int), the supporting object 000821:My House.esp [Static Shelf] disappears. "
+            + "00090C:Mod.esp [MiscItem Kettle01] has no other measured contact within 4u. Whether it falls depends on in-game physics. SkyWright found a trigger for this switch.";
+        var rows = new[] { "stage:HouseQuest:10", "stage:HouseQuest:20", "000802:My House.esp" }
+            .Select(id => Row($"STATE-CONTACT@{id}@Triggered", summary, "00090C:Mod.esp", "Kettle01") with
+                { Identity = id, NewOnArm = true, Physical = HarnessShared.PhysicalState.Holds }).ToList();
+        var other = rows[0] with { Identity = "other item", OtherKey = "00090D:Mod.esp" };
+        var cleared = rows[1] with { Identity = "cleared", Physical = HarnessShared.PhysicalState.Gone };
+        var results = SwitchWords.GroupContacts([.. rows, other, cleared]);
+        Assert.Equal(3, results.Count);
+        Assert.Equal(new[] { "stage:HouseQuest:10", "stage:HouseQuest:20", "000802:My House.esp" }, results[0].Conditions.Select(c => c.Identity));
+        Assert.Equal(summary + " Simulated switch changes include HouseQuest stage 10, HouseQuest stage 20, Rebuilt (000802:My House.esp).", results[0].Summary);
+        // A different item, and a result that is no longer a defect, each stay their own row exactly as they were.
+        Assert.Same(other, results[1]);
+        Assert.Same(cleared, results[2]);
+        Assert.Same(rows[0], Assert.Single(SwitchWords.GroupContacts([rows[0]])));
+    }
+
+    [Fact]
     public void EachShapeOfTheChecksSentenceReadsAsOneShortPlainLine()
     {
         var facts = new Dictionary<string, SwitchFacts> { ["2BA380:SurWR.esp"] = new(true, "Unknown", "no binding", Array.Empty<string>()) };

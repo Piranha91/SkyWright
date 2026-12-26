@@ -31,6 +31,11 @@ internal static class SwitchWords
     // inside something else in 01A270:Skyrim.esm (ext)" (conditional-geometry's own sentence)
     static readonly Regex Sentence = new(@"^(?<lane>\w+) StateConditional under (?<sw>.+?) \((?<swp>.+?)\): (?<key>.+?) \[\w+ [^\]]+\] (?<dir>arrives|leaves) — (?:(?<verdict>\w+): |(?=the placed model surfaces intersect ))(?<rest>.*)$",
                                          RegexOptions.CultureInvariant);
+    // "If CWGarrisonEnableMarker (Skyrim.esm) flips in FortDunstad03 (int), the supporting object 071649:Skyrim.esm
+    // [Static ImpRubblePileCeilingSmall01] disappears. 0F83C7:Skyrim.esm [MiscItem Kettle01] has no other measured contact
+    // within 4u. ..." (conditional-geometry's sentence for an item that loses what held it)
+    static readonly Regex LostSupport = new(@"^If (?<sw>.+?) \([^()]+\) flips in .+?, the (?:invisible collision box|supporting object|object) .+? \[[^\]]+\] disappears\. ",
+                                            RegexOptions.CultureInvariant);
     static readonly Regex Inside = new(@"sits (?<n>[\d.]+) ?u inside", RegexOptions.CultureInvariant);
     static readonly Regex Deep = new(@"encloses the dependent (?<n>[\d.]+) ?u deep", RegexOptions.CultureInvariant);
     static readonly Regex Placed = new(@"— (?<how>hung from|was mounted against|rested on) the host as authored \((?<gap>[\d.]+) ?u gap", RegexOptions.CultureInvariant);
@@ -103,6 +108,13 @@ internal static class SwitchWords
         var folded = linked.Values.ToHashSet();
         var result = new List<FindingRow>(rows.Count);
         var groups = new Dictionary<(string?, string?, string, string, string, string, bool?, string?, string?, RowScope), int>();
+        var lostFirst = new Dictionary<int, SwitchCondition>();
+        static string Label(string state, string switchName) => state.Split(':') switch
+        {
+            ["stage", var quest, var stage] => $"{quest} stage {stage}",
+            ["calls", var quest, var stage] => $"{quest} stage {stage} (only the changes the script requests)",
+            _ => $"{switchName} ({state})"
+        };
         foreach (var row in rows)
         {
             if (folded.Contains(row)) continue;
@@ -112,16 +124,30 @@ internal static class SwitchWords
                 row.RefKey is null || row.OtherKey is null || parts.Length != 3 || parts[0] is not ("STATE-CONTACT" or "STATE-OVERLAP") ||
                 parts[1].Length == 0 || (row.Switch ?? Of(row.Kind, description, null)) is not { } change)
             {
+                // An item that loses what held it keeps the probe's own sentence. The same sentence for the same two
+                // objects under several conditions is one repair: one row, every condition kept. A row alone is untouched.
+                if (row.CheckId == CheckId && row.Physical == HarnessShared.PhysicalState.Holds && row.RefKey is not null
+                    && row.OtherKey is not null && parts is ["STATE-CONTACT", { Length: > 0 }, _]
+                    && LostSupport.Match(description) is { Success: true } lost)
+                {
+                    var lostKey = (row.RefKey, row.OtherKey, row.A, row.B, description, parts[2], row.NewOnArm, row.Arm, row.Source, row.Standing);
+                    var one = new SwitchCondition(row.Identity, row.Kind, Label(parts[1], lost.Groups["sw"].Value));
+                    if (groups.TryGetValue(lostKey, out int at))
+                    {
+                        var held = result[at];
+                        IReadOnlyList<SwitchCondition> all = held.Conditions.Count == 0 ? [lostFirst[at], one] : [.. held.Conditions, one];
+                        result[at] = held with { Conditions = all, Summary = description + " Simulated switch changes include "
+                            + string.Join(", ", all.Select(x => x.Label)) + "." };
+                        continue;
+                    }
+                    groups.Add(lostKey, result.Count);
+                    lostFirst[result.Count] = one;
+                }
                 result.Add(row);
                 continue;
             }
             var key = (row.RefKey, row.OtherKey, row.A, row.B, description, parts[2], row.NewOnArm, row.Arm, row.Source, row.Standing);
-            string label = parts[1].Split(':') switch
-            {
-                ["stage", var quest, var stage] => $"{quest} stage {stage}",
-                ["calls", var quest, var stage] => $"{quest} stage {stage} (only the changes the script requests)",
-                _ => $"{change.Switch} ({parts[1]})"
-            };
+            string label = Label(parts[1], change.Switch);
             var condition = new SwitchCondition(row.Identity, row.Kind, label, linked.GetValueOrDefault(row)?.Identity);
             if (!groups.TryGetValue(key, out int position))
             {
