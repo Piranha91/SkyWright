@@ -64,7 +64,7 @@ public sealed class FixtureArmView : IAccessArmView
         if (!AccessActors.IsToken(u.Use.ActorOrClass))
             return FormKey.TryFactory(u.Use.ActorOrClass, out var a) && _read.LastOf(a) is { Interior: true } l && View(l.Cell).Of(a) is { } v
                 ? [Actor(v, AccessActorTie.Named)] : [];
-        return View(FormKey.Factory(u.Cell)).Refs.Where(r => r.Ref.RecordType == "PlacedNpc" && r.Presence.Enabled
+        return View(FormKey.Factory(FormKey.TryFactory(u.Use.Target, out var t) && CellOf(t) is { } at ? at : u.Cell)).Refs.Where(r => r.Ref.RecordType == "PlacedNpc" && r.Presence.Enabled
             && Said(r, AccessActorTie.Placed).Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(r => Actor(r, AccessActorTie.Placed)).ToList();
     }
 

@@ -111,7 +111,8 @@ public class AccessSavedRunTests
     internal static Ran Go(Scene s, AccessCheckInput fixture, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessRunParts> parts,
                            Func<AccessRealScenes, IReadOnlyDictionary<string, IReadOnlySet<string>>?> ways, bool verify = false,
                            Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
-                           Action? during = null, Func<string, int, string?>? refused = null, Func<string, string>? label = null)
+                           Action? during = null, Func<string, int, string?>? refused = null, Func<string, string>? label = null,
+                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null)
     {
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
@@ -123,10 +124,12 @@ public class AccessSavedRunTests
             var src = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
                                            order.Select(p => p.FileName).ToList(), [], new Opener(s, changed, provider, refused), table, null);
             s.Opened.Add(src);
+            src.Judge = judged;
             return src;
         }
         var source = Source();
-        var run = new AccessSavedRun(source, orders, null, parts(fixture), store, verify, ways(source));
+        fixture = fixture with { Cells = readable };
+        var run = new AccessSavedRun(source, orders, readable, parts(fixture), store, verify, ways(source));
         var input = fixture with { Scenes = source, Arms = source.Selection };
         var (result, rooms) = run.Finish(() => { during?.Invoke(); return fail ? throw new IOException("the check failed")
                                                        : NpcAccessCheck.Run(input, new NpcAccessOptions { Budget = budget }); });
@@ -954,5 +957,150 @@ public class AccessSavedRunTests
         Assert.Contains("cut short or not a saved result", run.Of(f.HallKey).Why);
         Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
+    }
+
+    /// <summary>Hall and Den, neither with a door, each with an NPC of its own. Sel (selected) moves Hall's chair behind the wall that closes off
+    /// Den's far end; Later (not selected) closes Hall's far end, with the chair behind it.</summary>
+    static (Fixture F, FixtureRef Chair, FixtureRef HallsOwn, FixtureRef DensOwn) ChairMovedToAnotherRoom(bool hallsOwnIsACreature = false)
+    {
+        var s = new Scene("Sv9");
+        var hall = s.BuildHall("Hall", outsideDoor: false);
+        var den = s.BuildHall("Den", (x, y) => x > 512 && x < 576, outsideDoor: false);
+        s.F.Master.Wall(den, new Vector2(544, 0), new Vector2(544, Scene.HallY));
+        var chair = s.F.Master.Place(hall, s.F.Chair(), new Vector3(800, 256, 0), MathF.PI);
+        var halls = s.F.Npc("HallsOwn").Npc;
+        if (hallsOwnIsACreature)
+        {
+            var bear = new Race(new Mutagen.Bethesda.Plugins.FormKey(s.F.Master.Key, 0xF10), AccessFixture.Rel) { EditorID = "Sv9BearRace", Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(1, 1) };
+            s.F.Master.Mod.Races.Add(bear);
+            s.F.Master.Mod.Npcs.Single(n => n.FormKey == halls).Race.SetTo(bear.FormKey);
+        }
+        var hallsOwn = s.F.Master.Actor(hall, halls, new Vector3(200, 256, 0));
+        var densOwn = s.F.Master.Actor(den, s.F.Npc("DensOwn").Npc, new Vector3(200, 256, 0));
+        var sel = s.F.Plugin("Sel");
+        sel.Move(chair, new Vector3(800, 256, 0), into: den);
+        var later = s.F.Plugin("Later");
+        later.Wall(hall, new Vector2(544, 0), new Vector2(544, Scene.HallY));
+        later.Navmesh(hall, Scene.HallNav((x, y) => x > 512 && x < 576));
+        s.NotSelected.Add(later);
+        return (new Fixture(s, sel, later, hall, den), chair, hallsOwn, densOwn);
+    }
+
+    static AccessUseResult ByTheRoomsNpcs(IReadOnlyList<AccessUseResult> uses, FixtureRef target) =>
+        Assert.Single(uses, u => u.Use.Target == target.Key.ToString() && AccessActors.IsToken(u.Use.ActorOrClass));
+
+    /// <summary>A selected mod moves a chair from a room whose saved result is used to one that is judged. Whether it was lost is measured in the
+    /// room it stood in before, with that room's own NPCs, though that room is not judged: the answer is a fresh scan's.</summary>
+    [Fact]
+    public void A_chair_moved_out_of_a_reused_room_is_compared_with_that_rooms_own_npcs()
+    {
+        var (f, chair, hallsOwn, densOwn) = ChairMovedToAnotherRoom();
+        using var _f = f;
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var first = Go(f, order, store);
+        var fresh = ByTheRoomsNpcs(first.FreshUses, chair);
+        Assert.Equal((f.DenKey, AccessOutcomeKind.Lost), (fresh.Cell, fresh.Outcome.Kind));
+        var second = Go(f, order, store);
+        // the premises: the room the chair stood in is reused, the one it stands in now is judged
+        Assert.Equal((1, true, false), (second.Rooms.Count(r => r.Reused), second.Of(f.HallKey).Reused, second.Of(f.DenKey).Reused));
+        Assert.Equal(AccessOutcomeKind.Lost, ByTheRoomsNpcs(second.Result.Uses, chair).Outcome.Kind);
+        Assert.Equal(second.Fresh, AccessSavedRun.Answers(second.Result));
+    }
+
+    /// <summary>The same chair, out of reach in the room it stood in too, until that room is opened up: the answer in the room it stands in now
+    /// rests on the other room, so its saved result is not used when only the other room changed.</summary>
+    [Fact]
+    public void A_room_is_judged_again_when_the_room_its_chair_stood_in_before_changed()
+    {
+        var (f, chair, hallsOwn, densOwn) = ChairMovedToAnotherRoom();
+        using var _f = f;
+        using var store = new StoreDir();
+        var closed = Go(f, [f.S.F.Master, f.Later, f.Sel], store);
+        Assert.Equal((true, AccessOutcomeKind.AlreadyOutOfReachBefore), (closed.Of(f.DenKey).Saved, ByTheRoomsNpcs(closed.Result.Uses, chair).Outcome.Kind));
+        // with nothing changed it is used
+        Assert.True(Go(f, [f.S.F.Master, f.Later, f.Sel], store).Of(f.DenKey).Reused);
+        var open = Go(f, [f.S.F.Master, f.Sel], store);
+        Assert.Equal(AccessOutcomeKind.Lost, ByTheRoomsNpcs(open.FreshUses, chair).Outcome.Kind);
+        Assert.False(open.Of(f.DenKey).Reused, "Den's saved result was used after the room its chair stood in had changed");
+        Assert.Equal(open.Fresh, AccessSavedRun.Answers(open.Result));
+    }
+
+    static string SaidOf(IReadOnlyList<AccessUseResult> uses, FixtureRef chair) => ByTheRoomsNpcs(uses, chair).Outcome is var o && o.Reason is { } why
+        ? $"{o.Kind} {why.Code} at {o.Step} in {why.Parts.FirstOrDefault(p => p.Key == "place").Value}" : $"{o.Kind} at {o.Step}";
+
+    /// <summary>The room the chair stood in holds a creature alone, so nobody this check judges could have got to it there before the mod: that
+    /// is what is said, and the NPC of the room it stands in now is never asked instead. A scan that reuses the other room answers as a
+    /// whole scan does.</summary>
+    [Fact]
+    public void A_room_the_chair_stood_in_that_holds_no_person_is_not_given_the_npcs_of_the_room_it_stands_in()
+    {
+        var (f, chair, _, _) = ChairMovedToAnotherRoom(hallsOwnIsACreature: true);
+        using var _f = f;
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var first = Go(f, order, store);
+        Assert.Equal("NotAssessed NpcNoStart at OnTheWay in Sv9Hall", SaidOf(first.FreshUses, chair));
+        Directory.Delete(AccessSavedResults.FolderOf(store, f.DenKey), true);
+        var beside = Go(f, order, store);
+        Assert.Equal((1, true, false), (beside.Rooms.Count(r => r.Reused), beside.Of(f.HallKey).Reused, beside.Of(f.DenKey).Reused));
+        Assert.Equal("NotAssessed NpcNoStart at OnTheWay in Sv9Hall", SaidOf(beside.Result.Uses, chair));
+        Assert.Equal(beside.Fresh, AccessSavedRun.Answers(beside.Result));
+    }
+
+    /// <summary>Only the creature of the room the chair stood in becomes a person: the chair's room is judged again, and the loss is said.</summary>
+    [Fact]
+    public void The_creature_of_the_room_its_chair_stood_in_becoming_a_person_judges_the_chairs_room_again()
+    {
+        using var store = new StoreDir();
+        string den;
+        using (var a = ChairMovedToAnotherRoom(hallsOwnIsACreature: true).F)
+        {
+            var order = new[] { a.S.F.Master, a.Sel };
+            Assert.True(Go(a, order, store).Of(den = a.DenKey) is { Saved: true, Complete: true });
+            Assert.True(Go(a, order, store).Of(den).Reused);
+        }
+        var (b, chair, _, _) = ChairMovedToAnotherRoom();
+        using var _b = b;
+        Assert.Equal(den, b.DenKey);
+        var person = Go(b, [b.S.F.Master, b.Sel], store);
+        Assert.Equal("Lost at OnTheWay", SaidOf(person.FreshUses, chair));
+        Assert.False(person.Of(den).Reused, "Den's saved result was used after the creature of the room its chair stood in became a person");
+        Assert.Contains($">{b.HallKey}", person.Of(den).Changed);
+        Assert.Equal(person.Fresh, AccessSavedRun.Answers(person.Result));
+    }
+
+    /// <summary>A scan asked for the chair's room alone does not read the room it stood in: it says no loss and no "out of reach before".</summary>
+    [Fact]
+    public void A_scan_of_the_chairs_room_alone_says_the_room_it_stood_in_was_not_read()
+    {
+        var (f, chair, _, _) = ChairMovedToAnotherRoom();
+        using var _f = f;
+        var alone = NpcAccessCheck.Run(f.S.Input(Cal.Test, [f.S.F.Master, f.Sel]) with { Cells = new HashSet<string> { f.DenKey } });
+        Assert.Equal("NotAssessed RoomNotScanned at OnTheWay in Sv9Hall", SaidOf(alone.Uses, chair));
+    }
+
+    /// <summary>One room judged, over one folder of saved results, in scans that may read it alone, the room its chair stood in as well, and it alone
+    /// twice again. What the two kinds of scan say differs, so neither is answered from the other's result. The third scan looks its key up with the
+    /// setups the latest result (the second's) named, so it finds none and judges again, which costs a check and says nothing false; the fourth is
+    /// answered from the third's.</summary>
+    [Fact]
+    public void Whether_the_room_a_chair_stood_in_may_be_read_is_part_of_what_a_saved_result_rests_on()
+    {
+        var (f, chair, _, _) = ChairMovedToAnotherRoom();
+        using var _f = f;
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Later, f.Sel };
+        var den = new HashSet<string> { f.DenKey }; var both = new HashSet<string> { f.DenKey, f.HallKey };
+        var said = new List<string>(); var reused = new List<bool>();
+        foreach (var readable in new[] { den, both, den, den })
+        {
+            var ran = Go(f.S, f.S.Input(Cal.Test, order), order, store, _ => Parts, _ => null, judged: den, readable: readable);
+            Assert.Equal(f.DenKey, Assert.Single(ran.Rooms).Room);
+            Assert.Equal(AccessJson.Write(ran.FreshUses), AccessJson.Write(ran.Result.Uses));
+            said.Add(SaidOf(ran.FreshUses, chair)); reused.Add(ran.Of(f.DenKey).Reused);
+        }
+        Assert.Equal(new[] { "NotAssessed RoomNotScanned at OnTheWay in Sv9Hall", "AlreadyOutOfReachBefore at OnTheWay", "NotAssessed RoomNotScanned at OnTheWay in Sv9Hall", "NotAssessed RoomNotScanned at OnTheWay in Sv9Hall" }, said);
+        Assert.Equal(new[] { false, false, false, true }, reused);
     }
 }

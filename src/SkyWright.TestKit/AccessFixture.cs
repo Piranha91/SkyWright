@@ -386,13 +386,13 @@ public sealed partial class FixturePlugin
         Cell(actor.Room).Persistent.Add(o);
     }
 
-    /// <summary>Override a placed object (made by any plugin) with a new position or yaw.</summary>
-    public FixtureRef Move(FixtureRef r, Vector3 to, float? yaw = null)
+    /// <summary>Override a placed object (made by any plugin) with a new position or yaw, in <paramref name="into"/> where that is another room.</summary>
+    public FixtureRef Move(FixtureRef r, Vector3 to, float? yaw = null, FixtureRoom? into = null)
     {
         if (r.IsActor || r.Room is null) throw new InvalidOperationException("the fixture moves placed objects in rooms only");
         var o = Ref(r.Key, r.Base, to, yaw ?? r.Yaw, 1);
-        Cell(r.Room).Temporary.Add(o);
-        return r with { Position = to, Yaw = yaw ?? r.Yaw };
+        Cell(into ?? r.Room).Temporary.Add(o);
+        return r with { Room = into ?? r.Room, Position = to, Yaw = yaw ?? r.Yaw };
     }
 
     /// <summary>Override a load door in a room so that it brings whoever goes through it to <paramref name="arrival"/> beyond it.</summary>

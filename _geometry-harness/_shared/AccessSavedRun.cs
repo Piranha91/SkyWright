@@ -151,7 +151,7 @@ public sealed class AccessSavedRun
         _walks = _rooms.ToDictionary(r => r, r => homes[r].SelectMany(h => near.GetValueOrDefault(h) ?? []).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         _unread = Unread(read, views.Where(v => v.Build.View is AccessReadArmView).Select(v => (v.Arm, (AccessReadArmView)v.Build.View!)).ToList(), homes);
 
-        _read = read;
+        _read = read; _readable = read.ToHashSet(StringComparer.Ordinal);
         _outdoors = MayGetOutdoors(open, homes);
 
         // each room's own parts: its inputs in every setup, and each model file it places with its identity per setup
@@ -216,9 +216,23 @@ public sealed class AccessSavedRun
     }
 
     IEnumerable<string> WayRooms(string room) => _ways is not null && _ways.TryGetValue(room, out var w) ? w.Where(r => r != room) : [];
-    /// <summary>The rooms whose inputs a room's key holds: those judged with it, those on the ways to its named uses, and those the actors
-    /// of its named uses stand in or could walk to.</summary>
-    IEnumerable<string> KeyRooms(string room) => _joined[room].Concat(WayRooms(room)).Concat(_walks[room].Order(StringComparer.Ordinal)).Distinct(StringComparer.Ordinal);
+    /// <summary>The rooms whose inputs a room's key holds: those judged with it, those on the ways to its named uses, those the actors
+    /// of its named uses stand in or could walk to, and those another setup has something of the room in.</summary>
+    IEnumerable<string> KeyRooms(string room) => _joined[room].Concat(WayRooms(room)).Concat(_walks[room].Order(StringComparer.Ordinal)).Concat(_open.SelectMany(v => StoodIn(v, room))).Distinct(StringComparer.Ordinal);
+
+    readonly Dictionary<(AccessReadArmView View, string Room), IReadOnlyList<string>> _stoodIn = new();
+    readonly Dictionary<string, List<FormKey>> _placed = new(StringComparer.Ordinal);
+
+    /// <summary>The other rooms in which <paramref name="v"/> has something that stands in <paramref name="room"/> in the combined setup: a use of it is
+    /// compared with the use there, in that room and with its NPCs.</summary>
+    IReadOnlyList<string> StoodIn(AccessReadArmView v, string room)
+    {
+        if (ReferenceEquals(v, _comb)) return [];
+        if (_stoodIn.TryGetValue((v, room), out var had)) return had;
+        if (!_placed.TryGetValue(room, out var placed))
+            placed = _placed[room] = _comb.Read.ViewOf(FormKey.Factory(room), _comb.Read.Combined, only: r => r.Base is not null).Refs.Select(r => r.Ref.FormKey).ToList();
+        return _stoodIn[(v, room)] = placed.Select(v.CellOf).OfType<string>().Where(c => c != room).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+    }
 
     /// <summary>Whether every key names <paramref name="arm"/>: one of the setups every scan builds, or the previous setup by its other name.</summary>
     bool Always(string arm) => _baseArms.Contains(arm) || AccessPreviousState.Parse(arm) is { Kind: AccessPreviousKind.Arm, Arm: { } named } && _baseArms.Contains(named);
@@ -234,7 +248,8 @@ public sealed class AccessSavedRun
         if (!v.Cells.Contains(room)) return "the room is not in this setup";
         if (_inputsIn.TryGetValue((v, room), out var had)) return had;
         _inputsWritten++;
-        return _inputsIn[(v, room)] = AccessSavedKey.Of(AccessRoomsReading.Text(AccessRoomsReading.Digest(v, room)));
+        // a room the scan may not read answers otherwise than the same room read ("not among the rooms the scan was asked to measure")
+        return _inputsIn[(v, room)] = (_readable.Contains(room) ? "" : "not read in this scan ") + AccessSavedKey.Of(AccessRoomsReading.Text(AccessRoomsReading.Digest(v, room)));
     }
 
     /// <summary>A room's name and its doors in one setup.</summary>
@@ -246,6 +261,7 @@ public sealed class AccessSavedRun
 
     const string WholeScanPart = AccessKeyPart.EveryRoom;
     readonly List<string> _read;
+    readonly HashSet<string> _readable;
     readonly HashSet<string> _outdoors;
     readonly string _wholeScan = "";
     Func<string, string>? _doorsOf;
@@ -382,7 +398,8 @@ public sealed class AccessSavedRun
         {
             var build = _source.Build(arm, []);
             if (_homes[room].Any() || WholeScanIn(arm, build).Named.Contains(room)) key[new AccessKeyPart(WholeScanPart, arm).Name] = WholeScanIn(arm, build).Value;
-            foreach (var r in KeyRooms(room))
+            // a room only this setup has something of the room in: its inputs there alone, since the check reads it in no other setup for that
+            foreach (var r in KeyRooms(room).Concat(build.View is AccessReadArmView its ? StoodIn(its, room) : []).Distinct(StringComparer.Ordinal))
             {
                 key[InputsPart(arm, r)] = InputsOf(build, r);
                 if (build.View is not AccessReadArmView v || !v.Cells.Contains(r)) continue;
