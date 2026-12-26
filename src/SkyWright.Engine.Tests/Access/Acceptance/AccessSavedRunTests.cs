@@ -23,11 +23,14 @@ public class AccessSavedRunTests
 
     /// <summary>Opens an arm's plugins from the fixture's folder; a model's identity is its shape's digest, with " changed"
     /// added for the models <paramref name="changed"/> names (their bytes changed between runs). With <paramref name="provider"/>,
-    /// a model it names is supplied by that provider instead, and the identity is the one the real source writes.</summary>
-    sealed class Opener(Scene s, Func<string, bool>? changed = null, Func<string, string?>? provider = null) : IAccessArmOpener
+    /// a model it names is supplied by that provider instead, and the identity is the one the real source writes. A setup
+    /// <paramref name="refused"/> gives a reason for (by the label it is opened as and how often that was asked, this time included) cannot be opened.</summary>
+    sealed class Opener(Scene s, Func<string, bool>? changed = null, Func<string, string?>? provider = null, Func<string, int, string?>? refused = null) : IAccessArmOpener
     {
+        readonly Dictionary<string, int> _asked = new(StringComparer.Ordinal);
         public AccessOpenedArm Open(string label, IReadOnlyList<string> plugins, IReadOnlyList<string> mods, string? candidatePath)
         {
+            if (refused?.Invoke(label, _asked[label] = _asked.GetValueOrDefault(label) + 1) is { } no) throw new IOException(no);
             var byName = s.Order.Paths.ToDictionary(p => p.Key.FileName.String, p => p.Value, StringComparer.OrdinalIgnoreCase);
             var paths = plugins.Select(p => byName[p]).ToList();
             var opened = paths.Select(p => (ISkyrimModGetter)SkyrimMod.CreateFromBinaryOverlay(p, AccessFixture.Rel)).ToList();
@@ -86,6 +89,10 @@ public class AccessSavedRunTests
 
     sealed record Ran(AccessCheckResult Result, IReadOnlyList<AccessRoomReuse> Rooms, string Fresh, string? SaveProblem)
     {
+        /// <summary>The setups the run asked for, and how each was answered.</summary>
+        public IReadOnlyList<(string Arm, string How)> Setups { get; init; } = [];
+        /// <summary>The uses as a scan without saved results gives them.</summary>
+        public IReadOnlyList<AccessUseResult> FreshUses { get; init; } = [];
         public AccessRoomReuse Of(string room) => Rooms.Single(r => r.Room == room);
     }
 
@@ -93,7 +100,8 @@ public class AccessSavedRunTests
     /// order without them.</summary>
     static Ran Go(Fixture f, IReadOnlyList<FixturePlugin> order, string store, AccessRunParts? parts = null, bool verify = false,
                   Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
-                  IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null, Action? during = null)
+                  IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null, Action? during = null,
+                  Func<string, int, string?>? refused = null)
     {
         var s = f.S;
         var fixture = s.Input(Cal.Test, order);
@@ -105,7 +113,7 @@ public class AccessSavedRunTests
         AccessRealScenes Source()
         {
             var src = new AccessRealScenes(orders, order.Where(p => !selected.Contains(p)).Select(p => p.FileName).ToList(), [],
-                                           order.Select(p => p.FileName).ToList(), [], new Opener(s, changed, provider), table, null);
+                                           order.Select(p => p.FileName).ToList(), [], new Opener(s, changed, provider, refused), table, null);
             s.Opened.Add(src);
             return src;
         }
@@ -115,8 +123,8 @@ public class AccessSavedRunTests
         var (result, rooms) = run.Finish(judge => { during?.Invoke(); return fail ? throw new IOException("the check failed")
                                                        : NpcAccessCheck.Run(input with { Cells = judge }, new NpcAccessOptions { Budget = budget }); });
         var other = Source();
-        string fresh = AccessSavedRun.Answers(NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection }));
-        return new Ran(result, rooms, fresh, run.SaveProblem);
+        var without = NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection });
+        return new Ran(result, rooms, AccessSavedRun.Answers(without), run.SaveProblem) { FreshUses = without.Uses, Setups = source.Log.Select(l => (l.Arm, l.How)).ToList() };
     }
 
     /// <summary>A store folder of its own, removed after the test.</summary>
@@ -529,6 +537,71 @@ public class AccessSavedRunTests
         Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
         Assert.Equal(first.Fresh, run.Fresh);
+    }
+
+    /// <summary>A hall and a den. Crates, not selected, closes the hall's north-east corner; Seats, selected, places a new chair there, with
+    /// Crates among its masters or not (<paramref name="needsCrates"/>). Whether the chair is a clash is decided by Seats with its masters
+    /// alone: out of reach there too when Crates is one of them, within reach when it is not. Nothing else of the two orders differs.</summary>
+    static (Fixture F, FixturePlugin[] Order, FixtureRef Chair) ClosedOutside(bool needsCrates)
+    {
+        var s = new Scene("Sv6");
+        var hall = s.BuildHall();
+        var den = s.BuildChairHall("Den");
+        s.Chairs(den, count: 2);
+        var kind = s.F.Chair();
+        var crates = s.F.Plugin("Crates");
+        crates.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To);
+        s.NotSelected.Add(crates);
+        var seats = needsCrates ? s.F.Plugin("Seats", s.F.Master, crates) : s.F.Plugin("Seats");
+        var chair = seats.Place(hall, kind, new Vector3(960, 440, 0), MathF.PI);
+        return (new Fixture(s, seats, crates, hall, den), [s.F.Master, crates, seats], chair);
+    }
+
+    /// <summary>A setup the check asked for and did not open belongs to a saved result's key like one it opened. In the first scan the
+    /// selected mod with its masters alone is the same plugins as its own setup (Crates is its master), or could not be opened; in the
+    /// second it is another list (Crates is no longer its master), or opens. Every other input is the same, and a scan without saved
+    /// results then gives the hall's chair another answer: the hall is judged again, for that setup and nothing else.</summary>
+    [Theory]
+    [InlineData("the same as another setup")]
+    public void A_setup_answered_without_opening_it_is_in_the_key_so_the_room_is_judged_again_when_it_changes(string first)
+    {
+        bool same = first == "the same as another setup";
+        using var store = new StoreDir();
+        string alone, own; Ran one; List<List<string>> named;
+        var (a, orderA, chair) = ClosedOutside(needsCrates: same);
+        using (a)
+        {
+            alone = AccessPreviousState.MastersAlone(a.Sel.FileName).Key; own = AccessPreviousState.ModsOwnArm(a.Sel.FileName).Key;
+            one = Go(a, orderA, store, refused: (l, _) => !same && l.StartsWith("(ii)", StringComparison.Ordinal) ? "the plugin is open in another program" : null);
+            // the premise: the setup was asked for and not opened, and the hall's result is one a later scan may reuse
+            Assert.Equal(same ? $"the same plugins and folders as {own}" : "not built: the plugin is open in another program", Assert.Single(one.Setups, x => x.Arm == alone).How);
+            Assert.True(one.Of(a.HallKey) is { Saved: true, Complete: true });
+            Assert.Equal(one.Fresh, AccessSavedRun.Answers(one.Result));
+            Assert.Equal(same ? AccessOutcomeKind.OutOfReachWithItsMastersAlone : AccessOutcomeKind.NotAssessed, Chair(one).Outcome.Kind);
+            Assert.All(one.Result.Uses, u => Assert.Null(u.Search));
+            named = new[] { a.HallKey, a.DenKey }.Select(room => AccessSavedResults.LatestParts(store, room)!.Where(p => p.StartsWith("inputs ", StringComparison.Ordinal))
+                                                                    .Select(p => p["inputs ".Length..^(room.Length + 1)]).Order(StringComparer.Ordinal).ToList()).ToList();
+        }
+        var (b, orderB, chairB) = ClosedOutside(needsCrates: false);
+        using var _b = b;
+        Assert.Equal((a.HallKey, a.DenKey, chair.Key), (b.HallKey, b.DenKey, chairB.Key));
+        var two = Go(b, orderB, store);
+        // the answers first: what this scan says of the chair, and what a scan without saved results says
+        Assert.Equal((AccessOutcomeKind.Lost, AccessOutcomeKind.Lost), (Chair(two).Outcome.Kind, Assert.Single(two.FreshUses, u => u.Use.Target == chair.Key.ToString()).Outcome.Kind));
+        Assert.False(two.Of(b.HallKey).Reused, $"the hall was reused although the setup {alone} changed");
+        Assert.StartsWith("opened as (ii)", Assert.Single(two.Setups, x => x.Arm == alone).How);
+        Assert.Equal(two.Fresh, AccessSavedRun.Answers(two.Result));
+        string why = two.Of(b.HallKey).Why!, start = $"The most recent saved result of {two.Of(b.HallKey).Place} ({b.HallKey}) that this scan could read was made with another ", end = ", so the room is judged afresh.";
+        Assert.StartsWith(start, why); Assert.EndsWith(end, why);
+        var changed = why[start.Length..^end.Length].Split(", ");
+        Assert.Contains($"inputs {alone} {b.HallKey}", changed);
+        Assert.All(changed, p => Assert.Contains($" {alone} ", p));
+        // the first scan's keys named the setups every key holds and that one, each once and by one name
+        Assert.All(named, n => Assert.Equal(new[] { AccessArms.Combined, AccessArms.WithoutSelection, own, alone }.Order(StringComparer.Ordinal), n));
+        // the den is the same in both of the setup's lists, so only a setup that could not be opened has it judged again
+        Assert.Equal(same, two.Of(b.DenKey).Reused);
+
+        AccessUseResult Chair(Ran r) => Assert.Single(r.Result.Uses, u => u.Use.Target == chair.Key.ToString());
     }
 
     /// <summary>Two load orders that differ in one selected plugin, Skin or Skim, each of which makes the check build a setup of its own on

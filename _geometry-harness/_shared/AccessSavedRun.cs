@@ -8,7 +8,7 @@ namespace HarnessShared;
 // computed: the room's inputs in every setup the check builds without an undo set (the combined setup, the previous setup and
 // each selected mod on its own: AccessRoomsReading's lines), the same for every judged room joined to it by a load door in any
 // of them, each model file those rooms place (who provides it and a digest of its bytes, per setup), the builds, the
-// calibration, the marker table and the options; and, where the room's last saved result named a setup the check built only
+// calibration, the marker table and the options; and, where the room's last saved result named a setup the check asked for only
 // when it needed it, that setup's inputs too. A room whose saved result matches every part and is complete is reused; every
 // other room is judged again with the reason, and the rooms joined to it are judged with it. After the check each judged room's
 // uses are saved under its key, complete only when none of them stopped at the budget; a check that fails saves nothing.
@@ -153,6 +153,9 @@ public sealed class AccessSavedRun
     /// <summary>The rooms whose inputs a room's key holds: those judged with it, and those on the ways to its named uses.</summary>
     IEnumerable<string> KeyRooms(string room) => _joined[room].Concat(WayRooms(room)).Distinct(StringComparer.Ordinal);
 
+    /// <summary>Whether every key names <paramref name="arm"/>: one of the setups every scan builds, or the previous setup by its other name.</summary>
+    bool Always(string arm) => _baseArms.Contains(arm) || AccessPreviousState.Parse(arm) is { Kind: AccessPreviousKind.Arm, Arm: { } named } && _baseArms.Contains(named);
+
     static string InputsPart(string arm, string room) => $"inputs {arm} {room}";
 
     static string InputsOf(AccessArmBuild build, string room) =>
@@ -188,7 +191,7 @@ public sealed class AccessSavedRun
     IEnumerable<string> LatestExtras(string room) =>
         (AccessSavedResults.LatestParts(_store, room) ?? []).Where(n => n.StartsWith("inputs ", StringComparison.Ordinal))
             .SelectMany(n => KeyRooms(room).Where(r => n.EndsWith(" " + r, StringComparison.Ordinal)).Select(r => n["inputs ".Length..^(r.Length + 1)]))
-            .Where(arm => !_baseArms.Contains(arm)).Distinct(StringComparer.Ordinal);
+            .Where(arm => !Always(arm)).Distinct(StringComparer.Ordinal);
 
     Dictionary<string, string> KeyOf(string room, IEnumerable<string> extraArms)
     {
@@ -252,9 +255,9 @@ public sealed class AccessSavedRun
         var res = new List<AccessRoomReuse>();
         if (fresh is not null)
         {
-            // a setup the check built only when it needed it is named in the key of every room judged in this run
-            var extras = _source.Log.Where(l => l.How.StartsWith("opened", StringComparison.Ordinal)).Select(l => l.Arm)
-                                .Where(a => !_baseArms.Contains(a)).Distinct(StringComparer.Ordinal).ToList();
+            // every setup the check asked for only when it needed it is named in the key of every room judged in this run, however it was
+            // answered: one with the same plugins as another now, or one that could not be built, may be otherwise in a later scan
+            var extras = _source.Log.Select(l => l.Arm).Where(a => !Always(a)).Distinct(StringComparer.Ordinal).ToList();
             var stopped = fresh.Uses.Where(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached).Select(u => u.Cell).ToHashSet(StringComparer.Ordinal);
             foreach (var room in _rooms.Where(Judge.Contains))
             {
