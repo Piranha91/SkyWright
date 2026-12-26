@@ -169,14 +169,7 @@ public static class AccessNpcCheckRun
         if (saved is null) result = Check(checkInput);
         else
         {
-            (result, reuse) = saved.Finish(judge =>
-            {
-                if (footprint is null) return Check(checkInput with { Cells = judge });
-                // the rooms judged now, and the rooms on the ways to their named uses, which are read and not judged
-                source.Judge = judge;
-                try { return Check(checkInput with { Cells = footprint.Rooms.Readable(judge).Where(view.Cells.Contains).ToHashSet(StringComparer.Ordinal) }); }
-                finally { source.Judge = footprint.Judged; }
-            });
+            (result, reuse) = saved.Finish(() => Check(checkInput));
             foreach (var r in reuse)
                 log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "no saved result that can be read was found for it"))}"
                     + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use in it or in a room joined to it stopped at the budget)")}" : "; not saved")

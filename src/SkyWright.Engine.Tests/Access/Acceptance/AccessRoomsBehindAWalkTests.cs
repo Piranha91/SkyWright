@@ -21,15 +21,17 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     public void Dispose() { try { Directory.Delete(_dir, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
 
     /// <summary>What the selected plugin does: the mark it places in Hall (at this x) and in Back, whether it cuts Back's walking ground
-    /// between Back's two doors, and whether it cuts Cellar's.</summary>
-    sealed record Selected(float? HallMark, bool BackMark, bool BackCut, bool CellarCut = false);
+    /// between Back's two doors, whether it cuts Cellar's,
+    /// and whether it places a mark in Cellar.</summary>
+    sealed record Selected(float? HallMark, bool BackMark, bool BackCut, bool CellarCut = false, bool CellarMark = false);
 
     /// <summary>Hall's walking ground is cut in two in the master; the guest stands in the west part and is sent to a marker in the east
-    /// part. Back has a door to each part, so the way is out of Hall, through Back and in again; with <paramref name="mid"/> and <paramref name="mid2"/>, that many rooms
-    /// more stand in a row before Back and after it. With
-    /// <paramref name="cellar"/>, a room Cellar hangs on Back by one door, and <paramref name="oneWay"/> adds doors that lead one way only: from Cellar into Hall's
-    /// east part, or outdoors from Cellar or into it, with one from outdoors into Hall's east part. Otherwise no room has a door outdoors.</summary>
-    (string Hall, string Back, string Target, string Guest) Write(Selected sel, int mid = 0, int mid2 = 0, bool cellar = false, string oneWay = "")
+    /// part. Back has a door to each part, so the way is out of Hall, through Back and in again; with <paramref name="mid"/> and
+    /// <paramref name="mid2"/>, that many rooms more stand in a row before Back and after it. With <paramref name="loft"/> the guest
+    /// stands in Loft, a room that has no door at all. With <paramref name="cellar"/>, a room Cellar hangs on Back by one door, and
+    /// <paramref name="oneWay"/> adds doors that lead one way only: from Cellar into Hall's east part, or outdoors from Cellar or into
+    /// it, with one from outdoors into Hall's east part. Otherwise no room has a door outdoors.</summary>
+    (string Hall, string Back, string Target, string Guest) Write(Selected sel, int mid = 0, int mid2 = 0, bool cellar = false, string oneWay = "", bool loft = false)
     {
         using var s = new Scene("Bw1");
         var m = s.F.Master;
@@ -97,12 +99,20 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var idle = s.F.IdleMarker("Idle");
         var target = m.Place(hall, idle, new Vector3(800, 400, 0));
         var (npc, _) = s.F.Npc("Guest", target);
-        var guest = m.Actor(hall, npc, new Vector3(200, 256, 0));
+        var stands = hall;
+        if (loft)
+        {
+            stands = s.F.Room("Loft");
+            m.Floor(stands, 0, 0, 512, 512);
+            m.Navmesh(stands, NavShape.Grid(0, 0, 512, 512, 0, 64));
+        }
+        var guest = m.Actor(stands, npc, new Vector3(200, 256, 0));
         var other = s.F.IdleMarker("Mark");
         var plugin = s.F.Plugin("Sel");
         if (sel.HallMark is { } x) plugin.Place(hall, other, new Vector3(x, 100, 0));
         if (sel.BackMark) plugin.Place(back, other, new Vector3(100, 400, 0));
         if (sel.BackCut) plugin.Navmesh(back, Ground(west, east, true, toCellar));
+        if (sel.CellarMark) plugin.Place(below!, other, new Vector3(100, 400, 0));
         if (sel.CellarCut) plugin.Navmesh(below!, NavShape.Grid(0, 0, 512, 512, 0, 64, (x, y) => x > 192 && x < 320));
         OnDisk(s, plugin);
         return (hall.Cell.ToString(), back.Cell.ToString(), target.Key.ToString(), guest.Key.ToString());
@@ -325,6 +335,52 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var found = new HashSet<string>();
         var past = AccessMeasuredSet.AddRoundWays(found, AccessMeasuredSet.RoundWays(edges), fwd, rev, "A", "A", 2 * 2 + 1);
         Assert.Equal((on, beyond), (string.Concat(found.Where(r => r != "A").Order()), string.Concat(past.Where(r => r != "A").Order())));
+    }
+
+    /// <summary>The guest stands in Loft, which no door joins to Hall. Loft's saved result is used while Hall is judged again: Loft is
+    /// still a room of the scan, so what is said of the guest is what a scan that reads every room says.</summary>
+    [Fact]
+    public void A_room_whose_saved_result_is_used_is_a_room_of_the_scan_though_no_door_joins_it()
+    {
+        var (hall, _, target, guest) = Write(new Selected(700, false, false), loft: true);
+        Scan("cold", Saved([]));
+        Write(new Selected(720, false, false), loft: true);
+        var fresh = Scan("fresh");
+        Assert.Equal(AccessOutcomeKind.AlreadyOutOfReachBefore, Answer(fresh.Uses, target, guest).Kind);
+        var again = Scan("again", Saved([]));
+        Assert.False(again.Reused[hall]);
+        Assert.Single(again.Reused, p => p.Value);
+        Assert.Equal(Told(fresh.Uses, hall), Told(again.Uses, hall));
+    }
+
+    /// <summary>The way stays cut in Back while only Cellar, off the way, changes, or changes back, or nothing does: what a scan with saved
+    /// results says of the lost use, its repairs, what every repair holds and what is needed is what a scan without them says. Whether Back's
+    /// change is the one needed rests on Cellar too.</summary>
+    [Fact]
+    public void The_repairs_of_a_lost_use_follow_a_change_in_a_room_off_the_way()
+    {
+        var needed = new List<int>();
+        foreach (bool cellarCut in new[] { false, true, false, false })
+        {
+            var (hall, _, target, guest) = Write(new Selected(null, false, true, CellarCut: cellarCut), cellar: true);
+            var fresh = Scan("fresh"); var saved = Scan("saved", Saved([]));
+            Assert.Equal(AccessOutcomeKind.Lost, Answer(fresh.Uses, target, guest).Kind);
+            Assert.Equal(Told(fresh.Uses, hall), Told(saved.Uses, hall));
+            needed.Add(Row(saved.Uses, target, guest).Needed.Count);
+        }
+        Assert.Equal([1, 0, 1, 1], needed);
+        // every room of this scan is joined to Hall by doors, so all are judged again with it
+        Assert.DoesNotContain(true, Scan("last", Saved([])).Reused.Values);
+        // the same for the rooms an evaluation puts in question, twice over the same inputs: Hall is judged each time (a lost use is
+        // searched for its cause again) and Cellar is reused
+        var (room, _, to, who) = Write(new Selected(700, false, true, CellarMark: true), cellar: true);
+        var once = Scan("fresh", Evaluated);
+        Assert.Equal(AccessOutcomeKind.Lost, Answer(once.Uses, to, who).Kind);
+        Scan("cold", Saved(Evaluated));
+        var twice = Scan("again", Saved(Evaluated));
+        Assert.False(twice.Reused[room]);
+        Assert.Contains(true, twice.Reused.Values);
+        Assert.Equal(Told(once.Uses, room), Told(twice.Uses, room));
     }
 
     /// <summary>The rooms on a way out of a room by one door and back by another, over small door graphs: each door as from-to:its name, with the

@@ -120,8 +120,8 @@ public class AccessSavedRunTests
         var source = Source();
         var run = new AccessSavedRun(source, orders, null, parts ?? Parts, store, verify, ways);
         var input = fixture with { Scenes = source, Arms = source.Selection };
-        var (result, rooms) = run.Finish(judge => { during?.Invoke(); return fail ? throw new IOException("the check failed")
-                                                       : NpcAccessCheck.Run(input with { Cells = judge }, new NpcAccessOptions { Budget = budget }); });
+        var (result, rooms) = run.Finish(() => { during?.Invoke(); return fail ? throw new IOException("the check failed")
+                                                       : NpcAccessCheck.Run(input, new NpcAccessOptions { Budget = budget }); });
         var other = Source();
         var without = NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection });
         return new Ran(result, rooms, AccessSavedRun.Answers(without), run.SaveProblem) { FreshUses = without.Uses, Setups = source.Log.Select(l => (l.Arm, l.How)).ToList() };

@@ -244,9 +244,17 @@ public sealed class AccessSavedRun
     /// <summary>Run the check on <see cref="Judge"/> (none: no check), save each judged room's result under its key, and give the
     /// whole result: the reused rooms' uses and the judged rooms' uses in the order of <see cref="Rooms"/>, with the coverage line
     /// the check writes; the work counters are this run's.</summary>
-    public (AccessCheckResult Result, IReadOnlyList<AccessRoomReuse> Rooms) Finish(Func<IReadOnlySet<string>, AccessCheckResult> check)
+    /// <param name="check">The check over all the rooms of the scan. Which of them it judges is said here, to the source it reads them
+    /// from: a room whose saved result is used is still a room of the scan, and a walk may lead through it.</param>
+    public (AccessCheckResult Result, IReadOnlyList<AccessRoomReuse> Rooms) Finish(Func<AccessCheckResult> check)
     {
-        AccessCheckResult? fresh = Judge.Count == 0 ? null : check(Judge);
+        AccessCheckResult? fresh = null;
+        if (Judge.Count > 0)
+        {
+            var all = _source.Judge;
+            _source.Judge = Judge;
+            try { fresh = check(); } finally { _source.Judge = all; }
+        }
         var byRoom = new Dictionary<string, IReadOnlyList<AccessUseResult>>(StringComparer.Ordinal);
         var res = new List<AccessRoomReuse>();
         if (fresh is not null)
@@ -289,12 +297,12 @@ public sealed class AccessSavedRun
         }
         var order = _rooms.Select((r, i) => (r, i)).ToDictionary(x => x.r, x => x.i, StringComparer.Ordinal);
         res = res.OrderBy(r => order[r.Room]).ToList();
-        var all = _rooms.SelectMany(r => byRoom[r]).ToList();
+        var everyUse = _rooms.SelectMany(r => byRoom[r]).ToList();
         // the coverage line as NpcAccessCheck writes it (a test pins the whole result equal to the check's own on a fresh run)
-        var na = all.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
-        var coverage = new AccessCoverage("NPC uses", all.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
+        var na = everyUse.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
+        var coverage = new AccessCoverage("NPC uses", everyUse.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
         configuration = configuration is null ? null : configuration with { Arms = _source.Selection, Shapes = AccessConfigurationIdentity.Listed(shapes) };
-        var result = new AccessCheckResult(AccessCheckKind.NpcAccess, true, configuration, all, [coverage], [])
+        var result = new AccessCheckResult(AccessCheckKind.NpcAccess, true, configuration, everyUse, [coverage], [])
         {
             PaceClaim = AccessSentences.NpcPace, Work = fresh?.Work ?? new AccessWork(0, 0), SearchWork = fresh?.SearchWork ?? AccessSearchWork.None,
             // a room with a cause search is always judged in this run, so every measurement a repair names is this run's
