@@ -44,6 +44,21 @@ public static class AccessSavedFile
     /// it.</summary>
     public static void Replace(string root, string path, ReadOnlySpan<byte> bytes) { Refuse(root, path); Replace(path, bytes); }
 
+    /// <summary>How many of a list are named in one sentence; the run's log names the rest.</summary>
+    public const int NamedAtMost = 5;
+
+    /// <summary>What a scan says when saving stopped at the first thing that could not be saved (<paramref name="names"/>'s first, for the
+    /// reason <paramref name="why"/>) and it tried none after that: exactly what this scan did not save.</summary>
+    public static string NotSaved(string what, string one, string many, string again, IReadOnlyList<string> names, string folder, string why, string check)
+    {
+        if (names.Count == 1) return $"The {what} of {names[0]} was not saved to {folder} ({why}). Later scans may need to {again} that {one} again; check that {check}.";
+        string listed = names.Count > NamedAtMost ? $"{string.Join(", ", names.Take(NamedAtMost))} and {names.Count - NamedAtMost:N0} more, which the scan's log names"
+                      : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
+        return $"The {what}s of {names.Count:N0} {many} ({listed}) were not saved to {folder}: saving stopped at {names[0]} ({why}). Later scans may need to {again} those {many} again; check that {check}.";
+    }
+    /// <summary>What to look at when a folder of the store could not be written.</summary>
+    public const string CheckFolder = "the folder is an ordinary one, can be written and has free space";
+
     /// <summary>The end of a writer's temporary file name; reads never look at such files.</summary>
     public const string TempSuffix = ".saving";
 

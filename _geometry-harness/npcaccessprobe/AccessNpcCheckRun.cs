@@ -85,6 +85,7 @@ public static class AccessNpcCheckRun
                 + $"{shared.Reuses} shared between setups; {shared.Saved} saved in {shared.SaveSeconds:0.0} s; plugin files hashed in {shared.DigestSeconds:0.0} s");
             foreach (var m in shared.Refused) log($"   the saved extraction of {m.Plugin} was not used: {m.Why}; it was read again");
             if (shared.SaveProblem is { } sp) log("   " + sp);
+            foreach (var n in shared.NotSaved.Skip(AccessSavedFile.NamedAtMost)) log($"   the reading of {n} was not saved");
         }
         if (!comb.Built || comb.View is not AccessReadArmView view)
             throw new InvalidDataException($"The combined arm could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
@@ -177,11 +178,11 @@ public static class AccessNpcCheckRun
                 finally { source.Judge = footprint.Judged; }
             });
             foreach (var r in reuse)
-                log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "nothing was saved for it"))}"
-                    + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use stopped at the budget)")}" : "; not saved")
+                log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "no saved result that can be read was found for it"))}"
+                    + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use in it or in a room joined to it stopped at the budget)")}" : "; not saved")
                     + (r.SameAsSaved is { } same ? same ? "; the fresh result is byte-equal to the saved one" : "; THE FRESH RESULT DIFFERS FROM THE SAVED ONE" : ""));
             if (saved.SaveProblem is { } problem) log("   " + problem);
-            if (saved.StaleRemoved > 0) log($"   saved results: {saved.StaleRemoved} temporary file(s) a stopped run left were removed");
+            if (saved.StaleRemoved > 0) log($"   saved results: {(saved.StaleRemoved == 1 ? "1 temporary file a stopped run left was" : $"{saved.StaleRemoved} temporary files a stopped run left were")} removed");
             File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved complete\tsame as saved\twhy" }
                 .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}")));
         }
@@ -220,7 +221,7 @@ public static class AccessNpcCheckRun
         if (use is not null)
         {
             foreach (var line in use.Ended(WorldReadSwitch.CacheFolder)) { md.AppendLine($"| saved results | {line} |"); log("   " + line); }
-            if (use.Off is null) md.AppendLine($"| clean-up at the start: room folders listed, results seen, results opened | {use.RoomFoldersListed:N0}, {use.RoomResultsSeen:N0}, {use.RoomResultsRead:N0} |");
+            if (use.Off is null) md.AppendLine($"| clean-up at the start: room folders listed, results seen, results it tried to open | {use.RoomFoldersListed:N0}, {use.RoomResultsSeen:N0}, {use.RoomResultsRead:N0} |");
         }
         if (saved is not null && reuse is not null)
         {

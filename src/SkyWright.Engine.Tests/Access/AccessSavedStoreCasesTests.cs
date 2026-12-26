@@ -194,8 +194,8 @@ public class AccessSavedStoreCasesTests
     [InlineData("this key", true, null)]
     [InlineData("another room inside", false, "could not be used (its file belongs to another room or key); the room is judged afresh.")]
     [InlineData("another room inside", true, "could not be used (its file belongs to another room or key); the room is judged afresh.")]
-    [InlineData("not complete", false, "could not be used (its check did not finish every use); the room is judged afresh.")]
-    [InlineData("not complete", true, "could not be used (its check did not finish every use); the room is judged afresh.")]
+    [InlineData("not complete", false, "could not be used (its check, or that of a room joined to it, did not finish every use); the room is judged afresh.")]
+    [InlineData("not complete", true, "could not be used (its check, or that of a room joined to it, did not finish every use); the room is judged afresh.")]
     [InlineData("another key", false, "was made with another calibration, so the room is judged afresh.")]
     [InlineData("another key", true, "was made with another calibration, so the room is judged afresh.")]
     [InlineData("another key, written earlier", false, "was made with another inputs combined 013A78:Skyrim.esm, so the room is judged afresh.")]
@@ -216,7 +216,7 @@ public class AccessSavedStoreCasesTests
         if (!during) Publish(d.Path, result, minutes);
         var found = AccessSavedResults.Find(d.Path, Room, Place, new AccessSavedKey(Parts()), () => { looked = true; if (during) Publish(d.Path, result, minutes); });
         Assert.Equal(during || what.StartsWith("another key", StringComparison.Ordinal), looked);   // the key's own file is looked for first
-        Assert.Equal(refusal is null ? null : $"The saved result of {Place} ({Room}) {refusal}", found.Why);
+        Assert.Equal(refusal is null ? null : $"The {(refusal.StartsWith("was made", StringComparison.Ordinal) ? "latest " : "")}saved result of {Place} ({Room}) {refusal}", found.Why);
         Assert.Equal(refusal is null ? "[\"mine\"]" : null, found.Hit?.Result);
     }
 

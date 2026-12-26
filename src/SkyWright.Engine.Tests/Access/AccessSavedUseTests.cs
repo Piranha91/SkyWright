@@ -234,10 +234,10 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Equal((!room, true, !plugins, !models), got);
         if (room) Assert.Contains($"{at} is a link to another place and was left alone", why);
         if (plugins) { Assert.Equal((1, 0), (reads.Reads, reads.Saved)); Assert.Contains($"{at} is a link to another place and was left alone", reads.SaveProblem); }
-        Assert.Contains(room ? $"The results saved in {at} were not used and no new ones were saved there, so that room is judged afresh each time it is checked."
-            : plugins ? $"The plugin readings saved in {at} were not used and no new ones were saved there, so every scan reads all plugins again."
-            : models ? $"When a room needs checking, saved model answers can be neither reused nor added while {at} is a link."
-            : $"The mark of the last clean-up was neither read from {at} nor written there, so every scan looks through the results of all rooms for another version's (2 this time).", use.Lines());
+        Assert.Contains(room ? $"This scan neither uses nor saves results in {at}, so if it checks that room it judges it afresh."
+            : plugins ? $"This scan neither uses nor saves plugin readings in {at}, so it reads the plugins themselves."
+            : models ? $"This scan neither uses nor adds saved model answers, because {at} is a link."
+            : $"The list of room results a clean-up has looked at is neither read from {at} nor saved there. When this folder can be cleaned up, SkyWright must check each saved room result; this scan tried to open 2.", use.Lines());
         Assert.True(new DirectoryInfo(at).Attributes.HasFlag(FileAttributes.ReparsePoint), "the link was replaced");
     }
 
@@ -284,7 +284,7 @@ public sealed class AccessSavedUseTests : IDisposable
         Link(Dir, Outside);
         using (var use = known ? Take("new") : AccessSavedUse.Take(Dir))
         {
-            Assert.Equal($"The saved results in {Dir} were not used or measured, because {Dir} is a link to another place and was left alone; to have results saved for the next scan, put an ordinary folder in its place.", use.Off);
+            Assert.Equal($"The saved results in {Dir} were not used or measured, because {Dir} is a link to another place and was left alone; check that it is an ordinary folder that can be read and written.", use.Off);
             Assert.Equal([use.Off!], use.Lines());
             Assert.Equal((AccessSavedCleaning.NotAsked, null, $"{Dir} is a link to another place and was left alone"), (use.Cleaning, use.Bytes, use.SizeWhy));
         }
@@ -337,8 +337,8 @@ public sealed class AccessSavedUseTests : IDisposable
             using var use = CleanedByNew(other);
             Assert.Equal((AccessSavedCleaning.Failed, null), (use.Cleaning, use.Off));
             string told = Assert.Single(use.Problems);
-            Assert.StartsWith($"{stuck}, saved by another version of SkyWright, could not be removed (", told);
-            Assert.EndsWith("); check that it is not read-only or open in another program, and the next scan tries again.", told);
+            Assert.StartsWith($"{stuck}, which this build of SkyWright could not reuse, could not be removed (", told);
+            Assert.EndsWith("); check that it is not read-only or open in another program.", told);
             Assert.Contains(told, use.Lines());
         }
         finally { held?.Dispose(); File.SetAttributes(stuck, FileAttributes.Normal); }
@@ -512,9 +512,9 @@ public sealed class AccessSavedUseTests : IDisposable
     {
         string old = Put(Dir, $"plugins/{Old}/{Reading}"), prepared = Directory.CreateDirectory(Path.Combine(_root, "prepared")).FullName;
         using var use = CleanedByNew(old);
-        Assert.Equal($"Results are saved in {Dir}, which holds nothing yet.", use.Lines().First());
+        Assert.Equal($"Results are saved in {Dir}, which holds no saved results.", use.Lines().First());
         Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took no space.", $"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took no space.",
-                      "1 files that another version of SkyWright saved there were removed (0.0 MB)."], use.Ended(prepared));
+                      "1 file in the saved results folder that this build of SkyWright could not reuse was removed (less than 0.1 MB)."], use.Ended(prepared));
         File.WriteAllBytes(Put(Dir, $"plugins/{AccessExtractStore.Build[..16]}/{Reading}"), new byte[2_340_000]);
         File.WriteAllBytes(Put(prepared, "s1/a.swr"), new byte[40_960_000]);
         File.WriteAllBytes(Put(Outside, "b.swr"), new byte[9_000_000]);
@@ -568,7 +568,7 @@ public sealed class AccessSavedUseTests : IDisposable
         var cleaning = new FileStream(Path.Combine(Dir, AccessSavedUse.UseName), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using (var kept = Take("new", TimeSpan.FromSeconds(1)))
         {
-            Assert.Equal($"The saved results in {Dir} were not used, because another scan was still cleaning them up; run the scan again when that scan has ended.", kept.Off);
+            Assert.Equal($"The saved results in {Dir} were not used, because the folder was in use by another program and could not be taken; run the scan again when no other program is using it.", kept.Off);
             Assert.Equal([kept.Off!], kept.Lines());
         }
         AccessSavedUse? got = null;
@@ -592,8 +592,8 @@ public sealed class AccessSavedUseTests : IDisposable
         Directory.CreateDirectory(Path.Combine(Dir, AccessSavedUse.UseName));
         string old = Put(Dir, $"plugins/{Old}/{Reading}");
         var use = Take("new");
-        Assert.StartsWith($"The saved results in {Dir} were not used, because the folder could not be opened (", use.Off);
-        Assert.EndsWith("); check that it can be read and written.", use.Off);
+        Assert.StartsWith($"The saved results in {Dir} were not used, because {Path.Combine(Dir, AccessSavedUse.UseName)} could not be opened (", use.Off);
+        Assert.EndsWith("); check that the folder can be read and written.", use.Off);
         Assert.Equal((AccessSavedCleaning.NotAsked, null, true), (use.Cleaning, use.Bytes, File.Exists(old)));
         string path = Path.Combine(_root, "Plugin.esp");
         var mod = new SkyrimMod(ModKey.FromFileName("Plugin.esp"), SkyrimRelease.SkyrimSE);
@@ -608,12 +608,67 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_root, "world")));
     }
 
+    /// <summary>What the clean-up says is what it saw: a damaged result of this very build is one it could not reuse, not another version's; a
+    /// name it does not know is not recognized; one file is one file.</summary>
+    [Fact]
+    public void The_clean_up_says_of_files_only_what_it_saw_of_them()
+    {
+        string mine = SaveRoom(Dir, Hall, "new"); File.WriteAllText(mine, "cut");
+        string notes = Put(Dir, "notes.txt");
+        using (var use = CleanedByNew(mine))
+            Assert.Equal(["1 file in the saved results folder that this build of SkyWright could not reuse was removed (less than 0.1 MB).",
+                          $"SkyWright did not recognize 1 file in the saved results folder and left it: {notes}."], use.Lines().Skip(1));
+        string more = Put(Dir, "notes2.txt");
+        string den = SaveRoom(Dir, Den, "new"), old = SaveRoom(Dir, Hall, "old"); File.WriteAllText(den, "cut");
+        using var next = CleanedByNew(den, old);
+        Assert.Equal(["2 files in the saved results folder that this build of SkyWright could not reuse were removed (less than 0.1 MB).",
+                      $"SkyWright did not recognize 2 files in the saved results folder and left them, the first {notes}."], next.Lines().Skip(1));
+    }
+
+    /// <summary>A room's result that cannot be opened was not seen to be another build's, and its removal was not tried.</summary>
+    [Fact]
+    public void A_result_that_cannot_be_opened_is_left_and_nothing_is_said_of_who_saved_it()
+    {
+        string mine = SaveRoom(Dir, Hall, "new");
+        using (new FileStream(mine, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            using var use = CleanedByNew();
+            string told = Assert.Single(use.Problems);
+            Assert.StartsWith($"{mine} could not be read to see whether this build of SkyWright can reuse it (", told);
+            Assert.EndsWith("), so it was left; check that it can be read and is not open in another program.", told);
+        }
+        using var next = CleanedByNew();
+        Assert.Empty(next.Problems);
+    }
+
+    /// <summary>The clean-up looked through everything; only its own list could not be saved, and that is what it says.</summary>
+    [Fact]
+    public void A_list_that_cannot_be_saved_is_not_a_folder_that_could_not_be_looked_through()
+    {
+        string old = SaveRoom(Dir, Hall, "old"), mark = Path.Combine(Dir, AccessSavedUse.CleanedName);
+        Directory.CreateDirectory(mark);
+        using var use = CleanedByNew(old);
+        string told = Assert.Single(use.Problems);
+        Assert.StartsWith($"The list of the room results this clean-up looked at could not be saved as {mark} (", told);
+        Assert.EndsWith("), so a later clean-up may need to open them again; check that the folder can be written.", told);
+    }
+
+    /// <summary>Whoever holds the folder is not known: the holder here is no scan.</summary>
+    [Fact]
+    public void A_folder_in_use_is_said_to_be_in_use_and_not_by_whom()
+    {
+        using (Take("new")) { }
+        using var held = new FileStream(Path.Combine(Dir, AccessSavedUse.UseName), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var use = CleanedByNew();
+        Assert.Contains("The saved results folder was in use by another program, so this scan cleaned up nothing there.", use.Lines());
+    }
+
     /// <summary>A folder's size is measured, or measured as nothing, or not known with the reason; a clean-up that could not look is a
     /// failure, not another scan.</summary>
     [Fact]
     public void A_folder_that_cannot_be_read_is_neither_empty_nor_in_use_by_another_scan()
     {
-        using (var fresh = Take("new")) { Assert.Equal(0L, fresh.Bytes); Assert.Contains($"Results are saved in {Dir}, which holds nothing yet.", fresh.Lines()); }
+        using (var fresh = Take("new")) { Assert.Equal(0L, fresh.Bytes); Assert.Contains($"Results are saved in {Dir}, which holds no saved results.", fresh.Lines()); }
         string old = Put(Dir, $"plugins/{Old}/{Reading}");
         var plugins = new DirectoryInfo(Path.Combine(Dir, "plugins"));
         var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
@@ -623,7 +678,7 @@ public sealed class AccessSavedUseTests : IDisposable
             Assert.IsType<UnauthorizedAccessException>(Record.Exception(() => plugins.GetDirectories()));
             using var use = Take("new");
             Assert.Equal((AccessSavedCleaning.Failed, null, 0), (use.Cleaning, use.Off, use.Removed.Count));
-            Assert.StartsWith($"The results that another version of SkyWright saved in {Dir} could not all be looked for (", Assert.Single(use.Problems));
+            Assert.StartsWith($"The saved results folder {Dir} could not all be looked through for files that this build of SkyWright cannot reuse (", Assert.Single(use.Problems));
             Assert.Null(use.Bytes);
             Assert.Contains(use.Lines(), l => l.StartsWith($"Results are saved in {Dir}, whose size could not be read (", StringComparison.Ordinal));
         }

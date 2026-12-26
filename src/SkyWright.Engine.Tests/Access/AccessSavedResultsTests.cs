@@ -49,7 +49,7 @@ public class AccessSavedResultsTests
                 var changed = new Dictionary<string, string>(parts) { [part] = AccessSavedKey.Of("changed " + part) };
                 var miss = AccessSavedResults.Find(dir, Room, Place, new AccessSavedKey(changed));
                 Assert.Null(miss.Hit);
-                Assert.Equal($"The saved result of {Place} ({Room}) was made with another {part}, so the room is judged afresh.", miss.Why);
+                Assert.Equal($"The latest saved result of {Place} ({Room}) was made with another {part}, so the room is judged afresh.", miss.Why);
                 Assert.NotNull(AccessSavedResults.Find(dir, Room, Place, new AccessSavedKey(parts)).Hit);
             }
 
@@ -58,7 +58,7 @@ public class AccessSavedResultsTests
             AccessSavedResults.Save(dir, Saved(stoppedParts, complete: false));
             var stopped = AccessSavedResults.Find(dir, Room, Place, new AccessSavedKey(stoppedParts));
             Assert.Null(stopped.Hit);
-            Assert.Equal($"The saved result of {Place} ({Room}) could not be used (its check did not finish every use); the room is judged afresh.", stopped.Why);
+            Assert.Equal($"The saved result of {Place} ({Room}) could not be used (its check, or that of a room joined to it, did not finish every use); the room is judged afresh.", stopped.Why);
 
             // a truncated file, a flipped byte and a file of another key are refused with the sentence
             byte[] good = File.ReadAllBytes(path);

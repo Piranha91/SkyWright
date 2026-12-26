@@ -110,7 +110,7 @@ public static class AccessSavedResults
                     .Concat(latest.Parts.Keys.Where(k => !key.Parts.ContainsKey(k))).Distinct().Order(StringComparer.Ordinal).ToList();
                 // nothing changed: the result of this very key was removed again after it was seen, and the read below says so
                 if (changed.Count > 0)
-                    return new(null, $"The saved result of {name} was made with another {string.Join(", ", changed)}, so the room is judged afresh.");
+                    return new(null, $"The latest saved result of {name} was made with another {string.Join(", ", changed)}, so the room is judged afresh.");
             }
         }
         var saved = Read(path, out var damage);
@@ -118,7 +118,7 @@ public static class AccessSavedResults
         if (saved.Room != room || new AccessSavedKey(saved.Parts).Digest != key.Digest)
             return new(null, $"The saved result of {name} could not be used (its file belongs to another room or key); the room is judged afresh.");
         if (!saved.Complete)
-            return new(null, $"The saved result of {name} could not be used (its check did not finish every use); the room is judged afresh.");
+            return new(null, $"The saved result of {name} could not be used (its check, or that of a room joined to it, did not finish every use); the room is judged afresh.");
         return new(saved, null);
     }
 
@@ -160,8 +160,8 @@ public static class AccessSavedResults
         name.Length > 7 && name[..6].All(char.IsAsciiHexDigit) && Path.GetExtension(name).ToLowerInvariant() is ".esp" or ".esm" or ".esl" && FolderName(name[..6] + ":" + name[7..]) == name;
 
     /// <summary>Whether no scan of these builds can use the saved result at <paramref name="path"/>: another build made it, or it is
-    /// damaged. A file that cannot be read now throws what the system says.</summary>
-    internal static bool IsOfAnotherBuild(string path, string engine, string reader)
+    /// damaged, whoever made it. A file that cannot be read now throws what the system says.</summary>
+    internal static bool NotReusable(string path, string engine, string reader)
     {
         using (File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { }
         return Read(path, out _) is not { } r || r.Parts.GetValueOrDefault("build engine") != engine || r.Parts.GetValueOrDefault("build reader") != reader;

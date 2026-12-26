@@ -55,8 +55,11 @@ public sealed class AccessSavedRun
     readonly AccessRunParts _parts;
     readonly AccessReadArmView _comb;
 
-    /// <summary>Why this run's results could not be saved, in one sentence (null: they were, or nothing was judged).</summary>
-    public string? SaveProblem { get; private set; }
+    /// <summary>Which rooms' results were not saved and why, in plain words (null: none, or nothing was judged). A room whose folder is a
+    /// link is not among them: the use of the folder names it (AccessSavedUse).</summary>
+    public string? SaveProblem => _stopped is null ? null : AccessSavedFile.NotSaved("result", "room", "rooms", "check", _notSaved, _store, _stopped, AccessSavedFile.CheckFolder);
+    readonly List<string> _notSaved = new();
+    string? _stopped;
     /// <summary>Temporary files of stopped writers removed from the judged rooms' folders (AccessSavedResults.CleanStale).</summary>
     public int StaleRemoved { get; }
 
@@ -261,13 +264,15 @@ public sealed class AccessSavedRun
                 string text = RoomResult(room, uses, fresh.Configuration);
                 var key = KeyOf(room, extras.Concat(LatestExtras(room)).Distinct(StringComparer.Ordinal));
                 bool savedNow = false;
-                if (SaveProblem is null && AccessSavedResults.Redirected(_store, room) is null)
+                bool away = AccessSavedResults.Redirected(_store, room) is not null;
+                if (_stopped is null && !away)
                     try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, KeyRooms(room).Where(r => r != room).ToList())); savedNow = true; }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                     {
-                        // a store that cannot be written never costs the verdict: the result stands, and the run says so once
-                        SaveProblem = $"The results of this scan could not be saved to {_store} ({ex.Message.TrimEnd('.')}), so the next scan checks the rooms that were not saved again. Check that the folder exists and has free space.";
+                        // a store that cannot be written never costs the verdict: the result stands, no other is tried, and the run says so once
+                        _stopped = ex.Message.TrimEnd('.');
                     }
+                if (_stopped is not null && !away) _notSaved.Add($"{_comb.Place(room)} ({room})");
                 bool? same = _verify && _hits.TryGetValue(room, out var hit) ? hit.Result == text : null;
                 res.Add(new AccessRoomReuse(room, _comb.Place(room), false, _why.GetValueOrDefault(room) ?? (_hits.ContainsKey(room) ? "verifying: judged afresh to compare with its saved result" : null))
                         { SameAsSaved = same, Saved = savedNow, Complete = complete, Providers = _providers[room] });

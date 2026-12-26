@@ -359,8 +359,33 @@ public class AccessSavedRunTests
         Assert.Equal(run!.Fresh, AccessSavedRun.Answers(run.Result));
         Assert.All(run.Rooms, r => { Assert.False(r.Reused); Assert.False(r.Saved); });
         Assert.NotNull(run.SaveProblem);
-        Assert.StartsWith($"The results of this scan could not be saved to {blocked} (", run.SaveProblem);
-        Assert.EndsWith("), so the next scan checks the rooms that were not saved again. Check that the folder exists and has free space.", run.SaveProblem);
+        string named = $"{run.Rooms[0].Place} ({run.Rooms[0].Room})";
+        Assert.StartsWith($"The results of 2 rooms ({named} and {run.Rooms[1].Place} ({run.Rooms[1].Room})) were not saved to {blocked}: saving stopped at {named} (", run.SaveProblem);
+        Assert.EndsWith("). Later scans may need to check those rooms again; check that the folder is an ordinary one, can be written and has free space.", run.SaveProblem);
+    }
+
+    /// <summary>A store that takes some rooms' results and not another's: the run names exactly the rooms it did not save, and the next scan
+    /// reuses the others.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void A_scan_that_saved_some_rooms_names_the_ones_it_did_not_save(int stopped)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        using var plain = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var rooms = Go(f, order, plain).Rooms;
+        Assert.Equal(2, rooms.Count);
+        string file = AccessSavedResults.FolderOf(store.Path, rooms[stopped].Room);
+        File.WriteAllText(file, "a file where the room's folder would be");
+        var run = Go(f, order, store);
+        Assert.Equal(rooms.Select((_, i) => i < stopped), run.Rooms.Select(r => r.Saved));
+        string Name(int i) => $"{rooms[i].Place} ({rooms[i].Room})";
+        Assert.StartsWith(stopped == 1 ? $"The result of {Name(1)} was not saved to {store.Path} (" : $"The results of 2 rooms ({Name(0)} and {Name(1)}) were not saved to {store.Path}: saving stopped at {Name(0)} (", run.SaveProblem);
+        Assert.Contains($"Later scans may need to check {(stopped == 1 ? "that room" : "those rooms")} again;", run.SaveProblem);
+        File.Delete(file);
+        Assert.Equal(run.Rooms.Select(r => r.Saved), Go(f, order, store).Rooms.Select(r => r.Reused));
     }
 
     // ---- Codex 18:21: four more identity cases ----

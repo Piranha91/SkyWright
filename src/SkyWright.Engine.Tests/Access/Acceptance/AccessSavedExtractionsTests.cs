@@ -703,7 +703,9 @@ public class AccessSavedExtractionsTests
         using var r = new AccessPluginReads(Store(dir));
         Assert.Equal(Reading(AccessRoomsReadingTests.Open(s, order, scope).View, hall, side, far), Reading(Walk(s, order, scope, r), hall, side, far));
         Assert.Equal((3, 0, 0), (r.Reads, r.Loaded, r.Saved));
-        Assert.StartsWith($"The plugin readings of this scan could not be saved to {Path.GetFullPath(dir)} (", r.SaveProblem);
+        string first = order[0].FileName;
+        Assert.StartsWith($"The readings of 3 plugins ({first}, {order[1].FileName} and {order[2].FileName}) were not saved to {Path.GetFullPath(dir)}: saving stopped at {first} (", r.SaveProblem);
+        Assert.EndsWith("check that the folder of prepared plugins can be written and has free space.", r.SaveProblem);
         Assert.Contains(Path.GetFullPath(dir + "-world"), r.SaveProblem);
         Assert.False(Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*.extract", SearchOption.AllDirectories).Any(), "an extraction was saved whose cells are nowhere");
     }
@@ -773,7 +775,37 @@ public class AccessSavedExtractionsTests
         Assert.Equal((3, 0, 0), (r.Reads, r.Loaded, r.Saved));
         Assert.Equal(Reading(AccessRoomsReadingTests.Open(s, order, scope).View, hall, side, far), Reading(v, hall, side, far));
         Assert.NotNull(r.SaveProblem);
-        Assert.StartsWith($"The plugin readings of this scan could not be saved to {store.Folder} (", r.SaveProblem);
-        Assert.EndsWith("), so the next scan reads these plugins again. Check that the folder exists and has free space.", r.SaveProblem);
+        string first = order[0].FileName;
+        Assert.StartsWith($"The readings of 3 plugins ({first}, {order[1].FileName} and {order[2].FileName}) were not saved to {store.Folder}: saving stopped at {first} (", r.SaveProblem);
+        Assert.EndsWith("). Later scans may need to read those plugins again; check that the folder is an ordinary one, can be written and has free space.", r.SaveProblem);
+    }
+
+    /// <summary>One plugin's reading cannot be put in place: the ones before it are saved and stay, it and the ones after it are named as not
+    /// saved, and the next scan loads the saved ones.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_scan_that_saved_some_readings_names_the_plugins_it_did_not_save(int stopped)
+    {
+        var (s, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build();
+        using var _s = s;
+        var scope = ScopeOf("rooms", hall, side);
+        string dir = StoreDir();
+        string at;
+        using (var held = HeldPlugin.Hold(s.Order.Paths[order[stopped].Key])) at = Store(dir).PathOf(held.ContentSha, order[stopped].FileName, "rooms");
+        Directory.CreateDirectory(at);   // a folder where the reading's file would be
+        var names = order.Select(o => o.FileName).ToList();
+        using (var r = new AccessPluginReads(Store(dir)))
+        {
+            Walk(s, order, scope, r);
+            Assert.Equal((3, 0, stopped), (r.Reads, r.Loaded, r.Saved));
+            Assert.StartsWith(stopped == 2 ? $"The reading of {names[2]} was not saved to {Path.GetFullPath(dir)} ("
+                : $"The readings of 2 plugins ({names[1]} and {names[2]}) were not saved to {Path.GetFullPath(dir)}: saving stopped at {names[1]} (", r.SaveProblem);
+            Assert.Contains($"Later scans may need to read {(stopped == 2 ? "that plugin" : "those plugins")} again;", r.SaveProblem);
+        }
+        Directory.Delete(at);
+        using var next = new AccessPluginReads(Store(dir));
+        Walk(s, order, scope, next);
+        Assert.Equal((3 - stopped, stopped, 3 - stopped, null), (next.Reads, next.Loaded, next.Saved, next.SaveProblem));
     }
 }

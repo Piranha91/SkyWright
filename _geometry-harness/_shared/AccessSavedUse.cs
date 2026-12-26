@@ -1,14 +1,14 @@
 namespace HarnessShared;
 
-/// <summary>What became of the clean-up when a scan took the folder of saved results: not asked for; done; not done because another scan
-/// uses the folder; or something in it could not be done (<see cref="AccessSavedUse.Problems"/> says what).</summary>
+/// <summary>What became of the clean-up when a scan took the folder of saved results: not asked for; done; not done because the folder
+/// was in use (by another scan, as far as SkyWright itself goes; who holds it is not known); or something in it could not be done (<see cref="AccessSavedUse.Problems"/> says what).</summary>
 public enum AccessSavedCleaning { NotAsked, Done, AnotherScan, Failed }
 
 /// <summary>A scan's use of the folder of saved results (plan 13.231 (2), (3) and (5)). While any scan, in this process or another,
 /// holds one, no clean-up runs there: each holds a shared open of one file, and a clean-up needs that file alone; Windows lets go of it
 /// when a program ends, however it ends. A scan that cannot take its place keeps off the folder (<see cref="Off"/>).
-/// <para>A scan that finds no other removes the plugin readings and room results another build of SkyWright saved, which no scan of this
-/// build can use. It deletes only files whose names the savers themselves give (<see cref="AccessExtractStore.IsFileName"/>,
+/// <para>A scan that finds no other removes the plugin readings and room results that no scan of this build can use: another build saved
+/// them, or they are damaged. It deletes only files whose names the savers themselves give (<see cref="AccessExtractStore.IsFileName"/>,
 /// <see cref="AccessSavedResults.IsFileName"/>), in the folders they use; every other file is left and listed (<see cref="NotOurs"/>).
 /// A folder or file in it that is a link to another place is never entered, measured or deleted (<see cref="Links"/>), and a scan keeps
 /// off a folder of saved results that is itself a link: nothing behind it is opened. The model answers are left to their own cache, which keeps itself within its size.</para></summary>
@@ -28,7 +28,7 @@ public sealed class AccessSavedUse : IDisposable
     public long RemovedBytes { get; private set; }
     /// <summary>What could not be done, each in one plain sentence.</summary>
     public List<string> Problems { get; } = new();
-    /// <summary>Files in the folder that SkyWright did not name, and links to other places: left as they are.</summary>
+    /// <summary>Files in the folder whose names are not ones SkyWright gives, and links to other places: left as they are.</summary>
     public List<string> NotOurs { get; } = new();
     public List<string> Links { get; } = new();
     /// <summary>The bytes of the files in the folder after the clean-up, links left out; null when it could not all be read, with
@@ -47,13 +47,15 @@ public sealed class AccessSavedUse : IDisposable
         if (AccessSavedFile.Redirected(dir, file) is { } link)
         {
             u.SizeWhy = link;
-            u.Off = $"The saved results in {dir} were not used or measured, because {link}; to have results saved for the next scan, put an ordinary {(AccessSavedFile.Redirected(dir, dir) is null ? "file" : "folder")} in its place.";
+            u.Off = $"The saved results in {dir} were not used or measured, because {link}; check that it is an ordinary {(AccessSavedFile.Redirected(dir, dir) is null ? "file" : "folder")} that can be read and written.";
             return u;
         }
         bool clean = engineBuild is not null && readerBuild is not null;
+        string what = "the folder could not be made";
         try
         {
             Directory.CreateDirectory(dir);
+            what = $"{file} could not be opened";
             if (clean)
             {
                 FileStream? alone = null;
@@ -67,8 +69,8 @@ public sealed class AccessSavedUse : IDisposable
                 catch (IOException ex) when (InUse(ex))
                 {
                     if (DateTime.UtcNow < until) continue;
-                    u.SizeWhy = "another scan was cleaning them up";
-                    u.Off = $"The saved results in {dir} were not used, because another scan was still cleaning them up; run the scan again when that scan has ended.";
+                    u.SizeWhy = "the folder was in use by another program";
+                    u.Off = $"The saved results in {dir} were not used, because the folder was in use by another program and could not be taken; run the scan again when no other program is using it.";
                     return u;
                 }
         }
@@ -76,7 +78,7 @@ public sealed class AccessSavedUse : IDisposable
         {
             u._use?.Dispose(); u._use = null;
             u.SizeWhy = ex.Message.TrimEnd('.');
-            u.Off = $"The saved results in {dir} were not used, because the folder could not be opened ({ex.Message.TrimEnd('.')}); check that it can be read and written.";
+            u.Off = $"The saved results in {dir} were not used, because {what} ({ex.Message.TrimEnd('.')}); check that the folder can be read and written.";
             return u;
         }
         u.Measure();
@@ -90,7 +92,7 @@ public sealed class AccessSavedUse : IDisposable
 
     public void Dispose() => _use?.Dispose();
 
-    /// <summary>How many rooms' results the clean-up opened to see which build saved them.</summary>
+    /// <summary>How many rooms' results the clean-up tried to open to see whether this build can use them.</summary>
     public int RoomResultsRead { get; private set; }
     public int RoomFoldersListed { get; private set; }
     public int RoomResultsSeen { get; private set; }
@@ -127,17 +129,20 @@ public sealed class AccessSavedUse : IDisposable
                     if (!known.Contains(name))
                     {
                         RoomResultsRead++;
-                        if (AccessSavedResults.IsOfAnotherBuild(f.FullName, engine, reader)) return true;
+                        if (AccessSavedResults.NotReusable(f.FullName, engine, reader)) return true;
                     }
                     if (f.Extension == ".json") ours.Add(name);
                     return false;
                 });
             }
             string text = now + string.Concat(ours.Select(n => n + "\n"));
-            if (text != last && AccessSavedFile.Redirected(_dir, mark) is null) AccessSavedFile.Replace(_dir, mark, System.Text.Encoding.UTF8.GetBytes(text));
+            if (text != last && AccessSavedFile.Redirected(_dir, mark) is null)
+                try { AccessSavedFile.Replace(_dir, mark, System.Text.Encoding.UTF8.GetBytes(text)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                { Problems.Add($"The list of the room results this clean-up looked at could not be saved as {mark} ({ex.Message.TrimEnd('.')}), so a later clean-up may need to open them again; check that the folder can be written."); }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { Problems.Add($"The results that another version of SkyWright saved in {_dir} could not all be looked for ({ex.Message.TrimEnd('.')}); check that the folder can be read."); }
+        { Problems.Add($"The saved results folder {_dir} could not all be looked through for files that this build of SkyWright cannot reuse ({ex.Message.TrimEnd('.')}); check that it can be read."); }
         Cleaning = Problems.Count > 0 ? AccessSavedCleaning.Failed : AccessSavedCleaning.Done;
     }
 
@@ -158,9 +163,13 @@ public sealed class AccessSavedUse : IDisposable
         foreach (var f in folder.GetFiles())
         {
             if (!ours(f.Name) || AccessSavedFile.IsLink(f)) continue;
-            try { if (!old(f)) continue; long n = f.Length; f.Delete(); Removed.Add(f.FullName); RemovedBytes += n; }
+            bool known = false;
+            try { if (!old(f)) continue; known = true; long n = f.Length; f.Delete(); Removed.Add(f.FullName); RemovedBytes += n; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { Problems.Add($"{f.FullName}, saved by another version of SkyWright, could not be removed ({ex.Message.TrimEnd('.')}); check that it is not read-only or open in another program, and the next scan tries again."); }
+            {
+                Problems.Add(known ? $"{f.FullName}, which this build of SkyWright could not reuse, could not be removed ({ex.Message.TrimEnd('.')}); check that it is not read-only or open in another program."
+                                   : $"{f.FullName} could not be read to see whether this build of SkyWright can reuse it ({ex.Message.TrimEnd('.')}), so it was left; check that it can be read and is not open in another program.");
+            }
         }
         RemoveEmpty(folder);
     }
@@ -222,12 +231,12 @@ public sealed class AccessSavedUse : IDisposable
     {
         string plugins = Path.Combine(_dir, AccessExtractStore.FolderName);
         if (link == plugins || link == Path.Combine(plugins, AccessExtractStore.Build[..16]))
-            return $"The plugin readings saved in {link} were not used and no new ones were saved there, so every scan reads all plugins again.";
-        if (OfModels(link)) return $"When a room needs checking, saved model answers can be neither reused nor added while {link} is a link.";
+            return $"This scan neither uses nor saves plugin readings in {link}, so it reads the plugins themselves.";
+        if (OfModels(link)) return $"This scan neither uses nor adds saved model answers, because {link} is a link.";
         if (link == Path.Combine(_dir, CleanedName))
-            return $"The mark of the last clean-up was neither read from {link} nor written there, so every scan looks through the results of all rooms for another version's ({RoomResultsRead:N0} this time).";
+            return $"The list of room results a clean-up has looked at is neither read from {link} nor saved there. When this folder can be cleaned up, SkyWright must check each saved room result; this scan tried to open {RoomResultsRead:N0}.";
         return Path.GetDirectoryName(link) == _dir && AccessSavedResults.IsRoomFolder(Path.GetFileName(link))
-            ? $"The results saved in {link} were not used and no new ones were saved there, so that room is judged afresh each time it is checked." : null;
+            ? $"This scan neither uses nor saves results in {link}, so if it checks that room it judges it afresh." : null;
     }
 
     /// <summary>What a run says of the folder: where the results are, how big they are, and what the clean-up did, one line each.</summary>
@@ -276,14 +285,15 @@ public sealed class AccessSavedUse : IDisposable
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return (null, 0, null); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, 0, ex.Message.TrimEnd('.')); }
     }
-    string Now() => Bytes is { } b ? $"Results are saved in {_dir}, which holds {(Links.Count > 0 ? $"{b / 1e6:N1} MB apart from the links named here" : b == 0 ? "nothing yet" : $"{b / 1e6:N1} MB")}." : $"Results are saved in {_dir}, whose size could not be read ({SizeWhy}).";
+    string Now() => Bytes is { } b ? $"Results are saved in {_dir}, which holds {(Links.Count > 0 ? $"{b / 1e6:N1} MB apart from the links named here" : b == 0 ? "no saved results" : $"{b / 1e6:N1} MB")}." : $"Results are saved in {_dir}, whose size could not be read ({SizeWhy}).";
 
     IEnumerable<string> Told()
     {
-        if (Removed.Count > 0) yield return $"{Removed.Count:N0} files that another version of SkyWright saved there were removed ({RemovedBytes / 1e6:N1} MB).";
-        if (Cleaning == AccessSavedCleaning.AnotherScan) yield return "Another scan is using that folder, so nothing there was cleaned up.";
+        if (Removed.Count > 0) yield return $"{(Removed.Count == 1 ? "1 file" : $"{Removed.Count:N0} files")} in the saved results folder that this build of SkyWright could not reuse {(Removed.Count == 1 ? "was" : "were")} removed ({Size(RemovedBytes)}).";
+        if (Cleaning == AccessSavedCleaning.AnotherScan) yield return "The saved results folder was in use by another program, so this scan cleaned up nothing there.";
         foreach (var p in Problems) yield return p;
-        if (NotOurs.Count > 0) yield return $"{NotOurs.Count:N0} files there were not made by SkyWright and were left, the first {NotOurs[0]}.";
+        // a folder that could not be looked through whole may hold more of them
+        if (NotOurs.Count > 0) yield return $"SkyWright did not recognize {(Bytes is null ? "at least " : "")}{(NotOurs.Count == 1 ? $"1 file in the saved results folder and left it: {NotOurs[0]}" : $"{NotOurs.Count:N0} files in the saved results folder and left them, the first {NotOurs[0]}")}.";
         foreach (var l in Links)
         {
             yield return $"{l} is a link to another place, so it was left out.";

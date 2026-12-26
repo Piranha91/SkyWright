@@ -48,9 +48,15 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
     public double SaveSeconds { get; private set; }
     /// <summary>Saved extractions that could not be used, each with why; the plugin was read again.</summary>
     public List<AccessExtractMiss> Refused { get; } = new();
-    /// <summary>Why this run's extractions could not be saved, in one sentence (null: they were, or there is no store).</summary>
-    public string? SaveProblem { get => _saveProblem ?? Use?.Off; private set => _saveProblem = value; }
-    string? _saveProblem;
+    /// <summary>Which of this run's extractions were not saved so far and why, in plain words (null: none, or there is no store).</summary>
+    public string? SaveProblem
+    {
+        get { lock (_ex) return _stopped is { } s ? AccessSavedFile.NotSaved("reading", "plugin", "plugins", "read", _notSaved, Store!.Folder, s.Why, s.Check) : Use?.Off; }
+    }
+    /// <summary>The plugins whose extractions were not saved: the first that could not be, and every one read after it.</summary>
+    public IReadOnlyList<string> NotSaved { get { lock (_ex) return [.. _notSaved]; } }
+    readonly List<string> _notSaved = new();
+    (string Why, string Check)? _stopped;
 
     /// <summary>The plugin files of a load order about to be walked: with a store, their cells are then opened together.</summary>
     public void Order(IEnumerable<string> paths) => Store?.Cells.Order(paths, Held);
@@ -103,7 +109,7 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
             var e = AccessOrderRead.Extract(Open(full), name, scope);
             ParseSeconds += sw.Elapsed.TotalSeconds;
             Reads++;
-            if (Store is not null && SaveProblem is null)
+            if (Store is not null && _stopped is null)
             {
                 sw.Restart();
                 try
@@ -113,13 +119,13 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
                 }
                 catch (Exception ex) when (ex is WorldReadException or IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                 {
-                    // a store that cannot be written never costs the reading: the extraction stands, and the run says so once
-                    SaveProblem = AccessSavedFile.Redirected(Store.Folder, Store.PathOf(plugin!.ContentSha, name, AccessOrderRead.ReadingKind(scope))) is { } link
-                        ? $"The plugin readings of this scan were not saved, because {link}; the next scan reads these plugins again."
-                        : $"The plugin readings of this scan could not be saved to {Store.Folder} ({ex.Message.TrimEnd('.')}), so the next scan reads these plugins again. Check that the folder exists and has free space.";
+                    // a store that cannot be written never costs the reading: the extraction stands, no other is tried, and the run says so once
+                    _stopped = (AccessSavedFile.Redirected(Store.Folder, Store.PathOf(plugin!.ContentSha, name, AccessOrderRead.ReadingKind(scope))) ?? ex.Message.TrimEnd('.'),
+                                ex is WorldReadException ? "the folder of prepared plugins can be written and has free space" : AccessSavedFile.CheckFolder);
                 }
                 SaveSeconds += sw.Elapsed.TotalSeconds;
             }
+            if (_stopped is not null && !_notSaved.Contains(name, StringComparer.OrdinalIgnoreCase)) _notSaved.Add(name);
             return _ex[key] = e;
         }
     }
