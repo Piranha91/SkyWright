@@ -101,6 +101,9 @@ public enum NotAssessedCode
     /// <summary>A named actor starts on navmesh that is not narrow there, with nothing over it, and no place this check walks from falls on the
     /// triangle underfoot (plan 13.232): it says nothing of the navmesh's width.</summary>
     NpcStartNoPlace,
+    /// <summary>A named actor starts, or a door lets out, as far above one floor of navmesh as below another (plan 13.232, third note): which of the
+    /// two the game puts the NPC on is not known, so neither is chosen.</summary>
+    NpcStartBetweenFloors,
     /// <summary>A door on a named actor's way brings it out where there is no navmesh (plan 13.28 (3), 13.30 (4)): what the game
     /// does with it there is measured by the lab with 13.23 (2), so the way is open.</summary>
     NpcDoorArrivalOffNavmesh,
@@ -241,6 +244,9 @@ public sealed record NotAssessedReason
             "Whether an NPC can sit down there depends on the shape of that object."), (
             "Every way to {target} found in this load order passes an object whose model could not be read: {objects}.",
             "Whether one of those ways is open depends on the shapes of those objects.")],
+        [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = [(
+            "The way to {target} crosses thin triangles of the navmesh at {place}, which this check can miss: it looks at one spot every 16 units. How wide the navmesh is there could not be measured: it is too narrow for this check, or it folds or crosses over itself there.",
+            "Whether NPCs cross there depends on the game's pathfinding.")],
         [NotAssessedCode.ShapeUnboundedInCell] = [(Unsized,
             "NPCs cannot get to {target} now. Whether they got there {then} is not known, because that object could not be read.")],
         [NotAssessedCode.LayerUnmeasured] = [(
@@ -343,7 +349,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcHeightUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
         [NotAssessedCode.NpcNoneTiedToUse] = ("{object} over the navmesh on the way to {target}", "height", "whether NPCs walk under it"),
         [NotAssessedCode.NpcNarrowingUnmeasured] = ("{object} narrowing the way to {target}", "width of the gap beside it", "whether NPCs get through"),
-        [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = ("a narrow strip of navmesh on the way to {target}", "width", "whether NPCs can follow it"),
+        [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = ("thin triangles of the navmesh on the way to {target}", "width", "whether NPCs can follow it"),
         [NotAssessedCode.NpcSeatUseUnmeasured] = ("a seat, {target}, that NPCs reach", "seat kind", "which kind of seat it is"),
         [NotAssessedCode.EntryBandUnmeasured] = ("navmesh some way from the entry of {target}", "distance", "how far an NPC would have to walk off its navmesh"),
         [NotAssessedCode.LastStretchUnmeasured] = ("{object} in front of {target}", "clearance", "whether a sitter has room to sit down"),
@@ -376,6 +382,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcStartShutOff] = ("that {object} stands between the place where {actor} starts and the navmesh round it", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ("that {object} brings an NPC out where there is no navmesh", "name of the place", "where the door brings an NPC out"),
         [NotAssessedCode.NpcUsePointOffWalkingGround] = ("that {target} stands where there is no navmesh", "name of the place", "where {target} stands"),
+        [NotAssessedCode.NpcStartBetweenFloors] = ("that {actor} starts halfway between two floors of navmesh at {start}", "distance between them", "which floor {actor} stands on"),
         [NotAssessedCode.NpcWayBackOneWay] = ("that the navmesh links from {object} lead no way back to {target}", "name of the place", "whether an NPC walks back to {target}"),
         [NotAssessedCode.NpcDoorTriangleNoPlace] = ("that the navmesh before {target} gives no place to stand", "name of the place", "where an NPC stands to use {target}"),
         [NotAssessedCode.NpcStartOnNarrowNavmesh] = ("that it found no place on the navmesh at {start} to follow the walk of {actor} from", "width measured there", "how wide the navmesh is there"),
@@ -486,6 +493,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ["object", "place"],
         [NotAssessedCode.NpcUsePointOffWalkingGround] = ["target", "place"],
         [NotAssessedCode.NpcDoorTriangleNoPlace] = ["target", "place"],
+        [NotAssessedCode.NpcStartBetweenFloors] = ["actor", "start", "apart"],
         [NotAssessedCode.NpcWayBackOneWay] = ["object", "target", "place"],
         [NotAssessedCode.OutdoorLegUnmeasured] = ["place", "object"],
         [NotAssessedCode.DoorSceneUnread] = ["object", "place"],
@@ -574,8 +582,8 @@ public sealed record NotAssessedReason
             "{object} from {mod} leaves a {width}-unit gap beside it on the way to {target}.",
             "Whether NPCs get through a gap that narrow depends on the game's pathfinding and the size of the NPC."),
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = (
-            "The navmesh on the way to {target} narrows to a strip {width} units wide at {place}, on a floor that is still there.",
-            "Whether NPCs follow a strip that narrow depends on the game's pathfinding."),
+            "The way to {target} crosses thin triangles of the navmesh at {place}, which this check can miss: it looks at one spot every 16 units. The navmesh is {width} units wide there.",
+            "Whether NPCs cross there depends on the game's pathfinding."),
         [NotAssessedCode.NpcSeatUseUnmeasured] = (
             "NPCs reach the front of {target}, [a seat|seats] of the kind {kind}, and nothing stands in the way of sitting down.",
             "Whether NPCs sit on a seat of this kind at all depends on its sitting animation and markers in the game; in the lab NPCs sat on ordinary chairs."),
@@ -669,6 +677,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = (
             "{object} in {place} brings an NPC out where there is no navmesh.",
             "Whether an NPC then gets to {target} depends on where the game puts it."),
+        [NotAssessedCode.NpcStartBetweenFloors] = (
+            "{actor} starts at {start} halfway between two floors of navmesh that lie {apart} units apart.",
+            "Whether {actor} then walks to {target} depends on which of the two floors the game puts it on."),
         [NotAssessedCode.NpcWayBackOneWay] = (
             "In {place}, an NPC who comes in through {target} walks to {object}, but the navmesh has no way back from there to {target}.",
             "Whether the NPC still gets back to {target} depends on whether the game walks it against a navmesh link that leads one way."),
@@ -732,7 +743,7 @@ public static class NotAssessedOrder
     [
         NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
-        NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
+        NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead,

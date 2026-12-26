@@ -1189,6 +1189,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, string who, FormKey? self, Vector3 p, string start, string targetName, bool getsThere, IReadOnlyList<int>? places = null)
     {
         if (places is null && !g.GroundUnder(p)) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
+        if (places is null && g.FloorsApart(p) is { } apart) return NotAssessedReason.Of(NotAssessedCode.NpcStartBetweenFloors, ("actor", who), ("start", start), ("apart", Num(apart)), ("target", targetName));
         NotAssessedReason ShutOff(int by) => NotAssessedReason.Of(NotAssessedCode.NpcStartShutOff, ("actor", who), ("object", view.Name(g.Scene.Refs[by].Key)), ("mod", g.Scene.Refs[by].Plugin),
                                                                   ("start", start), ("target", targetName));
         NotAssessedReason UnreadShape(int u)
@@ -1657,6 +1658,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         // whether a reach comes within one raster square of an allowed entry's edge (the use point reached at all)
         bool AtUse(IReadOnlySet<int> r, AccessPass pass) => stands.Any(a => Near(g, a.Edge, AccessNpcGround.Step, g.Body(pass).StepUp).Any(r.Contains));
+        HashSet<int> Goal(AccessPass pass) => stands.SelectMany(a => Near(g, a.Edge, AccessNpcGround.Step, g.Body(pass).StepUp)).ToHashSet();
         string place = view.Place(g.Scene.Cell.ToString());
         var strictNow = reachWith(AccessPass.Strict, null, false, true);
         // an object whose model could not be read is named only where the walk gets there with such objects left out, by the one that way meets
@@ -1676,14 +1678,14 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var before = reachWith(AccessPass.Generous, null, false, false);
         var after = reachWith(AccessPass.Generous, null, true, false);
         if (!AtUse(before, AccessPass.Generous) && AtUse(after, AccessPass.Generous)
-            && g.StripsCrossed(before, after, AccessPass.Generous).Select(c => g.StripWidth(c.Strip, c.From, c.To)).DefaultIfEmpty(-1).Min() is var narrow && narrow >= 0)
-            return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, ("target", targetName), ("width", Num(narrow)), ("place", place));
+            && g.LimitTo(before, Goal(AccessPass.Generous), AccessPass.Generous, strips: true) is { } narrow)
+            return NotAssessedReason.Of(NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, [("target", targetName), .. narrow.Width is { } wide ? new[] { ("width", Wide(wide)) } : [], ("place", place)]);
         // a gap in the walking ground over an intact floor: only the generous pass's gap crossing gets there
         var crossing = reachWith(AccessPass.Generous, null, null, true);
         var walking = reachWith(AccessPass.Generous, null, null, false);
         if (!AtUse(walking, AccessPass.Generous) && AtUse(crossing, AccessPass.Generous)
-            && g.GapsCrossed(walking, crossing, AccessPass.Generous).DefaultIfEmpty(-1).Min() is var gap && gap >= 0)
-            return NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, [("target", targetName), ("width", Num(gap)), ("place", place), .. Held(AccessBehaviours.NpcWalkingGroundGap)]);
+            && g.LimitTo(walking, Goal(AccessPass.Generous), AccessPass.Generous, strips: false) is { } gap)
+            return NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, [("target", targetName), ("width", Wide(gap.Width!.Value)), ("place", place), .. Held(AccessBehaviours.NpcWalkingGroundGap)]);
         // a solid across the route that stops the strict body only because the calibration holds the step or the floating-wall
         // end open (turn 6 ruling 4): of the solids on the edge of the strict reach that separate it from ground beyond and that
         // such an end explains, the lowest step,
@@ -1813,6 +1815,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var m = new Vector2(marker.X, marker.Y);
         return Num(Vector2.Distance(m, Vector2.Clamp(m, lo, hi)));
     }
+
+    /// <summary>A measured width: in whole units, and one that would round to none to the hundredth.</summary>
+    internal static string Wide(float v) => v > 0 && MathF.Round(v) == 0 ? MathF.Max(v, 0.01f).ToString("0.##", CultureInfo.InvariantCulture) : Num(v);
 
     static string Num(float v) => MathF.Round(v).ToString(CultureInfo.InvariantCulture);
 }

@@ -1234,20 +1234,32 @@ public sealed class AccessNpcGround
 
     /// <summary>The narrowest width, in units, a body passes through strip <paramref name="strip"/> from the triangles of
     /// <paramref name="fromTris"/> to those of <paramref name="toTris"/>: twice the largest clearance (distance to the edge of
-    /// the walking ground) that can be kept all the way, found on a quarter-unit grid inside the strip.</summary>
-    public float StripWidth(int strip, IReadOnlySet<NavGraph.TriRef> fromTris, IReadOnlySet<NavGraph.TriRef> toTris)
+    /// the walking ground) that can be kept all the way, found on a quarter-unit grid inside the strip. Null, never a number, where the
+    /// search does not get through or finds no edge to measure from.</summary>
+    public float? StripWidth(int strip, IReadOnlySet<NavGraph.TriRef> fromTris, IReadOnlySet<NavGraph.TriRef> toTris)
     {
         Strips();
         const float g = 0.25f;
         var (tris, _) = _comps![strip];
-        // the walking ground's own edge: every triangle side no other undeleted triangle shares
-        var count = new Dictionary<(Vector2, Vector2), int>();
-        static Vector2 R(Vector3 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2));
-        static (Vector2, Vector2) E(Vector3 p, Vector3 q) { var a = R(p); var b = R(q); return a.X < b.X || (a.X == b.X && a.Y <= b.Y) ? (a, b) : (b, a); }
-        foreach (var n in _stored.Values) foreach (var e in new[] { E(n.A, n.B), E(n.B, n.C), E(n.C, n.A) }) count[e] = count.GetValueOrDefault(e) + 1;
+        // the walking ground's own edge: every triangle side beyond which none of the triangles the strip is joined to goes on (by one navmesh record or
+        // a stored link). A copy in a record nothing links to, or a floor over or under it, is no way on and makes no side an inner one
+        var joined = new HashSet<NavGraph.TriRef>(tris); var ahead = new Queue<NavGraph.TriRef>(joined);
+        while (ahead.TryDequeue(out var t))
+            foreach (var o in _adj![t].Concat(_stored[t].Links.Select(l => l.To)))
+                if (_stored.TryGetValue(o, out var on) && (o.Mesh == t.Mesh || _stored[t].Links.Any(l => l.To == o) || on.Links.Any(l => l.To == t)) && joined.Add(o)) ahead.Enqueue(o);
+        var sides = new Dictionary<(Vector3, Vector3), int>();
+        static Vector3 R(Vector3 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2), MathF.Round(v.Z, 2));
+        static bool First(Vector3 a, Vector3 b) => a.X != b.X ? a.X < b.X : a.Y != b.Y ? a.Y < b.Y : a.Z <= b.Z;
+        foreach (var n in joined.Select(t => _stored[t]))
+            foreach (var (one, two, r) in new[] { (R(n.A), R(n.B), n.C), (R(n.B), R(n.C), n.A), (R(n.C), R(n.A), n.B) })
+            {
+                var (a, b) = First(one, two) ? (one, two) : (two, one);
+                // which side of the edge its triangle lies on: two triangles on one side of it are one over the other, not a way on
+                sides[(a, b)] = sides.GetValueOrDefault((a, b)) | ((b.X - a.X) * (r.Y - a.Y) - (b.Y - a.Y) * (r.X - a.X) >= 0 ? 1 : 2);
+            }
         var lo = new Vector2(tris.Min(t => MathF.Min(_stored[t].A.X, MathF.Min(_stored[t].B.X, _stored[t].C.X))), tris.Min(t => MathF.Min(_stored[t].A.Y, MathF.Min(_stored[t].B.Y, _stored[t].C.Y))));
         var hi = new Vector2(tris.Max(t => MathF.Max(_stored[t].A.X, MathF.Max(_stored[t].B.X, _stored[t].C.X))), tris.Max(t => MathF.Max(_stored[t].A.Y, MathF.Max(_stored[t].B.Y, _stored[t].C.Y))));
-        var border = count.Where(c => c.Value == 1).Select(c => c.Key)
+        var border = sides.Where(c => c.Value != 3).Select(c => c.Key)
                           .Where(e => MathF.Max(e.Item1.X, e.Item2.X) >= lo.X - 4 * Step && MathF.Min(e.Item1.X, e.Item2.X) <= hi.X + 4 * Step
                                    && MathF.Max(e.Item1.Y, e.Item2.Y) >= lo.Y - 4 * Step && MathF.Min(e.Item1.Y, e.Item2.Y) <= hi.Y + 4 * Step).ToList();
         static float SegDist(Vector2 p, Vector2 a, Vector2 b)
@@ -1256,42 +1268,114 @@ public sealed class AccessNpcGround
             float t = l <= 0 ? 0 : Math.Clamp(Vector2.Dot(p - a, d) / l, 0, 1);
             return Vector2.Distance(p, a + d * t);
         }
-        static float TriDist(Vector2 p, NavGraph.Node n) =>
-            Inside(n, p.X, p.Y) ? 0 : MathF.Min(SegDist(p, new(n.A.X, n.A.Y), new(n.B.X, n.B.Y)), MathF.Min(SegDist(p, new(n.B.X, n.B.Y), new(n.C.X, n.C.Y)), SegDist(p, new(n.C.X, n.C.Y), new(n.A.X, n.A.Y))));
-        var clear = new Dictionary<(int, int), float>();
-        var start = new List<(int, int)>(); var goal = new HashSet<(int, int)>();
-        var near = tris.SelectMany(t => _adj![t]).Concat(tris).Distinct().ToList();
+        // an edge ends the ground only where it is at the way's own height, within the step an NPC takes: not one of a floor over or under it
+        float up = Body(AccessPass.Generous).StepUp;
+        float EdgeAt(Vector2 p, float z, Vector3 a, Vector3 b)
+        {
+            Vector2 from = new(a.X, a.Y), d = new Vector2(b.X, b.Y) - from; float l = d.LengthSquared();
+            // the part of the edge within that height, in shares of its length, and the point of that part nearest to the way
+            float lo = 0, hi = 1, rise = b.Z - a.Z;
+            if (MathF.Abs(rise) < 1e-3f) { if (MathF.Abs(a.Z - z) > up) return float.PositiveInfinity; }
+            else
+            {
+                float s = (z - up - a.Z) / rise, t = (z + up - a.Z) / rise;
+                lo = MathF.Max(0, MathF.Min(s, t)); hi = MathF.Min(1, MathF.Max(s, t));
+                if (lo > hi) return float.PositiveInfinity;
+            }
+            return Vector2.Distance(p, from + d * (l <= 0 ? 0 : Math.Clamp(Vector2.Dot(p - from, d) / l, lo, hi)));
+        }
+        // the rise from a place to the next, a spacing on: more than the steepest ground a body stands on has
+        const float climb = 2;
+        // whether the triangle holds the place, or comes within one spacing of it, at the place's own height
+        bool At(Vector2 p, float z, NavGraph.TriRef on, NavGraph.TriRef t)
+        {
+            if (t != on && Over(on, t)) return false;
+            var n = _stored[t];
+            if (Inside(n, p.X, p.Y)) return MathF.Abs(HeightIn(t, p.X, p.Y) - z) <= climb;
+            foreach (var (a, b) in new[] { (n.A, n.B), (n.B, n.C), (n.C, n.A) })
+            {
+                Vector2 from = new(a.X, a.Y), d = new Vector2(b.X, b.Y) - from; float l = d.LengthSquared(), share = l <= 0 ? 0 : Math.Clamp(Vector2.Dot(p - from, d) / l, 0, 1);
+                if (Vector2.Distance(p, from + d * share) <= g && MathF.Abs(a.Z + (b.Z - a.Z) * share - z) <= climb) return true;
+            }
+            return false;
+        }
+        // whether two triangles cover some of the same ground in plan, at whatever heights: no line parts them with less than a hundredth of a unit of overlap,
+        // so ones that share only a side or a corner do not. One folded back over the other is no way on from it, however little they lie apart near the
+        // fold. Triangles of two navmeshes count only where they share a side: linked navmeshes often overlap without one, and that is a real way on
+        bool Over(NavGraph.TriRef one, NavGraph.TriRef two)
+        {
+            const float slack = 0.01f;
+            if (one.Mesh != two.Mesh && Corners(one).Intersect(Corners(two)).Count() < 2) return false;
+            Vector2[] a = Plan(one), b = Plan(two);
+            return !Apart(a, b) && !Apart(b, a);
+            IEnumerable<Vector3> Corners(NavGraph.TriRef t) => [R(_stored[t].A), R(_stored[t].B), R(_stored[t].C)];
+            Vector2[] Plan(NavGraph.TriRef t) { var n = _stored[t]; return [new(n.A.X, n.A.Y), new(n.B.X, n.B.Y), new(n.C.X, n.C.Y)]; }
+            // one of the first one's sides, or a line square to it, has the two triangles on its two sides
+            bool Apart(Vector2[] x, Vector2[] y)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    var d = x[(k + 1) % 3] - x[k];
+                    if (d.LengthSquared() < 1e-6f) continue;
+                    var across = Vector2.Normalize(new Vector2(-d.Y, d.X));
+                    if (MathF.Min(x.Max(v => Vector2.Dot(v, across)), y.Max(v => Vector2.Dot(v, across))) - MathF.Max(x.Min(v => Vector2.Dot(v, across)), y.Min(v => Vector2.Dot(v, across))) <= slack) return true;
+                }
+                return false;
+            }
+        }
+        // a place is a square of the grid ON one triangle: where the way passes over itself the same square is two places
+        var clear = new Dictionary<(NavGraph.TriRef T, int I, int J), (float Room, float Z)>();
+        var start = new List<(NavGraph.TriRef T, int I, int J)>(); var goal = new HashSet<(NavGraph.TriRef T, int I, int J)>();
         foreach (var t in tris)
         {
             var n = _stored[t];
             for (int i = (int)MathF.Floor(MathF.Min(n.A.X, MathF.Min(n.B.X, n.C.X)) / g); i * g <= MathF.Max(n.A.X, MathF.Max(n.B.X, n.C.X)); i++)
                 for (int j = (int)MathF.Floor(MathF.Min(n.A.Y, MathF.Min(n.B.Y, n.C.Y)) / g); j * g <= MathF.Max(n.A.Y, MathF.Max(n.B.Y, n.C.Y)); j++)
                 {
-                    if (clear.ContainsKey((i, j)) || !Inside(n, i * g, j * g)) continue;
+                    if (!Inside(n, i * g, j * g)) continue;
                     var p = new Vector2(i * g, j * g);
-                    clear[(i, j)] = border.Count == 0 ? float.PositiveInfinity : border.Min(e => SegDist(p, e.Item1, e.Item2));
-                    if (near.Any(x => fromTris.Contains(x) && TriDist(p, _stored[x]) <= g)) start.Add((i, j));
-                    if (near.Any(x => toTris.Contains(x) && TriDist(p, _stored[x]) <= g)) goal.Add((i, j));
+                    float z = HeightIn(t, p.X, p.Y);
+                    clear[(t, i, j)] = (border.Select(e => EdgeAt(p, z, e.Item1, e.Item2)).DefaultIfEmpty(float.PositiveInfinity).Min(), z);
+                    // it lies at the mouth only where its own triangle, or one joined to it, is the ground come from or gone to
+                    if (_adj![t].Append(t).Any(x => fromTris.Contains(x) && At(p, z, t, x))) start.Add((t, i, j));
+                    if (_adj![t].Append(t).Any(x => toTris.Contains(x) && At(p, z, t, x))) goal.Add((t, i, j));
                 }
         }
+        // the triangles a way goes on to from a triangle: those joined to it or round one of its corners, and past any too small to hold a place
+        var holds = clear.Keys.Select(k => k.T).ToHashSet();
+        var corners = tris.SelectMany(t => new[] { _stored[t].A, _stored[t].B, _stored[t].C }.Select(v => (At: R(v), T: t))).ToLookup(x => x.At, x => x.T);
+        var onTo = new Dictionary<NavGraph.TriRef, List<NavGraph.TriRef>>();
+        List<NavGraph.TriRef> OnTo(NavGraph.TriRef t)
+        {
+            if (onTo.TryGetValue(t, out var known)) return known;
+            var met = new HashSet<NavGraph.TriRef> { t }; var ways = new Queue<NavGraph.TriRef>(); ways.Enqueue(t);
+            while (ways.TryDequeue(out var x))
+                foreach (var y in _adj![x].Where(y => _comp!.TryGetValue(y, out int c) && c == strip)
+                                          .Concat(new[] { _stored[x].A, _stored[x].B, _stored[x].C }.SelectMany(v => corners[R(v)])))
+                    if (met.Add(y) && !holds.Contains(y)) ways.Enqueue(y);
+            return onTo[t] = met.Where(y => holds.Contains(y) && (y == t || !Over(t, y))).ToList();
+        }
         // the widest path (the largest clearance kept all the way) from the start points to the goal points
-        var best = new Dictionary<(int, int), float>();
-        var q = new PriorityQueue<(int, int), float>();
-        foreach (var p in start) { best[p] = clear[p]; q.Enqueue(p, -clear[p]); }
+        var best = new Dictionary<(NavGraph.TriRef T, int I, int J), float>();
+        var q = new PriorityQueue<(NavGraph.TriRef T, int I, int J), float>();
+        foreach (var p in start) { best[p] = clear[p].Room; q.Enqueue(p, -clear[p].Room); }
         while (q.TryDequeue(out var p, out var negW))
         {
             float w = -negW;
             if (w < best[p]) continue;
-            if (goal.Contains(p)) return 2 * w;
-            for (int di = -1; di <= 1; di++) for (int dj = -1; dj <= 1; dj++)
-            {
-                var m = (p.Item1 + di, p.Item2 + dj);
-                if ((di == 0 && dj == 0) || !clear.TryGetValue(m, out var c)) continue;
-                float nw = MathF.Min(w, c);
-                if (nw > best.GetValueOrDefault(m, -1)) { best[m] = nw; q.Enqueue(m, -nw); }
-            }
+            // the longest move is to the next place aslant, g times the root of 2. If it goes over an edge, one of its two ends is within half of that of the
+            // edge. So only where every place keeps more room than that has the search surely gone over none; with less it is not a width
+            if (goal.Contains(p)) return float.IsFinite(w) && w > g / MathF.Sqrt(2) ? 2 * w : null;
+            foreach (var t in OnTo(p.T))
+                for (int di = -1; di <= 1; di++) for (int dj = -1; dj <= 1; dj++)
+                {
+                    var m = (t, p.I + di, p.J + dj);
+                    if (m == p || !clear.TryGetValue(m, out var c) || MathF.Abs(c.Z - clear[p].Z) > climb) continue;
+                    float nw = MathF.Min(w, c.Room);
+                    if (nw > best.GetValueOrDefault(m, -1)) { best[m] = nw; q.Enqueue(m, -nw); }
+                }
         }
-        return 0;
+        return null;
     }
 
     /// <summary>One object without a readable model on each way that gets there but for such objects, the shortest way's first; each next way is
@@ -1450,23 +1534,48 @@ public sealed class AccessNpcGround
         return null;
     }
 
-    /// <summary>The strips the generous pass crossed: those entered from <paramref name="before"/> (reach without strips) that
-    /// lead to samples only reached with them.</summary>
-    public IEnumerable<(int Strip, HashSet<NavGraph.TriRef> From, HashSet<NavGraph.TriRef> To)> StripsCrossed(IReadOnlySet<int> before, IReadOnlySet<int> after, AccessPass pass)
+    /// <summary>What limits a walk from <paramref name="before"/> to <paramref name="goal"/> that gets there only across strips of thin navmesh
+    /// (<paramref name="strips"/>) or only across gaps: along one way the narrowest strip, or the widest gap, and of several ways the one that asks
+    /// least of a body. A crossing that leads to other ground and not on to the goal is on no way and is not in it. Null where no such way is found; its <c>Width</c> null where a strip of the way could not be measured.</summary>
+    public (float? Width, bool Way)? LimitTo(IReadOnlySet<int> before, IReadOnlySet<int> goal, AccessPass pass, bool strips)
     {
         var ok = Passable(pass, true);
-        var found = new Dictionary<int, (HashSet<NavGraph.TriRef> From, HashSet<NavGraph.TriRef> To)>();
-        var beyond = new Dictionary<int, HashSet<NavGraph.TriRef>>();
-        foreach (var k in before.Order())
-            foreach (var id in StripsAt(k))
+        var got = new HashSet<int>(before);
+        // the crossing that asks least first: the narrowest gap, the widest strip (its width counted down from none at all)
+        var next = new PriorityQueue<int, (float Asks, int Sample)>();
+        void From(IReadOnlyCollection<int> ground, float asks)
+        {
+            // a strip that could not be measured is taken last: a way without one says what limits it
+            void To(int n, float? width) => next.Enqueue(n, (MathF.Max(asks, width is not { } w ? float.PositiveInfinity : strips ? -w : w), n));
+            if (!strips)
             {
-                // the ground the strip leads to that is reached only across it
-                if (!beyond.TryGetValue(id, out var to))
-                    beyond[id] = to = ExitsOf(id, pass, true, ok).Where(n => !before.Contains(n) && after.Contains(n)).Select(n => _samples[n].Tri).ToHashSet();
-                if (to.Count == 0 || !Enters(k, id, pass, true)) continue;
-                (found.TryGetValue(id, out var v) ? v : found[id] = (new(), to)).From.Add(_samples[k].Tri);
+                foreach (var k in ground) foreach (var (n, width) in Gaps(k, pass, true)) if (!got.Contains(n)) To(n, width);
+                return;
             }
-        return found.Select(f => (f.Key, f.Value.From, f.Value.To));
+            foreach (var strip in ground.SelectMany(k => StripsAt(k).Select(id => (K: k, Id: id))).GroupBy(x => x.Id, x => x.K).OrderBy(x => x.Key))
+            {
+                var beyond = ExitsOf(strip.Key, pass, true, ok).Where(n => !got.Contains(n)).ToHashSet();
+                if (beyond.Count == 0) continue;
+                var into = strip.Where(k => Enters(k, strip.Key, pass, true)).Select(k => _samples[k].Tri).ToHashSet();
+                while (into.Count > 0 && beyond.Count > 0)
+                {
+                    // each piece of ground beyond it by itself: it may be wide to one and narrow to another
+                    int n = beyond.Min(); var piece = Reach([n], pass, strips: false, gaps: false);
+                    var there = beyond.Where(x => x == n || piece.Contains(x)).ToList();
+                    beyond.ExceptWith(there);
+                    To(n, StripWidth(strip.Key, into, there.Select(x => _samples[x].Tri).ToHashSet()));
+                }
+            }
+        }
+        From(before, float.NegativeInfinity);
+        while (next.TryDequeue(out int land, out var limit))
+        {
+            if (got.Contains(land)) continue;
+            var fresh = Reach([land], pass, strips: strips ? false : null, gaps: false).Append(land).Where(got.Add).ToList();
+            if (fresh.Any(goal.Contains)) return (float.IsInfinity(limit.Asks) ? null : MathF.Abs(limit.Asks), true);
+            From(fresh, limit.Asks);
+        }
+        return null;
     }
 
     IEnumerable<int> Neighbours(int k)
@@ -1670,15 +1779,6 @@ public sealed class AccessNpcGround
     /// <summary>Whether a straight gap of any width leads on from a sample: the calibration's band of widths speaks for it.</summary>
     bool StraightGap(int k, AccessPass pass) => Gaps(k, pass, true, any: true).Any();
 
-    /// <summary>The gaps a reach of this pass crossed: from <paramref name="before"/> (reach without gap crossing) to samples
-    /// only reached with it, with their widths.</summary>
-    public IEnumerable<float> GapsCrossed(IReadOnlySet<int> before, IReadOnlySet<int> after, AccessPass pass)
-    {
-        foreach (var k in before.Order())
-            foreach (var (n, w) in Gaps(k, pass, true))
-                if (!before.Contains(n) && after.Contains(n)) yield return w;
-    }
-
     /// <summary>Whether a body of this pass that covers <paramref name="reach"/> would come to a place of <paramref name="use"/> only over floor
     /// with no navmesh: no navmesh joins the two, whatever stands on it, no straight crossing of a measured width leads out of the reach,
     /// and the open floor, with no solid on the way, does. The rest of the navmesh it comes to on the way is walked as usual.</summary>
@@ -1819,14 +1919,20 @@ public sealed class AccessNpcGround
 
     /// <summary>The navmesh triangles a body at <paramref name="p"/> stands on, one list for every question about a start there (plan 13.232): every
     /// stored triangle that holds the point in plan at the height of the one nearest to it, within four raster squares. Two records that hold the
-    /// same triangle are both in it; neither is picked by the order they are read in, and nothing links them.</summary>
-    (IReadOnlyList<NavGraph.TriRef> Tris, float Height) Underfoot(Vector3 p)
+    /// same triangle are both in it; neither is picked by the order they are read in, and nothing links them. Where one floor lies as far above the
+    /// point as another below it, both are in it and <c>Apart</c> is the distance between them: which of the two a body there stands on is not known.</summary>
+    (IReadOnlyList<NavGraph.TriRef> Tris, float Height, float? Apart) Underfoot(Vector3 p)
     {
         var under = (Tabled ? TrianglesUnder(p) : _stored.Keys.Where(t => Inside(_stored[t], p.X, p.Y))).Select(t => (T: t, Z: HeightIn(t, p.X, p.Y))).Where(x => MathF.Abs(x.Z - p.Z) <= Step * 4).ToList();
-        if (under.Count == 0) return ([], 0);
+        if (under.Count == 0) return ([], 0, null);
         float at = under.OrderBy(x => MathF.Abs(x.Z - p.Z)).ThenBy(x => x.Z).First().Z;
-        return ([.. under.Where(x => MathF.Abs(x.Z - at) < SameHeight).Select(x => x.T).OrderBy(t => t.Mesh.ToString(), StringComparer.Ordinal).ThenBy(t => t.Index)], at);
+        float over = 2 * p.Z - at;   // the height as far on the other side of the point
+        bool tie = over - at >= SameHeight && under.Any(x => MathF.Abs(x.Z - over) < 0.01f);
+        return ([.. under.Where(x => MathF.Abs(x.Z - at) < SameHeight || tie && MathF.Abs(x.Z - over) < SameHeight).Select(x => x.T).OrderBy(t => t.Mesh.ToString(), StringComparer.Ordinal).ThenBy(t => t.Index)], at, tie ? over - at : null);
     }
+
+    /// <summary>How far apart the two floors are that <paramref name="p"/> lies halfway between; null where one floor is the nearest.</summary>
+    public float? FloorsApart(Vector3 p) => Underfoot(p).Apart;
 
     /// <summary>Two heights nearer than this are one floor.</summary>
     const float SameHeight = 0.5f;
@@ -1921,7 +2027,8 @@ public sealed class AccessNpcGround
         StartsFound++;
         var under = StartPlaces(p);
         IReadOnlyList<int> found;
-        if (under.Count > 0) found = under.Where(k => Clear(p, _samples[k].P, pass, except)).ToList();
+        if (pass == AccessPass.Strict && FloorsApart(p) is not null) found = [];
+        else if (under.Count > 0) found = under.Where(k => Clear(p, _samples[k].P, pass, except)).ToList();
         else if (pass == AccessPass.Strict) found = [];
         else found = Near(p, Step, Step * 4).Where(k => Clear(p, _samples[k].P, pass, except)).ToList();
         return Tabled ? _starts[(p, pass, except ?? -1)] = found : found;
