@@ -2364,6 +2364,17 @@ public sealed class AccessNpcGround
         return _nearestStanding[(p, pass)] = found;
     }
 
+    /// <summary>The one piece of walking ground an NPC is taken to come to from <paramref name="p"/>, a place it does not stand on itself: the ground
+    /// nearest to it that the generous body stands on, for both bodies. <c>Agreed</c>: the strict body stands on some of it too. Where it does
+    /// not, its own nearest ground is another place, so which of the two the NPC comes to is not known. It is assumed either way, never measured:
+    /// a walk from it may keep a way open and proves none.</summary>
+    public (IReadOnlyList<int> Ground, bool Agreed) AssumedLanding(Vector3 p, AccessPass pass)
+    {
+        var ground = NearestStanding(p, AccessPass.Generous);
+        var strict = ground.Intersect(NearestStanding(p, AccessPass.Strict)).ToList();
+        return (pass == AccessPass.Strict ? strict : ground, ground.Count == 0 || strict.Count > 0);
+    }
+
     /// <summary>Whether <paramref name="reach"/> holds walking ground within <paramref name="band"/> of <paramref name="p"/> in plan and
     /// within <paramref name="window"/> of its height. With no bound in plan the pieces answer it by their heights.</summary>
     public bool Reaches(IReadOnlySet<int> reach, Vector3 p, float band, float window) =>

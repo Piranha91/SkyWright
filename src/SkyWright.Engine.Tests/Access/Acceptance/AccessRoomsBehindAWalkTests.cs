@@ -7,6 +7,7 @@ using SkyWright.Core;
 using SkyWright.Engine.Tests.Access.Contracts;
 using SkyWright.TestKit;
 using Xunit;
+using ProbeArmOpen = npcaccessprobe::HarnessShared.AccessArmOpen;
 
 namespace SkyWright.Engine.Tests.Access.Acceptance;
 
@@ -139,7 +140,9 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// <paramref name="rowCut"/> the walking ground of the room behind Shed is cut between its two doors.
     /// <paramref name="last"/> says what the last door is where there is one: "in", "in off the ground" (it brings the guest out beside Den's
     /// walking ground), "in on an island" (on a piece of it that joins no other), "in beside an island" (2 units off that piece's edge), "in on the near side" (on the part of
-    /// Den the guest starts in), "in under a crate on the near side" or "on the far side" (where a crate stands on the place), or "out" (from Den's east part into the last room and not
+    /// Den the guest starts in), "in under a crate on the near side" or "on the far side" (where a crate stands on the place), "in under a crate on an island" (the far side, where the ground round the crate joins no other),
+    /// the same with "a beam over it" (over all the ground of that piece the crate leaves free, high enough for the generous body alone), "in, midway under a crate on an island" (the same crate
+    /// and island, and beam, where the door from Shed comes out in the room behind it), or "out" (from Den's east part into the last room and not
     /// back).</summary>
     (string Den, string Shed, string Target, string Guest) WriteOutdoors(bool cutByMod, bool porch, bool shedMoved = false, bool doorHidden = false, bool leads = false, bool broken = false, int row = 7, bool rowCut = false, string last = "in", string who = "person")
     {
@@ -149,11 +152,15 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         m.Floor(den, 0, 0, 1024, 512);
         (FixtureRef Inside, FixtureRef Outside) Out(FixtureRoom room, float y) => m.LoadDoorOutside(room, new Vector3(96, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(96, 440, 0),
                                                                                                    new Vector3(-512, y, 0), Scene.FacingYaw(new(-1, 0)), new Vector3(-600, y, 0));
+        void Beam(FixtureRoom room, params Vector2[] over) { foreach (var at in over) m.Solid(room, new Vector3(at, Crate * 1.5f), new Vector3(Crate, Crate, Crate)); }
         FixtureRef? denEast = null;
         NavShape Split(bool cut)
         {
             var nav = NavShape.Grid(0, 0, 1024, 512, 0, 64, cut ? (x, y) => x > 512 && x < 576 : null);
             if (last is "in on an island" or "in beside an island") nav.AddGrid(1408, 384, 1600, 512, 0);
+            // the ground round the crate joins no other
+            if (last.StartsWith("in under a crate on an island", StringComparison.Ordinal))
+                nav = NavShape.Grid(0, 0, 1024, 512, 0, 64, (x, y) => cut && x > 512 && x < 576 || x > 704 && x < 960 && y > 320 && !(x > 768 && x < 896 && y > 384));
             return denEast is null ? nav : nav.DoorAt(new Vector2(800, 480), denEast.Key);
         }
         FixtureRoom? between = porch ? s.F.Room("Porch") : null;
@@ -173,7 +180,14 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         {
             var next = i + 1 == rooms.Count ? ((FixtureRef Here, FixtureRef There)?)null
                 : m.LoadDoors(rooms[i], new Vector3(504, 256, 0), Scene.FacingYaw(new(-1, 0)), new Vector3(448, 256, 0), rooms[i + 1], new Vector3(8, 256, 0), Scene.FacingYaw(new(1, 0)), new Vector3(64, 256, 0));
-            var ground = NavShape.Grid(0, 0, 512, 512, 0, 64, rowCut && i == 1 ? (x, y) => x > 192 && x < 320 : null);
+            bool midway = i == 1 && last.StartsWith("in, midway under a crate on an island", StringComparison.Ordinal);
+            if (midway)
+            {
+                m.Solid(rooms[i], new Vector3(64, 256, Crate / 2), new Vector3(Crate, Crate, Crate));
+                if (last.EndsWith("a beam over it", StringComparison.Ordinal))
+                    Beam(rooms[i], [new(64, 256), new(-42, 224), new(-42, 288), new(150, 224), new(150, 288), .. from x in new[] { 32, 96, 160 } from y in new[] { 32, 96, 160, 352, 416, 480 } select new Vector2(x, y)]);
+            }
+            var ground = NavShape.Grid(0, 0, 512, 512, 0, 64, midway ? (x, y) => x > 192 && x < 256 : rowCut && i == 1 ? (x, y) => x > 192 && x < 320 : null);
             if (i == 0) ground = ground.DoorAt(new Vector2(96, 480), shedOut.Key);
             if (entered is not null) ground = ground.DoorAt(new Vector2(32, 256), entered.Key);
             if (next is { } n) { ground = ground.DoorAt(new Vector2(480, 256), n.Here.Key); if (broken && i == 3) m.LeadTo(n.Here, null); }
@@ -184,6 +198,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
                                                               "in on the near side" or "in under a crate on the near side" => new Vector3(200, 440, 0), _ => new Vector3(800, 440, 0) });
                 m.LeadTo(last == "out" ? here : far, null);
                 if (last == "out") denEast = far;
+                if (last == "in under a crate on an island, a beam over it")
+                    Beam(den, new(800, 440), new(878, 416), new(878, 480), new(800, 522));
                 if (last.StartsWith("in under a crate", StringComparison.Ordinal)) m.Solid(den, new Vector3(last.EndsWith("near side", StringComparison.Ordinal) ? 200 : 800, 440, Crate / 2), new Vector3(Crate, Crate, Crate));
                 ground = ground.DoorAt(new Vector2(224, 480), here.Key);
             }
@@ -376,9 +392,17 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     [InlineData("in under a crate on the far side", "", "NotAssessed NpcStartObstructed, 0 repairs", false)]
     [InlineData("in under a crate on the far side", "Bw2Den,Bw2Shed", "NotAssessed RoomNotScanned, 0 repairs", false)]
     [InlineData("in under a crate on the far side", "Bw2Den", "NotAssessed RoomNotScanned, 0 repairs", false)]
+    // the ground nearest to the crate leads nowhere, and either body stands on it; the ground that leads on lies well past it and is no landing
+    [InlineData("in under a crate on an island", "", "Lost , 1 repairs", true)]
+    [InlineData("in, midway under a crate on an island", "", "Lost , 1 repairs", true)]
+    // with a beam over that ground only the generous body stands there, so which ground the guest comes to is not known: no loss, and nothing
+    // settled, for the crate the guest comes out inside of
+    [InlineData("in under a crate on an island, a beam over it", "", "NotAssessed NpcStartObstructed, 0 repairs", false)]
+    [InlineData("in, midway under a crate on an island, a beam over it", "", "NotAssessed NpcStartObstructed, 0 repairs", false)]
     public void A_blocked_landing_hides_no_loss_its_ground_has_no_part_in(string last, string rooms, string says, bool noted)
     {
         var (_, _, target, guest) = WriteOutdoors(true, false, leads: true, row: 3, last: last);
+        if (last.Contains("on an island", StringComparison.Ordinal)) IslandPremise(last);
         string[] how = rooms == "" ? [] : ["--cells", rooms];
         var row = Row(Scan("scan", Saved(how)).Uses, target, guest);
         Assert.Equal(says, Short(row));
@@ -417,6 +441,34 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
             said.Add(AccessJson.Write(u));
         }
         Assert.Equal(said[0], said[1]);
+    }
+
+    /// <summary>What the check is given of a crate on an island, read from the disk as the check reads it: the guest comes out where no body starts;
+    /// the generous body's nearest ground is the island, which joins no other; the ground that leads on lies more than a raster step past it.
+    /// The beam alone decides whether the strict body's nearest ground is the island too.</summary>
+    void IslandPremise(string last)
+    {
+        bool midway = last.StartsWith("in, midway", StringComparison.Ordinal), beam = last.EndsWith("a beam over it", StringComparison.Ordinal);
+        var opener = new npcaccessprobe::HarnessShared.AccessMo2ArmOpener(Profile, At("game"), ProbeArmOpen.Layout.Of(At("instance"), At("game")), At("premise"), _ => { });
+        using var source = npcaccessprobe::HarnessShared.AccessRealScenes.ForEvaluation(npcaccessprobe::HarnessShared.AccessArmOrders.Read(At("arm-orders.json")), opener, null, null);
+        IAccessArmView view = source.Build(AccessArms.Combined, []).View!;
+        string cell = view.Cells.Single(c => view.Place(c) == (midway ? "Bw2Shed1" : "Bw2Den"));
+        var at = view.Arrivals(cell).Single(a => a.Point.X == (midway ? 64 : 800) && a.Point.Y == (midway ? 256 : 440)).Point;
+        var g = new AccessNpcGround(view.Scene(cell)!, AccessCalibration.ReadFile(AccessCalibrationTests.TestPath("test-measured.json"), allowTest: true));
+        var strict = g.NearestStanding(at, AccessPass.Strict); var generous = g.NearestStanding(at, AccessPass.Generous);
+        float Away(IEnumerable<int> of) => of.Min(k => Vector3.Distance(g.Samples[k].P, at));
+        string found = $"strict {strict.Count} from {Away(strict)}, generous {generous.Count} from {Away(generous)}, both {strict.Intersect(generous).Count()}";
+        Assert.Empty(g.StartAt(at, AccessPass.Strict));
+        Assert.True(strict.Intersect(generous).Any() != beam, found);
+        // the ground that leads on, by either body: to the target, or to the next door
+        var on = Enumerable.Range(0, g.Samples.Count).Where(k => Vector2.Distance(new(g.Samples[k].P.X, g.Samples[k].P.Y), midway ? new(448, 256) : new(800, 256)) <= AccessNpcGround.Step).ToHashSet();
+        Assert.NotEmpty(on);
+        foreach (int k in generous) Assert.Empty(g.StoppersAt(g.Samples[k].P, AccessPass.Generous));
+        if (beam) Assert.All(generous, k => Assert.NotEmpty(g.StoppersAt(g.Samples[k].P, AccessPass.Strict)));
+        Assert.False(g.Reach(generous, AccessPass.Generous).Overlaps(on), "the island leads on");
+        if (!beam) return;
+        Assert.True(Away(strict) > Away(generous) + AccessNpcGround.Step, found);
+        Assert.True(g.Reach(strict, AccessPass.Strict).Overlaps(on), "the ground past the island does not lead on");
     }
 
     static string Short(AccessUseResult u) => $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}, {u.Repairs.Count} repairs";

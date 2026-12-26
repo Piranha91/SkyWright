@@ -1175,16 +1175,20 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         }
 
         // the ground an assumed place is judged by, one rule for the first door and every later one: with navmesh underfoot it is known which
-        // ground that is, the ground nearest to the place that a body stands on (reviewer point 21); with none, which ground of the room the NPC comes to is not
-        // measured, so it is all of it
+        // ground that is, the ground nearest to the place that a body stands on (reviewer point 21), one ground for both bodies; with none, which ground
+        // of the room the NPC comes to is not measured, so it is all of it
         IReadOnlyList<int> AssumedGround(AccessNpcGround g, FormKey door, string c, Vector3 at)
         {
             if (!g.GroundUnder(at)) return Enumerable.Range(0, g.Samples.Count).ToList();
             _followed.Aside.Add((door, c, at));
-            return g.NearestStanding(at, pass);
+            return g.AssumedLanding(at, pass).Ground;
         }
 
-        bool AssumedLeadsOn(string c, AccessNpcGround g, FormKey door, Vector3 at) => WalkOn(c, AssumedGround(g, door, c, at)) is not null || c == targetCell && g.Samples.Count == 0;
+        // whether the two bodies come to different ground from such a place: the way is then open wherever that room may lead on to the target.
+        // Why is what stands at the place itself (ArrivalWhy)
+        bool LandingUnsure(string c, AccessNpcGround g, Vector3 at) => doors.Leads(c) && g.GroundUnder(at) && !g.AssumedLanding(at, pass).Agreed;
+
+        bool AssumedLeadsOn(string c, AccessNpcGround g, FormKey door, Vector3 at) => LandingUnsure(c, g, at) || WalkOn(c, AssumedGround(g, door, c, at)) is not null || c == targetCell && g.Samples.Count == 0;
 
         // a door of a read room whose far side is a room <paramref name="from"/> accepts, coming out at a place the walk did not
         // reach from which the use is reached (only door <paramref name="only"/> when given)
@@ -1287,7 +1291,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             // with that reason, where the ground it is judged by leads on to the use, and where the room has no ground to tell by
             void NoLanding(string c, AccessNpcGround g, FormKey door, Vector3 at, int depth, NotAssessedReason why)
             {
-                if (g.Samples.Count == 0) open ??= why;
+                if (g.Samples.Count == 0 || LandingUnsure(c, g, at)) open ??= why;
                 else q.Enqueue((c, depth, AssumedGround(g, door, c, at), why));
             }
         }
