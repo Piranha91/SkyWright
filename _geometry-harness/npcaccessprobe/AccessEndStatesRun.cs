@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
@@ -15,12 +14,7 @@ public static class AccessEndStatesRun
     public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration, string MarkerTable,
                                IReadOnlySet<string>? Cells, string? Readings, TimeSpan? Budget);
 
-    const string RoomsHead = "room\tplace\tuses\tseconds\tof those, explaining\tstopped";
-    const string UsesHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tNPCs it speaks for\tstate\tstep\treason\tsentence\tearlier setup\topen in";
-    const string WalksHead = "room\tplace\taction\ttarget\tactor or class\tnamed by\tstate\tsetup\twalk ended by\tstarts\tstarts on walking ground\tgap\tsolids at the edge (plugin, underside, top)\tthe named NPC starts in\tdoors on its way (left open: not examined)";
-    const string StartsHead = "room\tplace\tuse\tstart\tstart reference\tat\tobject\tits plugin\tform\tmodel\twhere\toverlap\tbody radius\tunderside\ttop\tsize x\tsize y\tsize z\tclear with the measured head room";
 
-    const string PlacesHead = "room\tplace\tstart\tkey\tx\ty\tz\tthe check found walking ground\tit looked this far up and down\tnearest triangle straight up or down\tnearest edge in that height range\tnearest edge at any height\tits height over the start\tnavmesh from\tnavmesh to";
 
     /// <summary>Every use by a named NPC in the rooms in question: where the NPC is placed, and the first room its walk could go through that
     /// has more than one door into the same next room, by the records alone (a door is counted whether or not a walk gets to it).</summary>
@@ -53,7 +47,7 @@ public static class AccessEndStatesRun
 
     internal static string N(float? v) => v is { } f ? f.ToString("0.#", CultureInfo.InvariantCulture) : "-";
     /// <summary>A cell of a table: no tab and no line break in it.</summary>
-    internal static string T(string? s) => s is null ? "-" : Regex.Replace(s, @"\s+", " ");
+    internal static string T(string? s) => AccessEndStateTables.Cell(s);
 
     public static (AccessRealScenes Source, AccessReadArmView View, AccessArmBuild Combined, AccessArmOrders Orders, AccessPluginReads Shared) Open(Input input, Action<string> log)
     {
@@ -87,14 +81,13 @@ public static class AccessEndStatesRun
         var clock = Stopwatch.StartNew();
         var calibration = AccessCalibration.ReadFile(input.Calibration, allowTest: true);
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
-        string rooms = Path.Combine(input.Output, "rooms.tsv"), uses = Path.Combine(input.Output, "uses.tsv"), walks = Path.Combine(input.Output, "walks.tsv"), starts = Path.Combine(input.Output, "starts.tsv"), places = Path.Combine(input.Output, "start-places.tsv");
+        string rooms = Path.Combine(input.Output, "rooms.tsv"), uses = Path.Combine(input.Output, "uses.tsv"), walks = Path.Combine(input.Output, "walks.tsv"), starts = Path.Combine(input.Output, "starts.tsv"), actors = Path.Combine(input.Output, "actors.tsv"), places = Path.Combine(input.Output, "start-places.tsv");
         // the rooms already in the folder count only when the same check, calibration and load orders made them
         string made = $"check {AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location)}\ncalibration {calibration.Sha256} ({calibration.Purpose})\nload orders {AccessRunParts.FileDigest(Path.GetFullPath(input.ArmOrders))}\n";
         string of = Path.Combine(input.Output, "made-by.txt");
         if (File.Exists(of) && File.ReadAllText(of) != made)
             throw new InvalidDataException($"{input.Output} holds rooms judged by another build, calibration or load order; name an empty folder.");
-        // every table this run writes room by room, by name: no other file of the folder is read or changed
-        var tables = new[] { (rooms, RoomsHead), (uses, UsesHead), (walks, WalksHead), (starts, StartsHead), (places, PlacesHead) };
+        var tables = AccessEndStateTables.Of(input.Output);
         var done = File.Exists(rooms) ? File.ReadLines(rooms).Skip(1).Select(l => l.Split('\t')[0]).ToHashSet(StringComparer.Ordinal) : [];
         int gone = AccessRoomTables.KeepRooms(tables, done);
         File.WriteAllText(of, made);
@@ -136,6 +129,7 @@ public static class AccessEndStatesRun
             // a room the budget cut short, while a use was judged or while its end was worked out, is judged whole by the next run: the
             // uses it got to are written, the room is not marked done
             bool cut = res?.Unfinished == true;
+            var ofRoom = view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList();
             var useLines = new List<string>(); var walkLines = new List<string>(); var startLines = new HashSet<string>(StringComparer.Ordinal);
             string Named(string key) => FormKey.TryFactory(key, out var k) ? T(view.Name(k)) : key;
             foreach (var e in (res?.Ends ?? []).Where(e => e.Use.Outcome.Reason?.Code != NotAssessedCode.RunBudgetReached))
@@ -154,10 +148,14 @@ public static class AccessEndStatesRun
                 string key = o.Reason is { } why ? $"{state}: {why.Code}" : state;
                 states[key] = states.GetValueOrDefault(key) + 1; total++;
             }
+            // every NPC a judged use speaks for, each with what the head-room row says for it alone: the use's own reason names only the first it does not speak for
+            var actorLines = new List<string>();
+            var asked = ofRoom.ToLookup(u => u.Use);
+            foreach (var e in (res?.Ends ?? []).Where(e => e.Use.Outcome.Reason?.Code != NotAssessedCode.RunBudgetReached))
+                actorLines.AddRange(AccessEndStateTables.ActorLines(cell, place, e.Use, asked[e.Use.Use].SelectMany(c => c.Actors ?? []), Named, calibration));
             static string P3(Vector3? v) => v is { } p ? $"{N(p.X)} {N(p.Y)} {N(p.Z)}" : "-";
             File.AppendAllLines(places, (res?.Starts ?? []).Select(s => s.Place).Select(s => $"{cell}\t{T(place)}\t{s.Kind}\t{s.Start}\t{N(s.At.X)}\t{N(s.At.Y)}\t{N(s.At.Z)}\t{(s.Found ? "yes" : "no")}\t{N(s.Within)}\t{N(s.Straight)}\t{N(s.Beside)}\t"
                                                                                                + $"{N(s.BesideAnyHeight?.Plan)}\t{N(s.BesideAnyHeight?.Height)}\t{P3(s.Navmesh?.Min)}\t{P3(s.Navmesh?.Max)}"));
-            var ofRoom = view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList();
             // a room the check stopped in answers none of its uses: each is still a row, open, with what stopped it
             if (problem is not null)
                 foreach (var u in ofRoom)
@@ -167,7 +165,7 @@ public static class AccessEndStatesRun
                 }
             if (problem is not null) { stopped++; log($"   {place} ({cell}): the check stopped: {problem}"); }
             // the room's own line comes last: a run cut off before it judges the room again, and its lines are dropped first
-            File.AppendAllLines(uses, useLines); File.AppendAllLines(walks, walkLines); File.AppendAllLines(starts, startLines);
+            File.AppendAllLines(uses, useLines); File.AppendAllLines(walks, walkLines); File.AppendAllLines(starts, startLines); File.AppendAllLines(actors, actorLines);
             if (cut) { left++; source.ForgetRooms(); continue; }
             int listed = res?.Ends.Count ?? ofRoom.Count;
             File.AppendAllLines(rooms, [$"{cell}\t{T(place)}\t{listed}\t{(clock.Elapsed.TotalSeconds - was).ToString("0.0", CultureInfo.InvariantCulture)}\t{(res?.ExplainSeconds ?? 0).ToString("0.0", CultureInfo.InvariantCulture)}\t{T(problem)}"]);

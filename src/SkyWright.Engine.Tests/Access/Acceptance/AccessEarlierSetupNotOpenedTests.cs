@@ -106,7 +106,7 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         Assert.True(at >= 0, page);
         string why = page[(at + start.Length)..page.IndexOf(" | ", at + start.Length, StringComparison.Ordinal)];
         Assert.Contains(failing == "earlier" ? "Gone.esp" : "_ii__SeatsMod.json", why);
-        Assert.Contains("| not assessed: BaselineNotMeasured | 1 |", page);
+        Assert.Contains("| not settled for BaselineNotMeasured: as first reason, among all reasons | 1, 1 |", page);
 
         var result = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At("out", "npc-access.json")))!;
         var use = Assert.Single(result.Uses, u => u.Use.Target == far);

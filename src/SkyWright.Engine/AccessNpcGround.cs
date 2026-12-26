@@ -10,13 +10,28 @@ namespace SkyWright.Engine;
 /// <summary>The limits one pass applies to an NPC's body, each from its calibration row (plan 2.4). <see cref="Radius"/> is the
 /// strict path-line model radius (0 in the generous pass: only a full-width cut stops it). An object blocks the body where it
 /// stands higher than <see cref="StepUp"/> above the feet or floats higher than <see cref="FloatWall"/>, and its underside is
-/// below <see cref="Top"/>. An open end gives the strict pass the end that blocks most and the generous pass the one that
+/// below <see cref="Top"/>. Whether a height at an end itself is got over is the row's to say: <see cref="StepsUp"/> and
+/// <see cref="Floats"/> ask it, and nothing compares with the two numbers itself. An open end gives the strict pass the end that blocks most and the generous pass the one that
 /// blocks least.</summary>
 public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, float FloatWall, float Top, bool WalksUnderAtTop = true)
 {
     /// <summary>An NPC's standing height is this many units times its race's height, its own height setting and its placed
     /// scale (plan 13.38 (2)).</summary>
     public const float StandingUnit = 128;
+
+    /// <summary>The rows <see cref="StepUp"/> and <see cref="FloatWall"/> come from, with which of their ends are themselves inside.</summary>
+    public AccessBand StepRow { get; init; } = new(null, false, null, false);
+    public AccessBand FloatRow { get; init; } = new(null, false, null, false);
+
+    /// <summary>Whether the body gets up onto a top (or over to ground) this high above its feet.</summary>
+    public bool StepsUp(float over) => over <= 0 || Takes(StepRow, over);
+
+    /// <summary>Whether something whose underside is this high above the feet hangs too high to be stepped over.</summary>
+    public bool Floats(float over) => over > 0 && !Takes(FloatRow, over);
+
+    /// <summary>The strict body takes what every attempt passed; the generous body all but what every attempt failed (a value a row states as both is no such value).</summary>
+    bool Takes(AccessBand row, float over) =>
+        row.Passes(over, AccessFavours.Higher) || Pass == AccessPass.Generous && !row.Refuses(over, AccessFavours.Higher);
 
     /// <summary>The body of one pass for NPCs the head-room row's ends <paramref name="headRoom"/> speak for (from
     /// <see cref="HeadRoomSpeaksFor"/>; null: they speak for no NPC the use is for, so its head room is open).</summary>
@@ -35,9 +50,9 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // height (an NPC at scale 1.3 walked under what stopped the standard one). Where the pass's end is open, or the ends do
         // not speak for this NPC, the strict body has no top (every solid over the way stops it) and the generous body ignores
         // anything whose underside floats above the step it gets up
-        float? end = strict ? headRoom?.Strict : headRoom?.Generous;
+        float? end = who.HeadRoomAside ? null : strict ? headRoom?.Strict : headRoom?.Generous;
         bool known = end is not null;
-        float top = known ? end!.Value : strict ? float.PositiveInfinity : stepUp;
+        float top = known ? end!.Value : strict && !who.HeadRoomAside ? float.PositiveInfinity : stepUp;
         bool under = !known || (strict ? headRoom!.StrictInclusive : headRoom!.GenerousInclusive);
         // the opening a body needs comes from the two ends of npc.corridor-gap (the narrowest width walked through every time, the
         // widest refused every time), read for this walk: its trials met the opening on its centre line, which no walk over a
@@ -47,11 +62,12 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
                                                                                     Pace: cal.Entry(AccessBehaviours.NpcCorridorGap).UnderLabRule ? AccessPace.Walk : null)).Band;
         float radius = !strict ? who.Point ? 0 : (gap.Generous ?? 0) / 2
             : MathF.Max(cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, StrictPathLineRule) ?? 0, (gap.Strict ?? cal.Entry(AccessBehaviours.NpcCorridorGap).Band.Strict ?? 0) / 2);
-        return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under);
+        return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under) { StepRow = step, FloatRow = flt };
     }
 
-    /// <summary>The standard adult body of the lab's trials, walking.</summary>
-    public static readonly AccessActorScope Standard = new(AccessNpcBodyKind.Adult, 1.03f, 1f, 1f, AccessUnderside.Flat, AccessGait.Walk);
+    /// <summary>The standard adult body of the lab's trials, a man of NordRace, walking.</summary>
+    public static readonly AccessActorScope Standard = new(AccessNpcBodyKind.Adult, 1.03f, 1f, 1f, AccessUnderside.Flat, AccessGait.Walk)
+    { Race = FormKey.Factory("013746:Skyrim.esm"), RaceName = "NordRace", Sex = AccessNpcSex.Male };
 
     /// <summary>What the head-room row says for a use whose verdict speaks for <paramref name="actors"/> (plan 13.55 (1), 13.71
     /// (4)). THE ONE PLACE THE ROW'S SCOPE IS TESTED: each NPC's body is claimed through the calibration's
@@ -74,16 +90,19 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // recorded) is open for it. A row the lab's rule does not govern (a test file's) has no trials to carry a pace
         var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;
         AccessVerdictBand? band = null;
+        // every NPC of the use is judged for itself; the reason names each one it stays open for
+        var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band)>();
         foreach (var a in actors)
         {
-            if (a.RaceHeight is not { } race || a.OwnHeight is not { } own) return new(open, a, NotAssessedCode.NpcHeightUnread);
-            var body = new AccessActorScope(a.Body, race, own, a.PlacedScale, AccessUnderside.Flat, AccessGait.Walk);
+            if (a.Walking is not { } body) { outside.Add((a, NotAssessedCode.NpcHeightUnread, open)); continue; }
             // each NPC's body reads only its own counts (the row lists several exact bodies, plan 13.85)
             var mine = cal.ForScope(id, new AccessScopeClaim(body, Pace: pace));
-            if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) return new(mine, a, NotAssessedCode.NpcHeadRoomUnmeasured);
+            if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) { outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, mine)); continue; }
             band = band is null ? mine : Both(band, mine);
         }
-        return new(band!, null, null);
+        if (outside.Count == 0) return new(band!, null, null);
+        var first = outside[0];
+        return new(first.Band, first.Who, first.Code) { OpenFor = [.. outside.Where(o => o.Code == first.Code).Select(o => o.Who.Name).Distinct(StringComparer.Ordinal)] };
     }
 
     /// <summary>The ends that hold for both of two NPCs' bodies: the highest strict end, the lowest generous end, and an end open
@@ -113,7 +132,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
     /// <summary>The same for an object that spans <paramref name="underside"/>..<paramref name="top"/> in the body's own space and
     /// whose joined shape round it goes down to <paramref name="lowest"/>: from there it is told whether it floats.</summary>
     public bool Stops(float underside, float top, float feet, float lowest) =>
-        top > feet && !WalksUnder(underside - feet) && (top - feet > StepUp || lowest - feet > FloatWall);
+        top > feet && !WalksUnder(underside - feet) && (!StepsUp(top - feet) || Floats(lowest - feet));
 }
 
 /// <summary>The NPCs one walk is for, as the calibration's rows ask about them: the head-room band that speaks for them (null: open),
@@ -122,8 +141,16 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
 /// a room's objects are not the trials'.</summary>
 public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = false, bool MeasuredBody = false)
 {
+    /// <summary>The bodies the walk is for, each once, where a row of solids across the way names bodies (else none: walks no row tells
+    /// apart are one walk); null where one of them was not read.</summary>
+    public IReadOnlyList<AccessActorScope>? Bodies { get; init; } = [];
+
     /// <summary>Not a body but a point, to tell a narrow opening from a closed one: the generous pass needs no width.</summary>
     internal bool Point { get; init; }
+
+    /// <summary>A walk asked only what else stands in the way where the head room these NPCs need was not measured: no body of it is stopped by
+    /// what hangs over it. Nothing is cleared or lost by such a walk; it names what is not settled besides the head room.</summary>
+    internal bool HeadRoomAside { get; init; }
 
     public static readonly AccessNpcWalker Unknown = new((AccessBand?)null);
 
@@ -134,27 +161,42 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
 
     public static AccessNpcWalker Of(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors, AccessHeadRoomScope head)
     {
-        bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.RaceHeight is { } race && a.OwnHeight is { } own
-            && is_(new AccessActorScope(a.Body, race, own, a.PlacedScale, AccessUnderside.Flat, AccessGait.Walk)));
+        bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.Walking is { } body && is_(body));
         var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo?.Actors ?? [];
-        return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))));
+        return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))))
+        {
+            Bodies = !cal.NamesBodiesForASolid(AccessBehaviours.NpcWallOnWalkingGround) ? [] : actors is null || actors.Any(a => a.Walking is null) ? null
+                : [.. actors.Select(a => a.Walking!).DistinctBy(b => b.Key).OrderBy(b => b.Key, StringComparer.Ordinal)],
+        };
     }
 
-    public bool Equals(AccessNpcWalker? o) => o is not null && Equals(HeadRoom, o.HeadRoom) && StandardBody == o.StandardBody && MeasuredBody == o.MeasuredBody && Point == o.Point;
-    public override int GetHashCode() => HashCode.Combine(HeadRoom, StandardBody, MeasuredBody, Point);
+    public bool Equals(AccessNpcWalker? o) => o is not null && Equals(HeadRoom, o.HeadRoom) && StandardBody == o.StandardBody && MeasuredBody == o.MeasuredBody && Point == o.Point && HeadRoomAside == o.HeadRoomAside
+        && (Bodies is null ? o.Bodies is null : o.Bodies is not null && Bodies.Select(b => b.Key).SequenceEqual(o.Bodies.Select(b => b.Key)));
+    public override int GetHashCode() => HashCode.Combine(HeadRoom, StandardBody, MeasuredBody, Point, HeadRoomAside, Bodies?.Count ?? -1);
 }
 
 /// <summary>What the head-room row says for one use (<see cref="AccessNpcBody.HeadRoomSpeaksFor"/>): the band its ends give,
 /// and where they do not speak for every NPC the use is for, the first such NPC (null: none, or no NPC listed) and the code of
 /// the reason.</summary>
-public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor? Outside, NotAssessedCode? Code);
+public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor? Outside, NotAssessedCode? Code)
+{
+    /// <summary>The names of every NPC of the use the row does not speak for, for the reason of <see cref="Code"/>.</summary>
+    public IReadOnlyList<string> OpenFor { get; init; } = [];
+}
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
 public readonly record struct AccessRunPart(int Owner, float Underside, float Top);
 
 /// <summary>One run of joined collision in the space a body takes (plan 13.38 (1), 13.39 (1)): its underside and top, whether it
 /// stops the body by the body's rule, the objects it names when it does, and each object's part.</summary>
-public sealed record AccessBodyRun(float Underside, float Top, bool Stops, IReadOnlyList<int> Named, IReadOnlyList<AccessRunPart> Parts);
+public sealed record AccessBodyRun(float Underside, float Top, bool Stops, IReadOnlyList<int> Named, IReadOnlyList<AccessRunPart> Parts)
+{
+    /// <summary>The faces of the joined shape, clipped to the body's space, where they were asked for: two shapes of one object that do not touch are two runs.</summary>
+    internal IReadOnlyList<AccessRunPiece> Pieces { get; init; } = [];
+}
+
+/// <summary>A face of a joined shape in the body's space, and the object it is of.</summary>
+readonly record struct AccessRunPiece(int Owner, Vector3[] Poly);
 
 /// <summary>The search work of one pass on one ground (plan 13.51, 13.54 (1)): reaches asked for and walked, the distinct
 /// sets of start samples walked, the directed moves tested and how many of them repeat a test made in an earlier walk under the
@@ -292,8 +334,9 @@ public sealed class AccessNpcGround
                     if (!Inside(n, x, y)) continue;
                     float z = RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), x, y) ?? n.Centroid.Z;
                     var list = _at.TryGetValue((i, j), out var l) ? l : _at[(i, j)] = new();
-                    // a point on the edge two triangles share is one sample
-                    if (list.Any(k => MathF.Abs(_samples[k].P.Z - z) < 0.5f)) continue;
+                    // a point on the edge two triangles of one navmesh record share is one sample. Where two records hold the same place each keeps a
+                    // sample of its own, so that a walk goes on only by the links of the record it is on, whichever is read first (plan 13.232)
+                    if (list.Any(k => _samples[k].Tri.Mesh == tri.Mesh && MathF.Abs(_samples[k].P.Z - z) < 0.5f)) continue;
                     list.Add(_samples.Count);
                     _samples.Add(new AccessGroundSample(i, j, new Vector3(x, y, z), tri));
                 }
@@ -337,10 +380,270 @@ public sealed class AccessNpcGround
         return !(neg && pos);
     }
 
-    /// <summary>Whether the calibration settles that a solid standing on intact walking ground stops an NPC
-    /// (npc.wall-on-walking-ground). While it is open the generous pass lets every solid stand aside (plan 2.4: unknowns
-    /// resolve for access) and the strict pass keeps them.</summary>
-    public bool WallsStop => _cal.AnswerFor(AccessBehaviours.NpcWallOnWalkingGround, Walker.Holds).Answer == "yes";
+    /// <summary>Whether the calibration settles for some solid of this room that it stops these NPCs
+    /// (npc.wall-on-walking-ground, asked of each solid: <see cref="WallFor"/>). A solid it is open for stands aside in the generous
+    /// pass (plan 2.4: unknowns resolve for access) and stays in the strict one.</summary>
+    public bool WallsStop => _wallsStop ??= AnyWall || _owners.Keys.Any(o => WallFor(o) == AccessWalkAnswer.Blocked);
+    bool? _wallsStop;
+
+    /// <summary>Whether the row answers for every solid alike, whatever it is (a file whose row states no layout).</summary>
+    bool AnyWall => _anyWall ??= _cal.WalkFor(AccessBehaviours.NpcWallOnWalkingGround, new AccessScopeClaim(Holds: Walker.Holds)).Walk == AccessWalkAnswer.Blocked;
+    bool? _anyWall;
+    readonly Dictionary<int, AccessWalkAnswer> _wallFor = new();
+
+    /// <summary>What the calibration says of one solid across these NPCs' way: asked with the solid's own collision layer and depth,
+    /// whether it is one box as the trials' boxes were, and whether it stands across the whole of the only way.</summary>
+    public AccessWalkAnswer WallFor(int owner)
+    {
+        const string row = AccessBehaviours.NpcWallOnWalkingGround;
+        if (AnyWall) return AccessWalkAnswer.Blocked;
+        if (_wallFor.TryGetValue(owner, out var known)) return known;
+        if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o) || o.Layers.Length != 1 || Walker.Bodies is not { } bodies
+            || !_cal.MayAnswerForASolid(row, Walker.Holds, bodies)) return _wallFor[owner] = AccessWalkAnswer.Open;
+        AccessWalkAnswer Ask(float depth)
+        {
+            var holds = new HashSet<string>(Walker.Holds, StringComparer.Ordinal) { AccessScopeConditions.SolidClosesTheWay };
+            if (TrialBox(owner, depth) is { } box) holds.Add(box);
+            var said = (bodies.Count == 0 ? [null] : bodies.Select(b => (AccessActorScope?)b))
+                .Select(b => _cal.WalkFor(row, new AccessScopeClaim(b, o.Layers[0], holds) { SolidDepth = depth }).Walk).Distinct().ToList();
+            return said.Count == 1 ? said[0] : AccessWalkAnswer.Open;
+        }
+        // the geometry of the way is looked at only where an answer hangs on it
+        var foot = FootprintOf(owner);
+        if (foot is not { } f || Ask(f.Across) == AccessWalkAnswer.Open && Ask(f.Along) == AccessWalkAnswer.Open) return _wallFor[owner] = AccessWalkAnswer.Open;
+        return _wallFor[owner] = DepthAcrossWay(owner) is { } depth ? Ask(depth) : AccessWalkAnswer.Open;
+    }
+
+    /// <summary>The layout of the wall trials a solid of this depth is, where it is one box standing on the floor as theirs were: with
+    /// no collision layer or on the static one, as high as an NPC walks or, for the two low ones, exactly theirs.</summary>
+    string? TrialBox(int owner, float depth)
+    {
+        var (min, max, layers) = _owners[owner];
+        if (!IsBox(owner)) return null;
+        bool bare = layers[0] == "box marker", tall = max.Z - min.Z >= 2 * AccessNpcBody.StandingUnit;
+        bool Is(float a, float b) => MathF.Abs(a - b) <= 0.5f;
+        return tall && bare && Is(depth, 32) ? AccessScopeConditions.FullWidthBoxNoLayer : tall && bare && Is(depth, 256) ? AccessScopeConditions.FullWidthBoxNoLayer256Deep
+            : tall && layers[0] == "SKYL_STATIC" && Is(depth, 32) ? AccessScopeConditions.FullWidthBoxStaticLayer
+            : bare && Is(depth, 128) && Is(max.Z - min.Z, 48) ? AccessScopeConditions.LowBox48High128Deep : bare && Is(depth, 100) && Is(max.Z - min.Z, 20) ? AccessScopeConditions.LowBox20High100Deep : null;
+    }
+
+    bool IsBox(int owner)
+    {
+        var tris = TrianglesOf(owner);
+        if (tris.Count != 12 || FootprintOf(owner) is not { } f) return false;
+        var (min, max, _) = _owners[owner];
+        return tris.SelectMany(t => new[] { t.A, t.B, t.C }).All(v => (MathF.Abs(v.Z - min.Z) < 0.1f || MathF.Abs(v.Z - max.Z) < 0.1f) && f.Corner(new(v.X, v.Y)));
+    }
+
+    /// <summary>A solid's footprint: the smallest rectangle round it in plan, over the directions of its own edges.</summary>
+    internal readonly record struct Footprint(Vector2 Middle, Vector2 LongWay, float Along, float Across)
+    {
+        Vector2 In(Vector2 p) => new(Vector2.Dot(p - Middle, LongWay), Vector2.Dot(p - Middle, new(-LongWay.Y, LongWay.X)));
+        public bool Holds(Vector2 p) { var q = In(p); return MathF.Abs(q.X) <= Along / 2 && MathF.Abs(q.Y) <= Across / 2; }
+        public bool Corner(Vector2 p) { var q = In(p); return MathF.Abs(MathF.Abs(q.X) - Along / 2) < 0.1f && MathF.Abs(MathF.Abs(q.Y) - Across / 2) < 0.1f; }
+    }
+    readonly Dictionary<int, Footprint?> _footprints = new();
+
+    internal Footprint? FootprintOf(int owner)
+    {
+        if (_footprints.TryGetValue(owner, out var known)) return known;
+        var pts = Hull(TrianglesOf(owner).SelectMany(t => new[] { t.A, t.B, t.C }).Select(v => new Vector2(v.X, v.Y)));
+        Footprint? best = null; float area = float.MaxValue;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var d = pts[(i + 1) % pts.Count] - pts[i]; if (d.LengthSquared() < 1e-6f) continue;
+            var u = Vector2.Normalize(d); var v = new Vector2(-u.Y, u.X);
+            float lo = pts.Min(p => Vector2.Dot(p, u)), hi = pts.Max(p => Vector2.Dot(p, u)), lo2 = pts.Min(p => Vector2.Dot(p, v)), hi2 = pts.Max(p => Vector2.Dot(p, v));
+            if ((hi - lo) * (hi2 - lo2) >= area - 1e-3f) continue;
+            area = (hi - lo) * (hi2 - lo2);
+            var mid = u * (lo + hi) / 2 + v * (lo2 + hi2) / 2;
+            best = hi - lo >= hi2 - lo2 ? new(mid, u, hi - lo, hi2 - lo2) : new(mid, v, hi2 - lo2, hi - lo);
+        }
+        return _footprints[owner] = best;
+    }
+
+    /// <summary>The corners of the smallest convex outline round some points, in order.</summary>
+    static List<Vector2> Hull(IEnumerable<Vector2> points)
+    {
+        var p = points.Distinct().OrderBy(v => v.X).ThenBy(v => v.Y).ToList();
+        if (p.Count < 3) return p;
+        List<Vector2> Half(IEnumerable<Vector2> of)
+        {
+            var h = new List<Vector2>();
+            foreach (var c in of)
+            {
+                while (h.Count > 1 && (h[^1].X - h[^2].X) * (c.Y - h[^2].Y) - (h[^1].Y - h[^2].Y) * (c.X - h[^2].X) <= 0) h.RemoveAt(h.Count - 1);
+                h.Add(c);
+            }
+            h.RemoveAt(h.Count - 1);
+            return h;
+        }
+        return [.. Half(p), .. Half(Enumerable.Reverse(p))];
+    }
+
+    /// <summary>Whether a solid's own collision crosses the step between two samples, from just over the floor to an NPC's height.</summary>
+    bool Crosses(int owner, int from, int to) => Array.IndexOf(Crossing(from, to), owner) >= 0;
+
+    int[] Crossing(int from, int to)
+    {
+        var (a, b) = (_samples[from].P, _samples[to].P);
+        float feet = MathF.Max(a.Z, b.Z);
+        StepsRead++;
+        return [.. Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, feet + 1, feet + AccessNpcBody.StandingUnit).Select(h => Scene.Collision.Triangles[h.Triangle].Owner).Distinct()];
+    }
+
+    /// <summary>The steps out of a sample the links and the step allow, each with every solid that crosses it: read from the collision once,
+    /// whichever solid is asked about.</summary>
+    (int To, int[] Crossed)[] StepsFrom(int k) => (_stepsFrom ??= new (int, int[])[]?[_samples.Count])[k] ??=
+        [.. Neighbours(k).Where(n => Body(AccessPass.Generous).StepsUp(MathF.Abs(_samples[n].P.Z - _samples[k].P.Z)) && MayStep(k, n, AccessPass.Generous)).Select(n => (n, Crossing(k, n)))];
+    (int To, int[] Crossed)[]?[]? _stepsFrom;
+
+    /// <summary>How many steps were read from the collision to tell which solids cross them.</summary>
+    internal int StepsRead { get; private set; }
+
+    IEnumerable<int> StepsPast(int k, int owner)
+    {
+        foreach (var (to, crossed) in StepsFrom(k)) if (Array.IndexOf(crossed, owner) < 0) yield return to;
+    }
+
+    /// <summary>For each step the strict walk is stopped at on a way from <paramref name="inside"/> to <paramref name="goal"/>, in order, the solids that stop it, asked
+    /// of the walk's own test (<see cref="StoppersOn"/>), those that cross the middle of the step first. The way is one over the navmesh's links and steps with the fewest
+    /// places and steps the strict body is stopped at; of equal ones the one with the fewest steps. It is a way this check took, not a proof that these
+    /// solids are all, or the fewest, that would have to go. What crosses it without stopping the walk (a low step, a layer NPCs pass) is not in it, nor what
+    /// only stands beside it. A step where a solid stops the generous body too is no way. Empty where no way leads there. A way past what plugins other than the room's own put there is
+    /// looked for first, with the room's own solids standing: where a mod's object fills the one opening of a wall, the shortest way else goes straight through the wall. Only where there is
+    /// none may the room's own solids be in the way too.</summary>
+    public IReadOnlyList<IReadOnlyList<int>> StoppersTowards(IReadOnlySet<int> inside, IReadOnlyCollection<int> goal, int? except)
+    {
+        var asked = new Dictionary<(int From, int To, AccessPass Pass), int[]>();   // a step's solids are the same for both searches
+        return StoppersTowards(inside, goal, except, asked, ownStand: true) is { Count: > 0 } past ? past : StoppersTowards(inside, goal, except, asked, ownStand: false);
+    }
+
+    /// <summary>Whether the record of a reference that is in force is the one of the plugin that made the room. Whether another plugin whose record is in force moved the object is not read.</summary>
+    public bool RoomsOwn(int w) => Scene.Refs[w].Key.ModKey == Scene.Cell.ModKey && Scene.Refs[w].Plugin.Equals(Scene.Cell.ModKey.FileName.String, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Told of every step a search for the solids on a way asks the walk's own test about, for a test that counts them.</summary>
+    internal Action<int, int, AccessPass>? StepAsked { get; set; }
+
+    IReadOnlyList<IReadOnlyList<int>> StoppersTowards(IReadOnlySet<int> inside, IReadOnlyCollection<int> goal, int? except, Dictionary<(int From, int To, AccessPass Pass), int[]> asked, bool ownStand)
+    {
+        WaysWalked++;
+        var fits = Passable(AccessPass.Strict, unread: false);
+        int[] Stops(int a, int b, AccessPass pass)
+        {
+            if (asked.TryGetValue((a, b, pass), out var known)) return known;
+            StepAsked?.Invoke(a, b, pass);
+            return asked[(a, b, pass)] = [.. StoppersOn(_samples[a].P, _samples[b].P, pass, except, unread: false)];
+        }
+        var from = new Dictionary<int, int>(); var ends = goal.ToHashSet();
+        var next = new PriorityQueue<(int At, int From), (int Stopped, int Steps, int Sample)>();
+        foreach (var k in inside) next.Enqueue((k, -1), (0, 0, k));
+        while (next.TryDequeue(out var here, out var cost))
+        {
+            if (!from.TryAdd(here.At, here.From)) continue;
+            if (InterruptNaming?.Invoke() == true) throw new NpcBudgetStop();
+            if (ends.Contains(here.At))
+            {
+                var way = new List<int>();
+                for (int k = here.At; k >= 0; k = from[k]) way.Add(k);
+                way.Reverse();
+                var stops = new List<IReadOnlyList<int>>();
+                for (int i = 1; i < way.Count; i++)
+                    if (Stops(way[i - 1], way[i], AccessPass.Strict).ToList() is { Count: > 0 } met)
+                    {
+                        var across = Crossing(way[i - 1], way[i]);
+                        stops.Add([.. met.OrderBy(o => across.Contains(o) ? 0 : 1)]);
+                    }
+                return stops;
+            }
+            foreach (var (n, crossed) in StepsFrom(here.At))
+            {
+                if (from.ContainsKey(n) || crossed.Length > 0 && Stops(here.At, n, AccessPass.Generous).Any()) continue;
+                bool stopped = !fits[n] || crossed.Length > 0 && Stops(here.At, n, AccessPass.Strict).Any();
+                if (ownStand && Stops(here.At, n, AccessPass.Strict).Any(RoomsOwn)) continue;
+                next.Enqueue((n, here.At), (cost.Stopped + (stopped ? 1 : 0), cost.Steps + 1, n));
+            }
+        }
+        return [];
+    }
+
+    readonly Dictionary<int, float?> _depthAcross = new();
+    /// <summary>How deep a solid is along the way it closes; null where it closes none: the walking ground on its two sides is still
+    /// joined round it, whatever else stands there.</summary>
+    public float? DepthAcrossWay(int owner)
+    {
+        if (_depthAcross.TryGetValue(owner, out var known)) return known;
+        if (FootprintOf(owner) is not { } foot || Bounds(owner) is not { } box) return _depthAcross[owner] = null;
+        // the ground just outside the solid from which a step runs into it
+        var beside = Near(new Vector3(foot.Middle, box.Min.Z), foot.Along / 2 + foot.Across / 2 + 2 * Step, MathF.Max(box.Max.Z - box.Min.Z, 4 * Step))
+            .Where(k => !foot.Holds(new(_samples[k].P.X, _samples[k].P.Y)) && Neighbours(k).Any(n => Crosses(owner, k, n))).ToHashSet();
+        var sides = new List<List<int>>();
+        while (beside.Count > 0)
+        {
+            var side = new List<int> { beside.First() }; beside.Remove(side[0]);
+            var seen = new HashSet<int>(side); var q = new Queue<int>(side);
+            while (q.Count > 0 && beside.Count > 0)
+            {
+                if (InterruptNaming?.Invoke() == true) throw new NpcBudgetStop();   // the time is up in the walk round a solid
+                foreach (var n in StepsPast(q.Dequeue(), owner))
+                    if (seen.Add(n)) { q.Enqueue(n); if (beside.Remove(n)) side.Add(n); }
+            }
+            sides.Add(side);
+        }
+        if (sides.Count < 2) return _depthAcross[owner] = null;
+        Vector2 Mean(List<int> s) => s.Aggregate(Vector2.Zero, (m, k) => m + new Vector2(_samples[k].P.X, _samples[k].P.Y)) / s.Count;
+        var two = sides.OrderByDescending(s => s.Count).Take(2).Select(Mean).ToList();
+        var over = two[1] - two[0];
+        return _depthAcross[owner] = MathF.Abs(Vector2.Dot(over, foot.LongWay)) > MathF.Abs(Vector2.Dot(over, new(-foot.LongWay.Y, foot.LongWay.X))) ? foot.Along : foot.Across;
+    }
+
+    /// <summary>Whether a solid can keep <paramref name="inside"/> from <paramref name="to"/> at all: not where one of them is come to already, nor where there is none.</summary>
+    public static bool MayCutOff(IReadOnlySet<int> inside, IReadOnlyCollection<int> to) => to.Count > 0 && !to.Any(inside.Contains);
+
+    /// <summary>Whether a solid alone keeps every sample of <paramref name="inside"/> from every one of <paramref name="to"/>.</summary>
+    public bool CutsOff(int owner, IReadOnlySet<int> inside, IReadOnlyCollection<int> to)
+    {
+        if (!MayCutOff(inside, to)) return false;
+        var past = PastSolid(owner, inside);
+        return !to.Any(k => past[k]);
+    }
+
+    /// <summary>The samples got to from <paramref name="inside"/> with this solid alone in the way: the uses of a room whose NPCs reach the same
+    /// ground ask it of the same solids, so it is walked once for each. Kept under this room's own copy of what is in
+    /// <paramref name="inside"/>, never under the caller's set, which the caller may fill again with other samples.</summary>
+    System.Collections.BitArray PastSolid(int owner, IReadOnlySet<int> inside)
+    {
+        int from = StartedFrom(inside);
+        if (_pastSolid.TryGetValue((owner, from), out var known)) return known;
+        WaysWalked++;
+        var seen = new System.Collections.BitArray(_startedFrom[from].Has); var q = new Queue<int>(inside);
+        while (q.Count > 0)
+        {
+            if (InterruptNaming?.Invoke() == true) throw new NpcBudgetStop();   // the time is up in the walk past a solid
+            foreach (var n in StepsPast(q.Dequeue(), owner))
+                if (!seen[n]) { seen[n] = true; q.Enqueue(n); }
+        }
+        return _pastSolid[(owner, from)] = seen;
+    }
+    readonly Dictionary<(int Owner, int From), System.Collections.BitArray> _pastSolid = new();
+
+    /// <summary>The number of the kept copy that holds exactly the samples of <paramref name="inside"/>, compared sample by sample.</summary>
+    int StartedFrom(IReadOnlySet<int> inside)
+    {
+        for (int i = 0; i < _startedFrom.Count; i++)
+        {
+            var (count, has) = _startedFrom[i];
+            if (count == inside.Count && inside.All(k => has[k])) return i;
+        }
+        var copy = new System.Collections.BitArray(_samples.Count);
+        foreach (var k in inside) copy[k] = true;
+        _startedFrom.Add((inside.Count, copy));
+        return _startedFrom.Count - 1;
+    }
+    readonly List<(int Count, System.Collections.BitArray Has)> _startedFrom = new();
+
+    /// <summary>How many walks past one solid were made.</summary>
+    internal int WaysWalked { get; private set; }
 
     /// <summary>What the calibration answers for a collision layer and this walk: a row whose answer holds only under the
     /// conditions of its trials is open for a walk that does not state them.</summary>
@@ -354,12 +657,11 @@ public sealed class AccessNpcGround
 
     /// <summary>The yes/no answers the moves of this walk rest on, and both passes' bodies (an object's joined shape is read over the
     /// wider of the two): part of what saved moves are kept under.</summary>
-    string Solids => _solids ??= Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + WallsStop + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
+    string Solids => _solids ??= Body(AccessPass.Strict) + "|" + Body(AccessPass.Generous) + "|" + (AnyWall ? "every" : string.Join("+", _owners.Keys.Where(o => WallFor(o) == AccessWalkAnswer.Blocked).Order())) + "|" + string.Join(",", _owners.Values.SelectMany(o => o.Layers).Distinct().Order(StringComparer.Ordinal).Select(l => l + "=" + LayerFor(l)));
     string? _solids;
 
     /// <summary>Whether no solid stops this pass, whatever its layer: the body's space is then not searched at all.</summary>
-    bool NoSolidStops(AccessPass pass) => pass == AccessPass.Generous && !(_wallsStop ??= WallsStop);
-    bool? _wallsStop;
+    bool NoSolidStops(AccessPass pass) => pass == AccessPass.Generous && !WallsStop;
 
     /// <summary>What the calibration says of a reference's layers, as one word for a comparison between setups.</summary>
     internal string LayerAnswers(int owner) =>
@@ -382,8 +684,14 @@ public sealed class AccessNpcGround
             ? string.Join(" ", new[] { n.A, n.B, n.C }.Select(v => FormattableString.Invariant($"{MathF.Round(v.X, 1)},{MathF.Round(v.Y, 1)},{MathF.Round(v.Z, 1)}")).Order(StringComparer.Ordinal)) : "?";
     }
 
-    /// <summary>Whether a point lies over an undeleted navmesh triangle (in plan).</summary>
-    public bool OnNavmesh(Vector2 p) => _plan.Contains(p);
+    /// <summary>Whether a point lies over an undeleted navmesh triangle that is between two heights there.</summary>
+    public bool OnNavmesh(Vector2 p, float low, float high) => _plan.Contains(p, low, high);
+
+    /// <summary>Whether a place on a line lies over navmesh a body steps on to from the line, by the same test a landing is judged by.</summary>
+    bool OnNavmesh(Vector3 p, AccessNpcBody body) => _plan.Contains(new Vector2(p.X, p.Y), z => body.StepsUp(MathF.Abs(z - p.Z)));
+
+    /// <summary>The height of a triangle at a point it holds in plan; of an upright one, which has none there, its middle.</summary>
+    internal static float HeightOver(Vector3 a, Vector3 b, Vector3 c, float x, float y) => RouteConnectivity.HeightAt(V(a), V(b), V(c), x, y) ?? (a.Z + b.Z + c.Z) / 3;
     readonly AccessPlanTriangles _plan;
 
     /// <summary>How often the body's space was searched for solids, and how often the ways out of a strip of thin walking ground
@@ -392,26 +700,17 @@ public sealed class AccessNpcGround
     internal int StripExitsBuilt { get; private set; }
 
     /// <summary>How many units of walking ground a solid stands across (the width a NpcWallUnmeasured reason states): its
-    /// footprint's centre line along its longer side, sampled every unit, counted where a navmesh triangle lies under it.</summary>
-    public int WalkingGroundSpan(int owner)
+    /// footprint's centre line along its longer side, sampled every unit, counted where a navmesh triangle lies at its own height:
+    /// from a step under its foot to its top. Null, never 0, where nothing was looked at: its collision has no outline in plan, or is too small for a place a unit apart; 0 where it was
+    /// measured and no navmesh lies under that line: it then reaches the way with a side alone.</summary>
+    public int? WalkingGroundSpan(int owner)
     {
-        var pts = Scene.Collision.Triangles.Where(t => t.Owner == owner).SelectMany(t => new[] { t.A, t.B, t.C }).Select(v => new Vector2(v.X, v.Y)).Distinct().ToList();
-        if (pts.Count < 2) return 0;
-        // the footprint's smallest enclosing rectangle over the directions of its own edges
-        (Vector2 U, float Lo, float Hi, float Lo2, float Hi2)? best = null; float area = float.MaxValue;
-        foreach (var a in pts) foreach (var b in pts)
-        {
-            var d = b - a; if (d.LengthSquared() < 1e-6f) continue;
-            var u = Vector2.Normalize(d); var v = new Vector2(-u.Y, u.X);
-            float lo = pts.Min(p => Vector2.Dot(p, u)), hi = pts.Max(p => Vector2.Dot(p, u)), lo2 = pts.Min(p => Vector2.Dot(p, v)), hi2 = pts.Max(p => Vector2.Dot(p, v));
-            if ((hi - lo) * (hi2 - lo2) < area - 1e-3f) { area = (hi - lo) * (hi2 - lo2); best = (u, lo, hi, lo2, hi2); }
-        }
-        var (bu, blo, bhi, blo2, bhi2) = best!.Value;
-        var bv = new Vector2(-bu.Y, bu.X);
-        if (bhi2 - blo2 > bhi - blo) { (bu, bv) = (bv, -bu); (blo, bhi, blo2, bhi2) = (blo2, bhi2, -bhi, -blo); }
-        float mid = (blo2 + bhi2) / 2; int covered = 0;
-        for (float t = blo + 0.5f; t < bhi; t += 1) if (OnNavmesh(bu * t + bv * mid)) covered++;
-        return covered;
+        if (FootprintOf(owner) is not { } f) return null;
+        int covered = 0, looked = 0;
+        // a search window: the navmesh the object may stand over, from a step under it
+        float low = _owners[owner].Min.Z - Body(AccessPass.Generous).StepUp, high = _owners[owner].Max.Z;
+        for (float t = -f.Along / 2 + 0.5f; t < f.Along / 2; t += 1, looked++) if (OnNavmesh(f.Middle + f.LongWay * t, low, high)) covered++;
+        return looked == 0 ? null : covered;
     }
 
     public AccessNpcBody Body(AccessPass pass) => _body.TryGetValue(pass, out var b) ? b : _body[pass] = AccessNpcBody.Of(_cal, pass, Walker);
@@ -421,7 +720,9 @@ public sealed class AccessNpcGround
     public bool LayerStops(int owner, AccessPass pass)
     {
         if (_portals.Contains(owner) || !_owners.TryGetValue(owner, out var o)) return false;
-        if (NoSolidStops(pass)) return false;
+        if (pass == AccessPass.Generous && WallFor(owner) != AccessWalkAnswer.Blocked) return false;
+        // an answer for this very solid was asked with its layer
+        if (pass == AccessPass.Generous && !AnyWall) return true;
         foreach (var layer in o.Layers)
         {
             var a = LayerFor(layer);
@@ -430,16 +731,8 @@ public sealed class AccessNpcGround
         return false;
     }
 
-    /// <summary>Whether <paramref name="owner"/> stands between <paramref name="inside"/> (a reach of this pass) and walking
-    /// ground beyond it: some sample beside the ground it stops is outside the reach. A solid the reach goes round (an object in
-    /// a corner) separates nothing.</summary>
-    public bool Separates(int owner, IReadOnlySet<int> inside, AccessPass pass)
-    {
-        // a solid stops a body only where its own triangles meet the body's column
-        IEnumerable<int> beside = SamplesBeside(owner, pass);
-        var under = beside.Where(k => StoppersAt(_samples[k].P, pass, null, unread: false).Contains(owner)).ToHashSet();
-        return under.SelectMany(Neighbours).Any(n => !under.Contains(n) && !inside.Contains(n));
-    }
+    /// <summary>Whether the generous body meets a solid; where it meets none in the room, whether the solid's layer is settled.</summary>
+    bool Met(int owner) => AnyWall || !WallsStop ? LayerSettled(owner) : LayerStops(owner, AccessPass.Generous);
 
     /// <summary>Whether the calibration settles that a reference's collision stops an NPC by its layers.</summary>
     bool LayerSettled(int owner) => _owners.TryGetValue(owner, out var o) && !_portals.Contains(owner)
@@ -481,15 +774,26 @@ public sealed class AccessNpcGround
 
     /// <summary>The runs of joined collision a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>:
     /// the triangles in the vertical sheet over the line between them (a full-width cut), from the lower end's feet to the
-    /// body's top, each clipped to the line's thin strip and joined as <see cref="RunsAt"/> joins them.</summary>
-    public IReadOnlyList<AccessBodyRun> RunsAlong(Vector3 a, Vector3 b, AccessPass pass, int? except = null)
+    /// body's top, each clipped to the line's thin strip and joined as <see cref="RunsAt"/> joins them. The strict body also takes its
+    /// full width with it: what stands beside the line, between its two ends, stops it as it would at an end. That only ever adds a stop
+    /// for the strict body, so whatever it can do the generous body still can.</summary>
+    public IReadOnlyList<AccessBodyRun> RunsAlong(Vector3 a, Vector3 b, AccessPass pass, int? except = null) =>
+        RunsOver(a, b, pass, except, pass == AccessPass.Strict ? Body(pass).Radius : 0);
+
+    /// <summary>The runs on the bare line from <paramref name="a"/> to <paramref name="b"/>, for measuring how far off a solid is: no body is taken
+    /// along it, so what stands beside the line is not met.</summary>
+    public IReadOnlyList<AccessBodyRun> RunsOnLine(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => RunsOver(a, b, pass, except, 0);
+
+    IReadOnlyList<AccessBodyRun> RunsOver(Vector3 a, Vector3 b, AccessPass pass, int? except, float side, bool pieces = false)
     {
         if (NoSolidStops(pass)) return [];
         const float w = 1e-3f;
         float feet = MathF.Min(a.Z, b.Z);
         Vector2 a2 = new(a.X, a.Y), b2 = new(b.X, b.Y);
         SpaceSearches++; _work[pass].BodyTests++;
-        var hits = Scene.Collision.Sheet(a2, b2, w, feet, MathF.Max(High(feet, Body(AccessPass.Strict)), High(feet, Body(AccessPass.Generous))));
+        float wide = MathF.Max(side, w);
+        // the whole height of what stands there where its faces are asked for: a body's own height would drop a face, or not, by how the object is cut into triangles
+        var hits = Scene.Collision.Sheet(a2, b2, wide, feet, pieces ? float.MaxValue : MathF.Max(High(feet, Body(AccessPass.Strict)), High(feet, Body(AccessPass.Generous))));
         var d = b2 - a2;
         Vector2[] strip;
         if (d.LengthSquared() < 1e-8f) strip = [new(a.X - w, a.Y - w), new(a.X + w, a.Y - w), new(a.X + w, a.Y + w), new(a.X - w, a.Y + w)];
@@ -498,7 +802,11 @@ public sealed class AccessNpcGround
             var u = Vector2.Normalize(d) * w; var n = new Vector2(-u.Y, u.X);
             strip = [a2 - u - n, b2 + u - n, b2 + u + n, a2 - u + n];
         }
-        return Runs(hits, strip, null, feet, pass, except, [a with { Z = feet }, b with { Z = feet }]);
+        Vector3[] stands = [a with { Z = feet }, b with { Z = feet }];
+        var runs = Runs(hits, strip, null, feet, pass, except, stands, pieces);
+        if (wide == w || d.LengthSquared() < 1e-8f || runs.Any(r => r.Stops)) return runs;
+        var off = Vector2.Normalize(new Vector2(-d.Y, d.X)) * wide;
+        return [.. runs, .. Runs(hits, [a2 - off, b2 - off, b2 + off, a2 + off], null, feet, pass, except, stands).Where(r => r.Stops)];
     }
 
     /// <summary>How far round a place an object's joined shape is read to tell whether it stands on the floor or floats: the widest
@@ -519,7 +827,7 @@ public sealed class AccessNpcGround
     /// generous body's, its ends are no wider, and both read one and the same lowest point; where the strict body joins solids of
     /// a layer the calibration holds open (which the generous body does not meet), the shapes without those solids are judged as
     /// well, so such a solid can only close a way for it, never open one.</summary>
-    IReadOnlyList<AccessBodyRun> Runs(List<AccessHit> hits, Vector2[] round, Vector2[]? own, float feet, AccessPass pass, int? except, Vector3[] stands)
+    IReadOnlyList<AccessBodyRun> Runs(List<AccessHit> hits, Vector2[] round, Vector2[]? own, float feet, AccessPass pass, int? except, Vector3[] stands, bool pieces = false)
     {
         var parts = new List<Part>(); bool open = false;
         foreach (var h in hits)
@@ -530,16 +838,16 @@ public sealed class AccessNpcGround
             if (poly.Length == 0) continue;
             var lo = new Vector2(poly.Min(v => v.X), poly.Min(v => v.Y)); var hi = new Vector2(poly.Max(v => v.X), poly.Max(v => v.Y));
             parts.Add(new Part(h.Triangle, t.Owner, poly, poly.Min(v => v.Z), poly.Max(v => v.Z), lo, hi));
-            open |= pass == AccessPass.Strict && !LayerSettled(t.Owner);
+            open |= pass == AccessPass.Strict && !Met(t.Owner);
         }
-        var runs = Joined(parts, own, feet, pass, stands);
+        var runs = Joined(parts, own, feet, pass, stands, pieces);
         if (!open) return runs;
-        foreach (var r in Joined(parts.Where(p => LayerSettled(p.Owner)).ToList(), own, feet, pass, stands))
+        foreach (var r in Joined(parts.Where(p => Met(p.Owner)).ToList(), own, feet, pass, stands, pieces))
             if (r.Stops && !runs.Any(x => x.Stops && r.Parts.All(q => x.Parts.Any(y => y.Owner == q.Owner)))) runs.Add(r);
         return runs;
     }
 
-    List<AccessBodyRun> Joined(List<Part> parts, Vector2[]? own, float feet, AccessPass pass, Vector3[] stands)
+    List<AccessBodyRun> Joined(List<Part> parts, Vector2[]? own, float feet, AccessPass pass, Vector3[] stands, bool pieces = false)
     {
         var body = Body(pass);
         var up = Enumerable.Range(0, parts.Count).ToArray();
@@ -548,7 +856,7 @@ public sealed class AccessNpcGround
             for (int j = i + 1; j < parts.Count; j++)
                 if (Find(i) != Find(j) && Joins(parts[i], parts[j])) up[Find(i)] = Find(j);
         var runs = new List<AccessBodyRun>();
-        float high = High(feet, body);
+        float high = pieces ? float.MaxValue : High(feet, body);
         foreach (var g in Enumerable.Range(0, parts.Count).GroupBy(Find).OrderBy(g => g.Min()))
         {
             var shape = g.Select(k => parts[k]).ToList();
@@ -565,13 +873,13 @@ public sealed class AccessNpcGround
             float under = ps.Min(x => x.Lo), top = ps.Max(x => x.Hi), lowest = shape.Min(x => x.Lo);
             // over a top too deep to see its sides from, the generous body reads whether it is over a solid that goes down past
             // its feet: whether an NPC climbs such a top is not known, so no loss is claimed from it
-            if (pass == AccessPass.Generous && lowest - feet > body.FloatWall && stands.Any(p => Within(shape, p))) lowest = feet;
+            if (pass == AccessPass.Generous && body.Floats(lowest - feet) && stands.Any(p => Within(shape, p))) lowest = feet;
             bool stops = body.Stops(under, top, feet, lowest);
-            bool floating = lowest - feet > body.FloatWall;
+            bool floating = body.Floats(lowest - feet);
             // the objects named: for a floating run every object of it; else those with a part whose own top is above the step
-            var named = !stops ? [] : ps.Where(x => floating || x.Hi - feet > body.StepUp).Select(x => x.Owner).Distinct().Order().ToList();
+            var named = !stops ? [] : ps.Where(x => floating || !body.StepsUp(x.Hi - feet)).Select(x => x.Owner).Distinct().Order().ToList();
             runs.Add(new AccessBodyRun(under, top, stops, named,
-                ps.GroupBy(x => x.Owner).Select(o => new AccessRunPart(o.Key, o.Min(x => x.Lo), o.Max(x => x.Hi))).OrderBy(x => x.Owner).ToList()));
+                ps.GroupBy(x => x.Owner).Select(o => new AccessRunPart(o.Key, o.Min(x => x.Lo), o.Max(x => x.Hi))).OrderBy(x => x.Owner).ToList()) { Pieces = pieces ? ps.Select(x => new AccessRunPiece(x.Owner, x.Poly)).ToList() : [] });
         }
         return runs;
     }
@@ -660,6 +968,27 @@ public sealed class AccessNpcGround
             foreach (var u in UnreadAt(p, Body(pass).Radius)) yield return u;
     }
 
+    /// <summary>The references a strict body at <paramref name="p"/> has standing in its own space: of each run that stops it otherwise than for want
+    /// of head room, the parts the generous body does not walk under. With no head room measured the strict body has no upper end, so what hangs
+    /// thousands of units over the place stops it too; that is a question of head room, and never what a start is inside of. An object
+    /// that only hangs over the place itself is standing there all the same where it reaches down into the body on a line to one of
+    /// <paramref name="to"/>: a closed box over the start shows only its lid there (<see cref="HeadRoomAtStart"/>).</summary>
+    public IEnumerable<int> StandingAt(Vector3 p, IReadOnlyList<Vector3> to, int? except = null)
+    {
+        var generous = Body(AccessPass.Generous);
+        var here = RunsAt(p, AccessPass.Strict, except).Where(r => r.Stops).ToList();
+        foreach (var r in here.Where(r => !HeadRoomOnly(r, p.Z)))
+        {
+            var low = r.Parts.Where(q => r.Named.Contains(q.Owner) && !generous.WalksUnder(q.Underside - p.Z)).Select(q => q.Owner).Distinct().ToList();
+            foreach (var o in low.Count > 0 ? low : r.Named) yield return o;
+        }
+        var over = here.Where(r => HeadRoomOnly(r, p.Z)).SelectMany(r => r.Named).ToHashSet();
+        if (over.Count == 0) yield break;
+        foreach (var (r, feet) in to.SelectMany(n => StrictRunsOn(p, n, except)))
+            if (r.Stops && !HeadRoomOnly(r, feet))
+                foreach (var q in r.Parts) if (over.Contains(q.Owner) && !generous.WalksUnder(q.Underside - feet)) yield return q.Owner;
+    }
+
     // ---- head room (plan 13.39 (2)) -------------------------------------------------------------------------------------------
 
     /// <summary>Whether a run that stops the strict body stops it only for want of head room: the generous body walks under it.
@@ -696,16 +1025,64 @@ public sealed class AccessNpcGround
     /// the body's own column at the start stops it only for want of head room, a line stopped otherwise counts against the head
     /// room only where one of those same objects reaches down into the body there (a closed box over the start, seen from
     /// inside as its lid, is an obstruction; a trophy whose own part stays high over the line is not).</summary>
-    public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except = null)
+    public (int Owner, float Height)? HeadRoomAtStart(Vector3 p, IEnumerable<Vector3> to, int? except, bool getsOut)
     {
         var here = RunsAt(p, AccessPass.Strict, except).Select(r => (r, p.Z)).ToList();
-        var lines = to.SelectMany(n => StrictRunsOn(p, n, except)).ToList();
+        var each = to.Select(n => StrictRunsOn(p, n, except).ToList()).ToList();
+        var lines = each.SelectMany(x => x).ToList();
         if (HeadRoom(here.Concat(lines)) is { } both) return both;
+        // a start needs one line, not all of them: where one is stopped by nothing but want of head room, a wall beside another is no obstruction,
+        // though it is one object with the ceiling (a room's wall and ceiling are one mesh). Of such lines, the one with the most head room
+        // (only where the body gets out by it: inside a hollow object a line to another place inside shows its lid alone)
+        if (getsOut && WalksOff(p, to, except) && each.Select(HeadRoom).Where(x => x is not null).OrderByDescending(x => x!.Value.Height).FirstOrDefault() is { } most) return most;
         if (!here.Any(x => x.r.Stops) || HeadRoom(here) is not { } hung) return null;
         var over = here.Where(x => x.r.Stops).SelectMany(x => x.r.Named).ToHashSet();
         var generous = Body(AccessPass.Generous);
         return lines.Any(x => x.Item1.Stops && !HeadRoomOnly(x.Item1, x.Item2)
                               && x.Item1.Parts.Any(q => over.Contains(q.Owner) && !generous.WalksUnder(q.Underside - x.Item2))) ? null : hung;
+    }
+
+    /// <summary>Whether an NPC at <paramref name="p"/> can walk clear of the place it stands on (its own width and a raster square away) with
+    /// nothing but head room in question all the way, and without crossing what it is under: inside a crate it cannot, however low the
+    /// crate's sides are, while in a room whose wall and ceiling are one object it can.</summary>
+    bool WalksOff(Vector3 p, IEnumerable<Vector3> to, int? except)
+    {
+        var over = RunsAt(p, AccessPass.Strict, except).Where(r => r.Stops).SelectMany(r => r.Named).ToHashSet();
+        bool Open(Vector3 a, Vector3 b) => !Scene.Collision.Sheet(new(a.X, a.Y), new(b.X, b.Y), 1e-3f, MathF.Max(a.Z, b.Z) + 1, MathF.Max(a.Z, b.Z) + AccessNpcBody.StandingUnit)
+                                                 .Any(h => over.Contains(Scene.Collision.Triangles[h.Triangle].Owner) && Low(h.Triangle, MathF.Max(a.Z, b.Z)))
+                                           && !StrictRunsOn(a, b, except).Any(x => x.Item1.Stops && !HeadRoomOnly(x.Item1, x.Item2));
+        // a side of it, not its lid: a face that comes down to within a step of the feet
+        bool Low(int t, float feet) { var x = Scene.Collision.Triangles[t]; return MathF.Min(x.A.Z, MathF.Min(x.B.Z, x.C.Z)) <= feet + Step; }
+        float off = 2 * Body(AccessPass.Strict).Radius + Step;
+        var seen = to.Where(n => Open(p, n)).SelectMany(n => Near(n, 1, 1)).ToHashSet(); var q = new Queue<int>(seen);
+        while (q.TryDequeue(out var k))
+        {
+            var s = _samples[k].P;
+            if (Vector2.Distance(new(s.X, s.Y), new(p.X, p.Y)) >= off) return true;
+            foreach (var n in Neighbours(k))
+                if (!seen.Contains(n) && MayStep(k, n, AccessPass.Generous) && MathF.Abs(_samples[n].P.Z - s.Z) <= Step && Open(s, _samples[n].P)) { seen.Add(n); q.Enqueue(n); }
+        }
+        return false;
+    }
+
+    /// <summary>What cuts the lines from a start to the samples round it, where no line is clear: a line on which nothing but want of head
+    /// room stops the strict body is a question of head room (the lowest such solid, with its height); where every line has a solid
+    /// standing in it, the one on the line to the nearest sample. Null where some line is clear.</summary>
+    public (int Owner, float? HeadRoom)? CutsStart(Vector3 p, IEnumerable<Vector3> to, int? except = null)
+    {
+        (int Owner, float? HeadRoom)? room = null, solid = null;
+        foreach (var n in to.OrderBy(n => Vector3.DistanceSquared(n, p)))
+        {
+            var runs = StrictRunsOn(p, n, except).Where(x => x.Item1.Stops).ToList();
+            if (runs.Count == 0)
+            {
+                if (UnreadAt(n, Body(AccessPass.Strict).Radius).FirstOrDefault(-1) is var u && u < 0) return null;
+                solid ??= (u, null);
+            }
+            else if (HeadRoom(runs) is { } h) { if (room is null || h.Height < room.Value.HeadRoom) room = (h.Owner, h.Height); }
+            else solid ??= (runs.First(x => !HeadRoomOnly(x.Item1, x.Item2)).Item1.Named[0], null);
+        }
+        return room ?? solid;
     }
 
     /// <summary>Where a strict reach (<paramref name="inside"/>) ends: of the steps out of it the links and the step allow, those
@@ -724,19 +1101,44 @@ public sealed class AccessNpcGround
         return best;
     }
 
+    /// <summary>Unread shapes whose known bounds the strict body meets anywhere on the leg from <paramref name="a"/> to <paramref name="b"/>: the
+    /// legs from a start to the samples of its triangle are long, and a thin shape can stand between two ends that are both clear of it.</summary>
+    IEnumerable<int> UnreadAlong(Vector3 a, Vector3 b, float radius)
+    {
+        foreach (var (unread, min, max) in UnreadBounds)
+        {
+            if (max.Z <= MathF.Min(a.Z, b.Z)) continue;
+            float from = 0, to = 1;
+            if (Within(a.X, b.X, min.X - radius, max.X + radius) && Within(a.Y, b.Y, min.Y - radius, max.Y + radius)) yield return unread;
+            // the part of the leg between two sides of the bounds
+            bool Within(float p, float q, float low, float high)
+            {
+                if (p == q) return p >= low && p <= high;
+                float s = (low - p) / (q - p), e = (high - p) / (q - p);
+                from = MathF.Max(from, MathF.Min(s, e)); to = MathF.Min(to, MathF.Max(s, e));
+                return from <= to;
+            }
+        }
+    }
+
     /// <summary>Unread shapes whose known bounds the strict body at <paramref name="p"/> meets (plan 2.4: the strict pass blocks
     /// an unread shape's whole bounds).</summary>
     public IEnumerable<int> UnreadAt(Vector3 p, float radius)
     {
-        foreach (var u in Scene.Unread)
+        foreach (var (unread, min, max) in UnreadBounds)
         {
-            if (u.KnownBounds is not { } kb) continue;
-            var r = Scene.Refs[u.Ref];
-            var w = SpatialOverlap.ToWorld(kb, r.Position, r.Rotation, r.Scale);
-            if (w.Max.Z <= p.Z || p.X < w.Min.X - radius || p.X > w.Max.X + radius || p.Y < w.Min.Y - radius || p.Y > w.Max.Y + radius) continue;
-            yield return u.Ref;
+            if (max.Z <= p.Z || p.X < min.X - radius || p.X > max.X + radius || p.Y < min.Y - radius || p.Y > max.Y + radius) continue;
+            yield return unread;
         }
     }
+
+    /// <summary>Where the known bounds of each object without a readable model lie in the room.</summary>
+    IReadOnlyList<(int Ref, Vector3 Min, Vector3 Max)> UnreadBounds => _unreadBounds ??= Scene.Unread.Where(u => u.KnownBounds is not null).Select(u =>
+    {
+        var at = Scene.Refs[u.Ref]; var w = SpatialOverlap.ToWorld(u.KnownBounds!.Value, at.Position, at.Rotation, at.Scale);
+        return (u.Ref, new Vector3(w.Min.X, w.Min.Y, w.Min.Z), new Vector3(w.Max.X, w.Max.Y, w.Max.Z));
+    }).ToList();
+    IReadOnlyList<(int Ref, Vector3 Min, Vector3 Max)>? _unreadBounds;
 
     /// <summary>The references a body of this pass meets moving from <paramref name="a"/> to <paramref name="b"/>: those named
     /// by a stopping run of the cut along the move (<see cref="RunsAlong"/>), plus, in the strict pass, the body's column at both
@@ -744,11 +1146,14 @@ public sealed class AccessNpcGround
     public IEnumerable<int> StoppersOn(Vector3 a, Vector3 b, AccessPass pass, int? except = null, bool unread = true)
     {
         var seen = new HashSet<int>();
-        foreach (var o in RunsAlong(a, b, pass, except).Where(r => r.Stops).SelectMany(r => r.Named))
-            if (seen.Add(o)) yield return o;
+        foreach (var o in StoppersBetween(a, b, pass, except, unread)) if (seen.Add(o)) yield return o;
         if (pass == AccessPass.Strict)
             foreach (var o in StoppersAt(a, pass, except, unread).Concat(StoppersAt(b, pass, except, unread))) if (seen.Add(o)) yield return o;
     }
+
+    /// <summary>What a body of this pass meets on the leg between two places it stands at: the one owner of that question, for the room table and for every walk.</summary>
+    IEnumerable<int> StoppersBetween(Vector3 a, Vector3 b, AccessPass pass, int? except, bool unread) =>
+        RunsAlong(a, b, pass, except).Where(r => r.Stops).SelectMany(r => r.Named).Concat(unread && pass == AccessPass.Strict ? UnreadAlong(a, b, Body(pass).Radius) : []);
 
     /// <summary>Whether a body may stand on each sample, each tested when it is first asked for.</summary>
     sealed class Footing(int samples, Func<int, bool> stands)
@@ -892,7 +1297,7 @@ public sealed class AccessNpcGround
         var s = _samples[k];
         foreach (var t in _adj![s.Tri].Append(s.Tri))
             if (_comp!.TryGetValue(t, out var c) && c == id && _stored[t].Centroid is var to
-                && MathF.Abs(to.Z - s.P.Z) <= Body(pass).StepUp && !StoppersOn(s.P, to, pass, null, unread).Any()) return true;
+                && Body(pass).StepsUp(MathF.Abs(to.Z - s.P.Z)) && !StoppersOn(s.P, to, pass, null, unread).Any()) return true;
         return false;
     }
 
@@ -913,7 +1318,7 @@ public sealed class AccessNpcGround
                 if (!_byTri!.TryGetValue(other, out var there)) continue;
                 var from = _stored[thin].Centroid;
                 foreach (var n in there)
-                    if (ok[n] && !seen.Contains(n) && MathF.Abs(_samples[n].P.Z - from.Z) <= Body(pass).StepUp && !StoppersOn(from, _samples[n].P, pass, null, unread).Any())
+                    if (ok[n] && !seen.Contains(n) && Body(pass).StepsUp(MathF.Abs(_samples[n].P.Z - from.Z)) && !StoppersOn(from, _samples[n].P, pass, null, unread).Any())
                     { seen.Add(n); res.Add(n); }
             }
         return _exits[(id, pass, unread)] = res;
@@ -921,20 +1326,32 @@ public sealed class AccessNpcGround
 
     /// <summary>The narrowest width, in units, a body passes through strip <paramref name="strip"/> from the triangles of
     /// <paramref name="fromTris"/> to those of <paramref name="toTris"/>: twice the largest clearance (distance to the edge of
-    /// the walking ground) that can be kept all the way, found on a quarter-unit grid inside the strip.</summary>
-    public float StripWidth(int strip, IReadOnlySet<NavGraph.TriRef> fromTris, IReadOnlySet<NavGraph.TriRef> toTris)
+    /// the walking ground) that can be kept all the way, found on a quarter-unit grid inside the strip. Null, never a number, where the
+    /// search does not get through or finds no edge to measure from.</summary>
+    public float? StripWidth(int strip, IReadOnlySet<NavGraph.TriRef> fromTris, IReadOnlySet<NavGraph.TriRef> toTris)
     {
         Strips();
         const float g = 0.25f;
         var (tris, _) = _comps![strip];
-        // the walking ground's own edge: every triangle side no other undeleted triangle shares
-        var count = new Dictionary<(Vector2, Vector2), int>();
-        static Vector2 R(Vector3 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2));
-        static (Vector2, Vector2) E(Vector3 p, Vector3 q) { var a = R(p); var b = R(q); return a.X < b.X || (a.X == b.X && a.Y <= b.Y) ? (a, b) : (b, a); }
-        foreach (var n in _stored.Values) foreach (var e in new[] { E(n.A, n.B), E(n.B, n.C), E(n.C, n.A) }) count[e] = count.GetValueOrDefault(e) + 1;
+        // the walking ground's own edge: every triangle side beyond which none of the triangles the strip is joined to goes on (by one navmesh record or
+        // a stored link). A copy in a record nothing links to, or a floor over or under it, is no way on and makes no side an inner one
+        var joined = new HashSet<NavGraph.TriRef>(tris); var ahead = new Queue<NavGraph.TriRef>(joined);
+        while (ahead.TryDequeue(out var t))
+            foreach (var o in _adj![t].Concat(_stored[t].Links.Select(l => l.To)))
+                if (_stored.TryGetValue(o, out var on) && (o.Mesh == t.Mesh || _stored[t].Links.Any(l => l.To == o) || on.Links.Any(l => l.To == t)) && joined.Add(o)) ahead.Enqueue(o);
+        var sides = new Dictionary<(Vector3, Vector3), int>();
+        static Vector3 R(Vector3 v) => new(MathF.Round(v.X, 2), MathF.Round(v.Y, 2), MathF.Round(v.Z, 2));
+        static bool First(Vector3 a, Vector3 b) => a.X != b.X ? a.X < b.X : a.Y != b.Y ? a.Y < b.Y : a.Z <= b.Z;
+        foreach (var n in joined.Select(t => _stored[t]))
+            foreach (var (one, two, r) in new[] { (R(n.A), R(n.B), n.C), (R(n.B), R(n.C), n.A), (R(n.C), R(n.A), n.B) })
+            {
+                var (a, b) = First(one, two) ? (one, two) : (two, one);
+                // which side of the edge its triangle lies on: two triangles on one side of it are one over the other, not a way on
+                sides[(a, b)] = sides.GetValueOrDefault((a, b)) | ((b.X - a.X) * (r.Y - a.Y) - (b.Y - a.Y) * (r.X - a.X) >= 0 ? 1 : 2);
+            }
         var lo = new Vector2(tris.Min(t => MathF.Min(_stored[t].A.X, MathF.Min(_stored[t].B.X, _stored[t].C.X))), tris.Min(t => MathF.Min(_stored[t].A.Y, MathF.Min(_stored[t].B.Y, _stored[t].C.Y))));
         var hi = new Vector2(tris.Max(t => MathF.Max(_stored[t].A.X, MathF.Max(_stored[t].B.X, _stored[t].C.X))), tris.Max(t => MathF.Max(_stored[t].A.Y, MathF.Max(_stored[t].B.Y, _stored[t].C.Y))));
-        var border = count.Where(c => c.Value == 1).Select(c => c.Key)
+        var border = sides.Where(c => c.Value != 3).Select(c => c.Key)
                           .Where(e => MathF.Max(e.Item1.X, e.Item2.X) >= lo.X - 4 * Step && MathF.Min(e.Item1.X, e.Item2.X) <= hi.X + 4 * Step
                                    && MathF.Max(e.Item1.Y, e.Item2.Y) >= lo.Y - 4 * Step && MathF.Min(e.Item1.Y, e.Item2.Y) <= hi.Y + 4 * Step).ToList();
         static float SegDist(Vector2 p, Vector2 a, Vector2 b)
@@ -943,42 +1360,199 @@ public sealed class AccessNpcGround
             float t = l <= 0 ? 0 : Math.Clamp(Vector2.Dot(p - a, d) / l, 0, 1);
             return Vector2.Distance(p, a + d * t);
         }
-        static float TriDist(Vector2 p, NavGraph.Node n) =>
-            Inside(n, p.X, p.Y) ? 0 : MathF.Min(SegDist(p, new(n.A.X, n.A.Y), new(n.B.X, n.B.Y)), MathF.Min(SegDist(p, new(n.B.X, n.B.Y), new(n.C.X, n.C.Y)), SegDist(p, new(n.C.X, n.C.Y), new(n.A.X, n.A.Y))));
-        var clear = new Dictionary<(int, int), float>();
-        var start = new List<(int, int)>(); var goal = new HashSet<(int, int)>();
-        var near = tris.SelectMany(t => _adj![t]).Concat(tris).Distinct().ToList();
+        // an edge ends the ground only where it is at the way's own height, within the step an NPC takes: not one of a floor over or under it
+        float up = Body(AccessPass.Generous).StepUp;   // a search window, not a reach
+        float EdgeAt(Vector2 p, float z, Vector3 a, Vector3 b)
+        {
+            Vector2 from = new(a.X, a.Y), d = new Vector2(b.X, b.Y) - from; float l = d.LengthSquared();
+            // the part of the edge within that height, in shares of its length, and the point of that part nearest to the way
+            float lo = 0, hi = 1, rise = b.Z - a.Z;
+            if (MathF.Abs(rise) < 1e-3f) { if (MathF.Abs(a.Z - z) > up) return float.PositiveInfinity; }
+            else
+            {
+                float s = (z - up - a.Z) / rise, t = (z + up - a.Z) / rise;
+                lo = MathF.Max(0, MathF.Min(s, t)); hi = MathF.Min(1, MathF.Max(s, t));
+                if (lo > hi) return float.PositiveInfinity;
+            }
+            return Vector2.Distance(p, from + d * (l <= 0 ? 0 : Math.Clamp(Vector2.Dot(p - from, d) / l, lo, hi)));
+        }
+        // the rise from a place to the next, a spacing on: more than the steepest ground a body stands on has
+        const float climb = 2;
+        // whether the triangle holds the place, or comes within one spacing of it, at the place's own height
+        bool At(Vector2 p, float z, NavGraph.TriRef on, NavGraph.TriRef t)
+        {
+            if (t != on && Over(on, t)) return false;
+            var n = _stored[t];
+            if (Inside(n, p.X, p.Y)) return MathF.Abs(HeightIn(t, p.X, p.Y) - z) <= climb;
+            foreach (var (a, b) in new[] { (n.A, n.B), (n.B, n.C), (n.C, n.A) })
+            {
+                Vector2 from = new(a.X, a.Y), d = new Vector2(b.X, b.Y) - from; float l = d.LengthSquared(), share = l <= 0 ? 0 : Math.Clamp(Vector2.Dot(p - from, d) / l, 0, 1);
+                if (Vector2.Distance(p, from + d * share) <= g && MathF.Abs(a.Z + (b.Z - a.Z) * share - z) <= climb) return true;
+            }
+            return false;
+        }
+        // whether two triangles cover some of the same ground in plan, at whatever heights: no line parts them with less than a hundredth of a unit of overlap,
+        // so ones that share only a side or a corner do not. One folded back over the other is no way on from it, however little they lie apart near the
+        // fold. Triangles of two navmeshes count only where they share a side: linked navmeshes often overlap without one, and that is a real way on
+        bool Over(NavGraph.TriRef one, NavGraph.TriRef two)
+        {
+            const float slack = 0.01f;
+            if (one.Mesh != two.Mesh && Corners(one).Intersect(Corners(two)).Count() < 2) return false;
+            Vector2[] a = Plan(one), b = Plan(two);
+            return !Apart(a, b) && !Apart(b, a);
+            IEnumerable<Vector3> Corners(NavGraph.TriRef t) => [R(_stored[t].A), R(_stored[t].B), R(_stored[t].C)];
+            Vector2[] Plan(NavGraph.TriRef t) { var n = _stored[t]; return [new(n.A.X, n.A.Y), new(n.B.X, n.B.Y), new(n.C.X, n.C.Y)]; }
+            // one of the first one's sides, or a line square to it, has the two triangles on its two sides
+            bool Apart(Vector2[] x, Vector2[] y)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    var d = x[(k + 1) % 3] - x[k];
+                    if (d.LengthSquared() < 1e-6f) continue;
+                    var across = Vector2.Normalize(new Vector2(-d.Y, d.X));
+                    if (MathF.Min(x.Max(v => Vector2.Dot(v, across)), y.Max(v => Vector2.Dot(v, across))) - MathF.Max(x.Min(v => Vector2.Dot(v, across)), y.Min(v => Vector2.Dot(v, across))) <= slack) return true;
+                }
+                return false;
+            }
+        }
+        // a place is a square of the grid ON one triangle: where the way passes over itself the same square is two places
+        var clear = new Dictionary<(NavGraph.TriRef T, int I, int J), (float Room, float Z)>();
+        var start = new List<(NavGraph.TriRef T, int I, int J)>(); var goal = new HashSet<(NavGraph.TriRef T, int I, int J)>();
         foreach (var t in tris)
         {
             var n = _stored[t];
             for (int i = (int)MathF.Floor(MathF.Min(n.A.X, MathF.Min(n.B.X, n.C.X)) / g); i * g <= MathF.Max(n.A.X, MathF.Max(n.B.X, n.C.X)); i++)
                 for (int j = (int)MathF.Floor(MathF.Min(n.A.Y, MathF.Min(n.B.Y, n.C.Y)) / g); j * g <= MathF.Max(n.A.Y, MathF.Max(n.B.Y, n.C.Y)); j++)
                 {
-                    if (clear.ContainsKey((i, j)) || !Inside(n, i * g, j * g)) continue;
+                    if (!Inside(n, i * g, j * g)) continue;
                     var p = new Vector2(i * g, j * g);
-                    clear[(i, j)] = border.Count == 0 ? float.PositiveInfinity : border.Min(e => SegDist(p, e.Item1, e.Item2));
-                    if (near.Any(x => fromTris.Contains(x) && TriDist(p, _stored[x]) <= g)) start.Add((i, j));
-                    if (near.Any(x => toTris.Contains(x) && TriDist(p, _stored[x]) <= g)) goal.Add((i, j));
+                    float z = HeightIn(t, p.X, p.Y);
+                    clear[(t, i, j)] = (border.Select(e => EdgeAt(p, z, e.Item1, e.Item2)).DefaultIfEmpty(float.PositiveInfinity).Min(), z);
+                    // it lies at the mouth only where its own triangle, or one joined to it, is the ground come from or gone to
+                    if (_adj![t].Append(t).Any(x => fromTris.Contains(x) && At(p, z, t, x))) start.Add((t, i, j));
+                    if (_adj![t].Append(t).Any(x => toTris.Contains(x) && At(p, z, t, x))) goal.Add((t, i, j));
                 }
         }
+        // the triangles a way goes on to from a triangle: those joined to it or round one of its corners, and past any too small to hold a place
+        var holds = clear.Keys.Select(k => k.T).ToHashSet();
+        var corners = tris.SelectMany(t => new[] { _stored[t].A, _stored[t].B, _stored[t].C }.Select(v => (At: R(v), T: t))).ToLookup(x => x.At, x => x.T);
+        var onTo = new Dictionary<NavGraph.TriRef, List<NavGraph.TriRef>>();
+        List<NavGraph.TriRef> OnTo(NavGraph.TriRef t)
+        {
+            if (onTo.TryGetValue(t, out var known)) return known;
+            var met = new HashSet<NavGraph.TriRef> { t }; var ways = new Queue<NavGraph.TriRef>(); ways.Enqueue(t);
+            while (ways.TryDequeue(out var x))
+                foreach (var y in _adj![x].Where(y => _comp!.TryGetValue(y, out int c) && c == strip)
+                                          .Concat(new[] { _stored[x].A, _stored[x].B, _stored[x].C }.SelectMany(v => corners[R(v)])))
+                    if (met.Add(y) && !holds.Contains(y)) ways.Enqueue(y);
+            return onTo[t] = met.Where(y => holds.Contains(y) && (y == t || !Over(t, y))).ToList();
+        }
         // the widest path (the largest clearance kept all the way) from the start points to the goal points
-        var best = new Dictionary<(int, int), float>();
-        var q = new PriorityQueue<(int, int), float>();
-        foreach (var p in start) { best[p] = clear[p]; q.Enqueue(p, -clear[p]); }
+        var best = new Dictionary<(NavGraph.TriRef T, int I, int J), float>();
+        var q = new PriorityQueue<(NavGraph.TriRef T, int I, int J), float>();
+        foreach (var p in start) { best[p] = clear[p].Room; q.Enqueue(p, -clear[p].Room); }
         while (q.TryDequeue(out var p, out var negW))
         {
             float w = -negW;
             if (w < best[p]) continue;
-            if (goal.Contains(p)) return 2 * w;
-            for (int di = -1; di <= 1; di++) for (int dj = -1; dj <= 1; dj++)
-            {
-                var m = (p.Item1 + di, p.Item2 + dj);
-                if ((di == 0 && dj == 0) || !clear.TryGetValue(m, out var c)) continue;
-                float nw = MathF.Min(w, c);
-                if (nw > best.GetValueOrDefault(m, -1)) { best[m] = nw; q.Enqueue(m, -nw); }
-            }
+            // the longest move is to the next place aslant, g times the root of 2. If it goes over an edge, one of its two ends is within half of that of the
+            // edge. So only where every place keeps more room than that has the search surely gone over none; with less it is not a width
+            if (goal.Contains(p)) return float.IsFinite(w) && w > g / MathF.Sqrt(2) ? 2 * w : null;
+            foreach (var t in OnTo(p.T))
+                for (int di = -1; di <= 1; di++) for (int dj = -1; dj <= 1; dj++)
+                {
+                    var m = (t, p.I + di, p.J + dj);
+                    if (m == p || !clear.TryGetValue(m, out var c) || MathF.Abs(c.Z - clear[p].Z) > climb) continue;
+                    float nw = MathF.Min(w, c.Room);
+                    if (nw > best.GetValueOrDefault(m, -1)) { best[m] = nw; q.Enqueue(m, -nw); }
+                }
         }
-        return 0;
+        return null;
+    }
+
+    /// <summary>One object without a readable model on each way that gets there but for such objects, the shortest way's first; each next way is
+    /// looked for with the objects already found walked as walls. One object: every way found passes it. Several: no one of them is on all.</summary>
+    public IReadOnlyList<int> UnreadOnTheWays(IReadOnlySet<int> inside, IReadOnlyList<(IReadOnlySet<int> Ground, Vector3 Stand)> ends, int? except)
+    {
+        var found = new List<int>(); var shut = new HashSet<int>();
+        while (UnreadOnTheWay(inside, ends, except, shut) is { } u && shut.Add(u)) found.Add(u);
+        return found;
+    }
+
+    /// <summary>The first object whose model could not be read that the strict body meets on its way from <paramref name="inside"/> to the ground of
+    /// one of <paramref name="ends"/> and from there to where it stands at that same end, walked as if no such object were there; null where even that
+    /// walk does not get there, or meets none. A leg to an end that a read solid stops is no way. An object of <paramref name="shut"/> is walked as a wall.</summary>
+    int? UnreadOnTheWay(IReadOnlySet<int> inside, IReadOnlyList<(IReadOnlySet<int> Ground, Vector3 Stand)> ends, int? except, IReadOnlySet<int> shut)
+    {
+        if (inside.Count == 0 || UnreadBounds.Count == 0) return null;
+        const AccessPass pass = AccessPass.Strict;
+        // the last leg from a sample to its own end: what it meets, or closed where no leg of its own is free of read solids
+        int Last(int k)
+        {
+            var legs = ends.Where(e => e.Ground.Contains(k) && !StoppersOn(_samples[k].P, e.Stand, pass, except, unread: false).Any()).Select(e => Met(_samples[k].P, e.Stand, shut)).ToList();
+            return legs.Contains(NoneMet) ? NoneMet : legs.FirstOrDefault(o => o >= 0, ShutMet);
+        }
+        var ground = ends.SelectMany(e => e.Ground).ToHashSet();
+        var on = WalkOnPastUnread(inside, shut);
+        for (int i = 0; i < on.Order.Count; i++)
+        {
+            int k = on.Order[i];
+            if (ground.Contains(k) && Last(k) is var last && last != ShutMet) return on.Met[k] >= 0 ? on.Met[k] : last >= 0 ? last : null;
+            Expand(on, i);
+        }
+        return null;
+    }
+
+    const int NoneMet = -1, ShutMet = -2;
+
+    /// <summary>The object without a readable model whose bounds the strict body meets on a leg; <see cref="ShutMet"/> where it meets one of <paramref name="shut"/>.</summary>
+    int Met(Vector3 a, Vector3 b, IReadOnlySet<int> shut)
+    {
+        int first = NoneMet;
+        foreach (var o in UnreadAlong(a, b, Body(AccessPass.Strict).Radius)) { if (shut.Contains(o)) return ShutMet; if (first < 0) first = o; }
+        return first;
+    }
+
+    /// <summary>The strict body's walk on from one reach with the objects without a readable model left out, those of <paramref name="shut"/> walked as walls: the samples
+    /// in the order they are come to, and the first such object met on the way to each. It asks nothing of a target, so every use with the same reach and the same
+    /// walls reads the one walk, each only as far as its own ground.</summary>
+    sealed class WalkOn(IReadOnlySet<int> inside, IReadOnlySet<int> shut)
+    {
+        public readonly IReadOnlySet<int> Shut = shut;
+        public readonly int Inside = inside.Count;
+        public readonly List<int> Order = [.. inside.Order()];
+        public readonly Dictionary<int, int> Met = inside.ToDictionary(k => k, _ => NoneMet);
+        public int Expanded;
+        public bool Is(IReadOnlySet<int> i, IReadOnlySet<int> s) => s.SetEquals(Shut) && (ReferenceEquals(i, inside) || i.Count == Inside && inside.All(i.Contains));
+    }
+
+    readonly List<WalkOn> _walksOn = [];
+
+    WalkOn WalkOnPastUnread(IReadOnlySet<int> inside, IReadOnlySet<int> shut)
+    {
+        if (Tabled && _walksOn.FirstOrDefault(w => w.Is(inside, shut)) is { } known) return known;
+        var walk = new WalkOn(inside, shut.ToHashSet());
+        if (Tabled) _walksOn.Add(walk);
+        return walk;
+    }
+
+    /// <summary>Takes the moves out of the walk's sample <paramref name="i"/>, once. From a sample of the reach itself only a step that meets such an object can lead
+    /// out of it: the reach holds every other one.</summary>
+    void Expand(WalkOn walk, int i)
+    {
+        if (i < walk.Expanded) return;
+        const AccessPass pass = AccessPass.Strict;
+        int k = walk.Order[i];
+        var rules = new AccessNpcMoveRules(Body(pass), false, pass, false, !Tabled || GapCrossed(0, pass), Solids);
+        var ok = Passable(pass, false);
+        bool New(int n) => !walk.Met.ContainsKey(n) && Met(_samples[k].P, _samples[n].P, walk.Shut) is var m && m != ShutMet && (i >= walk.Inside || m != NoneMet);
+        foreach (var n in Tabled ? OutOf(k, rules, ok, New) : MovesOf(k, rules, ok))
+            if (!walk.Met.ContainsKey(n) && Met(_samples[k].P, _samples[n].P, walk.Shut) is var here && here != ShutMet)
+            {
+                walk.Met[n] = walk.Met[k] >= 0 ? walk.Met[k] : here;
+                walk.Order.Add(n);
+            }
+        walk.Expanded = i + 1;
     }
 
     /// <summary>The solids standing on the edge of <paramref name="inside"/> (a reach of this pass): those on a neighbouring sample
@@ -1021,10 +1595,10 @@ public sealed class AccessNpcGround
     List<EdgeStep> EdgeOf(IReadOnlySet<int> inside, AccessPass pass)
     {
         if (Tabled && _edges.TryGetValue((inside, pass), out var hit)) return hit;
-        var edge = new List<EdgeStep>(); float step = Body(pass).StepUp;
+        var edge = new List<EdgeStep>();
         foreach (var k in inside)
             foreach (var n in Neighbours(k))
-                if (!inside.Contains(n) && MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= step && MayStep(k, n, pass)) edge.Add(new(k, n));
+                if (!inside.Contains(n) && Body(pass).StepsUp(MathF.Abs(_samples[n].P.Z - _samples[k].P.Z)) && MayStep(k, n, pass)) edge.Add(new(k, n));
         return Tabled ? _edges[(inside, pass)] = edge : edge;
     }
 
@@ -1052,23 +1626,181 @@ public sealed class AccessNpcGround
         return null;
     }
 
-    /// <summary>The strips the generous pass crossed: those entered from <paramref name="before"/> (reach without strips) that
-    /// lead to samples only reached with them.</summary>
-    public IEnumerable<(int Strip, HashSet<NavGraph.TriRef> From, HashSet<NavGraph.TriRef> To)> StripsCrossed(IReadOnlySet<int> before, IReadOnlySet<int> after, AccessPass pass)
+    /// <summary>What limits a walk from <paramref name="before"/> to <paramref name="goal"/> that gets there only across strips of thin navmesh
+    /// (<paramref name="strips"/>) or only across gaps: along one way the narrowest strip, or the widest gap, and of several ways the one that asks
+    /// least of a body. A crossing that leads to other ground and not on to the goal is on no way and is not in it. Null where no such way is found; its <c>Width</c> null where a strip of the way could not be measured.</summary>
+    public (float? Width, bool Way)? LimitTo(IReadOnlySet<int> before, IReadOnlySet<int> goal, AccessPass pass, bool strips) =>
+        Limit(before, goal, pass, strips, pits: false) is { } l ? (l.Width, true) : null;
+
+    /// <summary>What lies under a break in the navmesh along the units of it with no floor within the step of the way: how many units, how far under the way the next
+    /// floor is where there is one (nearest and furthest), on how many units none was found at any depth, and the first object whose
+    /// model could not be read and whose stated bounds take in one of those units, at any depth (then nothing is said of the floor).</summary>
+    public sealed record PitFloor(int Width, int After, int Missing, float? Nearest, float? Furthest, int NoneAtAll, int? Unread)
+    {
+        /// <summary>The units where what there is to stand on within the body's step is higher than a floor is looked for (<see cref="FloorField.UpReach"/>):
+        /// the top of something that stands there. <c>Low</c> and <c>High</c>: the lowest and highest such top above the way.</summary>
+        public int Raised { get; init; }
+        public float Low { get; init; } = float.PositiveInfinity;
+        public float High { get; init; }
+        /// <summary>The units where a solid that is no step for any body stands across the way, whatever is under it, the objects (<c>By</c>), and their lowest and highest top.</summary>
+        public int Tall { get; init; }
+        public float TallLow { get; init; } = float.PositiveInfinity;
+        public float TallHigh { get; init; }
+        public IReadOnlyList<int> By { get; init; } = [];
+        /// <summary>The step the body of that reading takes, and whether that height itself is one.</summary>
+        public float StepLimit { get; init; }
+        public bool StepLimitIn { get; init; }
+    }
+
+    /// <summary>What a body stands on at a place of its way, the one reading for every rule that asks: the floor there, or, where none is read, the
+    /// highest top the body steps up to (<see cref="AccessNpcBody.StepsUp"/> alone says how high; the floor field's own reach only says what is a floor). Null where there is neither.</summary>
+    (float Z, bool Raised)? Standing(float x, float y, float z, AccessNpcBody body)
+    {
+        if (Scene.Floors.Read(x, y, z) is { Found: true } r && body.StepsUp(MathF.Abs(r.FloorZ - z))) return (r.FloorZ, false);
+        if (float.IsInfinity(body.StepUp)) return null;   // a step of no measured end is no reason to take a roof for a floor
+        var tops = Scene.Floors.SurfacesAt(x, y).Where(s => s.Up && body.StepsUp(MathF.Abs(s.Z - z))).ToList();
+        return tops.Count == 0 ? null : (tops[^1].Z, tops[^1].Z - z > Scene.Floors.UpReach);
+    }
+
+    /// <summary>The joined shapes that stand in the straight line between two places and are no step for a body of the pass. They are read from the strict body's runs,
+    /// which meet every solid, also where the calibration leaves open whether a wall stops the generous one. Whether a shape stands there or hangs is read here alone, over
+    /// the whole line: at one place on it the middle of a block shows only its top, and one object may have a part that stands and one that hangs.</summary>
+    List<AccessBodyRun> InTheWay(int from, int to, AccessPass pass)
+    {
+        float feet = MathF.Min(_samples[from].P.Z, _samples[to].P.Z);
+        return RunsOver(_samples[from].P, _samples[to].P, AccessPass.Strict, null, 0, pieces: true)
+            .Where(r => r.Stops && !Body(AccessPass.Strict).Floats(r.Underside - feet) && !Body(pass).StepsUp(r.Top - feet)).ToList();
+    }
+
+    /// <summary>The tops, in the unit round <paramref name="u"/> of the line from <paramref name="a"/> to <paramref name="b"/>, of what stands there and is no step: of the solids
+    /// in the column at <paramref name="p"/>, each from its underside to its top whatever triangles its faces are cut into, those that do not hang. An upright sheet has no
+    /// column; it stands in the one unit it lies in.</summary>
+    IEnumerable<(int Owner, float Z)> TallAt(List<AccessBodyRun> stands, Vector3 a, Vector3 b, float u, Vector3 p, AccessPass pass)
+    {
+        bool No(float z) => !Body(pass).StepsUp(z - p.Z);
+        var owners = stands.SelectMany(r => r.Named).Distinct().ToDictionary(o => Scene.Refs[o].Key);
+        foreach (var solid in SolidsAt(p.X, p.Y).Where(s => !Body(AccessPass.Strict).Floats(s.Bottom - p.Z)))
+            foreach (var (of, top) in solid.Tops)
+                if (No(top) && of is { } key && owners.TryGetValue(key, out int o)) yield return (o, top);
+        var along = Vector2.Normalize(new(b.X - a.X, b.Y - a.Y));
+        float T(Vector3 v) => Vector2.Dot(new(v.X - a.X, v.Y - a.Y), along);
+        foreach (var sheet in stands.SelectMany(r => r.Pieces.GroupBy(x => x.Owner)).Where(g => g.All(x => x.Poly.Max(T) - x.Poly.Min(T) <= 0.01f)))
+            if (sheet.Where(x => x.Poly.Min(T) >= u - 0.5f && x.Poly.Min(T) < u + 0.5f).Select(x => x.Poly.Max(v => v.Z)).DefaultIfEmpty(p.Z).Max() is var z && No(z)) yield return (sheet.Key, z);
+    }
+
+    /// <summary>The solids at a place, from the lowest: where one lies on or in another the two are one. A top with no underside of its object below it goes all the way down.</summary>
+    List<(float Bottom, float Top, List<(Mutagen.Bethesda.Plugins.FormKey? Of, float Z)> Tops)> SolidsAt(float x, float y)
+    {
+        var each = new List<(float Bottom, float Top, Mutagen.Bethesda.Plugins.FormKey? Of)>();
+        foreach (var of in Scene.Floors.SurfacesAt(x, y).GroupBy(s => s.Reference))
+        {
+            float? under = null;
+            foreach (var s in of.OrderBy(s => s.Z).ThenBy(s => s.Up))
+                if (!s.Up) under ??= s.Z;
+                else { each.Add((under ?? float.NegativeInfinity, s.Z, of.Key)); under = null; }
+        }
+        var solids = new List<(float Bottom, float Top, List<(Mutagen.Bethesda.Plugins.FormKey? Of, float Z)> Tops)>();
+        foreach (var e in each.OrderBy(e => e.Bottom).ThenBy(e => e.Top))
+            if (solids.Count > 0 && e.Bottom <= solids[^1].Top + JoinTolerance) { solids[^1].Tops.Add((e.Of, e.Top)); solids[^1] = solids[^1] with { Top = MathF.Max(solids[^1].Top, e.Top) }; }
+            else solids.Add((e.Bottom, e.Top, [(e.Of, e.Top)]));
+        return solids;
+    }
+
+    /// <summary>The breaks on one crossing, in the order a walk meets them: each stretch of the line with no navmesh within the step of it, with the units
+    /// of navmesh since the one before (<c>After</c>). A piece of navmesh between two places of the raster parts one break from the next; whether an
+    /// NPC could come down on it is not measured. The line is read at every unit, so a length is right to the unit.</summary>
+    List<PitFloor> UnderBreak(int from, int to, float step, AccessPass pass)
+    {
+        var stands = InTheWay(from, to, pass);
+        float up = Body(pass).StepUp;
+        var over = up == step ? Body(pass) : Body(AccessPass.Strict);   // the body whose step the crossing was found with
+        var breaks = new List<PitFloor>(); int since = 0; bool open = false;
+        Vector3 a = _samples[from].P, b = _samples[to].P; float len = Vector2.Distance(new(a.X, a.Y), new(b.X, b.Y));
+        for (float u = 0.5f; u < len; u += 1)
+        {
+            var p = Vector3.Lerp(a, b, u / len);
+            if (OnNavmesh(p, over)) { open = false; since++; continue; }
+            if (!open) { breaks.Add(new(0, breaks.Count == 0 ? 0 : since, 0, null, null, 0, null)); open = true; since = 0; }
+            var (width, after, missing, near, far, none, unread) = breaks[^1];
+            breaks[^1] = breaks[^1] with { Width = width + 1 };
+            if (stands.Count > 0 && TallAt(stands, a, b, u, p, pass).ToList() is { Count: > 0 } tall)
+            {
+                float top = tall.Max(x => x.Z) - p.Z;
+                breaks[^1] = breaks[^1] with { Tall = breaks[^1].Tall + 1, TallLow = MathF.Min(breaks[^1].TallLow, top), TallHigh = MathF.Max(breaks[^1].TallHigh, top), By = [.. breaks[^1].By.Union(tall.Select(x => x.Owner).Order())],
+                    StepLimit = up, StepLimitIn = Body(pass).StepsUp(up) };
+                continue;
+            }
+            if (Standing(p.X, p.Y, p.Z, Body(pass)) is { } on)
+            {
+                if (on.Raised) breaks[^1] = breaks[^1] with { Raised = breaks[^1].Raised + 1, Low = MathF.Min(breaks[^1].Low, on.Z - p.Z), High = MathF.Max(breaks[^1].High, on.Z - p.Z) };
+                continue;
+            }
+            missing++;
+            unread ??= UnreadBounds.Where(x => p.X >= x.Min.X && p.X <= x.Max.X && p.Y >= x.Min.Y && p.Y <= x.Max.Y && x.Min.Z <= p.Z + up).Select(x => (int?)x.Ref).FirstOrDefault();
+            var under = Scene.Floors.SurfacesAt(p.X, p.Y).Where(s => s.Up && s.Z < p.Z).Select(s => p.Z - s.Z).DefaultIfEmpty(float.PositiveInfinity).Min();
+            if (float.IsInfinity(under)) none++; else { near = MathF.Min(near ?? under, under); far = MathF.Max(far ?? under, under); }
+            breaks[^1] = breaks[^1] with { Missing = missing, Nearest = near, Furthest = far, NoneAtAll = none, Unread = unread };
+        }
+        return breaks;
+    }
+
+    /// <summary>The same for a walk no crossing over a whole floor takes to the goal: the break on the way whose floor is missing along the most
+    /// units, of several ways the one with the least of it. Null where there is no such way, or none of its breaks lacks floor.</summary>
+    public IReadOnlyList<PitFloor>? PitTo(IReadOnlySet<int> before, IReadOnlySet<int> goal, AccessPass pass) =>
+        Limit(before, goal, pass, strips: false, pits: true) is { Missing: > 0, At: { } at } ? UnderBreak(at.From, at.To, at.Step, pass) : null;
+
+    /// <summary>The breaks of the crossing <see cref="LimitTo"/> finds over a whole floor.</summary>
+    public IReadOnlyList<PitFloor>? BreaksTo(IReadOnlySet<int> before, IReadOnlySet<int> goal, AccessPass pass) =>
+        Limit(before, goal, pass, strips: false, pits: false) is { At: { } at } ? UnderBreak(at.From, at.To, at.Step, pass) : null;
+
+    (float? Width, float Missing, (int From, int To, float Width, float Step)? At)? Limit(IReadOnlySet<int> before, IReadOnlySet<int> goal, AccessPass pass, bool strips, bool pits)
     {
         var ok = Passable(pass, true);
-        var found = new Dictionary<int, (HashSet<NavGraph.TriRef> From, HashSet<NavGraph.TriRef> To)>();
-        var beyond = new Dictionary<int, HashSet<NavGraph.TriRef>>();
-        foreach (var k in before.Order())
-            foreach (var id in StripsAt(k))
+        var got = new HashSet<int>(before);
+        // the crossing that asks least first: the narrowest gap, the widest strip (its width counted down from none at all)
+        var next = new PriorityQueue<(int Land, (int From, int To, float Width, float Step)? At), (float Missing, float Asks, int Solids, int Sample)>();
+        // of two that ask the same, the one with fewer solids standing in it: a line that only grazes the room's wall is not the way
+        void From(IReadOnlyCollection<int> ground, float missing, float asks, int solids, (int From, int To, float Width, float Step)? at)
+        {
+            // a strip that could not be measured is taken last: a way without one says what limits it
+            // a floor missing further asks more than any length
+            void To(int n, float? width, float gone = 0, int k = -1, float step = 0)
             {
-                // the ground the strip leads to that is reached only across it
-                if (!beyond.TryGetValue(id, out var to))
-                    beyond[id] = to = ExitsOf(id, pass, true, ok).Where(n => !before.Contains(n) && after.Contains(n)).Select(n => _samples[n].Tri).ToHashSet();
-                if (to.Count == 0 || !Enters(k, id, pass, true)) continue;
-                (found.TryGetValue(id, out var v) ? v : found[id] = (new(), to)).From.Add(_samples[k].Tri);
+                // the limit is one crossing with its own numbers and place, never the numbers of two
+                float own = width is not { } w ? float.PositiveInfinity : strips ? -w : w;
+                if (gone > missing || gone == missing && own > asks) next.Enqueue((n, (k, n, width ?? 0, step)), (gone, own, strips ? 0 : InTheWay(k, n, pass).SelectMany(r => r.Named).Distinct().Count(), n));
+                else next.Enqueue((n, at), (missing, asks, solids, n));
             }
-        return found.Select(f => (f.Key, f.Value.From, f.Value.To));
+            if (!strips)
+            {
+                foreach (var k in ground) foreach (var (n, width, gone, step) in Crossings(k, pass, true, any: pits, pits)) if (!got.Contains(n)) To(n, width, gone, k, step);
+                return;
+            }
+            foreach (var strip in ground.SelectMany(k => StripsAt(k).Select(id => (K: k, Id: id))).GroupBy(x => x.Id, x => x.K).OrderBy(x => x.Key))
+            {
+                var beyond = ExitsOf(strip.Key, pass, true, ok).Where(n => !got.Contains(n)).ToHashSet();
+                if (beyond.Count == 0) continue;
+                var into = strip.Where(k => Enters(k, strip.Key, pass, true)).Select(k => _samples[k].Tri).ToHashSet();
+                while (into.Count > 0 && beyond.Count > 0)
+                {
+                    // each piece of ground beyond it by itself: it may be wide to one and narrow to another
+                    int n = beyond.Min(); var piece = Reach([n], pass, strips: false, gaps: false);
+                    var there = beyond.Where(x => x == n || piece.Contains(x)).ToList();
+                    beyond.ExceptWith(there);
+                    To(n, StripWidth(strip.Key, into, there.Select(x => _samples[x].Tri).ToHashSet()));
+                }
+            }
+        }
+        From(before, 0, float.NegativeInfinity, 0, null);
+        while (next.TryDequeue(out var come, out var limit))
+        {
+            int land = come.Land;
+            if (got.Contains(land)) continue;
+            var fresh = Reach([land], pass, strips: strips ? false : null, gaps: false).Append(land).Where(got.Add).ToList();
+            if (fresh.Any(goal.Contains)) return (float.IsInfinity(limit.Asks) ? null : MathF.Abs(limit.Asks), limit.Missing, come.At);
+            From(fresh, limit.Missing, limit.Asks, limit.Solids, come.At);
+        }
+        return null;
     }
 
     IEnumerable<int> Neighbours(int k)
@@ -1135,8 +1867,8 @@ public sealed class AccessNpcGround
     }
 
     /// <summary>The moves out of a node of the room table: a sample's steps to its neighbours, into the strips of thin walking
-    /// ground it enters and across gaps; a strip's ways out. The samples led to are those <see cref="MovesOf"/> gives.</summary>
-    int[] OutOf(int node, AccessNpcMoveRules rules, Footing ok)
+    /// ground it enters and across gaps; a strip's ways out. The samples led to are those <see cref="MovesOf"/> gives, of the neighbours only those <paramref name="wanted"/> (null: all).</summary>
+    int[] OutOf(int node, AccessNpcMoveRules rules, Footing ok, Func<int, bool>? wanted = null)
     {
         var pass = rules.Body.Pass;
         if (node >= _samples.Count) return [.. ExitsOf(node - _samples.Count, pass, rules.Unread, ok)];
@@ -1146,11 +1878,11 @@ public sealed class AccessNpcGround
         var to = new List<int>(6);
         foreach (var n in Neighbours(node))
         {
-            if (!ok[n]) continue;
+            if (wanted?.Invoke(n) == false || !ok[n]) continue;
             work.Tested();
             var t = _samples[n];
             // both ends are footing already: what is left to test is the line between them
-            if (MathF.Abs(t.P.Z - s.P.Z) <= rules.Body.StepUp && MayStep(node, n, rules.Links) && !RunsAlong(s.P, t.P, pass).Any(r => r.Stops)) to.Add(n);
+            if (rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z)) && MayStep(node, n, rules.Links) && !StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any()) to.Add(n);
         }
         if (rules.Strips)
         {
@@ -1171,7 +1903,7 @@ public sealed class AccessNpcGround
 
     /// <summary>Roughly how many bytes the room's samples, tables and body tests take (their entries by their sizes; the
     /// scene's own collision and navmesh are not counted).</summary>
-    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _reach.Values.Sum(v => v.Count * 16L);
+    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L);
 
     /// <summary>The pieces, samples grouped and moves kept of the default rules of a pass in this ground's room table.</summary>
     public (int Pieces, int Samples, long Moves) TableSize(AccessPass pass) =>
@@ -1209,6 +1941,9 @@ public sealed class AccessNpcGround
     /// <summary>Asked at every sample a reach takes from its queue: true stops the reach (the run's budget is reached).</summary>
     public Func<bool>? Interrupt { get; set; }
 
+    /// <summary>Asked at every place a search for what is in the way takes: true stops it. Its own, so that the run's log goes on saying what it is doing.</summary>
+    public Func<bool>? InterruptNaming { get; set; }
+
     void Check(AccessPass pass)
     {
         _work[pass].SamplesExpanded++;
@@ -1228,52 +1963,110 @@ public sealed class AccessNpcGround
     /// <summary>The gaps a body of this pass steps across from sample <paramref name="k"/>: from a sample at the edge of the
     /// walking ground, straight on along the raster in the direction the walking ground ends, over an intact floor (a floor
     /// within the step of the walking ground at every unit not on navmesh) to the first sample beyond, with no solid on the
-    /// way. Each comes with the gap's width: the units of that line not over navmesh.</summary>
-    public IEnumerable<(int To, float Width)> Gaps(int k, AccessPass pass, bool unread)
+    /// way. Each comes with the gap's width: the units of that line not over navmesh within the step of it. Navmesh further over
+    /// or under the line is another floor's: it neither narrows the gap nor stands for a floor there.</summary>
+    public IEnumerable<(int To, float Width)> Gaps(int k, AccessPass pass, bool unread, bool any = false) =>
+        Crossings(k, pass, unread, any, pits: false).Select(x => (x.To, x.Width));
+
+    /// <summary>The same, and with <paramref name="pits"/> also those over a missing floor, each with the units of it that have none (used only
+    /// to name what stops a walk: no body crosses there). <c>Step</c> is the height within which navmesh, floor and landing were looked for.</summary>
+    IEnumerable<(int To, float Width, float Missing, float Step)> Crossings(int k, AccessPass pass, bool unread, bool any, bool pits)
     {
         var s = _samples[k];
         var ok = Passable(pass, unread);
         // a wider step takes other ground for "beside it" and "the first beyond": the generous body also takes every crossing the
         // strict body's step finds, so it never misses one of them
         var seen = new HashSet<int>();
-        foreach (var step in new[] { Body(pass).StepUp, Body(AccessPass.Strict).StepUp }.Distinct())
+        // <c>body</c> says what is come down on; <c>step</c> tells which body the crossing was found with
+        foreach (var (body, step) in new[] { Body(pass), Body(AccessPass.Strict) }.DistinctBy(b => b.StepUp).Select(b => (b, b.StepUp)))
         foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
         {
-            if (_at.TryGetValue((s.I + di, s.J + dj), out var next) && next.Any(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step)) continue;
-            for (int m = 2; ; m++)
+            // the next place beside it ends the search only where the navmesh leads on to it: a cut can lie between the two
+            if (_at.TryGetValue((s.I + di, s.J + dj), out var next) && next.Any(n => body.StepsUp(MathF.Abs(_samples[n].P.Z - s.P.Z)) && MayStep(k, n, pass))) continue;
+            for (int m = 1; ; m++)
             {
                 var cell = (s.I + di * m, s.J + dj * m);
                 float cx = _minX + (cell.Item1 + 0.5f) * Step, cy = _minY + (cell.Item2 + 0.5f) * Step;
-                if (_at.TryGetValue(cell, out var land) && land.FirstOrDefault(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step, -1) is var n && n >= 0)
+                // every navmesh record that holds the place beyond is come down on: each leads on by its own links
+                var land = _at.TryGetValue(cell, out var there) ? there.Where(n => body.StepsUp(MathF.Abs(_samples[n].P.Z - s.P.Z))).ToList() : [];
+                foreach (int n in land)
                 {
-                    if (!ok[n]) break;
+                    if (!ok[n]) continue;
                     var t = _samples[n];
-                    float width = 0; bool floor = true;
+                    float width = 0, missing = 0;
                     float len = Vector2.Distance(new(s.P.X, s.P.Y), new(t.P.X, t.P.Y));
                     for (float u = 0.5f; u < len; u += 1)
                     {
                         var p = Vector3.Lerp(s.P, t.P, u / len);
-                        if (OnNavmesh(new(p.X, p.Y))) continue;
+                        if (OnNavmesh(p, body)) continue;
                         width += 1;
-                        if (!(Scene.Floors.Read(p.X, p.Y, p.Z) is { Found: true } r && MathF.Abs(r.FloorZ - p.Z) <= step)) { floor = false; break; }
+                        if (Standing(p.X, p.Y, p.Z, Body(pass)) is null) { missing += 1; if (!pits) break; }
                     }
-                    if (floor && width > 0 && GapCrossed(width, pass) && !StoppersOn(s.P, t.P, pass, null, unread).Any() && seen.Add(n)) yield return (n, width);
-                    break;
+                    if ((pits || missing == 0) && width > 0 && (any || GapCrossed(width, pass)) && !StoppersOn(s.P, t.P, pass, null, unread).Any() && seen.Add(n)) yield return (n, width, missing, step);
                 }
+                if (land.Count > 0) break;
                 // nothing beyond the raster's last square, or no floor under the gap: no crossing this way
                 if (cx < _minX - Step || cy < _minY - Step || cx > _maxX + Step || cy > _maxY + Step) break;
-                if (!(Scene.Floors.Read(cx, cy, s.P.Z) is { Found: true } under && MathF.Abs(under.FloorZ - s.P.Z) <= step)) break;
+                if (!pits && Standing(cx, cy, s.P.Z, Body(pass)) is null) break;
             }
         }
     }
 
-    /// <summary>The gaps a reach of this pass crossed: from <paramref name="before"/> (reach without gap crossing) to samples
-    /// only reached with it, with their widths.</summary>
-    public IEnumerable<float> GapsCrossed(IReadOnlySet<int> before, IReadOnlySet<int> after, AccessPass pass)
+    /// <summary>Whether a straight gap of any width leads on from a sample: the calibration's band of widths speaks for it.</summary>
+    bool StraightGap(int k, AccessPass pass) => Gaps(k, pass, true, any: true).Any();
+
+    /// <summary>Whether a body of this pass that covers <paramref name="reach"/> would come to a place of <paramref name="use"/> only over floor
+    /// with no navmesh: no navmesh joins the two, whatever stands on it, no straight crossing of a measured width leads out of the reach,
+    /// and the open floor, with no solid on the way, does. The rest of the navmesh it comes to on the way is walked as usual.</summary>
+    public bool FloorWithoutNavmesh(IReadOnlySet<int> reach, IReadOnlySet<int> use, AccessPass pass)
     {
-        foreach (var k in before.Order())
-            foreach (var (n, w) in Gaps(k, pass, true))
-                if (!before.Contains(n) && after.Contains(n)) yield return w;
+        var adj = Adjacent();
+        var tris = reach.Select(k => _samples[k].Tri).ToHashSet();
+        var next = new Queue<NavGraph.TriRef>(tris);
+        while (next.Count > 0) if (adj.TryGetValue(next.Dequeue(), out var beside)) foreach (var n in beside) if (tris.Add(n)) next.Enqueue(n);
+        if (use.Any(k => tris.Contains(_samples[k].Tri))) return false;
+        if (_cal.ForVerdict(AccessBehaviours.NpcWalkingGroundGap).Band.Generous is not null && reach.Any(k => StraightGap(k, pass))) return false;
+        var ok = Passable(pass, true);
+        var got = new HashSet<int>(reach); var open = new HashSet<(int, int, int)>();
+        var q = new Queue<(int I, int J, Vector3 P)>(reach.Select(k => (_samples[k].I, _samples[k].J, _samples[k].P)));
+        while (q.Count > 0)
+        {
+            Check(pass);
+            var (i, j, p) = q.Dequeue();
+            foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+            {
+                var cell = (i + di, j + dj);
+                float x = _minX + (cell.Item1 + 0.5f) * Step, y = _minY + (cell.Item2 + 0.5f) * Step;
+                if (x < _minX - Step || y < _minY - Step || x > _maxX + Step || y > _maxY + Step) continue;
+                var here = _at.TryGetValue(cell, out var there) ? there.Where(n => Body(pass).StepsUp(MathF.Abs(_samples[n].P.Z - p.Z))).ToList() : [];
+                foreach (int land in here)
+                {
+                    if (got.Contains(land) || !ok[land] || !FloorAlong(p, _samples[land].P, Body(pass)) || StoppersOn(p, _samples[land].P, pass, null, true).Any()) continue;
+                    foreach (var n in Reach([land], pass)) if (got.Add(n)) { if (use.Contains(n)) return true; q.Enqueue((_samples[n].I, _samples[n].J, _samples[n].P)); }
+                }
+                if (here.Count > 0) continue;
+                if (Standing(x, y, p.Z, Body(pass)) is not { } floor) continue;
+                var to = new Vector3(x, y, floor.Z);
+                // a place counts as come to only over a way nothing stands in: from another side the way there may be clear
+                var known = (cell.Item1, cell.Item2, (int)MathF.Round(to.Z / 8));
+                if (open.Contains(known) || !FloorAlong(p, to, Body(pass)) || StoppersOn(p, to, pass, null, true).Any()) continue;
+                open.Add(known);
+                q.Enqueue((cell.Item1, cell.Item2, to));
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Whether every unit of a straight line has navmesh or a floor within the step of it: a pit narrower than the raster lies between two of its places.</summary>
+    bool FloorAlong(Vector3 a, Vector3 b, AccessNpcBody body)
+    {
+        float len = Vector2.Distance(new(a.X, a.Y), new(b.X, b.Y));
+        for (float u = 0.5f; u < len; u += 1)
+        {
+            var p = Vector3.Lerp(a, b, u / len);
+            if (Standing(p.X, p.Y, p.Z, body) is null && !OnNavmesh(p, body)) return false;
+        }
+        return true;
     }
 
     readonly Dictionary<string, HashSet<int>> _reach = new(StringComparer.Ordinal);
@@ -1311,7 +2104,7 @@ public sealed class AccessNpcGround
             if (!ok[n]) continue;
             work.Tested(counted, k, n);
             var t = _samples[n];
-            if (MathF.Abs(t.P.Z - s.P.Z) > rules.Body.StepUp) continue;
+            if (!rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z))) continue;
             if (!MayStep(k, n, rules.Links)) continue;
             if (StoppersOn(s.P, t.P, pass, null, rules.Unread).Any()) continue;
             to.Add(n);
@@ -1346,7 +2139,7 @@ public sealed class AccessNpcGround
                 if (seen.Contains(n) || !ok[n]) continue;
                 work.Tested(rules, k, n);
                 var t = _samples[n];
-                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp) continue;
+                if (!body.StepsUp(MathF.Abs(t.P.Z - s.P.Z))) continue;
                 if (!MayStep(k, n, links ?? pass)) continue;
                 if (StoppersOn(s.P, t.P, pass, null, unread).Any()) continue;
                 seen.Add(n); q.Enqueue(n);
@@ -1368,23 +2161,90 @@ public sealed class AccessNpcGround
     }
 
     /// <summary>The samples a start at <paramref name="p"/> stands on in one pass (plan 13.17 (2): starts are local): those
-    /// of the navmesh triangle under it (nearest in height) with a clear line from <paramref name="p"/>. Off every triangle
+    /// of the navmesh triangles under it (<see cref="StartPlaces"/>) with a clear line from <paramref name="p"/>. Off every triangle
     /// the strict pass has no start; the generous pass takes the samples within one raster square, again by a clear line.</summary>
     /// <summary>Whether a stored navmesh triangle lies under <paramref name="p"/> near its height (walking ground underfoot),
     /// whether or not the raster put a sample in it (turn 7 ruling 4: a strip narrower than a raster square is still navmesh).</summary>
-    public bool GroundUnder(Vector3 p) => TriangleUnder(p) is not null;
+    public bool GroundUnder(Vector3 p) => Underfoot(p).Tris.Count > 0;
 
-    /// <summary>The stored navmesh triangle under <paramref name="p"/> nearest its height, within four raster squares; null: none.</summary>
-    public NavGraph.TriRef? TriangleUnder(Vector3 p)
+    /// <summary>The navmesh triangles a body at <paramref name="p"/> stands on, one list for every question about a start there (plan 13.232): every
+    /// stored triangle that holds the point in plan at the height of the one nearest to it, within four raster squares. Two records that hold the
+    /// same triangle are both in it; neither is picked by the order they are read in, and nothing links them. Where one floor lies as far above the
+    /// point as another below it, both are in it and <c>Apart</c> is the distance between them: which of the two a body there stands on is not known.</summary>
+    (IReadOnlyList<NavGraph.TriRef> Tris, float Height, float? Apart) Underfoot(Vector3 p)
     {
-        NavGraph.TriRef? best = null; float bd = float.MaxValue;
-        foreach (var (t, n) in _stored)
+        var under = (Tabled ? TrianglesUnder(p) : _stored.Keys.Where(t => Inside(_stored[t], p.X, p.Y))).Select(t => (T: t, Z: HeightIn(t, p.X, p.Y))).Where(x => MathF.Abs(x.Z - p.Z) <= Step * 4).ToList();
+        if (under.Count == 0) return ([], 0, null);
+        float at = under.OrderBy(x => MathF.Abs(x.Z - p.Z)).ThenBy(x => x.Z).First().Z;
+        float over = 2 * p.Z - at;   // the height as far on the other side of the point
+        bool tie = over - at >= SameHeight && under.Any(x => MathF.Abs(x.Z - over) < 0.01f);
+        return ([.. under.Where(x => MathF.Abs(x.Z - at) < SameHeight || tie && MathF.Abs(x.Z - over) < SameHeight).Select(x => x.T).OrderBy(t => t.Mesh.ToString(), StringComparer.Ordinal).ThenBy(t => t.Index)], at, tie ? over - at : null);
+    }
+
+    /// <summary>How far apart the two floors are that <paramref name="p"/> lies halfway between; null where one floor is the nearest.</summary>
+    public float? FloorsApart(Vector3 p) => Underfoot(p).Apart;
+
+    /// <summary>Two heights nearer than this are one floor.</summary>
+    const float SameHeight = 0.5f;
+
+    float HeightIn(NavGraph.TriRef t, float x, float y) { var n = _stored[t]; return RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), x, y) ?? n.Centroid.Z; }
+
+    /// <summary>The samples a start at <paramref name="p"/> is judged by: those of every triangle underfoot, near its height, in the raster's order.</summary>
+    public IReadOnlyList<int> StartPlaces(Vector3 p) =>
+        [.. Underfoot(p).Tris.SelectMany(SamplesOf).Where(k => MathF.Abs(_samples[k].P.Z - p.Z) <= Step * 4).Order()];
+
+    /// <summary>How wide the navmesh is where <paramref name="p"/> stands: the shortest straight line across it through that point, from edge to edge
+    /// over whatever triangles it is made of, measured in plan at every degree; <see cref="float.PositiveInfinity"/> where no line ends within
+    /// <paramref name="most"/> units. Where the ground goes on in more than one way (a ramp that starts over a floor) the farthest counts, whatever order
+    /// the triangles are listed in: a width is given only where no way on is wider.</summary>
+    public float WidthAt(Vector3 p, float most)
+    {
+        if (Underfoot(p) is not { Tris.Count: > 0 } foot) return 0;
+        var near = _stored.Values.Where(n => MathF.Min(n.A.X, MathF.Min(n.B.X, n.C.X)) <= p.X + most && MathF.Max(n.A.X, MathF.Max(n.B.X, n.C.X)) >= p.X - most
+                                          && MathF.Min(n.A.Y, MathF.Min(n.B.Y, n.C.Y)) <= p.Y + most && MathF.Max(n.A.Y, MathF.Max(n.B.Y, n.C.Y)) >= p.Y - most).ToList();
+        float width = float.PositiveInfinity;
+        for (int degree = 0; degree < 180; degree++)
         {
-            if (!Inside(n, p.X, p.Y)) continue;
-            float d = MathF.Abs((RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), p.X, p.Y) ?? n.Centroid.Z) - p.Z);
-            if (d <= Step * 4 && d < bd) { bd = d; best = t; }
+            var (uy, ux) = MathF.SinCos(degree * MathF.PI / 180);
+            float across = Out(1) + Out(-1);
+            if (across <= most) width = MathF.Min(width, across);
+            float Out(int way)
+            {
+                // the farthest point of the line over navmesh got to from underfoot, from triangle to triangle where they meet or overlap within a step
+                const float touch = 0.05f;
+                var cuts = near.Select(n => (N: n, Cut: Along(n, ux * way, uy * way))).Where(x => x.Cut is { To: >= -touch }).Select(x => (x.N, x.Cut!.Value.From, x.Cut.Value.To)).ToList();
+                var next = new Queue<(NavGraph.Node N, float From, float To)>(cuts.Where(c => c.From <= touch && MathF.Abs(HeightOn(c.N, 0) - foot.Height) < SameHeight));
+                cuts.RemoveAll(next.Contains);
+                float far = 0;
+                while (next.TryDequeue(out var c))
+                {
+                    far = MathF.Max(far, c.To);
+                    foreach (var o in cuts.Where(o => Meet(c, o)).ToList()) { cuts.Remove(o); next.Enqueue(o); }
+                }
+                return far;
+                bool Meet((NavGraph.Node N, float From, float To) a, (NavGraph.Node N, float From, float To) b)
+                {
+                    float from = MathF.Max(a.From, b.From), to = MathF.Min(a.To, b.To);
+                    return from <= to + touch && (Level(from) || Level(to));
+                    bool Level(float d) => MathF.Abs(HeightOn(a.N, d) - HeightOn(b.N, d)) <= Step;
+                }
+                float HeightOn(NavGraph.Node n, float d) => RouteConnectivity.HeightAt(V(n.A), V(n.B), V(n.C), p.X + ux * way * d, p.Y + uy * way * d) ?? n.Centroid.Z;
+            }
         }
-        return best;
+        return width;
+
+        (float From, float To)? Along(NavGraph.Node n, float ux, float uy)
+        {
+            float from = float.NegativeInfinity, to = float.PositiveInfinity;
+            float turn = (n.B.X - n.A.X) * (n.C.Y - n.A.Y) - (n.B.Y - n.A.Y) * (n.C.X - n.A.X) >= 0 ? 1 : -1;
+            foreach (var (a, b) in new[] { (n.A, n.B), (n.B, n.C), (n.C, n.A) })
+            {
+                float at = turn * ((b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X)), per = turn * ((b.X - a.X) * uy - (b.Y - a.Y) * ux);
+                if (MathF.Abs(per) < 1e-6f) { if (at < -1e-2f) return null; continue; }
+                if (per > 0) from = MathF.Max(from, -at / per); else to = MathF.Min(to, -at / per);
+            }
+            return from <= to ? (from, to) : null;
+        }
     }
 
     /// <summary>The raster samples of one stored triangle.</summary>
@@ -1395,14 +2255,8 @@ public sealed class AccessNpcGround
         return _byTri!.TryGetValue(t, out var l) ? l : [];
     }
 
-    /// <summary>How wide a stored triangle is at its narrowest: its least height over a side.</summary>
-    public float NarrowestAcross(NavGraph.TriRef t)
-    {
-        var n = _stored[t];
-        float area2 = Vector3.Cross(n.B - n.A, n.C - n.A).Length();
-        float side = MathF.Max(Vector3.Distance(n.A, n.B), MathF.Max(Vector3.Distance(n.B, n.C), Vector3.Distance(n.C, n.A)));
-        return side <= 0 ? 0 : area2 / side;
-    }
+    /// <summary>Whether the triangles underfoot hold samples at all, near the height of <paramref name="p"/> or not.</summary>
+    public bool AnyPlaceUnderfoot(Vector3 p) => Underfoot(p).Tris.Any(t => SamplesOf(t).Any());
 
     readonly Dictionary<(Vector3, AccessPass, int), IReadOnlyList<int>> _starts = new();
     readonly Dictionary<(FormKey, Vector3, AccessPass, int), IReadOnlyList<int>> _beforeDoor = new();
@@ -1421,15 +2275,10 @@ public sealed class AccessNpcGround
     {
         if (Tabled && _starts.TryGetValue((p, pass, except ?? -1), out var known)) return known;
         StartsFound++;
-        // every triangle under the point, its samples on the point's storey, in the raster's order
-        var under = (Tabled ? TrianglesUnder(p).SelectMany(SamplesOf).Order() : EverySample().Where(k => _stored.TryGetValue(_samples[k].Tri, out var n) && Inside(n, p.X, p.Y)))
-            .Select(k => (s: _samples[k], k)).Where(x => MathF.Abs(x.s.P.Z - p.Z) <= Step * 4).ToList();
+        var under = StartPlaces(p);
         IReadOnlyList<int> found;
-        if (under.Count > 0)
-        {
-            var tri = under.OrderBy(x => MathF.Abs(x.s.P.Z - p.Z)).First().s.Tri;
-            found = under.Where(x => x.s.Tri == tri && Clear(p, x.s.P, pass, except)).Select(x => x.k).ToList();
-        }
+        if (pass == AccessPass.Strict && FloorsApart(p) is not null) found = [];
+        else if (under.Count > 0) found = under.Where(k => Clear(p, _samples[k].P, pass, except)).ToList();
         else if (pass == AccessPass.Strict) found = [];
         else found = Near(p, Step, Step * 4).Where(k => Clear(p, _samples[k].P, pass, except)).ToList();
         return Tabled ? _starts[(p, pass, except ?? -1)] = found : found;
@@ -1547,6 +2396,11 @@ public sealed class AccessNpcGround
                                                   .Select(d => new NavGraph.TriRef(n.Geometry.FormKey, d.TriangleBeforeDoor))).ToHashSet();
         return Tabled ? tris.SelectMany(SamplesOf).Order().ToList() : EverySample().Where(k => tris.Contains(_samples[k].Tri)).ToList();
     }
+
+    /// <summary>The samples at the places of <paramref name="samples"/> in every navmesh record that holds them: where a walk ends is a place, while
+    /// where it goes on to is its own record's links to say.</summary>
+    public IReadOnlyList<int> SamePlaces(IReadOnlyList<int> samples) =>
+        [.. samples.SelectMany(k => _at[(_samples[k].I, _samples[k].J)].Where(n => MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) < SameHeight)).Distinct().Order()];
 
     internal bool Clear(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => !StoppersOn(a, b, pass, except).Any();
 }

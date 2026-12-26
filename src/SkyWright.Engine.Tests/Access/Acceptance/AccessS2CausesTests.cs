@@ -98,17 +98,18 @@ public class AccessS2CausesTests
         var npc = NpcAccessCheck.Run(input);
         var rows = AccessCauses.Findings([npc]).Rows.Select(r => s.Sub(r.Identity)).Where(r => r.StartsWith("NPC-ACCESS", StringComparison.Ordinal))
                                .Order(StringComparer.Ordinal).Select(r => "row " + r + "\n");
-        string Chair(int i) => Block($"NPC-ACCESS|sit|chair0{i}|npcs-in-room|-", "outcome Lost at WalkingGroundAtUsePoint", "cause not isolated among 5 changes");
+        string Chair(int i) => Block($"NPC-ACCESS|sit|chair0{i}|npcs-in-room|-", "outcome Lost at OnTheWay", "cause not isolated among 5 changes");
         Assert.Equal(Expected("npc", Chair(1), Chair(2), Chair(3)) +
                      string.Concat(Enumerable.Range(1, 3).Select(i => $"row NPC-ACCESS|sit|chair0{i}|npcs-in-room|-|unknown\n")),
                      Uses(s, npc, Part.Outcome | Part.NotIsolated) + string.Concat(rows));
     }
 
     [Fact]
-    public void Case22_one_plugin_record_that_cuts_two_independent_ways_is_one_record_level_repair_with_two_impacts()
+    public void Case22_one_plugin_record_that_cuts_two_independent_ways_is_one_warning_per_way()
     {
         // A master partition along y 288 (x 512..1024) parts the hall's east half into a north lane and a south lane, each with a
         // chair. Strip's hall navmesh deletes the column x 576..640 in both lanes: two cuts with no edge in common, one record.
+        // Plan 13.183: each proved break is a warning of its own naming the same record. Values: impl/S3b/HANDBACK-6.md.
         var s = new Scene("S2d22");
         using var _s = s;
         bool Partition(float x, float y) => x > 512 && y > 256 && y < 320;
@@ -120,11 +121,12 @@ public class AccessS2CausesTests
         s.Focus(north, south);
         var strip = s.F.Plugin("Strip"); strip.Navmesh(hall, s.HallNavWithDoor((x, y) => Partition(x, y) || x > 576 && x < 640));
         var run = s.Run(Cal.Test, [m, strip]);
-        s.Check(new Expect().Warnings(1)
-                 .Finding($"finding RecordLevelCausesNotSeparated [navmesh Hall by {strip.FileName}] npc 2 player 0" +
-                          $"\n  impact NPC-ACCESS|sit|chair north|npcs-in-room|-: {Say.Lost(AccessStep.WalkingGroundAtUsePoint)}; repaired by navmesh Hall" +
-                          $"\n  impact NPC-ACCESS|sit|chair south|npcs-in-room|-: {Say.Lost(AccessStep.WalkingGroundAtUsePoint)}; repaired by navmesh Hall")
-                 .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+        s.Check(new Expect().Warnings(2)
+                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 1 player 0" +
+                          $"\n  impact NPC-ACCESS|sit|chair north|npcs-in-room|-: {Say.Lost(AccessStep.OnTheWay)}; repaired by navmesh Hall")
+                 .Finding($"finding OneUnit [navmesh Hall by {strip.FileName}] npc 1 player 0" +
+                          $"\n  impact NPC-ACCESS|sit|chair south|npcs-in-room|-: {Say.Lost(AccessStep.OnTheWay)}; repaired by navmesh Hall")
+                 .Totals(2, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 
     [Fact]
@@ -141,7 +143,7 @@ public class AccessS2CausesTests
         IReadOnlyList<FixturePlugin> order = [s.F.Master, north, south, edit, crates];
         var narrowed = NpcAccessCheck.Run(s.Input(Cal.Test, order));
         var unfiltered = NpcAccessCheck.Run(s.Input(Cal.Test, order) with { UnfilteredCauseSearch = true });
-        var expected = Expected("npc", Block(LossBeforeMod.Npc, "outcome Lost at WalkingGroundAtUsePoint", "repairs [north box] Proved or [south box] Proved"));
+        var expected = Expected("npc", Block(LossBeforeMod.Npc, "outcome Lost at OnTheWay", "repairs [north box] Proved or [south box] Proved"));
         Assert.Equal("narrowed\n" + expected + "unfiltered\n" + expected,
                      "narrowed\n" + Uses(s, narrowed, Part.Outcome | Part.Repairs) + "unfiltered\n" + Uses(s, unfiltered, Part.Outcome | Part.Repairs));
     }

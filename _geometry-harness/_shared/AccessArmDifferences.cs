@@ -30,12 +30,12 @@ public sealed class AccessArmSide(string id, AccessOrderRead read, IReadOnlyList
     Func<AccessOrderRead.ViewRef, string?> WithHeights(Func<AccessOrderRead.ViewRef, string?> records) =>
         r => HeightsToken(r.Ref.FormKey) is { } h ? $"{records(r)} {h}" : records(r);
 
-    /// <summary>The heights of the actors a reference is named for (null: nobody placed names it).</summary>
+    /// <summary>The bodies (race, sex and heights) of the actors a reference is named for (null: nobody placed names it).</summary>
     public string? HeightsToken(FormKey reference)
     {
         if (!Named.TryGetValue(reference, out var l)) return null;
         var parts = l.Select(n => n.Actor).OfType<FormKey>().Distinct().Select(a => read.PlacedActorHeight(a) is { } h
-            ? FormattableString.Invariant($"{a} {h.RaceHeight}/{h.OwnHeight}/{h.PlacedScale}/{(h.NotReadWhy is null ? "read" : "not read")}") : null).OfType<string>().Order(StringComparer.Ordinal).ToList();
+            ? FormattableString.Invariant($"{a} {h.Race}/{h.Sex}/{h.RaceHeight}/{h.OwnHeight}/{h.PlacedScale}/{(h.NotReadWhy is null ? "read" : "not read")}") : null).OfType<string>().Order(StringComparer.Ordinal).ToList();
         return parts.Count == 0 ? null : "heights " + string.Join("; ", parts);
     }
 }

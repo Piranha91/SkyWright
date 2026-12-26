@@ -140,7 +140,7 @@ public static class AccessRecheck
     static bool Passed(AccessUse use, AccessStep lostAt, AccessStep now)
     {
         var cls = AccessKinds.ClassOf(use.Kind);
-        return AccessSteps.Belongs(cls, lostAt) && AccessSteps.Belongs(cls, now) && AccessSteps.Index(cls, now) > AccessSteps.Index(cls, lostAt);
+        return AccessSteps.Belongs(cls, lostAt) && AccessSteps.Belongs(cls, now) && AccessSteps.Past(cls, lostAt, now);
     }
 
     /// <summary>One earlier warning: cleared only when every member row's cause is measured cleared; its members' uses counted

@@ -7,7 +7,7 @@ using SkyWright.Engine;
 
 // npcaccessprobe --check (stage S3 part a): the NPC access check (NpcAccessCheck.Run) on an evaluation's own arms, read from
 // the MO2 instance through the real scene source (AccessRealScenes over AccessMo2ArmOpener), with the calibration and the
-// marker table named. It writes the result as saved (AccessJson) and a short summary: uses judged, outcomes by kind,
+// marker table named. It writes the result as saved (AccessJson) and a short summary: uses tried and settled, outcomes by kind,
 // not-assessed by reason code, the arms built, the rooms whose scenes were read, time per room and in total, peak memory.
 public static class AccessNpcCheckRun
 {
@@ -47,13 +47,18 @@ public static class AccessNpcCheckRun
         public bool RoomTable { get; init; } = true;
         /// <summary>Also count, per judged room, the walking-ground samples whose surroundings differ between the setups.</summary>
         public bool InputShares { get; init; }
+        /// <summary>Weigh a named NPC's way outdoors through every room the run may read (NpcAccessOptions.NarrowByDoors off).</summary>
+        public bool EveryRoomOutdoors { get; init; }
+        /// <summary>Measurement only: write the memory held around the uses whose text holds one of these, on leaving the check and around the
+        /// save (null: nothing is measured).</summary>
+        public IReadOnlyList<string>? MemoryAt { get; init; }
         /// <summary>Do both and stop where any answer differs.</summary>
         public bool CompareWalks { get; init; }
         /// <summary>Allow a calibration that is a test file; every number of the run is then labelled so.</summary>
         public bool Diagnostic { get; init; }
     }
 
-    public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, IReadOnlyDictionary<string, int> NotAssessed, double Seconds, long PeakMb,
+    public sealed record Summary(int Uses, IReadOnlyDictionary<string, int> Outcomes, string? Reasons, double Seconds, long PeakMb,
                                  string Markdown);
 
     public static Summary Run(Input input, Action<string> log)
@@ -112,7 +117,7 @@ public static class AccessNpcCheckRun
             if (input.RoomsOnly)
             {
                 var self = Process.GetCurrentProcess(); self.Refresh();
-                return new Summary(footprint.NpcUses, new Dictionary<string, int>(), new Dictionary<string, int>(), total.Elapsed.TotalSeconds, self.PeakWorkingSet64 >> 20, "");
+                return new Summary(footprint.NpcUses, new Dictionary<string, int>(), null, total.Elapsed.TotalSeconds, self.PeakWorkingSet64 >> 20, "");
             }
         }
         if (input.InputsOnly) return Inputs(input, orders, source, comb, total, log);
@@ -125,11 +130,10 @@ public static class AccessNpcCheckRun
         { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks };
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
         AccessSavedRun? saved = null;
+        var memory = input.MemoryAt is { } near ? new AccessMemoryPoints(lines.Line, near) : null;
         if (savedResults is { } store)
         {
-            var parts = new AccessRunParts(engineBuild, readerBuild,
-                                           AccessRunParts.FileDigest(input.Calibration), tableSha,
-                                           AccessSavedKey.Of(AccessJson.Write(checkInput.Limits) + "|" + AccessJson.Write(checkInput.Setup)));
+            var parts = AccessRunParts.Of(checkInput, input.Calibration, engineBuild, readerBuild);
             saved = new AccessSavedRun(source, orders, asked, parts, store, input.SavedVerify, footprint is null ? null : footprint.Rooms.Ways);
             log($"   saved results in {store}: keys of {saved.Rooms.Count} rooms made (setups opened {saved.OpenSeconds:0.0} s, inputs {saved.InputSeconds:0.0} s, "
                 + $"model files {saved.ModelSeconds:0.0} s ({opener.ModelsHashed:N0} hashed in {opener.HashSeconds:0.0} s), lookup {saved.LookupSeconds:0.0} s); "
@@ -158,9 +162,14 @@ public static class AccessNpcCheckRun
         }
         log($"   check: {source.Log.Count} arm(s) open; judging {(footprint is not null ? $"{saved?.Judge.Count ?? footprint.Judged.Count:N0} of the {footprint.Judged.Count:N0} rooms selected (rooms.tsv)" : input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
         var checkClock = Stopwatch.StartNew();
+        var narrowed = new List<NpcNarrowing>();
         AccessCheckResult Check(AccessCheckInput ci)
         {
-            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget, input.RoomTable, input.InputShares));
+            var r = NpcAccessCheck.Run(ci, lines.Options(input.HeartbeatInterval, input.Budget, input.RoomTable, input.InputShares, input.EveryRoomOutdoors, memory is null ? null : memory.AtUse) with { Narrowed = narrowed.Add });
+            // what the records' doors said for each named use's target: which ways outdoors were weighed, and on what
+            File.WriteAllLines(Path.Combine(input.Output, "narrowing.tsv"), narrowed.Select(n => string.Join('\t', n.Arm, n.Target, n.Rooms, n.Leading, n.LettingIn, n.Exits, n.UnreadExits.Count, string.Join(", ", n.UnreadExits.Take(8))))
+                .Prepend("setup\ttarget\trooms read\trooms with a way on to the target\trooms that let one in to those\trooms joined by a door\texits not read\tthe first of them"));
+            memory?.At("the check has ended");
             lines.Counters(r.SearchWork, r.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
             return r;
         }
@@ -169,7 +178,9 @@ public static class AccessNpcCheckRun
         if (saved is null) result = Check(checkInput);
         else
         {
+            saved.Point = memory is null ? null : memory.AtSave;
             (result, reuse) = saved.Finish(() => Check(checkInput));
+            memory?.At("the results are saved");
             foreach (var r in reuse)
                 log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "no saved result that can be read was found for it"))}"
                     + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use in it or in a room joined to it stopped at the budget)")}" : "; not saved")
@@ -193,7 +204,6 @@ public static class AccessNpcCheckRun
         File.WriteAllText(Path.Combine(input.Output, "npc-access.json"), AccessJson.Write(result));
 
         var outcomes = result.Uses.GroupBy(u => u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
-        var na = result.Uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code.ToString()).ToDictionary(g => g.Key, g => g.Count());
         var proc = Process.GetCurrentProcess(); proc.Refresh();
         long peak = proc.PeakWorkingSet64 >> 20;
 
@@ -208,10 +218,10 @@ public static class AccessNpcCheckRun
         foreach (var line in sharedNames) md.AppendLine(line);
         md.AppendLine();
         md.AppendLine($"| measure | value |\n|---|---|");
-        md.AppendLine($"| NPC uses judged | {result.Uses.Count:N0} |");
+        md.AppendLine($"| what the run answered | {AccessCoverage.Tried("NPC uses", outcomes)} |");
         foreach (var (k, n) in outcomes.OrderByDescending(p => p.Value)) md.AppendLine($"| outcome {k} | {n:N0} |");
-        foreach (var (k, n) in na.OrderByDescending(p => p.Value)) md.AppendLine($"| not assessed: {k} | {n:N0} |");
-        foreach (var c in result.Coverage) md.AppendLine($"| coverage \"{c.Population}\" | judged {c.Judged:N0} |");
+        foreach (var c in AccessReasons.Counts(result.Uses)) md.AppendLine($"| not settled for {c.Code}: as first reason, among all reasons | {c.First:N0}, {c.All:N0} |");
+        foreach (var c in result.Coverage) md.AppendLine($"| coverage \"{c.Population}\" | settled {c.Judged:N0} |");
         md.AppendLine($"| earlier setups built, cause searches (result.Work) | {result.Work.EarlierSetupsBuilt}, {result.Work.CauseSearches} |");
         md.AppendLine($"| model files read (not from cache); seconds | {opener.ShapesRead:N0}; {N(opener.ShapeSeconds)} |");
         md.AppendLine($"| the check itself (s) | {N(checkSeconds)} |");
@@ -239,14 +249,20 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| whole run (s) | {N(total.Elapsed.TotalSeconds)} |");
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
+        md.AppendLine(AccessReasons.Page(result.Uses));
         md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
         md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
-        md.AppendLine("| room | target | NPCs | not judged (creatures, mannequins) | not read |\n|---|---|---|---|---|");
+        md.AppendLine("| room | target | counted in the result | NPCs | not judged (creatures, mannequins, dead bodies) | not read |\n|---|---|---|---|---|---|");
+        var saidFor = result.Uses.ToDictionary(u => (u.Cell, u.Use), u => u.SpeaksForText);
         foreach (var cell in view.Cells.Where(view.Judged))
             foreach (var u in view.Listed.GetValueOrDefault(cell) ?? [])
                 if (u.SpeaksFor is { } sf)
-                    md.AppendLine($"| {view.Place(cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} | {sf.Npcs.Count()}: {string.Join(", ", sf.Npcs.Select(a => $"{a.Name} ({a.Tie})"))} | "
+                    md.AppendLine($"| {view.Place(cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} | {saidFor.GetValueOrDefault((cell, u.Use)) ?? "-"} | {sf.Npcs.Count()}: {string.Join(", ", sf.Npcs.Select(a => $"{a.Name} ({a.Tie})"))} | "
                                   + $"{string.Join(", ", sf.NotJudged.Select(a => $"{a.Name} ({a.Kind})"))} | {string.Join(" ", sf.NotRead.Select(a => a.NotReadWhy))} |");
+        md.AppendLine();
+        md.AppendLine("## What an answer covers and leaves out\n\n| room | use | said |\n|---|---|---|");
+        foreach (var u in result.Uses.Where(u => u.Covers.Count > 0))
+            md.AppendLine($"| {u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {string.Join(" ", u.Covers)} |");
         md.AppendLine();
         md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
         foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");
@@ -255,9 +271,9 @@ public static class AccessNpcCheckRun
         string I(IFormattable v, string f) => v.ToString(f, CultureInfo.InvariantCulture);
         foreach (var t in result.SearchWork.Tables)
             md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Setup}, {t.Pass} | {t.Samples:N0} | {t.Starts:N0} | {t.Pieces:N0} | {t.SamplesGrouped:N0} | {t.Moves:N0} | {t.BodyTests:N0} | {I(t.TableSeconds, "0.00")} | {t.SampleScans:N0} | {(t.BytesReleased == 0 ? "-" : I(t.BytesReleased / 1048576.0, "0.0"))} |");
-        md.AppendLine("\n| room | uses | s | reading s | tables s | of it, narrow openings s | naming why s | s per use beside these | slowest later use s |\n|---|---|---|---|---|---|---|---|---|");
+        md.AppendLine("\n| room | uses | s | reading s | tables s | of it, narrow openings s | naming why s | second walk without head room s | s per use beside these | slowest later use s | the whole second walk, counted above s |\n|---|---|---|---|---|---|---|---|---|---|---|");
         foreach (var t in result.SearchWork.Rooms)
-            md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Uses:N0} | {I(t.Seconds, "0.00")} | {I(t.ReadingSeconds, "0.00")} | {I(t.TableSeconds, "0.00")} | {I(t.NarrowOpeningSeconds, "0.00")} | {I(t.NamingSeconds, "0.00")} | {I(t.SecondsPerUse, "0.0000")} | {I(t.SlowestLaterUse, "0.00")} |");
+            md.AppendLine($"| {view.Place(t.Cell)} ({t.Cell}) | {t.Uses:N0} | {I(t.Seconds, "0.00")} | {I(t.ReadingSeconds, "0.00")} | {I(t.TableSeconds, "0.00")} | {I(t.NarrowOpeningSeconds, "0.00")} | {I(t.NamingSeconds, "0.00")} | {I(t.SecondWalkSeconds, "0.00")} | {I(t.SecondsPerUse, "0.0000")} | {I(t.SlowestLaterUse, "0.00")} | {I(t.SecondWalkWholeSeconds, "0.00")} |");
         if (result.SearchWork.Shares.Count > 0)
         {
             md.AppendLine("\n| room | samples | differ between the setups | share | surface | layer answer | load door | shape not read | navmesh link | same raster |\n|---|---|---|---|---|---|---|---|---|---|");
@@ -321,7 +337,7 @@ public static class AccessNpcCheckRun
             File.WriteAllText(Path.Combine(input.Output, "npc-access.md"), md.ToString());
             footprint?.Write(input.Output, orders, startup, new AccessFootprint.Checked(result, reuse, saved is null ? 0 : saved.OpenSeconds + saved.InputSeconds + saved.ModelSeconds + saved.LookupSeconds,
                                                                                       checkSeconds, total.Elapsed.TotalSeconds, peak));
-            return new Summary(result.Uses.Count, outcomes, na, total.Elapsed.TotalSeconds, peak, md.ToString());
+            return new Summary(result.Uses.Count, outcomes, AccessReasons.Line(result.Uses), total.Elapsed.TotalSeconds, peak, md.ToString());
         }
     }
 
@@ -342,12 +358,12 @@ public static class AccessNpcCheckRun
             md.AppendLine($"| {rule} | {f.Judged.Count:N0} | {left.Count:N0} | {missed.Count:N0} | {result.Uses.Count(u => left.Contains(u.Cell)):N0} |");
             tsv.AddRange(missed.Select(u => $"{rule}\t{u.Cell}\t{f.Combined.CellEditorId(FormKey.Factory(u.Cell))}\t{u.Use.Action} {u.Use.Target} {u.Use.ActorOrClass}\t{u.Outcome.Kind}\t{u.Outcome.Step}"));
         }
-        md.AppendLine("\n| outcome without a screen | uses |\n|---|---|");
+        md.AppendLine("\n| outcome without a screen (first reason) | uses |\n|---|---|");
         foreach (var g in result.Uses.GroupBy(u => $"{u.Outcome.Kind}{(u.Outcome.Reason is { } r ? $" ({r.Code})" : "")}").OrderByDescending(g => g.Count())) md.AppendLine($"| {g.Key} | {g.Count():N0} |");
         File.WriteAllText(Path.Combine(input.Output, "screen-coverage.md"), md.ToString());
         File.WriteAllLines(Path.Combine(input.Output, "screen-coverage.tsv"), tsv);
         var proc = Process.GetCurrentProcess(); proc.Refresh();
-        return new Summary(result.Uses.Count, new Dictionary<string, int>(), new Dictionary<string, int>(), total.Elapsed.TotalSeconds, proc.PeakWorkingSet64 >> 20, md.ToString());
+        return new Summary(result.Uses.Count, new Dictionary<string, int>(), null, total.Elapsed.TotalSeconds, proc.PeakWorkingSet64 >> 20, md.ToString());
     }
 
     /// <summary>--inputs-only: the judged rooms' inputs in every setup the check builds without an undo set (the combined arm,
@@ -380,7 +396,7 @@ public static class AccessNpcCheckRun
                       + $"\n| whole run (s) | {N(total.Elapsed.TotalSeconds)} |\n| peak working set (MB) | {peak:N0} |");
         File.WriteAllText(Path.Combine(input.Output, "inputs.md"), md.ToString());
         log($"   inputs: {lines.Count:N0} lines, {uses:N0} uses, written to inputs.txt");
-        return new Summary(uses, new Dictionary<string, int>(), new Dictionary<string, int>(), total.Elapsed.TotalSeconds, peak, md.ToString());
+        return new Summary(uses, new Dictionary<string, int>(), null, total.Elapsed.TotalSeconds, peak, md.ToString());
     }
 
     /// <summary>A scene reference as the summary names it: its name, kind, role and how its shape was read.</summary>

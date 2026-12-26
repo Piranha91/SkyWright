@@ -67,6 +67,8 @@ public class AccessSpeaksForTests
         var banditNpc = Person("Bandit", nord);
         var bn = NpcOf(m, banditNpc); bn.Template = new FormLinkNullable<INpcSpawnGetter>(list.FormKey); bn.Configuration.TemplateFlags = NpcConfiguration.TemplateFlag.Traits;
         var bandit = m.Actor(hall, banditNpc, new Vector3(250, 100, 0));
+        // a body the record places dead, of a levelled kind like the bandit: dead whatever the game picks
+        var corpse = m.Actor(hall, banditNpc, new Vector3(350, 100, 0), startsDead: true);
         // an actor not there when the room loads is not spoken for
         var gone = m.Actor(hall, Person("Gone", nord), new Vector3(300, 100, 0));
         m.Cell(hall).Persistent.OfType<PlacedNpc>().Single(x => x.FormKey == gone.Key).SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
@@ -90,7 +92,7 @@ public class AccessSpeaksForTests
 
         var s = Of(chair);
         AccessSpokenFor A(FixtureRef a) => s.Actors.Single(x => x.Actor == a.Key.ToString());
-        Assert.Equal(new[] { ann, goat, dummy, bandit, bob, cat }.Select(a => a.Key.ToString()).Order(StringComparer.Ordinal), s.Actors.Select(a => a.Actor));
+        Assert.Equal(new[] { ann, goat, dummy, bandit, corpse, bob, cat }.Select(a => a.Key.ToString()).Order(StringComparer.Ordinal), s.Actors.Select(a => a.Actor));
         Assert.Equal(AccessSpokenForKind.Npc, A(ann).Kind); Assert.Equal("placed in the room", A(ann).Tie);
         Assert.Equal($"SfAnn ({ann.Base})", A(ann).Name);
         Assert.Equal(1.03f, A(ann).Height!.RaceHeight!.Value, 4);
@@ -101,9 +103,15 @@ public class AccessSpeaksForTests
         Assert.EndsWith("so whether it is an NPC, a creature or a mannequin is not read.", A(bandit).NotReadWhy);
         Assert.Equal(AccessSpokenForKind.Npc, A(bob).Kind); Assert.Equal("owner of the target", A(bob).Tie);
         Assert.Equal(AccessSpokenForKind.Npc, A(cat).Kind); Assert.Equal("SfCatUse0", A(cat).Tie);
-        Assert.Equal(3, s.Npcs.Count()); Assert.Equal(2, s.NotJudged.Count()); Assert.Single(s.NotRead);
+        Assert.Equal(3, s.Npcs.Count()); Assert.Equal(3, s.NotJudged.Count()); Assert.Single(s.NotRead);
+        Assert.Equal((AccessSpokenForKind.StartsDead, null), (A(corpse).Kind, A(corpse).NotReadWhy));
+        var listed = uses.Single(u => u.Use.Target == chair.Key.ToString() && u.Use.ActorOrClass == AccessActors.NpcsInRoom);
+        Assert.Equal((1, 1, 1), (listed.CreaturesNotJudged, listed.MannequinsNotJudged, listed.DeadNotJudged));
+        Assert.DoesNotContain(listed.Actors!, a => a.Actor == corpse.Key);
+        Assert.True(A(corpse).ForCheck().StartsDead); Assert.False(A(ann).ForCheck().StartsDead);
         Assert.StartsWith("For the 3 NPCs the records tie to it: ", s.Text);
         Assert.Contains("not judged: SfGoat (" + goat.Base + ") (a creature), SfDummy (" + dummy.Base + ") (a mannequin)", s.Text);
+        Assert.Contains("(dead when the room loads)", s.Text);
         Assert.EndsWith("NPCs who come through a door and whom no record names are not claimed.", s.Text);
         Assert.DoesNotContain(s.Actors, a => a.Actor == gone.Key.ToString() || a.Actor == dan.Key.ToString());
 
@@ -113,7 +121,7 @@ public class AccessSpeaksForTests
         Assert.Equal("owner of the target", fo.Tie);
         Assert.Equal($"the faction SfGuild ({guild.FormKey})", fo.Name);
         Assert.Equal($"SfChair ({guildChair.Key}) is owned by the faction SfGuild ({guild.FormKey}), whose members the reader does not list, so whom this use speaks for among them is not read.", fo.NotReadWhy);
-        Assert.Equal(new[] { ann, goat, dummy, bandit }.Select(a => a.Key.ToString()).Order(StringComparer.Ordinal), g.Actors.Where(a => a.Actor != "-").Select(a => a.Actor));
+        Assert.Equal(new[] { ann, goat, dummy, bandit, corpse }.Select(a => a.Key.ToString()).Order(StringComparer.Ordinal), g.Actors.Where(a => a.Actor != "-").Select(a => a.Actor));
 
         // the player's use and the use named for one actor speak for no list
         Assert.All(uses.Where(u => u.Use.ActorOrClass != AccessActors.NpcsInRoom), u => Assert.Null(u.SpeaksFor));

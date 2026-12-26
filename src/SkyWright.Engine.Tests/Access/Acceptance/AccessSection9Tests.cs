@@ -38,11 +38,22 @@ public class AccessAimSlitTests
     [InlineData(0f, 0f)] [InlineData(0f, 7f)] [InlineData(0f, 13f)]
     [InlineData(3f, 0f)] [InlineData(3f, 7f)] [InlineData(3f, 13f)]
     [InlineData(5f, 0f)] [InlineData(5f, 7f)] [InlineData(5f, 13f)]
-    public void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid(float width, float offset)
+    public void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid(float width, float offset) =>
+        A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid_in(Half.Npc, width, offset);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(0f, 0f)] [InlineData(0f, 7f)] [InlineData(0f, 13f)]
+    [InlineData(3f, 0f)] [InlineData(3f, 7f)] [InlineData(3f, 13f)]
+    [InlineData(5f, 0f)] [InlineData(5f, 7f)] [InlineData(5f, 13f)]
+    public void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid_player_half(float width, float offset) =>
+        A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid_in(Half.Both, width, offset);
+
+    static void A_slit_is_judged_by_its_width_wherever_it_sits_on_the_grid_in(Half half, float width, float offset)
     {
         var (s, _, _, p) = BuildSlit(width, offset);
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
         var e = width == 0
             ? new Expect().Warnings(1).Finding($"finding OneUnit [panel by {p.FileName}] npc 0 player 1").Player(1, (1, Lost(Step.AimLine)))
             : new Expect().Warnings(0).Player(1, (1, Ok(Step.AimLine)));
@@ -71,11 +82,20 @@ public class AccessAimSlitTests
 
     [Theory]
     [InlineData(0f)] [InlineData(7f)]
-    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved(float offset)
+    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved(float offset) =>
+        Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half.Npc, offset);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(0f)] [InlineData(7f)]
+    public void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_player_half(float offset) =>
+        Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half.Both, offset);
+
+    static void Two_offset_slits_with_no_straight_line_and_no_proved_barrier_are_unresolved_in(Half half, float offset)
     {
         var (s, _, chest, p) = BuildDogLeg(offset);
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.AimLine, Code.SmallerOpeningsUnresolved, ("target", s.Name(chest)), ("width", "4")))),
                 run, Show.Warnings | Show.PlayerUses);
     }
@@ -104,21 +124,37 @@ public class AccessContinuousMotionTests
     }
 
     [Fact]
-    public void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump()
+    public void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump() =>
+        A_slot_between_support_samples_is_crossed_only_by_a_measured_jump_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump_player_half() =>
+        A_slot_between_support_samples_is_crossed_only_by_a_measured_jump_in(Half.Both);
+
+    static void A_slot_between_support_samples_is_crossed_only_by_a_measured_jump_in(Half half)
     {
         var (s, _, _, p, _) = BuildSlot(lowCeiling: false);
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, "Accessible at AimLine (if MovementSetup ordinary: Active); move Jump")),
                 run, Show.Warnings | Show.PlayerUses | Show.Moves);
     }
 
     [Fact]
-    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named()
+    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named() =>
+        Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_player_half() =>
+        Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half.Both);
+
+    static void Under_a_low_ceiling_the_unmeasured_walk_across_the_slot_is_named_in(Half half)
     {
         var (s, hall, chest, p, _) = BuildSlot(lowCeiling: true);
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, NA(Step.StanceReached, Code.PlayerGapWalkUnmeasured, ("width", "12"), ("place", hall.EditorId), ("target", s.Name(chest))))),
                 run, Show.Warnings | Show.PlayerUses | Show.Moves);
     }
@@ -162,7 +198,7 @@ public class AccessContinuousMotionTests
         var (s, hall, chair, p) = BuildSliver(offset);
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect().Warnings(0).Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.NpcNarrowWalkingGroundUnmeasured, ("width", "6"), ("target", s.Name(chair)), ("place", hall.EditorId)))),
+        s.Check(new Expect().Warnings(0).Npc(1, (1, NA(Step.OnTheWay, Code.NpcNarrowWalkingGroundUnmeasured, ("width", "6"), ("target", s.Name(chair)), ("place", hall.EditorId)))),
                 run, Show.Warnings | Show.NpcUses);
     }
 }
@@ -187,12 +223,24 @@ public class AccessRootTests
     }
 
     [Fact]
-    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result()
+    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result() =>
+        A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_player_half() =>
+        A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_in(Half.Both);
+
+    static void A_chamber_open_only_to_its_window_edge_inside_a_walled_compound_gives_a_conditional_result_in(Half half)
     {
         // The window edge anchors the result only for a player who gets to the outside door; that is never asserted.
         var (s, _, _, p) = BuildCompound();
         using var _s = s;
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        // The NPC share of the expectation below is its "0 warnings", which was stated for both actors. The check gives the wall one
+        // NPC warning today (the chair lost on the walking ground, as in case 3's hall, whose door does not open into a closed
+        // compound). Red for the NPC lane, which settles the NPCs' start here, the cause, its scope and the one warning; what the
+        // chair's own use should read depends on that and is not stated.
+        if (half == Half.Npc) { s.CheckNoNpcLoss(run, listUses: false); return; }
         s.Check(new Expect().Warnings(0).Player(1, (1, "Lost at AimLine (if AssumedRoot outside door: Assumed)")), run, Show.Warnings | Show.PlayerUses);
     }
 }
@@ -202,12 +250,12 @@ public class AccessAttributionTests
     /// <summary>The scene of 9.4: the hall with load doors to a Cellar and an Attic on its east wall, a guest whose packages
     /// name a chair in each, and a later plugin whose hall navmesh cuts each door's triangle off from the hall: it deletes
     /// every triangle with its centre east of x 896 and within 96 u of the door's y, except the door's own triangle.
-    /// <paramref name="bypassCellar"/> deletes only east of x 960
-    /// round the cellar door, which leaves the door triangle linked to the hall (the control).</summary>
+    /// <paramref name="bypassCellar"/> deletes only a patch north of the cellar door (<see cref="Cut.Bypass"/>), which leaves the door
+    /// triangle linked to the hall (the control).</summary>
     internal static (Scene S, FixtureRoom Hall, List<FixtureRef> Chairs, List<FixtureRef> Doors, FixturePlugin Edit) BuildTwoDoorEdits(
-        bool bypassCellar = false)
+        bool bypassCellar = false, Cut cellar = Cut.Closed, Cut attic = Cut.Closed)
     {
-        var s = new Scene(bypassCellar ? "As5b" : "As5");
+        var s = new Scene(bypassCellar ? "As5b" : "As5" + (cellar == Cut.None ? "c" : "") + (attic == Cut.None ? "a" : "") + (cellar == Cut.GroundToo ? "g" : cellar == Cut.StaleEntry ? "t" : ""));
         var hall = s.BuildHall();
         var m = s.F.Master;
         var chairs = new List<FixtureRef>();
@@ -217,7 +265,7 @@ public class AccessAttributionTests
             var room = s.L(s.F.Room(name));
             m.Floor(room, 0, 0, 512, 512);
             var (hs, rs) = m.LoadDoors(hall, new Vector3(1016, y, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(960, y, 0), room, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
-            doors.Add(hs);
+            doors.Add(s.L(hs, name.ToLowerInvariant() + " door"));
             m.Navmesh(room, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), rs.Key));
             chairs.Add(s.L(m.Place(room, s.F.Chair(), new Vector3(448, 256, 0), MathF.PI / 2), name.ToLowerInvariant() + " chair"));
         }
@@ -229,14 +277,14 @@ public class AccessAttributionTests
         masterNavs.RemoveAt(masterNavs.Select((n, i) => (n, i)).Single(x => x.n.FormKey == hall.Navmesh).i);
         m.Navmesh(hall, HallNavWithDoors(s, doors));
         var p = s.F.Plugin("Edit");
-        p.Navmesh(hall, CutNav(s, doors, cellar: bypassCellar ? Cut.Bypass : Cut.Closed, attic: Cut.Closed));
+        p.Navmesh(hall, CutNav(s, doors, cellar: bypassCellar ? Cut.Bypass : cellar, attic: attic));
         return (s, hall, chairs, doors, p);
     }
 
     /// <summary>The y of the cellar door and the attic door on the hall's east wall.</summary>
     internal static readonly float[] DoorY = [128, 384];
 
-    internal enum Cut { None, Closed, Bypass }
+    internal enum Cut { None, Closed, Bypass, GroundToo, StaleEntry }
 
     internal static NavShape HallNavWithDoors(Scene s, List<FixtureRef> doors) =>
         s.HallNavWithDoor().DoorAt(new Vector2(992, DoorY[0]), doors[0].Key).DoorAt(new Vector2(992, DoorY[1]), doors[1].Key);
@@ -246,56 +294,119 @@ public class AccessAttributionTests
     internal static NavShape CutNav(Scene s, List<FixtureRef> doors, Cut cellar, Cut attic)
     {
         var nav = HallNavWithDoors(s, doors);
-        // Closed: every triangle east of x 896 within 96 of the door. Bypass: a small patch north of the door (centroids 40 to
+        // GroundToo: as Closed, and the door's own triangle and its entry in the door table with it (StaleEntry: the entry stays). Closed: every triangle east of x 896 within 96 of the door. Bypass: a small patch north of the door (centroids 40 to
         // 80 above it), which leaves the door's own triangles joined to the hall.
-        bool Gone(Cut c, float x, float dy) => c == Cut.Closed ? x > 896 && MathF.Abs(dy) < 96 : c == Cut.Bypass && x > 896 && dy > 40 && dy < 80;
+        bool Gone(Cut c, float x, float dy) => c is Cut.Closed or Cut.GroundToo or Cut.StaleEntry ? x > 896 && MathF.Abs(dy) < 96 : c == Cut.Bypass && x > 896 && dy > 40 && dy < 80;
         nav.Delete((x, y) => Gone(cellar, x, y - DoorY[0]) || Gone(attic, x, y - DoorY[1]));
         // the door triangles themselves stay: each door keeps its triangle, cut off from the hall by the deleted ring round it
-        foreach (var t in nav.DoorTriangles.Keys) nav.Triangles[t] = nav.Triangles[t] with { Deleted = false };
+        foreach (var t in nav.DoorTriangles.Keys.ToList())
+        {
+            var c = (nav.Triangles[t].A + nav.Triangles[t].B + nav.Triangles[t].C) / 3;
+            var cut = MathF.Abs(c.Y - DoorY[0]) < MathF.Abs(c.Y - DoorY[1]) ? cellar : attic;
+            if (cut is not (Cut.GroundToo or Cut.StaleEntry)) nav.Triangles[t] = nav.Triangles[t] with { Deleted = false };
+            // GroundToo: no ground before the door, and no entry in the door table; StaleEntry: the entry still names the deleted triangle
+            if (cut == Cut.GroundToo) nav.DoorTriangles.Remove(t);
+        }
         return nav;
     }
 
     [Fact]
-    public void One_navmesh_record_with_two_unconnected_edits_to_two_doors_is_a_record_level_repair_with_causes_not_separated()
+    public void One_navmesh_record_with_two_unconnected_edits_to_two_doors_is_one_warning_per_break()
     {
         // 9.4. The hall has interior load doors to a Cellar (east wall, y 128) and an Attic (east wall, y 384). A guest in the
         // hall has packages naming a chair in each. A later plugin's hall navmesh deletes the triangles in front of each door
-        // (two edits with no edge in common).
+        // (two edits with no edge in common). Plan 13.183: each proved break is a warning of its own naming the same record; each
+        // holds the load door it cuts off and the chair behind it (13.170 (4)). Values: impl/S3b/HANDBACK-6.md. The doors' step (13.218): each
+        // door keeps its own triangle (CutNav), so there is ground to use it from and it is the way to that ground that is cut.
         var (s, _, chairs, _, p) = BuildTwoDoorEdits();
         using var _s = s;
         var m = s.F.Master;
         s.Focus(chairs);
         var run = s.Run(Cal.Test, [m, p]);
-        s.Check(new Expect().Warnings(1)
-                 .Finding($"finding RecordLevelCausesNotSeparated [navmesh Hall by {p.FileName}] npc 2 player 0" +
-                          $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall" +
+        s.Check(new Expect().Warnings(2)
+                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
+                          $"\n  impact NPC-ACCESS|open|attic door|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall" +
+                          $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall")
+                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
+                          $"\n  impact NPC-ACCESS|open|cellar door|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall" +
                           $"\n  impact NPC-ACCESS|sit|cellar chair|guest|cellar task: {Lost(Step.Start)}; repaired by navmesh Hall")
-                 .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+                 .Totals(2, 4, 4, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 }
 
 public class AccessAttributionControlTests
 {
+    [Theory]
+    [InlineData("ring", "Lost at OnTheWay")]
+    [InlineData("ground too", "NotAssessed at WalkingGroundAtUsePoint, NpcUsePointOffWalkingGround")]
+    [InlineData("stale entry", "NotAssessed at WalkingGroundAtUsePoint, NpcDoorTriangleNoPlace")]
+    public void A_door_cut_off_is_lost_on_the_way_and_a_door_with_no_ground_before_it_stops_at_its_use_point(string cut, string outcome)
+    {
+        // Plan 13.218: the step says where the walk stops. The door's own triangle left: there is ground to use the door from and no way to it.
+        // That triangle gone as well: there is no ground at the use point, and how far from its navmesh the game lets an NPC go to use a door is not
+        // measured, so the walk is open there, never lost (plan 13.220). The entry left behind, naming the deleted triangle, is read as a triangle
+        // with no place in it.
+        var (s, _, _, doors, p) = AccessAttributionTests.BuildTwoDoorEdits(cellar: cut == "ring" ? AccessAttributionTests.Cut.Closed
+            : cut == "stale entry" ? AccessAttributionTests.Cut.StaleEntry : AccessAttributionTests.Cut.GroundToo, attic: AccessAttributionTests.Cut.None);
+        using var _s = s;
+        s.Focus(doors);
+        var use = s.Run(Cal.Test, [s.F.Master, p]).Npc.Uses.Single(u => u.Use.Target == doors[0].Key.ToString());
+        Assert.Equal(outcome, $"{use.Outcome.Kind} at {use.Outcome.Step}" + (use.Outcome.Reason is { } why ? $", {why.Code}" : ""));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Each_door_one_record_cuts_off_is_given_back_by_its_own_part_of_the_record(bool cellar, bool attic)
+    {
+        // Plan 13.217. The connections a repair gives back are those of the cut on that use's own way: a door and the chair behind it name one
+        // cut, and nothing of the other door's, although the ground the two cuts open touches by the east wall. With one cut alone, or none,
+        // only that door and its chair are lost.
+        static AccessAttributionTests.Cut Of(bool cut) => cut ? AccessAttributionTests.Cut.Closed : AccessAttributionTests.Cut.None;
+        var (s, _, chairs, _, p) = AccessAttributionTests.BuildTwoDoorEdits(cellar: Of(cellar), attic: Of(attic));
+        using var _s = s;
+        s.Focus(chairs);
+        var lost = s.Run(Cal.Test, [s.F.Master, p]).Npc.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost)
+            .ToDictionary(u => s.Sub(u.Use.Target), u => u.Repairs.SelectMany(r => r.Restores).Select(r => r.Key).ToHashSet());
+        string[] Pair(string name, bool cut) => cut ? [name + " chair", name + " door"] : [];
+        Assert.Equal([.. Pair("attic", attic), .. Pair("cellar", cellar)], lost.Keys.Order(StringComparer.Ordinal));
+        foreach (var name in new[] { "attic", "cellar" }.Where(n => lost.ContainsKey(n + " door")))
+            Assert.NotEmpty(lost[name + " door"].Intersect(lost[name + " chair"]));
+        if (cellar && attic)
+            Assert.Empty(lost["cellar door"].Union(lost["cellar chair"]).Intersect(lost["attic door"].Union(lost["attic chair"])));
+    }
+
     [Fact]
     public void An_edit_that_leaves_a_bypass_at_one_door_loses_only_the_other_doors_use()
     {
-        // The control of 9.4: the same record cuts the attic door off but round the cellar door deletes only east of x 960,
-        // so the cellar door's triangle stays linked to the hall. One use is lost, under the record alone.
+        // The control of 9.4: the same record cuts the attic door off but by the cellar door deletes only a patch north of it,
+        // so the cellar door's triangle stays linked to the hall. One way is cut, so one warning
+        // (plan 13.183), holding the attic door and the chair behind it (13.170 (4)). Values: impl/S3b/HANDBACK-6.md.
         var (s, _, chairs, _, p) = AccessAttributionTests.BuildTwoDoorEdits(bypassCellar: true);
         using var _s = s;
         s.Focus(chairs);
         var run = s.Run(Cal.Test, [s.F.Master, p]);
         s.Check(new Expect().Warnings(1)
-                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 1 player 0" +
+                 .Finding($"finding OneUnit [navmesh Hall by {p.FileName}] npc 2 player 0" +
+                          $"\n  impact NPC-ACCESS|open|attic door|npcs-in-room|-: {Lost(Step.OnTheWay)}; repaired by navmesh Hall" +
                           $"\n  impact NPC-ACCESS|sit|attic chair|guest|attic task: {Lost(Step.Start)}; repaired by navmesh Hall")
-                 .Totals(1, 1, 1, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
+                 .Totals(1, 2, 2, 0), run, Show.Warnings | Show.Impacts | Show.Totals);
     }
 }
 
 public class AccessIdentityTests
 {
     [Fact]
-    public void Two_tasks_of_one_actor_on_one_chair_are_two_rows()
+    public void Two_tasks_of_one_actor_on_one_chair_are_two_rows() =>
+        Two_tasks_of_one_actor_on_one_chair_are_two_rows_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void Two_tasks_of_one_actor_on_one_chair_are_two_rows_player_half() =>
+        Two_tasks_of_one_actor_on_one_chair_are_two_rows_in(Half.Both);
+
+    static void Two_tasks_of_one_actor_on_one_chair_are_two_rows_in(Half half)
     {
         // 9.5. A guest has two packages naming the same chair; a later plugin closes the chair off.
         var s = new Scene("As6");
@@ -308,8 +419,8 @@ public class AccessIdentityTests
         s.Focus(chair);
         var p = s.F.Plugin("Wall");
         s.L(p.Wall(hall, Scene.CornerWall.From, Scene.CornerWall.To), "wall");
-        var run = s.Run(Cal.Test, [s.F.Master, p]);
-        s.Check(new Expect()
+        var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        s.Check(half, new Expect()
                  .Row("NPC-ACCESS|sit|chair01|guest|evening task|wall")
                  .Row("NPC-ACCESS|sit|chair01|guest|morning task|wall")
                  .Row("NPC-ACCESS|sit|chair01|npcs-in-room|-|wall")

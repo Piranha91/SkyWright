@@ -205,7 +205,10 @@ sealed partial class NpcAccessRun
         try
         {
             if (o.Kind == AccessOutcomeKind.Accessible) worksBefore = Measure(before, c) is { Unbuilt: null, Absent: null, Strict.Failed: null };
-            if (o.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod)
+            if (o.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod
+                // a named NPC whose way into the room was not found: the use is not settled, and what was measured of the way, its start and
+                // each door it came to in each setup, is kept beside that
+                || o.Reason?.Code == NotAssessedCode.NpcRouteNotFound)
                 walks = new[] { AccessArms.Combined, u.PreviousState?.Key ?? before }.Distinct().Select(arm => WalkEnd(arm, c)).ToList();
             if (o.Reason?.Code == NotAssessedCode.NpcStartObstructed)
                 // a start is blocked in the combined setup or, where the earlier setup is what is open, in that one
@@ -262,6 +265,8 @@ sealed partial class NpcAccessRun
         { Starts = places.Count, StartsWithGround = places.Count(p => g.StartAt(p, AccessPass.Generous).Count > 0) };
         // a named NPC starts where it is placed and nowhere else
         if (!AccessActors.IsToken(c.Use.ActorOrClass)) end = NamedStart(arm, view, FormKey.Factory(c.Use.ActorOrClass), g.Walker, reach.Count > 0);
+        // nobody has any ground in the room: the walk ended there, whatever the seat or the place itself leaves open
+        if (reach.Count == 0) return end;
 
         IReadOnlySet<int> at; Vector3 place; int? except = null;
         if (c.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.LoadDoor or AccessTargetKind.NamedReference)
@@ -275,7 +280,6 @@ sealed partial class NpcAccessRun
             if (stands.Count == 0) return end with { Kind = senseOpen ? NpcWalkEndKind.EntrySideUnknown : NpcWalkEndKind.NoEntry };
             (at, place, except) = (UsePoint(g, stands, AccessPass.Generous)!, stands[0].Edge, targetRef);
         }
-        if (reach.Count == 0) return end;
         if (at.Count == 0) return end with { Kind = NpcWalkEndKind.NoWalkingGroundAtUse, Gap = g.Samples.Count == 0 ? null : g.Samples.Min(s => Vector3.Distance(s.P, place)) };
         // the walk got to the ground at the use: what is left is the body's room there and the seat's sides
         if (at.Any(reach.Contains)) return end with { Kind = NpcWalkEndKind.AtTheUse, Solids = Solids(g.RunsAt(place, AccessPass.Generous, except).Where(x => x.Stops).Select(x => (x, place.Z))) };
@@ -354,7 +358,7 @@ sealed partial class NpcAccessRun
             foreach (int n in new[] { (s.I + 1, s.J), (s.I - 1, s.J), (s.I, s.J + 1), (s.I, s.J - 1) }.SelectMany(q => bySquare[q]))
             {
                 var t = g.Samples[n];
-                if (seen.Contains(n) || MathF.Abs(t.P.Z - s.P.Z) > step || !g.MayMove(s.Tri, t.Tri, pass)) continue;
+                if (seen.Contains(n) || !g.Body(pass).StepsUp(MathF.Abs(t.P.Z - s.P.Z)) || !g.MayMove(s.Tri, t.Tri, pass)) continue;
                 float feet = MathF.Min(s.P.Z, t.P.Z);
                 var stops = g.RunsAt(t.P, pass).Where(r => r.Stops).Select(r => (Run: r, Feet: t.P.Z)).Concat(g.RunsAlong(s.P, t.P, pass).Where(r => r.Stops).Select(r => (Run: r, Feet: feet))).ToList();
                 if (reach.Contains(k)) met.AddRange(stops);
@@ -405,7 +409,7 @@ sealed partial class NpcAccessRun
         {
             if (_obstacles.TryGetValue((g, kind, start), out var known)) return known;
             var found = new List<NpcStartObstacle>();
-            if (g.StartAt(p, AccessPass.Strict).Count == 0 && g.TriangleUnder(p) is { } tri)
+            if (g.StartAt(p, AccessPass.Strict).Count == 0 && g.GroundUnder(p))
             {
                 float radius = g.Body(AccessPass.Strict).Radius;
                 var measured = _cal.Entry(AccessBehaviours.NpcHeadRoom).Band;
@@ -420,7 +424,7 @@ sealed partial class NpcAccessRun
                     found.Add(Of(o, true, radius - MathF.Min(from, radius)));
                 }
                 if (found.Count == 0)
-                    foreach (int o in g.SamplesOf(tri).SelectMany(k => g.StoppersOn(p, g.Samples[k].P, AccessPass.Strict, null, unread: false)).Where(o => g.Scene.Refs[o].Key != self).Distinct().ToList())
+                    foreach (int o in g.StartPlaces(p).SelectMany(k => g.StoppersOn(p, g.Samples[k].P, AccessPass.Strict, null, unread: false)).Where(o => g.Scene.Refs[o].Key != self).Distinct().ToList())
                         found.Add(Of(o, false, null));
                 NpcStartObstacle Of(int o, bool here, float? overlap)
                 {

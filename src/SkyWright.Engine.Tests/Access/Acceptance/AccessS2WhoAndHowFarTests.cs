@@ -70,7 +70,7 @@ public class AccessS2WhoAndHowFarTests
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, block]));
         Assert.Equal(Expected("npc", sweeper
                          ? Block(LossBeforeMod.Npc, "outcome Accessible at Completion", "reached from PlacedActor sweeper")
-                         : Block(LossBeforeMod.Npc, "outcome Lost at WalkingGroundAtUsePoint", "reached from none")),
+                         : Block(LossBeforeMod.Npc, "outcome Lost at OnTheWay", "reached from none")),
                      Uses(s, r, Part.Outcome | Part.ReachedFrom));
     }
 

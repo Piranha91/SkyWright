@@ -21,6 +21,11 @@ public sealed record AccessRunParts(string EngineBuild, string ReaderBuild, stri
         new("build engine", EngineBuild), new("build reader", ReaderBuild), new("calibration", Calibration), new("markers", Markers), new("options", Options),
     ];
 
+    /// <summary>The parts of a run of the check on <paramref name="input"/>, read with the calibration file and by the engine and the
+    /// reader these digests name: the marker table, the model version, the limits and the movement setup are the input's own.</summary>
+    public static AccessRunParts Of(AccessCheckInput input, string calibrationFile, string engineBuild, string readerBuild) =>
+        new(engineBuild, readerBuild, FileDigest(calibrationFile), input.MarkerTableSha256, AccessSavedKey.Of(input.ModelVersion + "|" + AccessJson.Write(input.Limits) + "|" + AccessJson.Write(input.Setup)));
+
     /// <summary>SHA-256 of a file's bytes.</summary>
     public static string FileDigest(string path) => AccessSavedKey.Of(File.ReadAllBytes(path));
 }
@@ -360,6 +365,9 @@ public sealed class AccessSavedRun
         return null;
     }
 
+    /// <summary>The model files a setup built on demand places in one room, as parts of a key.</summary>
+    readonly Dictionary<(AccessReadArmView View, string Room), List<(string Name, string Value)>> _extraModels = new();
+
     Dictionary<string, string> KeyOf(string room, IEnumerable<string> extraArms)
     {
         var key = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -377,8 +385,11 @@ public sealed class AccessSavedRun
             foreach (var r in KeyRooms(room))
             {
                 key[InputsPart(arm, r)] = InputsOf(build, r);
-                if (build.View is AccessReadArmView v && v.Cells.Contains(r))
-                    foreach (var model in ModelsOf(v, r)) key[new AccessKeyPart(AccessKeyPart.Model, arm, model).Name] = AccessModelIdentity.ContentOf(v.ModelDigest(model));
+                if (build.View is not AccessReadArmView v || !v.Cells.Contains(r)) continue;
+                // a room's models are the same for every room whose key names it, and reading a room whole for them is what costs: once per setup
+                if (!_extraModels.TryGetValue((v, r), out var models))
+                    models = _extraModels[(v, r)] = ModelsOf(v, r).Select(m => (new AccessKeyPart(AccessKeyPart.Model, arm, m).Name, AccessModelIdentity.ContentOf(v.ModelDigest(m)))).ToList();
+                foreach (var (k, id) in models) key[k] = id;
             }
         }
         foreach (var (k, v) in _parts.Parts) key[k] = v;
@@ -411,6 +422,9 @@ public sealed class AccessSavedRun
     /// <summary>The answers of a result: everything but the work counters, which say what this run did rather than what it found.</summary>
     public static string Answers(AccessCheckResult r) => AccessJson.Write(r with { SearchWork = AccessSearchWork.None, Work = new AccessWork(0, 0) });
 
+    /// <summary>Measurement only: told each step of saving a room, before the first and after each (null: nothing is told).</summary>
+    public Action<string, string>? Point { get; set; }
+
     /// <summary>Run the check on <see cref="Judge"/> (none: no check), save each judged room's result under its key, and give the
     /// whole result: the reused rooms' uses and the judged rooms' uses in the order of <see cref="Rooms"/>, with the coverage line
     /// the check writes; the work counters are this run's.</summary>
@@ -437,9 +451,12 @@ public sealed class AccessSavedRun
             {
                 var uses = fresh.Uses.Where(u => u.Cell == room).ToList();
                 byRoom[room] = uses;
+                Point?.Invoke(room, "before");
                 bool complete = !_joined[room].Any(stopped.Contains);
                 string text = RoomResult(room, uses, fresh.Configuration);
+                Point?.Invoke(room, "result written");
                 var key = KeyOrNone(room, extras);
+                Point?.Invoke(room, "key made");
                 bool savedNow = false;
                 bool away = AccessSavedResults.Redirected(_store, room) is not null;
                 if (_stopped is null && !away && key is not null)
@@ -450,6 +467,7 @@ public sealed class AccessSavedRun
                         _stopped = ex.Message.TrimEnd('.');
                     }
                 if (_stopped is not null && !away && key is not null) _notSaved.Add($"{_comb.Place(room)} ({room})");
+                Point?.Invoke(room, "saved");
                 bool? same = _verify && _hits.TryGetValue(room, out var hit) ? hit.Result == text : null;
                 res.Add(new AccessRoomReuse(room, _comb.Place(room), false, _noKey.GetValueOrDefault(room) ?? _why.GetValueOrDefault(room) ?? (_hits.ContainsKey(room) ? "verifying: judged afresh to compare with its saved result" : null))
                         { Changed = _changed.GetValueOrDefault(room), SameAsSaved = same, Saved = savedNow, Complete = complete, Providers = _providers[room] });

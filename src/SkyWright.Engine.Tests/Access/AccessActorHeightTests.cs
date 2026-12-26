@@ -103,6 +103,9 @@ public class AccessActorHeightTests
         var s = H(aSmall);
         Assert.Equal(0.97f, s.RaceHeight!.Value, 4); Assert.Equal(0.9f, s.OwnHeight!.Value, 4);
         Assert.Equal("AhNordRace (" + nord + ") from AhMaster.esm, female height", s.RaceSource);
+        // the race's record and the sex the heights were read for: a woman has other records' body than a man of the same height
+        Assert.Equal((nord, "AhNordRace", AccessNpcSex.Male), (t.Race!.Value, t.RaceName!, t.Sex!.Value));
+        Assert.Equal((nord, "AhNordRace", AccessNpcSex.Female), (s.Race!.Value, s.RaceName!, s.Sex!.Value));
         // traits from the template: the template's race, sex and height, named by the template's record
         var h = H(aHeir);
         Assert.Equal(0.97f, h.RaceHeight!.Value, 4); Assert.Equal(0.9f, h.OwnHeight!.Value, 4);
@@ -116,7 +119,7 @@ public class AccessActorHeightTests
             var n = H(a);
             Assert.NotNull(n.NotReadWhy); Assert.Contains(words, n.NotReadWhy);
             Assert.EndsWith("so its height is not read.", n.NotReadWhy);
-            Assert.Null(n.RaceHeight); Assert.Null(n.OwnHeight); Assert.Null(n.Factor);
+            Assert.Null(n.RaceHeight); Assert.Null(n.OwnHeight); Assert.Null(n.Factor); Assert.Null(n.Race); Assert.Null(n.Sex);
             Assert.Null(inputs[a.Key].ActorHeightFactor);
         }
         // a reference that is not an actor carries no height

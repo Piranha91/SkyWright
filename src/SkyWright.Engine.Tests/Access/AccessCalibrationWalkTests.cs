@@ -85,14 +85,19 @@ public partial class AccessCalibrationTests
     public void What_the_game_did_after_a_blocked_walk_is_read_from_the_same_attempts()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        string past = AccessBehaviours.NpcMovedPastObstacle, thick = AccessBehaviours.NpcThickSolid, wall = AccessBehaviours.NpcWallOnWalkingGround;
+        string past = AccessBehaviours.NpcMovedPastObstacle, thick = AccessBehaviours.NpcThickSolid, wall = AccessBehaviours.NpcWallOnWalkingGround, round = AccessBehaviours.NpcWallFreeEnds;
         Assert.Equal(new (AccessAttemptsIn?, int, int)[] { (null, 135, 135), (new AccessAttemptsIn(wall, "WBox"), 6, 6), (new AccessAttemptsIn(wall, "WLay"), 6, 6),
                       (new AccessAttemptsIn(AccessBehaviours.NpcHeadRoom, "WMBeam120"), 6, 6), (new AccessAttemptsIn(wall, "WMesh"), 8, 8), (new AccessAttemptsIn(wall, "SBox"), 4, 4),
                       (new AccessAttemptsIn(wall, "S101M"), 4, 4), (new AccessAttemptsIn(wall, "S121T"), 4, 4), (new AccessAttemptsIn(wall, "S121D"), 4, 4),
-                      (new AccessAttemptsIn(wall, "S147"), 4, 4), (new AccessAttemptsIn(wall, "S167"), 4, 4), (new AccessAttemptsIn(wall, "SRing"), 4, 4) },
+                      (new AccessAttemptsIn(wall, "S147"), 4, 4), (new AccessAttemptsIn(wall, "S167"), 4, 4), (new AccessAttemptsIn(wall, "SRing"), 4, 4),
+                      (new AccessAttemptsIn(wall, "RBox"), 6, 6), (new AccessAttemptsIn(wall, "RLow48"), 4, 4), (new AccessAttemptsIn(round, "RW128"), 4, 4), (new AccessAttemptsIn(round, "RW256"), 4, 4),
+                      (new AccessAttemptsIn(round, "RW600"), 4, 4), (new AccessAttemptsIn(round, "RPost"), 4, 4), (new AccessAttemptsIn(round, "RWayW"), 4, 4), (new AccessAttemptsIn(round, "RWayLong"), 4, 4), (new AccessAttemptsIn(AccessBehaviours.NpcHeadRoom, "RNo128"), 4, 4) },
                      cal.Entry(past).Counts.Select(c => (c.AttemptsIn, c.Numerator, c.Denominator)));
-        foreach (var solid in new[] { AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.FullWidthBoxStaticLayer, AccessScopeConditions.FullWidthMeshWall, AccessScopeConditions.FullWidthMeshBeamAt120 })
+        foreach (var solid in new[] { AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.FullWidthBoxStaticLayer, AccessScopeConditions.FullWidthMeshWall, AccessScopeConditions.FullWidthMeshBeamAt120, AccessScopeConditions.FullWidthMeshBeamAt128 })
             Assert.Equal(("yes", (string?)null), cal.AnswerFor(past, Holding(solid, StdWalker)));
+        foreach (var layout in new[] { AccessScopeConditions.WayBox128Free576, AccessScopeConditions.WayBox256Free512, AccessScopeConditions.WayBox600Free340, AccessScopeConditions.WayPostCentred, AccessScopeConditions.TwoEqualWaysUsedOneClosed, AccessScopeConditions.TwoWaysShortClosed, AccessScopeConditions.LowBox48High128Deep })
+            Assert.Equal(("yes", (string?)null), cal.AnswerFor(past, Holding(layout, StdWalker)));
+        Assert.Contains("into three boxes 90 u deep, 12 of 12", cal.Entry(past).Known, StringComparison.Ordinal);
         Assert.Null(cal.AnswerFor(past, Holding(AccessScopeConditions.FullWidthBoxNoLayer256Deep, StdWalker)).Answer);
         Assert.Equal(("no", (string?)null), cal.AnswerFor(thick, Holding(AccessScopeConditions.FullWidthBoxNoLayer256Deep, StdWalker)));
         Assert.Null(cal.AnswerFor(thick, Holding(AccessScopeConditions.FullWidthBoxNoLayer, StdWalker)).Answer);
@@ -140,7 +145,7 @@ public partial class AccessCalibrationTests
         Assert.All(held, c => Assert.True(c.Class.StartsWith(apart, StringComparison.Ordinal) && c.Conditions.Count == 0 && c.Denominator == 1, c.Class));
         // no count mixes that game, or the pairs and the island series, with one another
         Assert.All(cal.Entries.Values.SelectMany(e => e.Counts).Where(c => c.Lane is not null || c.AttemptsIn is not null), 
-                   c => Assert.Contains(string.Join(" ", c.Games.Select(g => g.Game)), new[] { "W3 W4", "S1 S2", "V4G1 V4G2", "I1 I2 I3", "R1" }));
+                   c => Assert.Contains(string.Join(" ", c.Games.Select(g => g.Game)), new[] { "W3 W4", "S1 S2", "V4G1 V4G2", "I1 I2 I3", "R1 R2" }));
     }
 
     [Fact]
@@ -155,7 +160,7 @@ public partial class AccessCalibrationTests
             Assert.True(c.Actor!.Matches(LadderNpc));
             Assert.StartsWith("a static mesh beam", c.Scope!.Target, StringComparison.Ordinal);
         }
-        Assert.Contains("a mesh beam at 128 u was not", cal.Entry(AccessBehaviours.NpcHeadRoom).Known, StringComparison.Ordinal);
+        Assert.Contains("the same mesh beam at 128 u, which stopped the standard body too, 4 of 4", cal.Entry(AccessBehaviours.NpcHeadRoom).Known, StringComparison.Ordinal);
     }
 
     [Fact]

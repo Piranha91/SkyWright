@@ -19,7 +19,7 @@ public partial class AccessCalibrationTests
         // between, below and above the measured heights, also between two that agree: open, with the nearest named
         foreach (var (own, shorter, taller) in new (float, AccessActorScope[], AccessActorScope[])[]
                  {
-                     (0.95f, [OwnHeight09], [LadderNpc]), (1.1f, [LadderNpc], [OwnHeight13, PlacedScale13]), (0.5f, [], [OwnHeight09]), (1.5f, [OwnHeight13, PlacedScale13], []),
+                     (0.95f, [OwnHeight09], [WoodElfRead]), (0.97f, [WoodElfRead], [LadderNpc]), (1.03f, [LadderNpc], [HighElfRead]), (1.1f, [PlacedLargerRead], [OwnHeight13, PlacedScale13]), (0.5f, [], [OwnHeight09]), (1.5f, [OwnHeight13, PlacedScale13], []),
                  })
         {
             var r = For(LadderNpc with { OwnHeight = own });
@@ -30,7 +30,7 @@ public partial class AccessCalibrationTests
             Assert.Equal((r.Open, r.Open), (r.Verdict.GenerousHeldOpen, r.Verdict.StrictHeldOpen));
             Assert.DoesNotContain("npc.head-room", r.Open, StringComparison.Ordinal);
         }
-        Assert.EndsWith("The nearest shorter: none. The nearest taller: an adult of race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking.",
+        Assert.EndsWith("The nearest shorter: none. The nearest taller: an adult male of NordRace, race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking.",
                         For(LadderNpc with { OwnHeight = 0.5f }).Open, StringComparison.Ordinal);
         // the same height from other factors is another body
         var other = For(LadderNpc with { RaceHeight = 1.339f });

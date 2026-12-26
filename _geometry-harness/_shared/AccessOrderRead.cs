@@ -726,13 +726,16 @@ public sealed partial class AccessOrderRead
                                  Actors = ForCheck(whom),
                                  CreaturesNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Creature),
                                  MannequinsNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.Mannequin),
+                                 DeadNotJudged = whom.Actors.Count(a => a.Kind == AccessSpokenForKind.StartsDead),
                              });
-                    foreach (var n in names ?? [])
-                        if (n.Actor is { } a)
+                    // one use for one NPC's one package, whatever names it: a package the NPC has itself and through a quest alias, or through
+                    // two aliases, is one walk to one place, and every name stays with it as evidence
+                    foreach (var same in (names ?? []).Where(n => n.Actor is not null).GroupBy(n => (n.Actor, n.Package)))
+                        if (same.First() is { Actor: { } a } n && same.Select(x => x.Origin).Distinct(StringComparer.Ordinal).ToList() is var origins && string.Join(" and ", origins) is var origin)
                             uses.Add(new AccessCandidateUse(new AccessUse(check, action, target, a.ToString(), n.Package?.ToString()), cell, kind,
-                                                            $"{n.Origin} names it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
+                                                            $"{origin} {(origins.Count == 1 ? "names" : "name")} it for {a}", AccessEvidenceClass.NamedByPackageOrAlias,
                                                             n.ActorCell is { } ac ? (n.ActorInterior ? ac.ToString() : $"outdoors ({ac})") : "not placed")
-                                     { Package = n.Package, OriginName = n.Origin, Actors = [NamedActor(a, n.Origin, combined.Set)] });
+                                     { Package = n.Package, OriginName = origin, Actors = [NamedActor(a, origin, combined.Set)] });
                 }
             }
         }
@@ -854,7 +857,8 @@ public sealed partial class AccessOrderRead
         string raceName = $"{race.EditorId ?? n.Race.ToString()} ({n.Race}) from {Names[race.P]}, {(n.Female ? "female" : "male")} height";
         if (!(rh > 0 && float.IsFinite(rh))) return new(null, null, null, null, actor.Scale, $"The race {raceName} is {rh.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so the height of the NPC {npc} is not read.");
         if (!(n.Height > 0 && float.IsFinite(n.Height))) return new(null, null, null, null, actor.Scale, $"The NPC {npc} has the height {n.Height.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so its height is not read.");
-        return new AccessActorHeight(rh, raceName, n.Height, npc, actor.Scale, null);
+        return new AccessActorHeight(rh, raceName, n.Height, npc, actor.Scale, null)
+        { Race = n.Race, RaceName = race.EditorId, Sex = n.Female ? AccessNpcSex.Female : AccessNpcSex.Male };
     }
 
     string NpcName(FormKey k, PluginSet set) => Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var v) && v.N.EditorId is { } e ? $"{e} ({k})" : k.ToString();
@@ -901,12 +905,17 @@ public sealed partial class AccessOrderRead
         return (race.Keywords.Any(_actorTypeNpc.Contains) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
     }
 
+    /// <summary>The placed NPC record's own flag "starts dead" (Mutagen's PlacedNpc.MajorFlag.StartsDead).</summary>
+    const uint StartsDeadFlag = (uint)PlacedNpc.MajorFlag.StartsDead;
+
     /// <summary>One placed actor a use speaks for, with its kind, its heights and its body (<paramref name="why"/>: what keeps
     /// it from being read whatever its records say).</summary>
     AccessSpokenFor Spoken(PlacedRef r, string tie, AccessActorTie by, PluginSet set, string? why = null)
     {
         var (kind, kwhy) = KindOf(r, set);
         if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);
+        // a placed body that starts dead uses nothing, whatever else its records say or leave open
+        if ((r.RecordFlags & StartsDeadFlag) != 0) (kind, kwhy) = (AccessSpokenForKind.StartsDead, null);
         var (n, _, _, _) = TraitsOf(r, set);
         bool child = n is not null && Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
         return new AccessSpokenFor(r.FormKey.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, kind, kwhy, ActorHeightOf(r, set))

@@ -19,7 +19,14 @@ public partial class AccessRealScenesTests
 {
     // the answers as saved, without the search counters: how many reaches serve the uses depends on the order the source lists
     // them in, not on what either source reads
-    static string Answers(AccessCheckResult r) => AccessJson.Write(r with { SearchWork = AccessSearchWork.None });
+    static string Answers(AccessCheckResult r) => WithoutTimes(AccessJson.Write(r with { SearchWork = AccessSearchWork.None }));
+
+    /// <summary>The saved answers, refused when they still hold a run time: two runs never take the same seconds.</summary>
+    static string WithoutTimes(string saved)
+    {
+        Assert.DoesNotMatch("\"\\w*[sS]econds\": (?!0[,\\s])", saved);
+        return saved;
+    }
 
     /// <summary>Opens an arm's plugins from the fixture's folder on disk; each model is read by the fixture's mesh reader for
     /// the arm's plugins.</summary>
@@ -149,6 +156,19 @@ public partial class AccessRealScenesTests
         }
         // a target the earlier setup does not have has no NPCs there
         Assert.Null(prev.ActorsOf(uses[0] with { Use = uses[0].Use with { Target = "000ABC:NotInstalled.esm" } }));
+    }
+
+    /// <summary>A reference no editor ID is known for is named by its key once, not as "key (key)".</summary>
+    [Fact]
+    public void A_reference_without_an_editor_ID_is_named_by_its_key_once()
+    {
+        var (s, _, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var view = Inputs(s, [s.F.Master, strip]).Source.Build(AccessArms.Combined, []).View!;
+        Assert.Equal("000ABC:NotInstalled.esm", view.Name(FormKey.Factory("000ABC:NotInstalled.esm")));
+        var named = view.Name(chairs[0].Key);
+        Assert.EndsWith($" ({chairs[0].Key})", named, StringComparison.Ordinal);
+        Assert.NotEqual($"{chairs[0].Key} ({chairs[0].Key})", named);
     }
 
     [Fact]

@@ -612,7 +612,9 @@ public partial class AccessCalibrationTests
 
     /// <summary>The NPC body the overhead ladder measured (lab/phaseD/OVERHEAD-TOTALS-H1H2.md, "standard"): an adult Nord,
     /// race height 1.03, its own height setting 1.0, no placed scale, under a flat underside, walking to a chair.</summary>
-    static readonly AccessActorScope LadderNpc = new(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+    static Mutagen.Bethesda.Plugins.FormKey RaceOf(uint id) => new(Mutagen.Bethesda.Plugins.ModKey.FromNameAndExtension("Skyrim.esm"), id);
+    static Mutagen.Bethesda.Plugins.FormKey NordRace => RaceOf(0x013746);
+    static readonly AccessActorScope LadderNpc = new(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk) { Race = NordRace, RaceName = "NordRace", Sex = AccessNpcSex.Male };
 
     /// <summary>The two 1.3 bodies the v4 fixture measured (lab/phaseD/HANDBACK-V4H1.md, HANDBACK-V4H2.md): own height 1.3 on
     /// the record, and placed scale 1.3 in the plugin; each its own entry, never merged (plan 13.69).</summary>
@@ -692,10 +694,13 @@ public partial class AccessCalibrationTests
 
         // every other body, and a caller that states none, gets the row open: race height, own height and placed scale apart
         string why = $"The ends of '{Q("npc.head-room")}' hold only for the NPC bodies its trials measured, each on its own counts ("
-                     + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 1 and placed scale 1.3, so load-time scale 1.339, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking"
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1.3, so load-time scale 1.339, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking; "
+                     + "an adult male of WoodElfRace, race height 0.98, own height setting 1 and placed scale 1, so load-time scale 0.98, under a flat underside, walking; "
+                     + "an adult male of HighElfRace, race height 1.08, own height setting 1 and placed scale 1, so load-time scale 1.08, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1.0485, so load-time scale 1.07996 by these numbers and 1.0815 as the game loaded it, under a flat underside, walking"
                      + "); this NPC's body was not measured, so neither end is settled for it.";
         var others = new (string Name, AccessScopeClaim? Claim)[]
         {
@@ -1444,6 +1449,7 @@ public partial class AccessCalibrationTests
     static System.Text.Json.Nodes.JsonObject BodyJson(AccessActorScope a) => new()
     {
         ["body"] = a.Body.ToString().ToLowerInvariant(), ["raceHeight"] = a.RaceHeight, ["ownHeight"] = a.OwnHeight, ["placedScale"] = a.PlacedScale,
+        ["race"] = a.Race?.ToString(), ["raceName"] = a.RaceName, ["sex"] = a.Sex?.ToString().ToLowerInvariant(),
         ["underside"] = a.Underside.ToString().ToLowerInvariant(), ["gait"] = a.Gait.ToString().ToLowerInvariant(),
     };
 
@@ -1452,7 +1458,7 @@ public partial class AccessCalibrationTests
         actor is System.Text.Json.Nodes.JsonArray list ? list[0]!.AsObject() : actor.AsObject();
 
     static bool IsStandardBody(System.Text.Json.Nodes.JsonNode? actor) =>
-        actor is null || ((double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
+        actor is null || (Math.Abs((double)actor["raceHeight"]! - 1.03) < 1e-6 && (double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
 
     /// <summary>The shipped head-room row with its scope listing <paramref name="bodies"/>: every count at a value keeps (or gets)
     /// the standard body and the counts of other bodies are dropped; then <paramref name="extra"/> are added, each a count of the
@@ -1504,8 +1510,8 @@ public partial class AccessCalibrationTests
         }
         // a body the row does not list gets the row open, even one between the listed bodies or with the same load-time scale
         string why = $"The ends of '{Q("npc.head-room")}' hold only for the NPC bodies its trials measured, each on its own counts ("
-                     + "an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
-                     + "an adult of race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking"
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
+                     + "an adult male of NordRace, race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking"
                      + "); this NPC's body was not measured, so neither end is settled for it.";
         foreach (var other in new[] { LadderNpc with { OwnHeight = 1.15f }, LadderNpc with { PlacedScale = 1.3f }, LadderNpc with { RaceHeight = 1.339f } })
         {
@@ -1702,7 +1708,7 @@ public partial class AccessCalibrationTests
         var cal = ReadOrFail(File.ReadAllText(ShippedPath));
         const string id = "npc.corridor-gap";
         var e = cal.Entry(id);
-        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk) { Race = NordRace, RaceName = "NordRace", Sex = AccessNpcSex.Male };
         var holds = new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.ApproachOnCentreLine, AccessScopeConditions.FlatWall32Deep };
         Assert.Equal([24f, 28f, 32f, 36f, 40f, 44f, 48f, 56f, 64f], e.Counts.Select(k => k.At.Single()));
         Assert.Equal([0, 0, 0, 0, 0, 0, 4, 4, 4], e.Counts.Select(k => k.Numerator));
@@ -2272,7 +2278,7 @@ public partial class AccessCalibrationTests
         // line through a flat-faced wall 32 u deep; each condition missing or different reads open, saying which
         var cal = AccessCalibration.ReadFile(ShippedPath);
         string id = AccessBehaviours.NpcCorridorGap;
-        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk);
+        var nord = new AccessActorScope(AccessNpcBodyKind.Adult, 1.03f, 1.0f, 1.0f, AccessUnderside.Flat, AccessGait.Walk) { Race = NordRace, RaceName = "NordRace", Sex = AccessNpcSex.Male };
         var both = new HashSet<string>(StringComparer.Ordinal) { AccessScopeConditions.ApproachOnCentreLine, AccessScopeConditions.FlatWall32Deep };
         var settled = new AccessBand(44, false, 48, true);
         var open = new AccessBand(null, false, null, false);

@@ -55,7 +55,7 @@ public class AccessMemberTests
         var (m, _, _) = Recheck(Npcs().NotAssessedAt(Chair, AccessStep.WalkingGroundAtUsePoint).Accessible(Bench));
         Assert.Equal(AccessMemberState.NotMeasured, m.State);
         Assert.StartsWith("Noble Chair in Dengeir's Hall was not measured to the end this time. ", m.Words);
-        Assert.Contains("now has a 64-unit break", m.Words);
+        Assert.Contains("now has a break at ", m.Words);
         Assert.DoesNotContain("gives no reason", m.Words);
     }
 

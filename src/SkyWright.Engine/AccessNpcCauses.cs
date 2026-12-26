@@ -17,6 +17,12 @@ sealed partial class NpcAccessRun
     readonly Dictionary<string, (IReadOnlyList<RepairUnit> Units, string Baseline)> _undo = new(StringComparer.Ordinal);
     readonly Dictionary<(string Arm, string Use), (AccessNpcGround Ground, Dictionary<AccessPass, IReadOnlySet<int>> Reach)> _reachOf = new();
     readonly Dictionary<(string Arm, string Use), IReadOnlySet<int>> _useAt = new();
+
+    /// <summary>What a named NPC's way was followed through: the ground it covered in each room, and each load door it took with the places
+    /// before that door and the room it leads into.</summary>
+    sealed record NpcFollowed(Dictionary<string, List<IReadOnlySet<int>>> Reached, List<(string From, IReadOnlyList<int> Before, string To)> Ways);
+    NpcFollowed _followed = new([], []);
+    readonly Dictionary<(string Arm, string Use, AccessPass Pass), (AccessNpcWalker Who, NpcFollowed Way)> _legs = new();
     readonly List<AccessMeasurement> _measurements = new();
     readonly Dictionary<string, HashSet<string>> _roomSets = new(StringComparer.Ordinal);
     readonly HashSet<string> _setsTried = new(StringComparer.Ordinal);
@@ -165,14 +171,51 @@ sealed partial class NpcAccessRun
         return lost with { Repairs = repairs, Needed = needed, Search = search };
     }
 
+    static bool Owns(AccessSelectedMod m, RepairUnit u) =>
+        new[] { m.Mod }.Concat(m.Plugins).Concat(m.Folders).Contains(u.Plugin, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Plan 13.24 (5) with 13.27 (1): whether a loss that is there with a mod and its masters alone needs the changes of a master
+    /// that is itself a mod. Every change in the rooms followed that is not the mod's own is put back to the base game's version: within
+    /// reach then, the others are needed. Out of reach then says so only of the mod itself where the same setup without the mod's own
+    /// changes is within reach; otherwise the limit is returned, in one sentence.</summary>
+    (bool Needed, string? Limit) OthersPart(AccessCandidateUse c, AccessSelectedMod m, AccessStep lostAt)
+    {
+        var game = AccessPreviousState.BaseGameAlone.Key;
+        static IEnumerable<string> Names(AccessArmBuild b) => b.LoadOrder.Select(p => Path.GetFileName(p)!);
+        var masters = Names(Arm(AccessPreviousState.MastersAlone(m.Mod).Key)).Except(Names(Arm(game)).Concat(m.Plugins), StringComparer.OrdinalIgnoreCase).ToList();
+        if (masters.Count == 0) return (false, null);
+        string target = FormKey.TryFactory(c.Use.Target, out var tk) ? Arm(AccessArms.Combined).View!.Name(tk) : c.Use.Target;
+        var untested = new List<NotAssessedReason>();
+        var all = Candidates(c, game, untested, target, out _, out _);
+        // a record the mod only carries on as another mod left it is that other mod's change (plan 13.24 (3))
+        var rest = input.Arms!.Selection.Select(x => x.Mod).Where(x => x != m.Mod).ToArray();
+        var without = (rest.Length == 0 ? AccessPreviousState.OfArm(AccessArms.WithoutSelection) : AccessPreviousState.ModsOwnArm(rest)).Key;
+        var own = Candidates(c, without, untested, target, out _, out _).Where(u => Owns(m, u)).Select(u => (u.Kind, u.Cause)).ToHashSet();
+        var others = all.Where(u => !own.Contains((u.Kind, u.Cause))).ToList();
+        (bool, string?) Limit(string why) =>
+            (false, $"Whether {target} would be out of reach without the changes of {string.Join(" and ", masters)} is not known, because {why}.");
+        if (untested.Count > 0) return Limit("not every change in the rooms on the way could be compared with the base game");
+        if (others.Count == 0) return (false, null);
+        bool Reaches(NpcStepResult? r) => r is not null && LastOf(r) is { } s && AccessSteps.AtOrBeyond(ActorClass.Npc, s, lostAt);
+        NpcUseMeasure Of(IReadOnlyList<RepairUnit> units)
+        {
+            var r = Measure(UndoArm(units, game), c);
+            foreach (var (pass, got) in new[] { (AccessPass.Strict, r.Strict), (AccessPass.Generous, r.Generous) })
+                _measurements.Add(new AccessMeasurement("m" + (_measurements.Count + 1).ToString(CultureInfo.InvariantCulture), AccessIdentity.Use(c.Use), SetupName, "",
+                                                        AccessArms.Combined, game, units, pass, got is null ? AccessMeasurementStatus.Aborted : AccessMeasurementStatus.Completed,
+                                                        got is null ? null : LastOf(got), got is null ? r.Unbuilt ?? "the target or its NPC is not in the setup with this undone" : null));
+            return r;
+        }
+        var alone = Of(others);
+        if (alone.Unbuilt is { } why) return Limit($"the setup with them undone could not be built: {why.TrimEnd('.')}");
+        if (Reaches(alone.Strict)) return (true, null);
+        if (alone.Generous is null || Reaches(alone.Generous)) return Limit($"the walk with only the changes of {m.Mod} was not settled");
+        return Reaches(Of(all).Strict) ? (false, null) : Limit($"the way is cut with them undone even without {m.Mod}");
+    }
+
     /// <summary>The last step a pass established: every step when nothing failed, else the step before the one that failed
     /// (null when it failed at the start).</summary>
-    static AccessStep? LastOf(NpcStepResult r)
-    {
-        if (r.Failed is not { } f) return r.Last;
-        int i = AccessSteps.Index(ActorClass.Npc, f);
-        return i == 0 ? null : AccessSteps.Of(ActorClass.Npc)[i - 1];
-    }
+    static AccessStep? LastOf(NpcStepResult r) => r.Failed is { } f ? AccessSteps.LastBefore(ActorClass.Npc, f) : r.Last;
 
     static IEnumerable<int[]> Combinations(int n, int k)
     {
@@ -335,16 +378,39 @@ sealed partial class NpcAccessRun
     /// two neighbouring samples of the strict reach from a place the combined setup's generous pass reached to one it did not,
     /// where the newly reached ground it leads into holds the use's place (a second way the same undo opens elsewhere is not on
     /// this use's way). A move from one navmesh
-    /// triangle to another of one record is that record's edge (when the two share one); for a placed reference among the
-    /// units whose box the move passes, it is that obstacle on the move between the two triangles.</summary>
+    /// triangle to another of one record is that record's edge (when the two share one); over the border of two navmeshes one of which
+    /// is among the units, it is each link the combined setup still stores there, from the navmesh and triangle that hold it to the
+    /// triangle it names; for a placed reference among the
+    /// units whose box the move passes, it is that obstacle on the move between the two triangles. A named NPC's way
+    /// is read in every room it passes, the use's place in an earlier room being the places before the doors that lead on.</summary>
     IReadOnlyList<AccessConnection> Restored(AccessCandidateUse c, string arm, IReadOnlyList<RepairUnit> units)
     {
         if (_reachOf.GetValueOrDefault((arm, c.Use.ToString())) is not { Ground: { } gu } undone) return [];
         if (_reachOf.GetValueOrDefault((AccessArms.Combined, c.Use.ToString())) is not { Ground: { } gc } comb) return [];
         if (gu.Scene.Cell != gc.Scene.Cell) return [];
+        var res = new Dictionary<string, AccessConnection>(StringComparer.Ordinal);
+        RestoredIn(res, units, gu, gc, undone.Reach[AccessPass.Strict], comb.Reach[AccessPass.Generous], _useAt.GetValueOrDefault((arm, c.Use.ToString()), new HashSet<int>()));
+        if (_legs.TryGetValue((arm, c.Use.ToString(), AccessPass.Strict), out var way) && _legs.TryGetValue((AccessArms.Combined, c.Use.ToString(), AccessPass.Generous), out var was))
+        {
+            // the rooms from which a door followed leads towards the target's room, by how many doors are left
+            var left = new Dictionary<string, int>(StringComparer.Ordinal) { [c.Cell] = 0 };
+            for (int n = 1; way.Way.Ways.Where(w => !left.ContainsKey(w.From) && left.ContainsKey(w.To)).Select(w => w.From).Distinct().ToList() is { Count: > 0 } next; n++)
+                foreach (var cell in next) left[cell] = n;
+            foreach (var cell in left.Keys.Where(k => k != c.Cell))
+                if (Ground(arm, cell, way.Who) is { } a && Ground(AccessArms.Combined, cell, was.Who) is { } b)
+                    RestoredIn(res, units, a, b, a.Union(way.Way.Reached[cell].ToList()), b.Union(was.Way.Reached.GetValueOrDefault(cell) ?? []),
+                               way.Way.Ways.Where(w => w.From == cell && left.TryGetValue(w.To, out var n) && n < left[cell]).SelectMany(w => w.Before).ToHashSet());
+        }
+        return res.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToList();
+    }
+
+    /// <summary><see cref="Restored"/> in one room: the ground reached with the units undone, the ground reached now, and the places the way
+    /// goes to there.</summary>
+    static void RestoredIn(Dictionary<string, AccessConnection> res, IReadOnlyList<RepairUnit> units, AccessNpcGround gu, AccessNpcGround gc,
+                           IReadOnlySet<int> reach, IReadOnlySet<int> reachedNow, IReadOnlySet<int> goal)
+    {
         static (int, int, int) Key(Vector3 p) => ((int)MathF.Round(p.X), (int)MathF.Round(p.Y), (int)MathF.Round(p.Z));
-        var was = comb.Reach[AccessPass.Generous].Select(i => Key(gc.Samples[i].P)).ToHashSet();
-        var reach = undone.Reach[AccessPass.Strict];
+        var was = reachedNow.Select(i => Key(gc.Samples[i].P)).ToHashSet();
         var fresh = reach.Where(i => !was.Contains(Key(gu.Samples[i].P))).ToHashSet();
         var at = reach.GroupBy(i => (gu.Samples[i].I, gu.Samples[i].J)).ToDictionary(g => g.Key, g => g.ToList());
         IEnumerable<int> Beside(int i)
@@ -354,13 +420,36 @@ sealed partial class NpcAccessRun
                 if (at.TryGetValue((a.I + di, a.J + dj), out var nbs))
                     foreach (var j in nbs) if (gu.Clear(a.P, gu.Samples[j].P, AccessPass.Strict)) yield return j;
         }
-        // the newly reached ground joined to the use's place
-        var toUse = new HashSet<int>(_useAt.GetValueOrDefault((arm, c.Use.ToString()), new HashSet<int>()).Where(fresh.Contains));
-        var walk = new Queue<int>(toUse);
-        while (walk.Count > 0)
-            foreach (var j in Beside(walk.Dequeue())) if (fresh.Contains(j) && toUse.Add(j)) walk.Enqueue(j);
-        var res = new Dictionary<string, AccessConnection>(StringComparer.Ordinal);
         var navUnits = units.Where(u => u.Kind == RepairUnitKind.NavmeshRecord).Select(u => u.FormKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // the newly reached ground joined to the use's place. One record may hold edits that have nothing to do with each other, and the ground
+        // each opens may touch: a move into new ground belongs to this use's way back only where it gets to the use through the fewest separate
+        // edits, so another edit's connections are not taken for this use's (plan 13.217)
+        var edits = Edits(gu, gc, navUnits);
+        var toUse = new Dictionary<int, List<int>>();   // each place of the new ground with the last edit passed on a way from the use to it
+        var known = new Dictionary<(int Sample, int Last), int>();
+        var walk = new LinkedList<(int Sample, int Last, int Edits)>();
+        void To(int j, int last, int count)
+        {
+            if (edits.TryGetValue(gu.Samples[j].Tri, out var edit) && edit != last) { last = edit; count++; }
+            if (known.TryGetValue((j, last), out var had) && had <= count) return;
+            if (!known.ContainsKey((j, last))) (toUse.TryGetValue(j, out var lasts) ? lasts : toUse[j] = new()).Add(last);
+            known[(j, last)] = count;
+            // fewest edits first: a step inside the same edit, or over ground no edit changed, adds none
+            if (walk.First is { } f && count > f.Value.Edits) walk.AddLast((j, last, count)); else walk.AddFirst((j, last, count));
+        }
+        foreach (var i in goal.Where(fresh.Contains)) To(i, -1, 0);
+        while (walk.First is { } next)
+        {
+            walk.RemoveFirst();
+            var (i, last, count) = next.Value;
+            if (known[(i, last)] < count) continue;
+            foreach (var j in Beside(i)) if (fresh.Contains(j)) To(j, last, count);
+        }
+        // (asked only where there is more than one edit: it looks at every move into the new ground once more)
+        int fewest = edits.Values.Distinct().Count() < 2 ? int.MaxValue : reach.Where(i => was.Contains(Key(gu.Samples[i].P))).SelectMany(i => Beside(i).Where(toUse.ContainsKey).Select(j => Through(i, j))).DefaultIfEmpty(0).Min();
+        // the edits passed on the way from the use over new ground j to reached ground i, that ground's own triangle with them: a place on
+        // the edge of a cut is reached now and still belongs to the triangle that was cut
+        int Through(int i, int j) => toUse[j].Min(last => known[(j, last)] + (edits.TryGetValue(gu.Samples[i].Tri, out var edit) && edit != last ? 1 : 0));
         var refUnits = units.Where(u => u.Kind == RepairUnitKind.PlacedReference).ToList();
         foreach (var i in reach)
         {
@@ -368,7 +457,7 @@ sealed partial class NpcAccessRun
             if (!was.Contains(Key(a.P))) continue;
             foreach (var j in Beside(i))
             {
-                if (!toUse.Contains(j)) continue;
+                if (!toUse.ContainsKey(j) || fewest != int.MaxValue && Through(i, j) > fewest) continue;
                 var b = gu.Samples[j];
                 if (a.Tri.Mesh == b.Tri.Mesh && a.Tri.Index != b.Tri.Index && navUnits.Contains(a.Tri.Mesh.ToString())
                     && SharedEdge(gu, a.Tri, b.Tri) is { } e)
@@ -376,6 +465,9 @@ sealed partial class NpcAccessRun
                     var edge = AccessConnections.NavmeshEdge(a.Tri.Mesh.ToString(), a.Tri.Index, b.Tri.Index, e.A, e.B);
                     res.TryAdd(edge.Key, edge);
                 }
+                if (a.Tri.Mesh != b.Tri.Mesh && (navUnits.Contains(a.Tri.Mesh.ToString()) || navUnits.Contains(b.Tri.Mesh.ToString())))
+                    foreach (var link in LinksOver(gu, gc, a.Tri.Mesh, b.Tri.Mesh, a.P, b.P).Concat(LinksOver(gu, gc, b.Tri.Mesh, a.Tri.Mesh, a.P, b.P)))
+                        res.TryAdd(link.Key, link);
                 foreach (var u in refUnits)
                     if (FormKey.TryFactory(u.FormKey, out var rk) && gc.Scene.Refs.FirstOrDefault(r => r.Key == rk) is { } placed
                         && gc.Bounds(placed.Index) is { } box && Crosses(a.P, b.P, box.Min, box.Max, gc.Body(AccessPass.Generous).Radius))
@@ -385,7 +477,73 @@ sealed partial class NpcAccessRun
                     }
             }
         }
-        return res.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToList();
+    }
+
+    /// <summary>The separate edits <paramref name="records"/> hold: each triangle the combined setup no longer has as it stands with the units
+    /// undone, numbered by the group of such triangles it shares edges with. Triangles that meet in a corner alone are not joined there, as an
+    /// NPC's walk is not.</summary>
+    static Dictionary<NavGraph.TriRef, int> Edits(AccessNpcGround undone, AccessNpcGround now, IReadOnlySet<string> records)
+    {
+        var res = new Dictionary<NavGraph.TriRef, int>();
+        static (int, int, int) At(NavmeshGeometry nm, int k) => ((int)MathF.Round(nm.Vertices[k].X * 8), (int)MathF.Round(nm.Vertices[k].Y * 8), (int)MathF.Round(nm.Vertices[k].Z * 8));
+        static (int, int, int)[] Corners(NavmeshGeometry nm, NavTri t) => [.. new[] { At(nm, t.A), At(nm, t.B), At(nm, t.C) }.Order()];
+        int edits = 0;
+        foreach (var nm in undone.Scene.Navmeshes.Select(n => n.Geometry).Where(n => records.Contains(n.FormKey.ToString())))
+        {
+            var left = now.Scene.Navmeshes.Where(n => n.Geometry.FormKey == nm.FormKey && !n.Geometry.Deleted)
+                .SelectMany(n => n.Geometry.Triangles.Where(t => !NavmeshReach.IsDeleted((ushort)t.Flags)).Select(t => Corners(n.Geometry, t))).Select(c => (c[0], c[1], c[2])).ToHashSet();
+            var byEdge = new Dictionary<((int, int, int), (int, int, int)), List<int>>();
+            var changed = new Dictionary<int, (int, int, int)[]>();
+            for (int i = 0; i < nm.Triangles.Count; i++)
+            {
+                if (NavmeshReach.IsDeleted((ushort)nm.Triangles[i].Flags)) continue;
+                var c = Corners(nm, nm.Triangles[i]);
+                if (left.Contains((c[0], c[1], c[2]))) continue;
+                changed[i] = c;
+                foreach (var e in new[] { (c[0], c[1]), (c[1], c[2]), (c[0], c[2]) }) (byEdge.TryGetValue(e, out var l) ? l : byEdge[e] = new()).Add(i);
+            }
+            foreach (var start in changed.Keys)
+            {
+                if (!res.TryAdd(new(nm.FormKey, start), edits)) continue;
+                var todo = new Stack<int>([start]);
+                while (todo.Count > 0)
+                    if (changed[todo.Pop()] is var c)
+                        foreach (var e in new[] { (c[0], c[1]), (c[1], c[2]), (c[0], c[2]) })
+                            foreach (var j in byEdge[e]) if (res.TryAdd(new(nm.FormKey, j), edits)) todo.Push(j);
+                edits++;
+            }
+        }
+        return res;
+    }
+
+    /// <summary>The links from one navmesh to another that the move p to q uses with the units undone, as the combined setup stores them: a
+    /// link is found again by the edge it leaves over, since a navmesh cut anew numbers its triangles anew.</summary>
+    static IEnumerable<AccessConnection> LinksOver(AccessNpcGround undone, AccessNpcGround now, FormKey from, FormKey to, Vector3 p, Vector3 q)
+    {
+        var used = BorderLinks(undone, from, to).Where(l => Meets(p, q, l.A, l.B)).ToList();
+        return BorderLinks(now, from, to).Where(l => used.Any(u => Near(u.A, l.A) && Near(u.B, l.B) || Near(u.A, l.B) && Near(u.B, l.A)))
+            .Select(l => AccessConnections.NavmeshLink(from.ToString(), to.ToString(), l.Target, l.Source));
+        static bool Near(Vector3 x, Vector3 y) => Vector3.DistanceSquared(x, y) < 0.01f;
+    }
+
+    /// <summary>Every link a navmesh record stores to another, with the triangle and the edge that hold it.</summary>
+    static IEnumerable<(int Source, int Target, Vector3 A, Vector3 B)> BorderLinks(AccessNpcGround g, FormKey from, FormKey to)
+    {
+        if (g.Scene.Navmeshes.FirstOrDefault(n => n.Geometry.FormKey == from)?.Geometry is not { EdgeLinks: { } table } nm) yield break;
+        Vector3 V(int k) => new(nm.Vertices[k].X, nm.Vertices[k].Y, nm.Vertices[k].Z);
+        for (int i = 0; i < nm.Triangles.Count; i++)
+        {
+            var t = nm.Triangles[i];
+            foreach (var (link, bit, a, b) in new[] { (t.EdgeLink01, 0x01, t.A, t.B), (t.EdgeLink12, 0x02, t.B, t.C), (t.EdgeLink20, 0x04, t.C, t.A) })
+                if ((t.Flags & bit) != 0 && link >= 0 && link < table.Count && table[link].Mesh == to) yield return (i, table[link].TriangleIndex, V(a), V(b));
+        }
+    }
+
+    /// <summary>Whether the move p to q meets the edge a to b in plan view.</summary>
+    static bool Meets(Vector3 p, Vector3 q, Vector3 a, Vector3 b)
+    {
+        static float Side(Vector3 o, Vector3 d, Vector3 x) => (d.X - o.X) * (x.Y - o.Y) - (d.Y - o.Y) * (x.X - o.X);
+        return Side(p, q, a) * Side(p, q, b) <= 0 && Side(a, b, p) * Side(a, b, q) <= 0;
     }
 
     static (Vector3 A, Vector3 B)? SharedEdge(AccessNpcGround g, NavGraph.TriRef t1, NavGraph.TriRef t2)

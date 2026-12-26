@@ -87,7 +87,7 @@ public class AccessSavedRunTests
 
     static readonly AccessRunParts Parts = new("engine-1", "reader-1", "calibration-1", "markers-1", "options-1");
 
-    sealed record Ran(AccessCheckResult Result, IReadOnlyList<AccessRoomReuse> Rooms, string Fresh, string? SaveProblem)
+    internal sealed record Ran(AccessCheckResult Result, IReadOnlyList<AccessRoomReuse> Rooms, string Fresh, string? SaveProblem)
     {
         /// <summary>The setups the run asked for, and how each was answered.</summary>
         public IReadOnlyList<(string Arm, string How)> Setups { get; init; } = [];
@@ -103,10 +103,16 @@ public class AccessSavedRunTests
     static Ran Go(Fixture f, IReadOnlyList<FixturePlugin> order, string store, AccessRunParts? parts = null, bool verify = false,
                   Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
                   IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null, Action? during = null,
-                  Func<string, int, string?>? refused = null, Func<string, string>? label = null)
+                  Func<string, int, string?>? refused = null, Func<string, string>? label = null) =>
+        Go(f.S, f.S.Input(Cal.Test, order), order, store, _ => parts ?? Parts, _ => ways, verify, changed, budget, fail, provider, during, refused, label);
+
+    /// <summary>The same on a scene of the test's own, with the check's input and, from the source, the parts of the run's key and
+    /// the ways to each room's named uses given by the test.</summary>
+    internal static Ran Go(Scene s, AccessCheckInput fixture, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessRunParts> parts,
+                           Func<AccessRealScenes, IReadOnlyDictionary<string, IReadOnlySet<string>>?> ways, bool verify = false,
+                           Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
+                           Action? during = null, Func<string, int, string?>? refused = null, Func<string, string>? label = null)
     {
-        var s = f.S;
-        var fixture = s.Input(Cal.Test, order);
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
                                          new AccessArmRef(AccessArms.Combined, "candidate.json"),
@@ -120,7 +126,7 @@ public class AccessSavedRunTests
             return src;
         }
         var source = Source();
-        var run = new AccessSavedRun(source, orders, null, parts ?? Parts, store, verify, ways);
+        var run = new AccessSavedRun(source, orders, null, parts(fixture), store, verify, ways(source));
         var input = fixture with { Scenes = source, Arms = source.Selection };
         var (result, rooms) = run.Finish(() => { during?.Invoke(); return fail ? throw new IOException("the check failed")
                                                        : NpcAccessCheck.Run(input, new NpcAccessOptions { Budget = budget }); });
@@ -189,7 +195,7 @@ public class AccessSavedRunTests
     }
 
     /// <summary>A store folder of its own, removed after the test.</summary>
-    sealed class StoreDir : IDisposable
+    internal sealed class StoreDir : IDisposable
     {
         public readonly string Path = Directory.CreateTempSubdirectory("sw-saved-run-").FullName;
         public void Dispose() { try { Directory.Delete(Path, true); } catch (IOException) { } }

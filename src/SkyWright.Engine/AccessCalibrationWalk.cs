@@ -59,7 +59,7 @@ public sealed partial class AccessCalibration
     /// row read at a width or height). The rows of what the game does next are not among them.</summary>
     static readonly IReadOnlyDictionary<string, string?> WalkRows = new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcWalkingGroundFarGap] = "no", [AccessBehaviours.NpcHeadRoom] = null,
+        [AccessBehaviours.NpcWallOnWalkingGround] = "yes", [AccessBehaviours.NpcWalkingGroundUnlinkedEdges] = "no", [AccessBehaviours.NpcWalkingGroundFarGap] = "no", [AccessBehaviours.NpcWallFreeEnds] = "no", [AccessBehaviours.NpcHeadRoom] = null,
         [AccessBehaviours.NpcWalkingGroundStrip] = null, [AccessBehaviours.NpcWalkingGroundMissingTriangles] = null, [AccessBehaviours.NpcWalkingGroundGap] = null,
         [AccessBehaviours.NpcCorridorGap] = null, [AccessBehaviours.NpcNarrowing] = null,
     };
@@ -77,17 +77,15 @@ public sealed partial class AccessCalibration
         if (blocked is not null)
         {
             var holds = claim.Holds ?? new HashSet<string>();
-            var (answer, open) = AnswerFor(id, holds);
+            var (answer, open) = AnswerFor(id, claim);
             if (TwoStarts(e, holds) is not null) return new(AccessWalkAnswer.Open, open, []);
             return new(answer is null ? AccessWalkAnswer.Open : answer == blocked ? AccessWalkAnswer.Blocked : AccessWalkAnswer.Clear, open,
-                       e.Counts.Where(k => k.Conditions.Count > 0 && k.Conditions.All(holds.Contains)).ToList());
+                       e.Counts.Where(k => k.Conditions.Count > 0 && Meets(k, claim)).ToList());
         }
         if (claim.Value is not { } value || !float.IsFinite(value)) return new(AccessWalkAnswer.Open, NotSettled(e, Entries, claim.Holds) ?? Plain($"'{id}' is open for this use, because the use states no value of it."), []);
         var v = ForScope(id, claim);
-        bool higher = e.Favours == AccessFavours.Higher;
         // beyond the generous end in the hard direction every attempt failed; at the strict end, or on its easy side, every one passed
-        bool stops = v.Band.Generous is { } g && (SamePoint(value, g) ? !v.Band.GenerousInclusive : higher ? value > g : value < g);
-        bool passes = v.Band.Strict is { } s && (SamePoint(value, s) ? v.Band.StrictInclusive : higher ? value < s : value > s);
+        bool stops = v.Band.Refuses(value, e.Favours), passes = v.Band.Passes(value, e.Favours);
         // trials of a layout, a start or a body this use does not state are not its own
         var at = TwoStarts(e, claim.Holds) is not null || e.AppliesTo is not null && OutsideScope(id, e.Row, e.AppliesTo, claim) is not null ? [] : e.Counts.Where(k => k.At.Count == 1 && SamePoint(k.At[0], value) && k.Scope?.Pace == claim.Pace
                                      && (k.Actor is null || claim.Actor is { } a && k.Actor.Matches(a))).ToList();
@@ -114,10 +112,13 @@ public sealed partial class AccessCalibration
 
     /// <summary>The answer of a yes/no row read by cases: that of the counts whose every condition the use states. Trials of other
     /// conditions say nothing for it, and counts that disagree or fall short of the lab's rule leave it open.</summary>
-    static (string? Answer, string? Open) AnswerOfCase(AccessCalibrationEntry e, IReadOnlySet<string> holds)
+    static (string? Answer, string? Open) AnswerOfCase(AccessCalibrationEntry e, AccessScopeClaim claim)
     {
+        var holds = claim.Holds ?? new HashSet<string>();
         var stated = e.Counts.Where(k => k.Conditions.Count > 0).ToList();
-        var here = stated.Where(k => k.Conditions.All(holds.Contains)).ToList();
+        var here = stated.Where(k => Meets(k, claim)).ToList();
+        if (here.Count == 0 && holds.Contains(AccessScopeConditions.SolidClosesTheWay))
+            return (null, $"'{e.Id}' is open for this use: no trial had a solid of its layer and depth across the whole way with this NPC's body.");
         if (here.Count == 0)
         {
             int most = stated.Max(k => k.Conditions.Count(holds.Contains));
@@ -133,6 +134,30 @@ public sealed partial class AccessCalibration
                           + "and the lab's rule asks for at least four attempts across at least two games.");
         return (here[0].Numerator > 0 ? "yes" : "no", null);
     }
+
+    /// <summary>How near two depths of a solid are the same depth, in u: a placed object's depth is read off its own corners.</summary>
+    const float SolidDepthTolerance = 1;
+
+    /// <summary>Whether a claim states everything a count's trials had: every condition, and for a solid across the way its layer, its depth
+    /// and the NPC's body.</summary>
+    static bool Meets(AccessCount k, AccessScopeClaim claim) =>
+        k.Conditions.All(c => claim.Holds?.Contains(c) == true)
+        && (k.SolidLayer is null || claim.Layer == k.SolidLayer && claim.SolidDepth is { } d && k.Depth is { } at && MathF.Abs(d - at) <= SolidDepthTolerance
+                                    && claim.Actor is { } a && k.Actor is { } b && b.Matches(a));
+
+    /// <summary>Whether a row read by cases has a case an NPC could meet at some solid: what its trials had of the NPC (its body and how it
+    /// walks) holds for one of these. A row that is not read by cases may always answer. It spares looking at a room's solids one
+    /// by one where no answer can come of it.</summary>
+    public bool MayAnswerForASolid(string id, IReadOnlySet<string> holds, IReadOnlyList<AccessActorScope> bodies)
+    {
+        var e = Entry(id);
+        return e.Status != "cases" || e.Counts.Any(k => k.Conditions.Count > 0
+            && k.Conditions.Where(c => c is AccessScopeConditions.StandardBodyWalking or AccessScopeConditions.HeadRoomBodyWalking).All(holds.Contains)
+            && (k.Actor is null || bodies.Any(k.Actor.Matches)));
+    }
+
+    /// <summary>Whether a row has a case that names the NPC's body beside the solid's layer and depth.</summary>
+    public bool NamesBodiesForASolid(string id) => Entry(id).Counts.Any(k => k.SolidLayer is not null);
 
     static readonly Dictionary<string, AccessAttemptWalk> Walks = new() { ["walked"] = AccessAttemptWalk.Walked, ["blocked"] = AccessAttemptWalk.Blocked, ["no departure"] = AccessAttemptWalk.NoDeparture, ["sat through"] = AccessAttemptWalk.SatThrough };
 
@@ -252,6 +277,6 @@ public sealed partial class AccessCalibration
 
     static bool MovedPastAfterHold(AccessAttempt a) => a.Moves.Any(m => m.Past && !m.AtStart);
 
-    /// <summary>Whether the game's move after a hold got the NPC on: past the obstacle, or into a solid at the seat from where it then sat.</summary>
+    /// <summary>Whether the game's move after a hold got the NPC on: past the obstacle, or into a solid from where it went on and then sat.</summary>
     static bool GotOnAfterHold(AccessAttempt a) => MovedPastAfterHold(a) || a.SatAt is { } sat && a.Moves.Any(m => !m.AtStart && m.At < sat);
 }

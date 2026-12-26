@@ -26,7 +26,7 @@ static class HeadRoom
         row["strict"] = strict; row["strictInclusive"] = true;
         row["generous"] = generous; row["generousInclusive"] = false;
         if (row["evidence"] is System.Text.Json.Nodes.JsonArray ev && ev.Count == 0) ev.Add("test: head room declared");
-        if (scoped) row["appliesTo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"actor\":{\"body\":\"adult\",\"raceHeight\":1.03,\"ownHeight\":1.0,\"placedScale\":1.0,\"underside\":\"flat\",\"gait\":\"walk\"}}");
+        if (scoped) row["appliesTo"] = System.Text.Json.Nodes.JsonNode.Parse("{\"actor\":{\"body\":\"adult\",\"race\":\"013746:Skyrim.esm\",\"raceName\":\"NordRace\",\"sex\":\"male\",\"raceHeight\":1.03,\"ownHeight\":1.0,\"placedScale\":1.0,\"underside\":\"flat\",\"gait\":\"walk\"}}");
         var cal = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "test-head-room.json", allowTest: true);
         var b = (scoped ? cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(Standard)) : cal.ForVerdict(AccessBehaviours.NpcHeadRoom)).Band;
         Assert.Equal(((float?)strict, (float?)generous), (b.Strict, b.Generous));
@@ -37,7 +37,7 @@ static class HeadRoom
     public const float Standing = 128 * 1.03f;
 
     /// <summary>The overhead ladder's standard body, the test kit's default actor.</summary>
-    public static readonly AccessActorScope Standard = new(AccessNpcBodyKind.Adult, 1.03f, 1f, 1f, AccessUnderside.Flat, AccessGait.Walk);
+    public static readonly AccessActorScope Standard = AccessNpcBody.Standard;
 }
 
 public class AccessHeadRoomTests
@@ -80,9 +80,9 @@ public class AccessHeadRoomTests
         // head room; without the beam the guest gets there, so the chair is lost.
         var cal = HeadRoom.Given();
         Assert.Equal("Accessible at Completion", Beam("Hr150", 150, cal));
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=guest height=132 mod=Hr132Bar.esp object=beam target=chair01", Beam("Hr132", 132, cal));
-        Assert.Equal("Lost at WalkingGroundAtUsePoint", Beam("Hr120", 120, cal));
-        Assert.Equal("Lost at WalkingGroundAtUsePoint", Beam("Hr60", 60, cal));
+        Assert.Equal("NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=guest height=132 mod=Hr132Bar.esp object=beam target=chair01", Beam("Hr132", 132, cal));
+        Assert.Equal("Lost at OnTheWay", Beam("Hr120", 120, cal));
+        Assert.Equal("Lost at OnTheWay", Beam("Hr60", 60, cal));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class AccessHeadRoomTests
     {
         // The test file leaves npc.head-room open: the strict body has no top and the generous body's top is the step, 64. A
         // beam at 150 stops the strict body (floating 150 > 20) and not the generous one (150 is not under 64).
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=guest height=150 mod=Ho150Bar.esp object=beam target=chair01", Beam("Ho150", 150, null));
+        Assert.Equal("NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=guest height=150 mod=Ho150Bar.esp object=beam target=chair01", Beam("Ho150", 150, null));
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class AccessHeadRoomTests
         // The row is given but the guest's height could not be read, so the row does not speak for it: the strict body has no
         // top and the generous body's is the step (64), so the beam at 132 stops only the strict body, and the reason says the
         // height could not be read.
-        Assert.Equal("NotAssessed at WalkingGroundAtUsePoint: NpcHeightUnread actor=guest height=132 mod=HuBar.esp object=beam target=chair01", Beam("Hu", 132, HeadRoom.Given(), heightUnread: true));
+        Assert.Equal("NotAssessed at OnTheWay: NpcHeightUnread actor=guest height=132 mod=HuBar.esp object=beam target=chair01", Beam("Hu", 132, HeadRoom.Given(), heightUnread: true));
     }
 
     /// <summary>The one-mesh room of the real-shape scenes (ceiling at 288) with a chair by its north wall facing south, the
@@ -182,7 +182,7 @@ public class AccessHeadRoomScopeTests
         Assert.True(line == start + " held=" + Scope + " " + rest, line);
     static void Ends(string line) => Assert.True(line.Contains(" held=" + Scope + " ", StringComparison.Ordinal), line);
 
-    static readonly string Scope = $"The ends of '{HeadRoom.Given(scoped: true).Entry(AccessBehaviours.NpcHeadRoom).Quantity}' hold only for the NPC body its trials measured (an adult of race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking); " + NotMeasured;
+    static readonly string Scope = $"The ends of '{HeadRoom.Given(scoped: true).Entry(AccessBehaviours.NpcHeadRoom).Quantity}' hold only for the NPC body its trials measured (an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking); " + NotMeasured;
 
     const string NotMeasured = "this NPC's body was not measured, so neither end is settled for it.";
 
@@ -197,9 +197,9 @@ public class AccessHeadRoomScopeTests
         foreach (var (tag, body) in new[] { ("Hs2", (1.03f, 1.15f, AccessNpcBodyKind.Adult)), ("Hs3", (1.03f, 1f, AccessNpcBodyKind.Child)), ("Hs4", (1.03f, 1f, AccessNpcBodyKind.Creature)) })
         {
             var line = Beam150(tag, Scoped(), body);
-            Has(line, "NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=guest height=150", $"mod={tag}Bar.esp object=beam target=chair01");
+            Has(line, "NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=guest height=150", $"mod={tag}Bar.esp object=beam target=chair01");
         }
-        Is("NotAssessed at WalkingGroundAtUsePoint: NpcHeightUnread actor=guest height=150 mod=Hs5Bar.esp object=beam target=chair01", Beam150("Hs5", Scoped(), unread: true));
+        Is("NotAssessed at OnTheWay: NpcHeightUnread actor=guest height=150 mod=Hs5Bar.esp object=beam target=chair01", Beam150("Hs5", Scoped(), unread: true));
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public class AccessHeadRoomScopeTests
         // leaves walls on the navmesh open, which does). No case here expects a loss from the shipped file's generous end,
         // which reopens (plan 13.67).
         var shipped = Scene.Calibration(Cal.Shipped);
-        var me = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Null, "guest", 1.03f, 1f, 1f, AccessActorTie.Placed);
+        var me = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Null, "guest", 1.03f, 1f, 1f, AccessActorTie.Placed) { Race = AccessNpcBody.Standard.Race, Sex = AccessNpcSex.Male };
         var hr = AccessNpcBody.HeadRoomSpeaksFor(shipped, [me]);
         Assert.Equal(((NotAssessedCode?)null, (AccessUseActor?)null), (hr.Code, hr.Outside));
         Assert.Equal(shipped.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(HeadRoom.Standard, Pace: AccessPace.Walk)).Band, hr.Band.Band);
@@ -247,6 +247,29 @@ public class AccessHeadRoomScopeTests
         s.L(bar.Solid(hall, new Vector3(600, 256, 150), new Vector3(32, 512, 16)), "beam");
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar]) with { Calibration = Scoped() });
         var line = AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is null));
-        Has(line, "NotAssessed at WalkingGroundAtUsePoint: NpcHeadRoomUnmeasured actor=kid height=150", "mod=Hr2Bar.esp object=beam target=chair01");
+        Has(line, "NotAssessed at OnTheWay: NpcHeadRoomUnmeasured actor=kid height=150", "mod=Hr2Bar.esp object=beam target=chair01");
+    }
+
+    [Fact]
+    public void Every_NPC_the_head_room_row_does_not_speak_for_is_named_and_the_height_is_saved_as_measured()
+    {
+        var s = new Scene("Hr3");
+        using var _s = s;
+        var hall = s.BuildHall();
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+        foreach (var (name, y, body) in new[] { ("Kid", 150f, AccessNpcBodyKind.Child), ("Guest", 256f, AccessNpcBodyKind.Adult), ("Pup", 400f, AccessNpcBodyKind.Child) })
+        {
+            var (npc, _) = s.F.Npc(name);
+            s.L(s.F.Master.Actor(hall, npc, new Vector3(200, y, 0)), name.ToLowerInvariant());
+            s.Bodies[npc] = (1.03f, 1f, body);
+        }
+        var bar = s.F.Plugin("Bar");
+        s.L(bar.Solid(hall, new Vector3(600, 256, 129.25f), new Vector3(32, 512, 16)), "beam");
+        var u = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar]) with { Calibration = Scoped() }).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        Assert.Equal(NotAssessedCode.NpcHeadRoomUnmeasured, u.Outcome.Reason?.Code);
+        var who = s.Sub(u.Outcome.Reason!.Parts["actor"]).Split(" or ").Order(StringComparer.Ordinal).ToArray();
+        Assert.True(who.Length == 2 && who[0].Contains("kid", StringComparison.OrdinalIgnoreCase) && who[1].Contains("pup", StringComparison.OrdinalIgnoreCase), string.Join("|", who));
+        Assert.Equal(129.25f, float.Parse(u.Outcome.Reason.Parts["height"], System.Globalization.CultureInfo.InvariantCulture), 0.05f);
+        Assert.Contains("129 ", u.Outcome.Reason.Established, StringComparison.Ordinal);
     }
 }

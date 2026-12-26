@@ -119,9 +119,9 @@ public class AccessContractTests
     public void The_plan_sentences_read_as_written()
     {
         // plan 11.1's gap example (its lab clause is left out: plan 11.6 does not record that result)
-        Assert.Equal("The navmesh on the way to chair07 now has a 64-unit break at Hall, on a floor that is still there. " +
-                     "Whether NPCs walk across a break that wide depends on the game's pathfinding.",
-            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "chair07"), ("width", "64"), ("place", "Hall")).Sentence);
+        Assert.Equal("The navmesh on the way to chair07 now has a break at Hall, 64 units long where this check crosses it, and the floor is still there all along it. " +
+                     "Whether NPCs walk across a break that long depends on the game's pathfinding.",
+            NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", "chair07"), ("width", "64"), ("place", "Hall"), ("floor", "is still there all along it")).Sentence);
         // plan 11.1's shape example
         Assert.Equal("The collision shape of Rock (000B01:AxRock.esp) (meshes\\rock.nif) could not be read (no file at that path is in this load order), " +
                      "and the only way to chair01 found in this load order passes it. Whether that way is open depends on that shape.",
@@ -215,11 +215,25 @@ public class AccessContractTests
     [Fact]
     public void Steps_are_ordered_per_class()
     {
-        Assert.Equal([AccessStep.Start, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, AccessStep.SweepIntoSeat, AccessStep.Completion],
+        Assert.Equal([AccessStep.Start, AccessStep.OnTheWay, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, AccessStep.SweepIntoSeat, AccessStep.Completion],
                      AccessSteps.Of(ActorClass.Npc));
         Assert.Equal([AccessStep.Start, AccessStep.StanceReached, AccessStep.AimLine, AccessStep.Completion], AccessSteps.Of(ActorClass.Player));
         Assert.False(AccessSteps.Belongs(ActorClass.Player, AccessStep.SweepIntoSeat));
     }
+
+    /// <summary>An NPC whose way is cut and one that has no ground at the use point have both not got there: neither is past the other, so a
+    /// change that only turns the one into the other repairs nothing.</summary>
+    [Theory]
+    [InlineData(ActorClass.Npc, AccessStep.OnTheWay, AccessStep.WalkingGroundAtUsePoint, false)]
+    [InlineData(ActorClass.Npc, AccessStep.WalkingGroundAtUsePoint, AccessStep.OnTheWay, false)]
+    [InlineData(ActorClass.Npc, AccessStep.OnTheWay, AccessStep.BodyRoomAtEntry, true)]
+    [InlineData(ActorClass.Npc, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, true)]
+    [InlineData(ActorClass.Npc, AccessStep.Start, AccessStep.WalkingGroundAtUsePoint, true)]
+    [InlineData(ActorClass.Npc, AccessStep.BodyRoomAtEntry, AccessStep.BodyRoomAtEntry, false)]
+    [InlineData(ActorClass.Player, AccessStep.StanceReached, AccessStep.AimLine, true)]
+    [InlineData(ActorClass.Player, AccessStep.AimLine, AccessStep.StanceReached, false)]
+    public void No_way_and_no_ground_at_the_use_point_are_not_past_each_other(ActorClass c, AccessStep lostAt, AccessStep now, bool past) =>
+        Assert.Equal(past, AccessSteps.Past(c, lostAt, now));
 
     [Fact]
     public void An_outcome_states_what_its_kind_needs()
@@ -385,6 +399,15 @@ public class AccessContractTests
         Assert.Equal("kind, arm, mods, key", Written(AccessPreviousState.OfArm(AccessArms.WithoutSelection)));
         Assert.Equal("kind, arm, mods, key", Written(AccessPreviousState.ModsOwnArm("A.esp")));
         Assert.Equal("kind, arm, mods, key", Written(AccessPreviousState.MastersAlone("A.esp")));
+        Assert.Equal("kind, arm, mods, key", Written(AccessPreviousState.BaseGameAlone));
+    }
+
+    [Fact]
+    public void The_base_game_as_an_earlier_load_order_has_its_words()
+    {
+        Assert.Equal("The load order with the base game's own plugins alone", AccessPreviousState.BaseGameAlone.Words);
+        var said = NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", AccessPreviousState.BaseGameAlone.Words), ("target", "Chair01 (000A01:Skyrim.esm)"), ("why", "its plugins could not be read"));
+        Assert.StartsWith("The load order with the base game's own plugins alone could not be built: its plugins could not be read.", said.Sentence);
     }
 }
 
@@ -445,5 +468,16 @@ public class AccessConnectionTests
         Assert.Same(lost[1], AccessConnections.Resolve(AccessConnections.Obstacle(Wall, new AccessTransition(Nav, "3", "2", false)), lost).Match);
         Assert.Equal("A lost connection names no record or no transition.",
                      AccessConnections.Resolve(AccessConnections.Obstacle(Wall, new AccessTransition("", "", "", false)), lost).Problem);
+    }
+
+    /// <summary>The planted room under the shipped calibration (run t15r1): 17 uses tried, 16 with their start obstructed and 1 with the head room not
+    /// measured. The report and the command line called all 17 judged where the coverage says 0.</summary>
+    [Fact]
+    public void A_use_that_is_not_settled_is_counted_as_tried_and_never_as_settled()
+    {
+        Assert.Equal("NPC uses tried 17, settled 0, not settled 17", AccessCoverage.Tried("NPC uses", new Dictionary<string, int> { ["NotAssessed"] = 17 }));
+        Assert.Equal("NPC uses tried 1,017, settled 1,000, not settled 17",
+                     AccessCoverage.Tried("NPC uses", new Dictionary<string, int> { ["NotAssessed"] = 17, ["Accessible"] = 990, ["Lost"] = 10 }));
+        Assert.Equal("NPC uses tried 2, settled 2, not settled 0", AccessCoverage.Tried("NPC uses", new Dictionary<string, int> { ["Lost"] = 2 }));
     }
 }

@@ -37,7 +37,7 @@ public sealed record AccessRun(AccessCheckResult Npc, AccessCheckResult Player, 
 
 /// <summary>A synthetic scene: the fixture, labels for its records (used in the rendering in place of FormKeys), and the
 /// standard hall most cases start from.</summary>
-public sealed class Scene : IDisposable
+public sealed partial class Scene : IDisposable
 {
     public readonly AccessFixture F;
     readonly Dictionary<string, string> _labels = new(StringComparer.OrdinalIgnoreCase);
@@ -228,6 +228,8 @@ public sealed class Scene : IDisposable
     /// sets them; otherwise a Nord adult (race height 1.03) at own height 1.0, and unread (both null) where
     /// <see cref="HeightFactors"/> says the height could not be read.</summary>
     public readonly Dictionary<Mutagen.Bethesda.Plugins.FormKey, (float Race, float Own, AccessNpcBodyKind Body)> Bodies = new();
+    /// <summary>The race and sex a scene gives an NPC base; any other NPC is the man of NordRace of the lab's trials.</summary>
+    public readonly Dictionary<Mutagen.Bethesda.Plugins.FormKey, (Mutagen.Bethesda.Plugins.FormKey Race, string Name, AccessNpcSex Sex)> Races = new();
 
     /// <summary>A change the test makes to every use the scene source gives (to stand in for what a reader would fill).</summary>
     public Func<AccessCandidateUse, AccessCandidateUse>? UseHook;
@@ -299,7 +301,7 @@ public sealed class Scene : IDisposable
         if (show.HasFlag(Show.Totals))
         {
             var t = r.Join.Totals;
-            sb.Append($"totals: warnings {t.Warnings}, lost uses {t.LostUses}, npc impacts {t.NpcImpacts}, player impacts {t.PlayerImpacts}, " +
+            sb.Append($"totals: warnings {t.Warnings}, lost uses {t.LostUses}, npc impacts {t.NpcImpacts}, player impacts {t.PlayerImpacts?.ToString() ?? "none"}, " +
                       $"listed under several {t.ListedUnderSeveral}, with its masters alone {t.InsideOneMod}\n");
         }
         return sb.ToString();
@@ -401,11 +403,11 @@ public sealed class Scene : IDisposable
 }
 
 /// <summary>Builds the expected rendering line by line, in the rendering's order and form.</summary>
-public sealed class Expect
+public sealed partial class Expect
 {
     readonly List<string> _warnings = new(), _rows = new();
     readonly List<(int N, string Line)> _npc = new(), _player = new();
-    int _w; int[]? _totals; bool _npcShown, _playerShown; int _npcCount, _playerCount;
+    int _w; int?[]? _totals; bool _npcShown, _playerShown; int _npcCount, _playerCount;
 
     public Expect Warnings(int n) { _w = n; return this; }
     /// <summary>A finding line (and, for Show.Impacts, its impact lines, each starting with two spaces).</summary>
@@ -427,7 +429,7 @@ public sealed class Expect
         if (show.HasFlag(Show.PlayerUses) && _playerShown) Uses(sb, "player", _playerCount, _player);
         if (show.HasFlag(Show.Rows)) foreach (var r in _rows.Order(StringComparer.Ordinal)) sb.Append("row ").Append(r).Append('\n');
         if (show.HasFlag(Show.Totals) && _totals is { } t)
-            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]}, listed under several {t[4]}, with its masters alone {t[5]}\n");
+            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]?.ToString() ?? "none"}, listed under several {t[4]}, with its masters alone {t[5]}\n");
         return sb.ToString();
     }
 
@@ -443,6 +445,9 @@ public static class Say
 {
     public static string NA(AccessStep step, NotAssessedCode code, params (string, string)[] values) =>
         $"NotAssessed at {step}: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
+
+    /// <summary>The calibration's own sentence for a row it holds open, as the reason carries it.</summary>
+    public static (string, string)[] Held(Cal cal, string row) => NotAssessedReason.HeldOpen(Scene.Calibration(cal).ForVerdict(row));
 
     public static string Also(NotAssessedCode code, params (string, string)[] values) =>
         $"; also withheld: {code} \"{NotAssessedReason.Of(code, values).Sentence}\"";
@@ -512,6 +517,7 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
         if (arm == AccessArms.Combined) return order;
         if (arm == AccessArms.WithoutSelection || arm == AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key) return without;
         if (AccessPreviousState.Parse(arm) is not { } prev) return null;
+        if (prev.Kind == AccessPreviousKind.BaseGame) return order.Where(p => HarnessShared.BaseGamePlugins.IsBaseGame(p.FileName)).ToList();
         var named = selected.Where(p => prev.Mods.Contains(p.FileName, StringComparer.OrdinalIgnoreCase)).ToList();
         int loose = prev.Mods.Count(m => scene.LooseMods.Contains(m, StringComparer.OrdinalIgnoreCase));
         if (named.Count + loose != prev.Mods.Count) return null;

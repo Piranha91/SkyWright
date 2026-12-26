@@ -143,6 +143,14 @@ public sealed class NavShape
         return this;
     }
 
+    readonly List<(Vector3 P, Vector3 Q, FormKey Navmesh, int Triangle)> _links = new();
+
+    /// <summary>A link over the outer edge p to q to a triangle of another navmesh, stored by this one alone.</summary>
+    public NavShape LinkTo(Vector3 p, Vector3 q, FormKey navmesh, int triangle) { _links.Add((p, q, navmesh, triangle)); return this; }
+
+    /// <summary>The triangle that holds the edge p to q, in this shape's own numbering.</summary>
+    public int TriangleAt(Vector3 p, Vector3 q) => Triangles.FindIndex(t => new[] { (t.A, t.B), (t.B, t.C), (t.C, t.A) }.Any(e => Key(e.Item1, e.Item2) == Key(p, q)));
+
     internal List<((int, int) Pair, (Vector3, Vector3) Edge)> SharedEdges()
     {
         var byEdge = new Dictionary<(Vector3, Vector3), int>();
@@ -196,6 +204,15 @@ public sealed class NavShape
             };
             if (del) t.Flags |= NavmeshTriangle.Flag.Deleted;
             d.Triangles.Add(t);
+        }
+        foreach (var (p, q, navmesh, target) in _links)
+        {
+            int at = TriangleAt(p, q), slot = Slot(tris[at], p, q);
+            short entry = (short)d.EdgeLinks.Count;
+            d.EdgeLinks.Add(new EdgeLink { Mesh = new FormLink<INavigationMeshGetter>(navmesh), TriangleIndex = (short)target });
+            var t = d.Triangles[at];
+            if (slot == 0) t.EdgeLink_0_1 = entry; else if (slot == 1) t.EdgeLink_1_2 = entry; else t.EdgeLink_2_0 = entry;
+            t.Flags |= (NavmeshTriangle.Flag)(1 << slot);
         }
         foreach (var (tri, door) in DoorTriangles.OrderBy(p => p.Key))
             d.DoorTriangles.Add(new DoorTriangle { Door = new FormLink<IPlacedObjectGetter>(door), TriangleBeforeDoor = (short)tri });
@@ -323,6 +340,15 @@ public sealed partial class FixturePlugin
         o.TeleportDestination = far is { } key ? Teleport(key, Vector3.Zero, 0) : null;
     }
 
+    /// <summary>A load door in <paramref name="room"/> whose record names a door no plugin places: where it leads is not known.</summary>
+    public FixtureRef LoadDoorNowhere(FixtureRoom room, Vector3 at, float yaw)
+    {
+        var here = Ref(NewKey(), _f.DoorBase, at, yaw, 1);
+        here.TeleportDestination = Teleport(NewKey(), at, yaw);
+        Cell(room).Persistent.Add(here);
+        return new FixtureRef(here.FormKey, _f.DoorBase, room, at, yaw);
+    }
+
     /// <summary>Something placed in the fixture's one exterior cell (walls of a compound, the ground outside a door).</summary>
     public FixtureRef PlaceOutside(FormKey baseKey, Vector3 at, float yaw = 0)
     {
@@ -339,10 +365,12 @@ public sealed partial class FixturePlugin
     internal SkCell Exterior() => _exterior ??= new SkCell(_f.ExteriorCellKey, AccessFixture.Rel) { EditorID = "AxOutside", Grid = new CellGrid { Point = new P2Int(0, 0) } };
 
     /// <summary>A placed actor of <paramref name="npc"/> (from <see cref="AccessFixture.Npc"/>), at placed scale <paramref name="scale"/>.</summary>
-    public FixtureRef Actor(FixtureRoom room, FormKey npc, Vector3 at, float yaw = 0, float scale = 1)
+    public FixtureRef Actor(FixtureRoom room, FormKey npc, Vector3 at, float yaw = 0, float scale = 1, bool switchedOff = false, bool startsDead = false)
     {
         var r = new PlacedNpc(NewKey(), AccessFixture.Rel) { Placement = new Placement { Position = P(at), Rotation = new P3Float(0, 0, yaw) } };
         if (scale != 1) r.Scale = scale;
+        if (switchedOff) r.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+        if (startsDead) r.MajorRecordFlagsRaw |= 0x200;
         r.Base.SetTo(npc);
         Cell(room).Persistent.Add(r);
         return new FixtureRef(r.FormKey, npc, room, at, yaw, IsActor: true);
@@ -587,18 +615,25 @@ public sealed partial class AccessFixture
     }
 
     /// <summary>A static whose model is not in <see cref="Meshes"/> (its shape cannot be read); with
-    /// <paramref name="bounds"/> its record states object bounds (min, max), without them its size is unknown.</summary>
+    /// <paramref name="bounds"/> its record states object bounds (min, max); without them its record states a size of zero, as the library writes it.</summary>
     public FormKey UnreadStatic(string name, (Vector3 Min, Vector3 Max)? bounds)
     {
         var s = new Static(BaseKey(), Rel) { EditorID = _prefix + name, Model = new Model { File = $"{_prefix.ToLowerInvariant()}\\unread_{name.ToLowerInvariant()}.nif" } };
         if (bounds is { } b)
-            s.ObjectBounds = new ObjectBounds { First = new P3Int16((short)b.Min.X, (short)b.Min.Y, (short)b.Min.Z), Second = new P3Int16((short)b.Max.X, (short)b.Max.Y, (short)b.Max.Z) };
+            s.ObjectBounds = BoundsOf(b);
         return AddBase(s);
     }
 
     /// <summary>A static whose model the table holds as given (a bridge, a ledge, a shutter of any shape).</summary>
-    public FormKey StaticOf(string name, FixtureMesh mesh) =>
-        AddBase(new Static(BaseKey(), Rel) { EditorID = _prefix + name, Model = new Model { File = Mesh(name.ToLowerInvariant(), mesh) } });
+    public FormKey StaticOf(string name, FixtureMesh mesh, (Vector3 Min, Vector3 Max)? bounds = null)
+    {
+        var s = new Static(BaseKey(), Rel) { EditorID = _prefix + name, Model = new Model { File = Mesh(name.ToLowerInvariant(), mesh) } };
+        if (bounds is { } b) s.ObjectBounds = BoundsOf(b);
+        return AddBase(s);
+    }
+
+    static ObjectBounds BoundsOf((Vector3 Min, Vector3 Max) b) =>
+        new() { First = new P3Int16((short)b.Min.X, (short)b.Min.Y, (short)b.Min.Z), Second = new P3Int16((short)b.Max.X, (short)b.Max.Y, (short)b.Max.Z) };
 
     /// <summary>A seat: a furniture base whose model has a 48 x 48 x 40 u body (on <paramref name="layer"/>) and the given
     /// entries; by default one front entry at the seat point with heading 0, in the form of NobleChair02.nif's marker

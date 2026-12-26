@@ -133,8 +133,15 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// <paramref name="porch"/> by a door into Porch, which has the door outdoors. No other door joins Den to a room. Shed has a
     /// door from outdoors and six rooms in a row behind it, more doors than are followed. The selected plugin places a mark in each room. With
     /// <paramref name="doorHidden"/> it places the guest too, and a plugin between it and the master makes the door outdoors lead nowhere: only
-    /// the mod with its masters alone has a way out.</summary>
-    (string Den, string Shed, string Target, string Guest) WriteOutdoors(bool cutByMod, bool porch, bool shedMoved = false, bool doorHidden = false)
+    /// the mod with its masters alone has a way out. With <paramref name="leads"/> the last room behind Shed has a door, one way only, into
+    /// Den's east part, so the way outdoors may lead to the target; without it no door behind Shed leads there. With
+    /// <paramref name="broken"/> the fourth of those rooms has no way on to the fifth, and <paramref name="row"/> counts Shed and the rooms behind it; with
+    /// <paramref name="rowCut"/> the walking ground of the room behind Shed is cut between its two doors.
+    /// <paramref name="last"/> says what the last door is where there is one: "in", "in off the ground" (it brings the guest out beside Den's
+    /// walking ground), "in on an island" (on a piece of it that joins no other), "in beside an island" (2 units off that piece's edge), "in on the near side" (on the part of
+    /// Den the guest starts in), "in under a crate on the near side" or "on the far side" (where a crate stands on the place), or "out" (from Den's east part into the last room and not
+    /// back).</summary>
+    (string Den, string Shed, string Target, string Guest) WriteOutdoors(bool cutByMod, bool porch, bool shedMoved = false, bool doorHidden = false, bool leads = false, bool broken = false, int row = 7, bool rowCut = false, string last = "in")
     {
         using var s = new Scene("Bw2");
         var m = s.F.Master;
@@ -142,7 +149,13 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         m.Floor(den, 0, 0, 1024, 512);
         (FixtureRef Inside, FixtureRef Outside) Out(FixtureRoom room, float y) => m.LoadDoorOutside(room, new Vector3(96, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(96, 440, 0),
                                                                                                    new Vector3(-512, y, 0), Scene.FacingYaw(new(-1, 0)), new Vector3(-600, y, 0));
-        NavShape Split(bool cut) => NavShape.Grid(0, 0, 1024, 512, 0, 64, cut ? (x, y) => x > 512 && x < 576 : null);
+        FixtureRef? denEast = null;
+        NavShape Split(bool cut)
+        {
+            var nav = NavShape.Grid(0, 0, 1024, 512, 0, 64, cut ? (x, y) => x > 512 && x < 576 : null);
+            if (last is "in on an island" or "in beside an island") nav.AddGrid(1408, 384, 1600, 512, 0);
+            return denEast is null ? nav : nav.DoorAt(new Vector2(800, 480), denEast.Key);
+        }
         FixtureRoom? between = porch ? s.F.Room("Porch") : null;
         FixtureRef denOut;
         if (between is null) denOut = Out(den, 600).Inside;
@@ -152,8 +165,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
             (denOut, var inPorch) = m.LoadDoors(den, new Vector3(96, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(96, 440, 0), between, new Vector3(8, 256, 0), Scene.FacingYaw(new(1, 0)), new Vector3(64, 256, 0));
             m.Navmesh(between, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), inPorch.Key).DoorAt(new Vector2(96, 480), Out(between, 600).Inside.Key));
         }
-        m.Navmesh(den, Split(!cutByMod).DoorAt(new Vector2(96, 480), denOut.Key));
-        var rooms = Enumerable.Range(0, 7).Select(i => s.F.Room(i == 0 ? "Shed" : $"Shed{i}")).ToList();
+        var rooms = Enumerable.Range(0, row).Select(i => s.F.Room(i == 0 ? "Shed" : $"Shed{i}")).ToList();
         foreach (var r in rooms) m.Floor(r, 0, 0, 512, 512);
         var shedOut = Out(rooms[0], 900).Inside;
         FixtureRef? entered = null;
@@ -161,13 +173,24 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         {
             var next = i + 1 == rooms.Count ? ((FixtureRef Here, FixtureRef There)?)null
                 : m.LoadDoors(rooms[i], new Vector3(504, 256, 0), Scene.FacingYaw(new(-1, 0)), new Vector3(448, 256, 0), rooms[i + 1], new Vector3(8, 256, 0), Scene.FacingYaw(new(1, 0)), new Vector3(64, 256, 0));
-            var ground = NavShape.Grid(0, 0, 512, 512, 0, 64);
+            var ground = NavShape.Grid(0, 0, 512, 512, 0, 64, rowCut && i == 1 ? (x, y) => x > 192 && x < 320 : null);
             if (i == 0) ground = ground.DoorAt(new Vector2(96, 480), shedOut.Key);
             if (entered is not null) ground = ground.DoorAt(new Vector2(32, 256), entered.Key);
-            if (next is { } n) ground = ground.DoorAt(new Vector2(480, 256), n.Here.Key);
+            if (next is { } n) { ground = ground.DoorAt(new Vector2(480, 256), n.Here.Key); if (broken && i == 3) m.LeadTo(n.Here, null); }
+            else if (leads)
+            {
+                var (here, far) = m.LoadDoors(rooms[i], new Vector3(256, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(256, 440, 0), den, new Vector3(800, 504, 0), Scene.FacingYaw(new(0, -1)),
+                                                last switch { "in off the ground" or "in on an island" => new Vector3(1500, 440, 0), "in beside an island" => new Vector3(1406, 440, 0),
+                                                              "in on the near side" or "in under a crate on the near side" => new Vector3(200, 440, 0), _ => new Vector3(800, 440, 0) });
+                m.LeadTo(last == "out" ? here : far, null);
+                if (last == "out") denEast = far;
+                if (last.StartsWith("in under a crate", StringComparison.Ordinal)) m.Solid(den, new Vector3(last.EndsWith("near side", StringComparison.Ordinal) ? 200 : 800, 440, Crate / 2), new Vector3(Crate, Crate, Crate));
+                ground = ground.DoorAt(new Vector2(224, 480), here.Key);
+            }
             m.Navmesh(rooms[i], ground);
             entered = next?.There;
         }
+        m.Navmesh(den, Split(!cutByMod).DoorAt(new Vector2(96, 480), denOut.Key));
         var target = m.Place(den, s.F.IdleMarker("Idle"), new Vector3(800, 256, 0));
         var (npc, _) = s.F.Npc("Guest", target);
         var other = s.F.IdleMarker("Mark");
@@ -187,37 +210,41 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// which rooms the scan reads and on what is in them: neither the answer of a wide scan is used in a narrow one nor the other way
     /// round, and a change in a room no door joins to the guest's is a change of the answer's inputs. A scan of the same rooms still uses it.</summary>
     [Theory]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, false)]
-    public void A_guest_who_can_get_outdoors_rests_on_every_room_the_scan_reads(bool cutByMod, bool wideFirst, bool porch)
+    // no door behind Shed leads to Den: the scan that reads those rooms says what the one without them says, and still rests on them
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, false, false)]
+    public void A_guest_who_can_get_outdoors_rests_on_every_room_the_scan_reads(bool cutByMod, bool wideFirst, bool porch, bool leads)
     {
-        var (den, shed, target, guest) = WriteOutdoors(cutByMod, porch);
-        string[] wide = Evaluated, narrow = [.. Evaluated, "--cells", den];
+        // three rooms are within the doors a walk is followed through, seven are not; the way through the three is cut, which only the scan
+        // that reads them can tell
+        int row = leads ? 3 : 7;
+        var (den, shed, target, guest) = WriteOutdoors(cutByMod, porch, leads: leads, row: row, rowCut: leads);
+        // an evaluation adds the rooms on the way to the ones it is given, so a scan that leaves them out is one of named rooms alone
+        string[] wide = leads ? [] : Evaluated, narrow = [.. wide, "--cells", den];
         var (first, second) = wideFirst ? (wide, narrow) : (narrow, wide);
         var asWide = Scan("wide", wide).Uses; var asNarrow = Scan("narrow", narrow).Uses;
-        // the premise: the same room, and another answer, because the wide scan reads the rooms behind Shed
+        // the premise: the same room, and where a door behind Shed leads to it another answer, because the wide scan reads those rooms
         var far = Answer(asWide, target, guest); var near = Answer(asNarrow, target, guest);
-        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (far.Kind, far.Reason?.Code));
-        Assert.Equal((cutByMod ? AccessOutcomeKind.Lost : AccessOutcomeKind.AlreadyOutOfReachBefore, null), (near.Kind, near.Reason?.Code));
-        Assert.Equal(porch ? 9 : 8, asWide.Select(u => u.Cell).Distinct().Count());
+        (AccessOutcomeKind, NotAssessedCode?) settled = (cutByMod ? AccessOutcomeKind.Lost : AccessOutcomeKind.AlreadyOutOfReachBefore, null);
+        Assert.Equal((settled, leads ? (AccessOutcomeKind.NotAssessed, NotAssessedCode.RoomNotScanned) : settled),
+                     ((far.Kind, far.Reason?.Code), (near.Kind, near.Reason?.Code)));
+        Assert.Equal(row + (porch ? 2 : 1), asWide.Select(u => u.Cell).Distinct().Count());
 
         Assert.All(Scan("out", Saved(first)).Reused.Values, Assert.False);
         var other = Scan("out", Saved(second));
         Assert.Equal(Told(wideFirst ? asNarrow : asWide, den), Told(other.Uses, den));
         Assert.False(other.Reused[den]);
-        if (!cutByMod && !porch)
+        if (!cutByMod && !porch && !leads)
             Assert.Equal([$"SkyWright checked Bw2Den ({den}) again because one of its NPCs may travel outdoors, and the rooms included in the scan or their contents changed.", "rooms this scan reads"], WhyAgain(den));
         // the same scan again: Den's answer is used, unless it is a lost use, which is always judged again
         var again = Scan("out", Saved(second));
         Assert.Equal(!cutByMod, again.Reused[den]);
         Assert.Equal(Told(wideFirst ? asNarrow : asWide, den), Told(again.Uses, den));
-        if (cutByMod) return;
+        if (cutByMod || leads) return;   // a scan of all rooms judges the joined ones together
 
         // a change in the last room behind Shed: a miss for Den in the wide scan alone; Shed has no guest, and rests on itself
         Scan("out", Saved(wide));
-        WriteOutdoors(cutByMod, porch, shedMoved: true);
+        WriteOutdoors(cutByMod, porch, shedMoved: true, leads: leads, row: row, rowCut: leads);
         var moved = Scan("out", Saved(wide));
         Assert.Equal((false, true), (moved.Reused[den], moved.Reused[shed]));
         Assert.Equal(2, moved.Reused.Values.Count(r => !r));
@@ -236,7 +263,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var (first, second) = wideFirst ? (wide, narrow) : (narrow, wide);
         var asWide = Scan("wide", wide).Uses; var asNarrow = Scan("narrow", narrow).Uses;
         Assert.Equal((AccessOutcomeKind.OutOfReachWithItsMastersAlone, null), (Answer(asNarrow, target, guest).Kind, Answer(asNarrow, target, guest).Reason?.Code));
-        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (Answer(asWide, target, guest).Kind, Answer(asWide, target, guest).Reason?.Code));
+        // no door behind Shed leads to Den, so the scan that reads those rooms says the same
+        Assert.Equal((AccessOutcomeKind.OutOfReachWithItsMastersAlone, null), (Answer(asWide, target, guest).Kind, Answer(asWide, target, guest).Reason?.Code));
         // what the key of Den rests on is stated as saved, at the first save too, when the setup was not yet in the key looked up
         (string Lookup, string Saved, int PartsAtLookup, int PartsSaved, int DoorLists, int Stored) Said()
         {
@@ -265,6 +293,37 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal(("ii:selmod", "ii:selmod", 13, 13, 8, 2), Said());
     }
 
+    static string Short(AccessUseResult u) => $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}, {u.Repairs.Count} repairs";
+
+    /// <summary>Two rooms far behind an outdoor door are joined, and nothing in the guest's room or in a room joined to it changes: a way outdoors
+    /// may now lead to the target, so the saved answer no longer holds, and it holds again when they are parted.</summary>
+    [Fact]
+    public void Two_rooms_joined_behind_an_outdoor_door_make_the_guests_room_judged_again()
+    {
+        var said = new List<(AccessOutcomeKind, NotAssessedCode?)>();
+        foreach (bool broken in new[] { true, false, true })
+        {
+            var (den, _, target, guest) = WriteOutdoors(false, false, leads: true, broken: broken);
+            var fresh = Scan("fresh", Evaluated); var saved = Scan("out", Saved(Evaluated));
+            Assert.Equal(Told(fresh.Uses, den), Told(saved.Uses, den));
+            said.Add((Answer(saved.Uses, target, guest).Kind, Answer(saved.Uses, target, guest).Reason?.Code));
+            Assert.Equal(said.Count == 3, saved.Reused[den]);
+        }
+        Assert.Equal([(AccessOutcomeKind.AlreadyOutOfReachBefore, null), (AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (AccessOutcomeKind.AlreadyOutOfReachBefore, null)], said);
+    }
+
+    /// <summary>Weighing every room for a way outdoors, the slow run the check is compared with, may say less of a use than the check does.</summary>
+    [Fact]
+    public void Weighing_every_room_for_a_way_outdoors_is_another_answer_for_the_same_rooms()
+    {
+        var (den, _, target, guest) = WriteOutdoors(false, false);
+        var check = Scan("check", Evaluated).Uses; var every = Scan("every", [.. Evaluated, "--every-room-outdoors"]).Uses;
+        Assert.Equal(check.Select(u => (u.Use, u.Cell)), every.Select(u => (u.Use, u.Cell)));
+        Assert.NotEqual(Told(check, den), Told(every, den));
+        Assert.Equal((AccessOutcomeKind.AlreadyOutOfReachBefore, null), (Answer(check, target, guest).Kind, Answer(check, target, guest).Reason?.Code));
+        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (Answer(every, target, guest).Kind, Answer(every, target, guest).Reason?.Code));
+    }
+
     void OnDisk(Scene s, FixturePlugin sel, FixturePlugin? between = null)
     {
         foreach (var d in new[] { "instance", "game" }) if (Directory.Exists(At(d))) Directory.Delete(At(d), true);
@@ -279,7 +338,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         {
             string at = At("instance", "mods", "BaseMod", model.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? model : Path.Combine("meshes", model));
             Directory.CreateDirectory(Path.GetDirectoryName(at)!);
-            File.WriteAllBytes(at, empty);
+            File.WriteAllBytes(at, Path.GetFileName(model).StartsWith($"box_{Crate}x{Crate}x{Crate}_", StringComparison.OrdinalIgnoreCase) ? CrateModel() : empty);
         }
         string[] names = between is null ? [s.F.Master.FileName, sel.FileName] : [s.F.Master.FileName, between.FileName, sel.FileName];
         string[] without = between is null ? ["BaseMod"] : ["HidesMod", "BaseMod"];
@@ -295,6 +354,25 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     }
 
     /// <summary>A model file with nothing solid in it.</summary>
+    const int Crate = 64;
+
+    /// <summary>A model whose one solid is a box about its own place; every other model on the disk is empty.</summary>
+    static byte[] CrateModel()
+    {
+        var f = new NiflySharp.NifFile();
+        f.Create(new NiflySharp.NiVersion { FileVersion = NiflySharp.NiVersion.ToFile("20.2.0.7"), UserVersion = 12, StreamVersion = 100 }, withRootNode: true);
+        var root = f.GetRootNodes().First();
+        var body = new NiflySharp.Blocks.bhkRigidBody { Shape = new(f.AddBlock(new NiflySharp.Blocks.bhkBoxShape { Dimensions = new Vector3(Crate / 2f / 69.99125f) })) };
+        var info = body.RigidBodyInfo_bRBCI2010;
+        var inner = info.HavokFilter; inner.Layer_SL = NiflySharp.Enums.SkyrimLayer.SKYL_STATIC; info.HavokFilter = inner;
+        body.RigidBodyInfo_bRBCI2010 = info;
+        var outer = body.HavokFilter; outer.Layer_SL = NiflySharp.Enums.SkyrimLayer.SKYL_STATIC; body.HavokFilter = outer;
+        root.CollisionObject = new(f.AddBlock(new NiflySharp.Blocks.bhkCollisionObject { Body = new(f.AddBlock(body)), Target = new(f.Blocks.IndexOf(root)) }));
+        using var ms = new MemoryStream();
+        Assert.Equal(0, f.Save(ms));
+        return ms.ToArray();
+    }
+
     static byte[] EmptyModel()
     {
         var f = new NiflySharp.NifFile();
@@ -304,8 +382,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         return ms.ToArray();
     }
 
-    /// <summary>One run of the program, ended without an error, writing into an emptied folder.</summary>
-    void Run(string mode, string output, params string[] more)
+    /// <summary>One run of the program, ended without an error, writing into an emptied folder; what it printed.</summary>
+    string Run(string mode, string output, params string[] more)
     {
         if (output == Store) throw new ArgumentException("a scan's output is emptied first, so it cannot be the folder of saved results", nameof(output));
         if (Directory.Exists(At(output))) Directory.Delete(At(output), true);
@@ -318,6 +396,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var said = p.StandardOutput.ReadToEndAsync(); var errors = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(TimeSpan.FromMinutes(5))) { p.Kill(true); Assert.Fail("the check did not end in five minutes"); }
         Assert.True(p.ExitCode == 0 && errors.Result == "", $"exit {p.ExitCode}: {errors.Result}\n{said.Result}");
+        return said.Result;
     }
 
     /// <summary>One scan, ended without an error: its uses, and what became of each room (empty without saved results).</summary>
@@ -483,7 +562,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal(AccessJson.Write(all), AccessJson.Write(Answer(some, target, guest)));
         Scan("cold", Saved(Evaluated));
         var again = Scan("again", Saved(Evaluated));
-        Assert.True(again.Reused[hall]);
+        Assert.True(again.Reused[hall], string.Join(" | ", WhyAgain(hall, "again")));
         Assert.Equal(AccessJson.Write(all), AccessJson.Write(Answer(again.Uses, target, guest)));
     }
 
@@ -510,7 +589,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Scan("cold", Saved([]));
         Write(new Selected(720, false, false), loft: true);
         var fresh = Scan("fresh");
-        Assert.Equal(AccessOutcomeKind.AlreadyOutOfReachBefore, Answer(fresh.Uses, target, guest).Kind);
+        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcRouteNotFound), (Answer(fresh.Uses, target, guest).Kind, Answer(fresh.Uses, target, guest).Reason?.Code));
         var again = Scan("again", Saved([]));
         Assert.False(again.Reused[hall]);
         Assert.Single(again.Reused, p => p.Value);
@@ -663,7 +742,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
 
     /// <summary>The names of the parts of a room's one saved key, read from the file itself.</summary>
     /// <summary>What reuse.tsv says of a room judged again: the sentence, and the parts of the key beside it.</summary>
-    string[] WhyAgain(string room) => File.ReadAllLines(At("out", "reuse.tsv")).Select(l => l.Split('\t')).Single(l => l[0] == room)[6..];
+    string[] WhyAgain(string room, string output = "out") => File.ReadAllLines(At(output, "reuse.tsv")).Select(l => l.Split('\t')).Single(l => l[0] == room)[6..];
 
     string[] StoredParts(string room) => Assert.Single(StoredFiles(room));
 
@@ -774,6 +853,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Scan("cold", Saved(Evaluated));
         var twice = Scan("again", Saved(Evaluated));
         Assert.False(twice.Reused[room]);
+        Assert.True(twice.Reused[_cellar!], string.Join(" | ", WhyAgain(_cellar!, "again")));
         Assert.Equal([_cellar!], twice.Reused.Where(p => p.Value).Select(p => p.Key));
         Assert.Contains(twice.Reused, p => p.Value && twice.Uses.Any(u => u.Cell == p.Key));   // and it has uses that could have been judged
         Assert.Equal(Told(once.Uses, room), Told(twice.Uses, room));

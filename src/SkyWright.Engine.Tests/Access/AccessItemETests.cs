@@ -152,6 +152,9 @@ public class AccessItemETests
         Assert.Null(AccessWording.Problem(earlier.Words));
         var gap = AccessJson.Read<NotAssessedReason>("""{ "code": "NpcGapUnmeasured", "parts": {} }""");
         Assert.Equal("The earlier scan recorded a break in the navmesh on the way to the target. It saved no width, so it cannot show whether NPCs can cross it.", gap.Sentence);
+        // a break saved before the floor was read for the break's own floor: its length stands, and nothing is said of a floor
+        var noFloor = AccessJson.Read<NotAssessedReason>("""{ "code": "NpcGapUnmeasured", "parts": { "target": "chair07", "width": "64", "place": "Hall" } }""");
+        Assert.Equal("The navmesh on the way to chair07 now has a break at Hall, 64 units long where this check crosses it. Whether NPCs walk across a break that long depends on the game's pathfinding.", noFloor.Sentence);
         var unknown = AccessJson.Read<NotAssessedReason>("""{ "code": "SomethingNew", "parts": { "x": "y" } }""");
         Assert.Equal(NotAssessedCode.EarlierScanWithoutValues, unknown.Code);
         // the earlier reading survives its own write and read
@@ -163,13 +166,47 @@ public class AccessItemETests
         Assert.DoesNotContain(rows, r => r.Identity == other);
     }
 
+    /// <summary>Two reasons as the version before wrote them, copied from its result files of rooms 1030B2 and 01321F: neither tells on what ground the object is named. The first is shown
+    /// with what that scan did not look at; the 0 of the second also stood for an object nothing was measured of, so it is no width.</summary>
+    [Fact]
+    public void E9_a_solid_named_in_an_older_result_file_reads_as_one_an_earlier_scan_named()
+    {
+        var table = AccessJson.Read<NotAssessedReason>("""{"code": "NpcWallUnmeasured", "parts": {"mod": "COTN - Falkreath.esp", "object": "NobleTableThin01 (103221:COTN - Falkreath.esp)", "target": "FarmhouseLDoor01 (1030DB:COTN - Falkreath.esp)", "width": "156"}, "established": "NobleTableThin01 (103221:COTN - Falkreath.esp) from COTN - Falkreath.esp now stands across 156 units of the navmesh on the way to FarmhouseLDoor01 (1030DB:COTN - Falkreath.esp), and the navmesh under it is still there.", "stillOpen": "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid."}""");
+        Assert.Equal((NotAssessedCode.NpcWallUnmeasured, "156"), (table.Code, table.Parts["width"]));
+        Assert.Contains("the navmesh under it is still there. " + NotAssessedReason.EarlierTried + ". ", table.Sentence, StringComparison.Ordinal);
+        // written again by this version it says the same
+        Assert.Equal(table.Sentence, AccessJson.Read<NotAssessedReason>(AccessJson.Write(table)).Sentence);
+        var axe = AccessJson.Read<NotAssessedReason>("""{"code": "NpcWallUnmeasured", "parts": {"mod": "Skyrim.esm", "object": "EnchIronWarAxeFire01 (04E884:Skyrim.esm)", "target": "CommonChair01 (039C63:Skyrim.esm)", "width": "0"}, "established": "EnchIronWarAxeFire01 (04E884:Skyrim.esm) from Skyrim.esm now stands across 0 units of the navmesh on the way to CommonChair01 (039C63:Skyrim.esm), and the navmesh under it is still there.", "stillOpen": "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid."}""");
+        Assert.Equal(NotAssessedCode.EarlierScanWithoutValues, axe.Code);
+        Assert.StartsWith("The earlier scan recorded EnchIronWarAxeFire01 (04E884:Skyrim.esm) in the way to CommonChair01 (039C63:Skyrim.esm)", axe.Established, StringComparison.Ordinal);
+        Assert.DoesNotContain("across 0 units", axe.Sentence, StringComparison.Ordinal);
+    }
+
+    /// <summary>A weakness that is known and not closed here: a saved reason carries no version, so its age is read from a part it lacks. The check never makes a reason with neither part; one made so
+    /// today would be read back as an earlier scan's. When the saved form tells its version this test goes.</summary>
+    [Fact]
+    public void E10_known_weakness_a_reason_made_today_with_neither_part_is_read_back_as_an_earlier_scans()
+    {
+        var today = NotAssessedReason.Of(NotAssessedCode.NpcWallUnmeasured, ("object", "a crate"), ("mod", "A.esp"), ("target", "the chair"), ("width", "96"));
+        Assert.DoesNotContain(NotAssessedReason.EarlierTried, today.Sentence, StringComparison.Ordinal);
+        Assert.Contains(NotAssessedReason.EarlierTried, AccessJson.Read<NotAssessedReason>(AccessJson.Write(today)).Sentence, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void E8_every_code_reads_back_from_its_saved_form_and_honestly_from_an_earlier_one_without_values()
     {
         foreach (var code in Enum.GetValues<NotAssessedCode>().Where(NotAssessedReason.IsVisible))
         {
-            var r = NotAssessedReason.Of(code, NotAssessedReason.Placeholders(code).Select(p => (p, AccessContractTests.Sample(p))).ToArray());
-            Assert.Equal(r, AccessJson.Read<NotAssessedReason>(AccessJson.Write(r)));
+            var sample = NotAssessedReason.Placeholders(code).Select(p => (p, AccessContractTests.Sample(p))).ToArray();
+            // the check tells of a solid whether it met it on a way or right at the use, always one of the two: it is read back in its own words
+            (string, string)[][] told = code == NotAssessedCode.NpcWallUnmeasured
+                ? [[(NotAssessedReason.AtUsePart, NotAssessedReason.AtUse)], [("met", NotAssessedReason.OneWayTried)], [("met", NotAssessedReason.OneWayTriedOwn)]] : [[]];
+            foreach (var also in told)
+            {
+                var r = NotAssessedReason.Of(code, [.. sample, .. also]);
+                Assert.Equal(r, AccessJson.Read<NotAssessedReason>(AccessJson.Write(r)));
+                Assert.DoesNotContain("An earlier scan named it", AccessJson.Read<NotAssessedReason>(AccessJson.Write(r)).Sentence, StringComparison.Ordinal);
+            }
             var bare = AccessJson.Read<NotAssessedReason>($$"""{ "code": "{{code}}", "parts": {} }""");
             if (code != NotAssessedCode.EarlierScanWithoutValues && NotAssessedReason.Placeholders(code).Count > 0)
             {

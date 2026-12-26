@@ -200,6 +200,9 @@ public enum AccessStep
 {
     /// <summary>A start exists and is proved (NPC: the actor's own place or the room's arrivals; player: a proven root).</summary>
     Start,
+    /// <summary>NPC: the way from a start to the walking ground at the use point, which is there with room for the body on it. A use that
+    /// stops here is cut somewhere on the way, not at the use point.</summary>
+    OnTheWay,
     /// <summary>NPC: walking ground reached within the entry band of an allowed entry on the same storey.</summary>
     WalkingGroundAtUsePoint,
     /// <summary>NPC: body room at the entry point.</summary>
@@ -216,7 +219,7 @@ public enum AccessStep
 
 public static class AccessSteps
 {
-    static readonly AccessStep[] NpcSteps = [AccessStep.Start, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, AccessStep.SweepIntoSeat, AccessStep.Completion];
+    static readonly AccessStep[] NpcSteps = [AccessStep.Start, AccessStep.OnTheWay, AccessStep.WalkingGroundAtUsePoint, AccessStep.BodyRoomAtEntry, AccessStep.SweepIntoSeat, AccessStep.Completion];
     static readonly AccessStep[] PlayerSteps = [AccessStep.Start, AccessStep.StanceReached, AccessStep.AimLine, AccessStep.Completion];
 
     /// <summary>The ordered steps of a use by this class (plan 2.5 step 4, 2.6 step 7). A use whose target has no seat
@@ -235,6 +238,17 @@ public static class AccessSteps
 
     /// <summary>Whether a measurement that established <paramref name="reached"/> got as far as <paramref name="claimed"/>.</summary>
     public static bool AtOrBeyond(ActorClass c, AccessStep reached, AccessStep claimed) => Index(c, reached) >= Index(c, claimed);
+
+    /// <summary>The last step established by a measurement that failed at <paramref name="failed"/>, or null when it failed at the start.
+    /// An NPC that fails for want of walking ground at the use point never got there either: nothing after its start is established.</summary>
+    public static AccessStep? LastBefore(ActorClass c, AccessStep failed)
+    {
+        int i = Index(c, failed);
+        return i == 0 ? null : c == ActorClass.Npc && failed == AccessStep.WalkingGroundAtUsePoint ? AccessStep.Start : Of(c)[i - 1];
+    }
+
+    /// <summary>Whether a use that now fails at <paramref name="now"/> passes the step it was lost at.</summary>
+    public static bool Past(ActorClass c, AccessStep lostAt, AccessStep now) => LastBefore(c, now) is { } s && AtOrBeyond(c, s, lostAt);
 }
 
 /// <summary>The two bounding measurements of one order (plan 2.4): generous resolves every unknown in favour of access,
@@ -326,7 +340,7 @@ public sealed record AccessOutcome(AccessOutcomeKind Kind, AccessStep Step, NotA
     /// are settled results, said in one sentence each.</summary>
     public string? Words(string target) => Kind switch
     {
-        AccessOutcomeKind.OutOfReachWithItsMastersAlone => $"{target} is out of reach with {Mod} and its masters alone.",
+        AccessOutcomeKind.OutOfReachWithItsMastersAlone => $"{target} is out of reach with {Mod} and its masters alone." + (Note is null ? "" : " " + Note),
         AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod => $"{target} is already out of reach without {OtherMod}: {Mod} against the rest of the load order.",
         AccessOutcomeKind.ClosedByEachAlone => $"Each of {Mod} and {OtherMod} closes {target} alone.",
         AccessOutcomeKind.AlreadyOutOfReachBefore => $"{target} was already out of reach before these mods.",
@@ -596,12 +610,14 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
     public static AccessPreviousState OfArm(string arm) => new(AccessPreviousKind.Arm, arm, []);
     public static AccessPreviousState ModsOwnArm(params string[] mods) => new(AccessPreviousKind.ModsOwnArm, null, mods);
     public static AccessPreviousState MastersAlone(string mod) => new(AccessPreviousKind.MastersAlone, null, [mod]);
+    public static AccessPreviousState BaseGameAlone { get; } = new(AccessPreviousKind.BaseGame, null, []);
 
     /// <summary>The state a <see cref="Key"/> names, or null when the text is not exactly a key this record writes.</summary>
     public static AccessPreviousState? Parse(string? key)
     {
         if (string.IsNullOrEmpty(key)) return null;
-        AccessPreviousState? s = key.StartsWith("arm:", StringComparison.Ordinal) ? OfArm(key[4..])
+        AccessPreviousState? s = key == "base-game" ? BaseGameAlone
+            : key.StartsWith("arm:", StringComparison.Ordinal) ? OfArm(key[4..])
             : key.StartsWith("i:", StringComparison.Ordinal) ? AccessCanonical.Read(key[2..], "mod") is { Count: > 0 } mods ? ModsOwnArm([.. mods]) : null
             : key.StartsWith("ii:", StringComparison.Ordinal) ? MastersAlone(key[3..]) : null;
         return s is not null && s.Problem() is null && s.Key == key ? s : null;
@@ -613,6 +629,7 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
         AccessPreviousKind.Arm => "arm:" + Arm,
         AccessPreviousKind.ModsOwnArm => "i:" + AccessCanonical.Of("mod", Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal)),
         AccessPreviousKind.MastersAlone => "ii:" + Mods[0].Trim().ToLowerInvariant(),
+        AccessPreviousKind.BaseGame => "base-game",
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
     };
 
@@ -623,6 +640,7 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
         AccessPreviousKind.Arm => Arm == AccessArms.Dependencies ? "The load order with " + AccessArmSelection.Words(Arm) : AccessArmSelection.Words(Arm!) is var w ? char.ToUpperInvariant(w[0]) + w[1..] : "",
         AccessPreviousKind.ModsOwnArm => $"The load order with {(Mods.Count == 1 ? Mods[0] : string.Join(", ", Mods.SkipLast(1)) + " and " + Mods[^1])} as the only selected {(Mods.Count == 1 ? "mod besides its" : "mods besides their")} masters",
         AccessPreviousKind.MastersAlone => $"The load order with {Mods[0]} and its masters alone",
+        AccessPreviousKind.BaseGame => "The load order with the base game's own plugins alone",
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
     };
 
@@ -635,12 +653,14 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
         AccessPreviousKind.ModsOwnArm => Arm is not null || Mods.Count == 0 || Mods.Any(string.IsNullOrWhiteSpace) ? "The previous state (i) names no mod."
             : Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Count() != Mods.Count ? "The previous state (i) names a mod twice." : null,
         AccessPreviousKind.MastersAlone => Arm is null && Mods.Count == 1 && !string.IsNullOrWhiteSpace(Mods[0]) ? null : "The previous state (ii) names other than one mod.",
+        AccessPreviousKind.BaseGame => Arm is null && Mods.Count == 0 ? null : "The base game alone names a mod or a setup.",
         _ => $"The previous state has a kind ({(int)Kind}) that does not exist.",
     };
 }
 
-/// <summary>The kinds of previous state of plan 10R.4.</summary>
-public enum AccessPreviousKind { Arm, ModsOwnArm, MastersAlone }
+/// <summary>The kinds of previous state of plan 10R.4, and the base game's own plugins with nothing else (10R.5 (c): "the base game for a
+/// vanilla target").</summary>
+public enum AccessPreviousKind { Arm, ModsOwnArm, MastersAlone, BaseGame }
 
 /// <summary>What a scene source built for one arm with one undo set (plan 10R.7): the arm, the units it undid, the plugin
 /// paths in load order and the mesh reader over that arm's own folders; or, when it could not be built, why (one plain
@@ -677,6 +697,11 @@ public interface IAccessArmView
 
     /// <summary>The interior cell a reference stands in in this arm (null: outside or not placed).</summary>
     string? CellOf(FormKey reference);
+
+    /// <summary>The interior rooms the load doors this arm's records place in the cell lead into, whatever state the doors are in (a room no
+    /// plugin places included, a door outdoors not); a door whose other side no plugin places leads nobody knows where, and is listed as a room of
+    /// its own that is among no arm's cells ("beyond" and the door). Null when the view does not know; nothing is then left out on its word.</summary>
+    IReadOnlyList<string>? RoomsBeyond(string cell) => null;
 
     /// <summary>A reference as a modder names it in a sentence: its base's editor id and its form key.</summary>
     string Name(FormKey reference);
@@ -1150,7 +1175,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
               .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant())).ToList();
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-1";
+    public const string CurrentModelVersion = "access-model-9";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is

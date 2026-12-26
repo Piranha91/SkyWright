@@ -18,8 +18,9 @@ public sealed class AccessCheckLines
     public AccessCheckLines(TextWriter writer, Func<DateTime>? now = null) { _w = writer; _now = now ?? (() => DateTime.Now); }
 
     /// <summary>The check's options with the heartbeat and progress written here.</summary>
-    public NpcAccessOptions Options(TimeSpan heartbeatInterval, TimeSpan? budget, bool roomTable = true, bool inputShares = false) =>
-        new() { Heartbeat = Heartbeat, Progress = Progress, HeartbeatInterval = heartbeatInterval, Budget = budget, Table = roomTable, InputShares = inputShares };
+    public NpcAccessOptions Options(TimeSpan heartbeatInterval, TimeSpan? budget, bool roomTable = true, bool inputShares = false, bool everyRoomOutdoors = false, Action<string>? point = null) =>
+        new() { Heartbeat = Heartbeat, Progress = Progress, HeartbeatInterval = heartbeatInterval, Budget = budget, Table = roomTable, InputShares = inputShares,
+                NarrowByDoors = !everyRoomOutdoors, Point = point };
 
     public void Heartbeat(AccessCheckHeartbeat h) =>
         Line(string.Create(CultureInfo.InvariantCulture,
@@ -43,7 +44,7 @@ public sealed class AccessCheckLines
         Line(string.Create(CultureInfo.InvariantCulture, $"counter evidence-seconds {work.EvidenceSeconds:0.###}"));
     }
 
-    void Line(string text)
+    public void Line(string text)
     {
         lock (_gate)
         {

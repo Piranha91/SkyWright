@@ -256,7 +256,7 @@ public class AccessS2DetectionReviewTests
         var wall = s.F.Plugin("Wall");
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at OnTheWay")),
                      Review.Named(s, [s.F.Master, wall, rug], Part.Outcome | Part.Codes));
     }
 
@@ -349,7 +349,7 @@ public class AccessS2DetectionReviewTests
     [InlineData(false, 4, "outcome Accessible at Completion")]
     [InlineData(false, 2, "outcome NotAssessed at Start: DoorFollowDepth")]
     [InlineData(true, 4, "outcome Accessible at Completion")]
-    [InlineData(true, 2, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorFollowDepth")]
+    [InlineData(true, 2, "outcome NotAssessed at OnTheWay: DoorFollowDepth")]
     public void Point13_the_direct_door_gone_and_the_only_detour_one_door_over_the_budget_is_open_never_lost(bool pocket, int depth, string outcome)
     {
         // Home holds the guest. Before the selection its west door leads straight into the hall by the chair (one door).
@@ -393,7 +393,7 @@ public class AccessS2DetectionReviewTests
         var gone = s.F.Plugin("Gone");
         s.L(gone.Solid(home, new Vector3(40, 256, 0), new Vector3(80, 160, 256)), "block");
         var rug = Review.Rug(s, hall);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, gone, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [m, gone, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
     }
 
@@ -437,7 +437,7 @@ public class AccessS2DetectionReviewTests
         Review.HallNav(s, hall, (new Vector2(992, 128), ah.There));
         Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
         var rug = Review.Rug(s, hall);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [m, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth }));
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
     }
 
@@ -457,8 +457,8 @@ public class AccessS2DetectionReviewTests
         var (s, hall, chairs, strip) = StrandedHall.Build();
         using var _s = s;
         var cal = ShortGapEnds();
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]) with { Calibration = cal });
-        Assert.Equal(Expected("npc", [.. chairs.Select(c => Block(LossBeforeMod.Npc.Replace("chair01", s.Sub(c.Key.ToString())), "outcome NotAssessed at WalkingGroundAtUsePoint: NpcGapUnmeasured"))]),
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, strip]) with { Calibration = cal });
+        Assert.Equal(Expected("npc", [.. chairs.Select(c => Block(LossBeforeMod.Npc.Replace("chair01", s.Sub(c.Key.ToString())), "outcome NotAssessed at OnTheWay: NpcGapUnmeasured"))]),
                      Uses(s, r, Part.Outcome | Part.Codes));
         // turn 6 ruling 1: the reason carries the calibration's own held-open sentences as a field, word for word
         Assert.All(r.Uses.Where(u => s.InFocus(u.Use.Target)), u => Assert.Equal(Held(cal, AccessBehaviours.NpcWalkingGroundGap), u.Outcome.Reason!.Parts.GetValueOrDefault("held")));
@@ -489,9 +489,9 @@ public class AccessS2DetectionReviewTests
         var rug = Review.Rug(s, hall);
         bool Named(AccessUseResult u) => u.Use.OriginOrPackage is not null;
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
-                     Uses(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug])), Part.Outcome | Part.Codes, Named));
+                     Uses(s, AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, rug])), Part.Outcome | Part.Codes, Named));
         var cal = LabRule.Short(AccessBehaviours.SeatEntryOffWalkingGround, 32, 48);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug]) with { Calibration = cal });
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, rug]) with { Calibration = cal });
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: EntryBandUnmeasured")),
                      Uses(s, r, Part.Outcome | Part.Codes, Named));
         Assert.Equal(Held(cal, AccessBehaviours.SeatEntryOffWalkingGround), r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!.Parts.GetValueOrDefault("held"));
@@ -515,10 +515,10 @@ public class AccessS2DetectionReviewTests
         var rug = Review.Rug(s, hall);
         bool Named(AccessUseResult u) => u.Use.OriginOrPackage is not null;
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
-                     Uses(s, NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar, rug])), Part.Outcome | Part.Codes, Named));
+                     Uses(s, AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, bar, rug])), Part.Outcome | Part.Codes, Named));
         var cal = LabRule.Short(row, strict, generous);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, bar, rug]) with { Calibration = cal });
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: " + reason)),
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, bar, rug]) with { Calibration = cal });
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at OnTheWay: " + reason)),
                      Uses(s, r, Part.Outcome | Part.Codes, Named));
         var why = r.Uses.Single(u => s.InFocus(u.Use.Target) && Named(u)).Outcome.Reason!;
         Assert.Equal(Held(cal, row), why.Parts.GetValueOrDefault("held"));
@@ -553,7 +553,7 @@ public class AccessS2DetectionReviewTests
         var wall = s.F.Plugin("Wall");
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at OnTheWay")),
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
@@ -600,7 +600,7 @@ public class AccessS2DetectionReviewTests
         var wall = s.F.Plugin("Wall");
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at OnTheWay: OutdoorLegUnmeasured")),
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
@@ -627,16 +627,16 @@ public class AccessS2DetectionReviewTests
         var rug = Review.Rug(s, hall);
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Accessible at Completion")),
                      Review.Named(s, [m, rug], Part.Outcome | Part.Codes));
-        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at WalkingGroundAtUsePoint")),
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome Lost at OnTheWay")),
                      Review.Named(s, [m, wall, rug], Part.Outcome | Part.Codes));
     }
 
     [Theory]
-    [InlineData(true, "read", "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")]
-    [InlineData(true, "geometry", "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
-    [InlineData(false, "geometry", "outcome Lost at WalkingGroundAtUsePoint")]
-    [InlineData(true, "shed", "outcome Lost at WalkingGroundAtUsePoint")]
-    [InlineData(true, "nothing", "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
+    [InlineData(true, "read", "outcome NotAssessed at OnTheWay: OutdoorLegUnmeasured")]
+    [InlineData(true, "geometry", "outcome NotAssessed at OnTheWay: DoorSceneUnread")]
+    [InlineData(false, "geometry", "outcome Lost at OnTheWay")]
+    [InlineData(true, "shed", "outcome Lost at OnTheWay")]
+    [InlineData(true, "nothing", "outcome NotAssessed at OnTheWay: DoorSceneUnread")]
     public void Ruling7_3_an_unread_room_with_a_door_from_outdoors_counts_only_by_a_known_door_on_to_the_use(bool intoHall, string hide, string outcome)
     {
         // Plan 13.32 (2), which corrects turn 7 ruling 3: "geometry", Store's geometry is unread and its records are read, so
@@ -684,7 +684,7 @@ public class AccessS2DetectionReviewTests
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
         var input = s.Input(Cal.Test, [m, wall, rug]);
-        var r = NpcAccessCheck.Run(hide == "read" ? input : input with
+        var r = AccessWayOutdoorsNarrowedTests.Both(hide == "read" ? input : input with
         {
             Scenes = new HideScene(input.Scenes!, store.Cell.ToString(), nothing: hide == "nothing", also: hide == "shed" ? outsideRoom.Cell.ToString() : null),
         });
@@ -694,11 +694,11 @@ public class AccessS2DetectionReviewTests
     }
 
     [Theory]
-    [InlineData(true, "read", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: OutdoorLegUnmeasured")]
-    [InlineData(true, "geometry", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
-    [InlineData(false, "geometry", 4, "outcome Lost at WalkingGroundAtUsePoint")]
-    [InlineData(true, "nothing", 4, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorSceneUnread")]
-    [InlineData(true, "read", 1, "outcome NotAssessed at WalkingGroundAtUsePoint: DoorFollowDepth")]
+    [InlineData(true, "read", 4, "outcome NotAssessed at OnTheWay: OutdoorLegUnmeasured")]
+    [InlineData(true, "geometry", 4, "outcome NotAssessed at OnTheWay: DoorSceneUnread")]
+    [InlineData(false, "geometry", 4, "outcome Lost at OnTheWay")]
+    [InlineData(true, "nothing", 4, "outcome NotAssessed at OnTheWay: DoorSceneUnread")]
+    [InlineData(true, "read", 1, "outcome NotAssessed at OnTheWay: DoorFollowDepth")]
     public void Turn8_b_the_onward_walk_of_a_way_outdoors_goes_through_an_unread_rooms_known_doors_and_a_depth_stop_in_it_is_open(
         bool intoHall, string hide, int depth, string outcome)
     {
@@ -750,7 +750,7 @@ public class AccessS2DetectionReviewTests
         s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
         var rug = Review.Rug(s, hall);
         var input = s.Input(Cal.Test, [m, wall, rug], limits: AccessLimits.Default with { DoorFollowDepth = depth });
-        var r = NpcAccessCheck.Run(hide == "read" ? input : input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString(), nothing: hide == "nothing") });
+        var r = AccessWayOutdoorsNarrowedTests.Both(hide == "read" ? input : input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString(), nothing: hide == "nothing") });
         Assert.Equal(Expected("npc", Block(Review.Guest, outcome)), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
         if (outcome.EndsWith("DoorSceneUnread", StringComparison.Ordinal))
             Assert.Contains("Passage", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["place"]);
@@ -779,14 +779,16 @@ public class AccessS2DetectionReviewTests
                      Review.Named(s, [m, gone, rug], Part.Outcome | Part.Codes));
     }
 
-    [Fact]
-    public void Ruling7_4_a_guest_on_a_navmesh_strip_too_narrow_to_stand_on_is_not_said_to_have_no_navmesh()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ruling7_4_a_guest_on_a_navmesh_strip_too_narrow_to_stand_on_is_not_said_to_have_no_navmesh(bool pillarFarAbove)
     {
         // Turn 7 ruling 4 (plan 13.30 (3)): Home's navmesh leaves out x 128..256 except a strip 12 u wide (y 250..262), and the
         // guest stands on that strip at (192, 256); the floor is whole and nothing stands there. The strip is navmesh under the
         // guest, too narrow for a strict start, so the use is open with the reason that says so and its width, never "no
-        // navmesh".
-        var s = new Scene("S2t7r4");
+        // navmesh". A pillar 3,900 u over the guest changes nothing: it does not stand there.
+        var s = new Scene(pillarFarAbove ? "S2t7r4p" : "S2t7r4");
         using var _s = s;
         var hall = s.BuildHall();
         var m = s.F.Master;
@@ -800,11 +802,12 @@ public class AccessS2DetectionReviewTests
         m.Navmesh(home, nav);
         Review.HallNav(s, hall, (new Vector2(992, 128), d.There));
         Review.PlaceGuest(s, home, new Vector3(192, 256, 0), chair);
+        if (pillarFarAbove) s.L(m.Solid(home, new Vector3(192, 256, 3900), new Vector3(64, 64, 512)), "pillar");
         var rug = Review.Rug(s, hall);
-        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [m, rug]));
+        var r = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [m, rug]));
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: NpcStartOnNarrowNavmesh")),
                      Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
-        Assert.Equal("12", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["width"]);
+        Assert.Equal("12", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["across"]);
     }
 
     [Fact]
@@ -938,7 +941,7 @@ public class AccessS2DetectionReviewTests
             // the reading of an earlier saved reason that lacks its values
             Assert.DoesNotContain("walking ground", NotAssessedReason.FromSaved(code.ToString(), new Dictionary<string, string>()).Sentence, StringComparison.OrdinalIgnoreCase);
         }
-        Assert.Equal("Guest starts at Hall inside Cover from Cover.esp, on navmesh that is still there. " +
+        Assert.Equal("Guest starts at Hall with its body reaching into Cover from Cover.esp, on navmesh that is still there. " +
                      "Whether Guest then walks to chair01 depends on where the game puts an actor that starts inside an object.",
             NotAssessedReason.Of(NotAssessedCode.NpcStartObstructed, ("actor", "Guest"), ("start", "Hall"), ("object", "Cover"), ("mod", "Cover.esp"), ("target", "chair01")).Sentence);
     }
@@ -967,6 +970,7 @@ public class AccessS2DetectionReviewTests
             public IReadOnlyList<AccessArrival> Arrivals(string cell) =>
                 !nothing ? v.Arrivals(cell) : hidden.Contains(cell) ? [] : [.. v.Arrivals(cell).Where(a => a.FromCell is null || !hidden.Contains(a.FromCell))];
             public string? CellOf(Mutagen.Bethesda.Plugins.FormKey reference) => v.CellOf(reference);
+            public IReadOnlyList<string>? RoomsBeyond(string cell) => nothing && hidden.Contains(cell) ? ["beyond " + cell] : v.RoomsBeyond(cell);
             public string Name(Mutagen.Bethesda.Plugins.FormKey reference) => v.Name(reference);
             public string Place(string cell) => v.Place(cell);
         }
@@ -1026,7 +1030,7 @@ public class AccessS2DetectionReviewTests
         Review.HallNav(s, hall, [.. hallDoors, (new Vector2(992, 256), b.There)]);
         var rug = Review.Rug(s, hall);
         var input = s.Input(Cal.Test, [m, gone, rug]);
-        var r = NpcAccessCheck.Run(input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString()) });
+        var r = AccessWayOutdoorsNarrowedTests.Both(input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString()) });
         Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at Start: DoorSceneUnread")),
                      Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
     }

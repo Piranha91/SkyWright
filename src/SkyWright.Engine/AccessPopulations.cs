@@ -77,6 +77,9 @@ public sealed record AccessCandidateUse(AccessUse Use, string Cell, AccessTarget
 
     /// <summary>Mannequins placed in the use's room, not among the actors an NPC use speaks for and not judged (plan 13.70 (4)).</summary>
     public int MannequinsNotJudged { get; init; }
+
+    /// <summary>Bodies placed in the use's room by a record that says they start dead: they use nothing, so they are not judged.</summary>
+    public int DeadNotJudged { get; init; }
 }
 
 /// <summary>How the records tie an NPC to a use (plan 13.70 (3)): placed in the use's room, or named for the use by a record
@@ -91,11 +94,26 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
 {
     public AccessNpcBodyKind Body { get; init; } = AccessNpcBodyKind.Adult;
     public string? NotReadWhy { get; init; }
+    /// <summary>Whether the records say it is an NPC who is there: false for one a levelled list picks when the game loads, the members of a
+    /// faction and one whose presence was not read. Such an actor stays in the assessment and is never counted as a known NPC.</summary>
+    public bool KnownNpc { get; init; } = true;
+    /// <summary>Whether its placed record says it starts dead: a dead body walks nowhere, so no way of its own is measured.</summary>
+    public bool StartsDead { get; init; }
+    /// <summary>Its race's record and that record's name, and its sex (null: not read). Equal heights do not make two bodies the same.</summary>
+    public FormKey? Race { get; init; }
+    public string? RaceName { get; init; }
+    public AccessNpcSex? Sex { get; init; }
+
+    /// <summary>Its body at a walk under a flat underside, every part apart, as the calibration's rows are asked about it; null where
+    /// its heights were not read.</summary>
+    public AccessActorScope? Walking => RaceHeight is { } race && OwnHeight is { } own
+        ? new AccessActorScope(Body, race, own, PlacedScale, AccessUnderside.Flat, AccessGait.Walk) { Race = Race, RaceName = RaceName, Sex = Sex } : null;
 }
 
 /// <summary>How an actor a use speaks for is taken (plan 13.70 (4)): an NPC the verdict speaks for; a creature or a mannequin,
-/// listed apart and not judged; or an actor whose kind or presence the records do not let the reader tell.</summary>
-public enum AccessSpokenForKind { Npc, Creature, Mannequin, NotRead }
+/// listed apart and not judged; one whose placed record says it starts dead, the same; or an actor whose kind or presence the records do
+/// not let the reader tell.</summary>
+public enum AccessSpokenForKind { Npc, Creature, Mannequin, NotRead, StartsDead }
 
 /// <summary>One actor the records tie to a use by the room's NPCs: the placed actor's form key, its name (the NPC record's
 /// editor id and form key), how the records tie it to the use (placed in the room, owner of the target, a package or a quest
@@ -112,7 +130,11 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
     public AccessUseActor ForCheck() =>
         new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
             Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
-        { Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy };
+        {
+            Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.StartsDead, StartsDead = Kind == AccessSpokenForKind.StartsDead,
+            Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,
+            Sex = Kind == AccessSpokenForKind.NotRead ? null : Height?.Sex,
+        };
 }
 
 /// <summary>Whom a use by the room's NPCs speaks for: every actor the records tie to it, in form key order. NPCs who arrive
@@ -121,8 +143,8 @@ public sealed record AccessSpeaksFor(IReadOnlyList<AccessSpokenFor> Actors)
 {
     /// <summary>The NPCs the verdict speaks for.</summary>
     public IEnumerable<AccessSpokenFor> Npcs => Actors.Where(a => a.Kind == AccessSpokenForKind.Npc);
-    /// <summary>Creatures and mannequins: listed, not judged.</summary>
-    public IEnumerable<AccessSpokenFor> NotJudged => Actors.Where(a => a.Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin);
+    /// <summary>Creatures, mannequins and bodies that start dead: listed, not judged.</summary>
+    public IEnumerable<AccessSpokenFor> NotJudged => Actors.Where(a => a.Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin or AccessSpokenForKind.StartsDead);
     /// <summary>Actors whose kind, presence or tie the records do not let the reader tell.</summary>
     public IEnumerable<AccessSpokenFor> NotRead => Actors.Where(a => a.Kind == AccessSpokenForKind.NotRead);
 
@@ -134,7 +156,7 @@ public sealed record AccessSpeaksFor(IReadOnlyList<AccessSpokenFor> Actors)
             var npcs = Npcs.ToList(); var apart = NotJudged.ToList(); var unread = NotRead.ToList();
             var s = new System.Text.StringBuilder(npcs.Count == 0 ? "For no NPC the records tie to it"
                 : $"For the {(npcs.Count == 1 ? "NPC" : $"{npcs.Count} NPCs")} the records tie to it: {string.Join(", ", npcs.Select(a => $"{a.Name} ({a.Tie})"))}");
-            if (apart.Count > 0) s.Append($"; not judged: {string.Join(", ", apart.Select(a => $"{a.Name} ({(a.Kind == AccessSpokenForKind.Creature ? "a creature" : "a mannequin")})"))}");
+            if (apart.Count > 0) s.Append($"; not judged: {string.Join(", ", apart.Select(a => $"{a.Name} ({(a.Kind switch { AccessSpokenForKind.Creature => "a creature", AccessSpokenForKind.StartsDead => "dead when the room loads", _ => "a mannequin" })})"))}");
             if (unread.Count > 0) s.Append($"; not read: {string.Join(" ", unread.Select(a => a.NotReadWhy))}");
             return s.Append(". NPCs who come through a door and whom no record names are not claimed.").ToString();
         }

@@ -45,8 +45,8 @@ public class AccessWalkerTests
     public void A_wall_row_measured_on_the_standard_body_stops_that_body_and_is_open_for_another()
     {
         var cal = With(row => row(AccessBehaviours.NpcWallOnWalkingGround)["appliesTo"] = Conditions(AccessScopeConditions.StandardBodyWalking));
-        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Walled("Wk1", cal));
-        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk2", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
+        Assert.StartsWith("Lost at OnTheWay", Walled("Wk1", cal));
+        Assert.StartsWith("NotAssessed at OnTheWay", Walled("Wk2", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
     }
 
     [Fact]
@@ -54,15 +54,15 @@ public class AccessWalkerTests
     {
         var cal = With(row => row(AccessBehaviours.NpcWallOnWalkingGround)["appliesTo"] =
             Conditions(AccessScopeConditions.FullWidthBoxNoLayer, AccessScopeConditions.StandardBodyWalking));
-        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk3", cal));
+        Assert.StartsWith("NotAssessed at OnTheWay", Walled("Wk3", cal));
     }
 
     [Fact]
     public void A_layer_row_measured_on_the_standard_body_is_open_for_another()
     {
         var cal = With(row => row("layers.static.blocks-npc-body")["appliesTo"] = Conditions(AccessScopeConditions.StandardBodyWalking));
-        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Walled("Wk4", cal));
-        Assert.StartsWith("NotAssessed at WalkingGroundAtUsePoint", Walled("Wk5", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
+        Assert.StartsWith("Lost at OnTheWay", Walled("Wk4", cal));
+        Assert.StartsWith("NotAssessed at OnTheWay", Walled("Wk5", cal, (1.03f, 1.15f, AccessNpcBodyKind.Adult)));
     }
 
     [Theory]
@@ -129,7 +129,7 @@ public class AccessWalkerTests
         var input = s.Input(Cal.Test, [s.F.Master, wall]) with { Calibration = HeadRoom.Given(scoped: true) };
         string Line(AccessCheckInput i) => AccessHeadRoomTests.Line(s, NpcAccessCheck.Run(i).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null));
         Assert.StartsWith("NotAssessed", Line(input));
-        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Line(input with { Scenes = new ThenActors(input.Scenes!, a => a with { OwnHeight = 1f }) }));
+        Assert.StartsWith("Lost at OnTheWay", Line(input with { Scenes = new ThenActors(input.Scenes!, a => a with { OwnHeight = 1f }) }));
     }
 
     /// <summary>One room's own use of a chair with the given entries, its front closed off by a selected plugin's walls where
@@ -153,7 +153,7 @@ public class AccessWalkerTests
         return string.Join(" / ", r.Uses.Where(x => s.InFocus(x.Use.Target)).Select(u => AccessHeadRoomTests.Line(s, u)));
     }
 
-    static AccessCalibration SidesOpen() => With(row =>
+    internal static AccessCalibration SidesOpen() => With(row =>
     {
         var e = row(AccessBehaviours.SeatEntrySideSense);
         e["status"] = "open"; e.Remove("answer");
@@ -179,25 +179,57 @@ public class AccessWalkerTests
         var line = Seat("Wk9", SidesOpen(), "Front, Left", front: true);
         Assert.True(line.StartsWith("NotAssessed at WalkingGroundAtUsePoint: EntrySideSenseUnmeasured", StringComparison.Ordinal), line);
         // where nobody gets near the seat at all, the unknown side changes nothing: the loss stands
-        Assert.StartsWith("Lost at WalkingGroundAtUsePoint", Seat("Wka", SidesOpen(), "Front, Left", front: false));
+        Assert.StartsWith("Lost at OnTheWay", Seat("Wka", SidesOpen(), "Front, Left", front: false));
     }
 
-    [Fact]
-    public void A_use_whose_only_NPC_now_starts_inside_an_object_is_not_lost()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_use_whose_only_NPC_now_starts_inside_an_object_is_not_lost(bool named)
     {
         var s = new Scene("Wkb");
         using var _s = s;
         var room = RealShapes.Plain(s, "Room");
         var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
         s.Focus(chair);
-        var (npc, _) = s.F.Npc("Guest");
+        var npc = named ? s.F.Npc("Guest", chair).Npc : s.F.Npc("Guest").Npc;
         s.L(s.F.Master.Actor(room, npc, new Vector3(96, 128, 0)), "guest");
         var cover = s.F.Plugin("Cover");
         s.L(cover.Solid(room, new Vector3(96, 128, 0), new Vector3(96, 96, 128)), "cover");
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, cover]));
-        var line = AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is null));
+        var line = AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is null != named));
         Assert.StartsWith("NotAssessed at Start: NpcStartObstructed actor=guest", line);
         Assert.Contains("object=cover", line);
+    }
+
+    /// <summary>A crate of panels round the guest, 96 u wide and 128 u high inside its lid: closed, it is what the guest starts inside; without a lid
+    /// nothing hangs over the guest and its sides are what it cannot get past; with the side towards the chair missing the guest walks clear of it
+    /// under the lid, and head room is the question.</summary>
+    [Theory]
+    [InlineData("closed", "NotAssessed at Start: NpcStartObstructed", true)]
+    [InlineData("no lid", null, false)]
+    [InlineData("one side missing", "NotAssessed at Start: NpcHeadRoomUnmeasured", true)]
+    public void Head_room_is_read_at_a_start_only_where_the_NPC_walks_clear_of_what_it_is_under(string crate, string? says, bool lid)
+    {
+        var s = new Scene("Wkc");
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room");
+        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01");
+        s.Focus(chair);
+        s.L(s.F.Master.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(96, 128, 0)), "guest");
+        var panels = new List<FixtureBox>
+        {
+            new(new(-48, -48, 0), new(-44, 48, 128), AccessFixture.Static),
+            new(new(-48, -48, 0), new(48, -44, 128), AccessFixture.Static), new(new(-48, 44, 0), new(48, 48, 128), AccessFixture.Static),
+        };
+        if (crate != "one side missing") panels.Add(new(new(44, -48, 0), new(48, 48, 128), AccessFixture.Static));
+        if (lid) panels.Add(new(new(-48, -48, 124), new(48, 48, 128), AccessFixture.Static));
+        var cover = s.F.Plugin("Cover");
+        s.L(cover.Place(room, s.F.StaticOf("Crate", new FixtureMesh(panels, [])), new Vector3(96, 128, 0)), "cover");
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, cover]));
+        var line = AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null));
+        if (says is null) Assert.True(!line.Contains("HeadRoom") && !line.Contains("NpcStartObstructed") && !line.StartsWith("Accessible"), line);
+        else Assert.True(line.StartsWith(says) && line.Contains("cover"), line);
     }
 
     [Fact]
@@ -272,7 +304,14 @@ public class AccessWalkerTests
         static AccessCandidateUse Nobody(AccessCandidateUse c) => c.Use.OriginOrPackage is null ? c with { Actors = [] } : c;
         foreach (var (prefix, wall, kind) in new[] { ("Wkg", false, AccessOutcomeKind.Accessible), ("Wkh", true, AccessOutcomeKind.Lost) })
         {
-            var (_, o) = Assert.Single(PlainRoom(prefix, new Vector3(96, 128, 0), wall, Nobody));
+            // NPCs come in by the hall's door; nobody is placed in the hall and no record names anybody for the chair
+            using var s = new Scene(prefix);
+            var hall = s.BuildHall();
+            s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+            s.UseHook = Nobody;
+            var mod = s.F.Plugin("Mod");
+            if (wall) mod.Wall(hall, new Vector2(512, 0), new Vector2(512, Scene.HallY)); else mod.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16));
+            var o = Assert.Single(NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod])).Uses, u => s.InFocus(u.Use.Target)).Outcome;
             Assert.Equal(kind, o.Kind);
             Assert.True(o.TiedToNobody?.StartsWith("No NPC is tied to", StringComparison.Ordinal) == true, $"{kind}: the outcome says \"{o.TiedToNobody}\"");
         }

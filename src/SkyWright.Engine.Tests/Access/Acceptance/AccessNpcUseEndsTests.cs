@@ -191,6 +191,45 @@ public class AccessNpcUseEndsTests
     }
 
     [Fact]
+    public void The_list_of_NPCs_per_use_holds_each_once_across_a_stop_and_a_neighbouring_file_survives_byte_for_byte()
+    {
+        var (s, input, room) = TwoPackages("Uee");
+        using var _s = s;
+        string dir = Path.Combine(Path.GetTempPath(), "sw-actors-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            // the run's own list of tables, not one made for the test
+            var tables = HarnessShared.AccessEndStateTables.Of(dir);
+            foreach (var (path, header) in tables) File.WriteAllText(path, header + "\n");
+            string actors = Path.Combine(dir, "actors.tsv"), notes = Path.Combine(dir, "room-notes.tsv"), ways = Path.Combine(dir, "named-ways.tsv");
+            const string done = "000001:Done.esp\tDone\tsit\ta\tb\tc\t000002:Done.esp";
+            File.AppendAllLines(actors, [done]);
+            // two neighbours whose first column is a room too, one of them ending without a line break
+            byte[] kept = System.Text.Encoding.UTF8.GetBytes($"room\tnote\n{room}\tmove the chair\r\n000002:Else.esp\tlook again");
+            File.WriteAllBytes(notes, kept); File.WriteAllBytes(ways, kept);
+            var of = input.Scenes!.Build(AccessArms.Combined, []).View!.Uses(room).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToLookup(u => u.Use);
+            void Write(NpcUseEndsResult r) => File.AppendAllLines(actors, r.Ends.Where(e => e.Use.Outcome.Reason?.Code != NotAssessedCode.RunBudgetReached)
+                .SelectMany(e => HarnessShared.AccessEndStateTables.ActorLines(room, "hall", e.Use, of[e.Use.Use].SelectMany(c => c.Actors ?? []), k => k, input.Calibration)));
+            Write(StoppedWhileExplaining(input, use: 1));
+            Assert.Contains(File.ReadAllLines(actors), l => l.StartsWith(room + "\t", StringComparison.Ordinal));     // the stopped run left lines behind
+            Assert.True(HarnessShared.AccessRoomTables.KeepRooms(tables, new HashSet<string> { "000001:Done.esp" }) > 0);
+            Write(NpcAccessUseEnds.Run(input));
+            var lines = File.ReadAllLines(actors);
+            Assert.Equal(tables.Single(t => t.Path == actors).Header, lines[0]);
+            Assert.Equal(done, lines[1]);
+            // a line per use and NPC: room, action, target, actor or class, package, NPC
+            var rows = lines.Skip(2).Select(l => l.Split('\t')).Select(c => string.Join('|', c[0], c[2], c[3], c[4], c[5], c[6])).ToList();
+            Assert.Equal(of.SelectMany(g => g).Sum(u => u.Actors?.Count ?? 0), rows.Count);
+            Assert.Equal(rows.Count, rows.Distinct().Count());
+            Assert.All(lines, l => Assert.Equal(lines[0].Split('\t').Length, l == done ? lines[0].Split('\t').Length : l.Split('\t').Length));
+            Assert.Equal(kept, File.ReadAllBytes(notes));
+            Assert.Equal(kept, File.ReadAllBytes(ways));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Only_the_runs_own_tables_are_rewritten_and_a_file_that_is_not_one_is_refused_untouched()
     {
         string dir = Path.Combine(Path.GetTempPath(), "sw-tables-" + Guid.NewGuid().ToString("N"));
@@ -272,8 +311,9 @@ public class AccessNpcUseEndsTests
 
     /// <summary>A guest placed in the attic is sent to the hall's chair; the attic's door leads down to the cellar, and nothing leads
     /// into the hall, which has an NPC of its own on good ground. With <paramref name="cut"/> the attic's navmesh lacks the squares from x
-    /// 256 to 320, so the door at its east end is not walked to.</summary>
-    static (Scene S, NpcUseEnd End, FixtureRoom Attic, FixtureRoom Cellar, FixtureRef Down, FixtureRef Out) Away(string prefix, bool cut)
+    /// 256 to 320, so the door at its east end is not walked to; with <paramref name="unknownSide"/> the chair's one entry is on its left,
+    /// and which side the game reads that flag as is open.</summary>
+    static (Scene S, NpcUseEnd End, FixtureRoom Attic, FixtureRoom Cellar, FixtureRef Down, FixtureRef Out) Away(string prefix, bool cut, bool unknownSide = false)
     {
         var s = new Scene(prefix);
         var hall = s.BuildHall(outsideDoor: false);
@@ -292,7 +332,8 @@ public class AccessNpcUseEndsTests
         AccessSavedMovesTests.Guest(s, hall, "Host", new Vector3(200, 256, 0), chair);
         var other = s.F.Plugin("Other");
         s.L(other.Solid(hall, new Vector3(960, 100, 0), new Vector3(32, 32, 90)), "far box");
-        var end = Of(s, NpcAccessUseEnds.Run(s.Input(Cal.Test, [m, other]) with { Calibration = HeadRoom.Given() }), e => Named(e) && e.Walks.Count > 0);
+        if (unknownSide) other.Rebase(chair, s.F.Chair("SideSeat", [new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Left")]));
+        var end = Of(s, NpcAccessUseEnds.Run(s.Input(Cal.Test, [m, other]) with { Calibration = unknownSide ? AccessWalkerTests.SidesOpen() : HeadRoom.Given() }), e => Named(e) && e.Walks.Count > 0);
         return (s, end, attic, cellar, down, outside);
     }
 
@@ -301,7 +342,8 @@ public class AccessNpcUseEndsTests
     {
         var (s, e, attic, cellar, down, outside) = Away("Ue8", cut: false);
         using var _s = s;
-        Assert.Equal(NpcUseState.OutOfReachBefore, e.State);
+        // no route into the room was found in either setup, so the use is not settled, never "out of reach before"; what was measured is kept
+        Assert.Equal((NpcUseState.NotAssessed, AccessStep.Start, NotAssessedCode.NpcRouteNotFound), (e.State, e.Use.Outcome.Step, e.Use.Outcome.Reason?.Code));
         Assert.Equal(2, e.Walks.Count);   // the setup with the mod and the one without it, each with its own legs
         foreach (var w in e.Walks)
         {
@@ -309,6 +351,22 @@ public class AccessNpcUseEndsTests
             Assert.Equal([(attic.Cell.ToString(), down.Key, cellar.Cell.ToString(), NpcWalkLegEnd.Walked, false), (cellar.Cell.ToString(), outside.Key, (string?)null, NpcWalkLegEnd.LeadsOutdoors, true)],
                          w.Legs.Select(l => (l.From, l.Door, l.To, l.End, l.Unexamined)));
         }
+    }
+
+    [Fact]
+    public void An_NPC_that_never_came_into_the_room_is_said_so_whatever_is_open_about_the_seat()
+    {
+        // the use ends at the start, before the seat is looked at: an entry side nobody knows is not what ended the walk
+        var (s, e, attic, cellar, down, outside) = Away("Uea1", cut: false, unknownSide: true);
+        using var _s = s;
+        Assert.Equal((NpcUseState.NotAssessed, AccessStep.Start, NotAssessedCode.NpcRouteNotFound), (e.State, e.Use.Outcome.Step, e.Use.Outcome.Reason?.Code));
+        Assert.Equal(2, e.Walks.Count);
+        Assert.All(e.Walks, w =>
+        {
+            Assert.Equal((NpcWalkEndKind.NeverCameIn, attic.Cell.ToString()), (w.Kind, w.StartsIn));
+            Assert.Equal([(attic.Cell.ToString(), down.Key, cellar.Cell.ToString(), NpcWalkLegEnd.Walked, false), (cellar.Cell.ToString(), outside.Key, (string?)null, NpcWalkLegEnd.LeadsOutdoors, true)],
+                         w.Legs.Select(l => (l.From, l.Door, l.To, l.End, l.Unexamined)));
+        });
     }
 
     [Fact]

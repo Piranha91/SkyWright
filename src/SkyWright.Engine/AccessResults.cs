@@ -113,9 +113,33 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// to the modder and never part of the identity (plan 13.18).</summary>
     public string? OriginName { get; init; }
 
-    /// <summary>How many NPCs the verdict speaks for: the actors the use's input lists (plan 13.70 (3)); null when the input gave
-    /// no list. Visitors no record names are never counted.</summary>
+    /// <summary>What the target and its room are called in the load order the check read: their editor ids, without a form
+    /// key; null where there is none or the result was saved before this was kept. Two objects of one name are told apart by the use's target, which is
+    /// the reference's id and plugin (plan 13.209).</summary>
+    public string? TargetName { get; init; }
+    public string? PlaceName { get; init; }
+
+    /// <summary>For a use by the room's NPCs: the NPCs a record names for it who do not start in this room (their placed references). Their
+    /// own way here is their own use; this result neither clears nor condemns them.</summary>
+    public IReadOnlyList<string> NotTraced { get; init; } = [];
+
+    /// <summary>What the result covers and what it does not, one sentence each, to be shown beside its outcome: a walk measured only from
+    /// the doors NPCs come in by, and named NPCs who start elsewhere (<see cref="NotTraced"/>).</summary>
+    public IReadOnlyList<string> Covers { get; init; } = [];
+
+    /// <summary>How many known NPCs the verdict speaks for: the actors the use's input lists who start in its room (plan 13.70 (3)); null when the input
+    /// gave no list. Visitors no record names are never counted, and those of <see cref="SpeaksForNotRead"/> are counted there.</summary>
     public int? SpeaksFor { get; init; }
+
+    /// <summary>How many further actors the verdict was asked of whose kind the records do not say (a levelled list picks them when the game loads, a
+    /// faction's members, a presence not read). Null beside a <see cref="SpeaksFor"/> of an earlier version, which counted them as NPCs.</summary>
+    public int? SpeaksForNotRead { get; init; }
+
+    /// <summary>The two counts in words, the same in the file's page and in the app; null when the input gave no list.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SpeaksForText => SpeaksFor is not { } known ? null
+        : SpeaksForNotRead is not { } unread ? $"{known:N0} NPC{(known == 1 ? "" : "s")}, which may include some whose kind could not be read: the earlier scan did not count them apart"
+        : $"{known:N0} known NPC{(known == 1 ? "" : "s")}" + (unread == 0 ? "" : $" and {unread:N0} whose kind could not be read");
 
     /// <summary>Creatures placed in the use's room that the verdict does not speak for and that were not judged (plan 13.70 (4)).</summary>
     public int CreaturesNotJudged { get; init; }
@@ -126,11 +150,24 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// <summary>The plugin whose version of the target the combined setup uses (the mod B of plan 2.10's entry); null when the
     /// check did not give it.</summary>
     public string? TargetPlugin { get; init; }
+
+    /// <summary>Bodies placed in the use's room that start dead, which the verdict does not speak for and that were not judged.</summary>
+    public int DeadNotJudged { get; init; }
 }
 
-/// <summary>A coverage line: a population, how many were judged, not assessed by code, set aside by reason.</summary>
+/// <summary>A coverage line: a population, how many were settled, how many were not by the code of their first reason
+/// (<see cref="AccessReasons"/> counts all of them), set aside by reason.</summary>
 public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDictionary<NotAssessedCode, int> NotAssessed,
-                                    IReadOnlyDictionary<string, int> SetAside);
+                                    IReadOnlyDictionary<string, int> SetAside)
+{
+    /// <summary>How many uses a run tried and how many of them it settled, in words: a use whose answer is "not settled" was tried and is never
+    /// counted as judged. <paramref name="outcomes"/> are the uses by their outcome's kind.</summary>
+    public static string Tried(string what, IReadOnlyDictionary<string, int> outcomes)
+    {
+        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed));
+        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open:N0}, not settled {open:N0}");
+    }
+}
 
 /// <summary>One access check's result. <paramref name="Implemented"/> is false only for the stage-S0 stubs.</summary>
 public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, AccessConfigurationIdentity? Configuration,

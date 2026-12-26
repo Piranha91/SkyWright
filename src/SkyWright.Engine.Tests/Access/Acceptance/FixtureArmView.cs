@@ -72,9 +72,13 @@ public sealed class FixtureArmView : IAccessArmView
         var npc = r.Ref.Base;
         bool unread = _scene.HeightFactor(npc) is null;
         var (race, own, body) = npc is { } k && _scene.Bodies.TryGetValue(k, out var b) ? b : (SkyWright.Engine.Tests.Access.Acceptance.Scene.DefaultHeightFactor, 1f, AccessNpcBodyKind.Adult);
+        var (kin, kinName, sex) = npc is { } kk && _scene.Races.TryGetValue(kk, out var of) ? of : (AccessNpcBody.Standard.Race!.Value, AccessNpcBody.Standard.RaceName!, AccessNpcBody.Standard.Sex!.Value);
         return new AccessUseActor(r.Ref.FormKey, Name(r.Ref.FormKey), unread ? null : race, unread ? null : own, r.Ref.Scale, tie)
-        { Body = body, NotReadWhy = unread ? "the test scene leaves its height unread" : null };
+        { Race = kin, RaceName = kinName, Sex = sex, Body = body, NotReadWhy = unread ? "the test scene leaves its height unread" : null };
     }
+
+    public IReadOnlyList<string> RoomsBeyond(string cell) => !Cells.Contains(cell) ? []
+        : View(FormKey.Factory(cell)).Refs.Select(r => r.Ref.Teleport is { } tp ? CellOf(tp.Door) ?? (_read.LastOf(tp.Door) is null ? $"beyond {r.Ref.FormKey}" : null) : null).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
 
     public IReadOnlyList<AccessArrival> Arrivals(string cell)
     {

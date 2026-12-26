@@ -29,7 +29,7 @@ public class AccessDiagnosticCalibrationTests
             if (wall) s.L(mod.Wall(hall, new Vector2(600, 0), new Vector2(600, 512)), "wall");
             else s.L(mod.Solid(hall, new Vector3(600, 256, 100), new Vector3(32, 512, 16)), "beam");
             var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mod], testFile: "test-diagnostic-solids.json"));
-            Assert.StartsWith("Lost at WalkingGroundAtUsePoint", AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null)));
+            Assert.StartsWith("Lost at OnTheWay", AccessHeadRoomTests.Line(s, r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null)));
         }
     }
 

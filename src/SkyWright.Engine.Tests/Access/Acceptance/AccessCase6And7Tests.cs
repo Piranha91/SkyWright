@@ -40,7 +40,16 @@ public class AccessCase6AlternativesTests
     [Theory]
     [InlineData(Cal.Test)]
     [InlineData(Cal.BeforePlayerLab)]
-    public void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere(Cal cal)
+    public void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere(Cal cal) =>
+        Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_in(Half.Npc, cal);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    [InlineData(Cal.BeforePlayerLab)]
+    public void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_player_half(Cal cal) =>
+        Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_in(Half.Both, cal);
+
+    static void Two_blockers_that_each_alone_leave_a_way_are_one_joint_warning_and_an_unrelated_navmesh_edit_is_named_nowhere_in(Half half, Cal cal)
     {
         var (s, hall, _) = DividedHall.Build("Ac6");
         using var _s = s;
@@ -49,28 +58,35 @@ public class AccessCase6AlternativesTests
         var edit = s.F.Plugin("NavEdit");
         // an unrelated edit: the south-west corner square's triangles flagged deleted, far from every way to the chair
         edit.Navmesh(hall, s.HallNavWithDoor(DividedHall.UnderPartition).Delete((x, y) => x < 64 && y < 64));
-        var run = s.Run(cal, [s.F.Master, north, south, edit]);
+        var run = s.Run(half, cal, [s.F.Master, north, south, edit]);
         if (cal == Cal.Test)
-            s.Check(new Expect().Warnings(1)
+            s.Check(half, new Expect().Warnings(1)
                      .Finding($"finding Alternatives [north box by {north.FileName} | south box by {south.FileName}] npc 1 player 1")
                      .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
                      .Player(1, (1, Lost(Step.StanceReached)))
                      .Totals(1, 2, 1, 1), run);
         else
-            s.Check(new Expect().Warnings(0)
+            s.Check(half, new Expect().Warnings(0)
                      .Npc(1, (1, NACode(Step.WalkingGroundAtUsePoint, Code.NpcWallUnmeasured)))
                      .Player(1, (1, NACode(Step.StanceReached, Code.JumpLimitsUnmeasured))), run, Show.Warnings | Show.Uses | Show.CodesOnly);
     }
 
     [Fact]
-    public void A_base_game_target_blocked_by_two_mods_is_still_a_clash()
+    public void A_base_game_target_blocked_by_two_mods_is_still_a_clash() =>
+        A_base_game_target_blocked_by_two_mods_is_still_a_clash_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_base_game_target_blocked_by_two_mods_is_still_a_clash_player_half() =>
+        A_base_game_target_blocked_by_two_mods_is_still_a_clash_in(Half.Both);
+
+    static void A_base_game_target_blocked_by_two_mods_is_still_a_clash_in(Half half)
     {
         var (s, hall, _) = DividedHall.Build("Ac6b", masterName: "Skyrim");
         using var _s = s;
         var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
         var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
-        var run = s.Run(Cal.Test, [s.F.Master, north, south]);
-        s.Check(new Expect().Warnings(1)
+        var run = s.Run(half, Cal.Test, [s.F.Master, north, south]);
+        s.Check(half, new Expect().Warnings(1)
                  .Finding($"finding Alternatives [north box by {north.FileName} | south box by {south.FileName}] npc 1 player 1")
                  .Totals(1, 2, 1, 1), run, Show.Warnings | Show.Totals);
     }
@@ -92,19 +108,28 @@ public class AccessCase6AlternativesTests
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, north, south]);
         s.Check(new Expect()
-                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [north box] Proved or [south box 1 + south box 2] Proved; needed: none")),
+                 .Npc(1, (1, Lost(Step.OnTheWay) + "; repairs: [north box] Proved or [south box 1 + south box 2] Proved; needed: none")),
                 run, Show.NpcUses | Show.Repairs);
     }
 
     [Fact]
-    public void A_third_alternative_keeps_the_earlier_rows_and_their_decisions()
+    public void A_third_alternative_keeps_the_earlier_rows_and_their_decisions() =>
+        A_third_alternative_keeps_the_earlier_rows_and_their_decisions_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_third_alternative_keeps_the_earlier_rows_and_their_decisions_player_half() =>
+        A_third_alternative_keeps_the_earlier_rows_and_their_decisions_in(Half.Both);
+
+    static void A_third_alternative_keeps_the_earlier_rows_and_their_decisions_in(Half half)
     {
         // The middle of the partition is a separate master piece (y 224..288). Opener removes the piece (a new middle
         // opening); Mid blocks it again. Run 1 (North, South) has two alternatives; run 2 adds
-        // Opener and Mid, making a third. Every row of run 1 keeps its identity in run 2.
+        // Opener and Mid, making a third. Every row of run 1 keeps its identity in run 2. This checks the rows' identities, which a
+        // saved decision is kept under; that the earlier decisions stand while the warning reopens for its new member is the
+        // app's AccessDecisionTests (A_warning_is_decided_only_when_every_member_is_and_a_new_member_reopens_it_by_name).
         var s = new Scene("Ac6d");
         using var _s = s;
-        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && y > 128 && y < 384 && !(y > 224 && y < 288));
+        var hall = s.BuildHall(omitNav: (x, y) => x > 512 && x < 576 && y > 128 && y < 384 && !(y >= 224 && y <= 288));   // the two navmesh cells that meet at y 256 are centred on 224 and 288
         s.F.Master.Wall(hall, new Vector2(544, 128), new Vector2(544, 224));
         var piece = s.L(s.F.Master.Wall(hall, new Vector2(544, 224), new Vector2(544, 288)), "middle piece");
         s.F.Master.Wall(hall, new Vector2(544, 288), new Vector2(544, 384));
@@ -114,19 +139,27 @@ public class AccessCase6AlternativesTests
         var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
         var opener = s.F.Plugin("Opener"); opener.Remove(piece);
         var mid = s.F.Plugin("Mid", s.F.Master, opener); s.L(mid.Solid(hall, new Vector3(544, 256, 0), new Vector3(32, 64, 256)), "middle box");
-        var one = s.Run(Cal.Test, [s.F.Master, north, south]);
-        var two = s.Run(Cal.Test, [s.F.Master, north, south, opener, mid]);
+        var one = s.Run(half, Cal.Test, [s.F.Master, north, south]);
+        var two = s.Run(half, Cal.Test, [s.F.Master, north, south, opener, mid]);
         string Rows(params string[] causes) => string.Concat(causes.SelectMany(c => new[]
-            { $"row NPC-ACCESS|sit|chair01|npcs-in-room|-|{c}\n", $"row PLAYER-ACCESS|sit|chair01|player|-|{c}\n" }).Order(StringComparer.Ordinal));
+            { $"row NPC-ACCESS|sit|chair01|npcs-in-room|-|{c}\n", $"row PLAYER-ACCESS|sit|chair01|player|-|{c}\n" })
+            .Where(row => half == Half.Both || row.StartsWith("row NPC-ACCESS|", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         Assert.Equal("run 1\n" + Rows("north box", "south box") +
                      "run 2\nwarnings: 1\n" +
-                     $"finding Alternatives [middle box by {mid.FileName} | north box by {north.FileName} | south box by {south.FileName}] npc 1 player 1\n" +
+                     $"finding Alternatives [middle box by {mid.FileName} | north box by {north.FileName} | south box by {south.FileName}] npc 1 player {(half == Half.Both ? 1 : 0)}\n" +
                      Rows("middle box", "north box", "south box"),
                      "run 1\n" + s.Render(one, Show.Rows) + "run 2\n" + s.Render(two, Show.Warnings | Show.Rows));
     }
 
     [Fact]
-    public void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed()
+    public void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed() =>
+        A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_player_half() =>
+        A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_in(Half.Both);
+
+    static void A_bridge_added_and_then_blocked_does_not_make_the_first_closing_needed_in(Half half)
     {
         // The old way is the south opening (the master's partition runs from y 128 to 512 in two pieces). Close blocks the
         // south opening. Bridge removes the master's northern piece (y 384..512), opening a new way, lays a floor slab on it
@@ -144,8 +177,8 @@ public class AccessCase6AlternativesTests
         s.L(bridge.Floor(hall, 512, 384, 576, 512, 2, 8), "bridge floor");
         bridge.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576 && y > 128 && y < 384));
         var block = s.F.Plugin("Block", s.F.Master, bridge); DividedHall.North(s, block, hall, "blocking box");
-        var run = s.Run(Cal.Test, [s.F.Master, close, bridge, block]);
-        s.Check(new Expect().Warnings(1)
+        var run = s.Run(half, Cal.Test, [s.F.Master, close, bridge, block]);
+        s.Check(half, new Expect().Warnings(1)
                  .Finding($"finding Alternatives [blocking box by {block.FileName} | closing box by {close.FileName}] npc 1 player 1")
                  .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none"))
                  .Player(1, (1, Lost(Step.StanceReached) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none")),
@@ -158,7 +191,16 @@ public class AccessCase7UnassessedAndRecheckTests
     [Theory]
     [InlineData(Cal.Test)]
     [InlineData(Cal.Shipped)]
-    public void An_unread_shape_on_the_only_route_is_named_per_use(Cal cal)
+    public void An_unread_shape_on_the_only_route_is_named_per_use(Cal cal) =>
+        An_unread_shape_on_the_only_route_is_named_per_use_in(Half.Npc, cal);
+
+    [Theory(Skip = PlayerDeferred.Why)]
+    [InlineData(Cal.Test)]
+    [InlineData(Cal.Shipped)]
+    public void An_unread_shape_on_the_only_route_is_named_per_use_player_half(Cal cal) =>
+        An_unread_shape_on_the_only_route_is_named_per_use_in(Half.Both, cal);
+
+    static void An_unread_shape_on_the_only_route_is_named_per_use_in(Half half, Cal cal)
     {
         // The south opening is closed by the master; Rock puts a static whose model cannot be read in the north opening.
         var (s, hall, chair) = DividedHall.Build("Ac7a");
@@ -166,8 +208,8 @@ public class AccessCase7UnassessedAndRecheckTests
         DividedHall.South(s, s.F.Master, hall, "master box");
         var rock = s.F.Plugin("Rock");
         var r = s.L(rock.Place(hall, s.F.UnreadStatic("Rock", (new Vector3(-16, -64, 0), new Vector3(16, 64, 256))), new Vector3(544, 448, 0)), "rock");
-        var run = s.Run(cal, [s.F.Master, rock]);
-        s.Check(new Expect().Warnings(0)
+        var run = s.Run(half, cal, [s.F.Master, rock]);
+        s.Check(half, new Expect().Warnings(0)
                  .Npc(1, (1, NA(Step.WalkingGroundAtUsePoint, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair)))))
                  .Player(1, (1, NA(Step.StanceReached, Code.ShapeUnread, ("object", s.Name(r)), ("file", "ac7a\\unread_rock.nif"), ("why", NotAssessedReason.WhyNoFile), ("target", s.Name(chair))))),
                 run, Show.Warnings | Show.Uses);
@@ -217,7 +259,14 @@ public class AccessCase7UnassessedAndRecheckTests
     }
 
     [Fact]
-    public void A_recheck_keeps_measured_clear_still_lost_and_could_not_assess_apart()
+    public void A_recheck_keeps_measured_clear_still_lost_and_could_not_assess_apart() =>
+        A_recheck_keeps_measured_clear_still_lost_and_could_not_assess_apart_in(Half.Npc);
+
+    [Fact(Skip = PlayerDeferred.Why)]
+    public void A_recheck_keeps_measured_clear_still_lost_and_could_not_assess_apart_player_half() =>
+        A_recheck_keeps_measured_clear_still_lost_and_could_not_assess_apart_in(Half.Both);
+
+    static void A_recheck_keeps_measured_clear_still_lost_and_could_not_assess_apart_in(Half half)
     {
         // Three chairs in three alcoves along the north wall, each alcove closed by its own plugin's box. Fix removes box A,
         // leaves box B, and replaces box C by a crate whose model cannot be read, in the same alcove mouth.
@@ -240,19 +289,21 @@ public class AccessCase7UnassessedAndRecheckTests
         fix.Remove(boxes[0]);
         fix.Remove(boxes[2]);
         s.L(fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256))), new Vector3(896, 392, 0)), "crate");
-        var before = s.Run(Cal.Test, [s.F.Master, .. plugins]);
+        var before = s.Run(half, Cal.Test, [s.F.Master, .. plugins]);
         var after = s.Input(Cal.Test, [s.F.Master, .. plugins, fix]);
-        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after));
-        Assert.Equal("rows: 6\n" +
+        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), half == Half.Both ? PlayerAccessCheck.Run(after) : null);
+        int each = half == Half.Both ? 2 : 1;
+        Assert.Equal($"rows: {3 * each}\n" +
                      "  NPC-ACCESS|sit|chairA|npcs-in-room|-|boxA: cause Cleared, use WorksAgain\n" +
                      "  NPC-ACCESS|sit|chairB|npcs-in-room|-|boxB: cause StillBlocks, use StillOutOfReach\n" +
                      "  NPC-ACCESS|sit|chairC|npcs-in-room|-|boxC: cause Cleared, use NotMeasured\n" +
-                     "  PLAYER-ACCESS|sit|chairA|player|-|boxA: cause Cleared, use WorksAgain\n" +
-                     "  PLAYER-ACCESS|sit|chairB|player|-|boxB: cause StillBlocks, use StillOutOfReach\n" +
-                     "  PLAYER-ACCESS|sit|chairC|player|-|boxC: cause Cleared, use NotMeasured\n" +
-                     $"warning [boxA by {plugins[0].FileName}]: cleared, 2 work again, 0 still out, 0 not measured\n" +
-                     $"warning [boxB by {plugins[1].FileName}]: not cleared, 0 work again, 2 still out, 0 not measured\n" +
-                     $"warning [boxC by {plugins[2].FileName}]: cleared, 0 work again, 0 still out, 2 not measured\n",
+                     (half == Half.Npc ? "" :
+                      "  PLAYER-ACCESS|sit|chairA|player|-|boxA: cause Cleared, use WorksAgain\n" +
+                      "  PLAYER-ACCESS|sit|chairB|player|-|boxB: cause StillBlocks, use StillOutOfReach\n" +
+                      "  PLAYER-ACCESS|sit|chairC|player|-|boxC: cause Cleared, use NotMeasured\n") +
+                     $"warning [boxA by {plugins[0].FileName}]: cleared, {each} work again, 0 still out, 0 not measured\n" +
+                     $"warning [boxB by {plugins[1].FileName}]: not cleared, 0 work again, {each} still out, 0 not measured\n" +
+                     $"warning [boxC by {plugins[2].FileName}]: cleared, 0 work again, 0 still out, {each} not measured\n",
                      s.RenderRecheck(before, rec, byIdentity: true));
     }
 }

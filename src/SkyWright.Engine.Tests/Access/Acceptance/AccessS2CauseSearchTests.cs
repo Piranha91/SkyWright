@@ -33,7 +33,7 @@ public class AccessS2CauseSearchTests
         using var _s = s;
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip]));
         var lines = chairs.Select(c => Say(s, r, Use(r, c))).Distinct().ToList();
-        Assert.Equal([$"Lost at WalkingGroundAtUsePoint; repairs: [navmesh Hall] Proved; needed: navmesh Hall; in every repair: none; proofs: hold"], lines);
+        Assert.Equal([$"Lost at OnTheWay; repairs: [navmesh Hall] Proved; needed: navmesh Hall; in every repair: none; proofs: hold"], lines);
         var u = Use(r, chairs[0]);
         Assert.Equal("navmesh Hall NavmeshBackToBaseline by " + strip.FileName, string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey) + " " + x.Undo + " by " + x.Plugin)));
         // the restored edge the other check's row of case 1 names is among what the proof restores
@@ -54,7 +54,7 @@ public class AccessS2CauseSearchTests
         using var _s = s;
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, a, b]));
         var chair = r.Uses.Single(u => s.Sub(u.Use.Target) == "chair01");
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [box A + box B] Proved; needed: none; in every repair: box A + box B; proofs: hold", Say(s, r, chair));
+        Assert.Equal("Lost at OnTheWay; repairs: [box A + box B] Proved; needed: none; in every repair: box A + box B; proofs: hold", Say(s, r, chair));
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class AccessS2CauseSearchTests
         using var _s = s;
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, north, south]));
         var chair = r.Uses.Single(u => s.Sub(u.Use.Target) == "chair01");
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [north box] Proved or [south box 1 + south box 2] Proved; needed: none; in every repair: none; proofs: hold", Say(s, r, chair));
+        Assert.Equal("Lost at OnTheWay; repairs: [north box] Proved or [south box 1 + south box 2] Proved; needed: none; in every repair: none; proofs: hold", Say(s, r, chair));
     }
 
     /// <summary>Case 6e's scene (the bridge): Close blocks the old way; Bridge takes the master's northern piece out, lays a floor
@@ -91,7 +91,7 @@ public class AccessS2CauseSearchTests
         using var _s = s;
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, order));
         var u = Use(r, chair);
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [blocking box] Proved or [closing box] Proved; needed: none; in every repair: none; proofs: hold", Say(s, r, u));
+        Assert.Equal("Lost at OnTheWay; repairs: [blocking box] Proved or [closing box] Proved; needed: none; in every repair: none; proofs: hold", Say(s, r, u));
         Assert.Equal("blocking box ReferenceRemoved, bridge floor ReferenceRemoved, closing box ReferenceRemoved, navmesh Hall NavmeshBackToBaseline, north piece ReferenceRestored",
                      string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey) + " " + x.Undo).Order(StringComparer.Ordinal)));
         Assert.True(u.Search.Complete);
@@ -108,7 +108,7 @@ public class AccessS2CauseSearchTests
         ((FixtureSceneSource)input.Scenes!).Refuse[nb.Key.ToString()] = "the test refuses it";
         var r = NpcAccessCheck.Run(input);
         var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [south box] Proved; needed: none; in every repair: south box; proofs: hold", Say(s, r, u));
+        Assert.Equal("Lost at OnTheWay; repairs: [south box] Proved; needed: none; in every repair: south box; proofs: hold", Say(s, r, u));
         Assert.Equal($"complete False; UndoNotPerformed \"{s.Sub(NotAssessedReason.Of(NotAssessedCode.UndoNotPerformed, ("unit", s.Name(nb)), ("target", s.Name(c1)), ("why", "the test refuses it")).Sentence)}\"",
                      $"complete {u.Search!.Complete}; " + string.Join("; ", u.Search.UntestedUndos.Select(x => $"{x.Code} \"{s.Sub(x.Sentence)}\"")));
     }
@@ -125,7 +125,7 @@ public class AccessS2CauseSearchTests
         var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, north, south]));
         var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [north box] Likely or [south box] Proved; needed: none; in every repair: south box; proofs: hold", Say(s, r, u));
+        Assert.Equal("Lost at OnTheWay; repairs: [north box] Likely or [south box] Proved; needed: none; in every repair: south box; proofs: hold", Say(s, r, u));
         // the strict pass stops at the beam: no NPC tied to the chair, so whether NPCs walk under it is the unknown
         Assert.Equal(NotAssessedCode.NpcNoneTiedToUse, u.Repairs.Single(x => x.Strength == RepairStrength.Likely).Unknown?.Code);
     }
@@ -137,7 +137,7 @@ public class AccessS2CauseSearchTests
         using var _s = s;
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, north, south], limits: AccessLimits.Default with { MeasurementsPerCell = 1, ContinuedMeasurementsPerCell = 2 }));
         var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; tried 2; complete False; budget stops 1; stop said: True",
+        Assert.Equal("Lost at OnTheWay; tried 2; complete False; budget stops 1; stop said: True",
                      $"{u.Outcome.Kind} at {u.Outcome.Step}; tried {u.Search!.Measurements}; complete {u.Search.Complete}; budget stops {r.Work.BudgetStops}; " +
                      $"stop said: {(u.Repairs.Count > 0 ? u.Search.StoppedAfterRepairs is not null && u.Search.StoppedAt is null : u.Search.StoppedAt?.Code == NotAssessedCode.BlameSearchLimit)}");
     }
@@ -179,7 +179,7 @@ public class AccessS2CauseSearchTests
         copy.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip, copy]));
         var u = Use(r, chairs[0]);
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [navmesh Hall] Proved; needed: navmesh Hall; in every repair: none; proofs: hold", Say(s, r, u));
+        Assert.Equal("Lost at OnTheWay; repairs: [navmesh Hall] Proved; needed: navmesh Hall; in every repair: none; proofs: hold", Say(s, r, u));
         Assert.Equal(copy.FileName, u.Repairs.Single().Units.Single().Plugin);
     }
 
@@ -194,7 +194,7 @@ public class AccessS2CauseSearchTests
         var mover = s.F.Plugin("Mover"); mover.Move(crate, new Vector3(544, 64, 0));
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover]));
         var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [crate] Proved; needed: crate; in every repair: none; proofs: hold; undo ReferencePutBack",
+        Assert.Equal("Lost at OnTheWay; repairs: [crate] Proved; needed: crate; in every repair: none; proofs: hold; undo ReferencePutBack",
                      Say(s, r, u) + "; undo " + string.Join(", ", u.Search!.Candidates.Select(x => x.Undo)));
     }
 
@@ -230,7 +230,7 @@ public class AccessS2CauseSearchTests
         both.Move(chair, chair.Position + new Vector3(4, 0, 0));
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, both]));
         var u = r.Uses.Single(x => s.Sub(x.Use.Target) == "chair01");
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [south box] Proved; needed: none; in every repair: south box; proofs: hold; tried chair01, south box",
+        Assert.Equal("Lost at OnTheWay; repairs: [south box] Proved; needed: none; in every repair: south box; proofs: hold; tried chair01, south box",
                      Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
     }
 
@@ -249,7 +249,7 @@ public class AccessS2CauseSearchTests
         var block = s.F.Plugin("Block"); s.L(block.Solid(hall, new Vector3(320, 256, 0), new Vector3(370, 370, 256)), "enclosure");
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover, walls, block]));
         var u = Use(r, chair);
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [enclosure + chair01] Proved or [wall] Proved; needed: none; in every repair: none; proofs: hold; tried chair01, enclosure, wall",
+        Assert.Equal("Lost at OnTheWay; repairs: [enclosure + chair01] Proved or [wall] Proved; needed: none; in every repair: none; proofs: hold; tried chair01, enclosure, wall",
                      Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
     }
 
@@ -269,7 +269,7 @@ public class AccessS2CauseSearchTests
         var block = s.F.Plugin("Block"); s.L(block.Solid(hall, new Vector3(338, 208, 0), new Vector3(4, 4, 256)), "post");
         var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, mover, walls, block]));
         var u = Use(r, chair);
-        Assert.Equal("Lost at WalkingGroundAtUsePoint; repairs: [wall] Proved; needed: none; in every repair: wall; proofs: hold; tried chair01, post, wall",
+        Assert.Equal("Lost at OnTheWay; repairs: [wall] Proved; needed: none; in every repair: wall; proofs: hold; tried chair01, post, wall",
                      Say(s, r, u) + "; tried " + string.Join(", ", u.Search!.Candidates.Select(x => s.Sub(x.FormKey)).Order(StringComparer.Ordinal)));
     }
 

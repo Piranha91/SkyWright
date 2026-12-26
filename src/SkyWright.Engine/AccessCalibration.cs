@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Mutagen.Bethesda.Plugins;
 
 namespace SkyWright.Engine;
 
@@ -152,6 +153,9 @@ public sealed record AccessCount(string Class, int Numerator, int Denominator, b
     /// <summary>What the trials landed on ("landing" in the file): its kind, its height above the take-off floor and its depth
     /// behind the edge, each as measured; null where the count states none.</summary>
     public AccessLanding? Landing { get; init; }
+    /// <summary>The collision layer of the solid across the way ("solidLayer" in the file), for a count of
+    /// <see cref="AccessScopeConditions.SolidClosesTheWay"/>; null for any other.</summary>
+    public string? SolidLayer { get; init; }
     /// <summary>What a settled value of this count does not show ("limits" in the file): one plain sentence, given with the value
     /// wherever a use reads it; null where the count states none.</summary>
     public string? Limits { get; init; }
@@ -239,6 +243,9 @@ public enum AccessNpcBodyKind { Adult, Child, Creature }
 /// <summary>The shape of the underside an NPC walked under, as an actor scope states it.</summary>
 public enum AccessUnderside { Flat, Round }
 
+/// <summary>An NPC's sex, as its record gives it. Men and women of one race load different skeleton files.</summary>
+public enum AccessNpcSex { Male, Female }
+
 /// <summary>How an NPC moved, as an actor scope states it: its default walk, a run, or fighting.</summary>
 public enum AccessGait { Walk, Run, Fight }
 
@@ -248,15 +255,52 @@ public enum AccessGait { Walk, Run, Fight }
 /// heights carries them to another, plan 13.44 (3)).</summary>
 public sealed record AccessActorScope(AccessNpcBodyKind Body, float RaceHeight, float OwnHeight, float PlacedScale, AccessUnderside Underside, AccessGait Gait)
 {
-    /// <summary>The NPC's scale when it loads: its race's height times its own height setting times its placed scale.</summary>
+    /// <summary>The scale the plugins' numbers give: its race's height times its own height setting times its placed scale. The game may
+    /// load another one (<see cref="LoadedScale"/>).</summary>
     public float LoadScale => RaceHeight * OwnHeight * PlacedScale;
+    /// <summary>The scale the lab read back from the game for a measured body (null: not entered). It is no part of what makes two bodies
+    /// the same, and no rule carries the row from one scale to another.</summary>
+    public float? LoadedScale { get; init; }
 
-    /// <summary>Whether <paramref name="other"/> is this body: every field the same, each factor of the scale on its own.</summary>
+    /// <summary>The NPC's race record. Null: not stated, and then this is no measured body.</summary>
+    public FormKey? Race { get; init; }
+    /// <summary>The NPC's sex. Null: not stated, and then this is no measured body.</summary>
+    public AccessNpcSex? Sex { get; init; }
+    /// <summary>The race's name in words, for a sentence only.</summary>
+    public string? RaceName { get; init; }
+
+    /// <summary>This body as one line for a saved result, every part of it named (<see cref="FromKey"/> reads it back).</summary>
+    public string Key => FormattableString.Invariant($"body={Body};raceHeight={RaceHeight:R};ownHeight={OwnHeight:R};placedScale={PlacedScale:R};underside={Underside};gait={Gait}")
+        + (Race is { } r ? $";race={r}" : "") + (Sex is { } s ? $";sex={s}" : "");
+
+    /// <summary>The body a saved line names; null when the line cannot be read. A line saved before the race and the sex were kept
+    /// gives a body without them, which matches no measured body.</summary>
+    public static AccessActorScope? FromKey(string key)
+    {
+        var f = key.Split(';').Select(p => p.Split('=', 2)).Where(p => p.Length == 2).GroupBy(p => p[0], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last()[1], StringComparer.Ordinal);
+        bool Num(string name, out float v) { v = 0; return f.TryGetValue(name, out var s) && float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v); }
+        bool Word<T>(string name, out T v) where T : struct, Enum { v = default; return f.TryGetValue(name, out var s) && Enum.TryParse(s, out v) && Enum.IsDefined(v); }
+        if (!Word("body", out AccessNpcBodyKind body) || !Num("raceHeight", out var race) || !Num("ownHeight", out var own) || !Num("placedScale", out var placed)
+            || !Word("underside", out AccessUnderside under) || !Word("gait", out AccessGait gait)) return null;
+        return new(body, race, own, placed, under, gait)
+        {
+            Race = f.TryGetValue("race", out var rk) && FormKey.TryFactory(rk, out var key2) ? key2 : null,
+            Sex = Word("sex", out AccessNpcSex sex) ? sex : null,
+        };
+    }
+
+    /// <summary>Whether <paramref name="other"/> is this body: the race's record, the sex and every other field the same, each factor of the
+    /// scale on its own. A body whose race or sex is not stated is no one's: equal numbers alone do not make two bodies the same.</summary>
     public bool Matches(AccessActorScope other) =>
+        Race is { } r && other.Race == r && Sex is { } s && other.Sex == s && SameNumbers(other);
+
+    /// <summary>Whether everything but the race and the sex is the same.</summary>
+    internal bool SameNumbers(AccessActorScope other) =>
         Body == other.Body && Near(RaceHeight, other.RaceHeight) && Near(OwnHeight, other.OwnHeight) && Near(PlacedScale, other.PlacedScale)
         && Underside == other.Underside && Gait == other.Gait;
 
-    static bool Near(float a, float b) => MathF.Abs(a - b) < 1e-3f;
+    // the rounding of one number between a plugin and the file, and no more: 1.049 is not the placement 1.0485
+    static bool Near(float a, float b) => MathF.Abs(a - b) < 1e-5f;
 }
 
 /// <summary>What a row's ends were measured on ("appliesTo" in the file): the NPC bodies its trials measured (each an exact
@@ -275,7 +319,12 @@ public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, stri
 /// values only ("points") is read at <paramref name="Value"/>, the use's own value of the row's quantity, and where its trials
 /// landed on something, at that landing's height and depth (<paramref name="LedgeHeight"/>, <paramref name="TopDepth"/>).</summary>
 public sealed record AccessScopeClaim(AccessActorScope? Actor = null, string? Layer = null, IReadOnlySet<string>? Holds = null, float? EyeDistance = null, AccessPace? Pace = null, float? LedgeHeight = null,
-                                      AccessPlayerBody? Player = null, float? Value = null, float? TopDepth = null);
+                                      AccessPlayerBody? Player = null, float? Value = null, float? TopDepth = null)
+{
+    /// <summary>How deep the solid across the way is, along the way, in u (null: not stated). With <see cref="Layer"/> it is what a case
+    /// that holds <see cref="AccessScopeConditions.SolidClosesTheWay"/> is asked by.</summary>
+    public float? SolidDepth { get; init; }
+}
 
 /// <summary>The conditions a row's trials had that a detector must establish for a use before it reads the row's ends: one
 /// name each, the same in the file and in code (plan 13.45 (1), 13.47).</summary>
@@ -298,7 +347,8 @@ public static class AccessScopeConditions
     /// <summary>The solid is one box with no collision layer, 32 u deep, from side to side of the only way (a static mesh, a wall
     /// with a way round it and a thicker one were not measured).</summary>
     public const string FullWidthBoxNoLayer = "solid is one box with no collision layer, 32 u deep, across the whole of the only way";
-    /// <summary>The NPC is the standard adult body of the trials, walking on its package.</summary>
+    /// <summary>The NPC is the standard adult body of the trials, walking on its package: a male of NordRace (013746 in Skyrim.esm), race
+    /// height 1.03, own height and placed scale 1. A woman or another race with these numbers does not state it.</summary>
     public const string StandardBodyWalking = "NPC of the standard adult body, walking on its package";
     /// <summary>The NPC is one of the bodies of the head-room trials, walking on its package.</summary>
     public const string HeadRoomBodyWalking = "NPC of a body the head-room trials measured, walking on its package";
@@ -313,6 +363,9 @@ public static class AccessScopeConditions
     /// <summary>The solid is the static mesh wall of the trials: nine counters, each one static mesh, 54.1 u deep (no other mesh was
     /// measured).</summary>
     public const string FullWidthMeshWall = "solid is the static mesh wall of its trials, nine counters built into one wall 54.1 u deep, across the whole of the only way";
+    /// <summary>A solid of any make stands from side to side of the only way. A case that states it names the solid's collision layer
+    /// and depth and the NPC's body beside it, and answers only for that layer, that depth and that body.</summary>
+    public const string SolidClosesTheWay = "a solid of the stated layer and depth stands across the whole of the only way, the walking ground whole under it";
     /// <summary>The solid is one box with no collision layer, 256 u deep, from side to side of the only way.</summary>
     public const string FullWidthBoxNoLayer256Deep = "solid is one box with no collision layer, 256 u deep, across the whole of the only way";
     /// <summary>The solid is the static mesh beam of the trials, 54.1 u deep, its underside 120 u above the floor.</summary>
@@ -363,6 +416,34 @@ public static class AccessScopeConditions
     public const string StartedWithAiOn = "the NPC's AI was already on when it was switched on, with no package evaluation";
     /// <summary>Lane S081: the NPC's sit began before the box and went through it.</summary>
     public const string BoxBeforeChair81 = "before the chair stands a box 160 u wide and 34 u deep, its outer face 81 u from the chair's centre";
+    // the lanes of games R1 and R2, each the whole layout as built. Every solid named is an invisible collision box; no object with a mesh was
+    // tried in them, so a use whose solid is an object's own collision does not state one of these.
+    /// <summary>Lanes RW128, RW256 and RW600: a wide box with both ends free.</summary>
+    public const string WayBox128Free576 = "an invisible collision box with no collision layer, 128 u wide, 90 u deep and 384 u high, is centred on the straight way with 576 u of linked walking ground free at each end, the walking ground whole under it";
+    /// <summary>Lane RW256.</summary>
+    public const string WayBox256Free512 = "an invisible collision box with no collision layer, 256 u wide, 90 u deep and 384 u high, is centred on the straight way with 512 u of linked walking ground free at each end, the walking ground whole under it";
+    /// <summary>Lane RW600.</summary>
+    public const string WayBox600Free340 = "an invisible collision box with no collision layer, 600 u wide, 90 u deep and 384 u high, is centred on the straight way with 340 u of linked walking ground free at each end, the walking ground whole under it";
+    /// <summary>Lane RPost: a post the straight way runs into the middle of.</summary>
+    public const string WayPostCentred = "an invisible collision box with no collision layer, 48 u wide, 48 u deep and 384 u high, is centred on the straight way with 616 u of linked walking ground free at each end, the walking ground whole under it";
+    /// <summary>Lane RPostSide: the same post, the straight way running along its end.</summary>
+    public const string WayPostBeside = "an invisible collision box with no collision layer, 48 u wide, 48 u deep and 384 u high, stands with one end on the line of the straight way, 640 u of linked walking ground free on that side and 592 u on the other, the walking ground whole under it";
+    /// <summary>Lane RWayW: the box on the way the NPC takes.</summary>
+    public const string TwoEqualWaysUsedOneClosed = "two ways side by side join the same linked walking ground and no third does: both 1267.8 u long, and across the one the NPC takes, the west one, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, with no way round it there, the walking ground whole under it, the other way 192 u wide and clear";
+    /// <summary>Lane RWayE: the box on the way it does not take.</summary>
+    public const string TwoEqualWaysOtherClosed = "two ways side by side join the same linked walking ground and no third does: both 1267.8 u long, and across the one the NPC does not take, the east one, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, the west one 192 u wide and clear";
+    /// <summary>Lane RWayLong: the box on the shorter way.</summary>
+    public const string TwoWaysShortClosed = "two ways side by side join the same linked walking ground and no third does: across the shorter one, 1220.7 u long, stands an invisible collision box with no collision layer, 232 u wide, 32 u deep and 384 u high, with no way round it there, the walking ground whole under it, the longer one 1575.9 u long, 192 u wide and clear";
+    /// <summary>Lane RHole: the walking ground itself leaves the place out.</summary>
+    public const string HoleAcrossTheWay = "a hole 320 u wide and 154 u long is cut in the walking ground across the straight way, the floor whole and nothing standing there, 480 u of linked walking ground beside it on each side";
+    /// <summary>Lane RHoleBox: the same hole with the box of RW256 in it.</summary>
+    public const string HoleWithBoxAcrossTheWay = "a hole 320 u wide and 154 u long is cut in the walking ground across the straight way, and in it stands an invisible collision box with no collision layer, 256 u wide, 90 u deep and 384 u high, 480 u of linked walking ground beside the hole on each side";
+    /// <summary>Lane RLow48. The two low boxes differ in depth as well as height, so no height limit follows from them.</summary>
+    public const string LowBox48High128Deep = "an invisible collision box with no collision layer, 48 u high and 128 u deep, lies across the whole of the only way, the walking ground whole under it";
+    /// <summary>Lane RLow20.</summary>
+    public const string LowBox20High100Deep = "an invisible collision box with no collision layer, 20 u high and 100 u deep, lies across the whole of the only way, the walking ground whole under it";
+    /// <summary>The static mesh beam of the trials with its underside 128 u above the floor (lane RNo128).</summary>
+    public const string FullWidthMeshBeamAt128 = "solid is the static mesh beam of its trials, 54.1 u deep, its underside 128 u above the floor, across the whole of the only way";
     /// <summary>The ways an NPC may have started. A use states one: a use that states two has not said how its NPC started.</summary>
     public static readonly IReadOnlySet<string> NpcStarts = new HashSet<string>(StringComparer.Ordinal)
         { StartedWithPackageEvaluation, JustEnabledNoPackageEvaluation, StartedWithAiOn, InRoomWhenLoaded, StartsDisabled };
@@ -371,7 +452,8 @@ public static class AccessScopeConditions
     public static readonly IReadOnlySet<string> SolidAtTheSeat = new HashSet<string>(StringComparer.Ordinal)
         { BoxBeforeChair81, MeshBeforeChair101, ThinBoxBeforeChair121, DeepBoxBeforeChair121, BoxBeforeChair147, BoxBeforeChair167, BoxBeforeChair187, RingRoundChair157, BoxOverChair370 };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(SolidAtTheSeat, StringComparer.Ordinal)
-        { InRoomWhenLoaded, StartsDisabled, TwoWidePieces400Apart, TwoNarrowPieces256Apart, JustEnabledNoPackageEvaluation, SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
+        { SolidClosesTheWay, WayBox128Free576, WayBox256Free512, WayBox600Free340, WayPostCentred, WayPostBeside, TwoEqualWaysUsedOneClosed, TwoEqualWaysOtherClosed, TwoWaysShortClosed, HoleAcrossTheWay, HoleWithBoxAcrossTheWay, LowBox48High128Deep, LowBox20High100Deep, FullWidthMeshBeamAt128,
+          InRoomWhenLoaded, StartsDisabled, TwoWidePieces400Apart, TwoNarrowPieces256Apart, JustEnabledNoPackageEvaluation, SingleColumnGround, StartedWithAiOn, GroundEndsBeforeChair, StartedWithPackageEvaluation, NothingAcrossTheWay, FullWidthBoxStaticLayer, FullWidthMeshWall, FullWidthBoxNoLayer256Deep, FullWidthMeshBeamAt120, LinksRemovedSharedVertices, DoubledVerticesUnlinked,
           TargetInViewAtTrialDistance, AimLineToBodyUnobstructed, ApproachOnCentreLine, FlatWall32Deep, FullWidthBoxNoLayer, StandardBodyWalking, HeadRoomBodyWalking, TrialChairFromFront, CorridorObstacle, ClosedRiser, OpenSheetLedge };
 }
 
@@ -391,6 +473,15 @@ public sealed record AccessBand(float? Generous, bool GenerousInclusive, float? 
 {
     public bool GenerousOpen => Generous is null;
     public bool StrictOpen => Strict is null;
+
+    /// <summary>Whether a value is where every attempt failed: beyond the generous end in the hard direction, or at that end where it is not itself
+    /// inside. With <see cref="Passes"/> the one place a value is held against a row's ends, each end inside or not as the row states it.</summary>
+    public bool Refuses(float value, AccessFavours? favours) =>
+        Generous is { } g && (AccessCalibration.SamePoint(value, g) ? !GenerousInclusive : favours == AccessFavours.Higher ? value > g : value < g);
+
+    /// <summary>Whether a value is where every attempt passed: at the strict end where that is itself inside, or on its easy side.</summary>
+    public bool Passes(float value, AccessFavours? favours) =>
+        Strict is { } s && (AccessCalibration.SamePoint(value, s) ? StrictInclusive : favours == AccessFavours.Higher ? value < s : value > s);
 }
 
 /// <summary>A band as the detectors read it (plan 13.19 (3)): an end the lab measured but has not settled by its own rule is
@@ -611,7 +702,7 @@ public sealed partial class AccessCalibration
     /// lab, coarser than its placement error.</summary>
     const float PointTolerance = 0.01f;
 
-    static bool SamePoint(float a, float b) => MathF.Abs(a - b) <= PointTolerance;
+    internal static bool SamePoint(float a, float b) => MathF.Abs(a - b) <= PointTolerance;
 
     /// <summary>What a row measured at single values only gives for one use (coordinator, turn 14 items 12 and 13): the outcome at
     /// that very value, at that pace and onto that landing, when the lab's rule settles it; otherwise both ends open with the
@@ -769,6 +860,21 @@ public sealed partial class AccessCalibration
         AccessPace.Walk => "at a walk", AccessPace.Run => "at a run", AccessPace.Sprint => "at a sprint", _ => "from standing still",
     };
 
+    /// <summary>Why a body is not one of the measured ones although its numbers may be: its race or sex was not stated, or the lab
+    /// measured these numbers on the other sex or on another race. Null when neither is the reason.</summary>
+    static string? Identity(IReadOnlyList<AccessActorScope> measured, AccessActorScope body)
+    {
+        if (body.Race is null || body.Sex is null)
+            return $"this NPC's {(body.Race is not null ? "sex was" : body.Sex is not null ? "race was" : "race and sex were")} not stated, and the lab measured each body on one race and one sex";
+        var same = measured.Where(a => a.SameNumbers(body)).ToList();
+        if (same.Count == 0 || same.Any(a => a.Matches(body))) return null;
+        return same.FirstOrDefault(a => a.Race == body.Race) is { } other
+            ? $"this body was not measured: the lab measured the {(other.Sex == AccessNpcSex.Female ? "female" : "male")} of this race"
+            : $"this body was not measured: the lab measured these numbers on {string.Join(" and ", same.Select(RaceWords).Distinct(StringComparer.Ordinal))} only";
+    }
+
+    static string RaceWords(AccessActorScope a) => a.RaceName ?? (a.Race is { } r ? $"the race {r}" : "a race that was not stated");
+
     /// <summary>Null when <paramref name="claim"/> matches the row's scope, else the one plain sentence that says what it does
     /// not match; a null claim states nothing.</summary>
     static string? OutsideScope(string id, string row, AccessRowScope scope, AccessScopeClaim? claim)
@@ -781,7 +887,7 @@ public sealed partial class AccessCalibration
                        + $"an NPC {GaitWords(g.Gait)} was not measured, so neither end is settled for it.";
             return (scope.Actors.Count == 1 ? $"The ends of '{id}' hold only for the NPC body its trials measured ({Describe(scope.Actors[0])})"
                        : $"The ends of '{id}' hold only for the NPC bodies its trials measured, each on its own counts ({string.Join("; ", scope.Actors.Select(Describe))})")
-                   + "; this NPC's body was not measured, so neither end is settled for it.";
+                   + "; " + (claim?.Actor is { } body && Identity(scope.Actors, body) is { } who ? who : "this NPC's body was not measured") + ", so neither end is settled for it.";
         }
         if (scope.Layer is { } l && claim?.Layer != l)
             return $"The ends of '{id}' hold only on bodies of the collision layer {l}, the one its trials measured; "
@@ -811,9 +917,13 @@ public sealed partial class AccessCalibration
         new(new AccessBand(null, false, null, false), why, why)
         { MoreStrict = more.Count == 0 ? Array.Empty<AccessScopedEnd>() : more.Select(m => new AccessScopedEnd(null, false, null, why)).ToList() };
 
+    /// <summary>A scale in words: enough places that two placements the row tells apart are not printed alike.</summary>
+    static string Scale(float v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
+
     static string Describe(AccessActorScope a) =>
-        $"{(a.Body == AccessNpcBodyKind.Adult ? "an adult" : a.Body == AccessNpcBodyKind.Child ? "a child" : "a creature")} of race height {Num(a.RaceHeight)}, "
-        + $"own height setting {Num(a.OwnHeight)} and placed scale {Num(a.PlacedScale)}, so load-time scale {Num(a.LoadScale)}, "
+        $"{(a.Body == AccessNpcBodyKind.Adult ? "an adult" : a.Body == AccessNpcBodyKind.Child ? "a child" : "a creature")}{(a.Sex is { } s ? s == AccessNpcSex.Female ? " female" : " male" : "")} of {RaceWords(a)}, race height {Scale(a.RaceHeight)}, "
+        + $"own height setting {Scale(a.OwnHeight)} and placed scale {Scale(a.PlacedScale)}, so load-time scale {Scale(a.LoadScale)}"
+        + (a.LoadedScale is { } read && Scale(read) != Scale(a.LoadScale) ? $" by these numbers and {Scale(read)} as the game loaded it, " : ", ")
         + $"under a {(a.Underside == AccessUnderside.Flat ? "flat" : "round")} underside, {(a.Gait == AccessGait.Walk ? "walking" : a.Gait == AccessGait.Run ? "running" : "fighting")}";
     /// <summary>The end that favours access, as a verdict may use it (null: open, or measured and not yet settled).</summary>
     public float? GenerousEnd(string id) => ForVerdict(id).Band.Generous;
@@ -825,8 +935,12 @@ public sealed partial class AccessCalibration
 
     /// <summary>A yes/no row's answer for a use that has established the conditions in <paramref name="holds"/>, or null with one
     /// plain sentence that says why it is open: not settled, resting on a single game, or a condition of its trials not met.</summary>
-    public (string? Answer, string? Open) AnswerFor(string id, IReadOnlySet<string> holds)
+    public (string? Answer, string? Open) AnswerFor(string id, IReadOnlySet<string> holds) => AnswerFor(id, new AccessScopeClaim(Holds: holds));
+
+    /// <summary>The same for a claim that also states a solid's layer and depth and the NPC's body.</summary>
+    (string? Answer, string? Open) AnswerFor(string id, AccessScopeClaim claim)
     {
+        var holds = claim.Holds ?? new HashSet<string>();
         var e = Entry(id);
         if (e.Type != AccessEntryType.Category) throw new ArgumentException($"'{id}' is not a yes-or-no behaviour");
         if (e.Status == "single game")
@@ -834,7 +948,7 @@ public sealed partial class AccessCalibration
         if (e.Status == "cases")
         {
             if (TwoStarts(e, holds) is { } two) return (null, two);
-            var (answer, open) = AnswerOfCase(e, holds);
+            var (answer, open) = AnswerOfCase(e, claim);
             return (answer, answer is null ? NotSettled(e, Entries, holds) ?? Plain(open) : open);
         }
         if (e.Status != "measured") return (null, NotSettled(e, Entries, holds) ?? Plain($"'{id}' has not been settled by the lab's trials."));
@@ -1109,9 +1223,9 @@ public sealed partial class AccessCalibration
             if (c.TryGetProperty("actor", out var cb) && cb.ValueKind != JsonValueKind.Null)
             {
                 countBody = Body(cb, id, source);
-                if (appliesTo is not { Actors.Count: > 0 })
+                if (status != "cases" && appliesTo is not { Actors.Count: > 0 })
                     throw Refuse(source, $"the count '{cls}' of '{id}' names an NPC body, and its row states none");
-                if (!appliesTo.Actors.Any(a => a.Matches(countBody)))
+                if (status != "cases" && !appliesTo!.Actors.Any(a => a.Matches(countBody)))
                     throw Refuse(source, $"the count '{cls}' of '{id}' names an NPC body that is not one of the bodies its scope of trials lists");
             }
             else if (appliesTo is { Actors.Count: > 1 } && at.Count > 0)
@@ -1130,11 +1244,17 @@ public sealed partial class AccessCalibration
             // a count that settles no end, with the sentence a use at its pace is shown (plan 13.95, 13.96)
             string held = Str(c, "heldOpen", source, optional: true);
             var (conditions, lane, depth, attempts, attemptsIn) = CaseFields(c, id, status, $"the count '{cls}' of '{id}'", ni, di, games, source);
+            string solidLayer = Str(c, "solidLayer", source, optional: true);
+            bool ofSolid = conditions.Contains(AccessScopeConditions.SolidClosesTheWay);
+            if (ofSolid && (solidLayer.Length == 0 || depth is null || countBody is null))
+                throw Refuse(source, $"the count '{cls}' of '{id}' is of a solid across the way and does not name its collision layer, its depth and the NPC body");
+            if (!ofSolid && (solidLayer.Length > 0 || status == "cases" && countBody is not null))
+                throw Refuse(source, $"the count '{cls}' of '{id}' names a solid's layer or an NPC body without the condition of a solid across the way");
             string limits = Str(c, "limits", source, optional: true);
             counts.Add(new AccessCount(cls, ni, di, Scored(c, $"the count '{cls}' of '{id}'", source))
                        { At = at, Games = games, Scope = trialScope, Actor = countBody, AlsoCounted = also, HeldOpen = held.Length > 0 ? held.Trim() : null,
                          PaceRead = paceRead.Length > 0 ? paceRead.Trim() : null, Player = player, PlayerNote = playerNote, Landing = landing, Limits = limits.Length > 0 ? limits.Trim() : null,
-                         Conditions = conditions, Lane = lane, Depth = depth, Attempts = attempts, AttemptsIn = attemptsIn });
+                         Conditions = conditions, Lane = lane, Depth = depth, SolidLayer = ofSolid ? solidLayer : null, Attempts = attempts, AttemptsIn = attemptsIn });
         }
         // an exemption leaves with the counts that replace it (coordinator, turn 14 item 2): a row on the list of earlier source
         // records holds no count of this lab's games, so the list can never shield one from the rule
@@ -1368,6 +1488,7 @@ public sealed partial class AccessCalibration
         by.Count == 0 || by.Any(k => k.Scope is null) ? Array.Empty<AccessTrialScope>() : by.Select(k => k.Scope!).ToList();
 
     static readonly Dictionary<string, AccessNpcBodyKind> Bodies = new() { ["adult"] = AccessNpcBodyKind.Adult, ["child"] = AccessNpcBodyKind.Child, ["creature"] = AccessNpcBodyKind.Creature };
+    static readonly Dictionary<string, AccessNpcSex> Sexes = new() { ["male"] = AccessNpcSex.Male, ["female"] = AccessNpcSex.Female };
     static readonly Dictionary<string, AccessUnderside> Undersides = new() { ["flat"] = AccessUnderside.Flat, ["round"] = AccessUnderside.Round };
     static readonly Dictionary<string, AccessPace> Paces = new() { ["walk"] = AccessPace.Walk, ["run"] = AccessPace.Run, ["sprint"] = AccessPace.Sprint, ["standing"] = AccessPace.Standing };
     static readonly Dictionary<string, AccessGait> Gaits = new() { ["walk"] = AccessGait.Walk, ["run"] = AccessGait.Run, ["fight"] = AccessGait.Fight };
@@ -1413,7 +1534,7 @@ public sealed partial class AccessCalibration
         return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye, ledge, top);
     }
 
-    /// <summary>One NPC body as the file gives it: its kind, race height, own height setting, placed scale, underside and gait.</summary>
+    /// <summary>One NPC body as the file gives it: its kind, race and sex, race height, own height setting, placed scale, underside and gait.</summary>
     static AccessActorScope Body(JsonElement ac, string id, string source)
     {
         if (ac.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the actor of '{id}' is not a JSON object");
@@ -1421,7 +1542,13 @@ public sealed partial class AccessCalibration
             EnumField(ac, "body", id, source, Bodies) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's body"),
             Positive(ac, "raceHeight", id, source), Positive(ac, "ownHeight", id, source), Positive(ac, "placedScale", id, source),
             EnumField(ac, "underside", id, source, Undersides) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's underside"),
-            EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"));
+            EnumField(ac, "gait", id, source, Gaits) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's gait"))
+            {
+                Race = FormKey.TryFactory(Str(ac, "race", source, optional: true), out var race) ? race : throw Refuse(source, $"the behaviour '{id}' does not state its actor's race as a record, such as 013746:Skyrim.esm"),
+                Sex = EnumField(ac, "sex", id, source, Sexes) ?? throw Refuse(source, $"the behaviour '{id}' does not state its actor's sex"),
+                RaceName = Str(ac, "raceName", source, optional: true) is { Length: > 0 } name ? name : null,
+                LoadedScale = ac.TryGetProperty("loadedScale", out var ls) && ls.ValueKind != JsonValueKind.Null ? Positive(ac, "loadedScale", id, source) : null,
+            };
     }
 
     static float Positive(JsonElement o, string name, string id, string source) =>
