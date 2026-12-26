@@ -20,7 +20,12 @@ sealed partial class NpcAccessRun
 
     /// <summary>What a named NPC's way was followed through: the ground it covered in each room, and each load door it took with the places
     /// before that door and the room it leads into.</summary>
-    sealed record NpcFollowed(Dictionary<string, List<IReadOnlySet<int>>> Reached, List<(string From, IReadOnlyList<int> Before, string To)> Ways);
+    sealed record NpcFollowed(Dictionary<string, List<IReadOnlySet<int>>> Reached, List<(string From, IReadOnlyList<int> Before, string To)> Ways)
+    {
+        /// <summary>The landings met on the way where something stands on the place and the ground there does not lead on to the use: they
+        /// open no way, and are said beside a loss.</summary>
+        public List<(FormKey Door, string Cell, Vector3 At)> Aside { get; } = [];
+    }
     NpcFollowed _followed = new([], []);
     readonly Dictionary<(string Arm, string Use, AccessPass Pass), (AccessNpcWalker Who, NpcFollowed Way)> _legs = new();
     readonly List<AccessMeasurement> _measurements = new();

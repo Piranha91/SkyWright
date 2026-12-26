@@ -2344,6 +2344,26 @@ public sealed class AccessNpcGround
         return _nearest[p] = EverySample().Where(k => Vector3.Distance(_samples[k].P, p) <= far).ToList();
     }
 
+    readonly Dictionary<(Vector3, AccessPass), List<int>> _nearestStanding = new();
+    /// <summary>The walking ground nearest to <paramref name="p"/> that a body of this pass stands on, the same way. Ground under
+    /// what stands on the place itself is not it: a tall closed box shows only its lid there, and the generous body walks under that.</summary>
+    public List<int> NearestStanding(Vector3 p, AccessPass pass)
+    {
+        if (Tabled && _nearestStanding.TryGetValue((p, pass), out var known)) return known;
+        var stands = Passable(pass, unread: true);
+        var covers = StandingAt(p, [.. StartPlaces(p).Select(k => _samples[k].P)]).ToHashSet();
+        var found = new List<int>(); float far = float.PositiveInfinity;
+        foreach (var (k, d) in Enumerable.Range(0, _samples.Count).Select(k => (k, Vector3.Distance(_samples[k].P, p))).OrderBy(x => x.Item2).ThenBy(x => x.k))
+        {
+            if (d > far) break;
+            if (!stands[k] || covers.Count > 0 && StoppersAt(_samples[k].P, AccessPass.Strict).Any(covers.Contains)) continue;
+            if (found.Count == 0) far = d + Step;
+            found.Add(k);
+        }
+        found.Sort();
+        return _nearestStanding[(p, pass)] = found;
+    }
+
     /// <summary>Whether <paramref name="reach"/> holds walking ground within <paramref name="band"/> of <paramref name="p"/> in plan and
     /// within <paramref name="window"/> of its height. With no bound in plan the pieces answer it by their heights.</summary>
     public bool Reaches(IReadOnlySet<int> reach, Vector3 p, float band, float window) =>

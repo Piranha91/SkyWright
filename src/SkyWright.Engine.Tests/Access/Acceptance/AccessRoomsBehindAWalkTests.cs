@@ -356,6 +356,30 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal(says, Short(Row(Scan("scan", rooms == "" ? [] : ["--cells", rooms]).Uses, target, guest)));
     }
 
+    /// <summary>A crate over the place a door brings the guest out at leaves a way open only where the ground there leads on to the target. A
+    /// blocked landing on ground the guest walks anyway hides nothing: the loss was measured without it and is kept, and the
+    /// blocked landing is said beside it. The first door from outdoors and every later one are judged alike.</summary>
+    [Theory]
+    [InlineData("in on the near side", "", "Lost , 1 repairs", false)]
+    [InlineData("in on the near side", "Bw2Den,Bw2Shed", "Lost , 1 repairs", false)]
+    [InlineData("in on the near side", "Bw2Den", "Lost , 1 repairs", false)]
+    [InlineData("in under a crate on the near side", "", "Lost , 1 repairs", true)]
+    [InlineData("in under a crate on the near side", "Bw2Den,Bw2Shed", "Lost , 1 repairs", true)]
+    [InlineData("in under a crate on the near side", "Bw2Den", "Lost , 1 repairs", true)]
+    [InlineData("in under a crate on the far side", "", "NotAssessed NpcStartObstructed, 0 repairs", false)]
+    [InlineData("in under a crate on the far side", "Bw2Den,Bw2Shed", "NotAssessed RoomNotScanned, 0 repairs", false)]
+    [InlineData("in under a crate on the far side", "Bw2Den", "NotAssessed RoomNotScanned, 0 repairs", false)]
+    public void A_blocked_landing_hides_no_loss_its_ground_has_no_part_in(string last, string rooms, string says, bool noted)
+    {
+        var (_, _, target, guest) = WriteOutdoors(true, false, leads: true, row: 3, last: last);
+        string[] how = rooms == "" ? [] : ["--cells", rooms];
+        var row = Row(Scan("scan", Saved(how)).Uses, target, guest);
+        Assert.Equal(says, Short(row));
+        if (noted) Assert.StartsWith("An NPC coming through Bw2LoadDoor", Assert.Single(row.Notes)); else Assert.Empty(row.Notes);
+        // a second scan of the same rooms, from the saved results where they are used, says the same
+        Assert.Equal(AccessJson.Write(row), AccessJson.Write(Row(Scan("scan", Saved(how)).Uses, target, guest)));
+    }
+
     static string Short(AccessUseResult u) => $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}, {u.Repairs.Count} repairs";
 
     /// <summary>Two rooms far behind an outdoor door are joined, and nothing in the guest's room or in a room joined to it changes: a way outdoors
