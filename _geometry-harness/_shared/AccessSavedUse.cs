@@ -71,8 +71,6 @@ public sealed class AccessSavedUse : IDisposable
                     u.Off = $"The saved results in {dir} were not used, because another scan was still cleaning them up; run the scan again when that scan has ended.";
                     return u;
                 }
-            // rooms this build saves from now on are not the last clean-up's: the next clean-up for any other build looks into them all
-            if (clean && Marked(mark) is not (null or "") and var last && last != now) AccessSavedFile.Replace(dir, mark, []);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -94,6 +92,8 @@ public sealed class AccessSavedUse : IDisposable
 
     /// <summary>How many rooms' results the clean-up opened to see which build saved them.</summary>
     public int RoomResultsRead { get; private set; }
+    public int RoomFoldersListed { get; private set; }
+    public int RoomResultsSeen { get; private set; }
 
     void Clean(string mark, string now, string engine, string reader)
     {
@@ -110,13 +110,31 @@ public sealed class AccessSavedUse : IDisposable
                     EmptyModels(new DirectoryInfo(Path.Combine(d.FullName, SkyWright.Engine.MotionDiskCache.FolderName)));
                     RemoveEmpty(d);
                 }
-            // a room's result names its builds inside it: the results are looked into only when the last clean-up was for other builds
-            if (Marked(mark) != now)
+            // A room's result names its builds inside it, and its file is named by a digest of them and all else it rests on, so no other
+            // build can save under the name of a result of this one. The mark lists the names that were found to be this build's; every
+            // other result is looked into, whoever saved it and whenever, for an older build may save here without a word. A mark that is
+            // missing, cut or another build's only has more of them looked into.
+            string? last = Marked(mark);
+            var known = last?.StartsWith(now, StringComparison.Ordinal) == true ? last[now.Length..].Split('\n').ToHashSet(StringComparer.Ordinal) : [];
+            var ours = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var d in Inside(new DirectoryInfo(_dir)).Where(d => AccessSavedResults.IsRoomFolder(d.Name)))
             {
-                foreach (var d in Inside(new DirectoryInfo(_dir)))
-                    if (AccessSavedResults.IsRoomFolder(d.Name)) Empty(d, AccessSavedResults.IsFileName, f => { RoomResultsRead++; return AccessSavedResults.IsOfAnotherBuild(f.FullName, engine, reader); });
-                if (Problems.Count == 0 && AccessSavedFile.Redirected(_dir, mark) is null) AccessSavedFile.Replace(_dir, mark, System.Text.Encoding.UTF8.GetBytes(now));
+                RoomFoldersListed++;
+                Empty(d, AccessSavedResults.IsFileName, f =>
+                {
+                    RoomResultsSeen++;
+                    string name = Path.GetFileNameWithoutExtension(f.Name);
+                    if (!known.Contains(name))
+                    {
+                        RoomResultsRead++;
+                        if (AccessSavedResults.IsOfAnotherBuild(f.FullName, engine, reader)) return true;
+                    }
+                    if (f.Extension == ".json") ours.Add(name);
+                    return false;
+                });
             }
+            string text = now + string.Concat(ours.Select(n => n + "\n"));
+            if (text != last && AccessSavedFile.Redirected(_dir, mark) is null) AccessSavedFile.Replace(_dir, mark, System.Text.Encoding.UTF8.GetBytes(text));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { Problems.Add($"The results that another version of SkyWright saved in {_dir} could not all be looked for ({ex.Message.TrimEnd('.')}); check that the folder can be read."); }

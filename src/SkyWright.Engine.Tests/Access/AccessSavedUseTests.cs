@@ -398,6 +398,114 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Equal(AccessSavedCleaning.Done, next.Cleaning);
     }
 
+    /// <summary>An older build takes no place in the folder and knows no mark: what it saves after this build cleaned up goes at this build's next
+    /// scan, though the mark says this build was the last to clean up, and this build's own results are used on without being opened by the
+    /// clean-up again.</summary>
+    [Fact]
+    public void What_an_older_build_saves_after_a_clean_up_is_removed_by_the_next_scan()
+    {
+        string mine = SaveRoom(Dir, Hall, "new"), before = SaveRoom(Dir, Hall, "old");
+        using (CleanedByNew(before)) { }
+        string b = Hex('B', 64);
+        string[] later = [SaveRoom(Dir, Hall, "old"), SaveRoom(Dir, Den, "old"), Put(Dir, $"plugins/{Old}/{Reading}"), Put(Dir, $"models/motion-v2/B/{b}.bin")];
+        using (var use = CleanedByNew(later))
+        {
+            Assert.Equal(AccessSavedCleaning.Done, use.Cleaning);
+            Assert.NotNull(AccessSavedResults.Find(Dir, Hall, "Hall", Key("new")).Hit);
+            Assert.Equal((2, 3, 2), (use.RoomFoldersListed, use.RoomResultsSeen, use.RoomResultsRead));
+        }
+        using var next = CleanedByNew();
+        Assert.Equal((1, 1, 0), (next.RoomFoldersListed, next.RoomResultsSeen, next.RoomResultsRead));
+        Assert.True(File.Exists(mine));
+    }
+
+    /// <summary>The names another build found to be its own are not this build's.</summary>
+    [Fact]
+    public void The_mark_of_another_build_is_not_taken_for_this_ones()
+    {
+        string old = SaveRoom(Dir, Hall, "old");
+        using (var use = Take("old")) Assert.Equal(1, use.RoomResultsRead);
+        Assert.Contains(Path.GetFileNameWithoutExtension(old), File.ReadAllText(Path.Combine(Dir, AccessSavedUse.CleanedName)));
+        using var now = CleanedByNew(old);
+        Assert.Equal(1, now.RoomResultsRead);
+    }
+
+    /// <summary>A mark that names another build's result as this one's keeps that file and nothing more: the reader looks inside, and the
+    /// answer is another room's or build's for no scan.</summary>
+    [Fact]
+    public void A_mark_that_is_wrong_leaves_a_file_and_never_gives_an_answer()
+    {
+        string mine = SaveRoom(Dir, Hall, "new"), old = SaveRoom(Dir, Hall, "old");
+        File.Copy(old, mine, true);   // the older build's result under the very name this build looks for
+        string mark = Put(Dir, AccessSavedUse.CleanedName);
+        File.WriteAllText(mark, $"new-engine\nnew-reader\n{Path.GetFileNameWithoutExtension(mine)}\n{Path.GetFileNameWithoutExtension(old)}\n");
+        using (var use = CleanedByNew())
+        {
+            Assert.Equal((1, 2, 0), (use.RoomFoldersListed, use.RoomResultsSeen, use.RoomResultsRead));
+            var found = AccessSavedResults.Find(Dir, Hall, "Hall", Key("new"));
+            Assert.Null(found.Hit);
+            Assert.Contains("its file belongs to another key", found.Why);
+        }
+        File.Delete(mark);
+        using var next = CleanedByNew(mine, old);
+        Assert.Equal(2, next.RoomResultsRead);
+    }
+
+    /// <summary>A mark cut anywhere, or of other content, only has more results opened: this build's stay and are used, the older build's go.</summary>
+    [Fact]
+    public void A_mark_cut_at_any_byte_keeps_no_older_result_and_costs_no_own_one()
+    {
+        string mine = SaveRoom(Dir, Hall, "new"), den = AccessSavedResults.Save(Dir, new AccessSavedRoom(Den, "Den", new Dictionary<string, string>(Parts("new")) { ["n"] = "2" }, true, "[]", [])), mark = Path.Combine(Dir, AccessSavedUse.CleanedName);
+        using (CleanedByNew()) { }
+        byte[] whole = File.ReadAllBytes(mark);
+        Assert.Equal("new-engine\nnew-reader\n".Length + 2 * 65, whole.Length);
+        for (int cut = 0; cut <= whole.Length; cut += cut < 30 || cut > whole.Length - 70 ? 1 : 7)
+        {
+            string old = SaveRoom(Dir, Den, "old");
+            File.WriteAllBytes(mark, whole[..cut]);
+            using var use = CleanedByNew(old);
+            Assert.InRange(use.RoomResultsRead, 1, 3);
+            Assert.True(File.Exists(mine) && File.Exists(den));
+            Assert.Equal(whole, File.ReadAllBytes(mark));
+        }
+    }
+
+    /// <summary>Scans of one build that start and end together, each saving a result: the mark is whole whenever it is read, no own result is
+    /// lost, and none of an older build outlives the last clean-up.</summary>
+    [Fact]
+    public void Scans_of_one_build_that_end_together_leave_a_whole_mark()
+    {
+        var bad = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var saved = new System.Collections.Concurrent.ConcurrentBag<string>();
+        string mark = Path.Combine(Dir, AccessSavedUse.CleanedName);
+        var whole = new Regex(@"\Anew-engine\nnew-reader\n([0-9a-f]{64}\n)*\z");
+        using var stop = new CancellationTokenSource();
+        var watch = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+                try { if (File.Exists(mark)) { using var r = new StreamReader(new FileStream(mark, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); string t = r.ReadToEnd(); if (!whole.IsMatch(t)) bad.Enqueue(t); } }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+        });
+        Parallel.For(0, 4, new ParallelOptions { MaxDegreeOfParallelism = 4 }, scan =>
+        {
+            for (int n = 0; n < 25; n++)
+            {
+                using var use = Take("new");
+                if (use.Off is not null) bad.Enqueue(use.Off);
+                foreach (var p in use.Problems) bad.Enqueue(p);
+                saved.Add(AccessSavedResults.Save(Dir, new AccessSavedRoom(scan % 2 == 0 ? Hall : Den, "Hall", new Dictionary<string, string>(Parts("new")) { ["n"] = $"{scan} {n}" }, true, "[]", [])));
+                SaveRoom(Dir, Hall, "old");
+            }
+        });
+        stop.Cancel(); watch.Wait();
+        Assert.Empty(bad);
+        using (var last = Take("new")) Assert.Equal(AccessSavedCleaning.Done, last.Cleaning);
+        Assert.Equal(saved.Order(), Files(Dir).Where(f => f.EndsWith(".json", StringComparison.Ordinal)).Order());
+        Assert.Matches(whole, File.ReadAllText(mark));
+        using var next = CleanedByNew();
+        Assert.Equal((100, 0), (next.RoomResultsSeen, next.RoomResultsRead));
+    }
+
     /// <summary>A scan that starts while another cleans up waits for it, and keeps off the folder, saying so, when that takes too long.</summary>
     [Fact]
     public void A_scan_waits_for_another_scans_clean_up_and_keeps_off_when_it_does_not_end()
