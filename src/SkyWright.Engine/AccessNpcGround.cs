@@ -10,13 +10,28 @@ namespace SkyWright.Engine;
 /// <summary>The limits one pass applies to an NPC's body, each from its calibration row (plan 2.4). <see cref="Radius"/> is the
 /// strict path-line model radius (0 in the generous pass: only a full-width cut stops it). An object blocks the body where it
 /// stands higher than <see cref="StepUp"/> above the feet or floats higher than <see cref="FloatWall"/>, and its underside is
-/// below <see cref="Top"/>. An open end gives the strict pass the end that blocks most and the generous pass the one that
+/// below <see cref="Top"/>. Whether a height at an end itself is got over is the row's to say: <see cref="StepsUp"/> and
+/// <see cref="Floats"/> ask it, and nothing compares with the two numbers itself. An open end gives the strict pass the end that blocks most and the generous pass the one that
 /// blocks least.</summary>
 public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, float FloatWall, float Top, bool WalksUnderAtTop = true)
 {
     /// <summary>An NPC's standing height is this many units times its race's height, its own height setting and its placed
     /// scale (plan 13.38 (2)).</summary>
     public const float StandingUnit = 128;
+
+    /// <summary>The rows <see cref="StepUp"/> and <see cref="FloatWall"/> come from, with which of their ends are themselves inside.</summary>
+    public AccessBand StepRow { get; init; } = new(null, false, null, false);
+    public AccessBand FloatRow { get; init; } = new(null, false, null, false);
+
+    /// <summary>Whether the body gets up onto a top (or over to ground) this high above its feet.</summary>
+    public bool StepsUp(float over) => over <= 0 || Takes(StepRow, over);
+
+    /// <summary>Whether something whose underside is this high above the feet hangs too high to be stepped over.</summary>
+    public bool Floats(float over) => over > 0 && !Takes(FloatRow, over);
+
+    /// <summary>The strict body takes what every attempt passed; the generous body all but what every attempt failed (a value a row states as both is no such value).</summary>
+    bool Takes(AccessBand row, float over) =>
+        row.Passes(over, AccessFavours.Higher) || Pass == AccessPass.Generous && !row.Refuses(over, AccessFavours.Higher);
 
     /// <summary>The body of one pass for NPCs the head-room row's ends <paramref name="headRoom"/> speak for (from
     /// <see cref="HeadRoomSpeaksFor"/>; null: they speak for no NPC the use is for, so its head room is open).</summary>
@@ -47,7 +62,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
                                                                                     Pace: cal.Entry(AccessBehaviours.NpcCorridorGap).UnderLabRule ? AccessPace.Walk : null)).Band;
         float radius = !strict ? who.Point ? 0 : (gap.Generous ?? 0) / 2
             : MathF.Max(cal.ModelValue(AccessBehaviours.NpcPathLineModelRadius, StrictPathLineRule) ?? 0, (gap.Strict ?? cal.Entry(AccessBehaviours.NpcCorridorGap).Band.Strict ?? 0) / 2);
-        return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under);
+        return new AccessNpcBody(pass, radius, stepUp, floatWall, top, under) { StepRow = step, FloatRow = flt };
     }
 
     /// <summary>The standard adult body of the lab's trials, a man of NordRace, walking.</summary>
@@ -117,7 +132,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
     /// <summary>The same for an object that spans <paramref name="underside"/>..<paramref name="top"/> in the body's own space and
     /// whose joined shape round it goes down to <paramref name="lowest"/>: from there it is told whether it floats.</summary>
     public bool Stops(float underside, float top, float feet, float lowest) =>
-        top > feet && !WalksUnder(underside - feet) && (top - feet > StepUp || lowest - feet > FloatWall);
+        top > feet && !WalksUnder(underside - feet) && (!StepsUp(top - feet) || Floats(lowest - feet));
 }
 
 /// <summary>The NPCs one walk is for, as the calibration's rows ask about them: the head-room band that speaks for them (null: open),
@@ -473,7 +488,7 @@ public sealed class AccessNpcGround
     /// <summary>The steps out of a sample the links and the step allow, each with every solid that crosses it: read from the collision once,
     /// whichever solid is asked about.</summary>
     (int To, int[] Crossed)[] StepsFrom(int k) => (_stepsFrom ??= new (int, int[])[]?[_samples.Count])[k] ??=
-        [.. Neighbours(k).Where(n => MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= Body(AccessPass.Generous).StepUp && MayStep(k, n, AccessPass.Generous)).Select(n => (n, Crossing(k, n)))];
+        [.. Neighbours(k).Where(n => Body(AccessPass.Generous).StepsUp(MathF.Abs(_samples[n].P.Z - _samples[k].P.Z)) && MayStep(k, n, AccessPass.Generous)).Select(n => (n, Crossing(k, n)))];
     (int To, int[] Crossed)[]?[]? _stepsFrom;
 
     /// <summary>How many steps were read from the collision to tell which solids cross them.</summary>
@@ -781,11 +796,11 @@ public sealed class AccessNpcGround
             float under = ps.Min(x => x.Lo), top = ps.Max(x => x.Hi), lowest = shape.Min(x => x.Lo);
             // over a top too deep to see its sides from, the generous body reads whether it is over a solid that goes down past
             // its feet: whether an NPC climbs such a top is not known, so no loss is claimed from it
-            if (pass == AccessPass.Generous && lowest - feet > body.FloatWall && stands.Any(p => Within(shape, p))) lowest = feet;
+            if (pass == AccessPass.Generous && body.Floats(lowest - feet) && stands.Any(p => Within(shape, p))) lowest = feet;
             bool stops = body.Stops(under, top, feet, lowest);
-            bool floating = lowest - feet > body.FloatWall;
+            bool floating = body.Floats(lowest - feet);
             // the objects named: for a floating run every object of it; else those with a part whose own top is above the step
-            var named = !stops ? [] : ps.Where(x => floating || x.Hi - feet > body.StepUp).Select(x => x.Owner).Distinct().Order().ToList();
+            var named = !stops ? [] : ps.Where(x => floating || !body.StepsUp(x.Hi - feet)).Select(x => x.Owner).Distinct().Order().ToList();
             runs.Add(new AccessBodyRun(under, top, stops, named,
                 ps.GroupBy(x => x.Owner).Select(o => new AccessRunPart(o.Key, o.Min(x => x.Lo), o.Max(x => x.Hi))).OrderBy(x => x.Owner).ToList()));
         }
@@ -1205,7 +1220,7 @@ public sealed class AccessNpcGround
         var s = _samples[k];
         foreach (var t in _adj![s.Tri].Append(s.Tri))
             if (_comp!.TryGetValue(t, out var c) && c == id && _stored[t].Centroid is var to
-                && MathF.Abs(to.Z - s.P.Z) <= Body(pass).StepUp && !StoppersOn(s.P, to, pass, null, unread).Any()) return true;
+                && Body(pass).StepsUp(MathF.Abs(to.Z - s.P.Z)) && !StoppersOn(s.P, to, pass, null, unread).Any()) return true;
         return false;
     }
 
@@ -1226,7 +1241,7 @@ public sealed class AccessNpcGround
                 if (!_byTri!.TryGetValue(other, out var there)) continue;
                 var from = _stored[thin].Centroid;
                 foreach (var n in there)
-                    if (ok[n] && !seen.Contains(n) && MathF.Abs(_samples[n].P.Z - from.Z) <= Body(pass).StepUp && !StoppersOn(from, _samples[n].P, pass, null, unread).Any())
+                    if (ok[n] && !seen.Contains(n) && Body(pass).StepsUp(MathF.Abs(_samples[n].P.Z - from.Z)) && !StoppersOn(from, _samples[n].P, pass, null, unread).Any())
                     { seen.Add(n); res.Add(n); }
             }
         return _exits[(id, pass, unread)] = res;
@@ -1269,7 +1284,7 @@ public sealed class AccessNpcGround
             return Vector2.Distance(p, a + d * t);
         }
         // an edge ends the ground only where it is at the way's own height, within the step an NPC takes: not one of a floor over or under it
-        float up = Body(AccessPass.Generous).StepUp;
+        float up = Body(AccessPass.Generous).StepUp;   // a search window, not a reach
         float EdgeAt(Vector2 p, float z, Vector3 a, Vector3 b)
         {
             Vector2 from = new(a.X, a.Y), d = new Vector2(b.X, b.Y) - from; float l = d.LengthSquared();
@@ -1503,10 +1518,10 @@ public sealed class AccessNpcGround
     List<EdgeStep> EdgeOf(IReadOnlySet<int> inside, AccessPass pass)
     {
         if (Tabled && _edges.TryGetValue((inside, pass), out var hit)) return hit;
-        var edge = new List<EdgeStep>(); float step = Body(pass).StepUp;
+        var edge = new List<EdgeStep>();
         foreach (var k in inside)
             foreach (var n in Neighbours(k))
-                if (!inside.Contains(n) && MathF.Abs(_samples[n].P.Z - _samples[k].P.Z) <= step && MayStep(k, n, pass)) edge.Add(new(k, n));
+                if (!inside.Contains(n) && Body(pass).StepsUp(MathF.Abs(_samples[n].P.Z - _samples[k].P.Z)) && MayStep(k, n, pass)) edge.Add(new(k, n));
         return Tabled ? _edges[(inside, pass)] = edge : edge;
     }
 
@@ -1657,7 +1672,7 @@ public sealed class AccessNpcGround
             work.Tested();
             var t = _samples[n];
             // both ends are footing already: what is left to test is the line between them
-            if (MathF.Abs(t.P.Z - s.P.Z) <= rules.Body.StepUp && MayStep(node, n, rules.Links) && !StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any()) to.Add(n);
+            if (rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z)) && MayStep(node, n, rules.Links) && !StoppersBetween(s.P, t.P, pass, null, rules.Unread).Any()) to.Add(n);
         }
         if (rules.Strips)
         {
@@ -1743,16 +1758,17 @@ public sealed class AccessNpcGround
         // a wider step takes other ground for "beside it" and "the first beyond": the generous body also takes every crossing the
         // strict body's step finds, so it never misses one of them
         var seen = new HashSet<int>();
-        foreach (var step in new[] { Body(pass).StepUp, Body(AccessPass.Strict).StepUp }.Distinct())
+        // <c>body</c> says what is come down on; <c>step</c> is only how far over and under the line navmesh is looked for
+        foreach (var (body, step) in new[] { Body(pass), Body(AccessPass.Strict) }.DistinctBy(b => b.StepUp).Select(b => (b, b.StepUp)))
         foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
         {
-            if (_at.TryGetValue((s.I + di, s.J + dj), out var next) && next.Any(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step)) continue;
+            if (_at.TryGetValue((s.I + di, s.J + dj), out var next) && next.Any(n => body.StepsUp(MathF.Abs(_samples[n].P.Z - s.P.Z)))) continue;
             for (int m = 2; ; m++)
             {
                 var cell = (s.I + di * m, s.J + dj * m);
                 float cx = _minX + (cell.Item1 + 0.5f) * Step, cy = _minY + (cell.Item2 + 0.5f) * Step;
                 // every navmesh record that holds the place beyond is come down on: each leads on by its own links
-                var land = _at.TryGetValue(cell, out var there) ? there.Where(n => MathF.Abs(_samples[n].P.Z - s.P.Z) <= step).ToList() : [];
+                var land = _at.TryGetValue(cell, out var there) ? there.Where(n => body.StepsUp(MathF.Abs(_samples[n].P.Z - s.P.Z))).ToList() : [];
                 foreach (int n in land)
                 {
                     if (!ok[n]) continue;
@@ -1764,14 +1780,14 @@ public sealed class AccessNpcGround
                         var p = Vector3.Lerp(s.P, t.P, u / len);
                         if (OnNavmesh(new(p.X, p.Y))) continue;
                         width += 1;
-                        if (!(Scene.Floors.Read(p.X, p.Y, p.Z) is { Found: true } r && MathF.Abs(r.FloorZ - p.Z) <= step)) { floor = false; break; }
+                        if (!(Scene.Floors.Read(p.X, p.Y, p.Z) is { Found: true } r && body.StepsUp(MathF.Abs(r.FloorZ - p.Z)))) { floor = false; break; }
                     }
                     if (floor && width > 0 && (any || GapCrossed(width, pass)) && !StoppersOn(s.P, t.P, pass, null, unread).Any() && seen.Add(n)) yield return (n, width);
                 }
                 if (land.Count > 0) break;
                 // nothing beyond the raster's last square, or no floor under the gap: no crossing this way
                 if (cx < _minX - Step || cy < _minY - Step || cx > _maxX + Step || cy > _maxY + Step) break;
-                if (!(Scene.Floors.Read(cx, cy, s.P.Z) is { Found: true } under && MathF.Abs(under.FloorZ - s.P.Z) <= step)) break;
+                if (!(Scene.Floors.Read(cx, cy, s.P.Z) is { Found: true } under && body.StepsUp(MathF.Abs(under.FloorZ - s.P.Z)))) break;
             }
         }
     }
@@ -1789,7 +1805,6 @@ public sealed class AccessNpcGround
         var next = new Queue<NavGraph.TriRef>(tris);
         while (next.Count > 0) if (adj.TryGetValue(next.Dequeue(), out var beside)) foreach (var n in beside) if (tris.Add(n)) next.Enqueue(n);
         if (use.Any(k => tris.Contains(_samples[k].Tri))) return false;
-        float up = Body(pass).StepUp;
         if (_cal.ForVerdict(AccessBehaviours.NpcWalkingGroundGap).Band.Generous is not null && reach.Any(k => StraightGap(k, pass))) return false;
         var ok = Passable(pass, true);
         var got = new HashSet<int>(reach); var open = new HashSet<(int, int, int)>();
@@ -1803,14 +1818,14 @@ public sealed class AccessNpcGround
                 var cell = (i + di, j + dj);
                 float x = _minX + (cell.Item1 + 0.5f) * Step, y = _minY + (cell.Item2 + 0.5f) * Step;
                 if (x < _minX - Step || y < _minY - Step || x > _maxX + Step || y > _maxY + Step) continue;
-                var here = _at.TryGetValue(cell, out var there) ? there.Where(n => MathF.Abs(_samples[n].P.Z - p.Z) <= up).ToList() : [];
+                var here = _at.TryGetValue(cell, out var there) ? there.Where(n => Body(pass).StepsUp(MathF.Abs(_samples[n].P.Z - p.Z))).ToList() : [];
                 foreach (int land in here)
                 {
                     if (got.Contains(land) || !ok[land] || StoppersOn(p, _samples[land].P, pass, null, true).Any()) continue;
                     foreach (var n in Reach([land], pass)) if (got.Add(n)) { if (use.Contains(n)) return true; q.Enqueue((_samples[n].I, _samples[n].J, _samples[n].P)); }
                 }
                 if (here.Count > 0) continue;
-                if (!(Scene.Floors.Read(x, y, p.Z) is { Found: true } floor && MathF.Abs(floor.FloorZ - p.Z) <= up)) continue;
+                if (!(Scene.Floors.Read(x, y, p.Z) is { Found: true } floor && Body(pass).StepsUp(MathF.Abs(floor.FloorZ - p.Z)))) continue;
                 var to = new Vector3(x, y, floor.FloorZ);
                 if (!open.Add((cell.Item1, cell.Item2, (int)MathF.Round(to.Z / 8))) || StoppersOn(p, to, pass, null, true).Any()) continue;
                 q.Enqueue((cell.Item1, cell.Item2, to));
@@ -1854,7 +1869,7 @@ public sealed class AccessNpcGround
             if (!ok[n]) continue;
             work.Tested(counted, k, n);
             var t = _samples[n];
-            if (MathF.Abs(t.P.Z - s.P.Z) > rules.Body.StepUp) continue;
+            if (!rules.Body.StepsUp(MathF.Abs(t.P.Z - s.P.Z))) continue;
             if (!MayStep(k, n, rules.Links)) continue;
             if (StoppersOn(s.P, t.P, pass, null, rules.Unread).Any()) continue;
             to.Add(n);
@@ -1889,7 +1904,7 @@ public sealed class AccessNpcGround
                 if (seen.Contains(n) || !ok[n]) continue;
                 work.Tested(rules, k, n);
                 var t = _samples[n];
-                if (MathF.Abs(t.P.Z - s.P.Z) > body.StepUp) continue;
+                if (!body.StepsUp(MathF.Abs(t.P.Z - s.P.Z))) continue;
                 if (!MayStep(k, n, links ?? pass)) continue;
                 if (StoppersOn(s.P, t.P, pass, null, unread).Any()) continue;
                 seen.Add(n); q.Enqueue(n);

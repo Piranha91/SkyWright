@@ -1708,12 +1708,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 return Named(NotAssessedCode.NpcFloatWallUnmeasured, fw, fo, AccessBehaviours.NpcFloatWall);
         }
         // an object as low as the measured step, but too deep to step across: no trial says whether an NPC climbs onto such a top
-        if (stepV.Band.Strict is { } up && strictNow.Count > 0)
+        if (stepV.Band.Strict is not null && strictNow.Count > 0)
             foreach (var w in g.FrontierSolids(strictNow, AccessPass.Strict, seatRef).Where(w => g.WallFor(w) == AccessWalkAnswer.Blocked))
             {
                 var (_, top, mid) = g.Extent(w);
                 float high = top - g.Samples[strictNow.Order().MinBy(k => Vector2.DistanceSquared(new(g.Samples[k].P.X, g.Samples[k].P.Y), mid))].P.Z;
-                if (high > 0 && high <= up)
+                if (high > 0 && g.Body(AccessPass.Strict).StepsUp(high))
                     return NotAssessedReason.Of(NotAssessedCode.NpcDeepTopUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin), ("height", Num(high)), ("target", targetName));
             }
         // plan 13.39 (2): the strict reach ends where only a solid the generous body walks under stops it

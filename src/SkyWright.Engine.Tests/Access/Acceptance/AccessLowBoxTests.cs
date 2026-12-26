@@ -72,6 +72,117 @@ public class AccessLowBoxTests
     public void A_slab_floating_30_units_over_the_floor_stops_both_bodies(string prefix, float deep) =>
         Assert.Equal("strict no, generous no", Across(prefix, deep, 16, underside: 30));
 
+    // the shipped file's ends written into a test file (the rows' numbers are this test's own): tops up to 64 were got up every time (64 itself inside), 76 was refused every time (76 itself is no step); undersides up to 14
+    // were stepped over every time (14 inside), 22 was refused every time (22 itself floats). Between the ends only the generous body goes on
+    [Theory]
+    [InlineData("a", 0, 64, "strict yes, generous yes")]
+    [InlineData("b", 0, 64.5f, "strict no, generous yes")]
+    [InlineData("c", 0, 75.5f, "strict no, generous yes")]
+    [InlineData("d", 0, 76, "strict no, generous no")]
+    [InlineData("e", 0, 80, "strict no, generous no")]
+    [InlineData("f", 14, 44, "strict yes, generous yes")]
+    [InlineData("g", 14.5f, 44, "strict no, generous yes")]
+    [InlineData("h", 21.5f, 44, "strict no, generous yes")]
+    [InlineData("i", 22, 44, "strict no, generous no")]
+    [InlineData("j", 23, 44, "strict no, generous no")]
+    public void A_beam_at_an_end_of_a_measured_row_goes_the_way_the_row_says_of_that_end(string prefix, float underside, float top, string bodies) =>
+        Assert.Equal(bodies, Across("Lbe" + prefix, 20, top - underside, underside));
+
+    // the same with the shipped calibration file itself: its ends, inside or not as the file states them
+    [Theory]
+    [InlineData("a", 0, 64, "strict yes, generous yes")]
+    [InlineData("c", 0, 75.5f, "strict no, generous yes")]
+    [InlineData("d", 0, 76, "strict no, generous no")]
+    [InlineData("f", 14, 44, "strict yes, generous yes")]
+    [InlineData("h", 21.5f, 44, "strict no, generous yes")]
+    [InlineData("i", 22, 44, "strict no, generous no")]
+    public void The_shipped_files_ends_are_inside_or_not_as_the_file_says(string prefix, float underside, float top, string bodies)
+    {
+        // read off the bodies: in a room the generous one goes through any solid while the shipped row for a solid across the way settles no wall
+        var cal = Scene.Calibration(Cal.Shipped);
+        string Goes(AccessPass pass) => AccessNpcBody.Of(cal, pass) is var b && b.StepsUp(top) && !b.Floats(underside) ? "yes" : "no";
+        Assert.Equal((prefix, bodies), (prefix, $"strict {Goes(AccessPass.Strict)}, generous {Goes(AccessPass.Generous)}"));
+    }
+
+    // navmesh alone: a slope whose places 16 units apart differ by a height, and a break whose far side lies that much higher over a whole floor
+    [Theory]
+    [InlineData(64, "yes", "yes")]
+    [InlineData(64.5f, "no", "yes")]
+    [InlineData(75.5f, "no", "yes")]
+    [InlineData(76, "no", "no")]
+    public void Ground_as_high_above_the_next_place_as_a_refused_step_is_not_reached(float rise, string strict, string generous)
+    {
+        foreach (bool slope in new[] { true, false })
+        {
+            var s = new Scene("Lbh" + (int)(rise * 2) + (slope ? "s" : "g"));
+            using var _s = s;
+            var room = s.L(s.F.Room("Room"));
+            s.F.Master.Floor(room, 0, 0, 1056, 512);
+            // over the slope the places x 520 and 536 lie at a quarter and three quarters of its height
+            float far = slope ? 2 * rise : rise;
+            var nav = NavShape.Grid(0, 0, 512, 512, 0, 64).AddGrid(544, 0, 1056, 512, far, 64);
+            for (int y = 0; slope && y < 512; y += 64)
+            {
+                nav.Triangles.Add((new(512, y, 0), new(544, y, far), new(544, y + 64, far), false));
+                nav.Triangles.Add((new(512, y, 0), new(544, y + 64, far), new(512, y + 64, 0), false));
+            }
+            s.F.Master.Navmesh(room, nav);
+            var g = RealShapes.Ground(s, room, Scene.Calibration(Cal.Shipped), null);
+            int At(float x) => Enumerable.Range(0, g.Samples.Count).Single(k => MathF.Abs(g.Samples[k].P.X - x) < 1 && MathF.Abs(g.Samples[k].P.Y - 264) < 1);
+            var (from, to) = slope ? (At(520), At(536)) : (At(504), At(552));
+            Assert.Equal(rise, g.Samples[to].P.Z - g.Samples[from].P.Z, 0.001);
+            foreach (var (pass, gets) in new[] { (AccessPass.Strict, strict), (AccessPass.Generous, generous) })
+            {
+                var west = g.Reach([At(200)], pass, strips: false, gaps: false);
+                Assert.Contains(from, west);
+                if (slope) { Assert.Equal((pass, gets), (pass, west.Contains(to) ? "yes" : "no")); continue; }
+                Assert.DoesNotContain(to, west);
+                Assert.Equal((pass, gets), (pass, g.Gaps(from, pass, true, any: true).Any(x => x.To == to) ? "yes" : "no"));
+                Assert.Equal((pass, gets), (pass, g.FloorWithoutNavmesh(west, new HashSet<int> { to }, pass) ? "yes" : "no"));
+            }
+        }
+    }
+
+    // the walk by record: what a beam across the whole hall does to a guest's way to a chair
+    [Theory]
+    [InlineData("a", 0, 75.5f, "the test's ends: NotAssessed at OnTheWay: NotImplemented part=that names what narrows an NPC's way where only the strict pass is stopped; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfaMod.esp object=beam target=chair01")]
+    [InlineData("b", 0, 76, "the test's ends: Lost at OnTheWay; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfbMod.esp object=beam target=chair01")]
+    [InlineData("c", 21.5f, 44, "the test's ends: NotAssessed at OnTheWay: NpcDeepTopUnmeasured height=44 mod=LbfcMod.esp object=beam target=chair01; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfcMod.esp object=beam target=chair01")]
+    [InlineData("d", 22, 44, "the test's ends: Lost at OnTheWay; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfdMod.esp object=beam target=chair01")]
+    public void What_the_check_says_of_a_beam_at_an_end_and_just_under_it(string prefix, float underside, float top, string both)
+    {
+        var s = new Scene("Lbf" + prefix);
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        AccessSavedMovesTests.Guest(s, hall, "Guest", new Vector3(200, 256, 0), chair);
+        var mod = s.F.Plugin("Mod");
+        s.L(mod.Solid(hall, new Vector3(600, 256, underside), new Vector3(20, 512, top - underside)), "beam");
+        string Of(AccessCalibration cal) => AccessHeadRoomTests.Line(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]) with { Calibration = cal }).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null));
+        string said = "the test's ends: " + Of(BodyRows.Shipped()) + "; the shipped file: " + Of(Scene.Calibration(Cal.Shipped));
+        Assert.True(both == said, said);
+    }
+
+    [Theory]
+    [InlineData("a", 0, 76)]
+    [InlineData("b", 22, 44)]
+    public void What_stops_a_body_at_a_refused_end_is_named(string prefix, float underside, float top)
+    {
+        var s = new Scene("Lbg" + prefix);
+        using var _s = s;
+        var room = RealShapes.Plain(s, "Room");
+        var beam = s.F.Master.Solid(room, new Vector3(200, 128, underside), new Vector3(20, 256, top - underside));
+        var cal = BodyRows.Shipped();
+        var g = RealShapes.Ground(s, room, cal, BodyRows.Head(cal));
+        foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
+        {
+            var run = Assert.Single(g.RunsAt(new Vector3(200, 136, 0), pass), r => r.Top > 1);
+            Assert.True(run.Stops, $"the beam does not stop the {pass} body");
+            Assert.Equal(beam.Key, g.Scene.Refs[Assert.Single(run.Named)].Key);
+        }
+    }
+
     // a plate 30 to 40 u over the floor whose foot is 12 u beside the place and 1 u over the floor, so the floor is no part of the
     // object: the point the generous body is meets the plate alone, but the object it belongs to reaches down past what floats, so
     // it is a step for both bodies; without the foot it floats

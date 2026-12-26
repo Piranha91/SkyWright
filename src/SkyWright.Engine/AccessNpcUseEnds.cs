@@ -358,7 +358,7 @@ sealed partial class NpcAccessRun
             foreach (int n in new[] { (s.I + 1, s.J), (s.I - 1, s.J), (s.I, s.J + 1), (s.I, s.J - 1) }.SelectMany(q => bySquare[q]))
             {
                 var t = g.Samples[n];
-                if (seen.Contains(n) || MathF.Abs(t.P.Z - s.P.Z) > step || !g.MayMove(s.Tri, t.Tri, pass)) continue;
+                if (seen.Contains(n) || !g.Body(pass).StepsUp(MathF.Abs(t.P.Z - s.P.Z)) || !g.MayMove(s.Tri, t.Tri, pass)) continue;
                 float feet = MathF.Min(s.P.Z, t.P.Z);
                 var stops = g.RunsAt(t.P, pass).Where(r => r.Stops).Select(r => (Run: r, Feet: t.P.Z)).Concat(g.RunsAlong(s.P, t.P, pass).Where(r => r.Stops).Select(r => (Run: r, Feet: feet))).ToList();
                 if (reach.Contains(k)) met.AddRange(stops);

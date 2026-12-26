@@ -473,6 +473,15 @@ public sealed record AccessBand(float? Generous, bool GenerousInclusive, float? 
 {
     public bool GenerousOpen => Generous is null;
     public bool StrictOpen => Strict is null;
+
+    /// <summary>Whether a value is where every attempt failed: beyond the generous end in the hard direction, or at that end where it is not itself
+    /// inside. With <see cref="Passes"/> the one place a value is held against a row's ends, each end inside or not as the row states it.</summary>
+    public bool Refuses(float value, AccessFavours? favours) =>
+        Generous is { } g && (AccessCalibration.SamePoint(value, g) ? !GenerousInclusive : favours == AccessFavours.Higher ? value > g : value < g);
+
+    /// <summary>Whether a value is where every attempt passed: at the strict end where that is itself inside, or on its easy side.</summary>
+    public bool Passes(float value, AccessFavours? favours) =>
+        Strict is { } s && (AccessCalibration.SamePoint(value, s) ? StrictInclusive : favours == AccessFavours.Higher ? value < s : value > s);
 }
 
 /// <summary>A band as the detectors read it (plan 13.19 (3)): an end the lab measured but has not settled by its own rule is
@@ -693,7 +702,7 @@ public sealed partial class AccessCalibration
     /// lab, coarser than its placement error.</summary>
     const float PointTolerance = 0.01f;
 
-    static bool SamePoint(float a, float b) => MathF.Abs(a - b) <= PointTolerance;
+    internal static bool SamePoint(float a, float b) => MathF.Abs(a - b) <= PointTolerance;
 
     /// <summary>What a row measured at single values only gives for one use (coordinator, turn 14 items 12 and 13): the outcome at
     /// that very value, at that pace and onto that landing, when the lab's rule settles it; otherwise both ends open with the
