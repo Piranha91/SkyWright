@@ -417,13 +417,17 @@ public sealed class AccessReadArmView : IAccessArmView
             ? _read.ActorsOf(use, View(l.Cell), _named ??= _read.NamedTargets(_set)) : null;
 
     /// <summary>Every use named for an actor that stands indoors: the actor's room, and the room of the use's target.</summary>
-    public IEnumerable<(string Home, string Room)> NamedHomes() =>
-        from t in _named ??= _read.NamedTargets(_set)
-        let at = _read.LastOf(t.Key)
-        where at is { Interior: true }
-        from n in t.Value
-        where n.ActorInterior && n.ActorCell is not null
-        select (n.ActorCell!.Value.ToString(), at.Value.Cell.ToString());
+    public IEnumerable<(string Home, string Room)> NamedHomes()
+    {
+        NamedHomesReads++;
+        foreach (var t in _named ??= _read.NamedTargets(_set))
+            if (_read.LastOf(t.Key) is { Interior: true } at)
+                foreach (var n in t.Value)
+                    if (n.ActorInterior && n.ActorCell is { } home) yield return (home.ToString(), at.Cell.ToString());
+    }
+
+    /// <summary>How many times every named use of the setup was gone through for <see cref="NamedHomes"/>.</summary>
+    public int NamedHomesReads { get; private set; }
 
     public bool? LeadsOutdoors(string cell)
     {

@@ -38,6 +38,16 @@ public sealed record AccessRoomReuse(string Room, string Place, bool Reused, str
     public IReadOnlyDictionary<string, string> Providers { get; init; } = new Dictionary<string, string>();
 }
 
+/// <summary>What making the keys of a run read: the base setups, which every key names (not those a check asks for when it needs them); how often all named uses of a setup were gone through for the
+/// rooms their NPCs stand in, and the pairs of such a room and the room of the use, each once; how often a room's inputs were
+/// written, once per room and setup when nothing is written twice; and the rooms outside the scan whose doors were read.</summary>
+public sealed record AccessKeyWork(int BaseSetups, int NamedHomesReads, int NamedHomes, int RoomInputsWritten, int RoomsOutsideTheScan);
+
+/// <summary>What one room's key names beyond the room: the other rooms whose inputs it holds, the rooms outside the scan whose doors it
+/// holds, and the rooms other than its own that the NPCs of its named uses stand in, counted; and how many parts the key had that was looked up, and the key of the saved result this scan
+/// wrote or used (null: none). The second has more where the check asked for a setup that no saved result had named yet.</summary>
+public sealed record AccessKeyScope(string Room, string Place, IReadOnlyList<string> OtherRooms, IReadOnlyList<string> DoorsOf, int HomesElsewhere, int PartsAtLookup, int? PartsSaved);
+
 public sealed class AccessSavedRun
 {
     readonly AccessRealScenes _source;
@@ -56,6 +66,17 @@ public sealed class AccessSavedRun
     readonly Dictionary<string, string?> _why = new(StringComparer.Ordinal);
     readonly AccessRunParts _parts;
     readonly AccessReadArmView _comb;
+    readonly List<AccessReadArmView> _open;
+    readonly ILookup<string, string> _homes;
+    readonly Dictionary<string, int> _partsSaved = new(StringComparer.Ordinal);
+    int _inputsWritten, _outsideRead;
+
+    /// <summary>What making the keys has read so far (after <see cref="Finish"/>: the keys saved included).</summary>
+    public AccessKeyWork KeyWork => new(_baseArms.Count, _open.Sum(v => v.NamedHomesReads), _homes.Sum(h => h.Count()), _inputsWritten, _outsideRead);
+    /// <summary>What each room's key names beyond the room, in the order of <see cref="Rooms"/>.</summary>
+    public IReadOnlyList<AccessKeyScope> KeyScopes => _rooms.Select(r => new AccessKeyScope(r, _comb.Place(r), KeyRooms(r).Where(x => x != r).ToList(),
+        _unread[r].Keys.Select(k => k["doors ".Length..]).ToList(), _homes[r].Count(h => h != r), _keys[r].Count,
+        _partsSaved.TryGetValue(r, out int n) ? n : null)).ToList();
 
     /// <summary>Which rooms' results were not saved and why, in plain words (null: none, or nothing was judged). A room whose folder is a
     /// link is not among them: the use of the folder names it (AccessSavedUse).</summary>
@@ -103,7 +124,8 @@ public sealed class AccessSavedRun
         // the scan may read that a load door joins to that room, leading either way, in any setup (more than a walk reaches, never less)
         var read = _comb.Cells.Where(c => rooms is null || rooms.Contains(c)).ToList();
         var near = Joined(read, open);
-        var homes = open.SelectMany(v => v.NamedHomes()).Distinct().ToLookup(n => n.Room, n => n.Home, StringComparer.Ordinal);   // read once per setup
+        _open = open;
+        var homes = _homes = open.SelectMany(v => v.NamedHomes()).Distinct().ToLookup(n => n.Room, n => n.Home, StringComparer.Ordinal);   // read once per setup
         _walks = _rooms.ToDictionary(r => r, r => homes[r].SelectMany(h => near.GetValueOrDefault(h) ?? []).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         _unread = Unread(read, views.Where(v => v.Build.View is AccessReadArmView).Select(v => (v.Arm, (AccessReadArmView)v.Build.View!)).ToList(), homes);
 
@@ -169,10 +191,13 @@ public sealed class AccessSavedRun
 
     static string InputsPart(string arm, string room) => $"inputs {arm} {room}";
 
-    static string InputsOf(AccessArmBuild build, string room) =>
-        build.View is not AccessReadArmView v ? $"not built: {build.Failure}"
-        : !v.Cells.Contains(room) ? "the room is not in this setup"
-        : AccessSavedKey.Of(AccessRoomsReading.Text(AccessRoomsReading.Digest(v, room)));
+    string InputsOf(AccessArmBuild build, string room)
+    {
+        if (build.View is not AccessReadArmView v) return $"not built: {build.Failure}";
+        if (!v.Cells.Contains(room)) return "the room is not in this setup";
+        _inputsWritten++;
+        return AccessSavedKey.Of(AccessRoomsReading.Text(AccessRoomsReading.Digest(v, room)));
+    }
 
     /// <summary>The model files the room's placed references name in <paramref name="v"/>, as the scene builder asks for them.</summary>
     static IEnumerable<string> ModelsOf(AccessReadArmView v, string room) =>
@@ -203,6 +228,7 @@ public sealed class AccessSavedRun
                 foreach (var n in next.GetValueOrDefault(todo.Pop()) ?? [])
                     if (!inScan.Contains(n) && seen.Add(n)) { parts[$"doors {n}"] = DoorsOf(n); todo.Push(n); }
         }
+        _outsideRead = doors.Count;
         return res;
     }
 
@@ -313,7 +339,7 @@ public sealed class AccessSavedRun
                 bool savedNow = false;
                 bool away = AccessSavedResults.Redirected(_store, room) is not null;
                 if (_stopped is null && !away)
-                    try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, KeyRooms(room).Where(r => r != room).ToList())); savedNow = true; }
+                    try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, KeyRooms(room).Where(r => r != room).ToList())); savedNow = true; _partsSaved[room] = key.Count; }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                     {
                         // a store that cannot be written never costs the verdict: the result stands, no other is tried, and the run says so once
@@ -331,6 +357,7 @@ public sealed class AccessSavedRun
         {
             var saved = ReadsBack(_hits[room].Result)!;
             byRoom[room] = saved.Uses;
+            _partsSaved[room] = _hits[room].Parts.Count;
             configuration ??= saved.Configuration;
             shapes.AddRange((saved.Configuration?.Shapes ?? []).Select(x => x with { Provider = AccessModelIdentity.ProviderIn(_comb.ModelDigest(x.Model)) }));
             res.Add(new AccessRoomReuse(room, _comb.Place(room), true, null) { Saved = true, Complete = true, Providers = _providers[room] });

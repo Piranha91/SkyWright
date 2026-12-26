@@ -25,8 +25,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// <summary>What the selected plugin does: the mark it places in Hall (at this x) and in Back, whether it cuts Back's walking ground
     /// between Back's two doors, whether it cuts Cellar's,
     /// whether it places a mark in Cellar, whether it takes away the walking ground
-    /// under the guest in Loft, and whether it gives Loft another name.</summary>
-    sealed record Selected(float? HallMark, bool BackMark, bool BackCut, bool CellarCut = false, bool CellarMark = false, bool LoftCut = false, bool LoftRenamed = false);
+    /// under the guest in Loft, whether it gives Loft another name, and whether it places a mark in Loft's east part.</summary>
+    sealed record Selected(float? HallMark, bool BackMark, bool BackCut, bool CellarCut = false, bool CellarMark = false, bool LoftCut = false, bool LoftRenamed = false, bool LoftMark = false);
 
     /// <summary>Hall's walking ground is cut in two in the master; the guest stands in the west part and is sent to a marker in the east
     /// part. Back has a door to each part, so the way is out of Hall, through Back and in again; with <paramref name="mid"/> and
@@ -34,8 +34,9 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// stands in Loft, a room that has no door at all. With <paramref name="cellar"/>, a room Cellar hangs on Back by one door, and
     /// <paramref name="oneWay"/> adds doors that lead one way only: from Cellar into Hall's east part, or outdoors from Cellar or into
     /// it, with one from outdoors into Hall's east part. Otherwise no room has a door outdoors. With
-    /// <paramref name="shut"/> Back's walking ground is cut between its two doors in the master already.</summary>
-    (string Hall, string Back, string Target, string Guest) Write(Selected sel, int mid = 0, int mid2 = 0, bool cellar = false, string oneWay = "", bool loft = false, bool shut = false)
+    /// <paramref name="shut"/> Back's walking ground is cut between its two doors in the master already, and with
+    /// <paramref name="loftSplit"/> Loft's is, with the guest in its west part.</summary>
+    (string Hall, string Back, string Target, string Guest) Write(Selected sel, int mid = 0, int mid2 = 0, bool cellar = false, string oneWay = "", bool loft = false, bool shut = false, bool loftSplit = false)
     {
         using var s = new Scene("Bw1");
         var m = s.F.Master;
@@ -110,7 +111,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
             stands = s.F.Room("Loft");
             _loft = stands.Cell.ToString();
             m.Floor(stands, 0, 0, 512, 512);
-            m.Navmesh(stands, NavShape.Grid(0, 0, 512, 512, 0, 64));
+            m.Navmesh(stands, NavShape.Grid(0, 0, 512, 512, 0, 64, loftSplit ? (x, y) => x > 320 && x < 384 : null));
         }
         var guest = m.Actor(stands, npc, new Vector3(200, 256, 0));
         var other = s.F.IdleMarker("Mark");
@@ -120,6 +121,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         if (sel.BackCut) plugin.Navmesh(back, Ground(west, east, true, toCellar));
         if (sel.LoftRenamed) plugin.Cell(stands).EditorID = "Bw1Attic";
         if (sel.LoftCut) plugin.Navmesh(stands, NavShape.Grid(0, 0, 512, 512, 0, 64, (x, y) => x < 320));
+        if (sel.LoftMark) plugin.Place(stands, other, new Vector3(450, 256, 0));
         if (sel.CellarMark) plugin.Place(below!, other, new Vector3(100, 400, 0));
         if (sel.CellarCut) plugin.Navmesh(below!, NavShape.Grid(0, 0, 512, 512, 0, 64, (x, y) => x > 192 && x < 320));
         OnDisk(s, plugin);
@@ -437,6 +439,101 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
             hits.Add(saved.Reused[hall]);
         }
         Assert.Equal([false, false, true], hits);   // the third scan has what the first one saved
+    }
+
+    /// <summary>keys.json says what each saved room's key names beyond the room, and what making the keys read: the homes of the named NPCs once
+    /// per setup, however many rooms there are, and the rest once per room and setup.</summary>
+    [Theory]
+    [InlineData("the guest's room is not scanned")]
+    [InlineData("the guest's room is scanned")]
+    [InlineData("a room beside the guest's is not scanned")]
+    public void The_file_of_keys_names_the_other_rooms_of_each_key_and_counts_what_was_read_for_them(string what)
+    {
+        bool cellar = what == "a room beside the guest's is not scanned", asked = what == "the guest's room is scanned";
+        var (hall, back, _, _) = Write(new Selected(null, false, false), loft: !cellar, cellar: cellar);
+        string[] rooms = asked ? [hall, back, _loft!] : [hall, back];
+        foreach (bool again in new[] { false, true })
+        {
+            var scan = Scan("out", Saved(["--cells", string.Join(",", rooms)]));
+            Assert.Equal(rooms.Order(), scan.Reused.Where(p => p.Value == again).Select(p => p.Key).Order());
+            var keys = Keys("out");
+            string[] Names(string room, string list) => keys["rooms"]!.AsArray().Single(r => (string?)r!["room"] == room)![list]!.AsArray().Select(x => (string)x!).ToArray();
+            int Elsewhere(string room) => (int)keys["rooms"]!.AsArray().Single(r => (string?)r!["room"] == room)!["homesElsewhere"]!;
+            Assert.Equal(rooms.Order(), keys["rooms"]!.AsArray().Select(r => (string)r!["room"]!).Order());
+            Assert.Equal(asked ? new[] { back, _loft! }.Order() : [back], Names(hall, "otherRooms").Order());
+            Assert.Equal(cellar ? [_cellar!] : asked ? [] : [_loft!], Names(hall, "doorsOf"));
+            // Back has no use named for an NPC: its key names the room judged with it alone
+            Assert.Equal(([hall], []), (Names(back, "otherRooms"), Names(back, "doorsOf")), PairComparer.Of);
+            Assert.Equal((cellar ? 0 : 1, 0), (Elsewhere(hall), Elsewhere(back)));
+            int Work(string count) => (int)keys["work"]![count]!;
+            // three setups: with the selected mod, without it, and with it as the only selected one
+            Assert.Equal((3, 3, 1, 3 * rooms.Length, asked ? 0 : 1),
+                         (Work("baseSetups"), Work("namedHomesReads"), Work("namedHomes"), Work("roomInputsWritten"), Work("roomsOutsideTheScan")));
+            foreach (string room in rooms)
+            {
+                string[] stored = StoredParts(room);
+                Assert.Equal((stored.Length, stored.Length), Parts(keys, room));
+                Assert.Equal((room == _loft ? 1 : Models) + RunParts + 3 * (1 + Names(room, "otherRooms").Length) + Names(room, "doorsOf").Length, stored.Length);
+            }
+        }
+    }
+
+    /// <summary>What a key of these rooms holds beside its rooms: the two builds, the calibration, the marker table and the options; and the
+    /// model files Hall and the rooms beside it place: Hall's floor, the floor of every other room, and the door. Loft has a floor alone.</summary>
+    const int RunParts = 5, Models = 3;
+
+    /// <summary>The first scan asks for a setup no key named yet, the mod with its masters alone: the key saved holds more parts than the one
+    /// looked up. The next scan changes nothing: it looks up the key that was saved, uses it, and counts it the same.</summary>
+    [Fact]
+    public void The_parts_of_a_saved_key_are_counted_as_saved_when_the_check_asked_for_another_setup()
+    {
+        // Loft has no door and its ground was cut before the mod, which places a marker behind the cut: only the mod with its masters alone
+        // can tell whether that marker was ever within the guest's reach
+        Write(new Selected(null, false, false, LoftMark: true), loft: true, loftSplit: true);
+        string room = _loft!;
+        var seen = new List<(int? AtLookup, int? Saved)>(); var kept = new List<string>(); var written = new List<int>();
+        foreach (bool again in new[] { false, true })
+        {
+            var scan = Scan("out", Saved(Evaluated));
+            Assert.Equal([(room, again)], scan.Reused.Select(p => (p.Key, p.Value)));
+            Assert.Contains(scan.Uses, u => u.Cell == room && u.Outcome.Kind == AccessOutcomeKind.OutOfReachWithItsMastersAlone);
+            string[] stored = StoredParts(room);
+            Assert.Equal([$"inputs ii:selmod {room}"], stored.Where(p => p.StartsWith("inputs ii:", StringComparison.Ordinal)));
+            seen.Add(Parts(Keys("out"), room)); kept.Add(string.Join("; ", stored));
+            written.Add((int)Keys("out")["work"]!["roomInputsWritten"]!);
+            Assert.Equal(stored.Length, seen[^1].Saved);
+        }
+        Assert.Equal(kept[0], kept[1]);
+        // looked up at first: five parts of the run, Loft's inputs in three setups and its one model; the setup asked for adds Loft's inputs
+        // and that model in it
+        Assert.Equal([(9, 11), (11, 11)], seen);
+        Assert.Equal([4, 4], written);   // and nothing is written twice
+    }
+
+    System.Text.Json.Nodes.JsonNode Keys(string output)
+    {
+        Assert.True(File.Exists(At(output, "keys.json")), "the scan wrote no keys.json");
+        return System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(At(output, "keys.json")))!;
+    }
+    static (int? AtLookup, int? Saved) Parts(System.Text.Json.Nodes.JsonNode keys, string room)
+    {
+        var r = keys["rooms"]!.AsArray().Single(x => (string?)x!["room"] == room)!;
+        return ((int?)r["partsAtLookup"], (int?)r["partsSaved"]);
+    }
+
+    /// <summary>The names of the parts of a room's one saved key, read from the file itself.</summary>
+    string[] StoredParts(string room)
+    {
+        string file = Assert.Single(Directory.GetFiles(AccessSavedResults.FolderOf(At(Store), room), "*.json"));
+        var body = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!["body"]!.GetValue<string>())!;
+        return body["parts"]!.AsObject().Select(p => p.Key).Order(StringComparer.Ordinal).ToArray();
+    }
+
+    sealed class PairComparer : IEqualityComparer<(string[], string[])>
+    {
+        public static readonly PairComparer Of = new();
+        public bool Equals((string[], string[]) x, (string[], string[]) y) => x.Item1.SequenceEqual(y.Item1) && x.Item2.SequenceEqual(y.Item2);
+        public int GetHashCode((string[], string[]) x) => 0;
     }
 
     /// <summary>The table of the changes put back names the change that is needed, or says why that is not told.</summary>

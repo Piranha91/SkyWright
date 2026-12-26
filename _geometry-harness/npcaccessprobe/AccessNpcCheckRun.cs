@@ -174,6 +174,11 @@ public static class AccessNpcCheckRun
                 log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "no saved result that can be read was found for it"))}"
                     + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use in it or in a room joined to it stopped at the budget)")}" : "; not saved")
                     + (r.SameAsSaved is { } same ? same ? "; the fresh result is byte-equal to the saved one" : "; THE FRESH RESULT DIFFERS FROM THE SAVED ONE" : ""));
+            // what each room's key names beyond the room and what making the keys read, counted
+            var work = saved.KeyWork; var scopes = saved.KeyScopes;
+            File.WriteAllText(Path.Combine(input.Output, "keys.json"), AccessJson.Write(new { Work = work, Rooms = scopes }));
+            log($"   keys: {work.BaseSetups} base setups; the homes of the named NPCs gone through {work.NamedHomesReads} times, {work.NamedHomes:N0} pairs of a home and a room with a use; rooms' inputs written {work.RoomInputsWritten:N0} times; "
+                + $"{work.RoomsOutsideTheScan:N0} rooms outside the scan read for their doors; {scopes.Count(s => s.OtherRooms.Count > 0):N0} rooms rest on other rooms, {scopes.Count(s => s.DoorsOf.Count > 0):N0} on doors of rooms outside the scan (keys.json)");
             if (saved.SaveProblem is { } problem) log("   " + problem);
             if (saved.StaleRemoved > 0) log($"   saved results: {(saved.StaleRemoved == 1 ? "1 temporary file a stopped run left was" : $"{saved.StaleRemoved} temporary files a stopped run left were")} removed");
             File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved\tcomplete\tsame as saved\twhy" }
