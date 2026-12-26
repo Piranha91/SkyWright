@@ -159,6 +159,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// <summary>One scan, ended without an error: its uses, and what became of each room (empty without saved results).</summary>
     (IReadOnlyList<AccessUseResult> Uses, IReadOnlyDictionary<string, bool> Reused) Scan(string output, params string[] more)
     {
+        if (output == Store) throw new ArgumentException("a scan's output is emptied first, so it cannot be the folder of saved results", nameof(output));
         if (Directory.Exists(At(output))) Directory.Delete(At(output), true);
         var start = new System.Diagnostics.ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (string a in new[] { typeof(npcaccessprobe::AccessNpcCheckRun).Assembly.Location,
@@ -190,7 +191,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     }
 
     static readonly string[] Evaluated = ["--evaluated-rooms"];
-    string[] Saved(string[] route) => [.. route, "--saved-results", At("saved")];
+    const string Store = "saved";
+    string[] Saved(string[] route) => [.. route, "--saved-results", At(Store)];
 
     /// <summary>The way out of Hall and in again is closed in Back, and nothing in Hall changes between the scans: Hall's saved answer no
     /// longer holds.</summary>
@@ -363,10 +365,12 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         foreach (bool cellarCut in new[] { false, true, false, false })
         {
             var (hall, _, target, guest) = Write(new Selected(null, false, true, CellarCut: cellarCut), cellar: true);
-            var fresh = Scan("fresh"); var saved = Scan("saved", Saved([]));
+            var fresh = Scan("fresh"); var saved = Scan("again", Saved([]));
             Assert.Equal(AccessOutcomeKind.Lost, Answer(fresh.Uses, target, guest).Kind);
             Assert.Equal(Told(fresh.Uses, hall), Told(saved.Uses, hall));
             needed.Add(Row(saved.Uses, target, guest).Needed.Count);
+            Assert.DoesNotContain(true, saved.Reused.Values);
+            Assert.True(needed.Count == 1 || Directory.EnumerateFiles(At(Store), "*.json", SearchOption.AllDirectories).Any());
         }
         Assert.Equal([1, 0, 1, 1], needed);
         // every room of this scan is joined to Hall by doors, so all are judged again with it
