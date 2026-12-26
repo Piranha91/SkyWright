@@ -683,6 +683,12 @@ TESTS += [
 ]
 
 
+def judgements(doc):
+    """A document's predicates without the measurement policy each one records."""
+    return [{**p, "OverlapEvidence": {k: v for k, v in p["OverlapEvidence"].items() if k != "Policy"}}
+            if p.get("OverlapEvidence") is not None else p for p in doc.get("Predicates") or []]
+
+
 def prepared_overlap_controls():
     """Full ingestion is the independent oracle; acquisition may change censuses but no row, predicate or query coverage."""
     L = lab()
@@ -705,7 +711,13 @@ def prepared_overlap_controls():
         oracle = docs[("off", 1)]
         for key, doc in docs.items():
             assert rows_of(doc) == rows_of(oracle), (arm, key, "changed rows")
-            assert doc.get("Predicates") == oracle.get("Predicates"), (arm, key, "changed base predicates")
+            # A re-measured predicate records the policy it was measured under, and that policy names the reader
+            # (asserted above). Everything else in it, verdict, pair, reason and inputs, must not depend on the reader.
+            for p in doc.get("Predicates") or []:
+                if p.get("OverlapEvidence") is not None:
+                    assert p["OverlapEvidence"].get("Policy") == doc["MeasurementPolicy"], (arm, key, p.get("FormKey"), "predicate policy")
+            assert judgements(doc) == judgements(oracle), (arm, key, "changed base predicates")
+            assert len(doc.get("Predicates") or []) == len(oracle.get("Predicates") or []), (arm, key, "predicate count")
             for line in ("cross-responsible actual-shape queries", "actual-surface intersection counterfactuals"):
                 assert coverage(doc, line) == coverage(oracle, line), (arm, key, line)
 
