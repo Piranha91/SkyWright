@@ -647,6 +647,25 @@ public static class AccessMeasuredSet
         return res;
     }
 
+    /// <summary>Adds to <paramref name="on"/>, the rooms on the ways from an actor's place to a target's room, the rooms of every round way
+    /// (<see cref="RoundWays"/>) of the actor's room, of the target's and of each room so found, where the doors out to them and on from
+    /// them to the target are together at most <paramref name="limit"/>. Returns the rooms of such ways that lie past the limit.</summary>
+    public static HashSet<string> AddRoundWays(HashSet<string> on, IReadOnlyDictionary<string, HashSet<string>> round, IReadOnlyDictionary<string, List<string>> adj,
+                                               IReadOnlyDictionary<string, List<string>> radj, string from, string to, int limit)
+    {
+        var past = new HashSet<string>(StringComparer.Ordinal);
+        var there = Bounded(adj, from, limit); var home = Bounded(radj, to, limit);
+        if (!there.ContainsKey(to)) return past;
+        var todo = new Queue<string>(on.Append(from).Append(to).Where(r => r != AccessDoorEdge.Outside));
+        var done = new HashSet<string>(StringComparer.Ordinal);
+        while (todo.TryDequeue(out var r))
+            if (done.Add(r))
+                foreach (var x in round.GetValueOrDefault(r) ?? [])
+                    if (there.TryGetValue(x, out int away) && home.TryGetValue(x, out int back) && away + back <= limit) { on.Add(x); todo.Enqueue(x); }
+                    else past.Add(x);
+        return past;
+    }
+
     /// <summary>Door distance from <paramref name="from"/> to every place within <paramref name="depth"/> doors over
     /// <paramref name="adj"/> (forward or reverse), the start at 0.</summary>
     public static Dictionary<string, int> Bounded(IReadOnlyDictionary<string, List<string>> adj, string from, int depth)

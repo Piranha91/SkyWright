@@ -25,10 +25,11 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     sealed record Selected(float? HallMark, bool BackMark, bool BackCut, bool CellarCut = false);
 
     /// <summary>Hall's walking ground is cut in two in the master; the guest stands in the west part and is sent to a marker in the east
-    /// part. Back has a door to each part, so the way is out of Hall, through Back and in again; with <paramref name="mid"/>, out through Mid and Back. With
+    /// part. Back has a door to each part, so the way is out of Hall, through Back and in again; with <paramref name="mid"/> and <paramref name="mid2"/>, that many rooms
+    /// more stand in a row before Back and after it. With
     /// <paramref name="cellar"/>, a room Cellar hangs on Back by one door, and <paramref name="oneWay"/> adds doors that lead one way only: from Cellar into Hall's
     /// east part, or outdoors from Cellar or into it, with one from outdoors into Hall's east part. Otherwise no room has a door outdoors.</summary>
-    (string Hall, string Back, string Target, string Guest) Write(Selected sel, bool mid = false, bool cellar = false, string oneWay = "")
+    (string Hall, string Back, string Target, string Guest) Write(Selected sel, int mid = 0, int mid2 = 0, bool cellar = false, string oneWay = "")
     {
         using var s = new Scene("Bw1");
         var m = s.F.Master;
@@ -43,17 +44,23 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
             m.LoadDoors(a, x.At, x.Yaw, x.In, b, y.At, y.Yaw, y.In);
         NavShape Ground(FixtureRef w, FixtureRef e, bool cut, FixtureRef? down = null) => (down is null ? (Func<NavShape, NavShape>)(n => n) : n => n.DoorAt(new Vector2(96, 480), down.Key))(NavShape.Grid(0, 0, 512, 512, 0, 64, cut ? (x, y) => x > 192 && x < 320 : null)
             .DoorAt(new Vector2(32, 256), w.Key).DoorAt(new Vector2(480, 256), e.Key));
-        FixtureRef hallWest, west;
-        if (mid)
+        // a row of rooms from one door to another, each entered by its west door and left by its east one
+        (FixtureRef First, FixtureRef Last) Row(FixtureRoom from, (Vector3, float, Vector3) at, int rooms, FixtureRoom to, (Vector3, float, Vector3) into)
         {
-            var between = s.F.Room("Mid");
-            m.Floor(between, 0, 0, 512, 512);
-            (hallWest, var midWest) = Join(hall, West(), between, West());
-            (var midEast, west) = Join(between, East(512), back, West());
-            m.Navmesh(between, Ground(midWest, midEast, false));
+            FixtureRef? first = null; FixtureRef? entered = null; FixtureRoom here = from;
+            for (int i = 0; i <= rooms; i++)
+            {
+                FixtureRoom? next = i == rooms ? null : s.F.Room($"Mid{from.EditorId}{i}");
+                if (next is not null) m.Floor(next, 0, 0, 512, 512);
+                var (a, b) = Join(here, i == 0 ? at : East(512), next ?? to, next is null ? into : West());
+                first ??= a;
+                if (entered is not null) m.Navmesh(here, Ground(entered, a, false));
+                (entered, here) = (b, next ?? to);
+            }
+            return (first!, entered!);
         }
-        else (hallWest, west) = Join(hall, West(), back, West());
-        var (hallEast, east) = Join(hall, East(1024), back, East(512));
+        var (hallWest, west) = Row(hall, West(), mid, back, West());
+        var (east, hallEast) = Row(back, East(512), mid2, hall, East(1024));
         FixtureRoom? below = null; FixtureRef? toCellar = null;
         if (cellar)
         {
@@ -211,11 +218,12 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// <summary>The selected mod changes nothing in Hall itself: Hall is still judged, since a walk of its own guest leads through Back,
     /// alone or after another room.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_room_is_judged_when_only_a_room_on_its_own_guests_way_out_and_back_changes(bool mid)
+    [InlineData(0, 0)]
+    [InlineData(1, 0)]
+    [InlineData(1, 1)]   // Back is two doors from Hall each way: the longest way out and back the check follows, four doors
+    public void A_room_is_judged_when_only_a_room_on_its_own_guests_way_out_and_back_changes(int mid, int mid2)
     {
-        var (hall, _, target, guest) = Write(new Selected(null, false, true), mid);
+        var (hall, _, target, guest) = Write(new Selected(null, false, true), mid, mid2);
         var all = Scan("all");
         Assert.Equal(AccessOutcomeKind.Lost, Answer(all.Uses, target, guest).Kind);
         var some = Scan("some", Evaluated);
@@ -286,6 +294,37 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var use = Answer(Scan("two", "--cells", $"{hall},{back}").Uses, target, guest);
         Assert.Equal(open ? (AccessOutcomeKind.NotAssessed, NotAssessedCode.RoomNotScanned, "Bw1Cellar") : (AccessOutcomeKind.Lost, (NotAssessedCode?)null, null),
                      (use.Kind, use.Reason?.Code, use.Reason?.Parts["place"]));
+    }
+
+    /// <summary>A way out and back of more doors than the rooms in question are searched along is not followed: when a room on it changes, Hall
+    /// is judged all the same, and the use says that the way was not followed to its end, before the change and after it.</summary>
+    [Fact]
+    public void A_way_out_and_back_past_the_door_limit_leaves_the_use_open_and_says_so()
+    {
+        var (hall, _, target, guest) = Write(new Selected(null, false, true), 5, 5);
+        var all = Answer(Scan("all").Uses, target, guest);
+        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.DoorFollowDepth), (all.Kind, all.Reason?.Code));
+        var some = Scan("some", Evaluated).Uses;
+        Assert.Contains(some, u => u.Use.Target == target && u.Use.ActorOrClass == guest);
+        Assert.Equal(AccessJson.Write(all), AccessJson.Write(Answer(some, target, guest)));
+        Scan("cold", Saved(Evaluated));
+        var again = Scan("again", Saved(Evaluated));
+        Assert.True(again.Reused[hall]);
+        Assert.Equal(AccessJson.Write(all), AccessJson.Write(Answer(again.Uses, target, guest)));
+    }
+
+    /// <summary>The rooms of a one-way ring are on the way when the doors out to them and on from them are no more than the limit.</summary>
+    [Theory]
+    [InlineData(5, "BCDE", "")]
+    [InlineData(6, "", "BCDEF")]
+    public void A_way_out_and_back_is_followed_up_to_the_door_limit(int doors, string on, string beyond)
+    {
+        string[] rooms = Enumerable.Range(0, doors).Select(i => ((char)('A' + i)).ToString()).ToArray();
+        var edges = rooms.Select((r, i) => new AccessDoorEdge(r, rooms[(i + 1) % doors], $"d{i}", null) { Far = $"f{i}" }).ToList();
+        var fwd = edges.ToDictionary(e => e.From, e => new List<string> { e.To }); var rev = edges.ToDictionary(e => e.To, e => new List<string> { e.From });
+        var found = new HashSet<string>();
+        var past = AccessMeasuredSet.AddRoundWays(found, AccessMeasuredSet.RoundWays(edges), fwd, rev, "A", "A", 2 * 2 + 1);
+        Assert.Equal((on, beyond), (string.Concat(found.Where(r => r != "A").Order()), string.Concat(past.Where(r => r != "A").Order())));
     }
 
     /// <summary>The rooms on a way out of a room by one door and back by another, over small door graphs: each door as from-to:its name, with the

@@ -21,7 +21,8 @@ public enum AccessNpcRoomReason
     ArrivalsDiffer,
     /// <summary>A use in the room is named for an actor, and a room on a way from the actor to it differs.</summary>
     OnANamedWay,
-    /// <summary>A named actor's ways to a use in the room are too many to follow, so the room is judged.</summary>
+    /// <summary>A named actor's ways to a use in the room are too many to follow, or one is too long and a room on it differs, so the room
+    /// is judged.</summary>
     WaysNotAllFollowed,
     /// <summary>Not judged: the room differs only in replaced models, and none of them differs where an NPC walks (AccessRoomScreen).</summary>
     ScreenedOut,
@@ -145,22 +146,13 @@ public sealed record AccessEvaluatedRooms
             }
             // a walk may leave a room it is in by one door and come back into another part of it by a second: the rooms of such a round
             // way are on the way too, from the actor's own room, from the target's and from every room between
-            foreach (var p in g)
-            {
-                var there = AccessMeasuredSet.Bounded(fwd, p.ActorPlace, 2 * depth + 1); var home = AccessMeasuredSet.Bounded(rev, p.TargetCell, 2 * depth + 1);
-                if (!there.ContainsKey(p.TargetCell)) continue;
-                var todo = new Queue<string>(on.Append(p.ActorPlace).Append(p.TargetCell).Where(r => r != AccessDoorEdge.Outside));
-                var done = new HashSet<string>(StringComparer.Ordinal);
-                while (todo.TryDequeue(out var r))
-                    if (done.Add(r))
-                        foreach (var x in round.GetValueOrDefault(r) ?? [])
-                            if (there.TryGetValue(x, out int out_) && home.TryGetValue(x, out int back) && out_ + back <= 2 * depth + 1) { on.Add(x); todo.Enqueue(x); }
-            }
+            var past = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var p in g) past.UnionWith(AccessMeasuredSet.AddRoundWays(on, round, fwd, rev, p.ActorPlace, p.TargetCell, 2 * depth + 1));
             on.Remove(AccessDoorEdge.Outside); on.Remove(g.Key);
             ways[g.Key] = on;
             if (npc.ContainsKey(g.Key)) continue;
             if (on.Overlaps(changed)) npc[g.Key] = AccessNpcRoomReason.OnANamedWay;
-            else if (cutAny) npc[g.Key] = AccessNpcRoomReason.WaysNotAllFollowed;
+            else if (cutAny || past.Overlaps(changed)) npc[g.Key] = AccessNpcRoomReason.WaysNotAllFollowed;
         }
         foreach (var c in closure.Cells.Keys) npc.TryAdd(c, screened.ContainsKey(c) ? AccessNpcRoomReason.ScreenedOut : AccessNpcRoomReason.PlayerOnly);
         Lap("closure and named ways");

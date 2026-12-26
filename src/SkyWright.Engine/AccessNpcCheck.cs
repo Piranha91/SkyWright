@@ -763,7 +763,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var reached = new Dictionary<string, List<IReadOnlySet<int>>>(StringComparer.Ordinal);
         bool Got(string cell, int x) => reached.TryGetValue(cell, out var l) && l.Any(s => s.Contains(x));
         var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
-        var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
+        var beyond = new List<(string Cell, IReadOnlyList<int>? Samples)>();   // no samples: a room past the door limit that was not read
         var unread = new List<(FormKey Door, string Cell)>();
         var outdoors = new List<(FormKey Door, string Cell)>();
         var noStart = new List<(FormKey Door, string Cell, Vector3 At)>();
@@ -795,7 +795,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (!g.BeforeDoor(door, here, pass).Any(Fresh)) continue;
                 // plan 13.23 (1): a door outdoors or into a room that cannot be read is an open way, never a silent skip
                 if (there is null) { outdoors.Add((door, cell)); continue; }
-                if (gt is null) { unread.Add((door, there)); continue; }
+                // past the door limit it is the limit that ends the walk, whether the room behind the door was scanned or not
+                if (gt is null) { if (!Asked(there) && depth + 1 > input.Limits.DoorFollowDepth) beyond.Add((there, null)); else unread.Add((door, there)); continue; }
                 var arrival = gt.StartAt(V(d.Arrival), pass);
                 // plan 13.28 (3), 13.30 (4): a door that brings an NPC out where no body starts is an open way, never dropped
                 // Where only the generous pass finds a place (one inside the solid that covers the arrival, whose sides the line
@@ -807,7 +808,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 else Arrive(there, arrival, depth + 1);
             }
         }
-        var stop = beyond.FirstOrDefault(b => b.Samples.Any(x => !Got(b.Cell, x)));
+        var stop = beyond.FirstOrDefault(b => b.Samples?.Any(x => !Got(b.Cell, x)) ?? !reached.ContainsKey(b.Cell));
         var stopped = stop.Cell is null ? null
             : NotAssessedReason.Of(NotAssessedCode.DoorFollowDepth, ("place", view.Name(FormKey.Factory(stop.Cell))),
                                    ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)), ("target", targetName));

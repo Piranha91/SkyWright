@@ -66,7 +66,7 @@ public sealed class AccessFootprint
         AccessNpcRoomReason.Differs => "judged: the selected mods change something in the room an NPC use is measured from",
         AccessNpcRoomReason.ArrivalsDiffer => "judged: a door brings NPCs into the room at another place, or from another room",
         AccessNpcRoomReason.OnANamedWay => "judged: a room on an actor's way to a use named for it changed",
-        AccessNpcRoomReason.WaysNotAllFollowed => "judged: the ways to a use named for an actor are too many to list, so a change on one of them cannot be ruled out",
+        AccessNpcRoomReason.WaysNotAllFollowed => "judged: the ways to a use named for an actor are too many or too long to list, so a change on one of them cannot be ruled out",
         AccessNpcRoomReason.ScreenedOut => "not judged: only replaced models differ, and none stops or carries a body differently where an NPC walks",
         _ => "not judged for NPCs: nothing its NPC uses are measured from changed; the player may no longer get to the room, which the player check has yet to measure",
     };
