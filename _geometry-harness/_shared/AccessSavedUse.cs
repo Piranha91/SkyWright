@@ -10,7 +10,7 @@ public enum AccessSavedCleaning { NotAsked, Done, AnotherScan, Failed }
 /// <para>A scan that finds no other removes the plugin readings and room results that no scan of this build can use: another build saved
 /// them, or they are damaged. It deletes only files whose names the savers themselves give (<see cref="AccessExtractStore.IsFileName"/>,
 /// <see cref="AccessSavedResults.IsFileName"/>), in the folders they use; every other file is left and listed (<see cref="NotOurs"/>).
-/// A folder or file in it that is a link to another place is never entered, measured or deleted (<see cref="Links"/>), and a scan keeps
+/// A folder or file in it that Windows marks as a link (or as another special one) is never entered, measured or deleted (<see cref="Links"/>), and a scan keeps
 /// off a folder of saved results that is itself a link: nothing behind it is opened. The model answers are left to their own cache, which keeps itself within its size.</para></summary>
 public sealed class AccessSavedUse : IDisposable
 {
@@ -227,7 +227,7 @@ public sealed class AccessSavedUse : IDisposable
     string? NoModelAnswers()
     {
         const string no = "This scan neither uses nor adds saved model answers, because";
-        return Links.FirstOrDefault(OfModels) is { } link ? $"{no} {link} is a link."
+        return Links.FirstOrDefault(OfModels) is { } link ? $"{no} {link} {AccessSavedFile.Kind(link)}."
              : Bytes is null ? $"{no} the saved results folder {_dir} could not be looked through for links ({SizeWhy}); check that it can be read."
              : AccessSavedFile.Redirected(_dir, Answers) is { } why ? $"{no} {why}; check that it is an ordinary folder that can be read." : null;
     }
@@ -259,12 +259,12 @@ public sealed class AccessSavedUse : IDisposable
         if (Off is null)
         {
             Measure();
-            string but = Links.Count > 0 ? ", the links named here left out" : "";
+            string but = Links.Count > 0 ? ", not counting what is named here as left out" : "";
             told.Insert(0, Bytes is { } b ? $"When this scan ended, the files in the saved results folder {_dir} took {Size(b)}{but}." : $"When this scan ended, the size of the saved results folder {_dir} could not be read ({SizeWhy}).");
         }
         var (bytes, links, why) = SizeOf(prepared);
         told.Insert(1, bytes is null && why is null ? $"There are no prepared plugins in {prepared}: the folder is not there."
-                     : bytes is { } p ? $"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took {Size(p)}{(links == 0 ? "" : links == 1 ? ", not counting 1 link to another place" : $", not counting {links:N0} links to other places")}."
+                     : bytes is { } p ? $"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took {Size(p)}{(links == 0 ? "" : links == 1 ? ", not counting 1 link or special file" : $", not counting {links:N0} links or special files")}."
                                       : $"When this scan ended, the size of the prepared plugins folder {prepared}, which other scans use too, could not be read ({why}).");
         return told;
     }
@@ -278,7 +278,7 @@ public sealed class AccessSavedUse : IDisposable
         try
         {
             var at = File.GetAttributes(folder);
-            if (at.HasFlag(FileAttributes.ReparsePoint)) return (null, 0, "it is a link to another place and was left alone");
+            if (at.HasFlag(FileAttributes.ReparsePoint)) return (null, 0, $"it {AccessSavedFile.Kind(folder)} and was left alone");
             if (!at.HasFlag(FileAttributes.Directory)) return (null, 0, "a file stands where the folder should be");
             long bytes = 0; int links = 0;
             void Walk(DirectoryInfo d)
@@ -294,7 +294,7 @@ public sealed class AccessSavedUse : IDisposable
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return (null, 0, null); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, 0, ex.Message.TrimEnd('.')); }
     }
-    string Now() => Bytes is { } b ? $"Results are saved in {_dir}, which holds {(Links.Count > 0 ? $"{b / 1e6:N1} MB apart from the links named here" : b == 0 ? "no saved results" : $"{b / 1e6:N1} MB")}." : $"Results are saved in {_dir}, whose size could not be read ({SizeWhy}).";
+    string Now() => Bytes is { } b ? $"Results are saved in {_dir}, which holds {(Links.Count > 0 ? $"{b / 1e6:N1} MB, not counting what is named here as left out" : b == 0 ? "no saved results" : $"{b / 1e6:N1} MB")}." : $"Results are saved in {_dir}, whose size could not be read ({SizeWhy}).";
 
     IEnumerable<string> Told()
     {
@@ -305,7 +305,7 @@ public sealed class AccessSavedUse : IDisposable
         if (NotOurs.Count > 0) yield return $"SkyWright did not recognize {(Bytes is null ? "at least " : "")}{(NotOurs.Count == 1 ? $"1 file in the saved results folder and left it: {NotOurs[0]}" : $"{NotOurs.Count:N0} files in the saved results folder and left them, the first {NotOurs[0]}")}.";
         foreach (var l in Links)
         {
-            yield return $"{l} is a link to another place, so it was left out.";
+            yield return $"{l} {AccessSavedFile.Kind(l)}, so it was left out.";
             if (Cost(l) is { } cost) yield return cost;
         }
         if (NoModelAnswers() is { } no) yield return no;

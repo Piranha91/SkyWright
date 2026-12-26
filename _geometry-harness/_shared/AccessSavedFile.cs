@@ -21,8 +21,18 @@ public static class AccessSavedFile
     /// may hold both: they are then taken for one, so that a link among them counts for either.</summary>
     public static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether a file or folder is a link to another place (a symbolic link or a junction).</summary>
+    /// <summary>Whether a file or folder is not to be followed: Windows marks links (symbolic links, junctions) as reparse points, and other
+    /// special files and folders too. The mark alone is asked for; <see cref="Kind"/> says which of the two it is.</summary>
     public static bool IsLink(FileSystemInfo f) => f.Attributes.HasFlag(FileAttributes.ReparsePoint);
+
+    /// <summary>What a file or folder that <see cref="IsLink"/> names is, for a sentence that starts with its path: a link only when Windows
+    /// gives the place it leads to.</summary>
+    public static string Kind(string path)
+    {
+        string? to = null;
+        try { to = new FileInfo(path).LinkTarget; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return to is not null ? "is a link to another place" : "is not an ordinary file or folder (Windows marks it as a reparse point)";
+    }
 
     /// <summary>Whether <paramref name="path"/> leads out of the store at <paramref name="root"/>: the one owner of that question, asked by
     /// everything that reads, writes, measures or removes a saved file before it touches one. The root, the file and every folder
@@ -34,7 +44,7 @@ public static class AccessSavedFile
         for (string? at = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); ; at = Path.GetDirectoryName(at))
         {
             if (at is null) throw new ArgumentException($"{path} is not in {root}.", nameof(path));
-            try { if (File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint)) return $"{at} is a link to another place and was left alone"; }
+            try { if (File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint)) return $"{at} {Kind(at)} and was left alone"; }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"{at} could not be looked at: {ex.Message.TrimEnd('.')}"; }
             if (at.Equals(root, StringComparison.OrdinalIgnoreCase)) return null;

@@ -236,7 +236,7 @@ public sealed class AccessSavedUseTests : IDisposable
         if (plugins) { Assert.Equal((1, 0), (reads.Reads, reads.Saved)); Assert.Contains($"{at} is a link to another place and was left alone", reads.SaveProblem); }
         Assert.Contains(room ? $"This scan neither uses nor saves results in {at}, so if it checks that room it judges it afresh."
             : plugins ? $"This scan neither uses nor saves plugin readings in {at}, so it reads the plugins themselves."
-            : models ? $"This scan neither uses nor adds saved model answers, because {at} is a link."
+            : models ? $"This scan neither uses nor adds saved model answers, because {at} is a link to another place."
             : $"The list of room results a clean-up has looked at is neither read from {at} nor saved there. When this folder can be cleaned up, SkyWright must check each saved room result; this scan tried to open 2.", use.Lines());
         Assert.True(new DirectoryInfo(at).Attributes.HasFlag(FileAttributes.ReparsePoint), "the link was replaced");
     }
@@ -266,7 +266,7 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Equal((true, true, true, false), Scan(Dir, use, out _, out _));
         Assert.Equal(before, Whole(Outside));
         Assert.Null(use.ModelAnswers());
-        Assert.Contains($"This scan neither uses nor adds saved model answers, because {at} is a link.", use.Lines());
+        Assert.Contains($"This scan neither uses nor adds saved model answers, because {at} is a link to another place.", use.Lines());
         Assert.Empty(use.NotOurs);
     }
 
@@ -322,6 +322,125 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.EndsWith("); the room is judged afresh.", found.Why);
         Assert.Equal(new AccessSavedLookup(null, null), AccessSavedResults.Find(Dir, Den, "Den", Key("new")));
     }
+
+    /// <summary>Make a file one that Windows marks as a link is marked (a reparse point), of a kind of this test's own: a symbolic link to a file
+    /// needs a right this account may lack, and SkyWright asks for the mark alone. The kind leads nowhere, so opening the file fails.</summary>
+    static void Mark(string file)
+    {
+        using var h = CreateFile(file, 0x40000000, 0, 0, 3, 0x02200000, 0);   // write; the file itself, not where it leads
+        Assert.False(h.IsInvalid, "the file could not be opened to be marked, so this case did not run");
+        var buffer = new byte[8 + 16 + 4];
+        BitConverter.GetBytes(0x20001234u).CopyTo(buffer, 0); BitConverter.GetBytes((ushort)4).CopyTo(buffer, 4);
+        new Guid("6f1d3c52-8f0e-4b57-9c36-1f7f5a4f2f11").ToByteArray().CopyTo(buffer, 8);
+        Assert.True(DeviceIoControl(h, 0x000900A4, buffer, buffer.Length, 0, 0, out _, 0),
+            $"the file could not be marked (error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}), so this case did not run");
+    }
+
+    /// <summary>Take the mark off again: what the file held is still in it, and can be read.</summary>
+    static void Unmark(string file)
+    {
+        using var h = CreateFile(file, 0x40000000, 0, 0, 3, 0x02200000, 0);
+        var buffer = new byte[8 + 16];
+        BitConverter.GetBytes(0x20001234u).CopyTo(buffer, 0);
+        new Guid("6f1d3c52-8f0e-4b57-9c36-1f7f5a4f2f11").ToByteArray().CopyTo(buffer, 8);
+        Assert.True(DeviceIoControl(h, 0x000900AC, buffer, buffer.Length, 0, 0, out _, 0), "the mark could not be taken off");
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, nint security, uint how, uint flags, nint template);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle file, uint code, byte[] data, int size, nint result, int resultSize, out int returned, nint overlapped);
+
+    static string FileOf(string dir, string role) => role switch
+    {
+        "room" => Assert.Single(Directory.GetFiles(AccessSavedResults.FolderOf(dir, Hall))),
+        "plugin" => Assert.Single(Directory.GetFiles(Path.Combine(dir, "plugins"), "*.extract", SearchOption.AllDirectories)),
+        "model" => Assert.Single(Directory.GetFiles(Path.Combine(dir, "models"), "*.bin", SearchOption.AllDirectories)),
+        "lease" => Assert.Single(Directory.GetFiles(Path.Combine(dir, "models"), ".writer", SearchOption.AllDirectories)),
+        _ => Path.Combine(dir, role),
+    };
+
+    /// <summary>A saved FILE that bears the mark of a link: it is not read, written, replaced or removed, what was not used is said, it is not
+    /// called a link to another place, which it is not, and the rest of the store is used as ever.</summary>
+    [Theory]
+    [InlineData("room")]
+    [InlineData("plugin")]
+    [InlineData("model")]
+    [InlineData("lease")]
+    [InlineData(AccessSavedUse.CleanedName)]
+    public void A_scan_neither_reads_nor_writes_a_saved_file_marked_as_a_link(string role)
+    {
+        using (var first = Take("new")) Scan(Dir, first, out _, out _);
+        using (var second = Take("new")) Assert.Equal((true, true, true, true), Scan(Dir, second, out _, out _));
+        string at = FileOf(Dir, role);
+        if (role == "lease") foreach (var bin in Directory.GetFiles(Path.Combine(Dir, "models"), "*.bin", SearchOption.AllDirectories)) File.Delete(bin);   // so that a scan would write there
+        byte[] held = File.ReadAllBytes(at);
+        Mark(at);
+        Assert.True(File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint));
+        Assert.ThrowsAny<IOException>(() => File.ReadAllBytes(at));   // reading it would be seen
+        var written = File.GetLastWriteTimeUtc(at);
+        using (var use = Take("new"))
+        {
+            Assert.Null(use.Off);
+            Assert.Equal([at], use.Links);
+            Assert.Empty(use.Problems);
+            var got = Scan(Dir, use, out var reads, out var why);
+            Assert.Equal((role != "room", true, role != "plugin", role is not ("model" or "lease")), got);
+            string said = $"{at} is not an ordinary file or folder (Windows marks it as a reparse point)";
+            Assert.Contains(said + ", so it was left out.", use.Lines());
+            Assert.DoesNotContain(use.Lines(), l => l.Contains("is a link", StringComparison.Ordinal));
+            if (role == "room") Assert.Contains(said + " and was left alone", why);
+            if (role == "plugin") Assert.Contains(said + " and was left alone", reads.SaveProblem);
+            if (role is "model" or "lease") Assert.Contains($"This scan neither uses nor adds saved model answers, because {said}.", use.Lines());
+            if (role == AccessSavedUse.CleanedName) Assert.Equal(2, use.RoomResultsRead);
+        }
+        Assert.True(File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint), "the marked file was replaced");
+        Assert.Equal(written, File.GetLastWriteTimeUtc(at));
+        Unmark(at);
+        Assert.Equal(held, File.ReadAllBytes(at));
+    }
+
+    /// <summary>Another build's files that bear the mark are not removed, and an in-use file that does keeps the scan off.</summary>
+    [Fact]
+    public void A_marked_file_is_not_removed_and_a_marked_place_is_not_taken()
+    {
+        string old = Put(Dir, $"plugins/{Old}/{Reading}"), room = SaveRoom(Dir, Hall, "old"), gone = SaveRoom(Dir, Den, "old");
+        Mark(old); Mark(room);
+        using (var use = CleanedByNew(gone)) Assert.Equal(new[] { old, room }.Order(), use.Links.Order());
+        string place = Path.Combine(Dir, AccessSavedUse.UseName);
+        Mark(place);
+        using var off = Take("new");
+        Assert.Equal($"The saved results in {Dir} were not used or measured, because {place} is not an ordinary file or folder (Windows marks it as a reparse point) and was left alone; check that it is an ordinary file that can be read and written.", off.Off);
+    }
+
+    /// <summary>A second name of one file (a hard link) is no link to Windows: the file is there. What a scan saves or removes is the name in the
+    /// store; the file under its other name keeps every byte, also where a scan replaces a damaged result.</summary>
+    [Theory]
+    [InlineData("whole")]
+    [InlineData("cut")]
+    [InlineData("old")]
+    public void A_scan_never_changes_a_file_that_has_a_second_name_outside_the_store(string held)
+    {
+        using (var first = Take("new")) Scan(Dir, first, out _, out _);
+        var inside = Files(Dir);
+        if (held == "cut") foreach (var f in inside) if (!f.EndsWith(".writer", StringComparison.Ordinal) && Path.GetFileName(f) != AccessSavedUse.UseName) File.WriteAllText(f, "cut");
+        string[] old = held == "old" ? [Put(Dir, $"plugins/{Old}/{Reading}"), SaveRoom(Dir, Hall, "old"), Put(Dir, $"models/{Old}/motion-v2/B/{Hex('B', 64)}.bin")] : [];
+        Directory.CreateDirectory(Outside);
+        foreach (var f in inside.Concat(old)) Assert.True(CreateHardLink(Path.Combine(Outside, f[(Dir.Length + 1)..].Replace('\\', '+')), f, 0), "the second name could not be made, so this case did not run");
+        foreach (var f in Files(Outside)) File.SetLastWriteTimeUtc(f, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        var before = Whole(Outside);
+        using (var use = Take("new"))
+        {
+            Assert.Empty(use.Links);
+            bool again = held != "cut";
+            Assert.Equal((again, again, again, again), Scan(Dir, use, out _, out _));
+            Assert.All(old, f => Assert.False(File.Exists(f), f + " stayed"));
+        }
+        Assert.Equal(before, Whole(Outside));
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateHardLink(string name, string existing, nint security);
 
     sealed class CombinatorialLinksAttribute : Xunit.Sdk.DataAttribute
     {
@@ -601,10 +720,10 @@ public sealed class AccessSavedUseTests : IDisposable
         File.WriteAllBytes(Put(prepared, "s1/a.swr"), new byte[40_960_000]);
         File.WriteAllBytes(Put(Outside, "b.swr"), new byte[9_000_000]);
         Link(Path.Combine(prepared, "away"), Outside);
-        Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took 2.3 MB.", $"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took 41.0 MB, not counting 1 link to another place."], use.Ended(prepared).Take(2));
+        Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took 2.3 MB.", $"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took 41.0 MB, not counting 1 link or special file."], use.Ended(prepared).Take(2));
         File.WriteAllBytes(Put(prepared, "README.txt"), new byte[1_000_000]);   // whoever put it there, it is in the folder
         Link(Path.Combine(prepared, "s1", "off"), Outside);
-        Assert.Equal($"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took 42.0 MB, not counting 2 links to other places.", use.Ended(prepared)[1]);
+        Assert.Equal($"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took 42.0 MB, not counting 2 links or special files.", use.Ended(prepared)[1]);
         Put(Dir, "notes.txt");
         Assert.Contains($"When this scan ended, the files in the saved results folder {Dir} took 2.3 MB.", use.Ended(prepared));
     }
