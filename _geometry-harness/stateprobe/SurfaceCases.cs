@@ -120,8 +120,8 @@ static class SurfaceCases
             RepeatPair(true, false, false, contact);
             RepeatPair(true, false, true, contact);
             RepeatPair(false, false, false, contact);
+            RepeatPair(false, true, false, contact);
         }
-        RepeatPair(false, true, false, false);
         void Check(string label, bool? left, bool? right, bool joint, StateVerdict expected, bool arch = false, bool missing = false)
         {
             TriangleSoup Model(FormKey b) => b == big ? arch ? bridge : beam : arch ? barrel : table;

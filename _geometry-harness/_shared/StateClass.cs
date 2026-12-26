@@ -255,7 +255,7 @@ public sealed class StateEvaluator
         if (!a.Resolved || !b.Resolved || !Switches.Baseline(host).Resolved || !Switches.Baseline(item).Resolved)
             return (PhysicalState.Unmeasured, "a switch or its parent is unresolved");
         if (!a.Enabled || !b.Enabled)
-            return (PhysicalState.Unmeasured, "the two objects were not both enabled for this measurement");
+            return (PhysicalState.Gone, "the two objects are not both there under this condition");
         var hs = Index.History.Of(host)!;
         var ds = Index.History.Of(item)!;
         if (hs[^1].Space != ds[^1].Space)
