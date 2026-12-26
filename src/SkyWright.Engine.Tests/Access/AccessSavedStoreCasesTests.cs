@@ -14,7 +14,7 @@ public class AccessSavedStoreCasesTests
 
     static Dictionary<string, string> Parts() => new(StringComparer.Ordinal)
     {
-        [$"inputs combined {Room}"] = AccessSavedKey.Of("room 013A78 ... chair at (10, 20, 0)"),
+        ["inputs>combined>" + Room] = AccessSavedKey.Of("room 013A78 ... chair at (10, 20, 0)"),
         ["calibration"] = AccessSavedKey.Of("calibration v1"),
     };
 
@@ -183,7 +183,7 @@ public class AccessSavedStoreCasesTests
 
     /// <summary>A result of another key: this one but for <paramref name="part"/>, so a refusal that names the part names the file it was read from.</summary>
     static AccessSavedRoom Other(string part) => Saved("[\"other\"]") with { Parts = new Dictionary<string, string>(Parts()) { [part] = AccessSavedKey.Of("changed") } };
-    static readonly string Inputs = $"inputs combined {Room}";
+    static readonly string Inputs = "inputs>combined>" + Room;
 
     /// <summary>What a lookup says of a result does not depend on when it was put in place: before the lookup, or by another scan
     /// between the lookup's two looks at the folder (the key's own file, then the room's other results). It is used, or refused with
@@ -196,10 +196,10 @@ public class AccessSavedStoreCasesTests
     [InlineData("another room inside", true, "could not be used (its file belongs to another room or key); the room is judged afresh.")]
     [InlineData("not complete", false, "could not be used (its check, or that of a room joined to it, did not finish every use); the room is judged afresh.")]
     [InlineData("not complete", true, "could not be used (its check, or that of a room joined to it, did not finish every use); the room is judged afresh.")]
-    [InlineData("another key", false, "was made with another calibration, so the room is judged afresh.")]
-    [InlineData("another key", true, "was made with another calibration, so the room is judged afresh.")]
-    [InlineData("another key, written earlier", false, "was made with another inputs combined 013A78:Skyrim.esm, so the room is judged afresh.")]
-    [InlineData("another key, written earlier", true, "was made with another inputs combined 013A78:Skyrim.esm, so the room is judged afresh.")]
+    [InlineData("another key", false, "again because the check's measured limits changed.")]
+    [InlineData("another key", true, "again because the check's measured limits changed.")]
+    [InlineData("another key, written earlier", false, "again because what the mods place in this room changed.")]
+    [InlineData("another key, written earlier", true, "again because what the mods place in this room changed.")]
     public void A_result_put_in_place_before_or_during_a_lookup_is_judged_the_same_way(string what, bool during, string? refusal)
     {
         using var d = new Dir();
@@ -216,7 +216,7 @@ public class AccessSavedStoreCasesTests
         if (!during) Publish(d.Path, result, minutes);
         var found = AccessSavedResults.Find(d.Path, Room, Place, new AccessSavedKey(Parts()), () => { looked = true; if (during) Publish(d.Path, result, minutes); });
         Assert.Equal(during || what.StartsWith("another key", StringComparison.Ordinal), looked);   // the key's own file is looked for first
-        Assert.Equal(refusal is null ? null : (refusal.StartsWith("was made", StringComparison.Ordinal) ? $"The most recent saved result of {Place} ({Room}) that this scan could read " : $"The saved result of {Place} ({Room}) ") + refusal, found.Why);
+        Assert.Equal(refusal is null ? null : (refusal.StartsWith("again", StringComparison.Ordinal) ? $"SkyWright checked {Place} ({Room}) " : $"The saved result of {Place} ({Room}) ") + refusal, found.Why);
         Assert.Equal(refusal is null ? "[\"mine\"]" : null, found.Hit?.Result);
     }
 

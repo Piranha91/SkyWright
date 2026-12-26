@@ -178,11 +178,12 @@ public static class AccessNpcCheckRun
             var work = saved.KeyWork; var scopes = saved.KeyScopes;
             File.WriteAllText(Path.Combine(input.Output, "keys.json"), AccessJson.Write(new { Work = work, Rooms = scopes }));
             log($"   keys: {work.BaseSetups} base setups; the homes of the named NPCs gone through {work.NamedHomesReads} times, {work.NamedHomes:N0} pairs of a home and a room with a use; rooms' inputs written {work.RoomInputsWritten:N0} times; "
-                + $"{work.RoomsOutsideTheScan:N0} rooms outside the scan read for their doors; {scopes.Count(s => s.OtherRooms.Count > 0):N0} rooms rest on other rooms, {scopes.Count(s => s.DoorsOf.Count > 0):N0} on doors of rooms outside the scan (keys.json)");
+                + $"{work.RoomsOutsideTheScan:N0} rooms outside the scan read for their doors; {scopes.Count(s => s.OtherRooms.Count > 0):N0} rooms rest on other rooms, {scopes.Count(s => s.DoorsOf.Count > 0):N0} on doors of rooms outside the scan, {scopes.Count(s => (s.EveryRoomSaved ?? s.EveryRoomAtLookup).Count > 0):N0} on every room this scan reads{string.Concat(scopes.SelectMany(s => s.EveryRoomSaved ?? s.EveryRoomAtLookup).GroupBy(x => x).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $" ({g.Key}: {g.Count():N0})"))}, of {work.RoomsWithANamedUse:N0} with a use named for an NPC; {work.DoorListsRead:N0} rooms' doors read, one setup at a time; {work.RoomsWithoutAKey:N0} rooms without a key (keys.json)");
             if (saved.SaveProblem is { } problem) log("   " + problem);
+            foreach (var none in saved.RoomsWithoutAKey) log("   " + none);
             if (saved.StaleRemoved > 0) log($"   saved results: {(saved.StaleRemoved == 1 ? "1 temporary file a stopped run left was" : $"{saved.StaleRemoved} temporary files a stopped run left were")} removed");
-            File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved\tcomplete\tsame as saved\twhy" }
-                .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Saved}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}")));
+            File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved\tcomplete\tsame as saved\twhy\tkey parts that changed" }
+                .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Saved}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}\t{r.Changed ?? "-"}")));
         }
         if (input.ScreenCoverage) return Coverage(input, source, calibration, footprint!, result, total, log);
         string answers = AccessSavedKey.Of(AccessSavedRun.Answers(result));

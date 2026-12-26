@@ -94,6 +94,8 @@ public class AccessSavedRunTests
         /// <summary>The uses as a scan without saved results gives them.</summary>
         public IReadOnlyList<AccessUseResult> FreshUses { get; init; } = [];
         public AccessRoomReuse Of(string room) => Rooms.Single(r => r.Room == room);
+        public IReadOnlyList<string> WithoutAKey { get; init; } = [];
+        public int WithoutAKeyCounted { get; init; }
     }
 
     /// <summary>One run of the check over the saved results in <paramref name="store"/>, and the check's own answers on the same
@@ -101,14 +103,14 @@ public class AccessSavedRunTests
     static Ran Go(Fixture f, IReadOnlyList<FixturePlugin> order, string store, AccessRunParts? parts = null, bool verify = false,
                   Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
                   IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null, Action? during = null,
-                  Func<string, int, string?>? refused = null)
+                  Func<string, int, string?>? refused = null, Func<string, string>? label = null)
     {
         var s = f.S;
         var fixture = s.Input(Cal.Test, order);
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
                                          new AccessArmRef(AccessArms.Combined, "candidate.json"),
-                                         selected.Select(p => new AccessArmSelectionMod(p.FileName, [p.FileName], [])).ToList());
+                                         selected.Select(p => new AccessArmSelectionMod(label?.Invoke(p.FileName) ?? p.FileName, [p.FileName], [])).ToList());
         var (table, _) = PrimitiveSolidity.ReadFile(Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"));
         AccessRealScenes Source()
         {
@@ -122,9 +124,68 @@ public class AccessSavedRunTests
         var input = fixture with { Scenes = source, Arms = source.Selection };
         var (result, rooms) = run.Finish(() => { during?.Invoke(); return fail ? throw new IOException("the check failed")
                                                        : NpcAccessCheck.Run(input, new NpcAccessOptions { Budget = budget }); });
+        Assert.All(rooms, r => AccessSavedResultsTests.Plain(r.Why));
         var other = Source();
         var without = NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection });
-        return new Ran(result, rooms, AccessSavedRun.Answers(without), run.SaveProblem) { FreshUses = without.Uses, Setups = source.Log.Select(l => (l.Arm, l.How)).ToList() };
+        return new Ran(result, rooms, AccessSavedRun.Answers(without), run.SaveProblem) { WithoutAKey = run.RoomsWithoutAKey, WithoutAKeyCounted = run.KeyWork.RoomsWithoutAKey, FreshUses = without.Uses, Setups = source.Log.Select(l => (l.Arm, l.How)).ToList() };
+    }
+
+    /// <summary>A mod's label and a record's model path hold any text, the characters that part a key's name among it: the results are saved
+    /// and used again, and the names in the key give the label and the path as they are.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Any_text_in_a_mods_label_or_in_a_models_path_is_saved_and_reused(bool inLabel)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        const string label = "Town > interiors | 50%";
+        string path = "";
+        if (!inLabel)
+        {
+            f.Sel.Place(f.Den, f.S.F.StaticOf("Odd>name%003E", new FixtureMesh([new FixtureBox(new(-8, -8, 0), new(8, 8, 8), "Static")], [])), new Vector3(60, 60, 0));
+            path = Assert.Single(Scenes(f, [f.S.F.Master, f.Sel])(f.DenKey), p => p.Contains('>'));
+        }
+        var order = new[] { f.S.F.Master, f.Sel };
+        Func<string, string>? named = inLabel ? _ => label : null;
+        var first = Go(f, order, store, label: named);
+        Assert.All(first.Rooms, r => { Assert.True(r.Saved && r.Complete); Assert.Null(r.Why); });
+        Assert.Empty(first.WithoutAKey);
+        var parts = AccessSavedResults.LatestParts(store, f.DenKey)!.Select(AccessKeyPart.Read).ToList();
+        if (inLabel) Assert.Contains(new(AccessKeyPart.Inputs, AccessPreviousState.ModsOwnArm(label).Key, f.DenKey), parts);
+        else Assert.Contains(new(AccessKeyPart.Model, null, path), parts);
+        var second = Go(f, order, store, label: named);
+        Assert.All(second.Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
+        Assert.Equal((first.Fresh, first.Fresh), (AccessSavedRun.Answers(first.Result), AccessSavedRun.Answers(second.Result)));
+    }
+
+    /// <summary>What fails while one room's key is made costs that room's saving alone: the check goes on, the room's row says in one sentence
+    /// that its result was not saved and why, the other room is saved and used again, and every answer is that of a scan without saved
+    /// results. When the failure is over, the room is saved too.</summary>
+    [Fact]
+    public void A_room_whose_key_cannot_be_made_is_not_saved_and_the_others_are()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        f.Sel.Place(f.Den, f.S.F.BoxStatic(new(33, 33, 33)), new Vector3(60, 60, 0));
+        var order = new[] { f.S.F.Master, f.Sel };
+        var scenes = Scenes(f, order);
+        string path = Assert.Single(scenes(f.DenKey).Except(scenes(f.HallKey), StringComparer.OrdinalIgnoreCase), p => p.Contains("33x33x33", StringComparison.Ordinal));
+        bool Fails(string m) => m.Equals(path, StringComparison.OrdinalIgnoreCase) ? throw new InvalidDataException("the forced failure\r\nof one model.") : false;
+        foreach (bool hallReused in new[] { false, true })
+        {
+            var ran = Go(f, order, store, changed: Fails);
+            Assert.Equal(ran.Fresh, AccessSavedRun.Answers(ran.Result));
+            Assert.Equal((hallReused, true), (ran.Of(f.HallKey).Reused, ran.Of(f.HallKey).Saved));
+            string why = $"The result of {ran.Of(f.DenKey).Place} ({f.DenKey}) was not saved, because what the mods place in it could not be read (the forced failure of one model); it is checked again in the next scan.";
+            Assert.Equal((false, false, why), (ran.Of(f.DenKey).Reused, ran.Of(f.DenKey).Saved, ran.Of(f.DenKey).Why));
+            Assert.Equal([why], ran.WithoutAKey);
+            Assert.Equal((1, (string?)null), (ran.WithoutAKeyCounted, ran.SaveProblem));
+            Assert.Null(AccessSavedResults.LatestParts(store, f.DenKey));
+        }
+        var mended = Go(f, order, store);
+        Assert.Equal((true, false, true, 0), (mended.Of(f.HallKey).Reused, mended.Of(f.DenKey).Reused, mended.Of(f.DenKey).Saved, mended.WithoutAKeyCounted));
+        Assert.All(Go(f, order, store).Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
     }
 
     /// <summary>A store folder of its own, removed after the test.</summary>
@@ -244,8 +305,8 @@ public class AccessSavedRunTests
 
         var moved = Go(f, [f.S.F.Master, f.Sel, f.Later], store);
         Assert.False(moved.Of(f.HallKey).Reused);
-        Assert.Contains($"inputs {AccessArms.Combined} {f.HallKey}", moved.Of(f.HallKey).Why);
-        Assert.DoesNotContain(f.DenKey, moved.Of(f.HallKey).Why);
+        Assert.Contains($"inputs>{AccessArms.Combined}>{f.HallKey}", moved.Of(f.HallKey).Changed);
+        Assert.DoesNotContain(f.DenKey, moved.Of(f.HallKey).Changed);
         Assert.True(moved.Of(f.DenKey).Reused, $"Den was judged again: {moved.Of(f.DenKey).Why}");
         Assert.Equal(moved.Fresh, AccessSavedRun.Answers(moved.Result));
 
@@ -269,7 +330,7 @@ public class AccessSavedRunTests
         var run = Go(b, [b.S.F.Master, b.Sel], store);
         Assert.True(run.Of(hall).Reused, $"Hall was judged again: {run.Of(hall).Why}");
         Assert.False(run.Of(den).Reused);
-        Assert.Contains($"inputs {AccessArms.Combined} {den}", run.Of(den).Why);
+        Assert.Contains($"inputs>{AccessArms.Combined}>{den}", run.Of(den).Changed);
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
     }
 
@@ -286,7 +347,7 @@ public class AccessSavedRunTests
         // a model file Hall's scene reads, as the scene builder names it; the rooms whose scenes read it are the rooms it may change
         var scenes = Scenes(f, order);
         string path = scenes(f.HallKey).First();
-        string model = "model " + path;
+        string model = "model>>" + path;
         var naming = new[] { f.HallKey, f.DenKey }.Where(r => part != "model" || scenes(r).Contains(path, StringComparer.OrdinalIgnoreCase)).ToHashSet();
         var run = part switch
         {
@@ -296,7 +357,7 @@ public class AccessSavedRunTests
         };
         string named = part == "model" ? model : part;
         foreach (var r in run.Rooms)
-            if (naming.Contains(r.Room)) { Assert.False(r.Reused, $"{r.Place} was reused after its {named} changed"); Assert.Contains(named, r.Why); }
+            if (naming.Contains(r.Room)) { Assert.False(r.Reused, $"{r.Place} was reused after its {named} changed"); Assert.Contains(named, r.Changed); }
             else Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}");
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
     }
@@ -417,7 +478,7 @@ public class AccessSavedRunTests
         bool Is(string m) => string.Equals(m, path, StringComparison.OrdinalIgnoreCase);
         var run = Go(f, order, store, provider: m => Is(m) ? "AnotherMod" : null, changed: otherBytes ? Is : null);
         foreach (var r in run.Rooms)
-            if (otherBytes && scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)) { Assert.False(r.Reused, $"{r.Place} was reused with its model from another mod"); Assert.Contains("model " + path, r.Why); }
+            if (otherBytes && scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)) { Assert.False(r.Reused, $"{r.Place} was reused with its model from another mod"); Assert.Contains("model>>" + path, r.Changed); }
             else Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}");
         Assert.All(run.Rooms.Where(r => scenes(r.Room).Contains(path, StringComparer.OrdinalIgnoreCase)),
                    r => Assert.Equal("AnotherMod", r.Providers.Single(p => p.Key.Equals($"{AccessArms.Combined} {path}", StringComparison.OrdinalIgnoreCase)).Value));
@@ -443,7 +504,7 @@ public class AccessSavedRunTests
         var run = Go(f, [f.S.F.Master, f.Sel, f.Later], store, ways: ways);
         Assert.False(run.Of(f.HallKey).Reused);
         Assert.Equal(denReused, run.Of(f.DenKey).Reused);
-        if (!denReused) Assert.Contains(given == "Hall" ? $"inputs {AccessArms.Combined} {f.HallKey}" : f.HallKey, run.Of(f.DenKey).Why);
+        if (!denReused) Assert.Contains(given == "Hall" ? $"inputs>{AccessArms.Combined}>{f.HallKey}" : f.HallKey, $"{run.Of(f.DenKey).Why} | {run.Of(f.DenKey).Changed}");
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
     }
 
@@ -522,7 +583,7 @@ public class AccessSavedRunTests
         using var store = new StoreDir();
         var first = Go(f, order, store);
         var parts = AccessSavedResults.LatestParts(store, f.HallKey)!;
-        Assert.Contains(parts, p => p.StartsWith("inputs i:", StringComparison.Ordinal) && p.Contains("strip", StringComparison.OrdinalIgnoreCase) && p.Contains("skin", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(parts, p => p.StartsWith("inputs>i:", StringComparison.Ordinal) && p.Contains("strip", StringComparison.OrdinalIgnoreCase) && p.Contains("skin", StringComparison.OrdinalIgnoreCase));
         var again = Go(f, order, store);
         // the hall holds a lost use, so it is judged in every run; the other room is reused
         Assert.False(again.Of(f.HallKey).Reused);
@@ -531,9 +592,9 @@ public class AccessSavedRunTests
         Assert.Equal(first.Fresh, AccessSavedRun.Answers(again.Result));
         var run = Go(f, order, store, changed: m => m.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
         Assert.False(run.Of(f.HallKey).Reused, "the hall was reused after a model only its on-demand setup places changed");
-        string part = Assert.Single(parts, p => p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(parts, p => p.StartsWith("model ", StringComparison.Ordinal) && !p.StartsWith("model i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(part, run.Of(f.HallKey).Why);
+        string part = Assert.Single(parts, p => p.StartsWith("model>i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(parts, p => p.StartsWith("model>", StringComparison.Ordinal) && !p.StartsWith("model>i:", StringComparison.Ordinal) && p.Contains("decoskin", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(part, run.Of(f.HallKey).Changed);
         Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
         Assert.Equal(first.Fresh, run.Fresh);
@@ -580,8 +641,8 @@ public class AccessSavedRunTests
             Assert.Equal(one.Fresh, AccessSavedRun.Answers(one.Result));
             Assert.Equal(same ? AccessOutcomeKind.OutOfReachWithItsMastersAlone : AccessOutcomeKind.NotAssessed, Chair(one).Outcome.Kind);
             Assert.All(one.Result.Uses, u => Assert.Null(u.Search));
-            named = new[] { a.HallKey, a.DenKey }.Select(room => AccessSavedResults.LatestParts(store, room)!.Where(p => p.StartsWith("inputs ", StringComparison.Ordinal))
-                                                                    .Select(p => p["inputs ".Length..^(room.Length + 1)]).Order(StringComparer.Ordinal).ToList()).ToList();
+            named = new[] { a.HallKey, a.DenKey }.Select(room => AccessSavedResults.LatestParts(store, room)!.Select(AccessKeyPart.Read)
+                                                                    .Where(p => p.Kind == AccessKeyPart.Inputs && p.Of == room).Select(p => p.Setup!).Order(StringComparer.Ordinal).ToList()).ToList();
         }
         var (b, orderB, chairB) = ClosedOutside(needsCrates: false);
         using var _b = b;
@@ -592,11 +653,9 @@ public class AccessSavedRunTests
         Assert.False(two.Of(b.HallKey).Reused, $"the hall was reused although the setup {alone} changed");
         Assert.StartsWith("opened as (ii)", Assert.Single(two.Setups, x => x.Arm == alone).How);
         Assert.Equal(two.Fresh, AccessSavedRun.Answers(two.Result));
-        string why = two.Of(b.HallKey).Why!, start = $"The most recent saved result of {two.Of(b.HallKey).Place} ({b.HallKey}) that this scan could read was made with another ", end = ", so the room is judged afresh.";
-        Assert.StartsWith(start, why); Assert.EndsWith(end, why);
-        var changed = why[start.Length..^end.Length].Split(", ");
-        Assert.Contains($"inputs {alone} {b.HallKey}", changed);
-        Assert.All(changed, p => Assert.Contains($" {alone} ", p));
+        var changed = two.Of(b.HallKey).Changed!.Split(" | ");
+        Assert.Contains($"inputs>{alone}>{b.HallKey}", changed);
+        Assert.All(changed, p => Assert.Equal(alone, AccessKeyPart.Read(p).Setup));
         // the first scan's keys named the setups every key holds and that one, each once and by one name
         Assert.All(named, n => Assert.Equal(new[] { AccessArms.Combined, AccessArms.WithoutSelection, own, alone }.Order(StringComparer.Ordinal), n));
         // the den is the same in both of the setup's lists, so only a setup that could not be opened has it judged again
@@ -707,7 +766,7 @@ public class AccessSavedRunTests
         var again = Go(f, order, opened);
         Assert.Equal((AccessOutcomeKind.NotAssessed, AccessOutcomeKind.AlreadyOutOfReachBefore), (Chair(shut.Result.Uses), Chair(again.Result.Uses)));
         Assert.Equal((false, false, true), (open.Of(f.HallKey).Reused, shut.Of(f.HallKey).Reused, again.Of(f.HallKey).Reused));
-        Assert.Contains($"inputs {AccessArms.WithoutSelection} {f.HallKey}", shut.Of(f.HallKey).Why);
+        Assert.Contains($"inputs>{AccessArms.WithoutSelection}>{f.HallKey}", shut.Of(f.HallKey).Changed);
         Assert.All(new[] { open, shut, again }, r => Assert.Equal(r.Fresh, AccessSavedRun.Answers(r.Result)));
         Assert.Equal(open.Fresh, again.Fresh);
     }
@@ -755,7 +814,7 @@ public class AccessSavedRunTests
                 Assert.True(ran.Of(f.DenKey).Complete);
                 answers.Add(AccessJson.Write(ran.Result.Uses.Where(u => u.Cell == f.DenKey).ToList()));
                 files.Add(Assert.Single(Directory.GetFiles(AccessSavedResults.FolderOf(own.Path, f.DenKey))));
-                setups.Add(Assert.Single(AccessSavedResults.LatestParts(own.Path, f.DenKey)!, p => p.StartsWith("inputs i:", StringComparison.Ordinal) && p.EndsWith(f.DenKey, StringComparison.Ordinal)
+                setups.Add(Assert.Single(AccessSavedResults.LatestParts(own.Path, f.DenKey)!, p => p.StartsWith("inputs>i:", StringComparison.Ordinal) && p.EndsWith(f.DenKey, StringComparison.Ordinal)
                     && p.Contains("strip", StringComparison.OrdinalIgnoreCase) && (p.Contains("skin", StringComparison.OrdinalIgnoreCase) || p.Contains("skim", StringComparison.OrdinalIgnoreCase))));
             }
             Assert.NotEqual(setups[0], setups[1]);
@@ -783,9 +842,9 @@ public class AccessSavedRunTests
                 if (room.Reused) Assert.Null(room.Why);
                 else
                 {
-                    Assert.StartsWith($"The most recent saved result of {room.Place} ({f.DenKey}) that this scan could read was made with another ", room.Why);
-                    Assert.Contains(setups[latest], room.Why);
-                    Assert.DoesNotContain(setups[now], room.Why);
+                    Assert.StartsWith($"SkyWright checked {room.Place} ({f.DenKey}) again because ", room.Why);
+                    Assert.Contains(setups[latest], room.Changed);
+                    Assert.DoesNotContain(setups[now], room.Changed);
                 }
                 reused.Add(room.Reused);
                 var next = Go(f, now == 0 ? a : b, store);
@@ -834,7 +893,7 @@ public class AccessSavedRunTests
         var run = Go(f, [m, f.Later, f.Sel], store);
         Assert.True(run.Of(f.DenKey).Reused, $"Den was judged again: {run.Of(f.DenKey).Why}");
         Assert.Equal(!bothMoveHall, run.Of(f.HallKey).Reused);
-        if (bothMoveHall) Assert.Contains($"inputs {AccessArms.Combined} {f.HallKey}", run.Of(f.HallKey).Why);
+        if (bothMoveHall) Assert.Contains($"inputs>{AccessArms.Combined}>{f.HallKey}", run.Of(f.HallKey).Changed);
         Assert.True(run.Of(far).Reused, $"Far was judged again: {run.Of(far).Why}");
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
         // the winner of Hall's first chair is the plugin later in the order

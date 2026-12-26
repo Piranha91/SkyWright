@@ -141,7 +141,7 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         Assert.Equal((0, ""), Probe(hall, "--saved-results", At("saved")));
         Assert.Equal(canSave, Directory.Exists(folder));
         var lines = File.ReadAllLines(At("out", "reuse.tsv")).Select(l => l.Split('\t')).ToList();
-        Assert.Equal(new[] { "room", "place", "reused", "saved", "complete", "same as saved", "why" }, lines[0]);
+        Assert.Equal(new[] { "room", "place", "reused", "saved", "complete", "same as saved", "why", "key parts that changed" }, lines[0]);
         Assert.Equal(new[] { hall, "Sv7Hall", "False", canSave.ToString(), "True", "-" }, Assert.Single(lines.Skip(1))[..6]);
     }
 

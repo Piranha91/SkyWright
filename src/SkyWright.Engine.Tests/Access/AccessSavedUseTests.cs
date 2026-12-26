@@ -965,7 +965,7 @@ public sealed class AccessSavedUseTests : IDisposable
     [Fact]
     public void Another_rooms_result_in_a_rooms_folder_is_not_taken_for_the_rooms_latest()
     {
-        const string own = $"inputs i:own {Hall}", dens = $"inputs i:dens {Hall}";
+        const string own = $"inputs>i:own>{Hall}", dens = $"inputs>i:dens>{Hall}";
         string mine = SaveWith(Dir, Hall, own, 1), den = SaveWith(Outside, Den, dens, 2);
         string stray = Path.Combine(Path.GetDirectoryName(mine)!, Path.GetFileName(den));
         File.Copy(den, stray); File.SetLastWriteTimeUtc(stray, File.GetLastWriteTimeUtc(den));
@@ -975,7 +975,7 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.DoesNotContain(dens, parts);
         var found = AccessSavedResults.Find(Dir, Hall, "Hall", new AccessSavedKey(new Dictionary<string, string>(Parts("new")) { ["options"] = "third" }));
         Assert.Null(found.Hit);
-        Assert.Equal($"The most recent saved result of Hall ({Hall}) that this scan could read was made with another {own}, options, so the room is judged afresh.", found.Why);
+        Assert.Equal(($"SkyWright checked Hall ({Hall}) again because the check's settings changed, and the mods selected for the check changed.", $"{own} | options"), (found.Why, found.Changed));
         File.Delete(mine);
         Assert.Null(AccessSavedResults.LatestParts(Dir, Hall));
         Assert.Equal(new AccessSavedLookup(null, null), AccessSavedResults.Find(Dir, Hall, "Hall", Key("new")));
@@ -986,7 +986,7 @@ public sealed class AccessSavedUseTests : IDisposable
     [Fact]
     public void A_newest_result_that_cannot_be_read_leaves_the_older_one_in_use_and_the_reason_says_which_was_read()
     {
-        const string older = $"inputs i:older {Hall}", newer = $"inputs i:newer {Hall}";
+        const string older = $"inputs>i:older>{Hall}", newer = $"inputs>i:newer>{Hall}";
         string first = SaveWith(Dir, Hall, older, 1), second = SaveWith(Dir, Hall, newer, 2);
         byte[] was = File.ReadAllBytes(first), then = File.ReadAllBytes(second);
         AccessSavedKey Of(string setup) => new(new Dictionary<string, string>(Parts("new")) { [setup] = "1" });
@@ -997,13 +997,13 @@ public sealed class AccessSavedUseTests : IDisposable
             Assert.Contains(older, AccessSavedResults.LatestParts(Dir, Hall)!);
             Assert.NotNull(AccessSavedResults.Find(Dir, Hall, "Hall", Of(older)).Hit);
             Assert.Contains("its file could not be read: ", AccessSavedResults.Find(Dir, Hall, "Hall", Of(newer)).Why);
-            Assert.Equal($"The most recent saved result of Hall ({Hall}) that this scan could read was made with another {older}, options, so the room is judged afresh.", Third().Why);
+            Assert.Equal(($"SkyWright checked Hall ({Hall}) again because the check's settings changed, and the mods selected for the check changed.", $"{older} | options"), (Third().Why, Third().Changed));
             other.Unlock(0, 16);
         }
         Assert.Equal(was, File.ReadAllBytes(first));
         Assert.Equal(then, File.ReadAllBytes(second));
         Assert.Contains(newer, AccessSavedResults.LatestParts(Dir, Hall)!);
-        Assert.Equal($"The most recent saved result of Hall ({Hall}) that this scan could read was made with another {newer}, options, so the room is judged afresh.", Third().Why);
+        Assert.Equal(($"SkyWright checked Hall ({Hall}) again because the check's settings changed, and the mods selected for the check changed.", $"{newer} | options"), (Third().Why, Third().Changed));
     }
 
     /// <summary>The clean-up looked through everything; only its own list could not be saved, and that is what it says.</summary>
