@@ -70,7 +70,7 @@ public sealed class AccessSavedUse : IDisposable
                 {
                     if (DateTime.UtcNow < until) continue;
                     u.SizeWhy = "the folder was in use by another program";
-                    u.Off = $"The saved results in {dir} were not used, because the folder was in use by another program and could not be taken; run the scan again when no other program is using it.";
+                    u.Off = $"Another program was using the saved results folder {dir}. This scan skipped the saved files.";
                     return u;
                 }
         }

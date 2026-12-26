@@ -797,7 +797,7 @@ public sealed class AccessSavedUseTests : IDisposable
         var cleaning = new FileStream(Path.Combine(Dir, AccessSavedUse.UseName), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using (var kept = Take("new", TimeSpan.FromSeconds(1)))
         {
-            Assert.Equal($"The saved results in {Dir} were not used, because the folder was in use by another program and could not be taken; run the scan again when no other program is using it.", kept.Off);
+            Assert.Equal($"Another program was using the saved results folder {Dir}. This scan skipped the saved files.", kept.Off);
             Assert.Equal([kept.Off!], kept.Lines());
         }
         AccessSavedUse? got = null;
