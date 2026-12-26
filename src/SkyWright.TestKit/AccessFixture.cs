@@ -653,11 +653,26 @@ public sealed partial class AccessFixture
         plugin.Mod.Furniture.Add(new Furniture(chairBase, Rel) { EditorID = _prefix + newName, Model = new Model { File = path } });
     }
 
+    FormKey? _adultRace;
+    /// <summary>The race this fixture's NPCs have unless a test says otherwise: an adult's, as tall as the game's own standard race, with the
+    /// keyword that makes its actors NPCs. Written into the master with the first NPC, under keys of their own.</summary>
+    public FormKey AdultRace()
+    {
+        if (_adultRace is { } known) return known;
+        var human = new Keyword(new FormKey(Master.Key, 0xF00), Rel) { EditorID = "ActorTypeNPC" };
+        var race = new Race(new FormKey(Master.Key, 0xF01), Rel)
+        { EditorID = _prefix + "AdultRace", Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(1.03f, 1.03f), Keywords = [new FormLink<IKeywordGetter>(human.FormKey)] };
+        Master.Mod.Keywords.Add(human); Master.Mod.Races.Add(race);
+        return (_adultRace = race.FormKey).Value;
+    }
+
     /// <summary>An NPC base with packages, each naming a placed target (a package record with one target datum, as the
-    /// game's use-furniture packages carry). Returns the NPC base and the package keys in priority order.</summary>
+    /// game's use-furniture packages carry). Its race is <see cref="AdultRace"/>, written into the master, so every reader finds it in the
+    /// records; a test of another body changes the record. Returns the NPC base and the package keys in priority order.</summary>
     public (FormKey Npc, IReadOnlyList<FormKey> Packages) Npc(string name, params FixtureRef[] targets)
     {
-        var npc = new Mutagen.Bethesda.Skyrim.Npc(BaseKey(), Rel) { EditorID = _prefix + name };
+        var npc = new Mutagen.Bethesda.Skyrim.Npc(BaseKey(), Rel) { EditorID = _prefix + name, Height = 1 };
+        npc.Race.SetTo(AdultRace());
         var packs = new List<FormKey>();
         for (int i = 0; i < targets.Length; i++)
         {

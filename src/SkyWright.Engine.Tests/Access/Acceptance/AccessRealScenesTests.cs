@@ -120,6 +120,36 @@ public partial class AccessRealScenesTests
         Assert.Equal(opener.Opened.Distinct().Count(), opener.Opened.Count);
     }
 
+    /// <summary>An actor whose record names no race is one whose kind was not read, in the hand-filled source as in the real one: it is counted
+    /// as not read and never as an NPC, and no height or race is made up for it.</summary>
+    [Fact]
+    public void A_sitter_without_a_race_is_one_not_read_and_no_npc_in_both_sources()
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var (npc, _) = s.F.Npc("Sitter", chairs[1]);
+        s.F.Master.Mod.Npcs.Single(n => n.FormKey == npc).Race.Clear();
+        var sitter = s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0));
+        var (fixture, real, source, _) = Inputs(s, [s.F.Master, strip]);
+        string cell = hall.Cell.ToString();
+        var answers = new List<string>();
+        foreach (var input in new[] { fixture, real })
+        {
+            var view = input.Scenes!.Build(AccessArms.Combined, []).View!;
+            var listed = view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList();
+            Assert.Contains(listed, u => u.Use.ActorOrClass == sitter.Key.ToString());
+            foreach (var u in listed)
+            {
+                var a = Assert.Single(u.Actors!);
+                Assert.False(a.KnownNpc); Assert.Null(a.Race); Assert.Null(a.RaceHeight); Assert.Null(a.OwnHeight); Assert.NotNull(a.NotReadWhy);
+            }
+            var result = NpcAccessCheck.Run(input);
+            Assert.All(result.Uses, u => Assert.Equal((0, 1), (u.SpeaksFor, u.SpeaksForNotRead)));
+            answers.Add(Answers(result));
+        }
+        Assert.Equal(answers[0], answers[1]);
+    }
+
     /// <summary>A use listed in the combined setup is measured in the earlier one too: there it speaks for the NPCs as the earlier
     /// setup has them (their race's height, their own height, their scale), whether the room's NPCs use it or it is named for one.</summary>
     [Fact]

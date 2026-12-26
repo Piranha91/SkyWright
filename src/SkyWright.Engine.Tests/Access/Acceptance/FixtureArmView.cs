@@ -70,6 +70,9 @@ public sealed class FixtureArmView : IAccessArmView
     AccessUseActor Actor(AccessOrderRead.ViewRef r, AccessActorTie tie)
     {
         var npc = r.Ref.Base;
+        // who is an NPC is the records' to say, by the order reader's own rule; only the body of one that is may be set by hand
+        var (kind, why) = _read.KindOf(r.Ref, View(_read.LastOf(r.Ref.FormKey)!.Value.Cell).Set);
+        if (kind == AccessSpokenForKind.NotRead) return new AccessUseActor(r.Ref.FormKey, Name(r.Ref.FormKey), null, null, r.Ref.Scale, tie) { KnownNpc = false, NotReadWhy = why };
         bool unread = _scene.HeightFactor(npc) is null;
         var (race, own, body) = npc is { } k && _scene.Bodies.TryGetValue(k, out var b) ? b : (SkyWright.Engine.Tests.Access.Acceptance.Scene.DefaultHeightFactor, 1f, AccessNpcBodyKind.Adult);
         var (kin, kinName, sex) = npc is { } kk && _scene.Races.TryGetValue(kk, out var of) ? of : (AccessNpcBody.Standard.Race!.Value, AccessNpcBody.Standard.RaceName!, AccessNpcBody.Standard.Sex!.Value);
