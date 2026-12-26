@@ -457,8 +457,26 @@ def prediction_cases():
 
     # 466: declared by hash: the variant's wins are the patch's choices, the baseline's never; the validation reads the
     # field the variant still wins as kept and the one it gives up as resolved.
-    plan_, md, _ = P.compile_and_render(p_arms(), res, [SEW], patches=[BY_HASH], count_only=co, enrichment=enr)
-    val = (plan_.get("reader") or {}).get("validation") or {}
+    # The lost-edit row for the second record is absent with the variant. That absence alone proves no repair: the
+    # record read of the setup with the variant has to show the variant carrying Capital Whiterun's value there.
+    def chain(variant_value):
+        return {(P.RECORDS, "cw-variant"): P.records_transcript([(fk[1], "PlacedObject", [
+            (B, {"LocationReference": "v"}), (CW, {"LocationReference": "c1"}), (SEW, {"LocationReference": variant_value})])])}
+
+    def validation(transcripts=None):
+        got = P.compile_and_render(p_arms(), res, [SEW], patches=[BY_HASH], count_only=co, enrichment=enr,
+                                   **({"transcripts": transcripts} if transcripts else {}))
+        return got[0], (got[0].get("reader") or {}).get("validation") or {}
+
+    plan_, val = validation(chain("c1"))
+    _, silent = validation()
+    _, stale = validation(chain("s1"))
+    check(silent.get("kept") == 1 and silent.get("hits") == 0 and silent.get("valueUnrecorded") == 1,
+          f"466: with no record read the absent row is no repair: kept {silent.get('kept')}, hits {silent.get('hits')}, "
+          f"value not read {silent.get('valueUnrecorded')}")
+    check(stale.get("kept") == 2 and stale.get("hits") == 0 and stale.get("valueUnrecorded") == 0,
+          f"466: a read showing the variant still carries its own value is kept, not repaired: kept {stale.get('kept')}, "
+          f"hits {stale.get('hits')}, value not read {stale.get('valueUnrecorded')}")
     check(any(f.get("readerPatchChoice") for f in rec(plan_, "cw-variant")),
           "466: the variant's won lost edit is the patch's choice")
     check(not any(f.get("readerPatchChoice") for f in rec(plan_, "baseline")),

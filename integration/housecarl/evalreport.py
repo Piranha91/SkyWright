@@ -7163,6 +7163,14 @@ def build_prediction(ctx: dict) -> dict:
                 values = ch["values"].get(e["field"]) or [()] * len(providers)
                 lost = values[providers.index(e["A"].lower())]
                 winner = values[providers.index(e["B"].lower())]
+                if e["B"].lower() == providers[-1]:
+                    # The winning plugin is itself the declared patch: another copy of the same name replaced it,
+                    # so its value in this setup is the patch's. The difference the row reported is then read from
+                    # the row's own recorded values, and the patch must carry the losing mod's value here.
+                    was = e.get("values") or {}
+                    if (recordrows.same(lost, winner) and recorded(was.get("lost")) and recorded(was.get("winner"))
+                            and path_folded(was["lost"]) != path_folded(was["winner"])):
+                        return "resolved"
                 if recordrows.same(lost, winner):
                     return "cannot-tell-value"  # the chain does not substantiate the original difference
                 if recordrows.same(lost, values[-1]):
