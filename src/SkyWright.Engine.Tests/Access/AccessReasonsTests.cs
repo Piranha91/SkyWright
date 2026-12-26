@@ -48,6 +48,22 @@ public class AccessReasonsTests
         }
     }
 
+    /// <summary>Two packages of one person for one seat, answered alike, are one line that names both and stay two uses in the saved result; one
+    /// package two records name is one use, and its line names both; packages answered differently keep a line each, told apart by name.</summary>
+    [Fact]
+    public void A_line_names_the_packages_it_speaks_for_and_no_two_lines_are_the_same()
+    {
+        AccessUseResult By(string package, string? name, NotAssessedReason why) { var u = Use("000801:A.esp", Open(why)); return u with { Use = u.Use with { ActorOrClass = "000901:A.esp", OriginOrPackage = package }, OriginName = name }; }
+        List<string> Lines(params AccessUseResult[] uses) => AccessReasons.Page(uses).Split('\n').Where(l => l.Contains("000801:A.esp", StringComparison.Ordinal)).ToList();
+        AccessUseResult[] two = [By("000A01:A.esp", "SitByDay", Sides), By("000A02:A.esp", "SitByNight", Sides)];
+        Assert.Contains("by 000901:A.esp for SitByDay (000A01:A.esp) and SitByNight (000A02:A.esp) |", Assert.Single(Lines(two)));
+        Assert.Equal(2, AccessJson.Read<AccessCheckResult>(AccessJson.Write(Result() with { Uses = two })).Uses.Count);
+        Assert.Contains("| SeatNamesNoEntrySide | 2 | 2 |", AccessReasons.Page(two));
+        Assert.Contains("by 000901:A.esp for SitByDay and BearAlias (000A01:A.esp) |", Assert.Single(Lines(By("000A01:A.esp", "SitByDay and BearAlias", Sides))));
+        var apart = Lines(two[0], By("000A02:A.esp", "SitByNight", Head("one")));
+        Assert.Equal(2, apart.Distinct().Count());
+    }
+
     [Fact]
     public void A_run_that_settled_every_use_says_so_and_names_no_reason()
     {

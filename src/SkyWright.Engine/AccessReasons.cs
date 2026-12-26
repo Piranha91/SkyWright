@@ -35,13 +35,25 @@ public static class AccessReasons
         page.Append("| reason | uses with it as first reason | uses with it among all reasons |\n|---|---|---|\n");
         foreach (var c in counts) page.Append(FormattableString.Invariant($"| {c.Code} | {c.First:N0} | {c.All:N0} |\n"));
         page.Append("\n| room | use | reason | step | said |\n|---|---|---|---|---|\n");
-        foreach (var u in uses)
+        // one actor's packages for one place are one thing to mend: where they are answered alike they are said once, with every package's name
+        foreach (var same in uses.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, Said: string.Join("\n", Of(u.Outcome).Select(r => $"{r.Reason.Code} {r.Step} {r.Reason.Sentence}")))))
         {
+            var u = same.First();
+            string by = By(same);
             var all = Of(u.Outcome);
             for (int i = 0; i < all.Count; i++)
-                page.Append(FormattableString.Invariant($"| {Cell(u.PlaceName ?? "")} {u.Cell} | {u.Use.Action} {Cell(u.TargetName ?? "")} {u.Use.Target} by {u.Use.ActorOrClass} | {i + 1} of {all.Count}: {all[i].Reason.Code} | {all[i].Step} | {Cell(all[i].Reason.Sentence)} |\n"));
+                page.Append(FormattableString.Invariant($"| {Cell(u.PlaceName ?? "")} {u.Cell} | {u.Use.Action} {Cell(u.TargetName ?? "")} {u.Use.Target} by {by} | {i + 1} of {all.Count}: {all[i].Reason.Code} | {all[i].Step} | {Cell(all[i].Reason.Sentence)} |\n"));
         }
         return page.ToString();
-        static string Cell(string text) => text.Replace("|", "\\|").Replace("\r", "").Replace("\n", " ");
     }
+
+    /// <summary>Whom uses of one actor are by, with the name and the key of every package that names them.</summary>
+    public static string By(IEnumerable<AccessUseResult> same)
+    {
+        var all = same.ToList();
+        var from = all.Select(x => x.Use.OriginOrPackage is { } p ? x.OriginName is { } n ? $"{n} ({p})" : p : null).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        return from.Count == 0 ? all[0].Use.ActorOrClass : $"{all[0].Use.ActorOrClass} for {Cell(string.Join(" and ", from))}";
+    }
+
+    static string Cell(string text) => text.Replace("|", "\\|").Replace("\r", "").Replace("\n", " ");
 }

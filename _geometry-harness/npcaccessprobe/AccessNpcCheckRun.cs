@@ -269,7 +269,8 @@ public static class AccessNpcCheckRun
         if (result.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost && u.Notes is { Count: > 0 }).ToList() is { Count: > 0 } beside)
         {
             md.AppendLine("## Seen beside a lost use\n\nThe loss was measured without these, and they are no repair of it.\n\n| room | use | seen |\n|---|---|---|");
-            foreach (var u in beside) md.AppendLine($"| {u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {string.Join(" ", u.Notes)} |");
+            foreach (var same in beside.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, Said: string.Join(" ", u.Notes))))
+                md.AppendLine($"| {same.Key.Cell} | {same.Key.Action} {same.Key.Target} by {AccessReasons.By(same)} | {same.Key.Said} |");
             md.AppendLine();
         }
         md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
