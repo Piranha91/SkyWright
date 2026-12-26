@@ -49,6 +49,34 @@ public class AccessWordsTests
                      Words(apart, Hall).Notes);
     }
 
+    /// <summary>What was seen beside a loss is said beside it, by the names a modder knows, whether or not a change was proved to clear it, and
+    /// it adds no warning and no repair. A result saved without such a note is read as one that has none.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_was_seen_beside_a_loss_is_said_beside_it_and_is_no_repair(bool repaired)
+    {
+        const string seen = "An NPC coming through CommonBench01 (000A02:Chairs.esp) starts inside CrateSmall01 (000B02:BoxA.esp).";
+        var built = (repaired ? Npcs().Lost(Npc("000A01"), R(Hall)) : Npcs().Lost(Npc("000A01"))).Build();
+        AccessCheckResult With(params string[] notes) => built with { Uses = [.. built.Uses.Select(u => u with { Notes = notes })] };
+        AccessImpactWords Said(AccessCheckResult r)
+        {
+            var j = AccessJoin.Join(Receipt(r), Receipt(Players().Build()), [], Names);
+            Assert.Equal(repaired ? 1 : 0, j.Warnings.Count);
+            return repaired ? Assert.Single(Assert.Single(j.Warnings).Impacts).Words! : Assert.Single(j.Rows, x => x.FindingId is null).Words!;
+        }
+        var noted = Said(With(seen)); var plain = Said(With());
+        Assert.Equal(["An NPC coming through Bench starts inside Crate."], noted.Notes);
+        Assert.Empty(plain.Notes);
+        Assert.Equal(plain with { Notes = [] }, noted with { Notes = [] });
+        // saved and read again it says the same; a file with no place for the note says none
+        string saved = AccessJson.Write(With(seen));
+        Assert.Equal(noted.Notes, Said(AccessJson.Read<AccessCheckResult>(saved)!).Notes);
+        var older = System.Text.Json.Nodes.JsonNode.Parse(saved)!;
+        foreach (var u in older["uses"]!.AsArray()) Assert.True(u!.AsObject().Remove("notes"));
+        Assert.Empty(Said(AccessJson.Read<AccessCheckResult>(older.ToJsonString())!).Notes);
+    }
+
     [Fact]
     public void A_walk_an_object_stops_is_blocked_and_nothing_is_said_of_the_game_moving_an_npc_past_it()
     {

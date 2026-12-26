@@ -232,6 +232,9 @@ public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string R
     /// <summary>Every proved repair of the use, each a list of units in identity order: its whole condition (plan 13.117 (5)).</summary>
     public IReadOnlyList<IReadOnlyList<RepairUnit>> Repairs { get; init; } = [];
 
+    /// <summary>What was seen beside the loss and explains none of it (<see cref="AccessUseResult.Notes"/>); none in a result saved before it was kept.</summary>
+    public IReadOnlyList<string> SeenBeside { get; init; } = [];
+
     /// <summary>How deep the object that stops the walk is along it (<see cref="AccessUseResult.ObstacleDepth"/>).</summary>
     public float? ObstacleDepth { get; init; }
 

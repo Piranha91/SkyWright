@@ -266,6 +266,12 @@ public static class AccessNpcCheckRun
         foreach (var u in result.Uses.Where(u => u.Covers.Count > 0))
             md.AppendLine($"| {u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {string.Join(" ", u.Covers)} |");
         md.AppendLine();
+        if (result.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost && u.Notes is { Count: > 0 }).ToList() is { Count: > 0 } beside)
+        {
+            md.AppendLine("## Seen beside a lost use\n\nThe loss was measured without these, and they are no repair of it.\n\n| room | use | seen |\n|---|---|---|");
+            foreach (var u in beside) md.AppendLine($"| {u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {string.Join(" ", u.Notes)} |");
+            md.AppendLine();
+        }
         md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
         foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");
         md.AppendLine();

@@ -153,7 +153,7 @@ public sealed class AccessWords
         return $"{text}. {here} A walk that needs that step is a blocked walk.";
     }
 
-    IReadOnlyList<string> Notes(AccessUse use, string? cell, AccessOutcome o, IReadOnlyList<AccessOutcome> bySetup, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, int listedUnder, float? depth)
+    IReadOnlyList<string> Notes(AccessUse use, string? cell, AccessOutcome o, IReadOnlyList<AccessOutcome> bySetup, IReadOnlyList<IReadOnlyList<RepairUnit>> repairs, int listedUnder, float? depth, IReadOnlyList<string>? beside)
     {
         var notes = new List<string>();
         if (SeenInGame(use, o.Step, repairs, depth) is { } seen) notes.Add(seen);
@@ -162,12 +162,13 @@ public sealed class AccessWords
             foreach (var c in s.Conditions.Where(c => c.Kind == AccessConditionKind.MovementSetup))
                 notes.Add(s.Move == AccessMove.Jump ? $"With {c.Label ?? c.Subject} the player gets there by a jump." : $"With {c.Label ?? c.Subject} the approach is clear.");
         if (o.TiedToNobody is { Length: > 0 } nobody) notes.Add(_names.Plain(nobody));
+        foreach (var b in beside ?? []) notes.Add(_names.Plain(b));
         if (listedUnder > 1) notes.Add($"Listed under {listedUnder} changes and counted once.");
         return notes.Distinct(StringComparer.Ordinal).ToList();
     }
 
     public AccessImpactWords Impact(AccessImpact i) => new(_names.Object(i.Use.Target), i.Cell is null ? "" : _names.Place(i.Cell), Cap(Who(i.Use)),
-        Now(i.Use, i.Cell, i.Outcome.Step), Clear("The approach", Condition(i.Repairs)), Notes(i.Use, i.Cell, i.Outcome, i.BySetup, i.Repairs, i.ListedUnder, i.ObstacleDepth));
+        Now(i.Use, i.Cell, i.Outcome.Step), Clear("The approach", Condition(i.Repairs)), Notes(i.Use, i.Cell, i.Outcome, i.BySetup, i.Repairs, i.ListedUnder, i.ObstacleDepth, i.SeenBeside));
 
     static string Clear(string what, string condition) => condition.Length == 0 ? "" : $"{what} is clear again once you {condition}.";
 
@@ -182,7 +183,7 @@ public sealed class AccessWords
             : u.Search?.UntestedUndos.FirstOrDefault() is { } untested ? _names.Plain(untested.Sentence)
             : "Which change blocks it is still open, because undoing changes one by one and together gave no set that was measured to clear it.";
         return new(_names.Object(u.Use.Target), _names.Place(u.Cell), Cap(Who(u.Use)), Now(u.Use, u.Cell, u.Outcome.Step), why,
-                   Notes(u.Use, u.Cell, u.Outcome, u.BySetup, [], 1, u.ObstacleDepth));
+                   Notes(u.Use, u.Cell, u.Outcome, u.BySetup, [], 1, u.ObstacleDepth, u.Notes));
     }
 
     /// <summary>A use that changed and is no warning, or null for an outcome that is one.</summary>

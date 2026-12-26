@@ -376,6 +376,9 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var row = Row(Scan("scan", Saved(how)).Uses, target, guest);
         Assert.Equal(says, Short(row));
         if (noted) Assert.StartsWith("An NPC coming through Bw2LoadDoor", Assert.Single(row.Notes)); else Assert.Empty(row.Notes);
+        string page = File.ReadAllText(At("scan", "npc-access.md"));
+        Assert.Equal(noted, page.Contains("## Seen beside a lost use", StringComparison.Ordinal));
+        if (noted) Assert.Contains(row.Notes[0], page);
         // a second scan of the same rooms, from the saved results where they are used, says the same
         Assert.Equal(AccessJson.Write(row), AccessJson.Write(Row(Scan("scan", Saved(how)).Uses, target, guest)));
     }
