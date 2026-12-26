@@ -616,7 +616,8 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
     };
 
-    /// <summary>The state in the modder's words, at the start of a sentence.</summary>
+    /// <summary>The state in the modder's words, at the start of a sentence. A result file names the state by the parts above.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public string Words => Kind switch
     {
         AccessPreviousKind.Arm => Arm == AccessArms.Dependencies ? "The load order with " + AccessArmSelection.Words(Arm) : AccessArmSelection.Words(Arm!) is var w ? char.ToUpperInvariant(w[0]) + w[1..] : "",
