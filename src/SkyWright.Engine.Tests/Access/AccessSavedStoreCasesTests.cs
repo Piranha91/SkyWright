@@ -216,7 +216,7 @@ public class AccessSavedStoreCasesTests
         if (!during) Publish(d.Path, result, minutes);
         var found = AccessSavedResults.Find(d.Path, Room, Place, new AccessSavedKey(Parts()), () => { looked = true; if (during) Publish(d.Path, result, minutes); });
         Assert.Equal(during || what.StartsWith("another key", StringComparison.Ordinal), looked);   // the key's own file is looked for first
-        Assert.Equal(refusal is null ? null : $"The {(refusal.StartsWith("was made", StringComparison.Ordinal) ? "latest " : "")}saved result of {Place} ({Room}) {refusal}", found.Why);
+        Assert.Equal(refusal is null ? null : (refusal.StartsWith("was made", StringComparison.Ordinal) ? $"The most recent saved result of {Place} ({Room}) that this scan could read " : $"The saved result of {Place} ({Room}) ") + refusal, found.Why);
         Assert.Equal(refusal is null ? "[\"mine\"]" : null, found.Hit?.Result);
     }
 

@@ -787,6 +787,60 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.True(File.Exists(sound));
     }
 
+    /// <summary>A result of <paramref name="room"/> by this build that also names a setup built on demand, written at a minute of a day.</summary>
+    static string SaveWith(string dir, string room, string setup, int minute)
+    {
+        string at = AccessSavedResults.Save(dir, new AccessSavedRoom(room, "Hall", new Dictionary<string, string>(Parts("new")) { [setup] = "1" }, true, "[]", []));
+        File.SetLastWriteTimeUtc(at, new DateTime(2026, 1, 2, 3, minute, 0, DateTimeKind.Utc));
+        return at;
+    }
+
+    /// <summary>A sound result of another room, under its own name but in this room's folder and newer than this room's own: neither the
+    /// setups the next key names nor the reason for a miss come from it. With no result of the room itself there, none is there.</summary>
+    [Fact]
+    public void Another_rooms_result_in_a_rooms_folder_is_not_taken_for_the_rooms_latest()
+    {
+        const string own = $"inputs i:own {Hall}", dens = $"inputs i:dens {Hall}";
+        string mine = SaveWith(Dir, Hall, own, 1), den = SaveWith(Outside, Den, dens, 2);
+        string stray = Path.Combine(Path.GetDirectoryName(mine)!, Path.GetFileName(den));
+        File.Copy(den, stray); File.SetLastWriteTimeUtc(stray, File.GetLastWriteTimeUtc(den));
+        Assert.True(File.GetLastWriteTimeUtc(stray) > File.GetLastWriteTimeUtc(mine));
+        var parts = AccessSavedResults.LatestParts(Dir, Hall)!;
+        Assert.Contains(own, parts);
+        Assert.DoesNotContain(dens, parts);
+        var found = AccessSavedResults.Find(Dir, Hall, "Hall", new AccessSavedKey(new Dictionary<string, string>(Parts("new")) { ["options"] = "third" }));
+        Assert.Null(found.Hit);
+        Assert.Equal($"The most recent saved result of Hall ({Hall}) that this scan could read was made with another {own}, options, so the room is judged afresh.", found.Why);
+        File.Delete(mine);
+        Assert.Null(AccessSavedResults.LatestParts(Dir, Hall));
+        Assert.Equal(new AccessSavedLookup(null, null), AccessSavedResults.Find(Dir, Hall, "Hall", Key("new")));
+    }
+
+    /// <summary>The room's newest result cannot be read now: the older one is taken, the reason speaks of the one that was read, both files stay,
+    /// and the newest is taken again when it can be read.</summary>
+    [Fact]
+    public void A_newest_result_that_cannot_be_read_leaves_the_older_one_in_use_and_the_reason_says_which_was_read()
+    {
+        const string older = $"inputs i:older {Hall}", newer = $"inputs i:newer {Hall}";
+        string first = SaveWith(Dir, Hall, older, 1), second = SaveWith(Dir, Hall, newer, 2);
+        byte[] was = File.ReadAllBytes(first), then = File.ReadAllBytes(second);
+        AccessSavedKey Of(string setup) => new(new Dictionary<string, string>(Parts("new")) { [setup] = "1" });
+        AccessSavedLookup Third() => AccessSavedResults.Find(Dir, Hall, "Hall", new AccessSavedKey(new Dictionary<string, string>(Parts("new")) { ["options"] = "third" }));
+        using (var other = new FileStream(second, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete))
+        {
+            other.Lock(0, 16);
+            Assert.Contains(older, AccessSavedResults.LatestParts(Dir, Hall)!);
+            Assert.NotNull(AccessSavedResults.Find(Dir, Hall, "Hall", Of(older)).Hit);
+            Assert.Contains("its file could not be read: ", AccessSavedResults.Find(Dir, Hall, "Hall", Of(newer)).Why);
+            Assert.Equal($"The most recent saved result of Hall ({Hall}) that this scan could read was made with another {older}, options, so the room is judged afresh.", Third().Why);
+            other.Unlock(0, 16);
+        }
+        Assert.Equal(was, File.ReadAllBytes(first));
+        Assert.Equal(then, File.ReadAllBytes(second));
+        Assert.Contains(newer, AccessSavedResults.LatestParts(Dir, Hall)!);
+        Assert.Equal($"The most recent saved result of Hall ({Hall}) that this scan could read was made with another {newer}, options, so the room is judged afresh.", Third().Why);
+    }
+
     /// <summary>The clean-up looked through everything; only its own list could not be saved, and that is what it says.</summary>
     [Fact]
     public void A_list_that_cannot_be_saved_is_not_a_folder_that_could_not_be_looked_through()

@@ -531,6 +531,91 @@ public class AccessSavedRunTests
         Assert.Equal(first.Fresh, run.Fresh);
     }
 
+    /// <summary>Two load orders that differ in one selected plugin, Skin or Skim, each of which makes the check build a setup of its own on
+    /// demand (Strip with it), and of which Skim also places one more chair in Den: Den then has other uses, so another answer, in the two.</summary>
+    static (Fixture F, FixturePlugin[] A, FixturePlugin[] B) TwoOnDemand()
+    {
+        var s = new Scene("Sv5");
+        var hall = s.BuildChairHall("Hall");
+        var chairs = s.Chairs(hall, count: 3);
+        var den = s.BuildChairHall("Den");
+        var denChairs = s.Chairs(den, count: 2);
+        var entries = new[] { new FixtureEntry(new Vector3(0, -2, 34), 0, "Sit", "Front") };
+        var strip = s.F.Plugin("Strip");
+        strip.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
+        strip.Move(chairs[0], chairs[0].Position);
+        var skin = s.F.Plugin("Skin");
+        s.F.OverrideChair(skin, chairs[0].Base, "ChairSkin", entries);
+        var skim = s.F.Plugin("Skim");
+        s.F.OverrideChair(skim, chairs[0].Base, "ChairSkim", entries);
+        skim.Place(den, denChairs[1].Base, new Vector3(1300, 600, 0));
+        return (new Fixture(s, strip, skin, hall, den), [s.F.Master, strip, skin], [s.F.Master, strip, skim]);
+    }
+
+    /// <summary>Two real results of one room, made in two load orders with different setups built on demand, and different answers, lie in one
+    /// folder, written at one time or one after the other. Which of them is taken as the latest decides only which setups the key
+    /// names, so whether the room is reused: never what is answered. In each order the answers are those of a scan without saved results, a
+    /// result is reused only when it is that order's own, and a miss names a setup of the other result, which is the latest.</summary>
+    [Theory]
+    [InlineData("tied")]
+    [InlineData("A later")]
+    [InlineData("B later")]
+    public void Of_two_results_with_other_setups_the_one_taken_as_the_latest_decides_no_answer(string when)
+    {
+        var (f, a, b) = TwoOnDemand();
+        using var _f = f;
+        var files = new List<string>(); var setups = new List<string>(); var answers = new List<string>(); var stores = new List<StoreDir>();
+        try
+        {
+            foreach (var order in new[] { a, b })
+            {
+                var own = new StoreDir(); stores.Add(own);
+                var ran = Go(f, order, own);
+                Assert.True(ran.Of(f.DenKey).Complete);
+                answers.Add(AccessJson.Write(ran.Result.Uses.Where(u => u.Cell == f.DenKey).ToList()));
+                files.Add(Assert.Single(Directory.GetFiles(AccessSavedResults.FolderOf(own.Path, f.DenKey))));
+                setups.Add(Assert.Single(AccessSavedResults.LatestParts(own.Path, f.DenKey)!, p => p.StartsWith("inputs i:", StringComparison.Ordinal) && p.EndsWith(f.DenKey, StringComparison.Ordinal)
+                    && p.Contains("strip", StringComparison.OrdinalIgnoreCase) && (p.Contains("skin", StringComparison.OrdinalIgnoreCase) || p.Contains("skim", StringComparison.OrdinalIgnoreCase))));
+            }
+            Assert.NotEqual(setups[0], setups[1]);
+            Assert.NotEqual(answers[0], answers[1]);
+            Assert.NotEqual(Path.GetFileName(files[0]), Path.GetFileName(files[1]));
+            int first = string.CompareOrdinal(Path.GetFileName(files[0]), Path.GetFileName(files[1])) < 0 ? 0 : 1;
+            int latest = when switch { "A later" => 0, "B later" => 1, _ => first };
+            var reused = new List<bool>();
+            for (int now = 0; now < 2; now++)
+            {
+                using var store = new StoreDir();
+                string den = Directory.CreateDirectory(AccessSavedResults.FolderOf(store.Path, f.DenKey)).FullName;
+                var t = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+                for (int i = 0; i < 2; i++)
+                {
+                    string at = Path.Combine(den, Path.GetFileName(files[i]));
+                    File.Copy(files[i], at);
+                    File.SetLastWriteTimeUtc(at, when != "tied" && i == latest ? t.AddSeconds(1) : t);
+                }
+                var ran = Go(f, now == 0 ? a : b, store);
+                var room = ran.Of(f.DenKey);
+                Assert.Equal(ran.Fresh, AccessSavedRun.Answers(ran.Result));
+                Assert.Equal(answers[now], AccessJson.Write(ran.Result.Uses.Where(u => u.Cell == f.DenKey).ToList()));
+                Assert.Equal(now == latest, room.Reused);
+                if (room.Reused) Assert.Null(room.Why);
+                else
+                {
+                    Assert.StartsWith($"The most recent saved result of {room.Place} ({f.DenKey}) that this scan could read was made with another ", room.Why);
+                    Assert.Contains(setups[latest], room.Why);
+                    Assert.DoesNotContain(setups[now], room.Why);
+                }
+                reused.Add(room.Reused);
+                var next = Go(f, now == 0 ? a : b, store);
+                Assert.True(next.Of(f.DenKey).Reused, $"Den was judged again: {next.Of(f.DenKey).Why}");
+                Assert.Equal(ran.Fresh, AccessSavedRun.Answers(next.Result));
+            }
+            Assert.Equal(1, reused.Count(r => r));   // both outcomes were met
+        }
+        finally { foreach (var s in stores) s.Dispose(); }
+    }
+
     /// <summary>Three chair halls; Sel (selected) moves Den's third chair and Later (not selected) moves Hall's first chair, and
     /// with <paramref name="bothMoveHall"/> Sel moves Hall's first chair elsewhere too, so the order of the two decides its winner.
     /// Far is touched by neither.</summary>

@@ -49,7 +49,7 @@ public class AccessSavedResultsTests
                 var changed = new Dictionary<string, string>(parts) { [part] = AccessSavedKey.Of("changed " + part) };
                 var miss = AccessSavedResults.Find(dir, Room, Place, new AccessSavedKey(changed));
                 Assert.Null(miss.Hit);
-                Assert.Equal($"The latest saved result of {Place} ({Room}) was made with another {part}, so the room is judged afresh.", miss.Why);
+                Assert.Equal($"The most recent saved result of {Place} ({Room}) that this scan could read was made with another {part}, so the room is judged afresh.", miss.Why);
                 Assert.NotNull(AccessSavedResults.Find(dir, Room, Place, new AccessSavedKey(parts)).Hit);
             }
 
