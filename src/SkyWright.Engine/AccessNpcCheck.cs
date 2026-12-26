@@ -516,17 +516,26 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         : a.StartsDead ? "dead when the room loads" : a.NotAPerson == AccessSpokenForKind.Mannequin ? "a mannequin" : a.NotAPerson is not null ? "a creature"
         : a is { KnownNpc: false, NotReadWhy: not null } ? "an actor whose kind is not read" : null;
 
-    /// <summary>A use named for one actor that is not known to be a living person: not judged, and no walk of it is measured.</summary>
+    /// <summary>Why nothing is measured of a use named for one actor whose presence in a setup is not read, given the setup in words (null: of the
+    /// setup that is judged); null where it is read.</summary>
+    static Func<string?, NotAssessedReason>? PresenceUnread(IAccessArmView view, AccessCandidateUse c, IReadOnlyList<AccessUseActor>? actors) =>
+        AccessActors.IsToken(c.Use.ActorOrClass) || actors is not [{ PresenceUnread: true } a] || view.CellOf(a.Actor) is not { } room ? null
+            : setup => NotAssessedReason.Of(NotAssessedCode.NpcPresenceUnread, [("actor", view.Name(a.Actor)), ("start", view.Place(room)), ("target", FormKey.TryFactory(c.Use.Target, out var t) ? view.Name(t) : c.Use.Target),
+                .. setup is null ? Array.Empty<(string, string)>() : [("setup", setup)]]);
+
+    /// <summary>A use named for one actor that is not known to be a living person, or to be there: not judged, and no walk of it is measured.</summary>
     AccessUseResult? NamedForNoPerson(AccessCandidateUse c)
     {
-        if (NoPerson(c, c.Actors) is not { } what || Arm(AccessArms.Combined).View is not { } view) return null;
+        if (Arm(AccessArms.Combined).View is not { } view) return null;
+        AccessUseResult Open(NotAssessedReason why) => Whom(new AccessUseResult(c.Use, c.Cell, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why), [], [], [], null, c.Evidence.ToString(), [])
+                    { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed }, c);
+        if (NoPerson(c, c.Actors) is not { } what) return PresenceUnread(view, c, c.Actors) is { } mayBe ? Open(mayBe(null)) : null;
         var actor = c.Actors![0];
         var parts = (Actor: ("actor", actor.Name), Target: ("target", FormKey.TryFactory(c.Use.Target, out var t) ? view.Name(t) : c.Use.Target));
         var why = actor.StartsDead ? NotAssessedReason.Of(NotAssessedCode.NpcStartsDead, parts.Actor, ("start", view.CellOf(actor.Actor) is { } room ? view.Place(room) : "a place outdoors"), parts.Target)
             : actor.NotAPerson is null ? NotAssessedReason.Of(NotAssessedCode.NpcKindUnread, parts.Actor, ("why", actor.NotReadWhy!.TrimEnd('.')), parts.Target)
             : NotAssessedReason.Of(NotAssessedCode.NpcNotAPerson, parts.Actor, ("what", what), parts.Target);
-        return Whom(new AccessUseResult(c.Use, c.Cell, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why), [], [], [], null, c.Evidence.ToString(), [])
-                    { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed }, c);
+        return Open(why);
     }
 
     AccessUseResult Assess(AccessCandidateUse c)
@@ -778,8 +787,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     readonly Dictionary<(string Arm, string Cell), Dictionary<string, IReadOnlyList<AccessUseActor>?>> _actorsIn = new();
 
     /// <summary>The NPCs a use speaks for in one setup: those of the same use in that setup, whether the target's room there is judged in this
-    /// scan or not; where that setup does not list the use, a named NPC as its room lists it there or as that setup's own records have
-    /// it (its room lists no creature and no dead body), and for a use by the room's NPCs those that setup's records tie to the target there: none is an
+    /// scan or not; where that setup does not list the use, a named NPC as that setup's own records have it, and for a use by the room's NPCs those that setup's records tie to the target there: none is an
     /// answer, and null is not known. The NPCs of the room the target stands in now are never taken for them.</summary>
     IReadOnlyList<AccessUseActor>? ActorsIn(string arm, IAccessArmView view, string? cell, AccessCandidateUse c)
     {
@@ -789,8 +797,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                                                .ToDictionary(x => x.Key, x => x.First().Actors, StringComparer.Ordinal);
         if (uses.TryGetValue(AccessIdentity.Use(c.Use), out var own)) return own;
         if (AccessActors.IsToken(c.Use.ActorOrClass)) return view.ActorsOf(c);
-        return uses.Values.SelectMany(l => l ?? []).FirstOrDefault(a => a.Actor.ToString() == c.Use.ActorOrClass) is { } him ? [him with { Tie = AccessActorTie.Named }]
-            : view.ActorsOf(c) is { Count: > 0 } asked ? asked : c.Actors;
+        return view.ActorsOf(c) is { Count: > 0 } asked ? asked : c.Actors;
     }
 
     NpcUseMeasure Measure(string arm, AccessCandidateUse c, bool headRoomAside = false)
@@ -810,6 +817,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return new(null, null, null) { Unread = setup => NotAssessedReason.Of(NotAssessedCode.NpcKindUnread, ("setup", setup), ("place", view.Place(cell)), ("target", view.Name(target))) };
         // what a named actor is, is asked of the setup that is measured: another setup's answer says nothing of this one
         if (cell is not null && NoPerson(c, actors) is { } what && view.CellOf(actors![0].Actor) is not null) return new(null, null, null) { NoPerson = what, Named = actors[0].Name };
+        if (cell is not null && PresenceUnread(view, c, actors) is { } mayBe) return new(null, null, null) { Unread = mayBe };
         _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors);
         _walkers = actors is { Count: > 0 } ? Names([.. actors.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]) : null;
         var h = AccessNpcWalker.Of(_cal, actors, _head) with { HeadRoomAside = headRoomAside };

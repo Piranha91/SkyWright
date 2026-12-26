@@ -97,6 +97,9 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     /// <summary>Whether the records say it is an NPC who is there: false for one a levelled list picks when the game loads, the members of a
     /// faction and one whose presence was not read. Such an actor stays in the assessment and is never counted as a known NPC.</summary>
     public bool KnownNpc { get; init; } = true;
+    /// <summary>Whether the actor is there when its room loads rests on an enable chain that could not be read to its end. What it is, is a question of
+    /// its own (<see cref="KnownNpc"/>).</summary>
+    public bool PresenceUnread { get; init; }
     /// <summary>Whether its placed record says it starts dead: a dead body walks nowhere, so no way of its own is measured.</summary>
     public bool StartsDead { get; init; }
     /// <summary>For an actor a record names for a use whose own records say it is no person: a creature or a mannequin. Nothing of it is judged.</summary>

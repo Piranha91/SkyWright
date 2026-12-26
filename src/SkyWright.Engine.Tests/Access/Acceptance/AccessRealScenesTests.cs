@@ -251,6 +251,54 @@ public partial class AccessRealScenesTests
         Assert.Equal(rows[0], rows[1]);
     }
 
+    /// <summary>A person whose presence rests on an enable chain that could not be read to its end is still a person: what is not known is whether
+    /// they are there, in the setup it was asked of, and that is what is said, whether or not that setup names them for the target. The mod also
+    /// cuts the hall in two, and that is no proven loss for someone who may not have been there.</summary>
+    [Theory]
+    [InlineData(true, true, "before these mods")]
+    [InlineData(true, false, "before these mods")]
+    [InlineData(false, true, "now")]
+    [InlineData(null, true, "")]
+    public void A_person_whose_presence_is_not_read_is_not_called_one_whose_kind_is_not_read(bool? before, bool namedBefore, string when)
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var m = s.F.Master;
+        var (npc, _) = s.F.Npc("One", chairs[1]);
+        var actor = m.Actor(hall, npc, new Vector3(200, 256, 0));
+        strip.Rescale(actor, 1);
+        if (!namedBefore)
+        {
+            var record = m.Mod.Npcs.Single(n => n.FormKey == npc);
+            strip.Mod.Npcs.Add(record.DeepCopy()); record.Packages.Clear();
+        }
+        if (before is { } first)
+        {
+            var to = new EnableParent(); to.Reference.SetTo(new FormKey(m.Key, 0xDEAD));
+            Placed(first ? m : strip).EnableParent = to;
+        }
+        var (fixture, real, _, _) = Inputs(s, [m, strip]);
+        PlacedNpc Placed(FixturePlugin p) => p.Cell(hall).Temporary.Concat(p.Cell(hall).Persistent).OfType<PlacedNpc>().Single(r => r.FormKey == actor.Key);
+        string room = hall.Cell.ToString();
+        Assert.Equal(namedBefore, real.Scenes!.Build(AccessArms.WithoutSelection, []).View!.Uses(room).Any(u => u.Use.ActorOrClass == actor.Key.ToString()));
+        var rows = new List<string>();
+        foreach (var input in new[] { fixture, real })
+        {
+            var result = NpcAccessCheck.Run(input);
+            var u = result.Uses.Single(x => x.Use.ActorOrClass == actor.Key.ToString());
+            string all = AccessJson.Write(u);
+            Assert.True((before is null ? "Lost " : "NotAssessed NpcPresenceUnread") == $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}", all);
+            // the test scene and the reader name a person each in its own way
+            rows.Add(all.Replace($"{actor.Key} ({actor.Key})", actor.Key.ToString()));
+            if (before is null) continue;
+            Assert.Contains("is there when the room loads is not known", u.Outcome.Reason!.Sentence);
+            Assert.Equal(when != "now", u.Outcome.Reason.Sentence.Contains("before", StringComparison.Ordinal));
+            Assert.DoesNotContain("kind", u.Outcome.Reason.Sentence);
+            Assert.Empty(u.Repairs);
+        }
+        Assert.Equal(rows[0], rows[1]);
+    }
+
     /// <summary>A use listed in the combined setup is measured in the earlier one too: there it speaks for the NPCs as the earlier
     /// setup has them (their race's height, their own height, their scale), whether the room's NPCs use it or it is named for one.</summary>
     [Fact]

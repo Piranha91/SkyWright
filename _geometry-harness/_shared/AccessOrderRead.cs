@@ -968,7 +968,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>The one actor a named use speaks for, wherever it is placed.</summary>
     AccessUseActor NamedActor(FormKey actor, string origin, PluginSet set) =>
-        PlacedActors(set).TryGetValue(actor, out var r) ? Spoken(r, origin, AccessActorTie.Named, set).ForCheck()
+        PlacedActors(set).TryGetValue(actor, out var r) ? Spoken(r, origin, AccessActorTie.Named, set).ForCheck() with { PresenceUnread = !PresenceOf(actor).Resolved }
             : new AccessUseActor(actor, actor.ToString(), null, null, 1, AccessActorTie.Named)
               { NotReadWhy = $"No plugin of this load order places the actor {actor} that {origin} names, so its height is not read." };
 

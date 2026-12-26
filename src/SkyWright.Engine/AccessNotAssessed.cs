@@ -56,6 +56,8 @@ public enum NotAssessedCode
     NpcKindUnread,
     /// <summary>A named actor that is a person now and was none, or none known, in the earlier setup: no person's walk there to set the loss against.</summary>
     NpcNoPersonBefore,
+    /// <summary>Whether a named NPC is there when its room loads rests on an enable chain that could not be read to its end: what it is, is known.</summary>
+    NpcPresenceUnread,
     /// <summary>An object floating as low over the navmesh as the NPC floating-wall row leaves open (turn 6 ruling 4).</summary>
     NpcFloatWallUnmeasured,
     /// <summary>A solid over the way stops the strict body and the generous body walks under it (plan 13.39 (2)): how much head
@@ -302,6 +304,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RoomNotScanned] = [(
             "{setup} has {target} in {place}, which this scan did not read because it is not among the rooms the scan was asked to measure.",
             "Whether {target} [was|were] within reach before depends on what stands in {place} there.")],
+        [NotAssessedCode.NpcPresenceUnread] = [(
+            "{setup} has {actor} in {start}, but whether {actor} is there when the room loads is not known: that rests on an enable chain that could not be read to its end.",
+            "Whether {actor} could get to {target} before depends on that, so its way being cut now is not shown to be a loss.")],
         [NotAssessedCode.NpcNoStart] = [(
             "{setup} has {target} in {place}, where nobody this check judges is placed or comes in through a load door.",
             "Whether anyone could get to {target} before is not known, because that depends on how an NPC gets into {place}, for instance by a script.")],
@@ -481,6 +486,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNotAPerson] = ("that {actor} is {what}", "actor", "whom the use is named for"),
         [NotAssessedCode.NpcKindUnread] = ("what {actor} is", "actor", "whether the use is a person's"),
         [NotAssessedCode.NpcNoPersonBefore] = ("that {actor} is {what} in {setup}", "actor", "whether a person got to {target} before"),
+        [NotAssessedCode.NpcPresenceUnread] = ("that {actor} rests on an enable chain", "end of the chain", "whether {actor} is there when the room loads"),
         [NotAssessedCode.NpcNoStart] = ("{target} in {place}", "NPC starts", "how an NPC gets into the room"),
         [NotAssessedCode.NpcOtherWayUnmeasured] = ("{object} standing on the way to {target}", "place", "whether NPCs take another way round"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
@@ -598,6 +604,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNotAPerson] = ["actor", "what", "target"],
         [NotAssessedCode.NpcKindUnread] = ["actor", "why", "target"],
         [NotAssessedCode.NpcNoPersonBefore] = ["actor", "setup", "what", "target"],
+        [NotAssessedCode.NpcPresenceUnread] = ["actor"],
         [NotAssessedCode.NpcNoStart] = ["target", "place"],
         [NotAssessedCode.NpcOtherWayUnmeasured] = ["object", "mod", "target"],
         [NotAssessedCode.NpcFloatWallUnmeasured] = ["object", "mod", "height", "target"],
@@ -720,6 +727,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNoPersonBefore] = (
             "The records name {actor}, a person now, for {target}. {setup} has it as {what}, and this check judges people only.",
             "Whether {actor} could get to {target} before was not measured, so its way being cut now is not shown to be a loss."),
+        [NotAssessedCode.NpcPresenceUnread] = (
+            "{actor} is placed in {start}, but whether {actor} is there when the room loads is not known: that rests on an enable chain that could not be read to its end.",
+            "Whether {actor} gets to {target} depends on whether the game puts {actor} there."),
         [NotAssessedCode.NpcNoStart] = (
             "No NPC is placed in {place} or comes into it through a load door, and no record names an NPC for {target}.",
             "Whether an NPC ever gets to {target} is not known, because that depends on how one gets into {place}, for instance by a script."),
@@ -906,7 +916,7 @@ public static class NotAssessedOrder
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcOtherWayUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
-        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead, NotAssessedCode.NpcNotAPerson, NotAssessedCode.NpcKindUnread, NotAssessedCode.NpcNoPersonBefore,
+        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcPresenceUnread, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead, NotAssessedCode.NpcNotAPerson, NotAssessedCode.NpcKindUnread, NotAssessedCode.NpcNoPersonBefore,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
         NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.EarlierScanWithoutValues, NotAssessedCode.NotImplemented,
