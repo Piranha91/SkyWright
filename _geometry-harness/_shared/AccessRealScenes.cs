@@ -81,8 +81,8 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     {
         foreach (var arm in new[] { AccessArms.Combined, _o.Previous.Arm })
             if (Build(arm, []) is { Built: false } b)
-                throw new InvalidDataException(arm == AccessArms.Combined ? $"The load order with the selected mods could not be opened ({b.Failure}), so there is nothing to check; check that each plugin in it is there and can be read."
-                    : $"{AccessPreviousState.OfArm(arm).Words} could not be opened ({b.Failure}), so there is nothing to compare the load order with; check that each plugin in it is there and can be read.");
+                throw new InvalidDataException(arm == AccessArms.Combined ? $"The load order with the selected mods could not be opened ({b.Failure}), so there is nothing to check."
+                    : $"{AccessPreviousState.OfArm(arm).Words} could not be opened ({b.Failure}), so there is nothing to compare the load order with.");
         return (_previousArm!, Combined());
     }
 

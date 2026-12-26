@@ -72,13 +72,25 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         return (near.Key.ToString(), far.Key.ToString(), hall.Cell.ToString());
     }
 
-    /// <summary>The program's own entry, with the arguments a scan gives it: its exit code.</summary>
-    int Probe(string room, params string[] more) => (int)typeof(npcaccessprobe::AccessNpcCheckRun).Assembly.EntryPoint!.Invoke(null, [(string[])
+    /// <summary>The program itself, started with the arguments a scan gives it: its exit code and all it writes as errors.</summary>
+    (int Exit, string Errors) Probe(string room, params string[] more)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
+        start.ArgumentList.Add(typeof(npcaccessprobe::AccessNpcCheckRun).Assembly.Location);
+        foreach (string a in Arguments(room, more)) start.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(start)!;
+        var output = p.StandardOutput.ReadToEndAsync(); var errors = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(TimeSpan.FromMinutes(5))) { p.Kill(true); Assert.Fail("the check did not end in five minutes"); }
+        _ = output.Result;
+        return (p.ExitCode, errors.Result.ReplaceLineEndings("\n"));
+    }
+
+    string[] Arguments(string room, string[] more) =>
     [
         "--check", "--arm-orders", At("arm-orders.json"), "--instance", At("instance"), "--profile", Profile, "--game", At("game"), "--output", At("out"),
         "--calibration", AccessCalibrationTests.TestPath("test-measured.json"), "--diagnostic-calibration", "--cells", room,
         "--primitive-solidity", Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"), .. more,
-    ]])!;
+    ];
 
     [Theory]
     [InlineData("earlier", "without-selection", "The load order without the selected mods")]
@@ -86,7 +98,7 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
     public void An_earlier_load_order_that_cannot_be_opened_leaves_only_the_uses_that_need_it_not_assessed(string failing, string setup, string named)
     {
         var (near, far, hall) = Instance(failing);
-        Assert.Equal(0, Probe(hall, "--saved-results", At("saved")));
+        Assert.Equal((0, ""), Probe(hall, "--saved-results", At("saved")));   // nothing is said as an error: the scan went on
         string page = File.ReadAllText(At("out", "npc-access.md"));
         // the page's own row of that load order says why it was not opened (the reason may run over several lines)
         string start = $"| `{setup}` | not built: ";
@@ -126,7 +138,7 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         var (_, _, hall) = Instance("nothing");
         string folder = AccessSavedResults.FolderOf(At("saved"), hall);
         if (!canSave) { Directory.CreateDirectory(At("saved")); File.WriteAllText(folder, "a file where the room's folder would be"); }
-        Assert.Equal(0, Probe(hall, "--saved-results", At("saved")));
+        Assert.Equal((0, ""), Probe(hall, "--saved-results", At("saved")));
         Assert.Equal(canSave, Directory.Exists(folder));
         var lines = File.ReadAllLines(At("out", "reuse.tsv")).Select(l => l.Split('\t')).ToList();
         Assert.Equal(new[] { "room", "place", "reused", "saved", "complete", "same as saved", "why" }, lines[0]);
@@ -139,13 +151,13 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
     public void A_scan_of_the_evaluations_own_rooms_ends_when_the_earlier_load_order_cannot_be_opened()
     {
         var (_, _, hall) = Instance("earlier");
-        Assert.Equal(2, Probe(hall, "--evaluated-rooms"));
+        var (exit, errors) = Probe(hall, "--evaluated-rooms");
+        Assert.Equal((2, $"""
+            npcaccessprobe could not finish: The load order without the selected mods could not be opened (its plugins could not be read (The without-selection arm's order could not be resolved: without-selection.json describes an order this run will not evaluate:
+               - candidate names 'Gone.esp', but no mod folder, the overwrite layer or the game Data folder provides a file by that name. A missing plugin is a DIFFERENT order, not this one)), so there is nothing to compare the load order with; check the named input and run it again.
+
+            """.ReplaceLineEndings("\n")), (exit, errors));
         Assert.False(File.Exists(At("out", "npc-access.json")));
-        var ex = Assert.Throws<InvalidDataException>(() => npcaccessprobe::AccessNpcCheckRun.Run(new npcaccessprobe::AccessNpcCheckRun.Input(At("arm-orders.json"), At("instance"), Profile, At("game"), At("out"),
-            AccessCalibrationTests.TestPath("test-measured.json"), Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"), null) { Diagnostic = true, SharedReads = true, Evaluated = true }, _ => { }));
-        Assert.StartsWith("The load order without the selected mods could not be opened (its plugins could not be read (", ex.Message);
-        Assert.Contains("Gone.esp", ex.Message);
-        Assert.EndsWith(")), so there is nothing to compare the load order with; check that each plugin in it is there and can be read.", ex.Message);
     }
 
     /// <summary>A reason saved before the load order that failed was named: it keeps the name, the target and the cause it has, and says of no
