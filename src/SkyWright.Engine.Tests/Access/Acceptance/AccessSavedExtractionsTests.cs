@@ -26,6 +26,9 @@ public class AccessSavedExtractionsTests
         _ => new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { hall.Cell.ToString() }, ExteriorWhole: true),
     };
 
+    /// <summary>A store at <paramref name="dir"/> with its plugins' cells in a world-read folder beside it.</summary>
+    static AccessExtractStore Store(string dir) => new(dir, new AccessPluginCells(dir + "-world"));
+
     static string StoreDir() => Path.Combine(Path.GetTempPath(), "access-extracts-" + Guid.NewGuid().ToString("N")[..8]);
 
     /// <summary>Walk <paramref name="order"/> through <paramref name="reads"/> (shared and, with a store, saved readings).</summary>
@@ -103,7 +106,7 @@ public class AccessSavedExtractionsTests
             m.Mod.Races.Add(new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "Rr1ChildRace", Flags = Race.Flag.Child }));
         using var _s = s;
         var scope = ScopeOf(reading, hall, side);
-        var store = new AccessExtractStore(StoreDir());
+        var store = Store(StoreDir());
         using (var first = new AccessPluginReads(store))
         {
             Walk(s, order, scope, first);
@@ -115,7 +118,8 @@ public class AccessSavedExtractionsTests
         {
             using var mod = SkyrimMod.CreateFromBinaryOverlay(s.Order.Paths[p.Key], AccessFixture.Rel);
             var fresh = AccessOrderRead.Extract(mod, p.FileName, scope);
-            var (loaded, why) = store.Find(AccessExtractStore.FileDigest(s.Order.Paths[p.Key]), p.FileName, scope, _ => throw new InvalidOperationException("not reopened here"));
+            using var held = HeldPlugin.Hold(s.Order.Paths[p.Key]);
+            var (loaded, why) = store.Find(held, p.FileName, scope, _ => throw new InvalidOperationException("not reopened here"));
             Assert.True(loaded is not null, $"{p.FileName}: {why}");
             if (p == order[0]) Assert.True(fresh.Cells.Count > 0 && fresh.Bases.Count > 0, "the master's extraction is empty");
             Assert.Null(Diff(fresh, loaded, p.FileName));
@@ -158,7 +162,7 @@ public class AccessSavedExtractionsTests
     {
         var (a, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build();
         using var _a = a;
-        var store = new AccessExtractStore(StoreDir());
+        var store = Store(StoreDir());
         foreach (var reading in new[] { "whole", "rooms" })
         {
             var scope = ScopeOf(reading, hall, side);
@@ -215,7 +219,7 @@ public class AccessSavedExtractionsTests
         using var _s = s;
         var (m, later, outdoors) = (order[0], order[1], order[2]);
         var scope = ScopeOf("rooms", hall, side);
-        var store = new AccessExtractStore(StoreDir());
+        var store = Store(StoreDir());
         using (var r = new AccessPluginReads(store)) Walk(s, order, scope, r);
         var moved = new[] { m, outdoors, later };
         using (var r = new AccessPluginReads(store))
@@ -258,7 +262,7 @@ public class AccessSavedExtractionsTests
         var (s, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build();
         using var _s = s;
         var scope = ScopeOf("rooms", hall, side);
-        var store = new AccessExtractStore(StoreDir());
+        var store = Store(StoreDir());
         using (var r = new AccessPluginReads(store)) Walk(s, order, scope, r);
         var m = order[0];
         string digest = AccessExtractStore.FileDigest(s.Order.Paths[m.Key]);
@@ -282,7 +286,8 @@ public class AccessSavedExtractionsTests
             else File.WriteAllBytes(file, bytes);
             try
             {
-                var (hit, reason) = store.Find(digest, m.FileName, scope, _ => throw new InvalidOperationException("not reopened here"));
+                using var plugin = HeldPlugin.Hold(s.Order.Paths[m.Key]);
+                var (hit, reason) = store.Find(plugin, m.FileName, scope, _ => throw new InvalidOperationException("not reopened here"));
                 Assert.True(hit is null, $"{what}: a damaged file was used");
                 Assert.True(reason?.StartsWith(why, StringComparison.Ordinal) == true, $"{what}: {reason}");
                 using var r = new AccessPluginReads(store);
@@ -306,7 +311,7 @@ public class AccessSavedExtractionsTests
         var (s, order, hall, side, _, _, _, _) = AccessRoomsReadingTests.Build();
         using var _s = s;
         var scope = ScopeOf("rooms", hall, side);
-        var store = new AccessExtractStore(StoreDir());
+        var store = Store(StoreDir());
         string path = s.Order.Paths[order[0].Key], name = order[0].FileName;
         using (var r = new AccessPluginReads(store)) r.Extract(path, name, scope);
         using (var r = new AccessPluginReads(store))
@@ -353,7 +358,7 @@ public class AccessSavedExtractionsTests
         Assert.Equal(ofA.E.Cells.Count, ofB.E.Cells.Count);
         Assert.NotNull(Diff(ofA.E, ofB.E));
         Assert.NotNull(Diff(ofA.Later, ofB.Later));
-        return (path, a, b, name, scope, ofA.E, ofB.E, ofA.Later, new AccessExtractStore(Path.Combine(dir, "store")), new Folder(dir));
+        return (path, a, b, name, scope, ofA.E, ofB.E, ofA.Later, Store(Path.Combine(dir, "store")), new Folder(dir));
     }
 
     /// <summary>The cells a walk reads whole later, read now.</summary>
@@ -469,6 +474,222 @@ public class AccessSavedExtractionsTests
         }
     }
 
+    /// <summary>What a later scan reads for its plugins' cells: references alone for every room, whose navmeshes and land are read only
+    /// outdoors and only when the outdoors is kept whole; a room looked into is read from its plugin then, and no other room is.</summary>
+    [Theory]
+    [InlineData("rooms")]
+    [InlineData("rooms-outdoors-whole")]
+    [InlineData("whole")]
+    public void A_later_scan_reads_no_rooms_navmeshes_until_the_room_is_looked_into(string reading)
+    {
+        var (s, order, hall, side, _, _, _, _) = AccessRoomsReadingTests.Build();
+        using var _s = s;
+        var scope = ScopeOf(reading, hall, side);
+        string dir = StoreDir();
+        int cells = 0, outdoors = 0;
+        using (var first = new AccessPluginReads(Store(dir)))
+            foreach (var p in order)
+            {
+                var e = first.Extract(s.Order.Paths[p.Key], p.FileName, scope);
+                cells += e.Cells.Count; outdoors += e.Cells.Count(c => !c.Cp.Interior);
+            }
+        Assert.True(outdoors > 0 && cells > outdoors, "the fixture holds rooms and outdoor cells");
+        var store = Store(dir);
+        using var later = new AccessPluginReads(store);
+        later.Order(order.Select(p => s.Order.Paths[p.Key]));
+        var ex = order.Select(p => later.Extract(s.Order.Paths[p.Key], p.FileName, scope)).ToList();
+        Assert.Equal((0, 3), (later.Reads, later.Loaded));
+        Assert.Equal((3, 0), (store.Cells.Opened, store.Cells.Prepared));
+        Assert.Equal(reading switch { "rooms" => 0, "whole" => cells, _ => outdoors }, store.Cells.CellDataReads);
+        Assert.Equal(0, later.PluginsReopened);
+        if (reading == "whole") return;
+        var (at, room) = ex.Select(e => (e, e.Cells.FirstOrDefault(c => c.Cp.Cell == hall.Cell))).First(x => x.Item2.Cp is not null);
+        at.LaterCell(room.Later);
+        Assert.Equal((1, room.Later + 1), (later.PluginsReopened, later.CellRecordsWalked));
+        Assert.Equal(reading == "rooms" ? 0 : outdoors, store.Cells.CellDataReads);
+    }
+
+    /// <summary>The prepared plugins are the one copy of the cells: one that is gone or damaged is made again from the plugin, with the
+    /// same answers and no plugin read again for the check.</summary>
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("damaged")]
+    [InlineData("cut short")]
+    public void A_prepared_plugin_that_is_missing_or_damaged_is_made_again_with_the_same_answers(string how)
+    {
+        var (s, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build();
+        using var _s = s;
+        var scope = ScopeOf("rooms-outdoors-whole", hall, side);
+        string dir = StoreDir();
+        using (var first = new AccessPluginReads(Store(dir))) Walk(s, order, scope, first);
+        var files = Directory.GetFiles(dir + "-world", "*.swr", SearchOption.AllDirectories);
+        Assert.Equal(3, files.Length);
+        foreach (var f in files)
+            if (how == "gone") File.Delete(f);
+            else
+            {
+                var b = File.ReadAllBytes(f);
+                if (how == "cut short") b = b[..(b.Length / 2)]; else for (int i = b.Length / 3; i < b.Length; i += 7) b[i] ^= 0x5A;
+                File.WriteAllBytes(f, b);
+            }
+        using var later = new AccessPluginReads(Store(dir));
+        Assert.Equal(Reading(AccessRoomsReadingTests.Open(s, order, scope).View, hall, side, far), Reading(Walk(s, order, scope, later), hall, side, far));
+        Assert.Equal((0, 3), (later.Reads, later.Loaded));
+    }
+
+    /// <summary>Plugins opened together keep their own cells, also when one's name ends in the other's.</summary>
+    [Fact]
+    public void Plugins_opened_together_keep_their_own_cells()
+    {
+        var (path, a, b, _, _, _, _, _, _, files) = TwoVersions();
+        using var _f = files;
+        string dir = Path.GetDirectoryName(path)!, hall = Path.Combine(dir, "Hall.esp"), old = Path.Combine(dir, "OldHall.esp");
+        File.Copy(a, old); File.Copy(b, hall);
+        using var ho = HeldPlugin.Hold(old); using var hh = HeldPlugin.Hold(hall);
+        var cells = new AccessPluginCells(Path.Combine(dir, "world"));
+        cells.Order([old, hall], p => p == old ? ho : hh);
+        var alone = new AccessPluginCells(Path.Combine(dir, "alone"));
+        Assert.Null(Diff(alone.Of(ho, null), cells.Of(ho, null)));
+        Assert.Null(Diff(alone.Of(hh, null), cells.Of(hh, null)));
+        Assert.Equal((2, 2), (cells.Opened, cells.Prepared));
+    }
+
+    static Dictionary<string, string> FilesIn(params string[] folders) => folders.Where(Directory.Exists)
+        .SelectMany(d => Directory.GetFiles(d, "*", SearchOption.AllDirectories)).ToDictionary(f => f, AccessExtractStore.FileDigest);
+
+    /// <summary>A plugin let go and replaced by its other version is read as what it is now: while its first version is still open here,
+    /// by a later run that finds the first version's prepared file, and by one that finds none. The new version's prepared file is the
+    /// one file written, and the first version, put back, is read as itself again.</summary>
+    [Theory]
+    [InlineData("still open here")]
+    [InlineData("a later run")]
+    [InlineData("a later run with no prepared files")]
+    public void A_plugin_let_go_and_replaced_is_read_as_what_it_is_now(string when)
+    {
+        var (path, a, b, _, _, _, _, _, _, files) = TwoVersions();
+        using var _f = files;
+        string dir = Path.GetDirectoryName(path)!, world = Path.Combine(dir, "world");
+        IReadOnlyList<CellPlacements> Alone(string which) { using var h = HeldPlugin.Hold(path); return new AccessPluginCells(Path.Combine(dir, "alone-" + which)).Of(h, null); }
+        var ofA = Alone("a");
+        var cells = new AccessPluginCells(world);
+        using (var h = HeldPlugin.Hold(path)) Assert.Null(Diff(ofA, cells.Of(h, null)));
+        if (when != "still open here") cells = new AccessPluginCells(world);
+        if (when == "a later run with no prepared files") Directory.Delete(world, recursive: true);
+        var before = FilesIn(world);
+        File.Copy(b, path, overwrite: true);
+        var ofB = Alone("b");
+        Assert.NotNull(Diff(ofA, ofB));
+        using (var h = HeldPlugin.Hold(path)) Assert.Null(Diff(ofB, cells.Of(h, null)));
+        var after = FilesIn(world);
+        Assert.Equal(before.Count + 1, after.Count);
+        Assert.All(before, f => Assert.Equal(f.Value, after[f.Key]));
+        File.Copy(a, path, overwrite: true);
+        using (var h = HeldPlugin.Hold(path)) Assert.Null(Diff(ofA, cells.Of(h, null)));
+        Assert.All(after, f => Assert.Equal(f.Value, FilesIn(world)[f.Key]));
+    }
+
+    /// <summary>While a plugin's prepared file is being made, another program that keeps trying to put another version in its place is
+    /// refused every time, and the one file made is the held version's.</summary>
+    [Fact]
+    public void A_plugin_cannot_be_replaced_while_its_prepared_file_is_made()
+    {
+        var (path, _, b, _, _, _, _, _, _, files) = TwoVersions();
+        using var _f = files;
+        string dir = Path.GetDirectoryName(path)!, world = Path.Combine(dir, "world");
+        using var held = HeldPlugin.Hold(path);
+        int tried = 0, replaced = 0; bool done = false;
+        using var trying = new ManualResetEventSlim();
+        var other = new Thread(() =>
+        {
+            while (!Volatile.Read(ref done))
+            {
+                try { File.Copy(b, path, overwrite: true); replaced++; } catch (Exception ex) when (Refused(ex)) { }
+                tried++; trying.Set();
+            }
+        });
+        other.Start();
+        IReadOnlyList<CellPlacements> got;
+        try { trying.Wait(); got = new AccessPluginCells(world).Of(held, null); }
+        finally { Volatile.Write(ref done, true); other.Join(); }
+        Assert.True(tried > 0 && replaced == 0, $"the held plugin was replaced {replaced} times in {tried}");
+        Assert.Equal(held.ContentSha, AccessExtractStore.FileDigest(path));
+        Assert.Null(Diff(new AccessPluginCells(Path.Combine(dir, "alone")).Of(held, null), got));
+        Assert.Single(FilesIn(world));
+    }
+
+    /// <summary>A plugin that was let go may have changed: nothing is saved under the hash it had, nothing is given for it, and nothing
+    /// is written.</summary>
+    [Theory]
+    [InlineData("save")]
+    [InlineData("read")]
+    [InlineData("cells")]
+    public void A_plugin_that_was_let_go_is_refused_and_nothing_is_written(string what)
+    {
+        var (path, _, b, name, scope, ofA, _, _, store, files) = TwoVersions();
+        using var _f = files;
+        var held = HeldPlugin.Hold(path);
+        if (what != "save") store.Save(held, ofA);
+        held.Dispose();
+        File.Copy(b, path, overwrite: true);
+        var before = FilesIn(store.Folder, store.Folder + "-world");
+        Assert.Throws<ObjectDisposedException>(() =>
+        {
+            if (what == "save") store.Save(held, ofA);
+            else if (what == "read") store.Find(held, name, scope, _ => throw new InvalidOperationException());
+            else store.Cells.Of(held, scope);
+        });
+        Assert.Equal(before, FilesIn(store.Folder, store.Folder + "-world"));
+    }
+
+    /// <summary>A hold keeps other programs from writing, moving, replacing or deleting the plugin and lets them read it, from the moment
+    /// it is taken until it is let go; a plugin that could not be hashed is not held.</summary>
+    [Fact]
+    public void A_held_plugin_can_be_read_and_not_changed_until_it_is_let_go()
+    {
+        var (path, a, b, _, _, _, _, _, _, files) = TwoVersions();
+        using var _f = files;
+        string put = path + ".put", moved = path + ".moved";
+        void Changes(Action<Action> each)
+        {
+            each(() => File.WriteAllBytes(path, File.ReadAllBytes(b)));
+            each(() => { File.Copy(b, put, overwrite: true); File.Move(put, path, overwrite: true); });
+            each(() => { File.Copy(b, put, overwrite: true); File.Replace(put, path, null); });
+            each(() => { File.Move(path, moved); File.Move(moved, path); });
+            each(() => { File.Delete(path); File.Copy(b, path); });
+        }
+        using (var held = HeldPlugin.Hold(path))
+        {
+            Changes(change => Assert.True(Refused(Record.Exception(change)), "a held plugin was changed"));
+            Assert.Equal((AccessExtractStore.FileDigest(a), AccessExtractStore.FileDigest(path)), (held.ContentSha, held.ContentSha));
+        }
+        Changes(change => change());
+        using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            reader.Lock(0, reader.Length);
+            Assert.IsType<IOException>(Record.Exception(() => HeldPlugin.Hold(path)));
+            reader.Unlock(0, reader.Length);
+        }
+        Changes(change => change());
+    }
+
+    /// <summary>A folder for the prepared plugins that cannot be used costs the reading nothing: the plugins are read, nothing is saved
+    /// without its cells, and the run says so once.</summary>
+    [Fact]
+    public void Prepared_plugins_that_cannot_be_kept_leave_every_reading_and_are_said_once()
+    {
+        var (s, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build();
+        using var _s = s;
+        var scope = ScopeOf("rooms", hall, side);
+        string dir = StoreDir();
+        File.WriteAllText(dir + "-world", "a file where the folder would be");
+        using var r = new AccessPluginReads(Store(dir));
+        Assert.Equal(Reading(AccessRoomsReadingTests.Open(s, order, scope).View, hall, side, far), Reading(Walk(s, order, scope, r), hall, side, far));
+        Assert.Equal((3, 0, 0), (r.Reads, r.Loaded, r.Saved));
+        Assert.StartsWith($"The plugin readings of this scan could not be saved to {Path.GetFullPath(dir)} (", r.SaveProblem);
+        Assert.Contains(Path.GetFullPath(dir + "-world"), r.SaveProblem);
+        Assert.False(Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*.extract", SearchOption.AllDirectories).Any(), "an extraction was saved whose cells are nowhere");
+    }
+
     /// <summary>Two writers of one plugin's extraction leave one whole file and a reader meanwhile sees one of the two whole
     /// extractions or none, never part of one; no temporary file is left.</summary>
     [Fact]
@@ -485,15 +706,16 @@ public class AccessSavedExtractionsTests
         b.Owners.Add((new FormKey(ModKey.FromFileName(m.FileName), 0xABC), new FormKey(ModKey.FromFileName(m.FileName), 0xABD)));
         static int OwnersOf(AccessOrderRead.PluginExtract e) => e.Owners.Count;
         int na = OwnersOf(a), nb = OwnersOf(b);
-        var store = new AccessExtractStore(StoreDir());
-        const string digest = "0000000000000000000000000000000000000000000000000000000000000000";
+        var store = Store(StoreDir());
+        using var plugin = HeldPlugin.Hold(s.Order.Paths[m.Key]);
+        string digest = plugin.ContentSha;
         var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
         bool done = false;
         var reader = new Thread(() =>
         {
             while (!Volatile.Read(ref done))
             {
-                var (hit, why) = store.Find(digest, m.FileName, scope, _ => throw new InvalidOperationException());
+                var (hit, why) = store.Find(plugin, m.FileName, scope, _ => throw new InvalidOperationException());
                 if (hit is not null && OwnersOf(hit) != na && OwnersOf(hit) != nb) errors.Enqueue("a reader saw an extraction that is neither writer's");
                 if (hit is null && why is not null) errors.Enqueue("a reader saw part of a file: " + why);
             }
@@ -502,7 +724,7 @@ public class AccessSavedExtractionsTests
         var writers = new[] { a, b }.Select(e => new Thread(() =>
         {
             for (int i = 0; i < 40; i++)
-                try { store.Save(digest, e); } catch (Exception ex) { errors.Enqueue("a writer failed: " + ex.Message); }
+                try { store.Save(plugin, e); } catch (Exception ex) { errors.Enqueue("a writer failed: " + ex.Message); }
         })).ToList();
         foreach (var w in writers) w.Start();
         foreach (var w in writers) w.Join();
@@ -511,7 +733,7 @@ public class AccessSavedExtractionsTests
         Assert.True(errors.IsEmpty, string.Join("\n", errors.Distinct()));
         string folder = Path.GetDirectoryName(store.PathOf(digest, m.FileName, "whole"))!;
         Assert.Equal([Path.GetFileName(store.PathOf(digest, m.FileName, "whole"))], Directory.GetFiles(folder).Select(Path.GetFileName));
-        var (last, _) = store.Find(digest, m.FileName, scope, _ => throw new InvalidOperationException());
+        var (last, _) = store.Find(plugin, m.FileName, scope, _ => throw new InvalidOperationException());
         Assert.True(last is not null && (OwnersOf(last) == na || OwnersOf(last) == nb));
     }
 
@@ -525,7 +747,7 @@ public class AccessSavedExtractionsTests
         var scope = ScopeOf("rooms", hall, side);
         string notAFolder = StoreDir();
         File.WriteAllText(notAFolder, "a file where the store's folder would be");
-        var store = new AccessExtractStore(notAFolder);
+        var store = Store(notAFolder);
         using var r = new AccessPluginReads(store);
         AccessReadArmView v = null!;
         var escaped = Record.Exception(() => v = Walk(s, order, scope, r));

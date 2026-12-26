@@ -261,7 +261,7 @@ public sealed partial class AccessOrderRead
         foreach (var (cell, world) in PlacementExtract.CellRecords(mod))
         {
             bool interior = cell.Flags.HasFlag(Cell.Flag.IsInteriorCell);
-            var cp = PlacementExtract.FromCell(cell, world, referencesOnly: interior || !scope.ExteriorWhole);
+            var cp = PlacementExtract.FromCell(cell, world, referencesOnly: ReferencesOnly(scope, interior));
             if (cp.Interior) e.LaterCells[place] = cell;
             e.Cells.Add((cp, cp.Interior ? place : -1));
             place++;
@@ -271,6 +271,10 @@ public sealed partial class AccessOrderRead
         if (scope.ExteriorWhole) ExtractTerrain(e, mod);
         return e;
     }
+
+    /// <summary>Whether <paramref name="scope"/>'s reading reads a cell for its references only: in a named-rooms reading an interior
+    /// one, whose navmeshes are read when its room is looked into, and an outdoor one unless the outdoors is kept whole.</summary>
+    internal static bool ReferencesOnly(RoomsScope? scope, bool interior) => scope is not null && (interior || !scope.ExteriorWhole);
 
     static void ExtractRefRecord(PluginExtract e, IPlacedObjectGetter r)
     {

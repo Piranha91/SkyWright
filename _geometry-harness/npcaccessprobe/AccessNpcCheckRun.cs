@@ -68,7 +68,7 @@ public static class AccessNpcCheckRun
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
         // with saved results each plugin's reading is saved as well, under the plugin file's digest (AccessExtractStore)
         using var shared = input.SharedReads || input.SavedResults is not null
-            ? new AccessPluginReads(input.SavedResults is { } st ? new AccessExtractStore(Path.Combine(st, "plugins")) : null) : null;
+            ? new AccessPluginReads(input.SavedResults is { } st ? new AccessExtractStore(Path.Combine(st, "plugins"), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null) : null;
         var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log, input.Reading, shared);
         using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log, input.CellOrder);
         var comb = source.Build(AccessArms.Combined, []);

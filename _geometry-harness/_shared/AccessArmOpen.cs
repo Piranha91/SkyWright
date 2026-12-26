@@ -99,6 +99,7 @@ public static class AccessArmOpen
         {
             foreach (var p in paths) mods.Add(shared is null ? PluginOpen.Open(p, "npcaccessprobe's arm walk") : shared.Open(p));
             Phase("open");
+            shared?.Order(paths);
             // each plugin read into its extraction (shared: once per plugin file in the run), then replayed in this arm's own order
             var read = shared is null ? AccessOrderRead.Walk(mods, names, reading)
                                       : AccessOrderRead.Walk(names, reading, p => shared.Extract(paths[p], names[p], reading));

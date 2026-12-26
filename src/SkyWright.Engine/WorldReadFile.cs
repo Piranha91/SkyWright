@@ -143,17 +143,28 @@ sealed class WorldFile
     public WorldCellData ReadCellData(int cellIndex)
     {
         var c = Cells[cellIndex];
+        Interlocked.Increment(ref _cellDataReads);
         return WorldReadFile.DecodeCellData(Blob(c.DataOffset, c.DataLength, c.DataCheck), Keys);
     }
+
+    /// <summary>The file held open while many cells are read from it (null: each read opens it for itself).</summary>
+    public Microsoft.Win32.SafeHandles.SafeFileHandle? Held { get; set; }
+    long _cellBytes, _cellDataReads;
+    /// <summary>Bytes of cells read back, and how many of the reads were of a cell's navmeshes and land.</summary>
+    public long CellBytes => Interlocked.Read(ref _cellBytes);
+    public long CellDataReads => Interlocked.Read(ref _cellDataReads);
 
     byte[] Blob(long offset, int length, ulong check)
     {
         byte[] buf;
+        Interlocked.Add(ref _cellBytes, length);
         if (Bytes is { } all) buf = all.AsSpan(checked((int)offset), length).ToArray();
         else
         {
             buf = new byte[length];
-            using var h = File.OpenHandle(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var held = Held;
+            using var own = held is null ? File.OpenHandle(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete) : null;
+            var h = held ?? own!;
             int got = 0;
             while (got < buf.Length)
             {
