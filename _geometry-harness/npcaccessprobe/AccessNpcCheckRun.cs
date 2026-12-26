@@ -183,8 +183,8 @@ public static class AccessNpcCheckRun
                     + (r.SameAsSaved is { } same ? same ? "; the fresh result is byte-equal to the saved one" : "; THE FRESH RESULT DIFFERS FROM THE SAVED ONE" : ""));
             if (saved.SaveProblem is { } problem) log("   " + problem);
             if (saved.StaleRemoved > 0) log($"   saved results: {(saved.StaleRemoved == 1 ? "1 temporary file a stopped run left was" : $"{saved.StaleRemoved} temporary files a stopped run left were")} removed");
-            File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved complete\tsame as saved\twhy" }
-                .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}")));
+            File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved\tcomplete\tsame as saved\twhy" }
+                .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Saved}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}")));
         }
         if (input.ScreenCoverage) return Coverage(input, source, calibration, footprint!, result, total, log);
         string answers = AccessSavedKey.Of(AccessSavedRun.Answers(result));

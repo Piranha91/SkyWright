@@ -116,6 +116,23 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         Assert.Equal(use.Outcome.Reason.Sentence.Replace(target, "Sv7Idle"), Assert.Single(join.NotSettledGroups, g => g.Code == NotAssessedCode.BaselineNotMeasured).Words.Text);
     }
 
+    /// <summary>reuse.tsv says of a room apart whether a result of it is saved and whether its check finished every use: a room whose result
+    /// could not be saved is complete and not saved.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_table_of_rooms_says_whether_each_was_saved_and_whether_it_was_complete(bool canSave)
+    {
+        var (_, _, hall) = Instance("nothing");
+        string folder = AccessSavedResults.FolderOf(At("saved"), hall);
+        if (!canSave) { Directory.CreateDirectory(At("saved")); File.WriteAllText(folder, "a file where the room's folder would be"); }
+        Assert.Equal(0, Probe(hall, "--saved-results", At("saved")));
+        Assert.Equal(canSave, Directory.Exists(folder));
+        var lines = File.ReadAllLines(At("out", "reuse.tsv")).Select(l => l.Split('\t')).ToList();
+        Assert.Equal(new[] { "room", "place", "reused", "saved", "complete", "same as saved", "why" }, lines[0]);
+        Assert.Equal(new[] { hall, "Sv7Hall", "False", canSave.ToString(), "True", "-" }, Assert.Single(lines.Skip(1))[..6]);
+    }
+
     /// <summary>With the evaluation's own rooms, as the app starts it, the earlier load order is needed to say which rooms those are: the run ends
     /// with its exit code and writes no result.</summary>
     [Fact]
