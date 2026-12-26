@@ -652,6 +652,34 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Equal(2, next.RoomResultsRead);
     }
 
+    /// <summary>The list says which results a clean-up found to be this build's then, not that they are whole now. One cut short later is not
+    /// opened by the clean-up and so not removed; a lookup finds it damaged and never uses it, and the save that follows makes it whole. One
+    /// that is not looked up again stays, until a clean-up runs without the list or with another build's.</summary>
+    [Fact]
+    public void A_listed_result_that_is_cut_short_is_never_used_and_stays_until_it_is_saved_again_or_the_list_is_made_anew()
+    {
+        string hall = SaveRoom(Dir, Hall, "new"), den = SaveRoom(Dir, Den, "new"), list = Path.Combine(Dir, AccessSavedUse.CleanedName);
+        using (CleanedByNew()) { }
+        Assert.All(new[] { hall, den }, f => Assert.Contains(Path.GetFileNameWithoutExtension(f), File.ReadAllText(list)));
+        byte[] whole = File.ReadAllBytes(hall);
+        foreach (var f in new[] { hall, den }) File.WriteAllBytes(f, File.ReadAllBytes(f)[..100]);
+        using (var use = CleanedByNew())
+        {
+            Assert.Equal((2, 0), (use.RoomResultsSeen, use.RoomResultsRead));
+            var found = AccessSavedResults.Find(Dir, Hall, "Hall", Key("new"));
+            Assert.Null(found.Hit);
+            Assert.Contains("its file is cut short or not a saved result", found.Why);
+            Assert.Equal(hall, SaveRoom(Dir, Hall, "new"));
+            Assert.Equal(whole, File.ReadAllBytes(hall));
+            Assert.NotNull(AccessSavedResults.Find(Dir, Hall, "Hall", Key("new")).Hit);
+        }
+        using (CleanedByNew()) Assert.Equal(100, new FileInfo(den).Length);   // no scan asked for this one again
+        File.Delete(list);
+        using var anew = CleanedByNew(den);
+        Assert.Equal(2, anew.RoomResultsRead);
+        Assert.True(File.Exists(hall));
+    }
+
     /// <summary>A mark cut anywhere, or of other content, only has more results opened: this build's stay and are used, the older build's go.</summary>
     [Fact]
     public void A_mark_cut_at_any_byte_keeps_no_older_result_and_costs_no_own_one()
