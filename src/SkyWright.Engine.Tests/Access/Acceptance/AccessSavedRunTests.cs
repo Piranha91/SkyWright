@@ -1103,4 +1103,37 @@ public class AccessSavedRunTests
         Assert.Equal(new[] { "NotAssessed RoomNotScanned at OnTheWay in Sv9Hall", "AlreadyOutOfReachBefore at OnTheWay", "NotAssessed RoomNotScanned at OnTheWay in Sv9Hall", "NotAssessed RoomNotScanned at OnTheWay in Sv9Hall" }, said);
         Assert.Equal(new[] { false, false, false, true }, reused);
     }
+
+    /// <summary>A selected mod moves a load door from Hall into Den, behind Den's wall. In Hall the door had no way back from the chair NPCs walk to,
+    /// so whether it was used there is not settled, and neither is a loss. That holds when Hall is read but not judged too: its chair is
+    /// a place NPCs go to whether or not this scan answers for it.</summary>
+    [Fact]
+    public void The_way_back_to_a_door_is_asked_of_the_room_it_stood_in_though_that_room_is_not_judged()
+    {
+        using var s = new Scene("Sv10");
+        var m = s.F.Master;
+        var hall = s.BuildHall("Hall", addNav: n => n.OneWayAtX(576, eastward: true));
+        var door = s.HallDoor!;
+        m.Place(hall, s.F.Chair(), new Vector3(800, 256, 0), MathF.PI);
+        m.Actor(hall, s.F.Npc("HallsOwn").Npc, new Vector3(200, 256, 0));
+        var den = s.BuildHall("Den", (x, y) => x > 512 && x < 576, outsideDoor: false, addNav: n => n.DoorAt(new Vector2(992, 256), door.Key));
+        m.Wall(den, new Vector2(544, 0), new Vector2(544, Scene.HallY));
+        m.Actor(den, s.F.Npc("DensOwn").Npc, new Vector3(200, 256, 0));
+        var sel = s.F.Plugin("Sel");
+        sel.Move(door, new Vector3(1016, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), into: den);
+        // the override keeps where the door leads
+        PlacedObject Of(FixturePlugin p, FixtureRoom room) => p.Cell(room).Temporary.Concat(p.Cell(room).Persistent).OfType<PlacedObject>().Single(r => r.FormKey == door.Key);
+        Of(sel, den).TeleportDestination = Of(m, hall).TeleportDestination!.DeepCopy();
+        var order = new[] { m, sel };
+        string denKey = den.Cell.ToString();
+        AccessUseResult Said(IReadOnlySet<string>? judged)
+        {
+            using var store = new StoreDir();
+            return ByTheRoomsNpcs(Go(s, s.Input(Cal.Test, order), order, store, _ => Parts, _ => null, judged: judged).FreshUses, door);
+        }
+        var whole = Said(null); var alone = Said(new HashSet<string> { denKey });
+        Assert.Equal((denKey, "NotAssessed NpcWayBackOneWay"), (whole.Cell, $"{whole.Outcome.Kind} {whole.Outcome.Reason?.Code}"));
+        Assert.Equal("NotAssessed NpcWayBackOneWay", $"{alone.Outcome.Kind} {alone.Outcome.Reason?.Code}");
+        Assert.Equal(AccessJson.Write(whole), AccessJson.Write(alone));
+    }
 }
