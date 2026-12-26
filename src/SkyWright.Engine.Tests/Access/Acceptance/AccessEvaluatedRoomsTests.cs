@@ -46,9 +46,9 @@ public class AccessEvaluatedRoomsTests
             m.Place(Loft, Partition, new(800, 512, 0));
             Lever = m.Solid(Barn, new(200, 900, 0), new(16, 16, 16));
             (GuestBase, _) = S.F.Npc("Guest", DenChairs[0]);
-            var human = new Keyword(m.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" };
+            var human = m.Mod.Keywords.Single();   // the one a person's race has, written with the first NPC
             var race = new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "VillagerRace", Height = new GenderedItem<float>(1f, 1f), Keywords = [new FormLink<IKeywordGetter>(human.FormKey)] };
-            m.Mod.Keywords.Add(human); m.Mod.Races.Add(race);
+            m.Mod.Races.Add(race);
             m.Mod.Npcs.Single(n => n.FormKey == GuestBase).Race.SetTo(race.FormKey); m.Mod.Npcs.Single(n => n.FormKey == GuestBase).Height = 1;
             Guest = m.Actor(Hall, GuestBase, new(300, 300, 0));
             Sel = S.F.Plugin("Sel");
