@@ -506,6 +506,57 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Equal((100, 0), (next.RoomResultsSeen, next.RoomResultsRead));
     }
 
+    /// <summary>What a run's result says of disk space is measured when it has saved, for both places that hold what scans prepared.</summary>
+    [Fact]
+    public void The_result_says_how_big_both_places_were_when_the_scan_ended()
+    {
+        string old = Put(Dir, $"plugins/{Old}/{Reading}"), prepared = Directory.CreateDirectory(Path.Combine(_root, "prepared")).FullName;
+        using var use = CleanedByNew(old);
+        Assert.Equal($"Results are saved in {Dir}, which holds nothing yet.", use.Lines().First());
+        Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took no space.", $"When this scan ended, the prepared plugins in {prepared}, which other scans use too, took no space.",
+                      "1 files that another version of SkyWright saved there were removed (0.0 MB)."], use.Ended(prepared));
+        File.WriteAllBytes(Put(Dir, $"plugins/{AccessExtractStore.Build[..16]}/{Reading}"), new byte[2_340_000]);
+        File.WriteAllBytes(Put(prepared, "s1/a.swr"), new byte[40_960_000]);
+        File.WriteAllBytes(Put(Outside, "b.swr"), new byte[9_000_000]);
+        Link(Path.Combine(prepared, "away"), Outside);
+        Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took 2.3 MB.", $"When this scan ended, the prepared plugins in {prepared}, which other scans use too, took 41.0 MB."], use.Ended(prepared).Take(2));
+        Put(Dir, "notes.txt");
+        Assert.Contains($"When this scan ended, the files in the saved results folder {Dir} took 2.3 MB.", use.Ended(prepared));
+    }
+
+    /// <summary>A scan that kept off its saved results says so, and still where the prepared plugins are.</summary>
+    [Fact]
+    public void The_result_of_a_scan_that_kept_off_names_the_reason_and_the_prepared_plugins()
+    {
+        Directory.CreateDirectory(Path.Combine(Dir, AccessSavedUse.UseName));
+        using var use = Take("new");
+        string prepared = Path.Combine(_root, "prepared");
+        Assert.Equal([use.Off!, $"There are no prepared plugins in {prepared}: the folder is not there."], use.Ended(prepared));
+    }
+
+    /// <summary>A place for prepared plugins that is not a folder that can be read is neither empty nor absent.</summary>
+    [Theory]
+    [InlineData("a file", "a file stands where the folder should be")]
+    [InlineData("a link", "it is a link to another place and was left alone")]
+    [InlineData("denied", "denied")]
+    public void Prepared_plugins_that_cannot_be_measured_are_told_with_the_reason(string what, string why)
+    {
+        string prepared = Path.Combine(_root, "prepared");
+        var denied = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        void Deny(bool on) { var d = new DirectoryInfo(prepared); var acl = d.GetAccessControl(); if (on) acl.AddAccessRule(denied); else acl.RemoveAccessRule(denied); d.SetAccessControl(acl); }
+        if (what == "a file") File.WriteAllText(prepared, "x");
+        else if (what == "a link") { Put(Outside, "a.swr"); Link(prepared, Outside); }
+        else { Put(prepared, "a.swr"); Deny(true); }
+        try
+        {
+            using var use = Take("new");
+            string told = use.Ended(prepared)[1];
+            Assert.StartsWith($"When this scan ended, the size of the prepared plugins in {prepared}, which other scans use too, could not be read (", told);
+            Assert.Contains(why, told);
+        }
+        finally { if (what == "denied") Deny(false); }
+    }
+
     /// <summary>A scan that starts while another cleans up waits for it, and keeps off the folder, saying so, when that takes too long.</summary>
     [Fact]
     public void A_scan_waits_for_another_scans_clean_up_and_keeps_off_when_it_does_not_end()

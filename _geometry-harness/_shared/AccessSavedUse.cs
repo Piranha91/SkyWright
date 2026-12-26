@@ -172,9 +172,10 @@ public sealed class AccessSavedUse : IDisposable
         try { folder.Delete(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>One walk over the folder after the clean-up: its size, the files SkyWright did not name and the links.</summary>
+    /// <summary>One walk over the folder: its size, the files SkyWright did not name and the links.</summary>
     void Measure()
     {
+        Bytes = null; SizeWhy = null; NotOurs.Clear(); Links.Clear();
         long bytes = 0;
         void Walk(DirectoryInfo d, Func<FileInfo, bool> ours, Func<DirectoryInfo, Func<FileInfo, bool>> below)
         {
@@ -230,10 +231,46 @@ public sealed class AccessSavedUse : IDisposable
     }
 
     /// <summary>What a run says of the folder: where the results are, how big they are, and what the clean-up did, one line each.</summary>
-    public IEnumerable<string> Lines()
+    public IEnumerable<string> Lines() => Off is not null ? [Off] : new[] { Now() }.Concat(Told());
+
+    /// <summary>What a run's result says of the folder when the run has saved: the size then, not the one it started with, and beside it the
+    /// other place that holds what a scan prepared, the plugins in <paramref name="prepared"/>.</summary>
+    public IReadOnlyList<string> Ended(string prepared)
     {
-        if (Off is not null) { yield return Off; yield break; }
-        yield return Bytes is { } b ? $"Results are saved in {_dir}, which holds {(Links.Count > 0 ? $"{b / 1e6:N1} MB apart from the links named here" : b == 0 ? "nothing yet" : $"{b / 1e6:N1} MB")}." : $"Results are saved in {_dir}, whose size could not be read ({SizeWhy}).";
+        var told = Off is not null ? [Off] : Told().ToList();   // of the start: what was left out and removed then
+        if (Off is null)
+        {
+            Measure();
+            string but = Links.Count > 0 ? ", the links named here left out" : "";
+            told.Insert(0, Bytes is { } b ? $"When this scan ended, the files in the saved results folder {_dir} took {Size(b)}{but}." : $"When this scan ended, the size of the saved results folder {_dir} could not be read ({SizeWhy}).");
+        }
+        var (bytes, why) = SizeOf(prepared);
+        told.Insert(1, bytes is null && why is null ? $"There are no prepared plugins in {prepared}: the folder is not there."
+                     : bytes is { } p ? $"When this scan ended, the prepared plugins in {prepared}, which other scans use too, took {Size(p)}."
+                                      : $"When this scan ended, the size of the prepared plugins in {prepared}, which other scans use too, could not be read ({why}).");
+        return told;
+    }
+
+    static string Size(long bytes) => bytes == 0 ? "no space" : bytes < 100_000 ? "less than 0.1 MB" : $"{bytes / 1e6:N1} MB";
+
+    /// <summary>The bytes of the files below <paramref name="folder"/>, what is behind links in it left out, or why they could not be read; neither: no such folder.</summary>
+    static (long? Bytes, string? Why) SizeOf(string folder)
+    {
+        try
+        {
+            var at = File.GetAttributes(folder);
+            if (at.HasFlag(FileAttributes.ReparsePoint)) return (null, "it is a link to another place and was left alone");
+            if (!at.HasFlag(FileAttributes.Directory)) return (null, "a file stands where the folder should be");
+            return (new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint })
+                .Sum(f => f.Length), null);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return (null, null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, ex.Message.TrimEnd('.')); }
+    }
+    string Now() => Bytes is { } b ? $"Results are saved in {_dir}, which holds {(Links.Count > 0 ? $"{b / 1e6:N1} MB apart from the links named here" : b == 0 ? "nothing yet" : $"{b / 1e6:N1} MB")}." : $"Results are saved in {_dir}, whose size could not be read ({SizeWhy}).";
+
+    IEnumerable<string> Told()
+    {
         if (Removed.Count > 0) yield return $"{Removed.Count:N0} files that another version of SkyWright saved there were removed ({RemovedBytes / 1e6:N1} MB).";
         if (Cleaning == AccessSavedCleaning.AnotherScan) yield return "Another scan is using that folder, so nothing there was cleaned up.";
         foreach (var p in Problems) yield return p;

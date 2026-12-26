@@ -266,7 +266,7 @@ public sealed class AccessSavedRun
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                     {
                         // a store that cannot be written never costs the verdict: the result stands, and the run says so once
-                        SaveProblem = $"The results of this scan could not be saved to {_store} ({ex.Message.TrimEnd('.')}), so the next scan will take as long as this one. Check that the folder exists and has free space.";
+                        SaveProblem = $"The results of this scan could not be saved to {_store} ({ex.Message.TrimEnd('.')}), so the next scan checks the rooms that were not saved again. Check that the folder exists and has free space.";
                     }
                 bool? same = _verify && _hits.TryGetValue(room, out var hit) ? hit.Result == text : null;
                 res.Add(new AccessRoomReuse(room, _comb.Place(room), false, _why.GetValueOrDefault(room) ?? (_hits.ContainsKey(room) ? "verifying: judged afresh to compare with its saved result" : null))

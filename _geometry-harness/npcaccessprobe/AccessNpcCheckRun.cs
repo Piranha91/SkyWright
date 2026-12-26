@@ -217,7 +217,11 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| the check itself (s) | {N(checkSeconds)} |");
         md.AppendLine($"| start-up before the run (s) | {N(startup)} |");
         md.AppendLine($"| answers (SHA-256 of the result without its work counters) | {answers} |");
-        foreach (var line in use?.Lines() ?? []) md.AppendLine($"| saved results | {line} |");
+        if (use is not null)
+        {
+            foreach (var line in use.Ended(WorldReadSwitch.CacheFolder)) { md.AppendLine($"| saved results | {line} |"); log("   " + line); }
+            if (use.Off is null) md.AppendLine($"| clean-up at the start: room folders listed, results seen, results opened | {use.RoomFoldersListed:N0}, {use.RoomResultsSeen:N0}, {use.RoomResultsRead:N0} |");
+        }
         if (saved is not null && reuse is not null)
         {
             md.AppendLine($"| saved results: rooms reused / judged | {reuse.Count(r => r.Reused):N0} / {reuse.Count(r => !r.Reused):N0} |");

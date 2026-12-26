@@ -360,7 +360,7 @@ public class AccessSavedRunTests
         Assert.All(run.Rooms, r => { Assert.False(r.Reused); Assert.False(r.Saved); });
         Assert.NotNull(run.SaveProblem);
         Assert.StartsWith($"The results of this scan could not be saved to {blocked} (", run.SaveProblem);
-        Assert.EndsWith("), so the next scan will take as long as this one. Check that the folder exists and has free space.", run.SaveProblem);
+        Assert.EndsWith("), so the next scan checks the rooms that were not saved again. Check that the folder exists and has free space.", run.SaveProblem);
     }
 
     // ---- Codex 18:21: four more identity cases ----

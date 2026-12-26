@@ -114,7 +114,9 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
                 catch (Exception ex) when (ex is WorldReadException or IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                 {
                     // a store that cannot be written never costs the reading: the extraction stands, and the run says so once
-                    SaveProblem = $"The plugin readings of this scan could not be saved to {Store.Folder} ({ex.Message.TrimEnd('.')}), so the next scan reads these plugins again. Check that the folder exists and has free space.";
+                    SaveProblem = AccessSavedFile.Redirected(Store.Folder, Store.PathOf(plugin!.ContentSha, name, AccessOrderRead.ReadingKind(scope))) is { } link
+                        ? $"The plugin readings of this scan were not saved, because {link}; the next scan reads these plugins again."
+                        : $"The plugin readings of this scan could not be saved to {Store.Folder} ({ex.Message.TrimEnd('.')}), so the next scan reads these plugins again. Check that the folder exists and has free space.";
                 }
                 SaveSeconds += sw.Elapsed.TotalSeconds;
             }
