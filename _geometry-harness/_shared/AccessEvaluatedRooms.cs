@@ -124,6 +124,7 @@ public sealed record AccessEvaluatedRooms
         var links = edges.Select(e => (e.From, e.To)).Distinct().ToList();
         var fwd = links.GroupBy(l => l.From).ToDictionary(g => g.Key, g => g.Select(l => l.To).Order(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
         var rev = links.GroupBy(l => l.To).ToDictionary(g => g.Key, g => g.Select(l => l.From).Order(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+        var round = AccessMeasuredSet.RoundWays(edges);
         var ways = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
         var npc = new Dictionary<string, AccessNpcRoomReason>(StringComparer.Ordinal);
         foreach (var c in changed) npc[c] = differing.ContainsKey(c) ? AccessNpcRoomReason.Differs : AccessNpcRoomReason.ArrivalsDiffer;
@@ -141,6 +142,19 @@ public sealed record AccessEvaluatedRooms
                 cutAny = true;
                 var back = AccessMeasuredSet.Bounded(rev, p.TargetCell, 2 * depth + 1);
                 on.UnionWith(AccessMeasuredSet.Bounded(fwd, p.ActorPlace, 2 * depth + 1).Keys.Where(back.ContainsKey));
+            }
+            // a walk may leave a room it is in by one door and come back into another part of it by a second: the rooms of such a round
+            // way are on the way too, from the actor's own room, from the target's and from every room between
+            foreach (var p in g)
+            {
+                var there = AccessMeasuredSet.Bounded(fwd, p.ActorPlace, 2 * depth + 1); var home = AccessMeasuredSet.Bounded(rev, p.TargetCell, 2 * depth + 1);
+                if (!there.ContainsKey(p.TargetCell)) continue;
+                var todo = new Queue<string>(on.Append(p.ActorPlace).Append(p.TargetCell).Where(r => r != AccessDoorEdge.Outside));
+                var done = new HashSet<string>(StringComparer.Ordinal);
+                while (todo.TryDequeue(out var r))
+                    if (done.Add(r))
+                        foreach (var x in round.GetValueOrDefault(r) ?? [])
+                            if (there.TryGetValue(x, out int out_) && home.TryGetValue(x, out int back) && out_ + back <= 2 * depth + 1) { on.Add(x); todo.Enqueue(x); }
             }
             on.Remove(AccessDoorEdge.Outside); on.Remove(g.Key);
             ways[g.Key] = on;

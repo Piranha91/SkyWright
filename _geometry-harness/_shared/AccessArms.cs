@@ -344,6 +344,10 @@ public sealed record AccessDoorEdge(string From, string To, string Door, AccessL
                                     string Arm = "")
 {
     public const string Outside = "outside";
+    /// <summary>The door this one leads to in the edge's own load order (empty: not stated).</summary>
+    public string Far { get; init; } = "";
+    /// <summary>The door and the one it leads to under one name, whichever way it is taken.</summary>
+    public string Pair => string.CompareOrdinal(Door, Far) < 0 ? $"{Door}|{Far}" : $"{Far}|{Door}";
     /// <summary>A lock that needs a key and cannot be picked: the stored level 255 (Mutagen's RequiresKey).</summary>
     public bool KeyOnly => Lock is { Level: 255 };
 }
@@ -368,11 +372,11 @@ public static class AccessDoorGraph
                     FormKey? w = null; (int, int)? g = null;
                     if (to == AccessDoorEdge.Outside && read.ExteriorRefs.TryGetValue(tp.Door, out var far) && far.R is { } fr)
                     { w = far.World; g = AccessArmCompare.GridOf(fr.Position.X, fr.Position.Y); }
-                    edges.Add(new AccessDoorEdge(v.Cell.ToString(), to, r.Ref.FormKey.ToString(), r.Lock, w, g, arm));
+                    edges.Add(new AccessDoorEdge(v.Cell.ToString(), to, r.Ref.FormKey.ToString(), r.Lock, w, g, arm) { Far = tp.Door.ToString() });
                 }
         foreach (var (k, (p, world, r)) in read.ExteriorRefs)
             if (r?.Teleport is { } tp && MayBeThere(read.PresenceOf(k)) && Node(tp.Door) is { Length: > 0 } to && to != AccessDoorEdge.Outside)
-                edges.Add(new AccessDoorEdge(AccessDoorEdge.Outside, to, k.ToString(), read.LockOf(p, k), world, AccessArmCompare.GridOf(r.Position.X, r.Position.Y), arm));
+                edges.Add(new AccessDoorEdge(AccessDoorEdge.Outside, to, k.ToString(), read.LockOf(p, k), world, AccessArmCompare.GridOf(r.Position.X, r.Position.Y), arm) { Far = tp.Door.ToString() });
         return edges;
     }
 
@@ -596,6 +600,50 @@ public static class AccessMeasuredSet
         }
         Walk(from, depth);
         cut = stop;
+        return res;
+    }
+
+    /// <summary>For each room, the rooms some way out of it by one load door and back into it by another passes, no room twice on it.
+    /// <paramref name="edges"/> are the doors of every load order compared, each with the door it leads to there, and taken both ways; outside is one place on such a way and is never listed. A room with one door to such a way is not on it.</summary>
+    public static Dictionary<string, HashSet<string>> RoundWays(IEnumerable<AccessDoorEdge> edges)
+    {
+        var next = new Dictionary<string, List<(string To, string Pair)>>(StringComparer.Ordinal);
+        void Join(string a, string b, string pair) => (next.TryGetValue(a, out var l) ? l : next[a] = new()).Add((b, pair));
+        foreach (var (from, to, pair) in edges.Where(e => e.From != e.To).Select(e => (e.From, e.To, e.Pair)).DistinctBy(l => (string.CompareOrdinal(l.From, l.To) < 0 ? l.From + "|" + l.To : l.To + "|" + l.From, l.Pair)))
+        { Join(from, to, pair); Join(to, from, pair); }
+        var res = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        // Tarjan's biconnected components (blocks) of the door graph: two rooms are on one round way exactly when they share a block
+        // that is more than one door. Depth first without recursion, since a chain of rooms can be long
+        var order = new Dictionary<string, int>(StringComparer.Ordinal); var low = new Dictionary<string, int>(StringComparer.Ordinal);
+        var open = new Stack<string>();
+        foreach (string root in next.Keys)
+        {
+            if (order.ContainsKey(root)) continue;
+            var walk = new Stack<(string At, string Pair, int Next)>();
+            void Enter(string at, string pair) { order[at] = low[at] = order.Count; open.Push(at); walk.Push((at, pair, 0)); }
+            Enter(root, "");
+            while (walk.Count > 0)
+            {
+                var (at, pair, i) = walk.Pop();
+                if (i < next[at].Count)
+                {
+                    walk.Push((at, pair, i + 1));
+                    var (to, by) = next[at][i];
+                    if (by == pair) continue;
+                    if (order.TryGetValue(to, out int o)) low[at] = Math.Min(low[at], o); else Enter(to, by);
+                    continue;
+                }
+                if (walk.Count == 0) { open.Clear(); break; }
+                string up = walk.Peek().At;
+                low[up] = Math.Min(low[up], low[at]);
+                if (low[at] < order[up]) continue;
+                var part = new List<string> { up };
+                string gone; do part.Add(gone = open.Pop()); while (gone != at);
+                if (low[at] > order[up]) continue;   // a bridge: one door, and no other way back
+                foreach (var room in part)
+                    (res.TryGetValue(room, out var s) ? s : res[room] = new(StringComparer.Ordinal)).UnionWith(part.Where(r => r != room && r != AccessDoorEdge.Outside));
+            }
+        }
         return res;
     }
 

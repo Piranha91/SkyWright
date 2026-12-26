@@ -1,0 +1,223 @@
+extern alias npcaccessprobe;
+
+using System.Numerics;
+using HarnessShared;
+using SkyWright.Core;
+using SkyWright.Engine.Tests.Access.Contracts;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+/// <summary>npcaccessprobe --check started as the app starts it, over a mod folder instance on disk: the answers of a room rest on the
+/// rooms a named NPC walks through, whether or not those rooms are judged in the same scan. Each scan with saved results is held
+/// against one of the same load order without them.</summary>
+public sealed class AccessRoomsBehindAWalkTests : IDisposable
+{
+    const string Profile = "P";
+    readonly string _dir = Directory.CreateTempSubdirectory("sw-behind-a-walk-").FullName;
+    string At(params string[] parts) => Path.Combine([_dir, .. parts]);
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+
+    /// <summary>What the selected plugin does: the mark it places in Hall (at this x) and in Back, whether it cuts Back's walking ground
+    /// between Back's two doors, and whether it cuts Cellar's.</summary>
+    sealed record Selected(float? HallMark, bool BackMark, bool BackCut, bool CellarCut = false);
+
+    /// <summary>Hall's walking ground is cut in two in the master; the guest stands in the west part and is sent to a marker in the east
+    /// part. Back has a door to each part, so the way is out of Hall, through Back and in again; with <paramref name="mid"/>, out through Mid and Back. With
+    /// <paramref name="cellar"/>, a room Cellar hangs on Back by one door. No room has a door outdoors.</summary>
+    (string Hall, string Back, string Target, string Guest) Write(Selected sel, bool mid = false, bool cellar = false)
+    {
+        using var s = new Scene("Bw1");
+        var m = s.F.Master;
+        var hall = s.F.Room("Hall");
+        m.Floor(hall, 0, 0, 1024, 512);
+        var back = s.F.Room("Back");
+        m.Floor(back, 0, 0, 512, 512);
+        // doors at the west and east ends of each room, joined in a ring: Hall's west end, (Mid,) Back, Hall's east end
+        (Vector3, float, Vector3) West() => (new(8, 256, 0), Scene.FacingYaw(new(1, 0)), new(64, 256, 0));
+        (Vector3, float, Vector3) East(float width) => (new(width - 8, 256, 0), Scene.FacingYaw(new(-1, 0)), new(width - 64, 256, 0));
+        (FixtureRef, FixtureRef) Join(FixtureRoom a, (Vector3 At, float Yaw, Vector3 In) x, FixtureRoom b, (Vector3 At, float Yaw, Vector3 In) y) =>
+            m.LoadDoors(a, x.At, x.Yaw, x.In, b, y.At, y.Yaw, y.In);
+        NavShape Ground(FixtureRef w, FixtureRef e, bool cut) => NavShape.Grid(0, 0, 512, 512, 0, 64, cut ? (x, y) => x > 192 && x < 320 : null)
+            .DoorAt(new Vector2(32, 256), w.Key).DoorAt(new Vector2(480, 256), e.Key);
+        FixtureRef hallWest, west;
+        if (mid)
+        {
+            var between = s.F.Room("Mid");
+            m.Floor(between, 0, 0, 512, 512);
+            (hallWest, var midWest) = Join(hall, West(), between, West());
+            (var midEast, west) = Join(between, East(512), back, West());
+            m.Navmesh(between, Ground(midWest, midEast, false));
+        }
+        else (hallWest, west) = Join(hall, West(), back, West());
+        var (hallEast, east) = Join(hall, East(1024), back, East(512));
+        FixtureRoom? below = null;
+        if (cellar)
+        {
+            below = s.F.Room("Cellar");
+            m.Floor(below, 0, 0, 512, 512);
+            var (_, cellarDoor) = m.LoadDoors(back, new Vector3(100, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(100, 440, 0),
+                                              below, new Vector3(8, 256, 0), Scene.FacingYaw(new(1, 0)), new Vector3(64, 256, 0));
+            m.Navmesh(below, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), cellarDoor.Key));
+        }
+        m.Navmesh(back, Ground(west, east, false));
+        m.Navmesh(hall, NavShape.Grid(0, 0, 1024, 512, 0, 64, (x, y) => x > 512 && x < 576).DoorAt(new Vector2(32, 256), hallWest.Key).DoorAt(new Vector2(992, 256), hallEast.Key));
+        var idle = s.F.IdleMarker("Idle");
+        var target = m.Place(hall, idle, new Vector3(800, 400, 0));
+        var (npc, _) = s.F.Npc("Guest", target);
+        var guest = m.Actor(hall, npc, new Vector3(200, 256, 0));
+        var other = s.F.IdleMarker("Mark");
+        var plugin = s.F.Plugin("Sel");
+        if (sel.HallMark is { } x) plugin.Place(hall, other, new Vector3(x, 100, 0));
+        if (sel.BackMark) plugin.Place(back, other, new Vector3(100, 400, 0));
+        if (sel.BackCut) plugin.Navmesh(back, Ground(west, east, true));
+        if (sel.CellarCut) plugin.Navmesh(below!, NavShape.Grid(0, 0, 512, 512, 0, 64, (x, y) => x > 192 && x < 320));
+        OnDisk(s, plugin);
+        return (hall.Cell.ToString(), back.Cell.ToString(), target.Key.ToString(), guest.Key.ToString());
+    }
+
+    void OnDisk(Scene s, FixturePlugin sel)
+    {
+        foreach (var d in new[] { "instance", "game" }) if (Directory.Exists(At(d))) Directory.Delete(At(d), true);
+        foreach (var d in new[] { At("game", "Data"), At("instance", "overwrite"), At("instance", "profiles", Profile) }) Directory.CreateDirectory(d);
+        foreach (var (p, mod) in new[] { (s.F.Master, "BaseMod"), (sel, "SelMod") })
+        {
+            Directory.CreateDirectory(At("instance", "mods", mod));
+            File.Copy(s.Order.Paths[p.Key], At("instance", "mods", mod, p.FileName));
+        }
+        byte[] empty = EmptyModel();
+        foreach (var model in s.F.Meshes.Keys)
+        {
+            string at = At("instance", "mods", "BaseMod", model.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? model : Path.Combine("meshes", model));
+            Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+            File.WriteAllBytes(at, empty);
+        }
+        string[] names = [s.F.Master.FileName, sel.FileName];
+        File.WriteAllLines(At("instance", "profiles", Profile, "modlist.txt"), ["+SelMod", "+BaseMod"]);
+        File.WriteAllLines(At("instance", "profiles", Profile, "plugins.txt"), names.Select(n => "*" + n));
+        File.WriteAllLines(At("instance", "profiles", Profile, "loadorder.txt"), names);
+        void Order(string arm, string[] list, string[] mods) =>
+            new CandidateFile(ConfigurationIdentity.CurrentSchema, arm, Profile, list, mods, [], CandidateFile.TextProvenance(new Dictionary<string, string> { ["arm"] = arm })).Write(At(arm + ".json"));
+        Order(AccessArms.Combined, names, ["SelMod", "BaseMod"]);
+        Order(AccessArms.WithoutSelection, names[..1], ["BaseMod"]);
+        new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new(AccessArms.WithoutSelection, AccessArms.WithoutSelection + ".json"), new(AccessArms.Combined, AccessArms.Combined + ".json"),
+                            [new AccessArmSelectionMod("SelMod", [sel.FileName], ["SelMod"])]).Write(At("arm-orders.json"));
+    }
+
+    /// <summary>A model file with nothing solid in it.</summary>
+    static byte[] EmptyModel()
+    {
+        var f = new NiflySharp.NifFile();
+        f.Create(new NiflySharp.NiVersion { FileVersion = NiflySharp.NiVersion.ToFile("20.2.0.7"), UserVersion = 12, StreamVersion = 100 }, withRootNode: true);
+        using var ms = new MemoryStream();
+        Assert.Equal(0, f.Save(ms));
+        return ms.ToArray();
+    }
+
+    /// <summary>One scan, ended without an error: its uses, and what became of each room (empty without saved results).</summary>
+    (IReadOnlyList<AccessUseResult> Uses, IReadOnlyDictionary<string, bool> Reused) Scan(string output, params string[] more)
+    {
+        if (Directory.Exists(At(output))) Directory.Delete(At(output), true);
+        var start = new System.Diagnostics.ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (string a in new[] { typeof(npcaccessprobe::AccessNpcCheckRun).Assembly.Location,
+            "--check", "--arm-orders", At("arm-orders.json"), "--instance", At("instance"), "--profile", Profile, "--game", At("game"), "--output", At(output),
+            "--calibration", AccessCalibrationTests.TestPath("test-measured.json"), "--diagnostic-calibration",
+            "--primitive-solidity", Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json") }.Concat(more)) start.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(start)!;
+        var said = p.StandardOutput.ReadToEndAsync(); var errors = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(TimeSpan.FromMinutes(5))) { p.Kill(true); Assert.Fail("the check did not end in five minutes"); }
+        Assert.True(p.ExitCode == 0 && errors.Result == "", $"exit {p.ExitCode}: {errors.Result}\n{said.Result}");
+        var result = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At(output, "npc-access.json")))!;
+        var reused = !File.Exists(At(output, "reuse.tsv")) ? new Dictionary<string, bool>()
+            : File.ReadAllLines(At(output, "reuse.tsv")).Skip(1).Select(l => l.Split('\t')).ToDictionary(l => l[0], l => bool.Parse(l[2]));
+        return (result.Uses, reused);
+    }
+
+    /// <summary>Every use of <paramref name="room"/> with its answer and every reason, as the result file holds them.</summary>
+    static string Told(IReadOnlyList<AccessUseResult> uses, string room) => string.Join("\n", uses.Where(u => u.Cell == room).Select(u => AccessJson.Write(u)));
+
+    static AccessOutcome Answer(IReadOnlyList<AccessUseResult> uses, string target, string guest) =>
+        uses.Single(u => u.Use.Target == target && u.Use.ActorOrClass == guest).Outcome;
+
+    static readonly string[] Evaluated = ["--evaluated-rooms"];
+    string[] Saved(string[] route) => [.. route, "--saved-results", At("saved")];
+
+    /// <summary>The way out of Hall and in again is closed in Back, and nothing in Hall changes between the scans: Hall's saved answer no
+    /// longer holds.</summary>
+    [Fact]
+    public void A_way_out_of_a_room_and_back_into_it_is_judged_again_when_the_room_behind_it_changes()
+    {
+        var (hall, back, target, guest) = Write(new Selected(700, true, false));
+        var cold = Scan("cold", Saved(Evaluated));
+        Assert.Equal(new[] { (hall, false), (back, false) }.Order(), cold.Reused.Select(p => (p.Key, p.Value)).Order());
+        Assert.Equal(AccessOutcomeKind.Accessible, Answer(cold.Uses, target, guest).Kind);
+
+        Write(new Selected(700, true, true));
+        var fresh = Scan("fresh", Evaluated);
+        Assert.Equal(AccessOutcomeKind.Lost, Answer(fresh.Uses, target, guest).Kind);
+        var again = Scan("again", Saved(Evaluated));
+        Assert.False(again.Reused[back]);
+        Assert.Equal(AccessOutcomeKind.Lost, Answer(again.Uses, target, guest).Kind);
+        Assert.Equal(Told(fresh.Uses, hall), Told(again.Uses, hall));
+    }
+
+    /// <summary>Back's saved result is used while Hall is judged again: Back is still a room of the scan, so the way through it is followed.</summary>
+    [Fact]
+    public void A_room_whose_saved_result_is_used_is_still_walked_through_when_another_room_is_judged_again()
+    {
+        var (hall, back, target, guest) = Write(new Selected(700, true, false));
+        Scan("cold", Saved(Evaluated));
+        Write(new Selected(720, true, false));
+        var fresh = Scan("fresh", Evaluated);
+        Assert.Equal(AccessOutcomeKind.Accessible, Answer(fresh.Uses, target, guest).Kind);
+        var again = Scan("again", Saved(Evaluated));
+        Assert.Equal((false, true), (again.Reused[hall], again.Reused[back]));
+        Assert.Equal(Told(fresh.Uses, hall), Told(again.Uses, hall));
+    }
+
+    /// <summary>The selected mod changes nothing in Hall itself: Hall is still judged, since a walk of its own guest leads through Back,
+    /// alone or after another room.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_room_is_judged_when_only_a_room_on_its_own_guests_way_out_and_back_changes(bool mid)
+    {
+        var (hall, _, target, guest) = Write(new Selected(null, false, true), mid);
+        var all = Scan("all");
+        Assert.Equal(AccessOutcomeKind.Lost, Answer(all.Uses, target, guest).Kind);
+        var some = Scan("some", Evaluated);
+        Assert.Equal(Told(all.Uses, hall), Told(some.Uses, hall));
+    }
+
+    /// <summary>The control: a room that hangs by one door on a room of that way is not on it, so a change there puts Hall's uses in no
+    /// question.</summary>
+    [Fact]
+    public void A_room_beside_the_way_out_and_back_puts_no_other_room_in_question()
+    {
+        var (hall, back, _, _) = Write(new Selected(null, false, false, CellarCut: true), cellar: true);
+        Assert.DoesNotContain(Scan("some", Evaluated).Uses, u => u.Cell == hall || u.Cell == back);
+    }
+
+    /// <summary>The rooms on a way out of a room by one door and back by another, over small door graphs: each door as from-to:its name, with the
+    /// door it leads to after a comma where that is not the one of the same number.</summary>
+    [Theory]
+    [InlineData("A-B:1 A-B:2", "A:B B:A")]                                       // two doors to one room
+    [InlineData("A-B:1", "")]                                                   // one door, out and back through itself
+    [InlineData("A-B:1 B-A:1',1", "")]                                          // the same door taken from each side
+    [InlineData("A-B:1 B-C:2 C-D:3", "")]                                       // a chain
+    [InlineData("A-B:1,x A-C:1,y", "")]                                        // one door that leads to B in one load order and to C in the other
+    [InlineData("A-B:1,x A-C:1,y B-C:2", "A:BC B:AC C:AB")]                      // the same, with B and C joined: a way over both load orders
+    [InlineData("A-B:1 B-C:2 C-A:3 B-D:4", "A:BC B:AC C:AB")]                      // D hangs on B
+    [InlineData("A-o:1 o-C:2 C-A:3 o-D:4", "A:C C:A")]                            // through outdoors; D's only door is outdoors
+    [InlineData("A-o:1 A-o:2 o-D:3", "A:")]                                      // two doors outdoors: no room between
+    [InlineData("A-B:1 A-B:2 B-C:3 B-C:4", "A:B B:AC C:B")]                        // two rings that share only B
+    public void The_rooms_on_a_way_out_and_back_are_those_no_single_door_or_room_cuts_off(string doors, string expected)
+    {
+        static string Place(string x) => x == "o" ? AccessDoorEdge.Outside : x;
+        var round = AccessMeasuredSet.RoundWays(doors.Split(' ').Select(d => (From: d[..1], To: d[2..3], Doors: d[4..].Split(',')))
+            .Select(d => new AccessDoorEdge(Place(d.From), Place(d.To), d.Doors[0], null) { Far = d.Doors.Length > 1 ? d.Doors[1] : d.Doors[0] + "'" }));
+        Assert.Equal(expected, string.Join(" ", round.Where(p => p.Key != AccessDoorEdge.Outside).OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => $"{p.Key}:{string.Concat(p.Value.Order(StringComparer.Ordinal))}")));
+    }
+}
