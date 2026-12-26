@@ -164,20 +164,26 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         return ms.ToArray();
     }
 
-    /// <summary>One scan, ended without an error: its uses, and what became of each room (empty without saved results).</summary>
-    (IReadOnlyList<AccessUseResult> Uses, IReadOnlyDictionary<string, bool> Reused) Scan(string output, params string[] more)
+    /// <summary>One run of the program, ended without an error, writing into an emptied folder.</summary>
+    void Run(string mode, string output, params string[] more)
     {
         if (output == Store) throw new ArgumentException("a scan's output is emptied first, so it cannot be the folder of saved results", nameof(output));
         if (Directory.Exists(At(output))) Directory.Delete(At(output), true);
         var start = new System.Diagnostics.ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (string a in new[] { typeof(npcaccessprobe::AccessNpcCheckRun).Assembly.Location,
-            "--check", "--arm-orders", At("arm-orders.json"), "--instance", At("instance"), "--profile", Profile, "--game", At("game"), "--output", At(output),
-            "--calibration", AccessCalibrationTests.TestPath("test-measured.json"), "--diagnostic-calibration",
+            mode, "--arm-orders", At("arm-orders.json"), "--instance", At("instance"), "--profile", Profile, "--game", At("game"), "--output", At(output),
+            "--calibration", AccessCalibrationTests.TestPath("test-measured.json"),
             "--primitive-solidity", Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json") }.Concat(more)) start.ArgumentList.Add(a);
         using var p = System.Diagnostics.Process.Start(start)!;
         var said = p.StandardOutput.ReadToEndAsync(); var errors = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(TimeSpan.FromMinutes(5))) { p.Kill(true); Assert.Fail("the check did not end in five minutes"); }
         Assert.True(p.ExitCode == 0 && errors.Result == "", $"exit {p.ExitCode}: {errors.Result}\n{said.Result}");
+    }
+
+    /// <summary>One scan, ended without an error: its uses, and what became of each room (empty without saved results).</summary>
+    (IReadOnlyList<AccessUseResult> Uses, IReadOnlyDictionary<string, bool> Reused) Scan(string output, params string[] more)
+    {
+        Run("--check", output, ["--diagnostic-calibration", .. more]);
         var result = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At(output, "npc-access.json")))!;
         var reused = !File.Exists(At(output, "reuse.tsv")) ? new Dictionary<string, bool>()
             : File.ReadAllLines(At(output, "reuse.tsv")).Skip(1).Select(l => l.Split('\t')).ToDictionary(l => l[0], l => bool.Parse(l[2]));
@@ -431,6 +437,19 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
             hits.Add(saved.Reused[hall]);
         }
         Assert.Equal([false, false, true], hits);   // the third scan has what the first one saved
+    }
+
+    /// <summary>The table of the changes put back names the change that is needed, or says why that is not told.</summary>
+    [Fact]
+    public void The_table_of_changes_put_back_says_why_a_change_is_not_called_needed()
+    {
+        var (hall, back, _, _) = Write(new Selected(null, false, true), cellar: true);
+        Run("--undo-cost", "part", "--cells", $"{hall},{back}");
+        Assert.Equal(["Whether another change would do instead could not be told, because Bw1Cellar was not scanned."], Needed("part"));
+
+        // the cells of the column "needed" of the uses Hall's guest lost
+        string[] Needed(string output) => File.ReadAllLines(At(output, "undo.md")).SkipWhile(l => l != "## Lost uses").Skip(4).TakeWhile(l => l.StartsWith("| ", StringComparison.Ordinal))
+            .Where(l => l.StartsWith("| Bw1Hall ", StringComparison.Ordinal)).Select(l => l.Split('|')[5].Trim()).ToArray();
     }
 
     /// <summary>The way stays cut in Back while only Cellar, off the way, changes, or changes back, or nothing does: what a scan with saved
