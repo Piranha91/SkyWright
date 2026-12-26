@@ -532,7 +532,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         string to = AccessArms.Combined;
         if (m.Unbuilt is { } why)
             return new(kind, from.Key, to, AccessComparisonVerdict.Open, null, null,
-                       NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("mod", from.Mods.Count > 0 ? string.Join(" and ", from.Mods) : from.Arm ?? from.Key), ("why", why)));
+                       NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", from.Words), ("target", FormKey.TryFactory(c.Use.Target, out var t) && Arm(to).View is { } v ? v.Name(t) : c.Use.Target), ("why", why)));
         if (m.Absent is { } absent) return new(kind, from.Key, to, AccessComparisonVerdict.NoPreviousUse, absent);
         var ps = m.Strict!;
         // a loss needs an NPC that got there before and is measured not to now: where every NPC that got there before now starts at

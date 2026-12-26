@@ -616,6 +616,15 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
     };
 
+    /// <summary>The state in the modder's words, at the start of a sentence.</summary>
+    public string Words => Kind switch
+    {
+        AccessPreviousKind.Arm => Arm == AccessArms.Dependencies ? "The load order with " + AccessArmSelection.Words(Arm) : AccessArmSelection.Words(Arm!) is var w ? char.ToUpperInvariant(w[0]) + w[1..] : "",
+        AccessPreviousKind.ModsOwnArm => $"The load order with {(Mods.Count == 1 ? Mods[0] : string.Join(", ", Mods.SkipLast(1)) + " and " + Mods[^1])} as the only selected {(Mods.Count == 1 ? "mod besides its" : "mods besides their")} masters",
+        AccessPreviousKind.MastersAlone => $"The load order with {Mods[0]} and its masters alone",
+        _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
+    };
+
     /// <summary>The state's problem, or null: an arm that is not a previous arm of plan 10R.1, (i) with no mod or a mod twice,
     /// (ii) with other than one mod, a mod or arm where its kind has none.</summary>
     public string? Problem() => Kind switch

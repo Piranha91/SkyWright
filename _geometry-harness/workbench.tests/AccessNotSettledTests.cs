@@ -1,4 +1,5 @@
 using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Findings;
 using Workbench;
 using Xunit;
 
@@ -48,6 +49,23 @@ public sealed class AccessNotSettledTests
         Assert.StartsWith("3 ", AccessTally.NotSettled(v, new(AccessSaved.TwoSeatsRoom, null)).Words);
         Assert.StartsWith("These 2 objects", Reason(v, AccessSaved.TwoSeatsRoom), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(3, AccessTally.NotSettled(v, new(AccessSaved.TwoSeatsRoom, null)).Groups.Single().Uses.Count);
+    }
+
+    /// <summary>A use left open because an earlier load order could not be opened: the list says which load order that was and why, for the
+    /// load order without the selected mods and for a mod with its masters alone, and the clear use beside it stays clear.</summary>
+    [Fact]
+    public void An_earlier_load_order_that_could_not_be_opened_is_named_in_the_list()
+    {
+        static AccessUseResult Open(string id, AccessPreviousState setup) => new(ResultBuilder.Npc(id), AccessSaved.Hall, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.WalkingGroundAtUsePoint,
+            NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", setup.Words), ("target", $"Chair{id} ({ResultBuilder.Npc(id).Target})"), ("why", "its plugins could not be read (Gone.esp is missing)"))), [], [], [], null, "test", []);
+        var r = new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).Accessible(ResultBuilder.Npc("000A04"))
+            .Use(Open("000A05", AccessPreviousState.OfArm(AccessArms.WithoutSelection))).Use(Open("000A06", AccessPreviousState.MastersAlone("Wall.esp"))).Build();
+        var said = Said(AccessRows.Of(AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, r), AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), [])), null);
+        string Sentence(string setup, string id) => $"{setup} could not be built: its plugins could not be read (Gone.esp is missing). Whether Chair{id} was within reach before depends on that load order.";
+        Assert.Equal(Sentence("The load order with Wall.esp and its masters alone", "000A06") + "\n" + Sentence("The load order without the selected mods", "000A05"),
+                     string.Join("\n", said.Where(t => t.Contains("could not be built", StringComparison.Ordinal)).Order(StringComparer.Ordinal)));
+        Assert.Contains(said, t => t.StartsWith("2 NPC interactions could not be settled", StringComparison.Ordinal));
+        Assert.Contains(said, t => t.StartsWith("The approach was measured clear for 1 NPC interaction", StringComparison.Ordinal));
     }
 
     [Fact]

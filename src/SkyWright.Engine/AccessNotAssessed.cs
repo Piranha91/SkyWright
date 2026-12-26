@@ -331,7 +331,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RoomNotScanned] = ("that the way to {target} passes through {place}, which it did not read", "name of the place", "which room the way passes through"),
         [NotAssessedCode.NavmeshBorderMismatch] = ("a gap at the border of the navmesh of {mod}", "distance", "how far apart the two navmeshes end"),
         [NotAssessedCode.UndoNotPerformed] = ("that undoing {unit} failed", "name of the use", "which use it would have brought back"),
-        [NotAssessedCode.BaselineNotMeasured] = ("that the setup with {mod} and its masters alone could not be built", "name of the use", "whether that use was within reach before"),
+        [NotAssessedCode.BaselineNotMeasured] = ("that a setup listed under {mod} could not be built: {why}", "description of that setup", "whether {target} was within reach before"),
         [NotAssessedCode.OutdoorTarget] = ("a use outdoors", "name or place", "which use it was"),
         [NotAssessedCode.EntrySideSenseUnmeasured] = ("the entry sides of {target}", "list of sides", "which sides a sitter can come in from"),
         [NotAssessedCode.SeatOpenSideUnmeasured] = ("{object} in front of {target}", "side left open", "where the space round the seat is still open"),
@@ -340,6 +340,7 @@ public sealed record NotAssessedReason
     static readonly IReadOnlyDictionary<string, string> EarlierDefaults = new Dictionary<string, string>
     {
         ["object"] = "an object", ["target"] = "the target", ["place"] = "a place", ["mod"] = "a mod", ["actor"] = "an NPC", ["unit"] = "a change", ["layer"] = "its layer",
+        ["why"] = "the cause was not saved",
     };
 
     /// <summary>The reason an earlier saved file holds, read honestly: the current reason when its code and parts fit this
@@ -429,7 +430,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RoomNotScanned] = ["place"],
         [NotAssessedCode.NavmeshBorderMismatch] = ["mod", "place", "distance"],
         [NotAssessedCode.UndoNotPerformed] = ["unit", "target", "why"],
-        [NotAssessedCode.BaselineNotMeasured] = ["mod", "why"],
+        [NotAssessedCode.BaselineNotMeasured] = ["setup", "why"],
         [NotAssessedCode.OutdoorTarget] = ["target", "place"],
         [NotAssessedCode.EntrySideSenseUnmeasured] = ["target", "sides"],
         [NotAssessedCode.SeatOpenSideUnmeasured] = ["object", "mod", "side", "target"],
@@ -620,8 +621,8 @@ public sealed record NotAssessedReason
             "{unit} changes the way to {target}, and undoing it in a copy of this load order failed: {why}.",
             "Whether undoing {unit} would bring {target} back depends on that change."),
         [NotAssessedCode.BaselineNotMeasured] = (
-            "The setup with {mod} and its masters alone could not be built: {why}.",
-            "Whether {target} was within reach before the other mods were added depends on that setup."),
+            "{setup} could not be built: {why}.",
+            "Whether {target} was within reach before depends on that load order."),
         [NotAssessedCode.OutdoorTarget] = (
             "{target} stands outdoors in {place}, and outdoors this scan follows only the approach to load doors.",
             "Whether {target} can be reached depends on the open ground round it."),
