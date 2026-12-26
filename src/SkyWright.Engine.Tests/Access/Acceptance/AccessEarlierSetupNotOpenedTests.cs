@@ -134,13 +134,18 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
     }
 
     /// <summary>With the evaluation's own rooms, as the app starts it, the earlier load order is needed to say which rooms those are: the run ends
-    /// with its exit code and writes no result.</summary>
+    /// with its exit code and writes no result, and says which load order it was in the modder's words.</summary>
     [Fact]
     public void A_scan_of_the_evaluations_own_rooms_ends_when_the_earlier_load_order_cannot_be_opened()
     {
         var (_, _, hall) = Instance("earlier");
         Assert.Equal(2, Probe(hall, "--evaluated-rooms"));
         Assert.False(File.Exists(At("out", "npc-access.json")));
+        var ex = Assert.Throws<InvalidDataException>(() => npcaccessprobe::AccessNpcCheckRun.Run(new npcaccessprobe::AccessNpcCheckRun.Input(At("arm-orders.json"), At("instance"), Profile, At("game"), At("out"),
+            AccessCalibrationTests.TestPath("test-measured.json"), Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"), null) { Diagnostic = true, SharedReads = true, Evaluated = true }, _ => { }));
+        Assert.StartsWith("The load order without the selected mods could not be opened (its plugins could not be read (", ex.Message);
+        Assert.Contains("Gone.esp", ex.Message);
+        Assert.EndsWith(")), so there is nothing to compare the load order with; check that each plugin in it is there and can be read.", ex.Message);
     }
 
     /// <summary>A reason saved before the load order that failed was named: it keeps the name, the target and the cause it has, and says of no
