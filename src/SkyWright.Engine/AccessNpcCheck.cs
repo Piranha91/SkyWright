@@ -1065,7 +1065,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             foreach (var u in view.Cells.Where(c => doors.LetsIn(c) && view.Arrivals(c).Any(a => a.FromCell is null) && Ground(arm, c, h) is null))
             {
                 if (u == targetCell) return Unread(view.Arrivals(u).First(a => a.FromCell is null).Door, u);
-                if (Onward(UnreadFrom(u, doors.LetsIn).Contains) is { } door) return Unread(door, u);
+                // a door is one record and may lead one way only: these rooms' records were read, so the doors they name are all the ways out of them
+                if (ComesOutBy(UnreadFrom(u, doors.LetsIn)) is { } door) return Unread(door, u);
             }
             foreach (var c in view.Cells.Where(doors.Leads))
             {
@@ -1094,10 +1095,19 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // body starts (an open way, as for a room that is read). A door is one record and may lead one way only, so the doors out are
         // the arrivals their records name; only where a room's records say nothing do the read rooms' doors into it stand for them
         bool ComesOut(IReadOnlySet<string> rooms) =>
-            view.Cells.Any(c => doors.Leads(c) && view.Arrivals(c).Where(a => a.FromCell is { } f && rooms.Contains(f)).ToList() is { Count: > 0 } ins && Ground(arm, c, h) is { } g
-                && ins.Any(a => g.StartAt(a.Point, pass) is { Count: > 0 } start ? start.Any(x => !Got(c, x)) && WalkOn(c, start) is not null
-                    : c == targetCell || WalkOn(c, Enumerable.Range(0, g.Samples.Count).ToList()) is not null))
-            || rooms.Any(r => !view.Cells.Contains(r)) && Onward(rooms.Contains) is not null;
+            ComesOutBy(rooms) is not null || rooms.Where(r => !view.Cells.Contains(r)).ToHashSet(StringComparer.Ordinal) is { Count: > 0 } bare && Onward(bare.Contains) is not null;
+
+        // the door of a read room, on its side, that an arrival these rooms' records name comes out by at such a place
+        FormKey? ComesOutBy(IReadOnlySet<string> rooms)
+        {
+            foreach (var c in view.Cells.Where(doors.Leads))
+                if (view.Arrivals(c).Where(a => a.FromCell is { } f && rooms.Contains(f)).ToList() is { Count: > 0 } ins && Ground(arm, c, h) is { } g)
+                    foreach (var a in ins)
+                        if (g.StartAt(a.Point, pass) is { Count: > 0 } start ? start.Any(x => !Got(c, x)) && WalkOn(c, start) is not null
+                                : c == targetCell || WalkOn(c, Enumerable.Range(0, g.Samples.Count).ToList()) is not null)
+                            return a.Door;
+            return null;
+        }
 
         // a door of a read room whose far side is a room <paramref name="from"/> accepts, coming out at a place the walk did not
         // reach from which the use is reached (only door <paramref name="only"/> when given)

@@ -210,6 +210,9 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// which rooms the scan reads and on what is in them: neither the answer of a wide scan is used in a narrow one nor the other way
     /// round, and a change in a room no door joins to the guest's is a change of the answer's inputs. A scan of the same rooms still uses it.</summary>
     [Theory]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, true, true, true)]
     // no door behind Shed leads to Den: the scan that reads those rooms says what the one without them says, and still rests on them
     [InlineData(false, true, false, false)]
     [InlineData(true, true, false, false)]
@@ -291,6 +294,46 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal(("ii:selmod", "ii:selmod", 13, 13, 8, 2), Said());
         Assert.True(Scan("out", Saved(second)).Reused[den]);
         Assert.Equal(("ii:selmod", "ii:selmod", 13, 13, 8, 2), Said());
+    }
+
+    /// <summary>A row of rooms the scan was not asked to read leads from outdoors into the guest's room by a door that has no door back. A way the
+    /// check could not follow may be there, so the use is not assessed and says why, whether the way inside was cut before or by the selected
+    /// mod; the scan that reads those rooms says what stands on it. No repair is named by either, in the result, the saved result or the page.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_way_in_through_rooms_not_read_by_a_door_with_none_back_leaves_the_use_open(bool cutByMod, bool porch)
+    {
+        var (den, _, target, guest) = WriteOutdoors(cutByMod, porch, leads: true, row: 3);
+        Assert.Equal("NotAssessed OutdoorLegUnmeasured, 0 repairs", Short(Row(Scan("all").Uses, target, guest)));
+        foreach (bool reused in new[] { false, true })
+        {
+            var scan = Scan("one", Saved(["--cells", den]));
+            Assert.Equal(reused, scan.Reused[den]);
+            var one = Row(scan.Uses, target, guest);
+            Assert.Equal("NotAssessed RoomNotScanned, 0 repairs", Short(one));
+            Assert.Equal("Bw2Shed", one.Outcome.Reason!.Parts["place"]);
+            Assert.Null(one.Search);
+            Assert.DoesNotContain(scan.Uses, u => u.Outcome.Kind == AccessOutcomeKind.Lost || u.Repairs.Count > 0);
+            string page = File.ReadAllText(At("one", "npc-access.md"));
+            Assert.Contains("| outcome NotAssessed | 1 |", page); Assert.DoesNotContain("| outcome Lost |", page);
+        }
+    }
+
+    /// <summary>The same door the other way about: from the guest's room out into the last of those rooms, and not back. The doors' records are read
+    /// whether the rooms are or not, and they give no way in: what is lost stays lost, with its repair, however few rooms are scanned.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_door_that_only_leads_out_to_rooms_not_read_is_no_way_in(bool cutByMod, bool porch)
+    {
+        var (den, _, target, guest) = WriteOutdoors(cutByMod, porch, leads: true, row: 3, last: "out");
+        foreach (var how in new string[][] { [], ["--cells", porch ? den + ",Bw2Porch" : den] })
+            Assert.Equal(cutByMod ? "Lost , 1 repairs" : "AlreadyOutOfReachBefore , 0 repairs", Short(Row(Scan("scan", how).Uses, target, guest)));
     }
 
     static string Short(AccessUseResult u) => $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}, {u.Repairs.Count} repairs";
