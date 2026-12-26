@@ -1005,10 +1005,10 @@ if (emitPath is not null)
             };
             string verb = r.ContactVerdict == ContactVerdict.Sunk ? "sits" : "has";
             string host = r.PrimitiveBox ? "the invisible collision box" : r.Relation == ContactRelation.Supported ? "the supporting object" : "the object";
-            return $"If {sx.Switches[r.Switch].Label} ({PluginName(r.SwitchOwner)}) flips in {CellOf(r.Cell)}, {host} {RefLabel(r.Member)} disappears. "
+            return $"If {sx.Switches[r.Switch].Label} ({PluginName(r.SwitchOwner)}) flips in {CellOf(r.Cell)}, {host} {RefLabel(r.Member)}{StateRecheck.Disappears}"
                  + $"{RefLabel(item)} {verb} {r.PhysicalDetail}.{StateEvaluator.ContactLimit(r.ContactVerdict)} {trigger}";
         }
-        return $"{r.Kind} {r.Verdict} under {sx.Switches[r.Switch].Label} ({PluginName(r.SwitchOwner)}): {RefLabel(r.Member)} {(r.Arrives ? "arrives" : "leaves")} — {r.Why} in {CellOf(r.Cell)}";
+        return $"{r.Kind} {r.Verdict} under {sx.Switches[r.Switch].Label} ({PluginName(r.SwitchOwner)}): {RefLabel(r.Member)}{(r.Arrives ? " arrives — " : StateRecheck.Leaves)}{r.Why} in {CellOf(r.Cell)}";
     }
     foreach (var r in StateFindings.Emitted(cls))
         conflicts.Add(new Conflict($"STATE-{r.Kind.ToString().ToUpperInvariant()}@{r.State}@{TriggerOf(r.Switch)}", PluginName(r.MemberResponsible), r.Other is null ? PluginName(r.SwitchOwner) : PluginName(r.OtherResponsible),

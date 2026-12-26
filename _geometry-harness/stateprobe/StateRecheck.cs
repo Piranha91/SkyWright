@@ -3,6 +3,11 @@ using Mutagen.Bethesda.Plugins;
 
 static class StateRecheck
 {
+    // The words by which the probe's two sentences say that an object goes away and what it held is left behind.
+    // The sentences are built with these, so a saved warning is recognised by the same words that wrote it.
+    public const string Disappears = " disappears. ";
+    public const string Leaves = " leaves — ";
+
     public static List<Predicate> Read(ConflictFile original, StateEvaluator evaluator, IEnumerable<StateArm> evaluated,
                                        IReadOnlySet<string> plugins)
     {
@@ -32,7 +37,10 @@ static class StateRecheck
                 }
                 if (parts[0] == "STATE-CONTACT" && member.PhysicalDetail?.EndsWith("u inside the arrived host", StringComparison.Ordinal) == true)
                     return evaluator.MeasureEnclosure(arm, a, b);
-                return (PhysicalState.Unmeasured, "this check could not repeat the original measurement for the pair");
+                if (parts[0] == "STATE-CONTACT" && (row.Summary.Contains(Disappears, StringComparison.Ordinal)
+                                                    || row.Summary.Contains(Leaves, StringComparison.Ordinal)))
+                    return evaluator.MeasureLostSupport(arm, a, b);
+                return (PhysicalState.Unmeasured, "this check does not yet repeat the measurement of an item that appears inside or away from another object");
             }
         }
         return results;

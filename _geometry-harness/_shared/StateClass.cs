@@ -201,6 +201,10 @@ public sealed class StateEvaluator
     [Flags] enum Role { None = 0, Obstructing = 1, Dependent = 2, Physical = 4, Host = 8, Navcut = 16, PrimitiveBox = 32, ItemSupport = 64 }
     readonly BoxHash<FormKey> _boxes = new();
     readonly Dictionary<FormKey, (Aabb Box, Role Role, FormKey Base)> _facts = new();
+    // What each condition's evaluation found for an object that disappears and an item beside it, kept so a later
+    // scan can answer for exactly that pair and condition. Conditions are evaluated side by side.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string State, FormKey Host, FormKey Item), (PhysicalState Physical, string Detail)> _lostSupport = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string State, FormKey Host), bool> _hostsLeft = new();
     readonly HashSet<FormKey> _stateOverlapScope = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string Arm, FormKey Key), (RouteCutVerdict? V, string Why)> _routeMemo = new();
     readonly bool _allowLegacyBoundsOverlapForProof;
@@ -267,6 +271,43 @@ public sealed class StateEvaluator
             return (PhysicalState.Unmeasured, "the measured depth is invalid or exceeds the size of the enclosing object");
         return depth > Contact.Epsilon ? (PhysicalState.Holds, $"{depth:0.#}u inside the arrived host")
             : (PhysicalState.Gone, $"the measured depth of {depth:0.#} units is within the {Contact.Epsilon:0.#} unit contact tolerance");
+    }
+
+    /// <summary>The answer for one earlier warning that an item loses what held it when an object disappears: the same
+    /// object, item and condition, from this scan's own evaluation of that condition (run <see cref="Evaluate"/> first).
+    /// A clearance is given only for a fact this scan established; anything it could not establish says why.</summary>
+    public (PhysicalState Physical, string Detail) MeasureLostSupport(StateArm arm, FormKey host, FormKey item)
+    {
+        if (KeyInScope != null && !KeyInScope(host))
+            return (PhysicalState.Unmeasured, "the object that disappears is outside this scan");
+        // A reference this scan did not read is no clearance: only a removal it read is.
+        if (Index.History.Winning(item) is not { } itemNow) return (PhysicalState.Unmeasured, "the item was not read in this scan");
+        if (Index.History.Winning(host) is not { } hostNow) return (PhysicalState.Unmeasured, "the object that disappears was not read in this scan");
+        if (itemNow.Deleted || Index.IsDeletedNow(item)) return (PhysicalState.Gone, "the item was removed");
+        if (hostNow.Deleted || Index.IsDeletedNow(host))
+            return (PhysicalState.Unmeasured, "the object was removed outright, and this check does not measure what holds the item without it");
+        var facts = arm.Wrap(Switches.WinnerFacts, Switches.Baseline);
+        var memo = new Dictionary<FormKey, EnableResolution>();
+        var hostAfter = EnableState.Resolve(host, facts, memo);
+        var itemAfter = EnableState.Resolve(item, facts, memo);
+        var hostBefore = Switches.Baseline(host);
+        var itemBefore = Switches.Baseline(item);
+        if (!hostAfter.Resolved || !itemAfter.Resolved || !hostBefore.Resolved || !itemBefore.Resolved)
+            return (PhysicalState.Unmeasured, "a switch or its parent is unresolved");
+        if (hostAfter.Enabled)
+            return (PhysicalState.Gone, "the object stays under this condition");
+        if (!hostBefore.Enabled)
+            return (PhysicalState.Unmeasured, "the object is no longer there before the change, and this check does not measure what holds the item without it");
+        if (!itemBefore.Enabled || !itemAfter.Enabled)
+            return (PhysicalState.Gone, "the item is not there both before and under this condition");
+        if (_lostSupport.TryGetValue((arm.Name, host, item), out var found)) return found;
+        if (!_hostsLeft.ContainsKey((arm.Name, host)) || !_facts.TryGetValue(host, out var h))
+            return (PhysicalState.Unmeasured, "the object that disappears could not be measured in this scan");
+        if (!_facts.TryGetValue(item, out var d) || (d.Role & Role.Dependent) == 0
+            || (h.Role & Role.ItemSupport) != 0 && !Contact.IsCollisionItem(d.Base))
+            return (PhysicalState.Unmeasured, "the item could not be measured in this scan");
+        // Every measurable item within reach of the object was answered above, so this one is out of its reach.
+        return (PhysicalState.Gone, "the item is no longer close enough to the object for the object to hold it");
     }
 
     public (PhysicalState Physical, string Detail, bool AtLoad) MeasureSurfaces(StateArm arm, FormKey a, FormKey b)
@@ -776,6 +817,8 @@ public sealed class StateEvaluator
                 if (before && !after)
                 {
                     tally.HostsLeaving++;
+                    _hostsLeft[(arm.Name, key)] = true;
+                    void Lost(FormKey item, PhysicalState state, string why) => _lostSupport[(arm.Name, key, item)] = (state, why);
                     try {
                     float search = itemSupport ? MathF.Max(Contact.Reach, Contact.BoxBand + _maxItemPad) : Contact.Reach;
                     foreach (var (d, dbox, _) in _boxes.Near(win.Space, f.Box, search))
@@ -795,14 +838,17 @@ public sealed class StateEvaluator
                                 "the item's full collision surface, including its radius, could not be read before the box disappeared"));
                             tally.MissingContactGeometry++;
                             tally.ContactUnmeasured++;
+                            Lost(d, PhysicalState.Unmeasured, "the item's collision surface could not be read against the object that disappears");
                             continue;
                         }
                         var motion = Contact.MotionOf(df.Base);
                         var f0 = new DetectorModel.ContactFacts(true, true, true, auth.Contact.FacingDistance, auth.Contact.EffectivePenetration, auth.Contact.NormalUp,
                             false, false, false, false, float.NaN, float.NaN, false, motion);
                         var r0 = DetectorModel.PlacementContact(f0, Contact.Epsilon, Contact.SupportCos, Contact.AttachCos);
-                        if (r0.Relation == ContactRelation.None) continue;                    // it was not on this host
-                        if (itemSupport && (r0.Relation != ContactRelation.Supported || !Contact.SupportsItem(auth.Contact))) continue;
+                        if (r0.Relation == ContactRelation.None)                              // it was not on this host
+                        { Lost(d, PhysicalState.Gone, "the item does not touch the object that disappears"); continue; }
+                        if (itemSupport && (r0.Relation != ContactRelation.Supported || !Contact.SupportsItem(auth.Contact)))
+                        { Lost(d, PhysicalState.Gone, "the invisible collision box is not under the item"); continue; }
                         // The state arm: everything physical and enabled in the state, the departed host excluded.
                         var best = Contact.BestContact(d, dsnaps.Count - 1, df.Base, dwin, dbox, _boxes,
                             k => k != key && (_facts[k].Role & (Role.Physical | Role.ItemSupport)) != 0 && Placed(k) && InState(k) ? (Index.History.Winning(k)!.Value, Index.History.Of(k)!.Count - 1) : null,
@@ -811,12 +857,23 @@ public sealed class StateEvaluator
                                            WinnerContactIsHost = false, WinnerAgainstExtent = best?.AgainstExtent ?? float.NaN };
                         var r = DetectorModel.PlacementContact(f1, Contact.Epsilon, Contact.SupportCos, Contact.AttachCos);
                         MarkerContacts(key, d, dwin.Space, dbox);
-                        if (r.Verdict is ContactVerdict.ReSupported) { tally.ReSupported++; continue; }
-                        if (r.Verdict is not (ContactVerdict.Stranded or ContactVerdict.Orphaned or ContactVerdict.Sunk)) { tally.IndeterminateContact++; tally.ContactUnmeasured++; continue; }
+                        if (r.Verdict is ContactVerdict.ReSupported)
+                        {
+                            tally.ReSupported++;
+                            Lost(d, PhysicalState.Gone, "something else that was measured holds the item when the object disappears");
+                            continue;
+                        }
+                        if (r.Verdict is not (ContactVerdict.Stranded or ContactVerdict.Orphaned or ContactVerdict.Sunk))
+                        {
+                            tally.IndeterminateContact++; tally.ContactUnmeasured++;
+                            Lost(d, PhysicalState.Unmeasured, "what the item touches under this condition could not be classified");
+                            continue;
+                        }
                         // A real replacement above settles the question. An unreadable neighbour can
                         // defeat a loss of support, but cannot erase a measured penetration.
                         bool movable = motion == DependentMotion.Movable;
-                        if (movable && r.Verdict == ContactVerdict.Stranded && UncertainSupport(key, d, dwin.Space, dbox)) continue;
+                        if (movable && r.Verdict == ContactVerdict.Stranded && UncertainSupport(key, d, dwin.Space, dbox))
+                        { Lost(d, PhysicalState.Unmeasured, "something near the item that might hold it could not be measured"); continue; }
                         var (v, why) = DetectorModel.StateDifferential(false, true);
                         int dr = ResponsibleOf(d);
                         // A flip is not a cell load. A missing neighbour supplies a search limit, not a distance.
@@ -836,6 +893,7 @@ public sealed class StateEvaluator
                             ContactVerdict: r.Verdict, Relation: r.Relation, Distance: noReading ? float.NaN : f1.WinnerDistance,
                             Penetration: noReading ? float.NaN : f1.WinnerPenetration, RawDistance: best?.RawDistance ?? float.NaN, Motion: motion,
                             Physical: PhysicalState.Holds, PhysicalDetail: detail));
+                        Lost(d, PhysicalState.Holds, detail);
                     }
                     } finally { if (tm is not null) Lap(ref tm.HostLeaving); }
                 }

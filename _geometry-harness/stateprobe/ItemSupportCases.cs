@@ -105,6 +105,33 @@ static class ItemSupportCases
                     && (moved && !uncertain && !expected ? rows.Count == 1 && rows[0].ContactVerdict == ContactVerdict.Stranded : rows.Count == 0);
             t.Check("item support " + name, ok && index.Summary(marker) is null && index.GeomOf(marker) is null,
                 $"touching {counts.TouchingOnArrival}, floating {counts.FloatingOnArrival}, supported again {counts.ReSupported}, unmeasured {counts.ContactUnmeasured}, rows {rows.Count}");
+            if (departing)
+            {
+                // A later scan is asked about the same object, item and condition, in the probe's own two sentences.
+                var arm = new StateArm(name, [root]);
+                string sentence = fixedObject
+                    ? $"Contact StateConditional under Switch (Support.esp): {a} [Static Shelf]{StateRecheck.Leaves}Stranded: the host leaves with the flip"
+                    : $"If Switch (Support.esp) flips in Cell (int), the supporting object {a} [Static Shelf]{StateRecheck.Disappears}{item} [Ingredient Subject] has no other measured contact within 4u.";
+                ConflictFile Earlier(string state) => new("stateprobe", "test", "", [new Conflict($"STATE-CONTACT@{state}@Unknown", "Support.esp", "Support.esp", sentence,
+                    [new(a.ToString(), "placed-ref", null, PhysicalState.Holds, "no other measured contact within 4u")], [new(item.ToString(), "placed-ref", null)])]);
+                var plugins = new HashSet<string> { "Support.esp" };
+                var again = StateRecheck.Read(Earlier(name), ev, [arm], plugins).Single();
+                var want = expected || sunk ? PhysicalState.Holds : uncertain ? PhysicalState.Unmeasured : PhysicalState.Gone;
+                t.Check("lost support asked again " + name, again.Physical == want && !string.IsNullOrEmpty(again.Detail)
+                    && (again.Physical != PhysicalState.Holds || again.Detail == rows[0].PhysicalDetail), $"{again.Physical} {again.Detail}");
+                if (name == "support leaves")
+                {
+                    // A condition this scan did not evaluate is no clearance, and neither is a pair it never met.
+                    var unseen = new StateArm("not evaluated", [root]);
+                    var other = StateRecheck.Read(Earlier(unseen.Name), ev, [unseen], plugins).Single();
+                    var stays = ev.MeasureLostSupport(new StateArm("nothing flips", []), a, item);
+                    var removed = ev.MeasureLostSupport(arm, a, K(999));
+                    t.Check("lost support needs this scan's own evaluation", other.Physical == PhysicalState.Unmeasured
+                        && other.Detail!.Contains("could not be measured in this scan") && removed.Physical == PhysicalState.Unmeasured
+                        && removed.Detail == "the item was not read in this scan" && stays is (PhysicalState.Gone, "the object stays under this condition"),
+                        $"{other.Physical} {other.Detail}; {removed}; {stays}");
+                }
+            }
             if (evidence == "absent" && uncertain)
                 t.Check("missing box measurements explained", counts.UnmeasuredSupports.Any(s =>
                     s.Reason.Contains("this scan received no measurements")), string.Join(", ", counts.UnmeasuredSupports.Select(s => s.Reason)));
