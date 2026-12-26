@@ -44,10 +44,26 @@ public static class PluginOpen
     public static string NotLocated(string name, string dataDir) =>
         $"{name} is neither in {Path.GetFullPath(dataDir)} nor in the profile's load order; check the plugin's file name, or name the MO2 profile that enables its mod.";
 
+    /// <summary>Every plugin of a walk opened in order, closed together by disposing this; when one cannot be opened, those opened
+    /// before it are closed and its <see cref="PluginUnreadableException"/> is thrown.</summary>
+    public static OpenPlugins All(IEnumerable<string> paths, string walk)
+    {
+        var open = new OpenPlugins();
+        try { foreach (var p in paths) open.Mods.Add(Open(p, walk)); return open; }
+        catch { open.Dispose(); throw; }
+    }
+
     /// <summary>Open one plugin of a walk, or throw <see cref="PluginUnreadableException"/>.</summary>
     public static ISkyrimModGetter Open(string path, string walk)
     {
         try { return SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE); }
         catch (Exception ex) { throw new PluginUnreadableException(path, walk, ex); }
     }
+}
+
+/// <summary>The plugins <see cref="PluginOpen.All"/> opened, in order. While they are open no other program can write or replace them.</summary>
+public sealed class OpenPlugins : IDisposable
+{
+    public List<ISkyrimModGetter> Mods { get; } = new();
+    public void Dispose() { foreach (var m in Mods) (m as IDisposable)?.Dispose(); }
 }

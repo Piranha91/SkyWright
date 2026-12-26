@@ -3,6 +3,7 @@ extern alias npcaccessprobe;
 using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
+using SkyWright.Core;
 using Xunit;
 using ProbeArmOpen = npcaccessprobe::HarnessShared.AccessArmOpen;
 
@@ -81,6 +82,28 @@ public sealed class AccessSetupOpenFailureTests : IDisposable
         Assert.NotNull(ex);
         Assert.DoesNotContain("could not be resolved", ex.Message);
         NothingIsHeld("after a setup that did not");
+    }
+
+    /// <summary>The same for the two measuring runs that open every plugin of an order themselves: the census and --open-cost.</summary>
+    [Theory]
+    [InlineData("census")]
+    [InlineData("open-cost")]
+    public void A_measuring_run_stopped_by_an_unreadable_plugin_leaves_no_plugin_open(string run)
+    {
+        void Run()
+        {
+            if (run == "open-cost") { npcaccessprobe::AccessOpenCostRun.Run(Path.Combine(_dir, "arm-orders.json"), Instance, Profile, Game, null, _ => { }); return; }
+            var lay = ProbeArmOpen.Layout.Of(Instance, Game);
+            using var assets = AssetResolver.Build(lay.OverwriteDir, lay.ModsDir, lay.DataDir, ["CutMod", "GoodMod"], []);
+            npcaccessprobe::AccessCensus.Run(new([GoodPath, CutPath], lay.ModsDir, assets, [], null, "", null, "test"), _ => { });
+        }
+        Run();
+        NothingIsHeld("after a run to its end");
+        CutOff();
+        var ex = Record.Exception(Run);
+        Assert.NotNull(ex);
+        Assert.DoesNotContain("could not be resolved", ex.Message);
+        NothingIsHeld("after a run that was stopped");
     }
 
     /// <summary>The same for the opening that --end-states and --one-way-links share.</summary>
