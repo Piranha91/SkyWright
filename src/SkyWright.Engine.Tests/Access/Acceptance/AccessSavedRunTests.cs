@@ -93,7 +93,7 @@ public class AccessSavedRunTests
     /// order without them.</summary>
     static Ran Go(Fixture f, IReadOnlyList<FixturePlugin> order, string store, AccessRunParts? parts = null, bool verify = false,
                   Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
-                  IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null)
+                  IReadOnlyDictionary<string, IReadOnlySet<string>>? ways = null, Action? during = null)
     {
         var s = f.S;
         var fixture = s.Input(Cal.Test, order);
@@ -112,8 +112,8 @@ public class AccessSavedRunTests
         var source = Source();
         var run = new AccessSavedRun(source, orders, null, parts ?? Parts, store, verify, ways);
         var input = fixture with { Scenes = source, Arms = source.Selection };
-        var (result, rooms) = run.Finish(judge => fail ? throw new IOException("the check failed")
-                                                       : NpcAccessCheck.Run(input with { Cells = judge }, new NpcAccessOptions { Budget = budget }));
+        var (result, rooms) = run.Finish(judge => { during?.Invoke(); return fail ? throw new IOException("the check failed")
+                                                       : NpcAccessCheck.Run(input with { Cells = judge }, new NpcAccessOptions { Budget = budget }); });
         var other = Source();
         string fresh = AccessSavedRun.Answers(NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection }));
         return new Ran(result, rooms, fresh, run.SaveProblem);
@@ -149,6 +149,31 @@ public class AccessSavedRunTests
         var third = Go(f, order, store, verify: true);
         Assert.All(third.Rooms, r => Assert.True(r.SameAsSaved, $"{r.Place}: the fresh result differs from the saved one"));
         Assert.Equal(first.Fresh, AccessSavedRun.Answers(third.Result));
+    }
+
+    /// <summary>The saved results removed between two scans, or while one runs after it found some of them: every room's answers are a fresh
+    /// run's, and the results are saved again for the next scan.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Saved_results_that_are_removed_are_made_again_with_the_same_answers(bool during)
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        var moved = new[] { f.S.F.Master, f.Later, f.Sel };
+        Go(f, order, store);
+        void Remove() { Directory.Delete(store.Path, true); Assert.False(Directory.Exists(store.Path)); }
+        if (!during) Remove();
+        // the later plugin moves a chair of one room, so with the results still there one room is reused and one judged
+        var ran = Go(f, moved, store, during: during ? Remove : null);
+        Assert.Equal(during ? 1 : 0, ran.Rooms.Count(r => r.Reused));
+        Assert.Equal(ran.Fresh, AccessSavedRun.Answers(ran.Result));
+        Assert.Null(ran.SaveProblem);
+        var next = Go(f, moved, store);
+        Assert.Equal(during ? 1 : 2, next.Rooms.Count(r => r.Reused));
+        Assert.Equal(ran.Fresh, AccessSavedRun.Answers(next.Result));
+        Assert.All(Go(f, moved, store).Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
     }
 
     /// <summary>Why a use was lost rests on rooms the key does not name, and the measurements that prove its repairs belong to the run

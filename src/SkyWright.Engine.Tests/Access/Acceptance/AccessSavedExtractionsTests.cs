@@ -672,6 +672,24 @@ public class AccessSavedExtractionsTests
         Changes(change => change());
     }
 
+    /// <summary>The saved readings and the prepared plugins removed while a scan is between two plugins: the scan's answers are the ones
+    /// each plugin read for itself gives.</summary>
+    [Fact]
+    public void Saved_readings_removed_during_a_scan_leave_its_answers_the_same()
+    {
+        var (s, order, hall, side, far, _, _, _) = AccessRoomsReadingTests.Build();
+        using var _s = s;
+        var scope = ScopeOf("rooms-outdoors-whole", hall, side);
+        string dir = StoreDir();
+        using (var first = new AccessPluginReads(Store(dir))) Walk(s, order, scope, first);
+        using var r = new AccessPluginReads(Store(dir));
+        r.Extract(s.Order.Paths[order[0].Key], order[0].FileName, scope);
+        Assert.Equal((0, 1), (r.Reads, r.Loaded));
+        Directory.Delete(dir, true); Directory.Delete(dir + "-world", true);
+        Assert.Equal(Reading(AccessRoomsReadingTests.Open(s, order, scope).View, hall, side, far), Reading(Walk(s, order, scope, r), hall, side, far));
+        Assert.Equal((2, 1, 2), (r.Reads, r.Loaded, r.Saved));
+    }
+
     /// <summary>A folder for the prepared plugins that cannot be used costs the reading nothing: the plugins are read, nothing is saved
     /// without its cells, and the run says so once.</summary>
     [Fact]
