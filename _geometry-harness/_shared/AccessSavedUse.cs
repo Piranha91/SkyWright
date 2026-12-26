@@ -244,28 +244,37 @@ public sealed class AccessSavedUse : IDisposable
             string but = Links.Count > 0 ? ", the links named here left out" : "";
             told.Insert(0, Bytes is { } b ? $"When this scan ended, the files in the saved results folder {_dir} took {Size(b)}{but}." : $"When this scan ended, the size of the saved results folder {_dir} could not be read ({SizeWhy}).");
         }
-        var (bytes, why) = SizeOf(prepared);
+        var (bytes, links, why) = SizeOf(prepared);
         told.Insert(1, bytes is null && why is null ? $"There are no prepared plugins in {prepared}: the folder is not there."
-                     : bytes is { } p ? $"When this scan ended, the prepared plugins in {prepared}, which other scans use too, took {Size(p)}."
-                                      : $"When this scan ended, the size of the prepared plugins in {prepared}, which other scans use too, could not be read ({why}).");
+                     : bytes is { } p ? $"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took {Size(p)}{(links == 0 ? "" : links == 1 ? ", not counting 1 link to another place" : $", not counting {links:N0} links to other places")}."
+                                      : $"When this scan ended, the size of the prepared plugins folder {prepared}, which other scans use too, could not be read ({why}).");
         return told;
     }
 
     static string Size(long bytes) => bytes == 0 ? "no space" : bytes < 100_000 ? "less than 0.1 MB" : $"{bytes / 1e6:N1} MB";
 
-    /// <summary>The bytes of the files below <paramref name="folder"/>, what is behind links in it left out, or why they could not be read; neither: no such folder.</summary>
-    static (long? Bytes, string? Why) SizeOf(string folder)
+    /// <summary>The bytes of all files below <paramref name="folder"/> and how many links in it were left out, or why they could not be read;
+    /// neither: no such folder.</summary>
+    static (long? Bytes, int Links, string? Why) SizeOf(string folder)
     {
         try
         {
             var at = File.GetAttributes(folder);
-            if (at.HasFlag(FileAttributes.ReparsePoint)) return (null, "it is a link to another place and was left alone");
-            if (!at.HasFlag(FileAttributes.Directory)) return (null, "a file stands where the folder should be");
-            return (new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint })
-                .Sum(f => f.Length), null);
+            if (at.HasFlag(FileAttributes.ReparsePoint)) return (null, 0, "it is a link to another place and was left alone");
+            if (!at.HasFlag(FileAttributes.Directory)) return (null, 0, "a file stands where the folder should be");
+            long bytes = 0; int links = 0;
+            void Walk(DirectoryInfo d)
+            {
+                foreach (var f in d.EnumerateFileSystemInfos())
+                    if (AccessSavedFile.IsLink(f)) links++;
+                    else if (f is DirectoryInfo below) Walk(below);
+                    else bytes += ((FileInfo)f).Length;
+            }
+            Walk(new DirectoryInfo(folder));
+            return (bytes, links, null);
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return (null, null); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, ex.Message.TrimEnd('.')); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return (null, 0, null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, 0, ex.Message.TrimEnd('.')); }
     }
     string Now() => Bytes is { } b ? $"Results are saved in {_dir}, which holds {(Links.Count > 0 ? $"{b / 1e6:N1} MB apart from the links named here" : b == 0 ? "nothing yet" : $"{b / 1e6:N1} MB")}." : $"Results are saved in {_dir}, whose size could not be read ({SizeWhy}).";
 

@@ -513,13 +513,16 @@ public sealed class AccessSavedUseTests : IDisposable
         string old = Put(Dir, $"plugins/{Old}/{Reading}"), prepared = Directory.CreateDirectory(Path.Combine(_root, "prepared")).FullName;
         using var use = CleanedByNew(old);
         Assert.Equal($"Results are saved in {Dir}, which holds nothing yet.", use.Lines().First());
-        Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took no space.", $"When this scan ended, the prepared plugins in {prepared}, which other scans use too, took no space.",
+        Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took no space.", $"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took no space.",
                       "1 files that another version of SkyWright saved there were removed (0.0 MB)."], use.Ended(prepared));
         File.WriteAllBytes(Put(Dir, $"plugins/{AccessExtractStore.Build[..16]}/{Reading}"), new byte[2_340_000]);
         File.WriteAllBytes(Put(prepared, "s1/a.swr"), new byte[40_960_000]);
         File.WriteAllBytes(Put(Outside, "b.swr"), new byte[9_000_000]);
         Link(Path.Combine(prepared, "away"), Outside);
-        Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took 2.3 MB.", $"When this scan ended, the prepared plugins in {prepared}, which other scans use too, took 41.0 MB."], use.Ended(prepared).Take(2));
+        Assert.Equal([$"When this scan ended, the files in the saved results folder {Dir} took 2.3 MB.", $"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took 41.0 MB, not counting 1 link to another place."], use.Ended(prepared).Take(2));
+        File.WriteAllBytes(Put(prepared, "README.txt"), new byte[1_000_000]);   // whoever put it there, it is in the folder
+        Link(Path.Combine(prepared, "s1", "off"), Outside);
+        Assert.Equal($"When this scan ended, the files in the prepared plugins folder {prepared}, which other scans use too, took 42.0 MB, not counting 2 links to other places.", use.Ended(prepared)[1]);
         Put(Dir, "notes.txt");
         Assert.Contains($"When this scan ended, the files in the saved results folder {Dir} took 2.3 MB.", use.Ended(prepared));
     }
@@ -551,7 +554,7 @@ public sealed class AccessSavedUseTests : IDisposable
         {
             using var use = Take("new");
             string told = use.Ended(prepared)[1];
-            Assert.StartsWith($"When this scan ended, the size of the prepared plugins in {prepared}, which other scans use too, could not be read (", told);
+            Assert.StartsWith($"When this scan ended, the size of the prepared plugins folder {prepared}, which other scans use too, could not be read (", told);
             Assert.Contains(why, told);
         }
         finally { if (what == "denied") Deny(false); }
