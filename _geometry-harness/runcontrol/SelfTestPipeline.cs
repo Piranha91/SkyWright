@@ -111,7 +111,10 @@ public static partial class SelfTest
                                     Strings(want["alsoScanned"]).Select(t.At));
             string text = PyJson.Dumps(key).Replace(PyJson.Dumps(PyText.Lower(t.Root)).Trim('"'), PyJson.Dumps("<ROOT\\>").Trim('"'))
                 .Replace(PyText.Lower(PyOrder.Fwd(t.Root)), "<ROOT/>");
-            return Same("key", text, PyJson.Dumps(want["key"]));
+            // A mod named by its full path sorts among the others by its drive and folder, so the order of the entries
+            // under "folders" follows where the temp folder is. Reuse compares keys without regard to that order
+            // (PrepReuse compares each part with Py.Eq), and so does this: every name and value is still compared, as text.
+            return Same("key", PyJson.Dumps(PyJson.Loads(text), sortKeys: true), PyJson.Dumps(want["key"], sortKeys: true));
         });
 
         ArmCases(headers);
