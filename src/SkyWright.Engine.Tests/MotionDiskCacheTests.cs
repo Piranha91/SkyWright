@@ -270,18 +270,83 @@ public sealed class MotionDiskCacheTests(Xunit.Abstractions.ITestOutputHelper ou
         Assert.Equal((1, 3, 0), (cache.Hits, cache.Misses, cache.Errors));
         Assert.Equal(6, Get(2));
         Assert.Equal(2, cache.Hits);
-        // and gone at any moment between the look for an entry and its reading
+        // and gone at any moment between the look for an entry and its reading: eight readers read on until 64 saved entries were removed
+        // while they did. That shows right answers under removals, not that each removal cost an answer's work: the test after this one does.
+        const int entries = 16, rounds = 64;
+        for (int n = 0; n < entries; n++) Assert.Equal(n * 3, Get(n));
         using var stop = new CancellationTokenSource();
-        long removed = 0;
-        var remover = Task.Run(() =>
+        using var reading = new CountdownEvent(8);
+        long removed = 0, removedEntries = 0;
+        var readers = Readers(8, r => { for (int i = r; !stop.IsCancellationRequested; i++) { Assert.Equal(i % entries * 3, Get(i % entries)); if (i == r) reading.Signal(); } });
+        try
         {
-            while (!stop.IsCancellationRequested)
-                foreach (var f in Directory.Exists(root) ? Directory.GetFiles(root, "*", SearchOption.AllDirectories) : [])
-                    try { File.Delete(f); removed++; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        });
-        Parallel.For(0, 8000, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => Assert.Equal(i % 16 * 3, Get(i % 16)));
-        stop.Cancel(); remover.Wait();
+            Reached(readers, () => reading.IsSet, () => "the eight readers were not all reading, so nothing was removed under them");
+            Reached(readers, () =>
+            {
+                foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories))   // the unfinished and the lease files too
+                    try { if (File.Exists(f)) { File.Delete(f); removed++; if (f.EndsWith(".bin", StringComparison.Ordinal)) removedEntries++; } }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                return removedEntries >= rounds;
+            }, () => $"only {removedEntries} saved entries were removed while the readers read");
+        }
+        finally { stop.Cancel(); Task.WaitAll(readers); }
         Assert.True(removed > 0 && cache.Hits > 2 && cache.Misses > 19, $"{removed} removed, {cache.Hits} hits, {cache.Misses} misses: the entries did not come and go");
         output.WriteLine($"{removed} files removed, {cache.Hits} hits, {cache.Misses} misses, {cache.Errors} reads or writes that failed");
     }
+
+    /// <summary>Each removal of a saved entry costs its answer's work again. The readers are held between two reads while a known entry is
+    /// removed, so none of them works anything out then, and what is worked out next for that entry is worked out after its removal.</summary>
+    [Fact]
+    public void EachRemovedEntryIsWorkedOutAgainAfterItsRemoval()
+    {
+        const int entries = 16, rounds = 64;
+        string root = Path.Combine(directory.FullName, "motion-v2");
+        var cache = Cache();
+        var saved = new string[entries]; var worked = new int[entries];
+        int Read(int n) => cache.GetOrCompute("again", [(byte)n], n, null, _ => { Interlocked.Increment(ref worked[n]); return n * 3; }, v => v == n * 3);
+        string[] Entries() => Directory.Exists(root) ? Directory.GetFiles(root, "*.bin", SearchOption.AllDirectories) : [];
+        for (int n = 0; n < entries; n++) { var before = Entries(); Assert.Equal(n * 3, Read(n)); saved[n] = Assert.Single(Entries().Except(before)); }
+        using var stop = new CancellationTokenSource();
+        using var reading = new CountdownEvent(8);
+        using var held = new ReaderWriterLockSlim();
+        var readers = Readers(8, r =>
+        {
+            for (int i = r; !stop.IsCancellationRequested; i++)
+            {
+                held.EnterReadLock();
+                try { Assert.Equal(i % entries * 3, Read(i % entries)); } finally { held.ExitReadLock(); }
+                if (i == r) reading.Signal();
+            }
+        });
+        try
+        {
+            Reached(readers, () => reading.IsSet, () => "the eight readers were not all reading, so nothing was removed between their reads");
+            for (int r = 0; r < rounds; r++)
+            {
+                int n = r % entries, then = 0;
+                Reached(readers, () =>
+                {
+                    if (!held.TryEnterWriteLock(TimeSpan.FromSeconds(1))) return false;
+                    try
+                    {
+                        if (!File.Exists(saved[n])) return false;   // not saved again yet
+                        File.Delete(saved[n]);
+                        Assert.False(File.Exists(saved[n]));
+                        then = worked[n];                           // no reader is at work now
+                        return true;
+                    }
+                    finally { held.ExitWriteLock(); }
+                }, () => $"entry {n} could not be removed between the reads, after {r} removals");
+                Assert.True(Comes(readers, () => Volatile.Read(ref worked[n]) > then), $"entry {n} was removed and the readers read on, but none of them worked it out again");
+            }
+        }
+        finally { stop.Cancel(); Task.WaitAll(readers); }
+    }
+
+    static Task[] Readers(int count, Action<int> read) => [.. Enumerable.Range(0, count).Select(r =>
+        Task.Factory.StartNew(() => read(r), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))];
+    /// <summary>Whether <paramref name="what"/> comes true while every reader reads. The wait ends as soon as it does; its bound only ends a run in which it never does.</summary>
+    static bool Comes(Task[] readers, Func<bool> what) =>
+        SpinWait.SpinUntil(() => readers.Any(t => t.IsCompleted) || what(), TimeSpan.FromSeconds(60)) && !readers.Any(t => t.IsCompleted);
+    static void Reached(Task[] readers, Func<bool> what, Func<string> not) { if (!Comes(readers, what)) Assert.Fail("premise not reached: " + not()); }
 }
