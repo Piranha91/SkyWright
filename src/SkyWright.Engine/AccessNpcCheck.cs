@@ -54,6 +54,8 @@ public sealed record NpcAccessOptions
     /// <summary>Also compare each judged room's surroundings with the setup without the evaluated mods (it reads that setup's room
     /// too, so it costs time; the answers are the same).</summary>
     public bool InputShares { get; init; }
+    /// <summary>False: a use the strict body gets to is told as that, whatever stands on a short way there; for a test of the body's walk alone.</summary>
+    internal bool WaysRound { get; init; } = true;
     /// <summary>A named NPC's way outdoors is weighed only through rooms from which the records' doors lead to the target or to a room
     /// nothing was read of (true), or through every room the run may read (false: the answers this is compared with).</summary>
     public bool NarrowByDoors { get; init; } = true;
@@ -83,6 +85,8 @@ sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReas
     public IReadOnlyList<string> Notes { get; init; } = [];
     /// <summary>A second reason the use is not settled, found at the same step beside <see cref="Why"/>.</summary>
     public NotAssessedReason? Beside { get; init; }
+    /// <summary>For a use the strict body gets to: each place it is credited at, with the samples it is walked to there.</summary>
+    public IReadOnlyList<(Vector3 At, IReadOnlyList<int> Samples)> UsedAt { get; init; } = [];
     /// <summary>The starts at which no body has a place to stand (a solid stands there, or no navmesh lies under them): where the game
     /// puts an NPC there is not known, so nothing it can or cannot reach is.</summary>
     public IReadOnlySet<AccessStart> NoPlace { get; init; } = new HashSet<AccessStart>();
@@ -162,8 +166,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 built++;
                 foreach (var w in done.Values) { asked += w.Requests; walked += w.Reaches; samples += w.SamplesExpanded; moves += w.MovesTested; }
             }
-        return new(_clock.Elapsed.TotalSeconds, _evidence, asked, walked, samples, moves, built);
+        return new(_clock.Elapsed.TotalSeconds, _evidence, asked, walked, samples, moves, built) { Ways = _waysClosed + _grounds.Values.OfType<AccessNpcGround>().Aggregate(new AccessWayWork(), (sum, g) => sum + g.WayWork) };
     }
+    /// <summary>What the looks for short ways cost on grounds that were let go.</summary>
+    AccessWayWork _waysClosed = new();
 
     // ---- rooms let go after their last use -----------------------------------------------------------------------------------
 
@@ -205,6 +211,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 foreach (var k in _sides.Keys.Where(k => ReferenceEquals(k.Item1, g)).ToList()) _sides.Remove(k);
                 foreach (var k in _wayBack.Keys.Where(k => ReferenceEquals(k.Item1, g)).ToList()) _wayBack.Remove(k);
             }
+            if (_grounds[key] is { } gone) _waysClosed += gone.WayWork;
             _grounds.Remove(key); _moves.Remove((key.Item1, key.Item2));
         }
         LetGoOfEnds();
@@ -216,7 +223,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var a = Spent();
         return new(a.Seconds - b.Seconds, a.NamingSeconds - b.NamingSeconds, a.ReachesAsked - b.ReachesAsked, a.ReachesWalked - b.ReachesWalked,
-                   a.Samples - b.Samples, a.Moves - b.Moves, a.GroundsBuilt - b.GroundsBuilt);
+                   a.Samples - b.Samples, a.Moves - b.Moves, a.GroundsBuilt - b.GroundsBuilt) { Ways = a.Ways - b.Ways };
     }
 
     bool Over() => _stopped = _stopped || Options.Budget is { } b && _clock.Elapsed > b || Options.Stop?.Invoke() == true;
@@ -357,7 +364,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (i > first) room.Slowest = Math.Max(room.Slowest, cost.Seconds);
             if (ExplainEnds) Explain(done, c);
             // the reaches of a use are kept for its own cause search, and for the explanation of its end, alone
-            _reachOf.Clear(); _useAt.Clear(); _legs.Clear();
+            _reachOf.Clear(); _useAt.Clear(); _legs.Clear(); _walks.Clear();
             Options.Point?.Invoke($"after use {i}: {_serving}");
             if (i + 1 < all.Count && all[i + 1].Cell == c.Cell) continue;
             if (ExplainEnds) ExplainStarts(comb.View, c.Cell);
@@ -510,8 +517,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (comb.Strict is not { } cs || comb.Generous is not { } cg)
             return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, comb.Strict?.Why
                         ?? NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that measures a use whose target the combined setup does not place"))), null, []);
-        // a use that works in the combined setup with every required step proved needs no earlier setup (13.2)
-        if (cs.Failed is null) return Done(new AccessOutcome(AccessOutcomeKind.Accessible, cs.Last), null, []);
+        // a use that works in the combined setup with every required step proved needs no earlier setup (13.2), unless something stands on the way there
+        if (cs.Failed is null)
+            return Options.WaysRound && WayRound(c, cs) is { } round ? Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, round), null, [])
+                : Done(new AccessOutcome(AccessOutcomeKind.Accessible, cs.Last), null, []);
 
         var prev = PreviousState(use, c.Cell);
         var cmp = new List<AccessComparison>();
@@ -851,6 +860,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         { [AccessPass.Strict] = Reached(AccessPass.Strict), [AccessPass.Generous] = Reached(AccessPass.Generous) };
         _reachOf[(arm, c.Use.ToString())] = (ground, reach.ToDictionary(p => p.Key, p => ground.Union(p.Value.Select(x => x.Reach).ToList())));
         _useAt[(arm, c.Use.ToString())] = UseAt(AccessPass.Strict) ?? new HashSet<int>();
+        if (arm == AccessArms.Combined) _walks.TryAdd(c.Use.ToString(), (cell!, h, targetRef));
         // a load door's row also speaks for the way back of the NPCs who come in through it (plan 13.111 ruling 2)
         var back = point?.Kind == AccessTargetKind.LoadDoor && AccessActors.IsToken(use.ActorOrClass) && !point.NoPlaceInDoorTriangle
             ? WayBack(ground, view, cell!, target, point) : null;
@@ -957,7 +967,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var arrived = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         var reached = new Dictionary<string, List<IReadOnlySet<int>>>(StringComparer.Ordinal);
         var ways = new List<(string From, IReadOnlyList<int> Before, string To)>();
-        _followed = new(reached, ways);
+        var through = new List<(string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)>();
+        _followed = new(reached, ways) { Through = through };
         bool Got(string cell, int x) => reached.TryGetValue(cell, out var l) && l.Any(s => s.Contains(x));
         var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
         var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
@@ -1004,6 +1015,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     noStart.Add((door, there, V(d.Arrival)));
                 if (arrival.Count == 0) continue;
                 ways.Add((cell, g.BeforeDoor(door, here, pass).Where(now.Contains).ToList(), there));
+                through.Add((cell, door, here, there, V(d.Arrival)));
                 if (depth + 1 > input.Limits.DoorFollowDepth) beyond.Add((there, arrival));
                 else Arrive(there, arrival, depth + 1);
             }
@@ -1373,7 +1385,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         }
         var up = point.Of(pass);
         var by = reach[pass].Where(r => up.Any(r.Reach.Contains)).Select(r => r.Start).Distinct().OrderBy(s => s.Kind).ThenBy(s => s.Subject, StringComparer.Ordinal).ToList();
-        if (by.Count > 0) return new(null, point.Last, null, by);
+        if (by.Count > 0) return new(null, point.Last, null, by) { UsedAt = [(point.To ?? point.At, up)] };
         // at a marker whose own walking ground is reached and on which the body finds no room, the body room is what fails
         bool atGround = reach[pass].Any(r => point.Near.Any(r.Reach.Contains));
         var failed = point.Kind == AccessTargetKind.IdleMarker && point.OnNavmesh && up.Count == 0 && atGround ? AccessStep.BodyRoomAtEntry
@@ -1526,6 +1538,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var from = new List<AccessStart>();
         int best = 0; // 1 walking ground, 2 body room, 3 swept in
         SeatApproach? works = null;   // the first entry the body gets all the way into
+        var usedAt = new List<(Vector3, IReadOnlyList<int>)>();
         var blocked = new List<(SeatApproach A, int Stopper, int Got)>();
         foreach (var a in stands)
         {
@@ -1540,7 +1553,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 stop = strict ? g.StoppersOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), pass, seatRef).FirstOrDefault(-1) : -1;
                 if (stop < 0) got = 3;
             }
-            if (got < 3) blocked.Add((a, stop, got)); else works ??= a;
+            if (got < 3) blocked.Add((a, stop, got)); else { works ??= a; usedAt.Add((a.Edge, near)); }
             if (got > best) { best = got; from.Clear(); }
             if (got == best) from.AddRange(by);
         }
@@ -1552,7 +1565,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                                .Select(b => (strict && BoundsAlone(g, b.A, b.Stopper, seatRef) is not null
                                    ? AccessSentences.SeatFrontUnreadSideOpen(view.Name(g.Scene.Refs[b.Stopper].Key), targetName, works!.Side)
                                    : AccessSentences.SeatFrontBlockedSideOpen(view.Name(g.Scene.Refs[b.Stopper].Key), targetName, works!.Side)).Text).Take(1).ToList();
-            return new(null, last, null, reachedFrom) { Notes = notes };
+            return new(null, last, null, reachedFrom) { Notes = notes, UsedAt = usedAt };
         }
         var failed = best switch { 0 => GroundAtUse() ? AccessStep.OnTheWay : AccessStep.WalkingGroundAtUsePoint, 1 => AccessStep.BodyRoomAtEntry, _ => AccessStep.SweepIntoSeat };
         var first = blocked.Where(b => b.Got == best && b.Stopper >= 0).Select(b => ((SeatApproach, int)?)(b.A, b.Stopper)).FirstOrDefault();

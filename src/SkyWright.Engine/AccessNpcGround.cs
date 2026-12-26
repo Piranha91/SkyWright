@@ -253,7 +253,7 @@ public readonly record struct AccessGroundSample(int I, int J, Vector3 P, NavGra
 
 /// <summary>The walking ground of one scene and the solids on it, read once; each pass's passability and reach is computed from
 /// it on demand. A reached place keeps which starts reached it (plan 13.3).</summary>
-public sealed class AccessNpcGround
+public sealed partial class AccessNpcGround
 {
     /// <summary>The walkable raster of plan 2.5.1 (RouteConnectivity's 16 u).</summary>
     public const float Step = 16f;

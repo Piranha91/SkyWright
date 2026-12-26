@@ -30,6 +30,14 @@ public enum NotAssessedCode
     /// <summary>An object that alone stands across the whole of the only way, on whole navmesh: the lab tried no such object of its depth
     /// and make with these NPCs' bodies.</summary>
     NpcWayClosedUnmeasured,
+    /// <summary>An object that now stands across a short way over whole navmesh that was open before, with another way left: whether NPCs take
+    /// that one was not measured (in the lab they did not walk round a plain box).</summary>
+    NpcWayRoundUnmeasured,
+    /// <summary>The look for the short ways to a use the walk gets to ended in an error of this check: whether an object stands on one is
+    /// not known for that use alone.</summary>
+    NpcShortWayUnread,
+    /// <summary>There are more short ways to a use the walk gets to than this check looks at: whether an object stands on one is not known.</summary>
+    NpcShortWaysTooMany,
     /// <summary>An object on the navmesh as high as the NPC step row leaves open (turn 6 ruling 4).</summary>
     NpcStepUnmeasured,
     /// <summary>An object no higher than the step NPCs were seen to take, but too deep to step across: whether an NPC climbs onto
@@ -247,6 +255,8 @@ public sealed record NotAssessedReason
 
     const string Unsized = "The model of {object} from {mod} ({file}) in {place} could not be read ({why}), and {size}, so how far it reaches is not known.";
 
+    const string WayRoundOpen = "Whether NPCs take the other way was not measured here; in the lab, an NPC whose straight way was closed by a plain box stopped at it and did not walk round it.";
+
     /// <summary>Further forms of a code, each in the two parts of plan 11.1, for a case the code's own template does not fit;
     /// a reason reads in the form whose placeholders are exactly the values it was given (plan 13.34 (4)).
     /// <see cref="NotAssessedCode.LayerUnmeasured"/> for a surface the player would stand on (no {effect}: what is open is
@@ -263,6 +273,10 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = [(
             "The way to {target} crosses thin triangles of the navmesh at {place}, which this check can miss: it looks at one spot every 16 units. How wide the navmesh is there could not be measured: it is too narrow for this check, or it folds or crosses over itself there.",
             "Whether NPCs cross there depends on the game's pathfinding.")],
+        // the start or the target differs from before, or the way was cut before: no earlier way is claimed, and what differs is said
+        [NotAssessedCode.NpcWayRoundUnmeasured] = [(
+            "{object} stands on a short way over the navmesh to {target}, and another way there is still open; {change}.",
+            WayRoundOpen)],
         // the floor was read at every unit of the break; a result saved before that was done for the break's own floor has no such part and says nothing of it
         [NotAssessedCode.NpcGapUnmeasured] = [(
             "The navmesh on the way to {target} now has a break at {place}, {width} units long where this check crosses it, and the floor {floor}.",
@@ -441,6 +455,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RemovedLinkOnly] = ("a removed navmesh link on the way to {target}", "place or mod", "where the link was or which mod removed it"),
         [NotAssessedCode.NpcNavmeshMissing] = ("a stretch with no navmesh on the way to {target}", "calibration", "what the lab saw NPCs do there"),
         [NotAssessedCode.NpcWallUnmeasured] = ("{object} in the way to {target}", "width", "how much of the navmesh it covers"),
+        [NotAssessedCode.NpcShortWaysTooMany] = ("the short ways to {target}", "count of the ways looked at", "how many were looked at"),
+        [NotAssessedCode.NpcShortWayUnread] = ("the short ways to {target}", "error", "what went wrong in the look for them"),
+        [NotAssessedCode.NpcWayRoundUnmeasured] = ("{object} standing on a short way to {target}", "mod", "which mod put it there"),
         [NotAssessedCode.NpcWayClosedUnmeasured] = ("{object} standing across the whole of the only way to {target}", "depth", "how deep it is along the way"),
         [NotAssessedCode.NpcStepUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs step up it"),
         [NotAssessedCode.NpcDeepTopUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs climb onto its top"),
@@ -553,6 +570,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RemovedLinkOnly] = ["mod", "place", "target"],
         [NotAssessedCode.NpcNavmeshMissing] = ["target", "place"],
         [NotAssessedCode.NpcWallUnmeasured] = ["object", "mod", "width", "target"],
+        [NotAssessedCode.NpcWayRoundUnmeasured] = ["object", "mod", "target"],
+        [NotAssessedCode.NpcShortWayUnread] = ["target", "why"],
+        [NotAssessedCode.NpcShortWaysTooMany] = ["target", "ways"],
         [NotAssessedCode.NpcWayClosedUnmeasured] = ["object", "mod", "depth", "target"],
         [NotAssessedCode.NpcStepUnmeasured] = ["object", "mod", "height", "target"],
         [NotAssessedCode.NpcDeepTopUnmeasured] = ["object", "mod", "height", "target"],
@@ -654,6 +674,15 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcWayClosedUnmeasured] = (
             "{object} from {mod}, about {depth} units deep, now stands across the whole of the only way to {target}, and the navmesh under it is still there.",
             "Whether it stops {actor} depends on how the game moves a body of that race and sex at an object that deep; the lab has tried no object of that depth and kind across the whole way with such a body."),
+        [NotAssessedCode.NpcShortWaysTooMany] = (
+            "NPCs get to {target} over the navmesh, and there are more than {ways} short ways there, too many for this check to look at each.",
+            "Whether an object stands on an NPC's short way to it depends on the ways that were not looked at."),
+        [NotAssessedCode.NpcShortWayUnread] = (
+            "NPCs get to {target} over the navmesh, but the look at the short ways there ended in an error of this check ({why}).",
+            "Whether an object stands on an NPC's short way to it depends on what that look would have found."),
+        [NotAssessedCode.NpcWayRoundUnmeasured] = (
+            "{object} from {mod} now stands on a short way over the navmesh to {target} that was open before, and another way there is still open.",
+            WayRoundOpen),
         [NotAssessedCode.NpcStepUnmeasured] = (
             "{object} from {mod} stands {height} units high on the navmesh on the way to {target}.",
             "Whether NPCs step up onto it depends on the highest step the game lets an NPC walk up."),
@@ -854,7 +883,7 @@ public static class NotAssessedOrder
         NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
-        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
+        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWayRoundUnmeasured, NotAssessedCode.NpcShortWayUnread, NotAssessedCode.NpcShortWaysTooMany, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,
         NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,

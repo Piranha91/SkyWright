@@ -217,7 +217,7 @@ public class AccessS2ReuseTests
     /// <summary>A room saved before the strict body took its full width between two samples (access-model-4), or before an object of no known size
     /// withheld its room (access-model-5), is measured again, and a room saved by this model is not.</summary>
     [Theory]
-    [InlineData("access-model-4")] [InlineData("access-model-5")] [InlineData("access-model-7")]
+    [InlineData("access-model-4")] [InlineData("access-model-5")] [InlineData("access-model-7")] [InlineData("access-model-8")]
     public void A_room_saved_by_the_model_before_the_body_kept_its_width_between_samples_is_judged_afresh(string earlier)
     {
         var s = new Scene("S2old");

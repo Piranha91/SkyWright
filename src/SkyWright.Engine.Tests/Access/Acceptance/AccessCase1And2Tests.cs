@@ -208,8 +208,10 @@ public class AccessCase2CupboardTests
         var fix = StrandedHall.Restore(s, hall, strip);
         using var _s = s;
         var run = s.Run(half, Cal.Test, [s.F.Master, strip, cupboard, fix]);
+        // the cupboard also stands on the straight way from the hall's door to chair08, the next in the row
         s.Check(half, new Expect().Warnings(0)
-                 .Npc(20, (19, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.BodyRoomAtEntry)))
+                 .Npc(20, (18, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.BodyRoomAtEntry)),
+                      (1, NA(Step.OnTheWay, Code.NpcWayRoundUnmeasured, ("object", s.Name(box)), ("mod", cupboard.FileName), ("target", s.Name(chairs[7])))))
                  .Player(20, (19, Ok(Step.Completion)), (1, SitOpen(s, cupboard, box, chairs[6], Step.Completion))), run, Show.Warnings | Show.Uses);
     }
 

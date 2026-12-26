@@ -368,6 +368,22 @@ public sealed partial class FixturePlugin
         return new FixtureRef(r.FormKey, npc, room, at, yaw, IsActor: true);
     }
 
+    /// <summary>Override a placed actor of a room with another place to stand (an override in this plugin).</summary>
+    public void MoveActor(FixtureRef actor, Vector3 to)
+    {
+        var o = new PlacedNpc(actor.Key, AccessFixture.Rel) { Placement = new Placement { Position = P(to), Rotation = new P3Float(0, 0, actor.Yaw) } };
+        o.Base.SetTo(actor.Base);
+        Cell(actor.Room!).Persistent.Add(o);
+    }
+
+    /// <summary>Override a load door so that who goes through it arrives elsewhere at the other one (an override in this plugin).</summary>
+    public void MoveArrival(FixtureRef door, FixtureRef other, Vector3 arrival)
+    {
+        var o = Ref(door.Key, door.Base, door.Position, door.Yaw, 1);
+        o.TeleportDestination = Teleport(other.Key, arrival, other.Yaw);
+        Cell(door.Room!).Persistent.Add(o);
+    }
+
     /// <summary>Override a placed actor with another placed scale (an override in this plugin).</summary>
     public void Rescale(FixtureRef actor, float scale)
     {
