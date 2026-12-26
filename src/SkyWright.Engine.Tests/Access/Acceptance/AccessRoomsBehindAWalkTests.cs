@@ -20,7 +20,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     string At(params string[] parts) => Path.Combine([_dir, .. parts]);
     public void Dispose() { try { Directory.Delete(_dir, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
 
-    string? _loft;
+    string? _loft, _cellar;
 
     /// <summary>What the selected plugin does: the mark it places in Hall (at this x) and in Back, whether it cuts Back's walking ground
     /// between Back's two doors, whether it cuts Cellar's,
@@ -71,6 +71,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         if (cellar)
         {
             below = s.F.Room("Cellar");
+            _cellar = below.Cell.ToString();
             m.Floor(below, 0, 0, 512, 512);
             (toCellar, var cellarDoor) = m.LoadDoors(back, new Vector3(100, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(100, 440, 0),
                                               below, new Vector3(8, 256, 0), Scene.FacingYaw(new(1, 0)), new Vector3(64, 256, 0));
@@ -180,6 +181,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var result = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At(output, "npc-access.json")))!;
         var reused = !File.Exists(At(output, "reuse.tsv")) ? new Dictionary<string, bool>()
             : File.ReadAllLines(At(output, "reuse.tsv")).Skip(1).Select(l => l.Split('\t')).ToDictionary(l => l[0], l => bool.Parse(l[2]));
+        // the check's own work, room by room, holds no room whose saved result was used: such a room is not judged beside it
+        Assert.DoesNotContain(result.SearchWork.Rooms, w => reused.GetValueOrDefault(w.Cell));
         return (result.Uses, reused);
     }
 
@@ -285,7 +288,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.Equal(cellar == "not in the scan" ? "Whether another change would do instead could not be told, because Bw1Cellar was not scanned." : null, Told("fresh"));
         if (cellar != "reused") return;
         var some = Scan("some", Saved(Evaluated));
-        Assert.Single(some.Reused, p => p.Value);
+        Assert.Equal([_cellar!], some.Reused.Where(p => p.Value).Select(p => p.Key));
         Assert.Equal(AccessJson.Write(Answer(fresh.Uses, target, guest)), AccessJson.Write(Answer(some.Uses, target, guest)));
         Assert.Equal(Repair(all.Uses, target, guest), Repair(some.Uses, target, guest));
         Assert.Empty(Row(some.Uses, target, guest).Needed);
@@ -458,7 +461,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Scan("cold", Saved(Evaluated));
         var twice = Scan("again", Saved(Evaluated));
         Assert.False(twice.Reused[room]);
-        Assert.Contains(true, twice.Reused.Values);
+        Assert.Equal([_cellar!], twice.Reused.Where(p => p.Value).Select(p => p.Key));
+        Assert.Contains(twice.Reused, p => p.Value && twice.Uses.Any(u => u.Cell == p.Key));   // and it has uses that could have been judged
         Assert.Equal(Told(once.Uses, room), Told(twice.Uses, room));
     }
 
