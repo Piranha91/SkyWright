@@ -93,24 +93,35 @@ public static class AccessArmOpen
         void Phase(string what) { using var pr = Process.GetCurrentProcess(); phases.Add($"{what} {sw.Elapsed.TotalSeconds:0.0} s / {pr.WorkingSet64 >> 20:N0} MB"); sw.Restart(); }
         Phase("resolve");
         var paths = cfg.OrderedPaths.ToList();
-        var mods = shared is null ? paths.Select(p => (ISkyrimModGetter)PluginOpen.Open(p, "npcaccessprobe's arm walk")).ToList()
-                                  : paths.Select(shared.Open).ToList();
-        Phase("open");
-        // each plugin read into its extraction (shared: once per plugin file in the run), then replayed in this arm's own order
-        var read = shared is null ? AccessOrderRead.Walk(mods, names, reading)
-                                  : AccessOrderRead.Walk(names, reading, p => shared.Extract(paths[p], names[p], reading));
-        Phase($"walk (read {read.ExtractSeconds:0.0} s, replay {read.ReplaySeconds:0.0} s{(shared is null ? "" : $"; shared reads so far: {shared.Reads} read, {shared.Reuses} reused, {shared.Loaded} loaded from saved extractions")})");
-        var assets = AssetResolver.Build(lay.OverwriteDir, lay.ModsDir, lay.DataDir, cfg.EnabledMods, cfg.Archives.Archives);
-        Phase("assets");
-        var folders = new List<(string, string)> { ("overwrite", lay.OverwriteDir) };
-        folders.AddRange(cfg.EnabledMods.Select(m => (m, Path.Combine(lay.ModsDir, m))));
-        folders.Add(("Data", lay.DataDir));
-        int doorsOutside = read.ExteriorRefs.Values.Count(e => e.R?.Teleport is not null);
-        string how = reading is null ? "whole reading" : $"reading for {reading.Rooms.Count} named rooms{(reading.ExteriorWhole ? ", the outdoors whole" : "")}, "
-                                                        + $"{read.CellsWithNavmeshesNotRead:N0} rooms' navmeshes left until asked";
-        log($"   arm {id}: {names.Count} plugins, {cfg.EnabledMods.Count} mod folders, {read.InteriorCells:N0} interior cells, walked in {whole.Elapsed.TotalSeconds:0.0} s "
-            + $"({how}; {string.Join("; ", phases)}; {read.ExteriorRefs.Count:N0} exterior references kept, {doorsOutside:N0} of them load doors)");
-        return new AccessOpenArm { Id = id, Cfg = cfg, Candidate = cand, Names = names, Mods = mods, Read = read, Assets = assets, Folders = folders, OwnsRead = shared is null };
+        var mods = new List<ISkyrimModGetter>(paths.Count);
+        AssetResolver? built = null;
+        try
+        {
+            foreach (var p in paths) mods.Add(shared is null ? PluginOpen.Open(p, "npcaccessprobe's arm walk") : shared.Open(p));
+            Phase("open");
+            // each plugin read into its extraction (shared: once per plugin file in the run), then replayed in this arm's own order
+            var read = shared is null ? AccessOrderRead.Walk(mods, names, reading)
+                                      : AccessOrderRead.Walk(names, reading, p => shared.Extract(paths[p], names[p], reading));
+            Phase($"walk (read {read.ExtractSeconds:0.0} s, replay {read.ReplaySeconds:0.0} s{(shared is null ? "" : $"; shared reads so far: {shared.Reads} read, {shared.Reuses} reused, {shared.Loaded} loaded from saved extractions")})");
+            var assets = built = AssetResolver.Build(lay.OverwriteDir, lay.ModsDir, lay.DataDir, cfg.EnabledMods, cfg.Archives.Archives);
+            Phase("assets");
+            var folders = new List<(string, string)> { ("overwrite", lay.OverwriteDir) };
+            folders.AddRange(cfg.EnabledMods.Select(m => (m, Path.Combine(lay.ModsDir, m))));
+            folders.Add(("Data", lay.DataDir));
+            int doorsOutside = read.ExteriorRefs.Values.Count(e => e.R?.Teleport is not null);
+            string how = reading is null ? "whole reading" : $"reading for {reading.Rooms.Count} named rooms{(reading.ExteriorWhole ? ", the outdoors whole" : "")}, "
+                                                            + $"{read.CellsWithNavmeshesNotRead:N0} rooms' navmeshes left until asked";
+            log($"   arm {id}: {names.Count} plugins, {cfg.EnabledMods.Count} mod folders, {read.InteriorCells:N0} interior cells, walked in {whole.Elapsed.TotalSeconds:0.0} s "
+                + $"({how}; {string.Join("; ", phases)}; {read.ExteriorRefs.Count:N0} exterior references kept, {doorsOutside:N0} of them load doors)");
+            return new AccessOpenArm { Id = id, Cfg = cfg, Candidate = cand, Names = names, Mods = mods, Read = read, Assets = assets, Folders = folders, OwnsRead = shared is null };
+        }
+        catch
+        {
+            // a setup that does not open keeps nothing open: the plugins read so far would stay unwritable for as long as the program runs
+            if (shared is null) foreach (var m in mods) (m as IDisposable)?.Dispose();
+            built?.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Write a synthesised arm's lists as a candidate file at <paramref name="path"/> (provenance: the arm and

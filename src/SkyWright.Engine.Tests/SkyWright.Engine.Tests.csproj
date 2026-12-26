@@ -46,6 +46,9 @@
          owners it calls: navedit's link set (NavEdit.UseVersionSet's border matcher) and the walk's own owners. -->
     <ProjectReference Include="..\SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="..\SkyWright.Patch\SkyWright.Patch.csproj" />
+    <!-- AccessSetupOpenFailureTests call the probe's own openers in this process; under an alias, as the _shared files it links are
+         linked here too -->
+    <ProjectReference Include="..\..\_geometry-harness\npcaccessprobe\npcaccessprobe.csproj" Aliases="npcaccessprobe" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderRead.cs" Link="Harness\AccessOrderRead.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderUndo.cs" Link="Harness\AccessOrderUndo.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArmOrders.cs" Link="Harness\AccessArmOrders.cs" />

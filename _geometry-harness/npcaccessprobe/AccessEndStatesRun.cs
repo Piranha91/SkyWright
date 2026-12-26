@@ -60,15 +60,26 @@ public static class AccessEndStatesRun
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
         var (table, _) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
+        AccessRealScenes? source = null;
         var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, "plugins")) : null);
-        // every room's walking ground is left until the room is asked for, as in the evaluation's own check
-        var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log,
-                                            new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase), ExteriorWhole: true), shared);
-        var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells);
-        var comb = source.Build(AccessArms.Combined, []);
-        if (comb.View is not AccessReadArmView view)
-            throw new InvalidDataException($"The combined setup could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
-        return (source, view, comb, orders, shared);
+        try
+        {
+            // every room's walking ground is left until the room is asked for, as in the evaluation's own check
+            var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log,
+                                                new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase), ExteriorWhole: true), shared);
+            source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells);
+            var comb = source.Build(AccessArms.Combined, []);
+            if (comb.View is not AccessReadArmView view)
+                throw new InvalidDataException($"The combined setup could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
+            return (source, view, comb, orders, shared);
+        }
+        catch
+        {
+            // the caller owns both only once it has them
+            source?.Dispose();
+            shared.Dispose();
+            throw;
+        }
     }
 
     public static string Run(Input input, Action<string> log)
