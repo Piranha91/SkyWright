@@ -671,6 +671,10 @@ public interface IAccessArmView
     /// point, and the cell the far door stands in (null: outside).</summary>
     IReadOnlyList<AccessArrival> Arrivals(string cell);
 
+    /// <summary>Whether a load door in the room leads outdoors, by the door's own record: a door from outdoors into the room says nothing
+    /// of a way out. Null: not known (the view does not tell, or a door leads to one that no plugin places).</summary>
+    bool? LeadsOutdoors(string cell) => null;
+
     /// <summary>The interior cell a reference stands in in this arm (null: outside or not placed).</summary>
     string? CellOf(FormKey reference);
 

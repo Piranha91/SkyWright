@@ -416,6 +416,13 @@ public sealed class AccessReadArmView : IAccessArmView
         FormKey.TryFactory(use.Use.Target, out var target) && _read.LastOf(target) is { Interior: true } l
             ? _read.ActorsOf(use, View(l.Cell), _named ??= _read.NamedTargets(_set)) : null;
 
+    public bool? LeadsOutdoors(string cell)
+    {
+        if (!_cellSet.Contains(cell)) return null;
+        var far = DoorView(FormKey.Factory(cell)).Refs.Where(r => r.Ref.Teleport is not null && AccessDoorGraph.MayBeThere(r.Presence)).Select(r => _read.LastOf(r.Ref.Teleport!.Value.Door)).ToList();
+        return far.Any(l => l is { Interior: false }) ? true : far.Any(l => l is null) ? null : false;
+    }
+
     public IReadOnlyList<AccessArrival> Arrivals(string cell)
     {
         if (_arrivals is null)

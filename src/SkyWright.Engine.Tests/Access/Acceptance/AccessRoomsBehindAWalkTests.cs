@@ -2,6 +2,7 @@ extern alias npcaccessprobe;
 
 using System.Numerics;
 using HarnessShared;
+using Mutagen.Bethesda.Plugins;
 using SkyWright.Core;
 using SkyWright.Engine.Tests.Access.Contracts;
 using SkyWright.TestKit;
@@ -25,8 +26,9 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
 
     /// <summary>Hall's walking ground is cut in two in the master; the guest stands in the west part and is sent to a marker in the east
     /// part. Back has a door to each part, so the way is out of Hall, through Back and in again; with <paramref name="mid"/>, out through Mid and Back. With
-    /// <paramref name="cellar"/>, a room Cellar hangs on Back by one door. No room has a door outdoors.</summary>
-    (string Hall, string Back, string Target, string Guest) Write(Selected sel, bool mid = false, bool cellar = false)
+    /// <paramref name="cellar"/>, a room Cellar hangs on Back by one door, and <paramref name="oneWay"/> adds doors that lead one way only: from Cellar into Hall's
+    /// east part, or outdoors from Cellar or into it, with one from outdoors into Hall's east part. Otherwise no room has a door outdoors.</summary>
+    (string Hall, string Back, string Target, string Guest) Write(Selected sel, bool mid = false, bool cellar = false, string oneWay = "")
     {
         using var s = new Scene("Bw1");
         var m = s.F.Master;
@@ -39,8 +41,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         (Vector3, float, Vector3) East(float width) => (new(width - 8, 256, 0), Scene.FacingYaw(new(-1, 0)), new(width - 64, 256, 0));
         (FixtureRef, FixtureRef) Join(FixtureRoom a, (Vector3 At, float Yaw, Vector3 In) x, FixtureRoom b, (Vector3 At, float Yaw, Vector3 In) y) =>
             m.LoadDoors(a, x.At, x.Yaw, x.In, b, y.At, y.Yaw, y.In);
-        NavShape Ground(FixtureRef w, FixtureRef e, bool cut) => NavShape.Grid(0, 0, 512, 512, 0, 64, cut ? (x, y) => x > 192 && x < 320 : null)
-            .DoorAt(new Vector2(32, 256), w.Key).DoorAt(new Vector2(480, 256), e.Key);
+        NavShape Ground(FixtureRef w, FixtureRef e, bool cut, FixtureRef? down = null) => (down is null ? (Func<NavShape, NavShape>)(n => n) : n => n.DoorAt(new Vector2(96, 480), down.Key))(NavShape.Grid(0, 0, 512, 512, 0, 64, cut ? (x, y) => x > 192 && x < 320 : null)
+            .DoorAt(new Vector2(32, 256), w.Key).DoorAt(new Vector2(480, 256), e.Key));
         FixtureRef hallWest, west;
         if (mid)
         {
@@ -52,16 +54,38 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         }
         else (hallWest, west) = Join(hall, West(), back, West());
         var (hallEast, east) = Join(hall, East(1024), back, East(512));
-        FixtureRoom? below = null;
+        FixtureRoom? below = null; FixtureRef? toCellar = null;
         if (cellar)
         {
             below = s.F.Room("Cellar");
             m.Floor(below, 0, 0, 512, 512);
-            var (_, cellarDoor) = m.LoadDoors(back, new Vector3(100, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(100, 440, 0),
+            (toCellar, var cellarDoor) = m.LoadDoors(back, new Vector3(100, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(100, 440, 0),
                                               below, new Vector3(8, 256, 0), Scene.FacingYaw(new(1, 0)), new Vector3(64, 256, 0));
-            m.Navmesh(below, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), cellarDoor.Key));
+            // the far door of a one-way door is there and leads nowhere
+            void OneWay((FixtureRef From, FixtureRef Far) d) => m.LeadTo(d.Far, null);
+            FixtureRef? exit = null;
+            (Vector3, float, Vector3) n = (new(300, 504, 0), Scene.FacingYaw(new(0, -1)), new(300, 440, 0));
+            // with "off the ground", it comes out where Hall has no walking ground (the cut between its two parts)
+            if (oneWay.StartsWith("Cellar to Hall", StringComparison.Ordinal))
+            {
+                var d = m.LoadDoors(below, n.Item1, n.Item2, n.Item3, hall, new Vector3(800, 504, 0), Scene.FacingYaw(new(0, -1)),
+                                   oneWay.EndsWith("off the ground", StringComparison.Ordinal) ? new Vector3(1500, 440, 0) : new Vector3(800, 440, 0));
+                OneWay(d); exit = d.Here;
+            }
+            else if (oneWay != "")
+            {
+                var (inside, outside) = m.LoadDoorOutside(below, n.Item1, n.Item2, n.Item3, new Vector3(-512, 600, 0), Scene.FacingYaw(new(-1, 0)), new Vector3(-600, 600, 0));
+                exit = inside;
+                OneWay(oneWay != "outdoors to Cellar" ? (inside, outside) : (outside, inside));
+                if (oneWay == "Cellar to a door no plugin places") m.LeadTo(inside, new FormKey(m.Key, 0xFFFFF));
+                var (hallIn, hallOut) = m.LoadDoorOutside(hall, new Vector3(800, 504, 0), Scene.FacingYaw(new(0, -1)), new Vector3(800, 440, 0),
+                                                          new Vector3(-512, 900, 0), Scene.FacingYaw(new(-1, 0)), new Vector3(-600, 900, 0));
+                OneWay((hallOut, hallIn));
+            }
+            var ground = NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), cellarDoor.Key);
+            m.Navmesh(below, exit is null ? ground : ground.DoorAt(new Vector2(288, 480), exit.Key));
         }
-        m.Navmesh(back, Ground(west, east, false));
+        m.Navmesh(back, Ground(west, east, false, toCellar));
         m.Navmesh(hall, NavShape.Grid(0, 0, 1024, 512, 0, 64, (x, y) => x > 512 && x < 576).DoorAt(new Vector2(32, 256), hallWest.Key).DoorAt(new Vector2(992, 256), hallEast.Key));
         var idle = s.F.IdleMarker("Idle");
         var target = m.Place(hall, idle, new Vector3(800, 400, 0));
@@ -71,7 +95,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var plugin = s.F.Plugin("Sel");
         if (sel.HallMark is { } x) plugin.Place(hall, other, new Vector3(x, 100, 0));
         if (sel.BackMark) plugin.Place(back, other, new Vector3(100, 400, 0));
-        if (sel.BackCut) plugin.Navmesh(back, Ground(west, east, true));
+        if (sel.BackCut) plugin.Navmesh(back, Ground(west, east, true, toCellar));
         if (sel.CellarCut) plugin.Navmesh(below!, NavShape.Grid(0, 0, 512, 512, 0, 64, (x, y) => x > 192 && x < 320));
         OnDisk(s, plugin);
         return (hall.Cell.ToString(), back.Cell.ToString(), target.Key.ToString(), guest.Key.ToString());
@@ -137,8 +161,16 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// <summary>Every use of <paramref name="room"/> with its answer and every reason, as the result file holds them.</summary>
     static string Told(IReadOnlyList<AccessUseResult> uses, string room) => string.Join("\n", uses.Where(u => u.Cell == room).Select(u => AccessJson.Write(u)));
 
-    static AccessOutcome Answer(IReadOnlyList<AccessUseResult> uses, string target, string guest) =>
-        uses.Single(u => u.Use.Target == target && u.Use.ActorOrClass == guest).Outcome;
+    static AccessUseResult Row(IReadOnlyList<AccessUseResult> uses, string target, string guest) => uses.Single(u => u.Use.Target == target && u.Use.ActorOrClass == guest);
+    static AccessOutcome Answer(IReadOnlyList<AccessUseResult> uses, string target, string guest) => Row(uses, target, guest).Outcome;
+
+    /// <summary>What a row says of the change that would bring the use back: each repair, and whether and why the search
+    /// stopped (how many undos it measured is work, and is not compared).</summary>
+    static string Repair(IReadOnlyList<AccessUseResult> uses, string target, string guest)
+    {
+        var u = Row(uses, target, guest);
+        return AccessJson.Write(new { u.Repairs, Complete = u.Search?.Complete, StoppedAt = u.Search?.StoppedAt, UntestedUndos = u.Search?.UntestedUndos });
+    }
 
     static readonly string[] Evaluated = ["--evaluated-rooms"];
     string[] Saved(string[] route) => [.. route, "--saved-results", At("saved")];
@@ -197,6 +229,63 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     {
         var (hall, back, _, _) = Write(new Selected(null, false, false, CellarCut: true), cellar: true);
         Assert.DoesNotContain(Scan("some", Evaluated).Uses, u => u.Cell == hall || u.Cell == back);
+    }
+
+    /// <summary>The way is cut in Back; Cellar hangs on Back's near part by its one door, so no way leads through it: the use is lost
+    /// whether Cellar is judged in the scan, its saved result is used, or it is not one of the scan's rooms.</summary>
+    [Theory]
+    [InlineData("judged")]
+    [InlineData("reused")]
+    [InlineData("not in the scan")]
+    public void A_room_no_way_leads_through_never_withholds_a_lost_use(string cellar)
+    {
+        bool changed = cellar != "not in the scan";
+        if (cellar == "reused") { Write(new Selected(null, false, false, CellarCut: true), cellar: true); Scan("cold", Saved(Evaluated)); }
+        var (hall, _, target, guest) = Write(new Selected(null, false, true, CellarCut: changed), cellar: true);
+        var all = Scan("all");
+        Assert.Equal(AccessOutcomeKind.Lost, Answer(all.Uses, target, guest).Kind);
+        var fresh = Scan("fresh", Evaluated);
+        Assert.Equal(AccessOutcomeKind.Lost, Answer(fresh.Uses, target, guest).Kind);
+        // and the change a modder could undo is the same one, with nothing left untried in any of them
+        Assert.NotEmpty(Row(all.Uses, target, guest).Repairs);
+        Assert.Equal(Repair(all.Uses, target, guest), Repair(fresh.Uses, target, guest));
+        // only a scan that read Cellar may say that no other change differs in the rooms behind the doors
+        Assert.Equal(cellar == "not in the scan" ? (1, 0) : (0, 0), (Row(all.Uses, target, guest).Needed.Count, Row(fresh.Uses, target, guest).Needed.Count));
+        if (cellar != "reused") return;
+        var some = Scan("some", Saved(Evaluated));
+        Assert.Single(some.Reused, p => p.Value);
+        Assert.Equal(AccessJson.Write(Answer(fresh.Uses, target, guest)), AccessJson.Write(Answer(some.Uses, target, guest)));
+        Assert.Equal(Repair(all.Uses, target, guest), Repair(some.Uses, target, guest));
+        Assert.Empty(Row(some.Uses, target, guest).Needed);
+    }
+
+    /// <summary>The control: a room that was not scanned and that a way may lead through leaves the use open, and is named.</summary>
+    [Fact]
+    public void A_room_a_way_may_lead_through_still_leaves_the_use_open_when_it_was_not_scanned()
+    {
+        var (hall, _, target, guest) = Write(new Selected(null, false, true));
+        var reason = Answer(Scan("hall", "--cells", hall).Uses, target, guest).Reason;
+        Assert.Equal((NotAssessedCode.RoomNotScanned, "Bw1Back"), (reason?.Code, reason?.Parts["place"]));
+    }
+
+    /// <summary>A door is one record and may lead one way only. Cellar is not one of the scan's rooms: a way out of it into the part of Hall
+    /// where the marker is leaves the use open and names Cellar, though no door there leads back; a door that only leads into Cellar is no
+    /// way out, so the use is lost.</summary>
+    [Theory]
+    [InlineData("Cellar to Hall", true)]
+    [InlineData("Cellar to Hall off the ground", true)]
+    [InlineData("Cellar to outdoors", true)]
+    [InlineData("Cellar to a door no plugin places", true)]
+    [InlineData("outdoors to Cellar", false)]
+    public void A_door_that_leads_one_way_only_is_a_way_in_that_direction_alone(string oneWay, bool open)
+    {
+        var (hall, back, target, guest) = Write(new Selected(null, false, true), cellar: true, oneWay: oneWay);
+        // the truth first: with every room read, the way through Cellar is walked to its end
+        Assert.Equal(oneWay == "Cellar to Hall" ? AccessOutcomeKind.Accessible : open ? AccessOutcomeKind.NotAssessed : AccessOutcomeKind.Lost, Answer(Scan("all").Uses, target, guest).Kind);
+        // and Cellar is a room the walk comes to: with it left out and nothing said of its doors, it is what the use waits for
+        var use = Answer(Scan("two", "--cells", $"{hall},{back}").Uses, target, guest);
+        Assert.Equal(open ? (AccessOutcomeKind.NotAssessed, NotAssessedCode.RoomNotScanned, "Bw1Cellar") : (AccessOutcomeKind.Lost, (NotAssessedCode?)null, null),
+                     (use.Kind, use.Reason?.Code, use.Reason?.Parts["place"]));
     }
 
     /// <summary>The rooms on a way out of a room by one door and back by another, over small door graphs: each door as from-to:its name, with the

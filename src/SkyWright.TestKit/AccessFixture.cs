@@ -315,6 +315,14 @@ public sealed partial class FixturePlugin
         return (new FixtureRef(inside.FormKey, _f.DoorBase, room, at, yaw), new FixtureRef(outside.FormKey, _f.DoorBase, null, outsideAt, outsideYaw));
     }
 
+    /// <summary>One of this plugin's own load doors made to lead to <paramref name="far"/> (null: nowhere, so the door that leads to it
+    /// is a way in one direction alone).</summary>
+    public void LeadTo(FixtureRef door, FormKey? far)
+    {
+        var o = (door.Room is { } room ? Cell(room) : Exterior()).Persistent.OfType<PlacedObject>().Single(x => x.FormKey == door.Key);
+        o.TeleportDestination = far is { } key ? Teleport(key, Vector3.Zero, 0) : null;
+    }
+
     /// <summary>Something placed in the fixture's one exterior cell (walls of a compound, the ground outside a door).</summary>
     public FixtureRef PlaceOutside(FormKey baseKey, Vector3 at, float yaw = 0)
     {

@@ -811,8 +811,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var stopped = stop.Cell is null ? null
             : NotAssessedReason.Of(NotAssessedCode.DoorFollowDepth, ("place", view.Name(FormKey.Factory(stop.Cell))),
                                    ("doors", input.Limits.DoorFollowDepth.ToString(CultureInfo.InvariantCulture)), ("target", targetName));
-        if (stopped is null && unread.Count > 0)
-            stopped = RoomUnread(view, unread[0].Door, unread[0].Cell, targetName);
+        // a room this scan did not ask for leaves the way open only when a way may lead through it: by its own doors, or those of the
+        // rooms not read behind it, out at a place this walk did not reach from which the use is reached, or outdoors and on from there
+        var notAsked = unread.Where(u => !Asked(u.Cell)).Select(u => (u.Door, u.Cell, Behind: UnreadFrom(u.Cell))).ToList();
+        if (stopped is null && (unread.FirstOrDefault(u => Asked(u.Cell)) is { Cell: not null } closed ? closed
+                : notAsked.Where(u => ComesOut(u.Behind)).Select(u => (u.Door, u.Cell)).FirstOrDefault()) is { Cell: not null } way)
+            stopped = RoomUnread(view, way.Door, way.Cell, targetName);
         // it counts where the landing is in the target's room, or in a room whose ground leads on to the use
         if (stopped is null && noStart.FirstOrDefault(o => o.Cell == targetCell
                 || WalkOn(o.Cell, Enumerable.Range(0, Ground(arm, o.Cell, h)!.Samples.Count).ToList()) is not null) is { Cell: not null } land)
@@ -821,7 +825,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // which a place the target is used from that no walk here reached can be walked to (plan 13.28 (1), 13.30 (1)): a room
         // elsewhere with a door from outdoors and no way on to the target, or a part of the target's room walled off from the
         // use, opens nothing
-        if (stopped is null && outdoors.Count > 0)
+        var outThrough = notAsked.Where(u => u.Behind.Any(c => view.LeadsOutdoors(c) != false)).ToList();
+        if (stopped is null && outdoors.Count + outThrough.Count > 0)
         {
             Step("way outdoors", arm, targetCell);
             var exits = outdoors.Select(o => o.Door).ToHashSet();
@@ -841,6 +846,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 })).OfType<NpcLead>().ToList();
             if (leads.Count == 0) stopped = ThroughUnread();
             else stopped = leads.All(l => l.Open is not null) ? leads[0].Open
+                : outdoors.Count == 0 ? RoomUnread(view, outThrough[0].Door, outThrough[0].Cell, targetName)
                 : NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("place", view.Place(outdoors[0].Cell)), ("object", view.Name(outdoors[0].Door)), ("target", targetName));
         }
         return (arrived.TryGetValue(targetCell, out var at) ? at.Order().ToList() : [], stopped);
@@ -856,15 +862,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             foreach (var u in view.Cells.Where(c => Ground(arm, c, h) is null && view.Arrivals(c).Any(a => a.FromCell is null)))
             {
                 if (u == targetCell) return Unread(view.Arrivals(u).First(a => a.FromCell is null).Door, u);
-                // the unread rooms this one's own doors lead into, by the arrivals their records name
-                var through = new HashSet<string>(StringComparer.Ordinal) { u };
-                for (bool grew = true; grew;)
-                {
-                    grew = false;
-                    foreach (var c in view.Cells.Where(c => Ground(arm, c, h) is null && !through.Contains(c)).ToList())
-                        if (view.Arrivals(c).Any(a => a.FromCell is { } f && through.Contains(f))) grew |= through.Add(c);
-                }
-                if (Onward(c => through.Contains(c)) is { } door) return Unread(door, u);
+                if (Onward(UnreadFrom(u).Contains) is { } door) return Unread(door, u);
             }
             foreach (var c in view.Cells)
             {
@@ -874,6 +872,28 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             }
             return null;
         }
+
+        // an unread room and the unread rooms its own doors lead into, by the arrivals their records name
+        HashSet<string> UnreadFrom(string u)
+        {
+            var through = new HashSet<string>(StringComparer.Ordinal) { u };
+            for (bool grew = true; grew;)
+            {
+                grew = false;
+                foreach (var c in view.Cells.Where(c => !through.Contains(c) && view.Arrivals(c).Any(a => a.FromCell is { } f && through.Contains(f)) && Ground(arm, c, h) is null).ToList())
+                    grew |= through.Add(c);
+            }
+            return through;
+        }
+
+        // whether one of these rooms' own doors comes out at a place this walk did not reach from which the use is reached, or where no
+        // body starts (an open way, as for a room that is read). A door is one record and may lead one way only, so the doors out are
+        // the arrivals their records name; only where a room's records say nothing do the read rooms' doors into it stand for them
+        bool ComesOut(IReadOnlySet<string> rooms) =>
+            view.Cells.Any(c => view.Arrivals(c).Where(a => a.FromCell is { } f && rooms.Contains(f)).ToList() is { Count: > 0 } ins && Ground(arm, c, h) is { } g
+                && ins.Any(a => g.StartAt(a.Point, pass) is { Count: > 0 } start ? start.Any(x => !Got(c, x)) && WalkOn(c, start) is not null
+                    : c == targetCell || WalkOn(c, Enumerable.Range(0, g.Samples.Count).ToList()) is not null))
+            || rooms.Any(r => !view.Cells.Contains(r)) && Onward(rooms.Contains) is not null;
 
         // a door of a read room whose far side is a room <paramref name="from"/> accepts, coming out at a place the walk did not
         // reach from which the use is reached (only door <paramref name="only"/> when given)
