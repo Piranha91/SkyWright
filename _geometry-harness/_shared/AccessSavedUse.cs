@@ -44,13 +44,12 @@ public sealed class AccessSavedUse : IDisposable
         var u = new AccessSavedUse(dir);
         string file = Path.Combine(dir, UseName), mark = Path.Combine(dir, CleanedName), now = engineBuild + "\n" + readerBuild + "\n";
         // before any file under it is touched
-        foreach (FileSystemInfo at in new FileSystemInfo[] { new DirectoryInfo(dir), new FileInfo(file) })
-            if (at.Exists && Link(at))
-            {
-                u.SizeWhy = $"{at.FullName} is a link to another place and was left alone";
-                u.Off = $"The saved results in {dir} were not used or measured, because {u.SizeWhy}; to have results saved for the next scan, put an ordinary {(at is DirectoryInfo ? "folder" : "file")} in its place.";
-                return u;
-            }
+        if (AccessSavedFile.Redirected(dir, file) is { } link)
+        {
+            u.SizeWhy = link;
+            u.Off = $"The saved results in {dir} were not used or measured, because {link}; to have results saved for the next scan, put an ordinary {(AccessSavedFile.Redirected(dir, dir) is null ? "file" : "folder")} in its place.";
+            return u;
+        }
         bool clean = engineBuild is not null && readerBuild is not null;
         try
         {
@@ -73,7 +72,7 @@ public sealed class AccessSavedUse : IDisposable
                     return u;
                 }
             // rooms this build saves from now on are not the last clean-up's: the next clean-up for any other build looks into them all
-            if (clean && Marked(mark) is not (null or "") and var last && last != now) AccessSavedFile.Replace(mark, []);
+            if (clean && Marked(mark) is not (null or "") and var last && last != now) AccessSavedFile.Replace(dir, mark, []);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -87,11 +86,14 @@ public sealed class AccessSavedUse : IDisposable
     }
 
     /// <summary>What the last clean-up wrote (null: no such file, or a link, which is not read).</summary>
-    static string? Marked(string mark) => new FileInfo(mark) is { Exists: true } f && !Link(f) ? File.ReadAllText(mark) : null;
+    static string? Marked(string mark) => AccessSavedFile.Redirected(Path.GetDirectoryName(mark)!, mark) is null && File.Exists(mark) ? File.ReadAllText(mark) : null;
 
     static bool InUse(IOException ex) => ex.HResult is SharingViolation or LockViolation;
 
     public void Dispose() => _use?.Dispose();
+
+    /// <summary>How many rooms' results the clean-up opened to see which build saved them.</summary>
+    public int RoomResultsRead { get; private set; }
 
     void Clean(string mark, string now, string engine, string reader)
     {
@@ -103,8 +105,8 @@ public sealed class AccessSavedUse : IDisposable
             if (Marked(mark) != now)
             {
                 foreach (var d in Inside(new DirectoryInfo(_dir)))
-                    if (AccessSavedResults.IsRoomFolder(d.Name)) Empty(d, AccessSavedResults.IsFileName, f => AccessSavedResults.IsOfAnotherBuild(f.FullName, engine, reader));
-                if (Problems.Count == 0) AccessSavedFile.Replace(mark, System.Text.Encoding.UTF8.GetBytes(now));
+                    if (AccessSavedResults.IsRoomFolder(d.Name)) Empty(d, AccessSavedResults.IsFileName, f => { RoomResultsRead++; return AccessSavedResults.IsOfAnotherBuild(f.FullName, engine, reader); });
+                if (Problems.Count == 0 && AccessSavedFile.Redirected(_dir, mark) is null) AccessSavedFile.Replace(_dir, mark, System.Text.Encoding.UTF8.GetBytes(now));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -114,15 +116,13 @@ public sealed class AccessSavedUse : IDisposable
 
     /// <summary>The folders in <paramref name="folder"/>, none when it is not there or is a link; a link among them is left out.</summary>
     IEnumerable<DirectoryInfo> Inside(DirectoryInfo folder) =>
-        !folder.Exists || Link(folder) ? [] : folder.GetDirectories().Where(d => !Link(d)).ToList();
-
-    static bool Link(FileSystemInfo f) => f.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        !folder.Exists || AccessSavedFile.IsLink(folder) ? [] : folder.GetDirectories().Where(d => !AccessSavedFile.IsLink(d)).ToList();
 
     void Empty(DirectoryInfo folder, Func<string, bool> ours, Func<FileInfo, bool> old)
     {
         foreach (var f in folder.GetFiles())
         {
-            if (!ours(f.Name) || Link(f)) continue;
+            if (!ours(f.Name) || AccessSavedFile.IsLink(f)) continue;
             try { if (!old(f)) continue; long n = f.Length; f.Delete(); Removed.Add(f.FullName); RemovedBytes += n; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { Problems.Add($"{f.FullName}, saved by another version of SkyWright, could not be removed ({ex.Message.TrimEnd('.')}); check that it is not read-only or open in another program, and the next scan tries again."); }
@@ -136,9 +136,9 @@ public sealed class AccessSavedUse : IDisposable
         long bytes = 0;
         void Walk(DirectoryInfo d, Func<FileInfo, bool> ours, Func<DirectoryInfo, Func<FileInfo, bool>> below)
         {
-            if (Link(d)) { Links.Add(d.FullName); return; }
+            if (AccessSavedFile.IsLink(d)) { Links.Add(d.FullName); return; }
             foreach (var f in d.GetFiles())
-                if (Link(f)) Links.Add(f.FullName);
+                if (AccessSavedFile.IsLink(f)) Links.Add(f.FullName);
                 else if (d.FullName == _dir && f.Name is (UseName or CleanedName)) continue;   // this class's own two
                 else { bytes += f.Length; if (!ours(f)) NotOurs.Add(f.FullName); }
             foreach (var s in d.GetDirectories()) { var o = below(s); Walk(s, o, _ => o); }
@@ -158,6 +158,27 @@ public sealed class AccessSavedUse : IDisposable
     /// <summary>The model answers' folder (MotionDiskCache's).</summary>
     public const string ModelsName = "models";
 
+    /// <summary>The saved model answers of this folder; null when this scan keeps off it, or when a link leads out of the place of its version of
+    /// them anywhere, so that the cache is then neither read nor written.</summary>
+    public SkyWright.Engine.MotionDiskCache? ModelAnswers() =>
+        Off is null && !Links.Any(OfModels) && AccessSavedFile.Redirected(_dir, Answers) is null ? new(Path.Combine(_dir, ModelsName)) : null;
+
+    string Answers => Path.Combine(_dir, ModelsName, SkyWright.Engine.MotionDiskCache.FolderName);
+    bool OfModels(string link) => link == Path.Combine(_dir, ModelsName) || link == Answers || link.StartsWith(Answers + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
+    /// <summary>What a link costs the scan, by what it stands in for (null: nothing this scan would use).</summary>
+    string? Cost(string link)
+    {
+        string plugins = Path.Combine(_dir, AccessExtractStore.FolderName);
+        if (link == plugins || link == Path.Combine(plugins, AccessExtractStore.Build[..16]))
+            return $"The plugin readings saved in {link} were not used and no new ones were saved there, so every scan reads all plugins again.";
+        if (OfModels(link)) return $"When a room needs checking, saved model answers can be neither reused nor added while {link} is a link.";
+        if (link == Path.Combine(_dir, CleanedName))
+            return $"The mark of the last clean-up was neither read from {link} nor written there, so every scan looks through the results of all rooms for another version's ({RoomResultsRead:N0} this time).";
+        return Path.GetDirectoryName(link) == _dir && AccessSavedResults.IsRoomFolder(Path.GetFileName(link))
+            ? $"The results saved in {link} were not used and no new ones were saved there, so that room is judged afresh each time it is checked." : null;
+    }
+
     /// <summary>What a run says of the folder: where the results are, how big they are, and what the clean-up did, one line each.</summary>
     public IEnumerable<string> Lines()
     {
@@ -167,6 +188,10 @@ public sealed class AccessSavedUse : IDisposable
         if (Cleaning == AccessSavedCleaning.AnotherScan) yield return "Another scan is using that folder, so nothing there was cleaned up.";
         foreach (var p in Problems) yield return p;
         if (NotOurs.Count > 0) yield return $"{NotOurs.Count:N0} files there were not made by SkyWright and were left, the first {NotOurs[0]}.";
-        foreach (var l in Links) yield return $"{l} is a link to another place, so it was left out.";
+        foreach (var l in Links)
+        {
+            yield return $"{l} is a link to another place, so it was left out.";
+            if (Cost(l) is { } cost) yield return cost;
+        }
     }
 }

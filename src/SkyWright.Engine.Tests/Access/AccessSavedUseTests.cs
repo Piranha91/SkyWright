@@ -92,14 +92,15 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Equal(AccessSavedCleaning.Done, again.Cleaning);
     }
 
-    void Link(string at, string to)
+    void Link(string at, string to) { _links.Add(at); Junction(at, to); }
+
+    internal static void Junction(string at, string to)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(at)!);
         using var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{at}\" \"{to}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;
         string said = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
         p.WaitForExit();
         Assert.True(Directory.Exists(at) && new DirectoryInfo(at).Attributes.HasFlag(FileAttributes.ReparsePoint), "the test could not make a junction, so this case did not run: " + said);
-        _links.Add(at);
     }
 
     /// <summary>Folders that lead to another place, holding files named exactly as the savers name them.</summary>
@@ -127,6 +128,111 @@ public sealed class AccessSavedUseTests : IDisposable
         Assert.Equal(new FileInfo(own).Length, use.Bytes);
         Assert.Empty(use.NotOurs);
         Assert.Contains($"{at} is a link to another place, so it was left out.", use.Lines());
+    }
+
+    static readonly byte[] Nif = [1, 2, 3];
+    static AccessSavedKey Key(string build) => new(Parts(build));
+
+    /// <summary>One scan's real reads and saves in the folder: what it took from there of a room, of another room, of a plugin and of a model.</summary>
+    (bool Hall, bool Den, bool Plugin, bool Model) Scan(string dir, AccessSavedUse use, out AccessPluginReads reads, out string? why)
+    {
+        bool Room(string room, out string? w)
+        {
+            var found = AccessSavedResults.Find(dir, room, "Hall", Key("new")); w = found.Why;
+            if (found.Hit is null) _ = Record.Exception(() => SaveRoom(dir, room, "new"));
+            return found.Hit is not null;
+        }
+        bool hall = Room(Hall, out why), den = Room(Den, out _);
+        string path = Path.Combine(_root, "Plugin.esp");
+        if (!File.Exists(path))
+        {
+            var mod = new SkyrimMod(ModKey.FromFileName("Plugin.esp"), SkyrimRelease.SkyrimSE);
+            mod.Furniture.AddNew("Chair");
+            mod.WriteToBinary(path);
+        }
+        reads = new AccessPluginReads(new AccessExtractStore(Path.Combine(dir, "plugins"), new AccessPluginCells(Path.Combine(_root, "world")))) { Use = use };
+        using (reads) { reads.Order([path]); reads.Extract(path, "Plugin.esp", null); }
+        bool worked = false;
+        int answer = use.ModelAnswers() is { } models ? models.GetOrCompute("test", Nif, 1, null, _ => { worked = true; return 7; }, v => v == 7) : 7;
+        Assert.Equal(7, answer);
+        return (hall, den, reads.Loaded == 1, use.ModelAnswers() is not null && !worked);
+    }
+
+    /// <summary>Every file of a folder with the digest of its bytes and when it was written, and every folder.</summary>
+    static List<string> Whole(string dir) => Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
+        .Select(f => $"{f} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)))} {File.GetLastWriteTimeUtc(f):O}")
+        .Concat(Directory.GetDirectories(dir, "*", SearchOption.AllDirectories)).Order(StringComparer.Ordinal).ToList();
+
+    static void Copy(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var d in Directory.GetDirectories(from, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(d.Replace(from, to));
+        foreach (var f in Directory.GetFiles(from, "*", SearchOption.AllDirectories)) File.Copy(f, f.Replace(from, to));
+    }
+
+    /// <summary>A real save and a real read after the scan took its place, with one folder of the store a link to a place holding the very files a
+    /// scan would read there (whole, or cut so that a scan would replace them), or nothing: that place stays as it was, byte for byte,
+    /// nothing of it is used, the rest of the store is used as ever, and the run names the folder and what was not used.</summary>
+    [Theory]
+    [CombinatorialLinks]
+    public void A_scan_neither_reads_nor_writes_behind_a_link_in_its_saved_results(string link, string behind)
+    {
+        using (var first = Take("new")) Assert.Equal((false, false, false, false), Scan(Dir, first, out _, out _));
+        using (var second = Take("new")) Assert.Equal((true, true, true, true), Scan(Dir, second, out _, out _));   // the control: all four are reused
+        string build = AccessExtractStore.Build[..16];
+        string bucket = Path.GetFileName(Path.GetDirectoryName(Assert.Single(Directory.GetFiles(Path.Combine(Dir, "models"), "*.bin", SearchOption.AllDirectories)))!);
+        string at = Path.Combine(Dir, link.Replace("BUILD", build).Replace("BUCKET", bucket).Replace('/', '\\'));
+        if (Directory.Exists(at)) { Copy(at, Outside); Directory.Delete(at, true); } else { File.Delete(at); Put(Outside, "notes.txt"); }
+        if (behind == "cut") foreach (var f in Files(Outside)) File.WriteAllText(f, "cut");
+        if (behind == "nothing") { Directory.Delete(Outside, true); Directory.CreateDirectory(Outside); }
+        foreach (var f in Files(Outside)) File.SetLastWriteTimeUtc(f, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        var before = Whole(Outside);
+        Link(at, Outside);
+
+        using var use = Take("new");
+        var got = Scan(Dir, use, out var reads, out var why);
+        Assert.Equal(before, Whole(Outside));
+        Assert.Null(use.Off);
+        Assert.Contains(at, use.Links);
+        Assert.Empty(use.Problems);   // a link is no failure of the clean-up
+        Assert.Equal(AccessSavedCleaning.Done, use.Cleaning);
+        bool room = link.StartsWith("0133C8", StringComparison.Ordinal), plugins = link.StartsWith("plugins", StringComparison.Ordinal), models = link.StartsWith("models", StringComparison.Ordinal);
+        Assert.Equal((!room, true, !plugins, !models), got);
+        if (room) Assert.Contains($"{at} is a link to another place and was left alone", why);
+        if (plugins) { Assert.Equal((1, 0), (reads.Reads, reads.Saved)); Assert.Contains($"{at} is a link to another place and was left alone", reads.SaveProblem); }
+        Assert.Contains(room ? $"The results saved in {at} were not used and no new ones were saved there, so that room is judged afresh each time it is checked."
+            : plugins ? $"The plugin readings saved in {at} were not used and no new ones were saved there, so every scan reads all plugins again."
+            : models ? $"When a room needs checking, saved model answers can be neither reused nor added while {at} is a link."
+            : $"The mark of the last clean-up was neither read from {at} nor written there, so every scan looks through the results of all rooms for another version's (2 this time).", use.Lines());
+        Assert.True(new DirectoryInfo(at).Attributes.HasFlag(FileAttributes.ReparsePoint), "the link was replaced");
+    }
+
+    sealed class CombinatorialLinksAttribute : Xunit.Sdk.DataAttribute
+    {
+        public override IEnumerable<object[]> GetData(System.Reflection.MethodInfo m) =>
+            from link in new[] { "plugins", "plugins/BUILD", "models", "models/motion-v2", "models/motion-v2/BUCKET", "0133C8_Skyrim.esm", AccessSavedUse.CleanedName }
+            from behind in new[] { "whole", "cut", "nothing" } select new object[] { link, behind };
+    }
+
+    /// <summary>Where a user keeps the store is their own choice: a store below a folder that is a link is used as any other.</summary>
+    [Fact]
+    public void A_store_in_a_work_folder_reached_through_a_link_is_used_as_any_other()
+    {
+        Directory.CreateDirectory(Outside);
+        string work = Path.Combine(_root, "work"), dir = Path.Combine(work, "saved");
+        Link(work, Outside);
+        for (int scan = 0; scan < 2; scan++)
+            using (var use = AccessSavedUse.Take(dir, "new-engine", "new-reader"))
+            {
+                Assert.Null(use.Off);
+                Assert.Empty(use.Links);
+                bool again = scan == 1;
+                Assert.Equal((again, again, again, again), Scan(dir, use, out var reads, out _));
+                Assert.Null(reads.SaveProblem);
+            }
+        Put(Path.Combine(Outside, "saved"), $"plugins/{Old}/{Reading}");
+        using var after = AccessSavedUse.Take(dir, "new-engine", "new-reader");
+        Assert.Equal([Path.Combine(dir, "plugins", Old, Reading)], after.Removed);
     }
 
     /// <summary>A folder of saved results that is itself a link, or whose in-use file is one: nothing behind it is opened, changed or measured,

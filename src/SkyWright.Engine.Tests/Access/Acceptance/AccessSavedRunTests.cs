@@ -176,6 +176,33 @@ public class AccessSavedRunTests
         Assert.All(Go(f, moved, store).Rooms, r => Assert.True(r.Reused, $"{r.Place} was judged again: {r.Why}"));
     }
 
+    /// <summary>A room whose folder of saved results is a link is judged afresh with its reason, what is behind the link stays, and the other
+    /// room is reused as ever.</summary>
+    [Fact]
+    public void A_room_whose_saved_results_are_behind_a_link_is_judged_afresh_and_the_others_are_reused()
+    {
+        using var f = Build();
+        using var store = new StoreDir();
+        using var outside = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Sel };
+        Go(f, order, store);
+        string at = Directory.GetDirectories(store.Path).Single(d => Path.GetFileName(d).StartsWith(f.HallKey[..6], StringComparison.Ordinal)), kept = Assert.Single(Directory.GetFiles(at));
+        File.WriteAllText(Path.Combine(outside.Path, Path.GetFileName(kept)), "cut");
+        Directory.Delete(at, true);
+        AccessSavedUseTests.Junction(at, outside.Path);
+        try
+        {
+            var ran = Go(f, order, store);
+            Assert.Equal("cut", File.ReadAllText(Assert.Single(Directory.GetFiles(outside.Path))));
+            Assert.Equal((false, false), (ran.Of(f.HallKey).Reused, ran.Of(f.HallKey).Saved));
+            Assert.Contains($"{at} is a link to another place and was left alone", ran.Of(f.HallKey).Why);
+            Assert.True(ran.Of(f.DenKey).Reused, $"Den was judged again: {ran.Of(f.DenKey).Why}");
+            Assert.Null(ran.SaveProblem);
+            Assert.Equal(ran.Fresh, AccessSavedRun.Answers(ran.Result));
+        }
+        finally { Directory.Delete(at); }
+    }
+
     /// <summary>Why a use was lost rests on rooms the key does not name, and the measurements that prove its repairs belong to the run
     /// that made them: a room with a lost use is judged in every run, and the whole result is the fresh one, proofs included.</summary>
     [Fact]

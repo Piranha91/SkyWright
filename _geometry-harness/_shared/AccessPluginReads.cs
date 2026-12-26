@@ -108,7 +108,7 @@ public sealed class AccessPluginReads(AccessExtractStore? store = null) : IDispo
                 sw.Restart();
                 try
                 {
-                    if (!_cleaned) { _cleaned = true; AccessSavedFile.CleanStale(Path.GetDirectoryName(Store.PathOf(plugin!.ContentSha, name, AccessOrderRead.ReadingKind(scope)))!, StaleName); }
+                    if (!_cleaned) { _cleaned = true; AccessSavedFile.CleanStale(Store.Folder, Path.GetDirectoryName(Store.PathOf(plugin!.ContentSha, name, AccessOrderRead.ReadingKind(scope)))!, StaleName); }
                     Store.Save(plugin!, e); Saved++;
                 }
                 catch (Exception ex) when (ex is WorldReadException or IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)

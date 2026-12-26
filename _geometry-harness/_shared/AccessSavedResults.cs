@@ -42,6 +42,10 @@ public static class AccessSavedResults
 {
     static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
+    /// <summary>Whether the room's folder leads out of <paramref name="dir"/> (null: it does not): then its results are neither read nor saved,
+    /// and the other rooms' are.</summary>
+    public static string? Redirected(string dir, string room) => AccessSavedFile.Redirected(dir, FolderOf(dir, room));
+
     /// <summary>Where a room's results are kept: one folder per room under <paramref name="dir"/>, one file per key.</summary>
     public static string FolderOf(string dir, string room) => Path.Combine(dir, FolderName(room));
     static string FolderName(string room) => (string.Concat(room.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_')));
@@ -60,11 +64,12 @@ public static class AccessSavedResults
         }, Options);
         string text = JsonSerializer.Serialize(new JsonObject { ["sha256"] = AccessSavedKey.Of(body), ["body"] = body }, Options);
         string folder = FolderOf(dir, room.Room);
+        AccessSavedFile.Refuse(dir, Path.Combine(folder, FileName(key)));
         Directory.CreateDirectory(folder);
         // each writer its own temporary file in the room's folder, put in place in one step (AccessSavedFile.Replace): a reader sees
         // the old file or the new one, never part of one; of two writers of one key the last to finish wins
         string path = Path.Combine(folder, FileName(key));
-        AccessSavedFile.Replace(path, new UTF8Encoding(false).GetBytes(text));
+        AccessSavedFile.Replace(dir, path, new UTF8Encoding(false).GetBytes(text));
         return path;
     }
 
@@ -74,7 +79,7 @@ public static class AccessSavedResults
     /// <summary>Remove the temporary files a stopped writer left in the room's folder: only files named as <see cref="Save"/> names
     /// them (a 64-digit key, ".json.", a process id, "-", 32 hex digits, <see cref="TempSuffix"/>) whose process is not running
     /// and that were last written before this process started. Nothing else is touched. Returns how many were removed.</summary>
-    public static int CleanStale(string dir, string room) => AccessSavedFile.CleanStale(FolderOf(dir, room), StaleName);
+    public static int CleanStale(string dir, string room) => AccessSavedFile.CleanStale(dir, FolderOf(dir, room), StaleName);
 
     static readonly System.Text.RegularExpressions.Regex StaleName = new(@"^[0-9a-f]{64}\.json\.(\d+)-[0-9a-f]{32}\.saving$");
 
@@ -90,6 +95,7 @@ public static class AccessSavedResults
         string name = $"{place} ({room})";
         string folder = FolderOf(dir, room);
         string path = Path.Combine(folder, FileName(key.Digest));
+        if (AccessSavedFile.Redirected(dir, path) is { } link) return new(null, $"The saved result of {name} could not be used ({link}); the room is judged afresh.");
         if (!File.Exists(path))
         {
             betweenLooks?.Invoke();
@@ -120,7 +126,7 @@ public static class AccessSavedResults
     /// the parts that result named beyond the ones every lookup computes (a setup the check built only when it needed it).</summary>
     public static IReadOnlyCollection<string>? LatestParts(string dir, string room)
     {
-        return Latest(FolderOf(dir, room))?.Parts.Keys.ToList();
+        return AccessSavedFile.Redirected(dir, FolderOf(dir, room)) is null ? Latest(FolderOf(dir, room))?.Parts.Keys.ToList() : null;
     }
 
     /// <summary>The most recently written readable saved result in a room's folder (null: none, or the folder cannot be listed).</summary>
@@ -164,7 +170,7 @@ public static class AccessSavedResults
     /// <summary>A saved file as written, or null with what is wrong with it.</summary>
     static AccessSavedRoom? Read(string path, out string damage)
     {
-        damage = "";
+        if ((damage = AccessSavedFile.Redirected(Path.GetDirectoryName(path)!, path) ?? "") != "") return null;
         try
         {
             string raw;

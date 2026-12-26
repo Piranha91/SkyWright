@@ -302,6 +302,7 @@ public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
         byte[] raw;
         try
         {
+            if (AccessSavedFile.Redirected(Folder, file) is { } link) return (null, $"its saved extraction was not used ({link})");
             if (!File.Exists(file)) return (null, null);
             using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             raw = new byte[fs.Length];
@@ -339,6 +340,7 @@ public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
     public string Save(HeldPlugin plugin, AccessOrderRead.PluginExtract e, string? build = null)
     {
         string digest = plugin.ContentSha;
+        AccessSavedFile.Refuse(Folder, PathOf(digest, e.Name, AccessOrderRead.ReadingKind(e.Scope), build));
         cells.Keep(plugin, e.Cells.Count);
         string reading = AccessOrderRead.ReadingKind(e.Scope);
         string path = PathOf(digest, e.Name, reading, build);
@@ -352,7 +354,7 @@ public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
             w.Write(body.GetBuffer(), 0, (int)body.Length); w.Write(End);
         }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        AccessSavedFile.Replace(path, file.GetBuffer().AsSpan(0, (int)file.Length));
+        AccessSavedFile.Replace(Folder, path, file.GetBuffer().AsSpan(0, (int)file.Length));
         return path;
     }
 }

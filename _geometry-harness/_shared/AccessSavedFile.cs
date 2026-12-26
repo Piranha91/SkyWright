@@ -17,6 +17,33 @@ public static class AccessSavedFile
         System.Text.Json.Nodes.JsonNode.Parse(json, null, Strict) as System.Text.Json.Nodes.JsonObject
         ?? throw new System.Text.Json.JsonException("not one JSON object");
 
+    /// <summary>Whether a file or folder is a link to another place (a symbolic link or a junction).</summary>
+    public static bool IsLink(FileSystemInfo f) => f.Attributes.HasFlag(FileAttributes.ReparsePoint);
+
+    /// <summary>Whether <paramref name="path"/> leads out of the store at <paramref name="root"/>: the one owner of that question, asked by
+    /// everything that reads, writes, measures or removes a saved file before it touches one. The root, the file and every folder
+    /// between them are looked at, never a folder above the root: where a user keeps the store is their own choice. The answer names
+    /// the link (null: there is none); a path that cannot be looked at is answered with the reason, so it is left alone too.</summary>
+    public static string? Redirected(string root, string path)
+    {
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        for (string? at = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); ; at = Path.GetDirectoryName(at))
+        {
+            if (at is null) throw new ArgumentException($"{path} is not in {root}.", nameof(path));
+            try { if (File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint)) return $"{at} is a link to another place and was left alone"; }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"{at} could not be looked at: {ex.Message.TrimEnd('.')}"; }
+            if (at.Equals(root, StringComparison.OrdinalIgnoreCase)) return null;
+        }
+    }
+
+    /// <summary>Throws, naming the link, when <paramref name="path"/> leads out of the store at <paramref name="root"/>.</summary>
+    public static void Refuse(string root, string path) { if (Redirected(root, path) is { } link) throw new IOException(link + "."); }
+
+    /// <summary><see cref="Replace(string, ReadOnlySpan{byte})"/> for a file of the store at <paramref name="root"/>: refused when it leads out of
+    /// it.</summary>
+    public static void Replace(string root, string path, ReadOnlySpan<byte> bytes) { Refuse(root, path); Replace(path, bytes); }
+
     /// <summary>The end of a writer's temporary file name; reads never look at such files.</summary>
     public const string TempSuffix = ".saving";
 
@@ -39,22 +66,21 @@ public static class AccessSavedFile
     public static string FinalName(string file) => TempEnd.Replace(file, "");
     static readonly Regex TempEnd = new(@"\.\d+-[0-9a-f]{32}" + Regex.Escape(TempSuffix) + @"\z");
 
-    /// <summary>Remove the temporary files a stopped writer left in <paramref name="folder"/>: only files whose whole name
+    /// <summary>Remove the temporary files a stopped writer left in <paramref name="folder"/> of the store at <paramref name="root"/>: only files whose whole name
     /// <paramref name="name"/> matches (its group 1 the writer's process id), whose process is not running and that were last
     /// written before this process started. Nothing else is touched. Returns how many were removed.</summary>
-    public static int CleanStale(string folder, Regex name)
+    public static int CleanStale(string root, string folder, Regex name)
     {
         int n = 0;
         try
         {
             if (!Directory.Exists(folder)) return 0;
-            // nothing behind a link to another place is removed, whether the folder is one or the folder it is in
-            foreach (var d in new[] { new DirectoryInfo(folder), Directory.GetParent(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))) })
-                if (d?.Attributes.HasFlag(FileAttributes.ReparsePoint) == true) return 0;
+            if (Redirected(root, folder) is not null) return 0;
             DateTime started;
             using (var me = System.Diagnostics.Process.GetCurrentProcess()) started = me.StartTime.ToUniversalTime();
             foreach (var f in Directory.GetFiles(folder, "*" + TempSuffix))
             {
+                if (Redirected(folder, f) is not null) continue;
                 var m = name.Match(Path.GetFileName(f));
                 if (!m.Success || !int.TryParse(m.Groups[1].Value, out int pid) || Running(pid) || File.GetLastWriteTimeUtc(f) >= started) continue;
                 try { File.Delete(f); n++; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

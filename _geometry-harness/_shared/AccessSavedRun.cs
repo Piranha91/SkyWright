@@ -261,7 +261,7 @@ public sealed class AccessSavedRun
                 string text = RoomResult(room, uses, fresh.Configuration);
                 var key = KeyOf(room, extras.Concat(LatestExtras(room)).Distinct(StringComparer.Ordinal));
                 bool savedNow = false;
-                if (SaveProblem is null)
+                if (SaveProblem is null && AccessSavedResults.Redirected(_store, room) is null)
                     try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, KeyRooms(room).Where(r => r != room).ToList())); savedNow = true; }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                     {

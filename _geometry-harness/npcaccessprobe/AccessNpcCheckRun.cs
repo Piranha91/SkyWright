@@ -105,7 +105,7 @@ public static class AccessNpcCheckRun
         {
             footprint = AccessFootprint.Of(source, calibration, input.Screen, AccessLimits.Default.DoorFollowDepth,
                                            input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal),
-                                           savedResults is { } md0 ? new MotionDiskCache(Path.Combine(md0, "models")) : null, log);
+                                           use?.ModelAnswers(), log);
             footprint.OpenSeconds = source.Log.Sum(l => l.Seconds);
             footprint.Write(input.Output, orders, startup, null);
             if (input.RoomsOnly)
