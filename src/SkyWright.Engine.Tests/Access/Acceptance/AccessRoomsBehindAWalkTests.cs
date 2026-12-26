@@ -336,6 +336,26 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
             Assert.Equal(cutByMod ? "Lost , 1 repairs" : "AlreadyOutOfReachBefore , 0 repairs", Short(Row(Scan("scan", how).Uses, target, guest)));
     }
 
+    /// <summary>A door in that brings the guest out where there is no walking ground is a way the check could not follow to its end: the use is
+    /// not assessed and says so, or names the room on the way that was not read. Beside the ground by less than the check searches, the place it starts from is assumed, and
+    /// a way that fails from there is not assessed either. A door that brings it out on ground that joins no
+    /// other was followed: that ground does not lead to the target.</summary>
+    [Theory]
+    [InlineData("in off the ground", "", "NotAssessed NpcDoorArrivalOffNavmesh, 0 repairs")]
+    [InlineData("in off the ground", "Bw2Den,Bw2Shed", "NotAssessed RoomNotScanned, 0 repairs")]
+    [InlineData("in off the ground", "Bw2Den", "NotAssessed RoomNotScanned, 0 repairs")]
+    [InlineData("in beside an island", "", "NotAssessed NpcDoorArrivalOffNavmesh, 0 repairs")]
+    [InlineData("in beside an island", "Bw2Den,Bw2Shed", "NotAssessed RoomNotScanned, 0 repairs")]
+    [InlineData("in beside an island", "Bw2Den", "NotAssessed RoomNotScanned, 0 repairs")]
+    [InlineData("in on an island", "", "Lost , 1 repairs")]
+    [InlineData("in on an island", "Bw2Den,Bw2Shed", "Lost , 1 repairs")]
+    [InlineData("in on an island", "Bw2Den", "Lost , 1 repairs")]
+    public void A_door_in_that_lands_off_the_walking_ground_is_not_passed_over(string last, string rooms, string says)
+    {
+        var (_, _, target, guest) = WriteOutdoors(true, false, leads: true, row: 3, last: last);
+        Assert.Equal(says, Short(Row(Scan("scan", rooms == "" ? [] : ["--cells", rooms]).Uses, target, guest)));
+    }
+
     static string Short(AccessUseResult u) => $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}, {u.Repairs.Count} repairs";
 
     /// <summary>Two rooms far behind an outdoor door are joined, and nothing in the guest's room or in a room joined to it changes: a way outdoors

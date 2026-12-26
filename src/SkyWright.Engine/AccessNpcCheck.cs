@@ -998,11 +998,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (there is null) { outdoors.Add((door, cell)); continue; }
                 // past the door limit it is the limit that ends the walk, whether the room behind the door was scanned or not
                 if (gt is null) { if (!Asked(there) && depth + 1 > input.Limits.DoorFollowDepth) beyond.Add((there, null)); else unread.Add((door, there)); continue; }
-                var arrival = gt.StartAt(V(d.Arrival), pass);
+                var (arrival, assumed) = Landing(gt, V(d.Arrival));
                 // plan 13.28 (3), 13.30 (4): a door that brings an NPC out where no body starts is an open way, never dropped
                 // Where only the generous pass finds a place (one inside the solid that covers the arrival, whose sides the line
                 // to it never crosses), the way is open too: what it reaches from there counts, what it does not is no loss.
-                if (arrival.Count == 0 || pass == AccessPass.Generous && gt.StartAt(V(d.Arrival), AccessPass.Strict).Count == 0)
+                if (assumed)
                     noStart.Add((door, there, V(d.Arrival)));
                 if (arrival.Count == 0) continue;
                 ways.Add((cell, g.BeforeDoor(door, here, pass).Where(now.Contains).ToList(), there));
@@ -1103,10 +1103,24 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             foreach (var c in view.Cells.Where(doors.Leads))
                 if (view.Arrivals(c).Where(a => a.FromCell is { } f && rooms.Contains(f)).ToList() is { Count: > 0 } ins && Ground(arm, c, h) is { } g)
                     foreach (var a in ins)
-                        if (g.StartAt(a.Point, pass) is { Count: > 0 } start ? start.Any(x => !Got(c, x)) && WalkOn(c, start) is not null
-                                : c == targetCell || WalkOn(c, Enumerable.Range(0, g.Samples.Count).ToList()) is not null)
-                            return a.Door;
+                        if (LandingLeadsOn(c, g, a.Point)) return a.Door;
             return null;
+        }
+
+        // where a door brings an NPC out, and whether that place is assumed: only one the strict pass finds is a place the NPC is known to
+        // stand on. One that only the generous pass finds is beside the walking ground or covered, and none at all is no place. What is reached
+        // from an assumed place counts; a way that fails from it is not measured, so it is never a loss (plan 13.28 (3), 13.30 (4)).
+        (IReadOnlyList<int> Samples, bool Assumed) Landing(AccessNpcGround g, Vector3 at)
+        {
+            var samples = g.StartAt(at, pass);
+            return (samples, samples.Count == 0 || pass == AccessPass.Generous && g.StartAt(at, AccessPass.Strict).Count == 0);
+        }
+
+        bool LandingLeadsOn(string c, AccessNpcGround g, Vector3 at)
+        {
+            var (start, assumed) = Landing(g, at);
+            return start.Any(x => !Got(c, x)) && WalkOn(c, start) is not null
+                || assumed && (c == targetCell || WalkOn(c, Enumerable.Range(0, g.Samples.Count).ToList()) is not null);
         }
 
         // a door of a read room whose far side is a room <paramref name="from"/> accepts, coming out at a place the walk did not
@@ -1123,7 +1137,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     var door = g.Scene.Refs[d.Ref].Key;
                     // where the door brings an NPC out on this side; when the far room's records say nothing, the triangles the
                     // door table puts before the door
-                    var start = view.Arrivals(c).FirstOrDefault(x => x.Door == door) is { } inward ? g.StartAt(inward.Point, pass) : g.BeforeDoor(door);
+                    if (view.Arrivals(c).FirstOrDefault(x => x.Door == door) is { } inward)
+                    {
+                        if (LandingLeadsOn(c, g, inward.Point)) return door;
+                        continue;
+                    }
+                    var start = g.BeforeDoor(door);
                     if (start.Any(x => !Got(c, x)) && WalkOn(c, start) is not null) return door;
                 }
             }
@@ -1172,8 +1191,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     if (depth + 1 > input.Limits.DoorFollowDepth) { open ??= DepthStop(there); continue; }
                     if (gt is not null)
                     {
-                        var arrival = gt.StartAt(V(d.Arrival), pass);
+                        var (arrival, assumed) = Landing(gt, V(d.Arrival));
                         if (arrival.Count > 0) q.Enqueue((there, depth + 1, arrival, via));
+                        if (assumed) NoLanding(there, gt, depth + 1, via ?? ArrivalWhy(view, gt, door, V(d.Arrival), there, targetName, getsThere: false));
                     }
                     else if (!view.Cells.Contains(there)) open ??= Unread(door, there);
                     else Pass(there, depth + 1, via ?? Unread(door, there));
@@ -1191,8 +1211,21 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                         if (a.FromCell != u || !doors.Leads(c)) continue;
                         if (depth + 1 > input.Limits.DoorFollowDepth) { open ??= DepthStop(c); continue; }
                         if (Ground(arm, c, h) is not { } gc) Pass(c, depth + 1, via);
-                        else if (gc.StartAt(a.Point, pass) is { Count: > 0 } st) q.Enqueue((c, depth + 1, st, via));
+                        else
+                        {
+                            var (st, assumed) = Landing(gc, a.Point);
+                            if (st.Count > 0) q.Enqueue((c, depth + 1, st, via));
+                            if (assumed) NoLanding(c, gc, depth + 1, via);
+                        }
                     }
+            }
+
+            // a door that brings an NPC out at an assumed place is a way nothing measured to its end, never dropped (Landing): it is open,
+            // with that reason, where any ground of that room leads on to the use, and where the room has no ground to tell by
+            void NoLanding(string c, AccessNpcGround g, int depth, NotAssessedReason why)
+            {
+                if (g.Samples.Count == 0) open ??= why;
+                else q.Enqueue((c, depth, Enumerable.Range(0, g.Samples.Count).ToList(), why));
             }
         }
 
