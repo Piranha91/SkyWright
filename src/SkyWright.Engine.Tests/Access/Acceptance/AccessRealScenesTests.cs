@@ -150,6 +150,107 @@ public partial class AccessRealScenesTests
         Assert.Equal(answers[0], answers[1]);
     }
 
+    /// <summary>A chair in the stranded hall is named for one actor, and a person in the same hall for the next chair. What the actor is, by its own
+    /// records, decides what is said of it in both sources: a creature and a mannequin are not judged, a dead body starts nowhere, a kind
+    /// that was not read says which record is missing, and the person is judged whatever stands beside.</summary>
+    [Theory]
+    [InlineData("creature", "NpcNotAPerson", "a creature, for ", 0, 0, 1, 0, 0)]
+    [InlineData("mannequin", "NpcNotAPerson", "a mannequin, for ", 0, 0, 0, 1, 0)]
+    [InlineData("dead", "NpcStartsDead", "is placed dead in", 0, 0, 0, 0, 1)]
+    [InlineData("no race", null, "names no race", 0, 1, 0, 0, 0)]
+    [InlineData("race not read", null, "No plugin of this load order defines the race", 0, 1, 0, 0, 0)]
+    [InlineData("person", null, null, 1, 0, 0, 0, 0)]
+    public void A_use_named_for_an_actor_says_what_that_actor_is_in_both_sources(string who, string? code, string? says, int npcs, int unread, int creatures, int mannequins, int dead)
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var m = s.F.Master;
+        // the same actor is sent to a place that is no seat too: a use of that kind is only a walk to it
+        var spot = m.Place(hall, s.F.StaticOf("Spot", new FixtureMesh([new FixtureBox(new(-8, -8, 0), new(8, 8, 16), AccessFixture.Static)], [])), new Vector3(300, 400, 0));
+        var (one, _) = s.F.Npc("One", chairs[1], spot); var (two, _) = s.F.Npc("Two", chairs[2]);
+        var record = m.Mod.Npcs.Single(n => n.FormKey == one);
+        if (who is "creature" or "mannequin")
+        {
+            var race = new Race(m.NewKey(), AccessFixture.Rel) { EditorID = who == "creature" ? "BearRace" : "ManakinRace", Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(1, 1) };
+            m.Mod.Races.Add(race); record.Race.SetTo(race.FormKey);
+        }
+        if (who == "no race") record.Race.Clear();
+        if (who == "race not read") record.Race.SetTo(new FormKey(m.Key, 0xABC));
+        var actor = m.Actor(hall, one, new Vector3(200, 256, 0), startsDead: who == "dead"); var person = m.Actor(hall, two, new Vector3(200, 400, 0));
+        
+        var (fixture, real, source, _) = Inputs(s, [m, strip]);
+        var rows = new List<string>();
+        foreach (var input in new[] { fixture, real })
+        {
+            var result = NpcAccessCheck.Run(input);
+            var u = result.Uses.Single(x => x.Use.ActorOrClass == actor.Key.ToString() && x.Use.Target == chairs[1].Key.ToString());
+            var walk = result.Uses.Single(x => x.Use.ActorOrClass == actor.Key.ToString() && x.Use.Target == spot.Key.ToString());
+            Assert.Equal((AccessActions.Reach, npcs, unread, creatures, mannequins, dead), (walk.Use.Action, walk.SpeaksFor, walk.SpeaksForNotRead, walk.CreaturesNotJudged, walk.MannequinsNotJudged, walk.DeadNotJudged));
+            if (code is not null) Assert.Equal((AccessOutcomeKind.NotAssessed, code, 0), (walk.Outcome.Kind, walk.Outcome.Reason?.Code.ToString(), walk.Repairs.Count));
+            string all = AccessJson.Write(u);
+            Assert.True((npcs, unread, creatures, mannequins, dead) == (u.SpeaksFor, u.SpeaksForNotRead, u.CreaturesNotJudged, u.MannequinsNotJudged, u.DeadNotJudged), all);
+            // none of these is shown to be a person, so nothing is said of a walk it lost and nothing is offered to mend
+            if (who != "person") Assert.All(new[] { u, walk }, x => Assert.True(x.Outcome.Kind == AccessOutcomeKind.NotAssessed && x.Repairs.Count == 0 && x.Search is null, all));
+            if (code is not null)
+            {
+                Assert.True((AccessOutcomeKind.NotAssessed, code) == (u.Outcome.Kind, u.Outcome.Reason?.Code.ToString()), all);
+                Assert.Contains(says!, u.Outcome.Reason!.Sentence);
+                Assert.True(u.Repairs.Count == 0 && u.Search is null && u.Outcome.AlsoWithheldBy.Count == 0, all);
+            }
+            else if (says is not null)
+                Assert.Contains(says, Assert.Single(input.Scenes!.Build(AccessArms.Combined, []).View!.Uses(hall.Cell.ToString()).Single(x => x.Use == u.Use).Actors!).NotReadWhy);
+            else Assert.Equal(AccessOutcomeKind.Lost, u.Outcome.Kind);
+            var beside = result.Uses.Single(x => x.Use.ActorOrClass == person.Key.ToString());
+            Assert.Equal((AccessOutcomeKind.Lost, 1, 0), (beside.Outcome.Kind, beside.SpeaksFor, beside.CreaturesNotJudged));
+            rows.Add(Answers(result));
+        }
+        Assert.Equal(rows[0], rows[1]);
+    }
+
+    /// <summary>What a named actor is may differ between the setups of one comparison: the same placed actor with the same package is a person only
+    /// with the mod, or only before it, and the mod also cuts the hall in two. A creature's or a dead body's way in one setup is never
+    /// set against a person's in the other.</summary>
+    [Theory]
+    [InlineData("creature", "person", "NotAssessed NpcNoPersonBefore")]
+    [InlineData("dead", "person", "NotAssessed NpcNoPersonBefore")]
+    [InlineData("person", "creature", "NotAssessed NpcNotAPerson")]
+    [InlineData("person", "dead", "NotAssessed NpcStartsDead")]
+    [InlineData("person", "person", "Lost ")]
+    public void An_actor_that_is_a_person_in_one_setup_alone_has_no_walk_in_the_other(string before, string after, string expected)
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var m = s.F.Master;
+        var (npc, _) = s.F.Npc("One", chairs[1]);
+        var record = m.Mod.Npcs.Single(n => n.FormKey == npc);
+        var bear = new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "BearRace", Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(1, 1) };
+        m.Mod.Races.Add(bear);
+        var actor = m.Actor(hall, npc, new Vector3(200, 256, 0), startsDead: before == "dead");
+        var changed = record.DeepCopy();
+        if (before == "creature") record.Race.SetTo(bear.FormKey);
+        if (after == "creature") changed.Race.SetTo(bear.FormKey);
+        if ((before == "creature") != (after == "creature")) strip.Mod.Npcs.Add(changed);
+        if ((before == "dead") != (after == "dead")) strip.Rescale(actor, 1, startsDead: after == "dead");
+        var (fixture, real, _, _) = Inputs(s, [m, strip]);
+        var rows = new List<string>();
+        foreach (var input in new[] { fixture, real })
+        {
+            var result = NpcAccessCheck.Run(input);
+            var u = result.Uses.Single(x => x.Use.ActorOrClass == actor.Key.ToString());
+            string all = AccessJson.Write(u);
+            Assert.True(expected == $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}", all);
+            Assert.True(u.Repairs.Count > 0 == (expected == "Lost "), all);
+            if (before != "person")
+            {
+                Assert.Contains(before == "dead" ? "has it as dead when the room loads" : "has it as a creature", u.Outcome.Reason!.Sentence);
+                Assert.Contains("was not measured", u.Outcome.Reason.Sentence);
+                Assert.DoesNotContain(u.Comparisons, x => x.Verdict == AccessComparisonVerdict.Loss);
+            }
+            rows.Add(Answers(result));
+        }
+        Assert.Equal(rows[0], rows[1]);
+    }
+
     /// <summary>A use listed in the combined setup is measured in the earlier one too: there it speaks for the NPCs as the earlier
     /// setup has them (their race's height, their own height, their scale), whether the room's NPCs use it or it is named for one.</summary>
     [Fact]

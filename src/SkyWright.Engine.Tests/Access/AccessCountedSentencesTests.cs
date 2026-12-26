@@ -42,6 +42,24 @@ public class AccessCountedSentencesTests
     public void One_object_and_two_are_said_so(NotAssessedCode code, string one, string two) =>
         Assert.Equal((one, two), (Of(code, "Chair").Established, Of(code, "these 2 objects").Established));
 
+    /// <summary>Whom the records name for a use is said as the records' word, never as a use that takes place.</summary>
+    [Theory]
+    [InlineData(NotAssessedCode.NpcNotAPerson, "The records name BearRef, a creature, for {0}, and this check judges people only. Whether BearRef gets to {0} was not looked at, because how it walks is not a person's walk.")]
+    [InlineData(NotAssessedCode.NpcKindUnread, "The records name BearRef for {0}. The NPC Bear names no race, so whether it is an NPC, a creature or a mannequin is not read. Whether BearRef gets to {0} was not looked at, because this check judges people only.")]
+    [InlineData(NotAssessedCode.NpcNoPersonBefore, "The records name BearRef, a person now, for {0}. The load order before has it as a creature, and this check judges people only. Whether BearRef could get to {0} before was not measured, so its way being cut now is not shown to be a loss.")]
+    public void An_actor_that_is_no_known_person_is_said_to_be_named_for_one_object_or_two(NotAssessedCode code, string sentence)
+    {
+        foreach (string target in new[] { "Chair", "these 2 objects" })
+        {
+            var parts = NotAssessedReason.Placeholders(code).Select(p => (p, p switch
+            {
+                "target" => target, "actor" => "BearRef", "what" => "a creature", "setup" => "The load order before",
+                _ => "The NPC Bear names no race, so whether it is an NPC, a creature or a mannequin is not read",
+            })).ToArray();
+            Assert.Equal(string.Format(System.Globalization.CultureInfo.InvariantCulture, sentence, target), NotAssessedReason.Of(code, parts).Sentence);
+        }
+    }
+
     /// <summary>Jail bedrolls 0EF425 and 0EF426: the reason spoke of "a sitter" and "the seat". The flags name sides; how the game reads them is open.</summary>
     [Theory]
     [InlineData(NotAssessedCode.EntrySideSenseUnmeasured, "Bedroll", "The entry flags of Bedroll name the sides of the bed an NPC gets in from as Left, Right. Whether NPCs get in from those sides depends on which side of the bed the game reads each flag as.")]

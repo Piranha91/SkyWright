@@ -32,6 +32,16 @@ public class AccessRecheckTests
         Assert.Null(r.Refusal);
     }
 
+    /// <summary>A warning of an older scan about an actor now known to be a creature is neither cleared nor still out: its use is not measured.</summary>
+    [Fact]
+    public void A_use_now_known_to_be_a_creatures_is_not_measured_and_clears_nothing()
+    {
+        var why = NotAssessedReason.Of(Enum.Parse<NotAssessedCode>("NpcNotAPerson"), ("actor", "Bear"), ("what", "a creature"), ("target", "Den"));
+        var after = Npcs().Add(Chair(1), new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why), []);
+        var r = AccessRecheck.Of(Before(1), after.Build(), Players().Build());
+        Assert.EndsWith("\nnot cleared, 0 work again, 0 still out, 1 not measured", Render(r));
+    }
+
     [Fact]
     public void A_partial_repair_leaves_the_warning_standing_and_names_the_use_still_out_of_reach()
     {

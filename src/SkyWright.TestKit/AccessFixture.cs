@@ -377,10 +377,11 @@ public sealed partial class FixturePlugin
     }
 
     /// <summary>Override a placed actor with another placed scale (an override in this plugin).</summary>
-    public void Rescale(FixtureRef actor, float scale)
+    public void Rescale(FixtureRef actor, float scale, bool startsDead = false)
     {
         if (!actor.IsActor || actor.Room is null) throw new InvalidOperationException("the fixture rescales placed actors in rooms only");
         var o = new PlacedNpc(actor.Key, AccessFixture.Rel) { Placement = new Placement { Position = P(actor.Position), Rotation = new P3Float(0, 0, actor.Yaw) }, Scale = scale };
+        if (startsDead) o.MajorRecordFlagsRaw |= 0x200;
         o.Base.SetTo(actor.Base);
         Cell(actor.Room).Persistent.Add(o);
     }

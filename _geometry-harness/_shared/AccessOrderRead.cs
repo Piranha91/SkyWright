@@ -899,7 +899,8 @@ public sealed partial class AccessOrderRead
         const string end = ", so whether it is an NPC, a creature or a mannequin is not read.";
         var (n, np, k, why) = TraitsOf(actor, set);
         if (why is not null) return (AccessSpokenForKind.NotRead, why + end);
-        if (!Last(_races.GetValueOrDefault(n!.Race), x => x.P, set, out var race) || race.Deleted)
+        if (n!.Race.IsNull) return (AccessSpokenForKind.NotRead, $"The NPC {n.EditorId ?? k.ToString()} ({k}) from {Names[np]} names no race{end}");
+        if (!Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) || race.Deleted)
             return (AccessSpokenForKind.NotRead, $"No plugin of this load order defines the race {n.Race} of the NPC {n.EditorId ?? k.ToString()} ({k}) from {Names[np]}{end}");
         if (string.Equals(race.EditorId, "ManakinRace", StringComparison.OrdinalIgnoreCase)) return (AccessSpokenForKind.Mannequin, null);
         return (race.Keywords.Any(_actorTypeNpc.Contains) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
@@ -910,7 +911,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>One placed actor a use speaks for, with its kind, its heights and its body (<paramref name="why"/>: what keeps
     /// it from being read whatever its records say).</summary>
-    AccessSpokenFor Spoken(PlacedRef r, string tie, AccessActorTie by, PluginSet set, string? why = null)
+    public AccessSpokenFor Spoken(PlacedRef r, string tie, AccessActorTie by, PluginSet set, string? why = null)
     {
         var (kind, kwhy) = KindOf(r, set);
         if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);

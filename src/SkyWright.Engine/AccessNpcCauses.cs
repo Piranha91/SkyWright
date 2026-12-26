@@ -123,7 +123,7 @@ sealed partial class NpcAccessRun
                 }
                 if (me.Strict is not { } us || me.Generous is not { } ug)
                 {
-                    string gone = "the target or its NPC is not in the setup with this undone";
+                    string gone = me.Gone;
                     Save(units, AccessPass.Strict, null, gone);
                     if (units.Count == 1) refused.Add(units[0].Identity);
                     untested.Add(NotAssessedReason.Of(NotAssessedCode.UndoNotPerformed, ("unit", string.Join(" and ", units.Select(Word))), ("target", targetName), ("why", gone)));
@@ -208,7 +208,7 @@ sealed partial class NpcAccessRun
             foreach (var (pass, got) in new[] { (AccessPass.Strict, r.Strict), (AccessPass.Generous, r.Generous) })
                 _measurements.Add(new AccessMeasurement("m" + (_measurements.Count + 1).ToString(CultureInfo.InvariantCulture), AccessIdentity.Use(c.Use), SetupName, "",
                                                         AccessArms.Combined, game, units, pass, got is null ? AccessMeasurementStatus.Aborted : AccessMeasurementStatus.Completed,
-                                                        got is null ? null : LastOf(got), got is null ? r.Unbuilt ?? "the target or its NPC is not in the setup with this undone" : null));
+                                                        got is null ? null : LastOf(got), got is null ? r.Unbuilt ?? r.Gone : null));
             return r;
         }
         var alone = Of(others);

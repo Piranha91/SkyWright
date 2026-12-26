@@ -102,7 +102,16 @@ sealed record NpcStepResult(AccessStep? Failed, AccessStep Last, NotAssessedReas
 sealed record NpcLead(NotAssessedReason? Open);
 
 /// <summary>A use measured in one setup: absent (the target or the named actor is not in it), or both passes.</summary>
-sealed record NpcUseMeasure(NoPreviousUseKind? Absent, NpcStepResult? Strict, NpcStepResult? Generous, string? Unbuilt = null);
+sealed record NpcUseMeasure(NoPreviousUseKind? Absent, NpcStepResult? Strict, NpcStepResult? Generous, string? Unbuilt = null)
+{
+    /// <summary>What the use's named actor is in this setup where it is not known to be a living person there: no walk was measured.</summary>
+    public string? NoPerson { get; init; }
+    /// <summary>That actor's name in this setup.</summary>
+    public string? Named { get; init; }
+
+    /// <summary>Why the setup holds no walk of the use.</summary>
+    public string Gone => NoPerson is { } what ? $"with this undone its NPC is {what}, and this check judges people only" : "the target or its NPC is not in the setup with this undone";
+}
 
 sealed partial class NpcAccessRun(AccessCheckInput input)
 {
@@ -456,7 +465,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var named = Arm(AccessArms.Combined).View;
         var here = c.Actors?.Where(a => !elsewhere.Any(e => e.Actor == a.Actor)).ToList();
         return r with { TargetName = PlainName(named), PlaceName = named?.Place(c.Cell) is { } place && place != c.Cell ? place : null,
-                        SpeaksFor = here?.Count(a => a.KnownNpc), SpeaksForNotRead = here?.Count(a => !a.KnownNpc), NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged, DeadNotJudged = c.DeadNotJudged };
+                        SpeaksFor = here?.Count(a => a.KnownNpc && !Unjudged(a)), SpeaksForNotRead = here?.Count(a => !a.KnownNpc && !Unjudged(a)), NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged + Apart(AccessSpokenForKind.Creature),
+                        MannequinsNotJudged = c.MannequinsNotJudged + Apart(AccessSpokenForKind.Mannequin), DeadNotJudged = c.DeadNotJudged + (here?.Count(a => a.StartsDead) ?? 0) };
+
+        // one the use is named for whose own records say it is no person or is dead: counted as such, and never as an NPC or as one not read
+        static bool Unjudged(AccessUseActor a) => a.NotAPerson is not null || a.StartsDead;
+        int Apart(AccessSpokenForKind kind) => here?.Count(a => a.NotAPerson == kind) ?? 0;
 
         // the view names an object "editor id (form key)", and its form key twice where it has no editor id
         string? PlainName(IAccessArmView? view) => FormKey.TryFactory(c.Use.Target, out var t) && view?.Name(t).Replace($" ({t})", "", StringComparison.Ordinal) is { Length: > 0 } plain
@@ -494,9 +508,28 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     // ---- the decision (10R.4, 10R.5 (a), 13.1) ------------------------------------------------------------------------------
 
+    /// <summary>What a use's one named actor is in a setup, by its own records there, when it is not known to be a living person (null: it is).</summary>
+    static string? NoPerson(AccessCandidateUse c, IReadOnlyList<AccessUseActor>? actors) => AccessActors.IsToken(c.Use.ActorOrClass) || actors is not [var a] ? null
+        : a.StartsDead ? "dead when the room loads" : a.NotAPerson == AccessSpokenForKind.Mannequin ? "a mannequin" : a.NotAPerson is not null ? "a creature"
+        : a is { KnownNpc: false, NotReadWhy: not null } ? "an actor whose kind is not read" : null;
+
+    /// <summary>A use named for one actor that is not known to be a living person: not judged, and no walk of it is measured.</summary>
+    AccessUseResult? NamedForNoPerson(AccessCandidateUse c)
+    {
+        if (NoPerson(c, c.Actors) is not { } what || Arm(AccessArms.Combined).View is not { } view) return null;
+        var actor = c.Actors![0];
+        var parts = (Actor: ("actor", actor.Name), Target: ("target", FormKey.TryFactory(c.Use.Target, out var t) ? view.Name(t) : c.Use.Target));
+        var why = actor.StartsDead ? NotAssessedReason.Of(NotAssessedCode.NpcStartsDead, parts.Actor, ("start", view.CellOf(actor.Actor) is { } room ? view.Place(room) : "a place outdoors"), parts.Target)
+            : actor.NotAPerson is null ? NotAssessedReason.Of(NotAssessedCode.NpcKindUnread, parts.Actor, ("why", actor.NotReadWhy!.TrimEnd('.')), parts.Target)
+            : NotAssessedReason.Of(NotAssessedCode.NpcNotAPerson, parts.Actor, ("what", what), parts.Target);
+        return Whom(new AccessUseResult(c.Use, c.Cell, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why), [], [], [], null, c.Evidence.ToString(), [])
+                    { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed }, c);
+    }
+
     AccessUseResult Assess(AccessCandidateUse c)
     {
         var use = c.Use;
+        if (NamedForNoPerson(c) is { } nobodys) return nobodys;
         var comb = Measure(AccessArms.Combined, c);
         bool headRoomOpen = _head.Code is not null;
         var basic = Whom(new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName }, c);
@@ -685,6 +718,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (m.Unbuilt is { } why)
             return new(kind, from.Key, to, AccessComparisonVerdict.Open, null, null,
                        NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", from.Words), ("target", FormKey.TryFactory(c.Use.Target, out var t) && Arm(to).View is { } v ? v.Name(t) : c.Use.Target), ("why", why)));
+        if (m.NoPerson is { } what && Arm(to).View is { } now)
+            return new(kind, from.Key, to, AccessComparisonVerdict.Open, null, null, NotAssessedReason.Of(NotAssessedCode.NpcNoPersonBefore, ("actor", m.Named ?? c.Use.ActorOrClass),
+                       ("setup", from.Words), ("what", what), ("target", FormKey.TryFactory(c.Use.Target, out var its) ? now.Name(its) : c.Use.Target)));
         if (m.Absent is { } absent) return new(kind, from.Key, to, AccessComparisonVerdict.NoPreviousUse, absent);
         var ps = m.Strict!;
         // a loss needs an NPC that got there before and is measured not to now: where every NPC that got there before now starts at
@@ -735,7 +771,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     readonly Dictionary<(string Arm, string Cell), Dictionary<string, IReadOnlyList<AccessUseActor>?>> _actorsIn = new();
 
     /// <summary>The NPCs a use speaks for in one setup: those of the same use in that setup; where that setup does not list the
-    /// use, a named NPC as its room lists it there, else those of the combined setup.</summary>
+    /// use, a named NPC as its room lists it there or as that setup's own records have it (its room lists no creature and no dead body), else
+    /// those of the combined setup.</summary>
     IReadOnlyList<AccessUseActor>? ActorsIn(string arm, IAccessArmView view, string? cell, AccessCandidateUse c)
     {
         if (arm == AccessArms.Combined || cell is null) return c.Actors;
@@ -743,7 +780,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             uses = _actorsIn[(arm, cell)] = view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).GroupBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
                                                .ToDictionary(x => x.Key, x => x.First().Actors, StringComparer.Ordinal);
         if (uses.TryGetValue(AccessIdentity.Use(c.Use), out var own)) return own;
-        return !AccessActors.IsToken(c.Use.ActorOrClass) && uses.Values.SelectMany(l => l ?? []).FirstOrDefault(a => a.Actor.ToString() == c.Use.ActorOrClass) is { } him ? [him with { Tie = AccessActorTie.Named }] : c.Actors;
+        return !AccessActors.IsToken(c.Use.ActorOrClass) && uses.Values.SelectMany(l => l ?? []).FirstOrDefault(a => a.Actor.ToString() == c.Use.ActorOrClass) is { } him ? [him with { Tie = AccessActorTie.Named }]
+            : !AccessActors.IsToken(c.Use.ActorOrClass) && view.ActorsOf(c) is { Count: > 0 } asked ? asked : c.Actors;
     }
 
     NpcUseMeasure Measure(string arm, AccessCandidateUse c, bool headRoomAside = false)
@@ -757,6 +795,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // not speak for every one of them the strict body has no top where a solid is over the way
         // each setup is measured with its own NPCs: a mod may change an NPC's height or scale, or which NPCs the room holds
         var actors = ActorsIn(arm, view, cell, c);
+        // what a named actor is, is asked of the setup that is measured: another setup's answer says nothing of this one
+        if (cell is not null && NoPerson(c, actors) is { } what && view.CellOf(actors![0].Actor) is not null) return new(null, null, null) { NoPerson = what, Named = actors[0].Name };
         _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors);
         _walkers = actors is { Count: > 0 } ? Names([.. actors.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]) : null;
         var h = AccessNpcWalker.Of(_cal, actors, _head) with { HeadRoomAside = headRoomAside };
@@ -795,12 +835,6 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (c.ActorPlace is { } place && place.StartsWith("outdoors", StringComparison.Ordinal))
                     startWhy = NotAssessedReason.Of(NotAssessedCode.OriginNotFollowed, ("actor", view.Name(FormKey.Factory(use.ActorOrClass))), ("start", place), ("target", view.Name(target)));
                 else return new(NoPreviousUseKind.MissingInputs, null, null);
-            }
-            else if (c.Actors?.Any(a => a.Actor == actor && a.StartsDead) == true)
-            {
-                // a dead body walks nowhere, so where it lies is no start
-                offGround = NotAssessedReason.Of(NotAssessedCode.NpcStartsDead, ("actor", view.Name(actor)), ("start", view.Place(actorCell)), ("target", view.Name(target)));
-                foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous }) starts.Add((new AccessStart(AccessStartKind.NamedActor, use.ActorOrClass), [], pass));
             }
             else
             {

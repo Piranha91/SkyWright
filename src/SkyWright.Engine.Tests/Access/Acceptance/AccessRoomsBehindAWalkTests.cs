@@ -141,7 +141,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// walking ground), "in on an island" (on a piece of it that joins no other), "in beside an island" (2 units off that piece's edge), "in on the near side" (on the part of
     /// Den the guest starts in), "in under a crate on the near side" or "on the far side" (where a crate stands on the place), or "out" (from Den's east part into the last room and not
     /// back).</summary>
-    (string Den, string Shed, string Target, string Guest) WriteOutdoors(bool cutByMod, bool porch, bool shedMoved = false, bool doorHidden = false, bool leads = false, bool broken = false, int row = 7, bool rowCut = false, string last = "in")
+    (string Den, string Shed, string Target, string Guest) WriteOutdoors(bool cutByMod, bool porch, bool shedMoved = false, bool doorHidden = false, bool leads = false, bool broken = false, int row = 7, bool rowCut = false, string last = "in", string who = "person")
     {
         using var s = new Scene("Bw2");
         var m = s.F.Master;
@@ -194,6 +194,13 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         var target = m.Place(den, s.F.IdleMarker("Idle"), new Vector3(800, 256, 0));
         var (npc, _) = s.F.Npc("Guest", target);
         var other = s.F.IdleMarker("Mark");
+        if (who == "no race") m.Mod.Npcs.Single(n => n.FormKey == npc).Race.Clear();
+        if (who == "race not read") m.Mod.Npcs.Single(n => n.FormKey == npc).Race.SetTo(new FormKey(m.Key, 0xABC));
+        if (who == "creature")
+        {
+            var bear = new Mutagen.Bethesda.Skyrim.Race(m.NewKey(), AccessFixture.Rel) { EditorID = "BearRace", Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(1, 1) };
+            m.Mod.Races.Add(bear); m.Mod.Npcs.Single(n => n.FormKey == npc).Race.SetTo(bear.FormKey);
+        }
         FixturePlugin? hides = doorHidden ? s.F.Plugin("Hides") : null;
         hides?.Remove(denOut);
         var plugin = s.F.Plugin("Sel");
@@ -381,6 +388,35 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         if (noted) Assert.Contains(row.Notes[0], page);
         // a second scan of the same rooms, from the saved results where they are used, says the same
         Assert.Equal(AccessJson.Write(row), AccessJson.Write(Row(Scan("scan", Saved(how)).Uses, target, guest)));
+    }
+
+    /// <summary>A use named for an actor not known to be a person is not judged: the page and the result say why and offer no repair, in a first scan
+    /// and in a second from the saved results. The mod's cut would be a person's loss with a repair. A room with a cause search in it is always
+    /// judged again, so the uncut room is the one that shows a reuse.</summary>
+    [Theory]
+    [InlineData("creature", true, "NotAssessed NpcNotAPerson, 0 repairs", 0, 0, 1, "a creature, for ")]
+    [InlineData("creature", false, "NotAssessed NpcNotAPerson, 0 repairs", 0, 0, 1, "a creature, for ")]
+    [InlineData("no race", true, "NotAssessed NpcKindUnread, 0 repairs", 0, 1, 0, "names no race")]
+    [InlineData("no race", false, "NotAssessed NpcKindUnread, 0 repairs", 0, 1, 0, "names no race")]
+    [InlineData("race not read", true, "NotAssessed NpcKindUnread, 0 repairs", 0, 1, 0, "No plugin of this load order defines the race")]
+    [InlineData("person", true, "Lost , 1 repairs", 1, 0, 0, null)]
+    public void A_use_named_for_no_known_person_is_not_judged_first_or_from_the_saved_results(string who, bool cutByMod, string row, int npcs, int unread, int creatures, string? says)
+    {
+        var (den, _, target, guest) = WriteOutdoors(cutByMod, false, row: 3, who: who);
+        var said = new List<string>();
+        foreach (bool second in new[] { false, true })
+        {
+            var scan = Scan("who", Saved(["--cells", den]));
+            var u = Row(scan.Uses, target, guest);
+            Assert.Equal(row, Short(u));
+            Assert.Equal((npcs, unread, creatures), (u.SpeaksFor, u.SpeaksForNotRead, u.CreaturesNotJudged));
+            if (says is not null) Assert.Contains(says, File.ReadAllText(At("who", "npc-access.md")));
+            bool searched = scan.Uses.Any(x => x.Cell == den && x.Search is not null);
+            if (!cutByMod) Assert.False(searched);
+            Assert.Equal(second && !searched, scan.Reused[den]);
+            said.Add(AccessJson.Write(u));
+        }
+        Assert.Equal(said[0], said[1]);
     }
 
     static string Short(AccessUseResult u) => $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}, {u.Repairs.Count} repairs";

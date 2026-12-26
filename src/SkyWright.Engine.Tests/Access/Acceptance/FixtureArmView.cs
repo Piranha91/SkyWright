@@ -59,20 +59,23 @@ public sealed class FixtureArmView : IAccessArmView
 
     /// <summary>The NPCs a use speaks for, filled by hand as the reader will fill them (plan 13.70 (3)): a named use its actor
     /// (named for it); a use by the room's NPCs every NPC placed and enabled in the use's room. Door visitors are not listed.</summary>
-    List<AccessUseActor> ActorsOf(AccessCandidateUse u)
+    public IReadOnlyList<AccessUseActor> ActorsOf(AccessCandidateUse u)
     {
         if (!AccessActors.IsToken(u.Use.ActorOrClass))
             return FormKey.TryFactory(u.Use.ActorOrClass, out var a) && _read.LastOf(a) is { Interior: true } l && View(l.Cell).Of(a) is { } v
                 ? [Actor(v, AccessActorTie.Named)] : [];
-        return View(FormKey.Factory(u.Cell)).Refs.Where(r => r.Ref.RecordType == "PlacedNpc" && r.Presence.Enabled).Select(r => Actor(r, AccessActorTie.Placed)).ToList();
+        return View(FormKey.Factory(u.Cell)).Refs.Where(r => r.Ref.RecordType == "PlacedNpc" && r.Presence.Enabled
+            && Said(r, AccessActorTie.Placed).Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(r => Actor(r, AccessActorTie.Placed)).ToList();
     }
+
+    AccessSpokenFor Said(AccessOrderRead.ViewRef r, AccessActorTie tie) => _read.Spoken(r.Ref, "", tie, View(_read.LastOf(r.Ref.FormKey)!.Value.Cell).Set);
 
     AccessUseActor Actor(AccessOrderRead.ViewRef r, AccessActorTie tie)
     {
         var npc = r.Ref.Base;
         // who is an NPC is the records' to say, by the order reader's own rule; only the body of one that is may be set by hand
-        var (kind, why) = _read.KindOf(r.Ref, View(_read.LastOf(r.Ref.FormKey)!.Value.Cell).Set);
-        if (kind == AccessSpokenForKind.NotRead) return new AccessUseActor(r.Ref.FormKey, Name(r.Ref.FormKey), null, null, r.Ref.Scale, tie) { KnownNpc = false, NotReadWhy = why };
+        var said = Said(r, tie);
+        if (said.Kind != AccessSpokenForKind.Npc) return said.ForCheck();
         bool unread = _scene.HeightFactor(npc) is null;
         var (race, own, body) = npc is { } k && _scene.Bodies.TryGetValue(k, out var b) ? b : (SkyWright.Engine.Tests.Access.Acceptance.Scene.DefaultHeightFactor, 1f, AccessNpcBodyKind.Adult);
         var (kin, kinName, sex) = npc is { } kk && _scene.Races.TryGetValue(kk, out var of) ? of : (AccessNpcBody.Standard.Race!.Value, AccessNpcBody.Standard.RaceName!, AccessNpcBody.Standard.Sex!.Value);
