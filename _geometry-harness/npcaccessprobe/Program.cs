@@ -57,6 +57,9 @@ using SkyWright.RunLog;
 //   --no-room-table  answer each use by walking from every start instead of from its room's table (the same answers, slower)
 //   --compare-walks  do both for every use of the run and stop where any answer differs; not with --budget, --saved-results,
 //              --inputs-only or --rooms-only, which would leave uses out of the comparison
+//   --look-past-head-room  look for other obstacles beyond unmeasured head room: walk a use that stops only there once more with the head
+//              room left aside, and say what else stops it; it settles no use and names no repair (off unless given; about twice the work
+//              in a room of such uses)
 //   --input-shares  also count, per judged room, the walking-ground samples whose surroundings differ between the setups
 //   --every-room-outdoors  weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to
 //              the target: the slow run the narrowed one is compared with; it may leave a use open that the check settles, so it does
@@ -129,7 +132,7 @@ try
         if (flag == "--whole-synthetic-arms") { wholeArms = true; continue; }
         if (flag == "--inputs-only") { inputsOnly = true; continue; }
         if (flag == "--saved-verify") { savedVerify = true; continue; }
-        if (flag is "--no-room-table" or "--input-shares" or "--compare-walks" or "--diagnostic-calibration" or "--every-room-outdoors") { extra.Add(flag); continue; }
+        if (flag is "--no-room-table" or "--input-shares" or "--compare-walks" or "--diagnostic-calibration" or "--every-room-outdoors" or "--look-past-head-room") { extra.Add(flag); continue; }
         if (flag == "--evaluated-rooms") { evaluated = true; continue; }
         if (flag == "--screen-coverage") { coverage = true; continue; }
         if (flag == "--rooms-only") { roomsOnly = true; continue; }
@@ -266,7 +269,7 @@ try
                                           Evaluated = evaluated, Screen = screen, RoomsOnly = roomsOnly, ScreenCoverage = coverage,
                                           RoomTable = !extra.Contains("--no-room-table"), InputShares = extra.Contains("--input-shares"), EveryRoomOutdoors = extra.Contains("--every-room-outdoors"),
                                           MemoryAt = values.GetValueOrDefault("--memory-at")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-                                          CompareWalks = extra.Contains("--compare-walks"), Diagnostic = extra.Contains("--diagnostic-calibration") },
+                                          CompareWalks = extra.Contains("--compare-walks"), PastHeadRoom = extra.Contains("--look-past-head-room"), Diagnostic = extra.Contains("--diagnostic-calibration") },
                                         Console.WriteLine);
         if (coverage) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses; {sum.Seconds:0.0} s; {Path.Combine(output, "screen-coverage.md")}"); return 0; }
         if (roomsOnly) { Console.WriteLine($"npcaccessprobe: {sum.Uses:N0} NPC uses in the rooms selected for the check, and none was checked; {sum.Seconds:0.0} s; peak {sum.PeakMb:N0} MB; {Path.Combine(output, "footprint.md")}"); return 0; }

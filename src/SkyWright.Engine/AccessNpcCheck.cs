@@ -199,7 +199,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     ClosedGround Closing(string arm, string cell, AccessNpcGround g, bool released) => new(arm, cell, g.Work, !Table ? [] : new[] { AccessPass.Strict, AccessPass.Generous }.Select(p =>
     {
         var (pieces, samples, moves) = g.TableSize(p);
-        return new AccessRoomTableWork(arm, cell, p, g.Samples.Count, g.StartsFound, pieces, samples, moves, g.Work[p].BodyTests, g.Work[p].Seconds, g.SampleScans, released && p == AccessPass.Strict ? g.HeldBytes : 0);
+        return new AccessRoomTableWork(arm, cell, p, g.Samples.Count, g.StartsFound, pieces, samples, moves, g.Work[p].BodyTests, g.Work[p].Seconds, g.SampleScans, released && p == AccessPass.Strict ? g.HeldBytes : 0) { BodyTestsHeadRoomAside = g.Walker.HeadRoomAside ? g.Work[p].BodyTests : 0 };
     }).ToList(), [], null);
 
     /// <summary>Lets go every room no use still to come can ask for. A use of a room's own NPCs asks for that room alone; the walk
@@ -308,7 +308,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>The walk made once more with the head room set aside: its own part, and the whole of it with the reading, tables and naming
     /// done during it.</summary>
-    double _again, _againWhole;
+    double _again, _againWhole; int _secondWalks;
 
     double TableSeconds() => _pointSeconds + _closed.Select(x => x.Work).Concat(_grounds.Values.OfType<AccessNpcGround>().Select(g => g.Work)).SelectMany(w => w.Values).Sum(w => w.Seconds);
     double PhaseSeconds() => _reading + _evidence + _again + TableSeconds();
@@ -325,7 +325,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     NpcUseMeasure MeasuredAgain(AccessCandidateUse c)
     {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var clock = System.Diagnostics.Stopwatch.StartNew(); _secondWalks++;
         try { return Phase(ref _again, () => Measure(AccessArms.Combined, c, headRoomAside: true)); } finally { _againWhole += clock.Elapsed.TotalSeconds; }
     }
 
@@ -345,7 +345,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         {
             // the bodies of one room (one per head-room band) are one row per pass, their work added up
             Tables = Worked().SelectMany(g => g.Rows).GroupBy(t => (t.Setup, t.Cell, t.Pass)).OrderBy(t => t.Key.Setup, StringComparer.Ordinal).ThenBy(t => t.Key.Cell, StringComparer.Ordinal).ThenBy(t => t.Key.Pass)
-                .Select(t => t.First() with { Starts = t.Sum(x => x.Starts), Pieces = t.Max(x => x.Pieces), SamplesGrouped = t.Max(x => x.SamplesGrouped), Moves = t.Max(x => x.Moves), BodyTests = t.Sum(x => x.BodyTests),
+                .Select(t => t.First() with { Starts = t.Sum(x => x.Starts), Pieces = t.Max(x => x.Pieces), SamplesGrouped = t.Max(x => x.SamplesGrouped), Moves = t.Max(x => x.Moves), BodyTests = t.Sum(x => x.BodyTests), BodyTestsHeadRoomAside = t.Sum(x => x.BodyTestsHeadRoomAside),
                                               TableSeconds = t.Sum(x => x.TableSeconds), SampleScans = t.Sum(x => x.SampleScans), BytesReleased = t.Sum(x => x.BytesReleased) }).ToList(),
             Rooms = _roomCosts, Shares = _shares, RoomsReadAgain = _readAgain,
         };
@@ -362,11 +362,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         using var timer = Options.Heartbeat is null ? null : new System.Threading.Timer(_ => Beat(), null, Options.HeartbeatInterval, Options.HeartbeatInterval);
         var all = comb.View.Cells.Where(Asked).SelectMany(cell => comb.View.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess)).ToList();
         (double Reading, double Table, double Slowest) room = default; AccessUseCost roomFrom = Spent(); int first = 0; double pointFrom = 0;
-        (double Own, double Whole) again = default;
+        (double Own, double Whole, int Walks) again = default;
         for (int i = 0; i < all.Count; i++)
         {
             var c = all[i];
-            if (i == 0 || all[i - 1].Cell != c.Cell) { room = (_reading, TableSeconds(), 0); roomFrom = Spent(); first = i; pointFrom = _pointSeconds; again = (_again, _againWhole); }
+            if (i == 0 || all[i - 1].Cell != c.Cell) { room = (_reading, TableSeconds(), 0); roomFrom = Spent(); first = i; pointFrom = _pointSeconds; again = (_again, _againWhole, _secondWalks); }
             _serving = c.Use.ToString();
             Step("measuring a use", AccessArms.Combined, c.Cell);
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, false));
@@ -393,7 +393,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (ExplainEnds) ExplainStarts(comb.View, c.Cell);
             var whole = Since(roomFrom);
             _roomCosts.Add(new AccessRoomCost(c.Cell, i + 1 - first, whole.Seconds, _reading - room.Reading, TableSeconds() - room.Table, whole.NamingSeconds, room.Slowest) 
-                { NarrowOpeningSeconds = _pointSeconds - pointFrom, SecondWalkSeconds = _again - again.Own, SecondWalkWholeSeconds = _againWhole - again.Whole });
+                { NarrowOpeningSeconds = _pointSeconds - pointFrom, SecondWalkSeconds = _again - again.Own, SecondWalkWholeSeconds = _againWhole - again.Whole, SecondWalks = _secondWalks - again.Walks });
             // the ground both setups were walked on already, where there is one, so nothing is built for the count alone; the earlier
             // setup goes by the name the comparisons built it under
             string earlierSetup = AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key;
@@ -610,7 +610,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (cg.Failed is { } lostAt && cmp.FirstOrDefault(x => x.Verdict == AccessComparisonVerdict.Loss) is { } loss)
             return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, cs, cg), loss.From, cs, cg);
         if (cg.Failed is null)
-            return Done(headRoomOpen ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp);
+            return Done(headRoomOpen && input.PastHeadRoom ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp);
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
         if (cs.NoPlaceWhy is { } unknown) return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, unknown), prev, cmp);
         // the NPCs that got there before now start where something stands: it is their start that is not settled

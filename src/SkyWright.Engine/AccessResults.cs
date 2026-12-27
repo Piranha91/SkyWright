@@ -75,6 +75,9 @@ public sealed record AccessCheckInput(IReadOnlyList<string> LoadOrder, AccessCal
 
     /// <summary>Also measure every NPC use by walking from every start, and fail where any answer differs from the room table's.</summary>
     public bool CompareWalks { get; init; }
+    /// <summary>Look for other obstacles beyond unmeasured head room: a use that stops only because the head room its NPCs need was not measured is walked
+    /// once more with the head room left aside, and what stops that walk is said as well. It settles no use, names no repair and gives no warning.</summary>
+    public bool PastHeadRoom { get; init; }
 }
 
 /// <summary>One use's result in one check: the outcome under the active setup (or, when no setup is identified, the outcome

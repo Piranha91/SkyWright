@@ -61,7 +61,7 @@ public class AccessWallPerObjectTests
 
     static AccessRun Run(Scene s, FixturePlugin mod, AccessCalibration cal)
     {
-        var input = s.Input(Cal.Test, [s.F.Master, mod]) with { Calibration = cal };
+        var input = s.Input(Cal.Test, [s.F.Master, mod]) with { Calibration = cal, PastHeadRoom = true };
         var npc = NpcAccessCheck.Run(input);
         var player = PlayerAccessCheck.Run(input);
         var arms = s.Selection([s.F.Master, mod]);
@@ -184,6 +184,26 @@ public class AccessWallPerObjectTests
 
     /// <summary>Puzzle room 00268C read 222.89 s in all beside 437.75 s "naming why": the second walk was timed as naming, and the naming inside it
     /// once more. The wardrobe is named only in the reason the second walk finds, slowly here, so time counted twice passes the room's.</summary>
+    /// <summary>Looking for other obstacles past unmeasured head room is asked for and off otherwise: it changes what is said of a use that is not settled,
+    /// and no verdict, comparison or repair.</summary>
+    [Fact]
+    public void Past_unmeasured_head_room_other_obstacles_are_looked_for_only_where_asked()
+    {
+        var (s, _, mod, wardrobe) = Room("Wo9", roofed: true);
+        using var _s = s;
+        var input = s.Input(Cal.Shipped, [s.F.Master, mod]);
+        Assert.False(input.PastHeadRoom);
+        var off = NpcAccessCheck.Run(input); var on = NpcAccessCheck.Run(input with { PastHeadRoom = true });
+        AccessUseResult a = ByRoom(s, off), b = ByRoom(s, on);
+        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcHeadRoomUnmeasured), (a.Outcome.Kind, a.Outcome.Reason!.Code));
+        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcWayClosedUnmeasured), (b.Outcome.Kind, b.Outcome.Reason!.Code));
+        Assert.Contains(wardrobe.Key.ToString(), b.Outcome.Reason.Sentence);
+        Assert.Equal(AccessJson.Write(a.Comparisons), AccessJson.Write(b.Comparisons));
+        Assert.Equal((0, 0), (a.Repairs.Count, b.Repairs.Count));
+        Assert.Equal((0, 0L), (off.SearchWork!.Rooms.Sum(r => r.SecondWalks), off.SearchWork.Tables.Sum(t => t.BodyTestsHeadRoomAside)));
+        Assert.True(on.SearchWork!.Rooms.Sum(r => r.SecondWalks) > 0 && on.SearchWork.Tables.Sum(t => t.BodyTestsHeadRoomAside) > 0);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -192,7 +212,7 @@ public class AccessWallPerObjectTests
         const int Slow = 700;
         var (s, _, mod, wardrobe) = Room(table ? "Wo8" : "Wo9", roofed: true);
         using var _s = s;
-        var input = s.Input(Cal.Shipped, [s.F.Master, mod]);
+        var input = s.Input(Cal.Shipped, [s.F.Master, mod]) with { PastHeadRoom = true };
         var r = NpcAccessCheck.Run(input with { Scenes = new SlowToName(input.Scenes!, wardrobe.Key, Slow) }, new NpcAccessOptions { Table = table });
         var room = Assert.Single(r.SearchWork.Rooms);
         Assert.True(room.NamingSeconds >= Slow / 1000.0 * 0.95, $"naming {room.NamingSeconds}");
@@ -247,7 +267,7 @@ public class AccessWallPerObjectTests
         using var _s = s;
         static bool Here() => Environment.StackTrace.Contains("DepthAcrossWay", StringComparison.Ordinal);
         bool inside = false;
-        AccessOutcome Said(Func<bool> stop) => ByRoom(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { Stop = stop })).Outcome;
+        AccessOutcome Said(Func<bool> stop) => ByRoom(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]) with { PastHeadRoom = true }, new NpcAccessOptions { Stop = stop })).Outcome;
         var whole = Said(() => { inside |= Here(); return false; });
         Assert.Equal(measured, inside);
         Assert.Equal(measured ? NotAssessedCode.NpcWayClosedUnmeasured : NotAssessedCode.EntrySideSenseUnmeasured, whole.Reason!.Code);
@@ -273,7 +293,7 @@ public class AccessWallPerObjectTests
         using var _s = s;
         if (beam) s.L(s.F.Master.Solid(chair.Room!, new Vector3(720, s.Depth / 2, 300), new Vector3(32, s.Depth, 16)), "beam");
         var grounds = new List<AccessNpcGround>();
-        var o = ByRoom(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]), new NpcAccessOptions { GroundBuilt = grounds.Add })).Outcome;
+        var o = ByRoom(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]) with { PastHeadRoom = true }, new NpcAccessOptions { GroundBuilt = grounds.Add })).Outcome;
         int read = grounds.Sum(g => g.StepsRead);
         if (beam)
         {

@@ -79,7 +79,11 @@ public sealed record AccessReachWork(string Setup, string Cell, AccessPass Pass,
 /// body's space, the seconds working the table out, how often a question went over every sample, and, where the room was
 /// released before the end of the run, roughly the bytes let go.</summary>
 public sealed record AccessRoomTableWork(string Setup, string Cell, AccessPass Pass, int Samples, int Starts, int Pieces, int SamplesGrouped, long Moves, long BodyTests,
-                                         double TableSeconds, int SampleScans, long BytesReleased);
+                                         double TableSeconds, int SampleScans, long BytesReleased)
+{
+    /// <summary>Of <see cref="BodyTests"/>, those of bodies with the head room set aside.</summary>
+    public long BodyTestsHeadRoomAside { get; init; }
+}
 
 /// <summary>What the uses of one judged room cost: all their seconds, of these the seconds reading rooms and setups, working
 /// tables out and naming reasons, and the seconds of the slowest use after the first.</summary>
@@ -91,6 +95,8 @@ public sealed record AccessRoomCost(string Cell, int Uses, double Seconds, doubl
     public double SecondWalkSeconds { get; init; }
     /// <summary>That walk with the reading, tables and naming done during it: part of the other figures, never added to them.</summary>
     public double SecondWalkWholeSeconds { get; init; }
+    /// <summary>How many uses were walked once more with the head room set aside (AccessCheckInput.PastHeadRoom).</summary>
+    public int SecondWalks { get; init; }
 
     /// <summary>Reading, tables, naming and the second walk: every second is counted in one of them, so together they never pass
     /// <see cref="Seconds"/>.</summary>

@@ -54,6 +54,8 @@ public static class AccessNpcCheckRun
         public IReadOnlyList<string>? MemoryAt { get; init; }
         /// <summary>Do both and stop where any answer differs.</summary>
         public bool CompareWalks { get; init; }
+        /// <summary>Look for other obstacles beyond unmeasured head room (AccessCheckInput.PastHeadRoom).</summary>
+        public bool PastHeadRoom { get; init; }
         /// <summary>Allow a calibration that is a test file; every number of the run is then labelled so.</summary>
         public bool Diagnostic { get; init; }
     }
@@ -127,7 +129,7 @@ public static class AccessNpcCheckRun
                   : input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal);
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
                                               ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default, asked)
-        { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks };
+        { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks, PastHeadRoom = input.PastHeadRoom };
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
         AccessSavedRun? saved = null;
         var memory = input.MemoryAt is { } near ? new AccessMemoryPoints(lines.Line, near) : null;
