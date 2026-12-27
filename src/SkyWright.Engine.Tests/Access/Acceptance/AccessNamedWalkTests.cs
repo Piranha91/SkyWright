@@ -172,6 +172,26 @@ public class AccessNamedWalkTests
         Assert.Contains(cellar.EditorId, one.Why.Sentence, StringComparison.Ordinal); Assert.False(AccessStanding.Settled(u));
     }
 
+    /// <summary>One store and scans in which only the rooms asked for change: the hall alone, or with the owner's closed cellar. A room left out of a scan stays the reason of that scan: an answer from a wider scan is not borrowed by a
+    /// narrower one, nor the other way round. An answer saved for the same rooms is used again, also after a scan of other rooms.</summary>
+    [Theory]
+    [InlineData("alone, both, both, alone", "alone: RoomNotScanned | both: NpcRouteNotFound | both: NpcRouteNotFound, used again | alone: RoomNotScanned, used again")]
+    [InlineData("both, alone, both", "both: NpcRouteNotFound | alone: RoomNotScanned | both: NpcRouteNotFound, used again")]
+    public void An_answer_for_an_owners_walk_belongs_to_the_rooms_the_scan_was_asked_for(string scans, string expected)
+    {
+        using var h = new Hall("Nwm" + scans.Length, float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0)); var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc);
+        var cellar = Cellar(h, door: false); h.M.Actor(cellar, npc, new Vector3(152, 136, 0)); h.AskAll(); string hall = h.Room.Cell.ToString(); IReadOnlyList<FixturePlugin> order = [h.M, h.Bar];
+        using var store = new AccessSavedRunTests.StoreDir(); var said = new List<string>();
+        foreach (bool both in scans.Split(", ").Select(x => x == "both"))
+        {
+            var asked = new HashSet<string>(StringComparer.Ordinal) { hall }; if (both) asked.Add(cellar.Cell.ToString());
+            var run = AccessSavedRunTests.Go(h.S, h.S.Input(Cal.Test, order), order, store, i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine-1", "reader-1"),
+                _ => (new Dictionary<string, IReadOnlySet<string>>(), judged => judged), only: asked);
+            said.Add($"{(both ? "both" : "alone")}: {Assert.Single(RoomsOwn(h, run.Result).NamedElsewhere).Why?.Code}{(run.Of(hall).Reused ? ", used again" : "")}");
+        }
+        Assert.Equal(expected, string.Join(" | ", said));
+    }
+
     static FixtureRoom Cellar(Hall h, bool door)
     {
         var cellar = h.S.L(h.S.F.Room("Cellar")); h.S.L(h.M.Floor(cellar, 0, 0, 304, 272), "cellar floor"); var nav = NavShape.Grid(0, 0, 304, 272, 0);
