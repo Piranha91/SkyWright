@@ -107,8 +107,11 @@ public static class AccessJson
 
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
 
-    public static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, Options)
-        ?? throw new JsonException($"The saved access result holds no {typeof(T).Name}.");
+    public static T Read<T>(string json)
+    {
+        var read = JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException($"The saved access result holds no {typeof(T).Name}.");
+        return read is AccessCheckResult result ? (T)(object)result.Counted() : read;
+    }
 
     /// <summary>How many uses each reason left open, by the reason's code. An earlier result's counts are read under the codes its uses are read with, so the two agree.</summary>
     public sealed class NotAssessedCountsConverter : JsonConverter<IReadOnlyDictionary<NotAssessedCode, int>>

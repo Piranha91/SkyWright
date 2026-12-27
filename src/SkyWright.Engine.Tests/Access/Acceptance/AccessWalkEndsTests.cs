@@ -114,6 +114,31 @@ public class AccessWalkEndsTests
         Assert.Equal(4, counts.Values.Sum());
     }
 
+    /// <summary>The reasons of a real run saved before some values were kept (rows of 11C34A and of the inn's narrow start): a wall of width 0 and a narrow start without its measured width are read as an earlier scan without values, a wall with
+    /// a width and an NPC off the walking ground keep their reasons. The result's counts are exactly those of its uses as read; a line that does not account for every use is left as saved.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void An_earlier_runs_counts_are_those_of_its_uses_as_they_are_read(bool whole)
+    {
+        var (s, now, _, _) = Cellar("Wej", 40); using var _s = s; const string Chair = "CommonChair01 (1BE77D:COTN - Falkreath.esp)";
+        System.Text.Json.Nodes.JsonNode Row(string code, params (string Name, string Value)[] parts)
+        {
+            var row = System.Text.Json.Nodes.JsonNode.Parse(AccessJson.Write(now with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay), Comparisons = [], NamedElsewhere = [] }))!;
+            var held = new System.Text.Json.Nodes.JsonObject(); foreach (var (name, value) in parts) held[name] = value;
+            row["outcome"]!["reason"] = new System.Text.Json.Nodes.JsonObject { ["code"] = code, ["parts"] = held }; return row;
+        }
+        System.Text.Json.Nodes.JsonNode Wall(string width) => Row("NpcWallUnmeasured", ("mod", "COTN - Falkreath.esp"), ("object", "CommonTable02 (1BE774:COTN - Falkreath.esp)"), ("target", Chair), ("width", width));
+        System.Text.Json.Nodes.JsonNode[] rows = [Wall("541"), Wall("0"), Wall("0"), Row("NpcStartOnNarrowNavmesh", ("actor", "an NPC coming through FarmhouseLDoor01 (039C5E:Skyrim.esm)"), ("start", "XTestGrantInt"), ("target", Chair), ("width", "518")),
+                         Row("NpcStartOffWalkingGround", ("actor", "ThadgeirRef (04E5EA:Skyrim.esm)"), ("start", "FalkreathDengeirsHall"), ("target", Chair))];
+        var empty = new AccessCheckResult(AccessCheckKind.NpcAccess, true, null, [], [new AccessCoverage("NPC uses", whole ? 0 : 1, new Dictionary<NotAssessedCode, int> { [NotAssessedCode.NpcWallUnmeasured] = 3, [NotAssessedCode.NpcStartOnNarrowNavmesh] = 1, [NotAssessedCode.NpcStartOffWalkingGround] = 1 }, new Dictionary<string, int>())], []);
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(AccessJson.Write(empty))!; saved["uses"] = new System.Text.Json.Nodes.JsonArray(rows);
+        var read = AccessJson.Read<AccessCheckResult>(saved.ToJsonString());
+        string Said(IEnumerable<KeyValuePair<NotAssessedCode, int>> of) => string.Join(", ", of.OrderBy(p => p.Key.ToString(), StringComparer.Ordinal).Select(p => $"{p.Key} {p.Value}"));
+        string uses = Said(read.Uses.GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count())), counts = Said(Assert.Single(read.Coverage).NotAssessed);
+        Assert.Equal("EarlierScanWithoutValues 3, NpcStartOffWalkingGround 1, NpcWallUnmeasured 1", uses);
+        Assert.Equal(whole ? uses : "NpcStartOffWalkingGround 1, NpcStartOnNarrowNavmesh 1, NpcWallUnmeasured 3", counts);
+    }
+
     /// <summary>What an earlier scan saved with the internal state is the question it could not answer. It is said where it is known, and is never given as a measured cause; where it is not known, the reading says that no reason was saved.</summary>
     [Theory]
     [InlineData("that judges a load door no NPC starts away from", "The earlier scan recorded that it could not answer whether a load door is within reach when no NPC starts away from it. It saved no measured cause, so it cannot show whether this use was lost.")]

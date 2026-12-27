@@ -281,6 +281,16 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
                                        IReadOnlyList<AccessUseResult> Uses, IReadOnlyList<AccessCoverage> Coverage,
                                        IReadOnlyList<AccessRow> BaseAnswers)
 {
+    /// <summary>This result with its counts of reasons taken from its uses as they are read now. An older reason can be read under another code, and which one depends on the values saved with it, so the saved count alone cannot tell.
+    /// Where the line does not account for every use here (a part of a result, or several checks joined), its counts stay as saved.</summary>
+    internal AccessCheckResult Counted()
+    {
+        if (Coverage is not [var line] || line.Judged + line.NotAssessed.Values.Sum() + line.SetAside.Values.Sum() != Uses.Count) return this;
+        var now = Uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
+        bool same = now.Count == line.NotAssessed.Count && now.All(p => line.NotAssessed.GetValueOrDefault(p.Key) == p.Value);
+        return same || now.Values.Sum() != line.NotAssessed.Values.Sum() ? this : this with { Coverage = [line with { NotAssessed = now }] };
+    }
+
     /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
     public IReadOnlyList<AccessMeasurement> Measurements { get; init; } = [];
 
