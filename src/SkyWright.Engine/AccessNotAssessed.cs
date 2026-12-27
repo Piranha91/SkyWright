@@ -554,12 +554,38 @@ public sealed record NotAssessedReason
         ["object"] = "an object", ["target"] = "the target", ["start"] = "its start", ["place"] = "a place", ["mod"] = "a mod", ["actor"] = "an NPC", ["unit"] = "a change", ["layer"] = "its layer",
     };
 
+    /// <summary>The question behind each part an earlier version saved with <see cref="NotAssessedCode.NotImplemented"/>, in a modder's words.</summary>
+    static readonly IReadOnlyDictionary<string, string> EarlierQuestions = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["that names what stops a named actor's strict walk before the target's room"] = "what stops the NPC's walk before the room the target is in",
+        ["that judges a load door no NPC starts away from"] = "whether a load door is within reach when no NPC starts away from it",
+        ["that names what narrows an NPC's way where only the strict pass is stopped"] = "what leaves too little room on the NPC's way",
+        ["that names what stops the strict pass at a use's start"] = "what stops the NPC at the place its walk starts",
+        ["that names why the strict walk stopped"] = "why the NPC's walk stopped",
+        ["that names why an earlier setup's strict pass stopped"] = "why the NPC's walk stopped in the setup it was compared with",
+        ["that names why the strict pass stopped with these changes undone"] = "why the NPC's walk still stopped with these changes undone",
+        ["that decides a use already out of reach before the selected mods (setup (ii))"] = "whether these mods changed a use that was already out of reach before them",
+        ["that decides a use with no earlier version that is out of reach now (plan 10R.5 (c) to (e))"] = "what puts a use with no earlier version out of reach",
+        ["that measures a use whose target the combined setup does not place"] = "whether an NPC can use a target that is not placed with all the mods on",
+        ["that measures an NPC's use of furniture with no seat"] = "whether an NPC can use furniture with no seat",
+        ["that measures an NPC's walk to an idle marker, a door or a named reference"] = "whether an NPC can walk to an idle marker, a door or a named object",
+    };
+
+    /// <summary>The code a saved count of reasons is read under: a use saved in the internal state is read as <see cref="NotAssessedCode.EarlierScanWithoutValues"/> (<see cref="FromSaved"/>), so it is counted there.</summary>
+    public static NotAssessedCode CountedAs(string code) =>
+        Enum.TryParse<NotAssessedCode>(code, out var c) && Enum.IsDefined(c) && c != NotAssessedCode.NotImplemented ? c : NotAssessedCode.EarlierScanWithoutValues;
+
     /// <summary>The reason an earlier saved file holds, read honestly: the current reason when its code and parts fit this
     /// version, otherwise <see cref="NotAssessedCode.EarlierScanWithoutValues"/> built from what it did save.</summary>
     public static NotAssessedReason FromSaved(string code, IReadOnlyDictionary<string, string> parts)
     {
         if (Enum.TryParse<NotAssessedCode>(code, out var c) && Enum.IsDefined(c) && c != NotAssessedCode.EarlierScanWithoutValues)
         {
+            // the internal state of a step an earlier version lacked. Its part says which question that scan could not answer; it is no measured cause
+            if (c == NotAssessedCode.NotImplemented)
+                return EarlierQuestions.TryGetValue(parts.GetValueOrDefault("part") ?? "", out var asked)
+                    ? Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "that it could not answer " + asked), ("missing", "measured cause"), ("question", "whether this use was lost"))
+                    : Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "that it did not settle this use"), ("missing", "reason for that"), ("question", "what on the way was open"));
             // the 0 an earlier version saved here also stood for an object it had measured nothing of
             bool zero = c == NotAssessedCode.NpcWallUnmeasured && parts.GetValueOrDefault("width") == "0";
             // a solid saved before the result told on what ground it is named

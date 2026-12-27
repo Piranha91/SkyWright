@@ -72,6 +72,60 @@ public class AccessWalkEndsTests
         Assert.NotEmpty(said); Assert.All(said, r => { Assert.True(NotAssessedReason.IsVisible(r.Code), r.Sentence); Assert.DoesNotContain("This version of SkyWright", r.Sentence, StringComparison.Ordinal); });
     }
 
+    /// <summary>A result saved before these reasons existed is read again: it says which question that scan could not answer, in every field, and never names a step of the program.</summary>
+    [Theory]
+    [InlineData("outcome")] [InlineData("beside the first reason")] [InlineData("comparisons")] [InlineData("a named NPC's walk")] [InlineData("headline")] [InlineData("report")]
+    public void An_earlier_saved_internal_state_reads_as_a_use_that_was_not_settled(string field)
+    {
+        var (s, now, _, _) = Cellar("Weg" + field.Length, 40); using var _s = s;
+        var stub = NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what stops a named actor's strict walk before the target's room"));
+        bool open = field is "headline" or "report" or "a named NPC's walk"; var c = Assert.Single(now.Comparisons.Take(1));
+        var old = now with
+        {
+            Outcome = open ? new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion) : new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, stub) { AlsoWithheldBy = [new AccessWithheld(AccessStep.OnTheWay, stub)] },
+            Comparisons = [c with { Verdict = AccessComparisonVerdict.Open, Open = stub }],
+            NamedElsewhere = [new AccessNamedElsewhere("001:A.esp", "Owner", now.Use.Action, now.Use.Target, "Cellar", true, null, AccessOutcomeKind.NotAssessed, stub)],
+        };
+        string saved = AccessJson.Write(old); Assert.Contains("NotImplemented", saved, StringComparison.Ordinal); var read = AccessJson.Read<AccessUseResult>(saved);
+        string said = field switch
+        {
+            "outcome" => read.Outcome.Reason!.Sentence, "beside the first reason" => read.Outcome.AlsoWithheldBy[0].Reason.Sentence, "comparisons" => read.Comparisons[0].Open!.Sentence,
+            "a named NPC's walk" => read.NamedElsewhere[0].Why!.Sentence, "headline" => read.Headline!, _ => AccessStanding.Page([read]),
+        };
+        Assert.DoesNotContain("This version of SkyWright", said, StringComparison.Ordinal);
+        Assert.Contains("The earlier scan recorded that it could not answer what stops the NPC's walk before the room the target is in. It saved no measured cause, so it cannot show whether this use was lost.", said, StringComparison.Ordinal);
+    }
+
+    /// <summary>The counts of an earlier whole result are read under the codes its uses are read with: none stays under the internal state, and none is dropped or counted twice.</summary>
+    [Fact]
+    public void An_earlier_results_counts_agree_with_its_uses_when_read()
+    {
+        var (s, now, _, _) = Cellar("Wei", 40); using var _s = s;
+        AccessUseResult Old(NotAssessedReason why) => now with { Outcome = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why), Comparisons = [], NamedElsewhere = [] };
+        var internalState = NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that judges a load door no NPC starts away from"));
+        var before = NotAssessedReason.Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "a gap"), ("missing", "width"), ("question", "how wide it was"));
+        IReadOnlyList<AccessUseResult> uses = [Old(internalState), Old(internalState), Old(before), Old(NotAssessedReason.Of(NotAssessedCode.OutdoorTarget, ("target", "Chair"), ("place", "Outside")))];
+        Dictionary<NotAssessedCode, int> Count(IEnumerable<AccessUseResult> of) => of.GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
+        var old = new AccessCheckResult(AccessCheckKind.NpcAccess, true, null, uses, [new AccessCoverage("NPC uses", 0, Count(uses), new Dictionary<string, int>())], []);
+        string saved = AccessJson.Write(old); Assert.Contains("\"NotImplemented\": 2", saved, StringComparison.Ordinal);
+        var read = AccessJson.Read<AccessCheckResult>(saved); var counts = Assert.Single(read.Coverage).NotAssessed;
+        Assert.DoesNotContain(NotAssessedCode.NotImplemented, counts.Keys);
+        Assert.Equal(Count(read.Uses).OrderBy(p => p.Key), counts.OrderBy(p => p.Key));
+        Assert.Equal(4, counts.Values.Sum());
+    }
+
+    /// <summary>What an earlier scan saved with the internal state is the question it could not answer. It is said where it is known, and is never given as a measured cause; where it is not known, the reading says that no reason was saved.</summary>
+    [Theory]
+    [InlineData("that judges a load door no NPC starts away from", "The earlier scan recorded that it could not answer whether a load door is within reach when no NPC starts away from it. It saved no measured cause, so it cannot show whether this use was lost.")]
+    [InlineData("that names what narrows an NPC's way where only the strict pass is stopped", "The earlier scan recorded that it could not answer what leaves too little room on the NPC's way. It saved no measured cause, so it cannot show whether this use was lost.")]
+    [InlineData("that no version has saved", "The earlier scan recorded that it did not settle this use. It saved no reason for that, so it cannot show what on the way was open.")]
+    [InlineData(null, "The earlier scan recorded that it did not settle this use. It saved no reason for that, so it cannot show what on the way was open.")]
+    public void An_earlier_internal_state_says_the_question_where_it_is_known(string? part, string said)
+    {
+        var parts = new Dictionary<string, string>(); if (part is not null) parts["part"] = part;
+        Assert.Equal(said, NotAssessedReason.FromSaved("NotImplemented", parts).Sentence);
+    }
+
     /// <summary>A load door to a place no plugin holds, in a room with nobody in it and no way into it: nobody is there to go through it.</summary>
     [Fact]
     public void A_load_door_in_a_room_nobody_is_in_says_that_nobody_is()

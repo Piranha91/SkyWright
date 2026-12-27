@@ -7,7 +7,7 @@ namespace SkyWright.Engine.Tests.Access;
 /// (S2 turn 15: 16 of 19 uses of the seat-both room carried reasons the summary did not say).</summary>
 public class AccessReasonsTests
 {
-    static NotAssessedReason Head(string blocker) => NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", blocker));
+    static NotAssessedReason Switched(string item) => NotAssessedReason.Of(NotAssessedCode.ObjectPresenceUnread, ("object", item), ("mod", "A.esp"), ("place", "the floor"), ("switch", "a quest"), ("setup", "with all mods on"), ("target", "chest01"));
     static readonly NotAssessedReason Sides = NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, ("target", "Chair|A"));
     static readonly NotAssessedReason Width = NotAssessedReason.Of(NotAssessedCode.PlayerBodyUnmeasured, ("target", "chest01"), ("width", "40"), ("object", "Crate"), ("passed", "30"), ("refused", "48.5"));
 
@@ -18,14 +18,14 @@ public class AccessReasonsTests
         new(AccessOutcomeKind.NotAssessed, AccessStep.Start, why[0]) { AlsoWithheldBy = why.Skip(1).Select(r => new AccessWithheld(AccessStep.Completion, r)).ToList() };
 
     static AccessCheckResult Result() => new(AccessCheckKind.NpcAccess, true, null,
-        [Use("000801:A.esp", Open(Sides, Width, Head("one"))), Use("000802:A.esp", Open(Width)), Use("000803:A.esp", Open(Width, Head("one"), Head("two"))),
+        [Use("000801:A.esp", Open(Sides, Width, Switched("Crate"))), Use("000802:A.esp", Open(Width)), Use("000803:A.esp", Open(Width, Switched("Crate"), Switched("Barrel"))),
          Use("000804:A.esp", new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion))], [], []);
 
     [Fact]
     public void A_use_with_three_reasons_shows_three_in_the_saved_file_the_page_and_the_summary()
     {
         var result = Result();
-        string[] three = [Sides.Sentence, Width.Sentence, Head("one").Sentence];
+        string[] three = [Sides.Sentence, Width.Sentence, Switched("Crate").Sentence];
 
         var saved = AccessJson.Read<AccessCheckResult>(AccessJson.Write(result));
         Assert.Equal(three, AccessReasons.Of(saved.Uses[0].Outcome).Select(r => r.Reason.Sentence));
@@ -43,8 +43,8 @@ public class AccessReasonsTests
 
             // each use once under a reason, though the third has the same one for two objects
             Assert.Equal("uses not settled, by first reason: PlayerBodyUnmeasured 2, SeatNamesNoEntrySide 1; "
-                         + "by all reasons, a use counted under each of its own: PlayerBodyUnmeasured 3, NotImplemented 2, SeatNamesNoEntrySide 1", AccessReasons.Line(uses));
-            Assert.Contains("| NotImplemented | 0 | 2 |", AccessReasons.Page(uses), StringComparison.Ordinal);
+                         + "by all reasons, a use counted under each of its own: PlayerBodyUnmeasured 3, ObjectPresenceUnread 2, SeatNamesNoEntrySide 1", AccessReasons.Line(uses));
+            Assert.Contains("| ObjectPresenceUnread | 0 | 2 |", AccessReasons.Page(uses), StringComparison.Ordinal);
         }
     }
 
