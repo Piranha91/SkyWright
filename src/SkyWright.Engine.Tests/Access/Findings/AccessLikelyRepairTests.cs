@@ -190,7 +190,10 @@ public class AccessLikelyRepairTests
         AccessUse x = packages ? By(1, 1) : By(1), y = packages ? By(1, 2) : By(2); string sx = packages ? Said(1, 1) : Said(1), sy = packages ? Said(1, 2) : Said(2);
         var rep = likelyOnly ? Likely(A) : R(A);
         var w = Assert.Single(AccessRecheck.Of(Join(Npcs().Lost(x, rep).Lost(y, rep).Build()), Npcs().Accessible(x).Lost(y, rep).Build(), null).Warnings);
-        Assert.Equal(likelyOnly ? $"1 still lost, the likely repair still unconfirmed: {sy}; 1 no longer lost: {sx}." : $"This change still blocks, or was not measured again for, some of its uses; 1 work again; 1 still out of reach: {sy}.", w.Words);
+        if (likelyOnly) { Assert.Equal($"1 still lost, the likely repair still unconfirmed: {sy}; 1 no longer lost: {sx}.", w.Words); return; }
+        // the names say the same of both, so the one still out is named by its own NPC, and by its package where that is all that differs
+        Assert.Equal("An object from Mod.esp added by Mod.esp still blocks some of these interactions, or some were not measured to the end. 1 of 2 interactions is clear again. "
+                     + $"Still blocked: The walk of an NPC from People.esp to an object from Chairs.esp in a room from Chairs.esp is blocked. This is {sy}.", w.Words);
     }
 
     /// <summary>The pair is still one warning where one of its chairs is known to need both and the other has a likely change beside them; where every chair needs both, it stays two.</summary>
@@ -310,7 +313,7 @@ public class AccessLikelyRepairTests
     [InlineData("another", "NotMeasured StillOutOfReach", "Still lost; another repair is likely now: undoing {B}; not confirmed, because: {why}")]
     [InlineData("open", "NotMeasured WorksAgain", "No longer lost: its way was measured open. Which change had closed it was never confirmed.")]
     [InlineData("not assessed", "NotMeasured NotMeasured", "Whether it is still lost is not known: {why}")]
-    [InlineData("missing", "NotMeasured NotMeasured", "Whether it is still lost is not known: This run does not hold the use: its target or its NPC is no longer placed, or its room was not scanned.")]
+    [InlineData("missing", "NotMeasured NotMeasured", "Whether it is still lost is not known: The later scan has no result for this use, which does not show that its way was cleared.")]
     public void A_loss_with_only_a_likely_repair_is_answered_by_its_use_and_never_said_to_be_blocked_still_or_cleared(string later, string status, string words)
     {
         var join = Join(Npcs().Lost(Chair(1), Likely(A)).Build()); var b = Npcs();

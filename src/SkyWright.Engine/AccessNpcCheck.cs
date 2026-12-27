@@ -449,7 +449,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         RowStatus Status(AccessRow row)
         {
             if (refused is not null) return AccessRecheck.Answer(row, null, null, refused);
-            return !now.TryGetValue(AccessIdentity.Use(row.Use), out var u) ? AccessRecheck.Answer(row, null, null)
+            return !now.TryGetValue(AccessIdentity.Use(row.Use), out var u) ? AccessRecheck.Answer(row, null, null, AccessRecheck.Missing(AccessRecheck.UnderAnotherPackage(row.Use, uses)))
                 : AccessRecheck.Answer(row, u, check.Of(u), gone: () => Named(row) is { } unit ? Gone(unit) : default);
         }
 

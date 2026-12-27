@@ -345,7 +345,10 @@ public class AccessWayRoundRepairTests
         string id = join.Rows.Single(x => x.Identity == key).FindingId!; var w = asked.Warnings.Single(x => x.FindingId == id);
         Assert.Equal(given.Warnings.Single(x => x.FindingId == id), w);
         Assert.False(w.Cleared);
-        Assert.Contains(lost ? now.WayNotProved!.Sentence : now.Outcome.Reason!.Sentence, w.Words, StringComparison.Ordinal);
+        // the names a recheck writes with where it is given none: those of the earlier join
+        string because = AccessNames.None.WithEarlier(join).Plain(lost ? now.WayNotProved!.Sentence : now.Outcome.Reason!.Sentence);
+        Assert.True(w.Words.Contains(because, StringComparison.Ordinal), $"not said: {because}\nin: {w.Words}");
+        Assert.DoesNotContain("it now stops at", w.Words, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>A scan with both solids and one with those that are left, given the first's result. The premises: what is left is the same object at the same place, and the two scans can be compared.</summary>

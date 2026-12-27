@@ -77,7 +77,9 @@ public class AccessRecheckTests
         string why = later.Uses.Single(u => u.Use == Chair(20)).Outcome.Reason!.Sentence;
         Assert.Equal((AccessStep.WalkingGroundAtUsePoint, why), (row.LastFailingStep!.Value, row.UseWhy));
         Assert.Contains("could not tell whether there is room to stand at the target", row.CauseWhy);
-        Assert.Contains(why, Assert.Single(r.Warnings).Words);
+        // the warning says both in the modder's names: why the check stopped, and what is not known of the earlier change
+        string warned = Assert.Single(r.Warnings).Words;
+        Assert.Contains("was not measured to the end this time. " + AccessNames.None.Plain(why), warned); Assert.Contains(AccessNames.None.Plain(row.CauseWhy!), warned);
     }
 
     /// <summary>A scan that holds no answer of its own is told apart from one whose answer cannot be read: the first is judged by what it measured, and says that it held none; the second says so and
@@ -117,7 +119,7 @@ public class AccessRecheckTests
         Assert.Equal("1 x cause NotMeasured, use NotMeasured\nnot cleared, 0 work again, 0 still out, 1 not measured", Render(AccessRecheck.Of(Before(1), null, null)));
         // each says why, on its row and in the warning
         Assert.Equal(AccessRecheck.UseMissing, r.Rows[AccessIdentity.Row(Chair(20), Hall.FormKey)].UseWhy);
-        Assert.Contains(AccessRecheck.UseMissing, Assert.Single(r.Warnings).Words);
+        Assert.Contains("The later scan holds no result for ", Assert.Single(r.Warnings).Words);
         Assert.Equal("This check was not run again.", Assert.Single(AccessRecheck.Of(Before(1), null, null).Rows).Value.UseWhy);
     }
 

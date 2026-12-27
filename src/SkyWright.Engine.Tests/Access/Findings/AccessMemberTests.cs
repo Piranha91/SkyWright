@@ -72,6 +72,106 @@ public class AccessMemberTests
         Assert.Contains("The NPC check left no later result to compare", none.Member.Words);
     }
 
+    /// <summary>A use missing from the later scan, a check that is missing, an answer that cannot be read and a target a mod changed are four things, each in its own words, and none clears the warning.</summary>
+    [Fact]
+    public void A_missing_check_an_unread_answer_and_a_changed_target_are_told_apart()
+    {
+        var changed = new AccessUseResult(Chair, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Strip.esp"), [], [], [], null, "test", []);
+        var said = new[]
+        {
+            (Recheck(Npcs().Accessible(Bench)), AccessMemberState.MissingFromLaterScan, "The later scan holds no result for "),
+            (Recheck(null), AccessMemberState.NotMeasured, "The NPC check left no later result to compare"),
+            (Recheck(Npcs().Accessible(Bench), Before().Rows.Single(r => r.Use.Target == Chair.Target) with { Status = null }), AccessMemberState.NotMeasured, AccessRecheck.AnswerUnread),
+            (Recheck(Npcs().Accessible(Bench).Use(changed)), AccessMemberState.NoLongerPresent, "Narrow Halls switches Noble Chair"),
+        };
+        for (int i = 0; i < said.Length; i++)
+        {
+            var ((m, s, w), state, words) = said[i];
+            Assert.Equal((state, CauseStatus.NotMeasured, false), (m.State, s.Cause, w.Cleared));
+            for (int k = 0; k < said.Length; k++) if (k == i) Assert.Contains(words, m.Words); else Assert.DoesNotContain(said[k].Item3, m.Words);
+        }
+    }
+
+    /// <summary>An answer an older scan saved with a list of guessed causes is read as what the later result shows: no result, and nothing of why.</summary>
+    [Fact]
+    public void An_older_saved_answer_that_guessed_why_a_use_is_missing_is_not_repeated()
+    {
+        var (m, s, w) = Recheck(Npcs().Accessible(Bench), Row(new RowStatus(CauseStatus.NotMeasured, UseStatus.NotMeasured, "This run does not hold the use: its target or its NPC is no longer placed, or its room was not scanned.")));
+        Assert.Equal((AccessMemberState.MissingFromLaterScan, CauseStatus.NotMeasured, UseStatus.NotMeasured, "The later scan has no result for this use, which does not show that its way was cleared."), (m.State, s.Cause, s.Use, s.UseWhy));
+        Assert.Equal("The later scan holds no result for Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.", m.Words);
+        Assert.False(w.Cleared);
+    }
+
+    /// <summary>An earlier result that names no configuration: the scan refuses to answer its row, the recheck holds no such use, and the refusal is what the row and the interaction say.</summary>
+    [Fact]
+    public void A_refusal_for_an_earlier_result_without_a_configuration_is_kept_where_the_uses_lack_the_row()
+    {
+        const string refused = "The earlier result does not name the configuration it ran on.";
+        var earlier = new ResultBuilder(AccessCheckKind.NpcAccess, noConfiguration: true).Lost(Chair, R(Hall)).Build(); Assert.Null(earlier.Configuration);
+        var before = AccessJoin.Join(Receipt(earlier), Receipt(Players().Build()), [], AccessWordsTests.Names); Assert.Null(before.NpcConfiguration);
+        var own = Assert.Single(before.Rows) with { Status = new RowStatus(CauseStatus.NotMeasured, UseStatus.NotMeasured, refused) };
+        var r = AccessRecheck.Of(before, Npcs().Accessible(Bench).Build([own]), null, AccessWordsTests.Names); var m = Assert.Single(r.Members);
+        Assert.Null(r.Refusal); Assert.Equal(own.Status, Assert.Single(r.Rows).Value);
+        Assert.Equal((AccessMemberState.NotMeasured, "Noble Chair in Dengeir's Hall was not measured to the end this time. " + refused), (m.State, m.Words));
+        Assert.All(r.Warnings, w => Assert.False(w.Cleared));
+    }
+
+    /// <summary>The same for a use that was lost with only a likely repair, whose answer is one sentence of its own.</summary>
+    [Fact]
+    public void An_older_saved_answer_of_a_likely_repair_that_guessed_why_is_not_repeated()
+    {
+        const string open = "Whether it is still lost is not known: ";
+        var before = AccessJoin.Join(Receipt(Npcs().Lost(Chair, new Rep([Hall], Likely: true)).Build()), Receipt(Players().Build()), [], AccessWordsTests.Names);
+        var row = Assert.Single(before.Rows); Assert.NotNull(row.LikelyOnly);
+        var old = new RowStatus(CauseStatus.NotMeasured, UseStatus.NotMeasured) { Likely = LikelyAgain.NotKnown, CauseWhy = open + "This run does not hold the use: its target or its NPC is no longer placed, or its room was not scanned." };
+        var r = AccessRecheck.Of(before, Npcs().Accessible(Bench).Build([row with { Status = old }]), null, AccessWordsTests.Names); var s = Assert.Single(r.Rows).Value;
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, LikelyAgain.NotKnown, open + "The later scan has no result for this use, which does not show that its way was cleared."), (s.Cause, s.Use, s.Likely!.Value, s.CauseWhy));
+        Assert.Equal(AccessMemberState.MissingFromLaterScan, Assert.Single(r.Members).State);
+    }
+
+    /// <summary>The later result holds no such use, but its own answer says something definite of it: a refusal to compare (null here: the real one of two calibrations), a switch that could not be read, a proof
+    /// that the object is gone beside a use not measured, or a proof that is not there. The reason and the status of the cause reach the row, the interaction and the warning; only a guess is not repeated.</summary>
+    [Theory]
+    [InlineData(CauseStatus.NotMeasured, UseStatus.NotMeasured, null, null, null)]
+    [InlineData(CauseStatus.NotMeasured, UseStatus.NotMeasured, "The way was measured open as if that object were not there.", "Whether the object it had placed is gone was not looked up: whether BoxA is switched on when the room loads could not be read.",
+                "The way was measured open as if that object were not there. Whether the object it had placed is gone was not looked up: whether BoxA is switched on when the room loads could not be read.")]
+    [InlineData(CauseStatus.Cleared, UseStatus.NotMeasured, "The scan gives no reason why the use was not measured.", "The object it had placed is no longer there.",
+                "The earlier change no longer blocks it. The scan gives no reason why the use was not measured. The object it had placed is no longer there.")]
+    [InlineData(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, null, null, "This run's own answer for the use holds no result that can be read.")]
+    public void A_definite_answer_of_the_scan_itself_is_kept_where_its_uses_lack_the_row(CauseStatus cause, UseStatus use, string? useWhy, string? causeWhy, string? said)
+    {
+        if (said is null) said = useWhy = AccessConfigurationIdentity.RefuseComparison(Cfg("aaaa"), Cfg("bbbb"))!.Text;
+        var before = Before(); string id = AccessIdentity.Row(Chair, Hall.FormKey);
+        var own = before.Rows.Single(x => x.Identity == id) with { Status = new RowStatus(cause, use, useWhy) { CauseWhy = causeWhy } };
+        var r = AccessRecheck.Of(before, Npcs().Accessible(Bench).Build([own]), null, AccessWordsTests.Names);
+        Assert.Null(r.Refusal); var s = r.Rows[id]; var m = Assert.Single(r.Members, x => x.Identity == id); var w = Assert.Single(r.Warnings);
+        Assert.Equal((cause, UseStatus.NotMeasured, useWhy ?? AccessRecheck.AnswerUnread, causeWhy), (s.Cause, s.Use, s.UseWhy, s.CauseWhy));
+        string words = "Noble Chair in Dengeir's Hall was not measured to the end this time. " + said;
+        Assert.Equal((AccessMemberState.NotMeasured, words), (m.State, m.Words));
+        Assert.Equal("Narrow Halls' navmesh edit " + (cause == CauseStatus.Cleared ? "no longer blocks any of these interactions." : "still blocks some of these interactions, or some were not measured to the end.")
+                     + " 1 of 2 interactions is clear again. " + words, w.Words);
+        Assert.Equal((cause == CauseStatus.Cleared, 1, 0, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
+    }
+
+    /// <summary>A different package is named only where the later scan lists that very NPC doing the same thing at that very object under one.</summary>
+    [Theory]
+    [InlineData("same NPC and chair", true)] [InlineData("another NPC", false)] [InlineData("another chair", false)] [InlineData("another action", false)] [InlineData("no package", false)]
+    public void A_different_package_is_named_only_for_the_same_npc_at_the_same_object(string later, bool named)
+    {
+        AccessUse was = new(AccessCheckKind.NpcAccess, "sit", Chair.Target, "000D01:People.esp", "000E01:People.esp"), other = was with { OriginOrPackage = "000E02:People.esp" };
+        var use = later switch
+        {
+            "another NPC" => other with { ActorOrClass = "000D02:People.esp" }, "another chair" => other with { Target = Bench.Target }, "another action" => other with { Action = "sleep" },
+            "no package" => was with { OriginOrPackage = null }, _ => other,
+        };
+        var before = AccessJoin.Join(Receipt(Npcs().Lost(was, R(Hall)).Build()), Receipt(Players().Build()), []);
+        var r = AccessRecheck.Of(before, Npcs().Accessible(use).Build(), null); var row = Assert.Single(r.Rows).Value; var m = Assert.Single(r.Members);
+        string more = named ? " It lists this interaction's NPC at the same object under a different package." : "";
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, "The later scan has no result for this use, which does not show that its way was cleared." + more), (row.Cause, row.Use, row.UseWhy));
+        Assert.Equal(AccessMemberState.MissingFromLaterScan, m.State); Assert.EndsWith("which does not show that its approach was cleared." + more, m.Words);
+        Assert.False(Assert.Single(r.Warnings).Cleared);
+    }
+
     [Fact]
     public void No_longer_there_needs_the_proof_and_clears_no_cause()
     {

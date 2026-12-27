@@ -102,6 +102,8 @@ public sealed class AccessWords
         AccessActors.NpcsInRoom => "NPCs",
         var actor => _names.Actor(actor),
     };
+    /// <summary>Who uses what, where: all that the names tell of an interaction.</summary>
+    public string Subject(AccessUse use, string? cell) => $"{Who(use)}|{At(use, cell)}";
     static string Its(string who) => who.EndsWith('s') ? who + "'" : who + "'s";
 
     /// <summary>What was measured for a use out of reach: the step it stops at and nothing beyond it.</summary>
@@ -373,7 +375,7 @@ public sealed class AccessWords
 
     /// <summary>One earlier interaction at a recheck. The four ways not to come back are four sentences (13.117 (9)); an earlier
     /// change that no longer blocks is said apart from what still does, and both reasons stand where they differ.</summary>
-    public string Member(AccessRow row, RowStatus status, AccessMemberState state, AccessOutcome? now, string? notUsed)
+    public string Member(AccessRow row, RowStatus status, AccessMemberState state, AccessOutcome? now, string? notUsed, bool otherPackage = false)
     {
         string at = At(row.Use, row.Cell), before = Now(row.Use, row.Cell, row.Outcome.Step);
         // a use lost with only likely repairs has one sentence for each outcome of its own, and no change is said to have blocked it
@@ -388,7 +390,7 @@ public sealed class AccessWords
                 return status.Cause == CauseStatus.Cleared ? $"The earlier change no longer blocks {at}, but another one does: {today}{cause}"
                      : today == before ? $"Still blocked: {before}{cause}" : $"Still blocked, now at another step: {today} Before: {before}{cause}";
             case AccessMemberState.NoLongerPresent: return $"{Cap(at)} is no longer there to use in the same way: {Sentence(status.UseWhy!)}";
-            case AccessMemberState.MissingFromLaterScan: return $"The later scan holds no result for {at}, which does not show that its approach was cleared.";
+            case AccessMemberState.MissingFromLaterScan: return $"The later scan holds no result for {at}, which does not show that its approach was cleared.{(otherPackage ? " " + AccessRecheck.OtherPackage : "")}";
             default:
                 string cleared = status.Cause == CauseStatus.Cleared ? "The earlier change no longer blocks it. " : "";
                 return $"{Cap(at)} was not measured to the end this time. {cleared}{Sentence(status.UseWhy ?? notUsed ?? "The later result gives no reason, so whether the approach is clear is still open.")}{cause}";

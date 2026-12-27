@@ -424,6 +424,68 @@ public partial class AccessRealScenesTests
         Assert.Equal((false, says), Go(0xDEAE));
     }
 
+    // ---- a recheck
+
+    /// <summary>A person lost the use of a chair to an edit of the navmesh; the later scan holds no result for that task, because of <paramref name="how"/>. It is a missing use and never a repair, with the same reason and the
+    /// same words whether the later scan was given the earlier result or its saved join is asked. Returns the reason of the row and the words of the member, with the chair and its room as the join names them.</summary>
+    static (string Why, string Words, bool SamePersonThere) MissingTask(string how)
+    {
+        (AccessCheckResult Result, string Chair, string Guest) Go(string? how, AccessCheckResult? before)
+        {
+            var (s, hall, chairs, strip) = StrandedHall.Build(); using var _s = s; var m = s.F.Master;
+            var far = s.F.Room("Far"); m.Floor(far, 0, 0, 512, 512); m.Navmesh(far, NavShape.Grid(0, 0, 512, 512, 0, 64));
+            var (npc, own) = s.F.Npc("One", chairs[1]); var (_, other) = s.F.Npc("Spare", chairs[1]);
+            var actor = m.Actor(hall, npc, new Vector3(200, 256, 0));
+            Assert.NotEqual(Assert.Single(own), Assert.Single(other));
+            var packages = m.Mod.Npcs.Single(n => n.FormKey == npc).Packages;
+            if (how is "another package" or "no package") packages.Clear();
+            if (how == "another package") packages.Add(new FormLink<IPackageGetter>(other[0]));
+            if (how == "not placed")
+                Assert.True(m.Cell(hall).Temporary.RemoveAll(x => x.FormKey == actor.Key) + m.Cell(hall).Persistent.RemoveAll(x => x.FormKey == actor.Key) == 1);
+            var (_, real, _, _) = Inputs(s, [m, strip]);
+            if (how == "not scanned") real = real with { Cells = new HashSet<string> { far.Cell.ToString() } };
+            return (NpcAccessCheck.Run(real with { Base = before }), chairs[1].Key.ToString(), actor.Key.ToString());
+        }
+        var (was, chair, guest) = Go(null, null); var (now, sameChair, sameGuest) = Go(how, was);
+        Assert.Equal((chair, guest), (sameChair, sameGuest));
+        var lost = Assert.Single(was.Uses, u => u.Use.Target == chair && u.Use.ActorOrClass == guest);
+        Assert.Equal(AccessOutcomeKind.Lost, lost.Outcome.Kind);
+        Assert.DoesNotContain(now.Uses, u => u.Use.Equals(lost.Use));
+        var join = AccessJoin.Join(Scene.Receipt(was), Scene.Receipt(new AccessCheckResult(AccessCheckKind.PlayerAccess, true, was.Configuration, [], [], [])), []);
+        string key = Assert.Single(join.Rows, x => x.Use.Equals(lost.Use)).Identity, id = join.Rows.Single(x => x.Identity == key).FindingId!;
+        Assert.Contains(now.BaseAnswers, x => x.Identity == key);
+        var given = AccessRecheck.Of(join, now, null); var asked = AccessRecheck.Of(join, now with { BaseAnswers = [] }, null);
+        Assert.Null(given.Refusal);
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured), (given.Rows[key].Cause, given.Rows[key].Use));
+        Assert.Equal(given.Rows[key], asked.Rows[key]);
+        var (g, a) = (Assert.Single(given.Members, x => x.Identity == key), Assert.Single(asked.Members, x => x.Identity == key));
+        Assert.Equal((AccessMemberState.MissingFromLaterScan, a.Words), (g.State, g.Words)); Assert.Equal(g, a);
+        Assert.False(given.Warnings.Single(w => w.FindingId == id).Cleared); Assert.False(asked.Warnings.Single(w => w.FindingId == id).Cleared);
+        return (given.Rows[key].UseWhy!, g.Words, now.Uses.Any(u => u.Use.Target == chair && u.Use.ActorOrClass == guest));
+    }
+
+    const string NoResult = "The later scan has no result for this use, which does not show that its way was cleared.",
+                 NoResultWords = "The later scan holds no result for an object from Ac1Master.esm in a room from Ac1Master.esm, which does not show that its approach was cleared.",
+                 OtherPackage = " It lists this interaction's NPC at the same object under a different package.";
+
+    /// <summary>The later scan holds the same NPC at the same chair under another package: that is shown, so it is said.</summary>
+    [Fact]
+    public void A_task_missing_because_the_NPC_has_another_package_says_so() =>
+        Assert.Equal((NoResult + OtherPackage, NoResultWords + OtherPackage, true), MissingTask("another package"));
+
+    /// <summary>Nothing in the later scan says why the task is gone, and no cause is guessed.</summary>
+    [Fact]
+    public void A_task_missing_with_nothing_that_says_why_names_no_cause() =>
+        Assert.Equal((NoResult, NoResultWords, false), MissingTask("no package"));
+
+    [Fact]
+    public void A_task_missing_because_the_NPC_is_not_placed_names_no_cause_it_was_not_shown() =>
+        Assert.Equal((NoResult, NoResultWords, false), MissingTask("not placed"));
+
+    [Fact]
+    public void A_task_missing_because_its_room_was_not_scanned_names_no_cause_it_was_not_shown() =>
+        Assert.Equal((NoResult, NoResultWords, false), MissingTask("not scanned"));
+
     // ---- what a saved result rests on
 
     /// <summary>A scan that is asked to judge and to read <paramref name="hall"/> alone, over the saved results in <paramref name="store"/>: no other room is in the hall's key. Its answers are those of a fresh scan of the

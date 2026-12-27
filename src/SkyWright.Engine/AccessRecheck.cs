@@ -63,23 +63,29 @@ public static class AccessRecheck
             var check = row.Use.Kind == AccessCheckKind.NpcAccess ? npc : player;
             string useKey = AccessIdentity.Use(row.Use);
             AccessUseResult? now = check is null ? null : afterUses.GetValueOrDefault(useKey);
-            bool answered = false;
+            bool other = check is not null && now is null && UnderAnotherPackage(row.Use, afterUses.Values);
+            RowStatus? missing = check is not null && now is null ? Answer(row, null, null, Missing(other)) : null;
             RowStatus status;
             if (check is null) status = Answer(row, null, null, refusal?.Text ?? NotRun);
             // an answer that is there and holds no status is not one that is missing
-            else if (answers.TryGetValue(row.Identity, out var a)) { status = a.Status is { } own ? Proved(row, own) : Answer(row, null, null, AnswerUnread); answered = true; }
-            else { status = Answer(row, now, repairs.GetValueOrDefault(useKey), words: words); unanswered++; }
+            else if (answers.TryGetValue(row.Identity, out var a))
+            {
+                status = a.Status is { } own ? Proved(row, own) : Answer(row, null, null, AnswerUnread);
+                // an older scan saved a list of guessed causes for a use it did not hold; every other reason of its own (a refusal, a switch that could not be read, a proof) stands
+                if (missing is not null && SaysTheSame(status, Answer(row, null, null, GuessedMissing))) status = missing;
+            }
+            else { status = missing ?? Answer(row, now, repairs.GetValueOrDefault(useKey), words: words); unanswered++; }
             rows[row.Identity] = status;
             var state = status.Use switch
             {
                 UseStatus.WorksAgain => AccessMemberState.ClearAgain,
                 UseStatus.StillOutOfReach => AccessMemberState.StillBlocked,
                 UseStatus.NoLongerPresent => AccessMemberState.NoLongerPresent,
-                _ => check is not null && !answered && now is null ? AccessMemberState.MissingFromLaterScan : AccessMemberState.NotMeasured,
+                _ => missing is not null && SaysTheSame(status, missing) ? AccessMemberState.MissingFromLaterScan : AccessMemberState.NotMeasured,
             };
             // why nothing was measured where the check gave no later result is said once, in the check's words
-            members[row.Identity] = new(row.Identity, state, words.Member(row, check is null && row.LikelyOnly is null ? status with { UseWhy = null } : status, state, now is not null && AccessCauses.IsLoss(now) ? now.Outcome : null,
-                                                                         notUsed.GetValueOrDefault(row.Use.Kind)));
+            members[row.Identity] = new(row.Identity, state, words.Member(row, check is null && row.LikelyOnly is null ? status with { UseWhy = null } : status, state, now is { Outcome.Kind: not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.Accessible) } ? now.Outcome : null,
+                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other));
         }
 
         var byUse = new AccessUseWords(before.Rows.Select(r => r.Use).Concat(afterUses.Values.Select(u => u.Use)));
@@ -103,7 +109,22 @@ public static class AccessRecheck
         return AccessConfigurationIdentity.RefuseComparison(before.Configuration, after.Configuration, fixPlugins ?? []);
     }
 
-    public const string UseMissing = "This run does not hold the use: its target or its NPC is no longer placed, or its room was not scanned.",
+    /// <summary>Why a use has no later answer where the later scan holds no result for it: only what is known, since a result that is not there shows no cause.</summary>
+    internal static string Missing(bool otherPackage) => otherPackage ? $"{UseMissing} {OtherPackage}" : UseMissing;
+
+    /// <summary>Whether the later scan lists the very NPC of this use doing the same at the same object under another package. A use that names no NPC or no package has none to compare.</summary>
+    internal static bool UnderAnotherPackage(AccessUse use, IEnumerable<AccessUseResult> later) =>
+        use is { Kind: AccessCheckKind.NpcAccess, OriginOrPackage: { } own } && !AccessActors.IsToken(use.ActorOrClass)
+        && later.Any(u => u.Use.OriginOrPackage is { } its && !AccessIdentity.Same.Equals(its, own)
+                          && AccessIdentity.Same.Equals(AccessIdentity.Use(u.Use with { OriginOrPackage = own }), AccessIdentity.Use(use)));
+
+    static bool SaysTheSame(RowStatus a, RowStatus b) => a with { LastFailingStep = null } == b with { LastFailingStep = null };
+
+    /// <summary>What a scan saved for a use it did not hold before the reason named only what is known.</summary>
+    const string GuessedMissing = "This run does not hold the use: its target or its NPC is no longer placed, or its room was not scanned.";
+
+    public const string UseMissing = "The later scan has no result for this use, which does not show that its way was cleared.",
+                        OtherPackage = "It lists this interaction's NPC at the same object under a different package.",
                         NotRun = "This check was not run again.", AnswerUnread = "This run's own answer for the use holds no result that can be read.";
 
     /// <summary>A use that was lost with only likely repairs, by the use itself, whatever warning it is in now: each outcome in its own sentence; what a repair is worth is <paramref name="found"/>'s to say. It is no longer lost only where its way was measured
@@ -150,7 +171,8 @@ public static class AccessRecheck
         bool settled = o.Kind != AccessOutcomeKind.NotAssessed, lost = AccessCauses.IsLoss(now), past = Passed(row.Use, row.Outcome.Step, o.Step);
         // one way to use it lost and another still open is a use that works
         bool works = o.Kind == AccessOutcomeKind.PreservedWithLostOption;
-        string stops = words is null ? $"it now stops at {o.Step}" : words.Now(now.Use, now.Cell, o.Step);
+        // the row says the same whoever asks; a warning puts the step in the modder's words (AccessWords.Member)
+        string stops = $"it now stops at {o.Step}";
         RowStatus As(CauseStatus cause, string? why = null) =>
             new(cause, works ? UseStatus.WorksAgain : settled ? UseStatus.StillOutOfReach : UseStatus.NotMeasured, works ? null : settled ? stops : o.Reason?.Sentence ?? "The scan gives no reason why the use was not measured.")
             { LastFailingStep = settled && cause != CauseStatus.NotMeasured ? o.Step : row.Outcome.Step, CauseWhy = why };
@@ -237,7 +259,11 @@ public static class AccessRecheck
                            .OrderBy(x => x.Identity, StringComparer.Ordinal).ToList();
         int again = byUse.Count(x => x.State == UseStatus.WorksAgain), still = byUse.Count(x => x.State == UseStatus.StillOutOfReach),
             notMeasured = byUse.Count(x => x.State == UseStatus.NotMeasured);
-        string words = text.Rechecked(f, cleared, again, byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => answers[x.Identity].Words).ToList());
+        // uses the names say the same of (two NPCs without a name at one chair, or one NPC there through two packages) are told apart by what they are
+        var useOf = members.DistinctBy(r => r.Identity).ToDictionary(r => r.Identity, r => r, StringComparer.Ordinal);
+        var alike = members.DistinctBy(r => AccessIdentity.Use(r.Use)).GroupBy(r => text.Subject(r.Use, r.Cell), StringComparer.Ordinal).Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        string Said(string identity) => answers[identity].Words + (useOf[identity] is var r && alike.Contains(text.Subject(r.Use, r.Cell)) ? $" This is {names.Of(r.Use)}." : "");
+        string words = text.Rechecked(f, cleared, again, byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => Said(x.Identity)).ToList());
         return new WarningRecheck(f.FindingId, cleared, again, still, notMeasured, words) { UsesGone = byUse.Count(x => x.State == UseStatus.NoLongerPresent) };
 
         static int Rank(UseStatus s) => s switch { UseStatus.StillOutOfReach => 0, UseStatus.NotMeasured => 1, UseStatus.NoLongerPresent => 2, _ => 3 };
