@@ -44,4 +44,63 @@ public partial class AccessCalibrationTests
             Assert.Equal(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(body, Pace: AccessPace.Walk)).StrictHeldOpen, r.Open);
         }
     }
+
+    /// <summary>TEST DATA: the standard body and one of own height 1.3, which has 4 of 4 at 136 u and 0 of 4 at 128 u, a strict end of its own
+    /// (<paramref name="strict"/>, inclusive) and the counts <paramref name="extra"/>; every count at a walk.</summary>
+    static string WithOwnStrict(System.Text.Json.Nodes.JsonNode? strict, params (float At, int N, int D, (string, int)[] Games)[] extra)
+    {
+        (string, int)[] two = [("V4H1", 2), ("V4H2", 2)];
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(HeadRoomListing([LadderNpc, OwnHeight13],
+            [(OwnHeight13, 136f, 4, 4, two), (OwnHeight13, 128f, 0, 4, two), .. extra.Select(x => ((AccessActorScope?)OwnHeight13, x.At, x.N, x.D, x.Games))]))!;
+        var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.NpcHeadRoom);
+        foreach (var c in row["counts"]!.AsArray()) c!["pace"] = "walk";
+        var body = row["appliesTo"]!["actor"]![1]!.AsObject();
+        body["strict"] = strict; body["strictInclusive"] = true;
+        return doc.ToJsonString();
+    }
+
+    [Fact]
+    public void A_body_may_have_a_strict_end_of_its_own_that_no_other_body_reads()
+    {
+        (string, int)[] two = [("V4H1", 2), ("V4H2", 2)];
+        var cal = ReadOrFail(WithOwnStrict(131, (131, 4, 4, two)));
+        AccessBand Band(AccessActorScope b) => cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(b, Pace: AccessPace.Walk)).Band;
+        AccessWalkAnswer At(AccessActorScope b, float u) => cal.WalkFor(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(b, Pace: AccessPace.Walk, Value: u)).Walk;
+        Assert.Equal(new AccessBand(128, false, 131, true), Band(OwnHeight13));
+        Assert.Equal(new AccessBand(128, false, 136, true), Band(LadderNpc));
+        Assert.Equal(new AccessBand(128, false, 136, true), cal.Entry(AccessBehaviours.NpcHeadRoom).Band);
+        Assert.Equal([AccessWalkAnswer.Blocked, AccessWalkAnswer.Open, AccessWalkAnswer.Clear, AccessWalkAnswer.Clear], new[] { 128, 130.9f, 131, 136 }.Select(u => At(OwnHeight13, u)));
+        Assert.Equal([AccessWalkAnswer.Blocked, AccessWalkAnswer.Open, AccessWalkAnswer.Open, AccessWalkAnswer.Clear], new[] { 128, 131, 135.9f, 136 }.Select(u => At(LadderNpc, u)));
+        // at another pace the end is open for this body like any other
+        Assert.Null(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(OwnHeight13, Pace: AccessPace.Run)).Band.Strict);
+        // two NPCs of one use: the end that holds for both, whichever is named first
+        AccessUseActor Of(AccessActorScope b) => new(Mutagen.Bethesda.Plugins.FormKey.Null, "guest", b.RaceHeight, b.OwnHeight, b.PlacedScale, AccessActorTie.Named) { Race = b.Race, Sex = b.Sex };
+        foreach (var (who, strict) in new (AccessActorScope[], float)[] { ([OwnHeight13], 131), ([LadderNpc], 136), ([OwnHeight13, LadderNpc], 136), ([LadderNpc, OwnHeight13], 136) })
+            Assert.Equal(new AccessBand(128, false, strict, true), AccessNpcBody.HeadRoomSpeaksFor(cal, who.Select(Of).ToList()).Band.Band);
+        // no end stated: the row's own
+        Assert.Equal(new AccessBand(128, false, 136, true), ReadOrFail(WithOwnStrict(null, (131, 4, 4, two))).ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(OwnHeight13, Pace: AccessPace.Walk)).Band);
+    }
+
+    [Fact]
+    public void A_strict_end_of_a_bodys_own_that_its_counts_do_not_carry_is_refused()
+    {
+        (string, int)[] two = [("V4H1", 2), ("V4H2", 2)];
+        const string who = "an adult male of NordRace, race height 1.03, own height setting 1.3 and placed scale 1, so load-time scale 1.339, under a flat underside, walking";
+        string own = $"'npc.head-room' states a strict end 131 of its own for one NPC body ({who}), and ";
+        // no count at the value; too few attempts; one game; another body's count lends nothing (the standard body has 8 of 8 at 136)
+        string none = own + "that body's counts do not settle it by the lab's rule: at least four attempts across at least two games at that value, every one passed";
+        Assert.Equal(Because(none), Refused(WithOwnStrict(131)));
+        Assert.Equal(Because(none), Refused(WithOwnStrict(131, (131, 3, 3, [("V4H1", 2), ("V4H2", 1)]))));
+        Assert.Equal(Because(none), Refused(WithOwnStrict(131, (131, 4, 4, [("V4H1", 4)]))));
+        Assert.Equal(Because(none), Refused(WithOwnStrict(131, (132, 4, 4, two))));
+        // a failed attempt of the same body at that value or above it
+        string failed = own + "a scored attempt of that body failed at that value or at an easier one";
+        Assert.Equal(Because(failed), Refused(WithOwnStrict(131, (131, 4, 4, two), (131, 3, 4, two))));
+        Assert.Equal(Because(failed), Refused(WithOwnStrict(131, (131, 4, 4, two), (134, 1, 2, [("V4H1", 2)]))));
+        // an end that says nothing the row's own ends do not say, or stands beyond the end every attempt failed at
+        string outside = "of its own for one NPC body (" + who + "), and it does not lie between the row's two ends";
+        foreach (float at in new[] { 128f, 120, 136, 144 })
+            Assert.Equal(Because($"'npc.head-room' states a strict end {at} {outside}"), Refused(WithOwnStrict(at, (at, 4, 4, two))));
+        Assert.Equal(Because("the strict end of 'npc.head-room' is not a number"), Refused(WithOwnStrict("131")));
+    }
 }
