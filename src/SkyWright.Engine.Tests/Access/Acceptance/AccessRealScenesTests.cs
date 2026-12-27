@@ -287,12 +287,16 @@ public partial class AccessRealScenesTests
             var result = NpcAccessCheck.Run(input);
             var u = result.Uses.Single(x => x.Use.ActorOrClass == actor.Key.ToString());
             string all = AccessJson.Write(u);
-            Assert.True((before is null ? "Lost " : "NotAssessed NpcPresenceUnread") == $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}", all);
+            Assert.True((before is null ? "Lost " : "NotAssessed ObjectPresenceUnread") == $"{u.Outcome.Kind} {u.Outcome.Reason?.Code}", all);
             // the test scene and the reader name a person each in its own way
             rows.Add(all.Replace($"{actor.Key} ({actor.Key})", actor.Key.ToString()));
             if (before is null) continue;
-            Assert.Contains("is there when the room loads is not known", u.Outcome.Reason!.Sentence);
-            Assert.Equal(when != "now", u.Outcome.Reason.Sentence.Contains("before", StringComparison.Ordinal));
+            // one reason: who, the room they start in, the exact switch, in which setup, and why it matters to this use
+            Assert.Empty(u.Outcome.AlsoWithheldBy);
+            var parts = u.Outcome.Reason!.Parts;
+            Assert.Contains(actor.Key.ToString(), parts["object"]); Assert.Contains(hall.EditorId!, parts["place"]); Assert.StartsWith("00DEAD:", parts["switch"]);
+            Assert.Equal(when == "now" ? "in this load order" : "in the setup this load order is compared with", parts["setup"]);
+            Assert.Contains("is there when that room loads is not known", u.Outcome.Reason.Sentence);
             Assert.DoesNotContain("kind", u.Outcome.Reason.Sentence);
             Assert.Empty(u.Repairs);
         }

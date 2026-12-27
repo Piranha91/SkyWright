@@ -1081,8 +1081,13 @@ public class AccessSavedRunTests
         Assert.True(first.Ran.Of(first.Hall).Saved);
         Assert.NotEqual(first.Row, then.Row);
         // what the comparison with the earlier setup says of the NPC there: with the one thing not so, and with nothing changed
-        static (string?, string?) Before(string row) => AccessJson.Read<AccessUseResult>(row).Comparisons[0].Open is { } open ? (open.Code.ToString(), open.Parts.GetValueOrDefault("what")) : (null, null);
-        (string?, string?) said = what switch { "presence" => ("NpcPresenceUnread", null), "kind" => ("NpcNoPersonBefore", "an actor whose kind is not read"), _ => ("NpcNoPersonBefore", "dead when the room loads") };
+        // (whether the NPC was there is the first reason of the use, before the room of theirs that was not read)
+        (string?, string?) Before(string row)
+        {
+            var u = AccessJson.Read<AccessUseResult>(row);
+            return what == "presence" ? (u.Outcome.Reason?.Code.ToString(), u.Outcome.Reason?.Parts.GetValueOrDefault("setup")) : u.Comparisons[0].Open is { } open ? (open.Code.ToString(), open.Parts.GetValueOrDefault("what")) : (null, null);
+        }
+        (string?, string?) said = what switch { "presence" => ("ObjectPresenceUnread", "in the setup this load order is compared with"), "kind" => ("NpcNoPersonBefore", "an actor whose kind is not read"), _ => ("NpcNoPersonBefore", "dead when the room loads") };
         Assert.Equal(said, Before(knownFirst ? then.Row : first.Row));
         Assert.NotEqual(said, Before(knownFirst ? first.Row : then.Row));
         Assert.False(then.Ran.Of(then.Hall).Reused, "Hall's saved result was used after who its NPC was in the earlier setup had changed");

@@ -615,9 +615,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         : !a.KnownNpc ? "an actor whose kind is not read" : null;
 
     /// <summary>Why nothing is measured of a use named for one actor whose presence in a setup is not read, given the setup in words (null: of the
-    /// setup that is judged); null where it is read.</summary>
+    /// setup that is judged); null where it is read, and where the setup itself says that it does not decide it: then the use is measured as far as it goes, and <see cref="Undecided"/> names the NPC, where it
+    /// starts and the exact switch, beside whatever else withholds the use.</summary>
     static Func<string?, NotAssessedReason>? PresenceUnread(IAccessArmView view, AccessCandidateUse c, IReadOnlyList<AccessUseActor>? actors) =>
-        AccessActors.IsToken(c.Use.ActorOrClass) || actors is not [{ PresenceUnread: true } a] || view.CellOf(a.Actor) is not { } room ? null
+        AccessActors.IsToken(c.Use.ActorOrClass) || actors is not [{ PresenceUnread: true } a] || view.AtLoad(a.Actor) == AccessAtLoad.NotDecided || view.CellOf(a.Actor) is not { } room ? null
             : setup => NotAssessedReason.Of(NotAssessedCode.NpcPresenceUnread, [("actor", view.Name(a.Actor)), ("start", view.Place(room)), ("target", FormKey.TryFactory(c.Use.Target, out var t) ? view.Name(t) : c.Use.Target),
                 .. setup is null ? Array.Empty<(string, string)>() : [("setup", setup)]]);
 
