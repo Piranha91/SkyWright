@@ -20,6 +20,29 @@ public class AccessMemberTests
         return (Assert.Single(r.Members, m => m.Identity == id), r.Rows[id], Assert.Single(r.Warnings));
     }
 
+    /// <summary>Two chairs that read the same, each lost to two changes, either of which clears it or only both together. In one row of the first chair its plugin's name is written in another case: it is still one interaction, counted and
+    /// listed once, and the second chair is another one, though its line reads the same.</summary>
+    [Theory]
+    [InlineData(false, 1)] [InlineData(true, 2)]
+    public void One_interaction_under_two_changes_is_one_in_any_case_of_its_plugin_and_two_that_read_the_same_are_two(bool together, int warnings)
+    {
+        AccessUse one = Npc("000A01"), two = Npc("000A02"), cased = one with { Target = "000A01:CHAIRS.esp" };
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { ["000C01:Chairs.esp"] = new("Dengeir's Hall", null), [one.Target] = new("Noble Chair", null), [two.Target] = new("Noble Chair", null) });
+        Rep[] reps = together ? [new Rep([Hall, Box], Needed: [Hall, Box])] : [R(Hall), R(Box)];
+        var scan = Npcs().Lost(one, reps).Lost(two, reps).Build();
+        var before = AccessJoin.Join(Receipt(scan), Receipt(Players().Build()), [], names); Assert.Equal((warnings, 4), (before.Warnings.Count, before.Rows.Count));
+        before = before with { Rows = [.. before.Rows.Select(r => r.Use.Equals(one) && r.Cause == Box.Cause ? r with { Use = cased, Identity = AccessIdentity.Row(cased, r.Cause) } : r)] };
+        Assert.Equal(1, before.Rows.Count(r => r.Identity.Contains("CHAIRS.esp", StringComparison.Ordinal)));
+        var r = AccessRecheck.Of(before, scan, Players().Build(), names);
+        Assert.All(r.Warnings, w => Assert.Equal((0, 2, 0), (w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured)));
+        const string line = "Still blocked: NPCs' walk to Noble Chair in Dengeir's Hall is blocked.";
+        // as a recheck was saved before it kept the warning and the reference: nothing in the words tells the two chairs apart
+        var older = r with { Members = [.. r.Members.Select(m => m with { FindingId = null, Reference = null, Identity = m.Identity.Replace("CHAIRS.esp", "CHAIRS.ESP") })] }; Assert.Equal((4, 1), (older.Members.Count, older.Members.Count(m => m.Identity.Contains("CHAIRS.ESP", StringComparison.Ordinal))));
+        Assert.Equal([line, line], AccessObjects.Rechecked(older, null));
+        // no whole identity: nothing shows that two lines are about one interaction, so each stays
+        Assert.Equal([line, line, line, line], AccessObjects.Rechecked(older with { Members = [.. older.Members.Select(m => m with { Identity = m.Identity.Replace("|", "/") })] }, null));
+    }
+
     /// <summary>A form key, or the six or eight digits of one.</summary>
     internal const string AnId = "[0-9A-Fa-f]{6}";
 

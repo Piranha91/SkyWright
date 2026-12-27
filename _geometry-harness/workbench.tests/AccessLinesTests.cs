@@ -105,6 +105,30 @@ public class AccessLinesTests
         Assert.Equal(wall, lines.Where(l => l.Finding == Id(AccessSaved.Wall)).Select(l => l.Text)); Assert.Equal(box, lines.Where(l => l.Finding == Id(AccessSaved.BoxA)).Select(l => l.Text));
     }
 
+    /// <summary>Three chairs of one name, two behind a wall and one behind a box, and a bench out of reach with no change found. A recheck saved before it kept which warning an interaction belongs to, and what tells two of one name
+    /// apart, says over its lines that this was not saved, and every interaction still has its line; one saved now lists only the bench there, as in no warning.</summary>
+    [Fact]
+    public void An_older_recheck_says_that_which_warning_an_interaction_belongs_to_was_not_saved()
+    {
+        var chairs = Enumerable.Range(1, 3).Select(i => ResultBuilder.Npc($"000A0{i}")).ToArray(); var bench = ResultBuilder.Npc("000A09");
+        var names = new AccessNames(chairs.Select(c => (c.Target, "Noble Chair")).Append((bench.Target, "Bench")).Append((AccessSaved.Hall, "Great Hall")).ToDictionary(x => x.Item1, x => new AccessNamed(x.Item2, null)));
+        var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        AccessCheckFile Later(Func<ResultBuilder, ResultBuilder> of) => AccessSaved.File(AccessCheckKind.NpcAccess, of(new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config())).Build());
+        var saved = AccessJoinStep.Make(Later(b => b.Lost(chairs[0], new Rep([AccessSaved.Wall])).Lost(chairs[1], new Rep([AccessSaved.Wall])).Lost(chairs[2], new Rep([AccessSaved.BoxA])).Lost(bench)), player, [], names);
+        string now = AccessJoinFile.WriteRecheck(AccessJoinStep.Recheck(AccessJoinFile.Write(saved), Later(b => b.Lost(chairs[2], new Rep([AccessSaved.BoxA])).Accessible(bench)), player, names: names).Saved!);
+        var older = System.Text.Json.Nodes.JsonNode.Parse(now)!; foreach (var m in older["recheck"]!["members"]!.AsArray()) { m!.AsObject().Remove("findingId"); m.AsObject().Remove("reference"); }
+        var view = AccessRows.Of(saved); int before = AccessLines.Of(view, Nothing).Count;
+        string[] Lines(string file) => [.. AccessLines.Of(view with { Recheck = AccessJoinFile.ReadRecheck(file)!.Recheck }, Nothing).Skip(before).Select(l => l.Text)];
+        const string none = "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.", blocked = "Still blocked: NPCs' walk to Noble Chair in Great Hall is blocked.", clear = "NPCs can walk to Bench in Great Hall again.";
+        Assert.Equal(["This recheck was saved without a record of which warning each interaction belongs to, so they are listed together here.", none, none, blocked, clear], Lines(older.ToJsonString()).Skip(2));
+        // and where a line does not say which interaction it is about either, it is never taken for another that reads the same
+        foreach (var m in older["recheck"]!["members"]!.AsArray().Take(2)) m!["identity"] = "NPC-ACCESS";
+        var unknown = Lines(older.ToJsonString());
+        Assert.Equal("This recheck was saved without a full record of which interaction some of its lines are about, so each of those has its own line here, and two of them may be about the same interaction.", unknown[0]);
+        Assert.Equal(["This recheck was saved without a record of which warning each interaction belongs to, so they are listed together here.", none, none, blocked, clear], unknown.Skip(3));
+        Assert.Equal(["This interaction was in no warning.", clear], Lines(now).TakeLast(2)); Assert.DoesNotContain(Lines(now), t => t.StartsWith("This recheck was saved", StringComparison.Ordinal));
+    }
+
     /// <summary>Two chairs of one name, each behind a box of its own and both behind one wall, so the wall's removal is part of both repairs. The later scan finds the first blocked by the wall alone and holds nothing for the
     /// second: under the wall both are listed, and under each box only its own chair, so it can be read which chair is still blocked and which has no result.</summary>
     [Fact]
@@ -361,7 +385,7 @@ public class AccessLinesTests
         "It is not counted as a warning", "No warning lists", "counted under other checks", "with no single change found",
         "outside this filter", "was measured clear for", "could not be settled", "can walk to", "The player can reach", "Still blocked",
         "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use", "no longer there for",
-        "any of these interactions", "all of these interactions", "Neither interaction is settled", "interactions is settled", "may still block", "not shown to block", "without proof that the earlier change", "has no result for", "approaches are clear", "This is so for", "is listed with it", "are listed with them", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
+        "any of these interactions", "all of these interactions", "Neither interaction is settled", "interactions is settled", "may still block", "not shown to block", "without proof that the earlier change", "has no result for", "approaches are clear", "was saved without a record", "was saved without a full record", "was in no warning", "were in no warning", "This is so for", "is listed with it", "are listed with them", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
         "one check only", "Neither access check", "warning about the same broken connection", "Whether this is the same problem as",
     ];
 

@@ -30,9 +30,25 @@ public static class AccessObjects
     /// <summary>One interaction of a recheck: its sentence, and after it what tells it from another that reads the same.</summary>
     public static string Rechecked(AccessMemberRecheck m) => m.Reference is { } id ? $"{m.Words} ({id})" : m.Words;
 
-    /// <summary>The interactions of one earlier warning at a recheck, or of none (null), each with its line: two that differ in nothing a modder can see are one line.</summary>
+    /// <summary>The interactions of one earlier warning at a recheck, or of none (null), each with its line. One interaction that says the same for two changes is listed once; two that read the same are two lines, and so is every one whose record does not say which interaction it is.</summary>
     public static IReadOnlyList<string> Rechecked(AccessRecheckResult r, string? finding) =>
-        r.Members.Where(m => finding is null ? r.Warnings.All(w => w.FindingId != m.FindingId) : m.FindingId == finding).Select(Rechecked).Distinct(StringComparer.Ordinal).ToList();
+        r.Members.Where(m => finding is null ? r.Warnings.All(w => w.FindingId != m.FindingId) : m.FindingId == finding)
+            .Select((m, i) => (At: i, Use: AccessIdentity.UseOf(m.Identity), Words: Rechecked(m))).GroupBy(x => x.Use ?? "", AccessIdentity.Same)
+            // one interaction may say two things for its two changes; the case of a plugin's name is no difference
+            .SelectMany(g => g.Key.Length == 0 ? g : g.DistinctBy(x => x.Words, StringComparer.OrdinalIgnoreCase)).OrderBy(x => x.At).Select(x => x.Words).ToList();
+
+    /// <summary>What stands over a recheck that holds lines whose record does not say which interaction they are about, or null.</summary>
+    public static string? WithoutIdentity(AccessRecheckResult r) => r.Members.Any(m => AccessIdentity.UseOf(m.Identity) is null)
+        ? "This recheck was saved without a full record of which interaction some of its lines are about, so each of those has its own line here, and two of them may be about the same interaction." : null;
+
+    /// <summary>What stands over the interactions of a recheck that are under none of its warnings: that they were in none, or that the recheck was saved before it kept which warning each belongs to. Null: there are none.</summary>
+    public static string? WithoutWarning(AccessRecheckResult r) => Rechecked(r, null).Count switch
+    {
+        0 => null,
+        _ when r.Warnings.Count > 0 && r.Members.All(m => m.FindingId is null) => "This recheck was saved without a record of which warning each interaction belongs to, so they are listed together here.",
+        1 => "This interaction was in no warning.",
+        _ => "These interactions were in no warning.",
+    };
 
     static string Id(string key) => AccessNames.Reference(key) is { } id ? $" ({id})" : "";
 }

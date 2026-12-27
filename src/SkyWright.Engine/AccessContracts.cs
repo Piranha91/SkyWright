@@ -157,6 +157,9 @@ public static class AccessIdentity
     /// is isolated (written <see cref="UnknownCause"/>). The word "unknown" itself is refused as a cause.</summary>
     public static string Row(AccessUse use, string? cause) => Use(use) + "|" + (cause is null ? UnknownCause : Cause(cause));
 
+    /// <summary>The use key a row identity (<see cref="Row"/>) begins with, everything before its last slot, the cause; null when the text is no whole row identity (by <see cref="Same"/>, which also compares two of them: a plugin spelled as another load order spelled it is no fault).</summary>
+    public static string? UseOf(string row) => row.Count(c => c == '|') == 5 && SameIdentity.Whole.IsMatch(row) ? row[..row.LastIndexOf('|')] : null;
+
     static string Cause(string cause)
     {
         if (!cause.StartsWith(MeshCausePrefix, StringComparison.Ordinal)) return Key(cause, "cause");
@@ -172,7 +175,7 @@ public static class AccessIdentity
 
     sealed class SameIdentity : IEqualityComparer<string>
     {
-        static readonly System.Text.RegularExpressions.Regex Whole = new(
+        internal static readonly System.Text.RegularExpressions.Regex Whole = new(
             @"^(NPC-ACCESS|PLAYER-ACCESS)\|[a-z]+\|[0-9A-F]{6}:[^|:]+\|(player|npcs-in-room|[0-9A-F]{6}:[^|:]+)\|(-|[0-9A-F]{6}:[^|:]+)(\|(unknown|mesh:[^|]+|[0-9A-F]{6}:[^|:]+))?$",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         public bool Equals(string? a, string? b) =>
