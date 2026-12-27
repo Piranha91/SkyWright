@@ -128,6 +128,41 @@ public class AccessMemberTests
         Assert.Equal(warning, w.Words); Assert.Equal(member, m.Words);
     }
 
+    /// <summary>Interactions of one warning that read the same are one answer with their number, counted by what they are; those that are missing and those that are blocked stay apart, and the three answers a warning gives are three
+    /// different ones. Each interaction still has its own line and reference.</summary>
+    [Theory]
+    [InlineData("four chairs missing", "Narrow Halls' navmesh edit may still block these interactions. None of the 4 interactions is settled. "
+                + "The later scan has no result for 4 objects named Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open.")]
+    [InlineData("four guards at one chair missing", "Narrow Halls' navmesh edit may still block these interactions. None of the 4 interactions is settled. "
+                + "The later scan has no result for 4 NPCs named Guard at Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open.")]
+    [InlineData("two packages at each of two chairs missing", "Narrow Halls' navmesh edit may still block these interactions. None of the 4 interactions is settled. "
+                + "The later scan has no result for 4 interactions with 2 objects named Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open.")]
+    [InlineData("two blocked, two missing", "Narrow Halls' navmesh edit still blocks 2 of these 4 interactions and may still block 2 more. Of 4 interactions, 2 are still blocked and 2 are not settled. "
+                + "Still blocked: NPCs' walk to Noble Chair in Dengeir's Hall is blocked. This is so for 2 objects named Noble Chair in Dengeir's Hall. "
+                + "The later scan has no result for 2 objects named Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open.")]
+    [InlineData("four chairs and three others missing", "Narrow Halls' navmesh edit may still block these interactions. None of the 7 interactions is settled. "
+                + "The later scan has no result for 4 objects named Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open. "
+                + "The later scan holds no result for Bench in Dengeir's Hall, which does not show that its approach was cleared. The later scan holds no result for Stool in Dengeir's Hall, which does not show that its approach was cleared. "
+                + "The reason for 1 more interaction is listed with it.")]
+    public void Interactions_that_read_the_same_are_one_answer_with_their_number(string what, string said)
+    {
+        AccessUse Guard(int chair, int npc, int package) => new(AccessCheckKind.NpcAccess, "sit", $"000A0{chair}:Chairs.esp", $"000E0{npc}:People.esp", $"000F0{package}:People.esp");
+        AccessUse[] uses = what switch
+        {
+            "four guards at one chair missing" => [.. Enumerable.Range(1, 4).Select(i => Guard(1, i, 1))],
+            "two packages at each of two chairs missing" => [Guard(1, 1, 1), Guard(1, 1, 2), Guard(2, 1, 1), Guard(2, 1, 2)],
+            "four chairs and three others missing" => [.. Enumerable.Range(1, 7).Select(i => Npc($"000A0{i}"))], _ => [.. Enumerable.Range(1, 4).Select(i => Npc($"000A0{i}"))],
+        };
+        var names = new AccessNames(new[] { ("000C01:Chairs.esp", "Dengeir's Hall"), ("000A01:Chairs.esp", "Noble Chair"), ("000A02:Chairs.esp", "Noble Chair"), ("000A03:Chairs.esp", "Noble Chair"), ("000A04:Chairs.esp", "Noble Chair"),
+                                            ("000A05:Chairs.esp", "Bench"), ("000A06:Chairs.esp", "Stool"), ("000A07:Chairs.esp", "Throne"), ("000E01:People.esp", "Guard"), ("000E02:People.esp", "Guard"), ("000E03:People.esp", "Guard"),
+                                            ("000E04:People.esp", "Guard") }.ToDictionary(x => x.Item1, x => new AccessNamed(x.Item2, null)), new Dictionary<string, string> { ["Strip.esp"] = "Narrow Halls" });
+        var was = Npcs(); foreach (var u in uses) was.Lost(u, R(Hall));
+        var after = Npcs(); if (what == "two blocked, two missing") after.Lost(uses[0], R(Hall)).Lost(uses[1], R(Hall));
+        var r = AccessRecheck.Of(AccessJoin.Join(Receipt(was.Build()), Receipt(Players().Build()), [], names), after.Build(), null, names);
+        Assert.Equal(said, Assert.Single(r.Warnings).Words);
+        Assert.Equal(uses.Length, r.Members.Select(m => m.Words + Beside(m)).Distinct().Count());
+    }
+
     /// <summary>Two chairs the one edit had blocked, both blocked now, only the first shown to be by that edit: the warning says the edit is proved for one and open for the other, and gives both reasons.</summary>
     [Fact]
     public void A_later_failure_that_does_not_show_the_earlier_change_is_counted_apart_from_a_proved_one()

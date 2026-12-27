@@ -97,7 +97,7 @@ public class AccessLinesTests
         var lines = AccessLines.Of(view with { Recheck = recheck }, Nothing).Skip(before).ToList();
         string Id(RepairUnit u) => Assert.Single(saved.Join.Warnings, w => w.Units.Any(x => x.Identity == u.Identity)).FindingId;
         const string none = "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.", blocked = "Still blocked: NPCs' walk to Noble Chair in Great Hall is blocked.";
-        string[] wall = ["An object from Wall.esp added by Wall.esp may still block these interactions. None of the 4 interactions is settled. " + none + " " + none + " " + none + " And 1 more did not come back; it is listed with its reason.",
+        string[] wall = ["An object from Wall.esp added by Wall.esp may still block these interactions. None of the 4 interactions is settled. The later scan has no result for 4 objects named Noble Chair in Great Hall. Whether the approaches are clear is still open.",
                          none + " (reference 00000A01 in Chairs.esp)", none + " (reference 00000A02 in Chairs.esp)", none + " (reference 00000A03 in Chairs.esp)", none + " (reference 00000A04 in Chairs.esp)"],
                  box = ["An object from Boxes.esp added by Boxes.esp still blocks 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is still blocked. " + blocked,
                         blocked + " (reference 00000A05 in Chairs.esp)", "NPCs can walk to Noble Chair in Great Hall again. (reference 00000A06 in Chairs.esp)"];
@@ -361,7 +361,7 @@ public class AccessLinesTests
         "It is not counted as a warning", "No warning lists", "counted under other checks", "with no single change found",
         "outside this filter", "was measured clear for", "could not be settled", "can walk to", "The player can reach", "Still blocked",
         "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use", "no longer there for",
-        "any of these interactions", "all of these interactions", "Neither interaction is settled", "interactions is settled", "may still block", "not shown to block", "without proof that the earlier change", "did not come back", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
+        "any of these interactions", "all of these interactions", "Neither interaction is settled", "interactions is settled", "may still block", "not shown to block", "without proof that the earlier change", "has no result for", "approaches are clear", "This is so for", "is listed with it", "are listed with them", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
         "one check only", "Neither access check", "warning about the same broken connection", "Whether this is the same problem as",
     ];
 

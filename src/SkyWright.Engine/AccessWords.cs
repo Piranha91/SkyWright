@@ -417,7 +417,7 @@ public sealed class AccessWords
                 return status.Cause == CauseStatus.Cleared ? $"The earlier change no longer blocks {at}, but another one does: {today}{cause}"
                      : today == before ? $"Still blocked: {before}{cause}" : $"Still blocked, now at another step: {today} Before: {before}{cause}";
             case AccessMemberState.NoLongerPresent: return $"{Cap(place)} is {(sayWho ? $"no longer there for {Who(row.Use)} to use" : "no longer there to use")} in the same way: {Sentence(status.UseWhy!)}{(row.LikelyOnly is null ? "" : " " + AccessRecheck.NeverConfirmed)}";
-            case AccessMemberState.MissingFromLaterScan: return $"The later scan holds no result for {at}, which does not show that its approach was cleared.{(otherPackage ? " " + AccessRecheck.OtherPackage : "")}";
+            case AccessMemberState.MissingFromLaterScan: return $"{NoResult(at)}{(otherPackage ? " " + AccessRecheck.OtherPackage : "")}";
             default:
                 string cleared = status.Cause == CauseStatus.Cleared ? "The earlier change no longer blocks it. " : "";
                 return $"{Cap(at)} was not measured to the end this time. {cleared}{Sentence(status.UseWhy ?? notUsed ?? "The later result gives no reason, so whether the approach is clear is still open.")}{cause}";
@@ -429,8 +429,9 @@ public sealed class AccessWords
     /// <summary>One earlier warning at a recheck: what is known of its change, what became of its interactions, and the first of those not clear again with their reasons. The change is said to block still only the
     /// interactions it was proved to block again; one with neither that proof nor a measured clearance it may still block, and an interaction whose object is gone shows nothing of it either way.</summary>
     /// <param name="blocking">The changes proved to block again.</param>
+    /// <param name="notClear">The interactions that are not clear again, each once, with its answer and whether that says whose it is.</param>
     /// <param name="uses">Each interaction of the warning, once: what became of it, and what is known of the warning's change for it (null: the change was never proved for it).</param>
-    public string Rechecked(AccessFinding f, bool cleared, IReadOnlyList<RepairUnit> blocking, IReadOnlyList<(UseStatus State, CauseStatus? Change)> uses, IReadOnlyList<string> notBack)
+    public string Rechecked(AccessFinding f, bool cleared, IReadOnlyList<RepairUnit> blocking, IReadOnlyList<(UseStatus State, CauseStatus? Change)> uses, IReadOnlyList<(AccessRow Row, AccessMemberRecheck Answer, bool SayWho)> notClear)
     {
         var still = blocking.Count > 0 && blocking.Count < f.Units.Count ? blocking : f.Units;
         string change = still == f.Units && f.Words is { } w ? w.Change : Cap(And(still.Select(Change).ToList())), blocks = still.Count > 1 ? "block" : "blocks";
@@ -440,8 +441,33 @@ public sealed class AccessWords
                     : blocked > 0 ? $"{change} still {blocks} {These(blocked, "all of these interactions")}{(open > 0 ? $" and may still block {open} more" : "")}."
                     : open > 0 ? $"{change} may still block {These(open, "these interactions")}."
                     : $"{change} {(still.Count > 1 ? "are" : "is")} not shown to block {These(uses.Count, "any of these interactions")} now.";
-        return lead + Became(uses) + string.Concat(notBack.Take(NamedAtMost).Select(x => " " + x))
-             + (notBack.Count - NamedAtMost is > 0 and var more ? $" And {more} more did not come back; {(more == 1 ? "it" : "each")} is listed with its reason." : "");
+        // interactions that read the same are one answer with their number, and only then is it counted how many answers are given here
+        var said = notClear.GroupBy(x => (x.Answer.State, x.Answer.Words)).Select(g => g.ToList()).ToList();
+        int more = said.Skip(NamedAtMost).Sum(g => g.Count);
+        return lead + Became(uses) + string.Concat(said.Take(NamedAtMost).Select(g => " " + Answer(g)))
+             + (more == 0 ? "" : more == 1 ? " The reason for 1 more interaction is listed with it." : $" The reasons for {more} more interactions are listed with them.");
+    }
+
+    /// <summary>The answer of interactions that read the same, said once: one alone in its own sentence, several with how many there are of what.</summary>
+    string Answer(IReadOnlyList<(AccessRow Row, AccessMemberRecheck Answer, bool SayWho)> same)
+    {
+        var (row, answer, sayWho) = same[0];
+        if (same.Count == 1) return answer.Words;
+        string all = Several(same.Select(x => x.Row).ToList(), sayWho);
+        return answer.State == AccessMemberState.MissingFromLaterScan && answer.Words == NoResult(sayWho ? $"{Who(row.Use)} at {At(row.Use, row.Cell)}" : At(row.Use, row.Cell))
+            ? $"The later scan has no result for {all}. Whether the approaches are clear is still open." : $"{answer.Words} This is so for {all}.";
+    }
+
+    static string NoResult(string at) => $"The later scan holds no result for {at}, which does not show that its approach was cleared.";
+
+    /// <summary>Interactions that read the same, by number: so many objects only where each is with an object of its own, so many NPCs where they are different ones at one object, and interactions otherwise.</summary>
+    string Several(IReadOnlyList<AccessRow> rows, bool sayWho)
+    {
+        static string Many(int n, string one, string name) => name.StartsWith("an " + one, StringComparison.Ordinal) ? $"{n} {one}s{name[("an " + one).Length..]}" : $"{n} {one}s named {name}";
+        var use = rows[0].Use; string who = Who(use), at = At(use, rows[0].Cell);
+        int objects = rows.Select(r => r.Use.Target.Trim()).Distinct(AccessIdentity.Same).Count(), npcs = rows.Select(r => r.Use.ActorOrClass.Trim()).Distinct(AccessIdentity.Same).Count();
+        if (objects > 1) at = Many(objects, "object", at);
+        return objects == rows.Count ? sayWho ? $"{who} at {at}" : at : objects == 1 && npcs == rows.Count ? $"{Many(npcs, "NPC", who)} at {at}" : $"{rows.Count} interactions {(sayWho ? $"of {who} " : "")}with {at}";
     }
 
     /// <summary>What became of a warning's interactions, each counted once; one still blocked is told apart by whether the warning's change was proved to do it. One alone that is not clear again has its own sentence.</summary>
