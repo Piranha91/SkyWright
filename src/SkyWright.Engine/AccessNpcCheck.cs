@@ -1123,9 +1123,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var reached = new Dictionary<string, List<IReadOnlySet<int>>>(StringComparer.Ordinal);
         var ways = new List<(string From, IReadOnlyList<int> Before, string To)>();
         var through = new List<(string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)>();
-        _followed = new(reached, ways) { Through = through, Arrived = arrived };
+        var by = new List<int>(); int? gets = null, comes = null;
+        _followed = new(reached, ways) { Through = through, By = by, Arrived = arrived };
         bool Got(string cell, int x) => reached.TryGetValue(cell, out var l) && l.Any(s => s.Contains(x));
-        var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
+        var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples, int By)>();
         var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
         var unread = new List<(FormKey Door, string Cell)>();
         var outdoors = new List<(FormKey Door, string Cell)>();
@@ -1133,19 +1134,20 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // which rooms a walk on to the target may pass, and which unread rooms may let one in to them, by the records' doors alone: no other
         // room's ground is built for the question
         var doors = DoorsTo(arm, view, targetCell);
-        void Arrive(string cell, IReadOnlyList<int> samples, int depth)
+        void Arrive(string cell, IReadOnlyList<int> samples, int depth, int door)
         {
             (arrived.TryGetValue(cell, out var a) ? a : arrived[cell] = new HashSet<int>()).UnionWith(samples);
-            queue.Enqueue((cell, depth, samples));
+            queue.Enqueue((cell, depth, samples, door));
         }
-        Arrive(actorCell, g0.StartAt(V(r0.Position), pass), 0);
+        Arrive(actorCell, g0.StartAt(V(r0.Position), pass), 0, -1);
         while (queue.Count > 0)
         {
-            var (cell, depth, samples) = queue.Dequeue();
+            var (cell, depth, samples, came) = queue.Dequeue();
             var known = reached.TryGetValue(cell, out var k) ? k : reached[cell] = new();
             if (samples.All(x => Got(cell, x))) continue;
             var g = Ground(arm, cell, h)!;
             var earlier = known.ToArray(); var now = g.Reach(samples, pass);
+            if (cell == targetCell && came >= 0) { comes ??= came; if (usePoint is not null && now.Any(usePoint)) gets ??= came; }
             bool Fresh(int x) => now.Contains(x) && !earlier.Any(s => s.Contains(x));
             known.Add(now);
             foreach (var d in g.Scene.LoadDoors)
@@ -1170,11 +1172,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     noStart.Add((door, there, V(d.Arrival)));
                 if (arrival.Count == 0) continue;
                 ways.Add((cell, g.BeforeDoor(door, here, pass).Where(now.Contains).ToList(), there));
-                through.Add((cell, door, here, there, V(d.Arrival)));
+                through.Add((cell, door, here, there, V(d.Arrival))); by.Add(came);
                 if (depth + 1 > input.Limits.DoorFollowDepth) beyond.Add((there, arrival));
-                else Arrive(there, arrival, depth + 1);
+                else Arrive(there, arrival, depth + 1, through.Count - 1);
             }
         }
+        _followed = _followed with { Gets = gets ?? comes };
         var stop = beyond.FirstOrDefault(b => b.Samples.Any(x => !Got(b.Cell, x)));
         var stopped = stop.Cell is null ? null
             : NotAssessedReason.Of(NotAssessedCode.DoorFollowDepth, ("place", view.Name(FormKey.Factory(stop.Cell))),
@@ -1456,14 +1459,11 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         string who = view.Name(actor), home = view.CellOf(actor)!;
         var none = NotAssessedReason.Of(NotAssessedCode.NpcRouteNotFound, ("actor", who), ("start", view.Place(home)), ("place", view.Place(cell)), ("target", targetName));
         if (!_legs.TryGetValue((arm, use.ToString(), AccessPass.Strict), out var strict) || !_legs.TryGetValue((arm, use.ToString(), AccessPass.Generous), out var wide)) return none;
-        // the generous way with the fewest doors, in the order they were found
-        var by = new Dictionary<string, (string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)>(StringComparer.Ordinal);
-        var next = new Queue<string>([home]);
-        while (next.TryDequeue(out var at) && !by.ContainsKey(cell))
-            foreach (var t in wide.Way.Through.Where(t => t.Cell == at && t.To != home && !by.ContainsKey(t.To))) { by[t.To] = t; next.Enqueue(t.To); }
-        if (!by.ContainsKey(cell)) return none;
+        // the doors of the generous walk that gets there, each the one the walk had come in by, back to its start: two doors into one room can
+        // lead into parts of it that do not join
+        if (wide.Way.Gets is not { } last) return none;
         var way = new List<(string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)>();
-        for (var at = cell; at != home; at = way[^1].Cell) way.Add(by[at]);
+        for (int at = last; at >= 0; at = wide.Way.By[at]) way.Add(wide.Way.Through[at]);
         way.Reverse();
         var leg = way.FirstOrDefault(t => !strict.Way.Through.Any(s => s.Cell == t.Cell && s.Door == t.Door));
         if (leg.Cell is null) return none;

@@ -24,6 +24,10 @@ sealed partial class NpcAccessRun
     {
         /// <summary>Each door the walk goes through: its room, the place an NPC comes to it at, and where it comes out.</summary>
         public IReadOnlyList<(string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)> Through { get; init; } = [];
+        /// <summary>For each door of <see cref="Through"/>, the one of them by which the walk had come to it (-1: from its start). A room can be come into more than once, in parts that do not join.</summary>
+        public IReadOnlyList<int> By { get; init; } = [];
+        /// <summary>The door by which it first comes to the use's own place, in the order of the fewest doors, else first into the target's room; null where it does not come into that room by a door.</summary>
+        public int? Gets { get; init; }
         /// <summary>The places it comes into each room at.</summary>
         public IReadOnlyDictionary<string, HashSet<int>> Arrived { get; init; } = new Dictionary<string, HashSet<int>>();
     }

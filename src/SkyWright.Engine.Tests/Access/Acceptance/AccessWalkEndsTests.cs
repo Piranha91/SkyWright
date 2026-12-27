@@ -53,6 +53,43 @@ public class AccessWalkEndsTests
         Assert.Null(AccessWording.Problem(why.Words));
     }
 
+    /// <summary>The room a named NPC gets to and the door named are those of the walk that does get there. Two doors lead from the cellar into the store, one into a part with no way on; or the way leads out of the store and into its
+    /// other part through the attic, where the blocks are. Neither the order of the doors nor the first time a room is come into decides it ("the dead end last" is the control: it was named rightly before).</summary>
+    [Theory]
+    [InlineData("the dead end first")] [InlineData("the dead end last")] [InlineData("the store twice")]
+    public void The_door_named_is_on_the_way_that_gets_there(string how)
+    {
+        using var s = new Scene("Weh" + how.Length + how[^1]); var m = s.F.Master; var hall = s.BuildHall(); var mod = s.F.Plugin("Block");
+        FixtureRoom Room(string name) { var r = s.L(s.F.Room(name)); m.Floor(r, 0, 0, 512, 512); return r; }
+        var cellar = Room("Cellar"); var store = Room("Store"); var attic = Room("Attic"); var into = new Dictionary<FixtureRoom, List<(Vector2 At, FixtureRef Door)>> { [cellar] = [], [store] = [], [attic] = [] };
+        float north = Scene.FacingYaw(new Vector2(0, 1)), south = Scene.FacingYaw(new Vector2(0, -1));
+        // a door on the south side of one room and on the north side of another: the walk goes in at the south and comes out at the north
+        FixtureRef Join(FixtureRoom a, float ax, FixtureRoom b, float bx)
+        {
+            var (here, there) = m.LoadDoors(a, new Vector3(ax, 8, 0), north, new Vector3(ax, 64, 0), b, new Vector3(bx, 504, 0), south, new Vector3(bx, 448, 0));
+            into[a].Add((new Vector2(ax, 32), here)); into[b].Add((new Vector2(bx, 480), there)); return here;
+        }
+        // the store's west part (under 256) has no way on to the hall; its east part has
+        m.Wall(store, new Vector2(256, 0), new Vector2(256, 512));
+        FixtureRef named;
+        if (how == "the store twice")
+        {
+            Join(cellar, 256, store, 96); Join(store, 96, attic, 256); named = Join(attic, 256, store, 416);
+        }
+        else
+        {
+            FixtureRef Dead() => Join(cellar, 160, store, 96); if (how == "the dead end first") Dead(); named = Join(cellar, 352, store, 416); if (how == "the dead end last") Dead();
+        }
+        var (_, exit) = m.LoadDoors(hall, new Vector3(1016, 128, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(960, 128, 0), store, new Vector3(416, 8, 0), north, new Vector3(416, 64, 0)); into[store].Add((new Vector2(416, 32), exit));
+        foreach (var (r, doors) in into) m.Navmesh(r, doors.Aggregate(NavShape.Grid(0, 0, 512, 512, 0, 64), (n, d) => n.DoorAt(d.At, d.Door.Key)));
+        var blocked = how == "the store twice" ? attic : cellar;
+        foreach (int side in new[] { -1, 1 }) mod.Solid(blocked, new Vector3(256 + side * 170, 200, 0), new Vector3(300, 16, 256));
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair); var (npc, _) = s.F.Npc("Guest", chair); var guest = m.Actor(cellar, npc, new Vector3(256, 400, 0));
+        var u = NpcAccessCheck.Run(s.Input(Cal.Test, [m, mod])).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.ActorOrClass == guest.Key.ToString());
+        Assert.Equal(AccessOutcomeKind.NotAssessed, u.Outcome.Kind); string reached = u.Outcome.Reason!.Parts.GetValueOrDefault("reached") ?? "nothing";
+        Assert.EndsWith($" goes on through {s.Name(named)}.", reached, StringComparison.Ordinal); Assert.Contains(blocked.EditorId, reached, StringComparison.Ordinal);
+    }
+
     /// <summary>The step a version lacks is an internal state. It is in no field of the use: not its outcome, not a comparison with an earlier setup, not the counts of the report's page.</summary>
     [Theory]
     [InlineData("stopped in an earlier room", "outcome")] [InlineData("stopped in an earlier room", "comparisons")] [InlineData("stopped in an earlier room", "report counts")]
