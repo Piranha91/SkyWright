@@ -50,10 +50,12 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // height (an NPC at scale 1.3 walked under what stopped the standard one). Where the pass's end is open, or the ends do
         // not speak for this NPC, the strict body has no top (every solid over the way stops it) and the generous body ignores
         // anything whose underside floats above the step it gets up
-        float? end = who.HeadRoomAside ? null : strict ? headRoom?.Strict : headRoom?.Generous;
+        // with the head room left aside only the height between the two ends is: what the row says stops these NPCs still stops both bodies
+        bool certain = strict && !who.HeadRoomAside;
+        float? end = certain ? headRoom?.Strict : headRoom?.Generous;
         bool known = end is not null;
-        float top = known ? end!.Value : strict && !who.HeadRoomAside ? float.PositiveInfinity : stepUp;
-        bool under = !known || (strict ? headRoom!.StrictInclusive : headRoom!.GenerousInclusive);
+        float top = known ? end!.Value : certain ? float.PositiveInfinity : stepUp;
+        bool under = !known || (certain ? headRoom!.StrictInclusive : headRoom!.GenerousInclusive);
         // the opening a body needs comes from the two ends of npc.corridor-gap (the narrowest width walked through every time, the
         // widest refused every time), read for this walk: its trials met the opening on its centre line, which no walk over a
         // raster can state, so for a room the row is open and the generous body needs no width. The strict body never takes an

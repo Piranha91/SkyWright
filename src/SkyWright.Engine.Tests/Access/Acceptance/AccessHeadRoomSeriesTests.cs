@@ -67,7 +67,7 @@ public class AccessHeadRoomSeriesTests
         string? answers = null;
         foreach (bool saved in new[] { false, true })
         {
-            var run = AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = shipped });
+            int read = 0; var run = AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = shipped }, judged: i => { JudgedAs(s, i, who); read++; });
             var room = run.Of(hall.Cell.ToString());
             // a loss is judged again on every scan, because its causes rest on other rooms as well; every other answer is read again
             Assert.Equal(saved && want != "Lost", room.Reused);
@@ -75,10 +75,76 @@ public class AccessHeadRoomSeriesTests
             Assert.Equal(answers ??= AccessSavedRun.Answers(run.Result), AccessSavedRun.Answers(run.Result));
             var u = Assert.Single(run.Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
             Assert.Equal((int?)who.Length, u.SpeaksFor); Assert.Equal(want == "Lost", u.Search is not null);
-            string line = AccessHeadRoomTests.Line(s, u);
+            Assert.Equal(2, read); string line = AccessHeadRoomTests.Line(s, u);
             Assert.True(want == "head room" ? u.Outcome.Reason?.Code == NotAssessedCode.NpcHeadRoomUnmeasured && u.Outcome.Reason.Parts["height"] == underside.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
                                             : u.Outcome.Kind.ToString() == want, $"{(saved ? "read again" : "fresh")}: wanted {want}, got {line}");
         }
+    }
+
+    /// <summary>The bodies the check itself reads for the room's use for any NPC are the ones the case names, in the saved scan and in the fresh one it is
+    /// compared with: a stand-in would answer for someone else.</summary>
+    static void JudgedAs(Scene s, AccessCheckInput judged, params string[] who)
+    {
+        var view = judged.Scenes!.Build(AccessArms.Combined, []).View!;
+        var actors = view.Cells.SelectMany(view.Uses).Single(c => c.Use.Kind == AccessCheckKind.NpcAccess && s.InFocus(c.Use.Target) && AccessActors.IsToken(c.Use.ActorOrClass)).Actors!;
+        Assert.Equal(who.Select(w => Body(w)).Select(b => ((uint?)b.Form, (AccessNpcSex?)b.Sex, (float?)b.Race, (float?)1f, (float?)1f)).Order(),
+                     actors.Select(a => (a.Walking?.Race?.ID, a.Walking?.Sex, a.Walking?.RaceHeight, a.Walking?.OwnHeight, a.Walking?.PlacedScale)).Order());
+    }
+
+    /// <summary>The room's use for any NPC, judged through the reader that takes the NPC's body from its records: an input made without it judges a
+    /// standard Nord man in every NPC's place.</summary>
+    static AccessUseResult Judged(Scene s, FixturePlugin bar, AccessCalibration cal, string who)
+    {
+        using var store = new AccessSavedRunTests.StoreDir(); int read = 0;
+        var u = Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = cal }, judged: i => { JudgedAs(s, i, who); read++; }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        Assert.Equal((int?)1, u.SpeaksFor); Assert.Equal(2, read);
+        return u;
+    }
+
+    [Theory]
+    [InlineData("Orc man", 100, true)] [InlineData("Orc man", 200, true)]
+    [InlineData("Breton woman", 100, true)] [InlineData("Breton woman", 135, true)] [InlineData("Wood Elf man", 131, true)] [InlineData("Nord woman", 130, true)]
+    [InlineData("Breton woman", 136, false)] [InlineData("Nord woman", 131, false)]
+    public void A_height_that_stays_open_hides_no_other_thing_in_the_way(string who, float underside, bool open)
+    {
+        // the shipped file does not settle how near this chair the walking ground must come, so the chair holds the use open by itself
+        var alone = Codes(null); var both = Codes(underside);
+        Assert.True(alone.Count > 0 && !alone.Contains(NotAssessedCode.NpcHeadRoomUnmeasured), "without the beam: " + string.Join(", ", alone));
+        Assert.True(alone.All(both.Contains), $"without the beam {string.Join(", ", alone)}; with it {string.Join(", ", both)}");
+        Assert.True(open == both.Contains(NotAssessedCode.NpcHeadRoomUnmeasured), $"the beam at {underside}: {string.Join(", ", both)}");
+
+        List<NotAssessedCode> Codes(float? beam)
+        {
+            using var s = new Scene("Hsb" + beam + who[..1] + who[^5]);
+            var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+            var (npc, _) = s.F.Npc("Guest"); Dress(s.F.Master, npc, Body(who));
+            s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+            var bar = s.F.Plugin("Bar"); bar.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16));
+            if (beam is { } u) s.L(bar.Solid(hall, new Vector3(500, 256, u), new Vector3(32, 512, 16)), "beam");
+            var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), who).Outcome;
+            return [.. (o.Reason is { } first ? new[] { first.Code } : []).Concat(o.AlsoWithheldBy.Select(w => w.Reason.Code))];
+        }
+    }
+
+    [Theory]
+    [InlineData(100, "one way", "Accessible")] [InlineData(200, "one way", "Accessible")]
+    [InlineData(100, "none", "Accessible")] [InlineData(200, "none", "Accessible")]
+    [InlineData(0, "one beam", "head room")] [InlineData(100, "one beam", "head room")] [InlineData(200, "one beam", "head room")]
+    [InlineData(100, "two beams", "head room")] [InlineData(200, "two beams", "head room")]
+    public void A_low_beam_matters_only_when_it_hangs_over_every_way(int divider, string beams, string want)
+    {
+        // a wall down the middle makes two ways to the chair: 116.9 u beams hang over neither, over one, or over both, as one beam or as two that touch a wall higher than they are
+        using var s = new Scene("Hsw" + divider + beams.Replace(" ", ""));
+        var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest"); Dress(s.F.Master, npc, Body("Breton woman"));
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        var bar = s.F.Plugin("Bar"); bar.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16));
+        if (divider > 0) s.L(bar.Solid(hall, new Vector3(560, 256, 0), new Vector3(320, 32, divider)), "divider");
+        if (beams == "one beam") s.L(bar.Solid(hall, new Vector3(560, 256, 116.9f), new Vector3(32, 512, 16)), "beam");
+        if (beams is "one way" or "two beams") s.L(bar.Solid(hall, new Vector3(560, 120, 116.9f), new Vector3(32, 240, 16)), "beam 1");
+        if (beams == "two beams") s.L(bar.Solid(hall, new Vector3(560, 392, 116.9f), new Vector3(32, 240, 16)), "beam 2");
+        var u = Judged(s, bar, WithShippedHeadRoom(), "Breton woman");
+        Assert.True((u.Outcome.Reason?.Code == NotAssessedCode.NpcHeadRoomUnmeasured ? "head room" : u.Outcome.Kind.ToString()) == want, $"{divider} {beams}: {AccessHeadRoomTests.Line(s, u)}");
     }
 
     [Fact]

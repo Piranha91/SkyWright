@@ -59,7 +59,7 @@ public class AccessS2ReuseTests
     /// <summary>One run over the saved results in <paramref name="store"/>, its key and the ways to its named uses made as the
     /// probe makes them; the answers are a fresh run's whatever was reused.</summary>
     internal static AccessSavedRunTests.Ran Run(Scene s, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessCheckInput>? edit = null,
-                                       string testFile = "test-measured.json")
+                                       string testFile = "test-measured.json", Action<AccessCheckInput>? judged = null)
     {
         var input = s.Input(Cal.Test, order, testFile: testFile);
         var run = AccessSavedRunTests.Go(s, edit?.Invoke(input) ?? input, order, store,
@@ -69,7 +69,7 @@ public class AccessS2ReuseTests
                 var (prev, comb) = source.Pair();
                 var rooms = AccessEvaluatedRooms.Of(new AccessArmDifferences(prev.Side(AccessArms.WithoutSelection), comb.Side(AccessArms.Combined)), AccessLimits.Default.DoorFollowDepth);
                 return (rooms.Ways, rooms.Readable);
-            });
+            }, judged: judged);
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
         return run;
     }

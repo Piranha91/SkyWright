@@ -100,7 +100,8 @@ public class AccessSavedRunTests
     /// the ways to each room's named uses, with the rooms the check reads for the rooms it judges, given by the test. <paramref name="only"/>: the rooms judged (null: every room), here and in the fresh scan.</summary>
     internal static Ran Go(Scene s, AccessCheckInput fixture, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessRunParts> parts,
                            Func<AccessRealScenes, (IReadOnlyDictionary<string, IReadOnlySet<string>>? Ways, Func<IReadOnlySet<string>, IReadOnlySet<string>> Readable)> footprint, bool verify = false,
-                           Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null, IReadOnlySet<string>? only = null, NpcAccessOptions? options = null)
+                           Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null, IReadOnlySet<string>? only = null, NpcAccessOptions? options = null,
+                           Action<AccessCheckInput>? judged = null)
     {
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
@@ -117,7 +118,8 @@ public class AccessSavedRunTests
         var source = Source();
         var (ways, readable) = footprint(source);
         var run = new AccessSavedRun(source, orders, only, parts(fixture), store, verify, ways);
-        var input = fixture with { Scenes = source, Arms = source.Selection };
+        // the inputs the check judges, not the one the test made: the rooms and the bodies in them are read from the plugins here
+        var input = fixture with { Scenes = source, Arms = source.Selection }; judged?.Invoke(input);
         var (result, rooms) = run.Finish(judge =>
         {
             if (fail) throw new IOException("the check failed");
@@ -127,7 +129,8 @@ public class AccessSavedRunTests
             finally { source.Judge = null; }
         });
         var other = Source(); other.Judge = only;
-        string fresh = AccessSavedRun.Answers(NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection }));
+        var again = fixture with { Scenes = other, Arms = other.Selection }; judged?.Invoke(again);
+        string fresh = AccessSavedRun.Answers(NpcAccessCheck.Run(again));
         return new Ran(result, rooms, fresh, run.SaveProblem);
     }
 

@@ -681,7 +681,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (cg.Failed is { } lostAt && cmp.FirstOrDefault(x => x.Verdict == AccessComparisonVerdict.Loss) is { } loss)
             return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, proof!, cg), loss.From, cs, cg);
         if (cg.Failed is null)
-            return Done(headRoomOpen ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp);
+            return Done(headRoomOpen || cs.Why?.Code == NotAssessedCode.NpcHeadRoomUnmeasured ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp);
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
         if (cs.NoPlaceWhy is { } unknown) return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, unknown), prev, cmp);
         // the NPCs that got there before now start where something stands: it is their start that is not settled
@@ -692,8 +692,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             ? said with { Outcome = said.Outcome with { Kind = AccessOutcomeKind.NotAssessed, Step = AccessStep.Start, Reason = never, Mod = null }, Assessment = AccessAssessment.Unassessed } : said;
     }
 
-    /// <summary>What a use is not settled for, where the head room its NPCs need was not measured. Every room has a ceiling, so such a use stops at
-    /// the first solid overhead, however high, and says nothing of what stands in the way further on. The combined setup is walked once more
+    /// <summary>What a use is not settled for, where the head room its NPCs need was not measured, or not at the height that stops them. Without any
+    /// measured height such a use stops at the first solid overhead, however high, and says nothing of what stands in the way further on. The combined setup is walked once more
     /// with the head room left aside: another reason found there is said with the head room, at the step where that walk stops, in the
     /// order of <see cref="NotAssessedOrder"/>. Where that walk gets there, the head room is all that is open.</summary>
     AccessOutcome BesidesHeadRoom(AccessCandidateUse c, NpcStepResult cs)
