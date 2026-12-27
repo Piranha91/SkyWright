@@ -2167,6 +2167,17 @@ public sealed class AccessNpcGround
     /// whether or not the raster put a sample in it (turn 7 ruling 4: a strip narrower than a raster square is still navmesh).</summary>
     public bool GroundUnder(Vector3 p) => Underfoot(p).Tris.Count > 0;
 
+    /// <summary>The navmesh over or under <paramref name="p"/> at any height, nearest to its height first: how far over it lies (under it where negative)
+    /// and whose record it is. Two where one lies as far over the place as another under it; none where no triangle holds the point in plan.</summary>
+    public IReadOnlyList<(float Over, string Plugin)> NavmeshOverOrUnder(Vector3 p)
+    {
+        var holds = _stored.Keys.Where(t => Inside(_stored[t], p.X, p.Y)).Select(t => (T: t, Over: HeightIn(t, p.X, p.Y) - p.Z))
+            .OrderBy(x => MathF.Abs(x.Over)).ThenBy(x => x.T.Mesh.ToString(), StringComparer.Ordinal).ThenBy(x => x.T.Index).ToList();
+        if (holds.Count == 0) return [];
+        var near = holds[0]; int other = holds.FindIndex(x => MathF.Abs(x.Over + near.Over) < 0.01f && x.Over * near.Over < 0);
+        return other < 0 ? [(near.Over, PluginOf(near.T))] : [(near.Over, PluginOf(near.T)), (holds[other].Over, PluginOf(holds[other].T))];
+    }
+
     /// <summary>The navmesh triangles a body at <paramref name="p"/> stands on, one list for every question about a start there (plan 13.232): every
     /// stored triangle that holds the point in plan at the height of the one nearest to it, within four raster squares. Two records that hold the
     /// same triangle are both in it; neither is picked by the order they are read in, and nothing links them. Where one floor lies as far above the

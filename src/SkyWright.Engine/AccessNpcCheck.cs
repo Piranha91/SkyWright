@@ -1374,7 +1374,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// all that is open, however one line to a place inside the same object reads.</summary>
     NotAssessedReason StartCovered(AccessNpcGround g, IAccessArmView view, string who, FormKey? self, Vector3 p, string start, string targetName, bool getsThere, IReadOnlyList<int>? places = null)
     {
-        if (places is null && !g.GroundUnder(p)) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, ("actor", who), ("start", start), ("target", targetName));
+        if (places is null && !g.GroundUnder(p)) return NotAssessedReason.Of(NotAssessedCode.NpcStartOffWalkingGround, [("actor", who), ("start", start), ("target", targetName), .. HowFarOff(g, p)]);
         if (places is null && g.FloorsApart(p) is { } apart) return NotAssessedReason.Of(NotAssessedCode.NpcStartBetweenFloors, ("actor", who), ("start", start), ("apart", Num(apart)), ("target", targetName));
         NotAssessedReason ShutOff(int by) => NotAssessedReason.Of(NotAssessedCode.NpcStartShutOff, ("actor", who), ("object", view.Name(g.Scene.Refs[by].Key)), ("mod", g.Scene.Refs[by].Plugin),
                                                                   ("start", start), ("target", targetName));
@@ -1419,11 +1419,20 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                                     ("start", start), ("target", targetName));
     }
 
+    /// <summary>The parts that say what was measured over and under a place: that no navmesh lies there at any height, or how far off the nearest is, on
+    /// which side and whose, or both where two lie as far off. A result saved without any of them did not look (NotAssessedReason's own template).</summary>
+    static (string, string)[] HowFarOff(AccessNpcGround g, Vector3 p) => g.NavmeshOverOrUnder(p) switch
+    {
+        [] => [("searched", "at any height")],
+        [var one] => [("distance", Num(MathF.Abs(one.Over))), ("side", one.Over < 0 ? "below" : "above"), ("mod", one.Plugin)],
+        var two => [("distance", Num(MathF.Abs(two[0].Over))), ("above", two.First(x => x.Over > 0).Plugin), ("below", two.First(x => x.Over < 0).Plugin)],
+    };
+
     /// <summary>Why an NPC who comes through <paramref name="door"/> has no start where it brings the NPC out, the same results as a
     /// named actor's own start (reviewer point 20): off every triangle, under a shape that could not be read, inside a solid
     /// (or under one too low) on intact navmesh, or on navmesh too narrow for a sample.</summary>
     NotAssessedReason ArrivalWhy(IAccessArmView view, AccessNpcGround g, FormKey door, Vector3 at, string cell, string targetName, bool getsThere) => Named(() => !g.GroundUnder(at)
-        ? NotAssessedReason.Of(NotAssessedCode.NpcDoorArrivalOffNavmesh, ("object", view.Name(door)), ("place", view.Place(cell)), ("target", targetName))
+        ? NotAssessedReason.Of(NotAssessedCode.NpcDoorArrivalOffNavmesh, [("object", view.Name(door)), ("place", view.Place(cell)), ("target", targetName), .. HowFarOff(g, at)])
         : StartCovered(g, view, "an NPC coming through " + view.Name(door), null, at, view.Place(cell), targetName, getsThere: getsThere));
 
     /// <summary>Why the strict pass found no start in the target's room (plan 13.28 (2), 13.38 (3)): for a named actor, what

@@ -258,6 +258,9 @@ public sealed record NotAssessedReason
     static HashSet<string> PlaceholdersOf((string Established, string StillOpen) t) =>
         Placeholder.Matches(t.Established + " " + t.StillOpen).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
+    const string OffStart = "Whether {actor} then walks to {target} depends on where the game puts an actor that starts off the navmesh.",
+                 OffArrival = "Whether an NPC then gets to {target} depends on where the game puts it.";
+
     const string Unsized = "The model of {object} from {mod} ({file}) in {place} could not be read ({why}), and {size}, so how far it reaches is not known.";
 
     /// <summary>Further forms of a code, each in the two parts of plan 11.1, for a case the code's own template does not fit;
@@ -267,6 +270,21 @@ public sealed record NotAssessedReason
     /// player's body needs).</summary>
     public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)[]> OtherForms = new Dictionary<NotAssessedCode, (string, string)[]>
     {
+        // navmesh lies over or under the place, too far off for an NPC to stand on it there
+        [NotAssessedCode.NpcStartOffWalkingGround] = [(
+            "{actor} starts at {start}, at a spot with no navmesh {searched} above or below it.",
+            OffStart), (
+            "The navmesh nearest to where {actor} starts, at {start}, is {distance} units {side} that spot, in {mod}.",
+            OffStart), (
+            "The navmesh nearest to where {actor} starts, at {start}, lies {distance} units above that spot, in {above}, and as far below it, in {below}.",
+            OffStart)],
+        [NotAssessedCode.NpcDoorArrivalOffNavmesh] = [(
+            "{object} in {place} brings an NPC out at a spot with no navmesh {searched} above or below it.",
+            OffArrival), (
+            "The navmesh nearest to where {object} brings an NPC out in {place} is {distance} units {side} the arrival, in {mod}.",
+            OffArrival), (
+            "The navmesh nearest to where {object} brings an NPC out in {place} lies {distance} units above the arrival, in {above}, and as far below it, in {below}.",
+            OffArrival)],
         // the bounds lie across the entry of a seat; or there are several ways, each past another such object
         [NotAssessedCode.ShapeUnread] = [(
             "The model of {object} from {mod} ({file}) could not be read ({why}); its bounds lie across the {side} entry of {target}.",
@@ -525,11 +543,11 @@ public sealed record NotAssessedReason
         [NotAssessedCode.EntranceUnresolved] = ("that the door {object} leads somewhere no matching door was found", "destination", "where the door leads"),
         [NotAssessedCode.DoorFollowDepth] = ("that its search into {place} stopped at the most doors it follows", "count of doors", "how far the search reached"),
         [NotAssessedCode.OriginNotFollowed] = ("that {actor} starts outside the rooms followed to {target}", "starting place", "where {actor} starts"),
-        [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts where there is no navmesh", "starting place", "where {actor} starts"),
+        [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts off the navmesh", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartObstructed] = ("that {actor} starts inside {object}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartShutOff] = ("that {object} stands between the place where {actor} starts and the navmesh round it", "starting place", "where {actor} starts"),
-        [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ("that {object} brings an NPC out where there is no navmesh", "name of the place", "where the door brings an NPC out"),
-        [NotAssessedCode.NpcUsePointOffWalkingGround] = ("that {target} stands where there is no navmesh", "name of the place", "where {target} stands"),
+        [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ("that {object} brings an NPC out off the navmesh", "name of the place", "where the door brings an NPC out"),
+        [NotAssessedCode.NpcUsePointOffWalkingGround] = ("that {target} stands off the navmesh", "name of the place", "where {target} stands"),
         [NotAssessedCode.NpcStartBetweenFloors] = ("that {actor} starts halfway between two floors of navmesh at {start}", "distance between them", "which floor {actor} stands on"),
         [NotAssessedCode.NpcWayBackOneWay] = ("that the navmesh links from {object} lead no way back to {target}", "name of the place", "whether an NPC walks back to {target}"),
         [NotAssessedCode.NpcDoorTriangleNoPlace] = ("that the navmesh before {target} gives no place to stand", "name of the place", "where an NPC stands to use {target}"),
@@ -843,7 +861,7 @@ public sealed record NotAssessedReason
             "{actor} starts at {start}, which lies outside the rooms followed to {target}.",
             "Whether {actor} gets to {target} depends on the way from {start}."),
         [NotAssessedCode.NpcStartOffWalkingGround] = (
-            "{actor} starts at {start}, where there is no navmesh.",
+            "{actor} starts at {start}, at a spot with no navmesh near its height; that scan did not record whether any lies farther above or below.",
             "Whether {actor} then walks to {target} depends on where the game puts an actor that starts off the navmesh."),
         [NotAssessedCode.NpcStartObstructed] = (
             "{actor} starts at {start} with its body reaching into {object} from {mod}, on navmesh that is still there.",
@@ -852,7 +870,7 @@ public sealed record NotAssessedReason
             "{actor} starts at {start} with room for its body, and {object} from {mod} stands between that place and the navmesh round it.",
             "Whether {actor} gets out and walks to {target} depends on how the game moves an NPC from a place that tight."),
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = (
-            "{object} in {place} brings an NPC out where there is no navmesh.",
+            "{object} in {place} brings an NPC out at a spot with no navmesh near its height; that scan did not record whether any lies farther above or below.",
             "Whether an NPC then gets to {target} depends on where the game puts it."),
         [NotAssessedCode.NpcStartBetweenFloors] = (
             "{actor} starts at {start} halfway between two floors of navmesh that lie {apart} units apart.",
@@ -864,7 +882,7 @@ public sealed record NotAssessedReason
             "The navmesh triangle in front of {target}, in {place}, is too small to hold a place where an NPC stands.",
             "Whether an NPC reaches {target} depends on where the game lets it stand to use the door."),
         [NotAssessedCode.NpcUsePointOffWalkingGround] = (
-            "{target} [stands|stand] where there is no navmesh, in {place}.",
+            "{target} [stands at a spot|stand at spots] with no navmesh near [its|their] height, in {place}.",
             "Whether an NPC uses [it|them] from the navmesh nearby depends on how far from its navmesh the game lets an NPC go to use [it|them]."),
         [NotAssessedCode.NpcStartOnNarrowNavmesh] = (
             "{actor} starts at {start} where the navmesh is only {across} units across, and nothing stands over it.",

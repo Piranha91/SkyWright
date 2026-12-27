@@ -96,6 +96,80 @@ public class AccessStartPlacesTests
         Assert.Equal(10, Places(g, new(240, 200, 0), AccessPass.Strict));
     }
 
+    /// <summary>The Gray Pine Goods arrival (door 0AED4F, arrival at -1804.4374, -60.81906, 246.51144) moved by (2000, 300, 0) into Home: a ramp of
+    /// navmesh lies 126 units under it, and climbs to the arrival's height far off in the same triangle (081EA9 no. 44, the corners as they are).
+    /// The height that counts is the ramp's under the point: no start. On a flat piece 2.3 units over the point there is one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_start_is_judged_by_the_height_of_the_navmesh_under_it_not_by_a_far_corner_of_the_same_triangle(bool ramp)
+    {
+        var (s, _, home, _) = Home("Sp6" + (ramp ? "r" : "f"), new Vector3(240, 230, 0));
+        using var _s = s;
+        var at = new Vector3(195.5626f, 239.18094f, 246.51144f);
+        var nav = new NavShape();
+        if (ramp) nav.Triangles.Add((new(134.0869f, 391.58296f, 240.00006f), new(228.4382f, 84.73967f, 0), new(221.7023f, 392.127914f, 239.99994f), false));
+        else nav.Triangles.Add((new(134, 392, at.Z + 2.3f), new(228, 85, at.Z + 2.3f), new(222, 392, at.Z + 2.3f), false));
+        s.F.Master.Navmesh(home, nav);
+        var g = RealShapes.Ground(s, home);
+        // premise: a place of the triangle under the point lies at the point's height, and on the ramp it is far off
+        var level = Enumerable.Range(0, g.Samples.Count).Where(k => MathF.Abs(g.Samples[k].P.Z - at.Z) <= 64).Select(k => Vector2.Distance(new(g.Samples[k].P.X, g.Samples[k].P.Y), new(at.X, at.Y))).ToList();
+        Assert.NotEmpty(level);
+        Assert.Equal(ramp, level.Min() > 64);
+        Assert.Equal(!ramp, g.GroundUnder(at));
+        Assert.Equal(!ramp, g.StartAt(at, AccessPass.Strict).Any());
+        Assert.Equal(!ramp, g.StartAt(at, AccessPass.Generous).Any());
+    }
+
+    /// <summary>A door that brings the guest out, or a guest that starts, where no navmesh is near: a measured absence, a measured distance with its side and
+    /// the plugin of the navmesh, the nearest of several levels, and two levels as far off on both sides are each said as what they are, by the scan, by the
+    /// page of a saved result opened again, and by the app's list. A result saved before the distance was looked for says only that.</summary>
+    [Theory]
+    [InlineData(true, "", "{0} in {1} brings an NPC out at a spot with no navmesh at any height above or below it.")]
+    [InlineData(true, "-126", "The navmesh nearest to where {0} brings an NPC out in {1} is 126 units below the arrival, in {2}.")]
+    [InlineData(true, "90", "The navmesh nearest to where {0} brings an NPC out in {1} is 90 units above the arrival, in {2}.")]
+    [InlineData(true, "-126,90,-200", "The navmesh nearest to where {0} brings an NPC out in {1} is 90 units above the arrival, in {2}.")]
+    [InlineData(true, "-90,90", "The navmesh nearest to where {0} brings an NPC out in {1} lies 90 units above the arrival, in {2}, and as far below it, in {2}.")]
+    [InlineData(false, "", "{0} starts at {1}, at a spot with no navmesh at any height above or below it.")]
+    [InlineData(false, "-126", "The navmesh nearest to where {0} starts, at {1}, is 126 units below that spot, in {2}.")]
+    [InlineData(false, "90", "The navmesh nearest to where {0} starts, at {1}, is 90 units above that spot, in {2}.")]
+    [InlineData(false, "-90,90", "The navmesh nearest to where {0} starts, at {1}, lies 90 units above that spot, in {2}, and as far below it, in {2}.")]
+    public void A_place_off_the_navmesh_is_said_by_what_was_measured_over_and_under_it(bool door, string heights, string says)
+    {
+        var (s, hall, home, nav) = Home("Sp7" + (door ? "d" : "g") + heights.Replace(",", "").Replace("-", "m"), new Vector3(240, 200, 0));
+        using var _s = s;
+        s.F.Master.Navmesh(home, nav);
+        var p = s.F.Plugin("Change");
+        var left = door ? s.HallNavWithDoor((x, y) => x >= 896 && y < 192) : NavShape.Grid(0, 0, 512, 512, 0, 64, (x, y) => x > 192 && x < 320 && y > 128 && y < 256);
+        var spot = door ? new Vector2(960, 128) : new Vector2(240, 200);
+        foreach (float z in heights.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(float.Parse))
+            left.Triangles.Add((new(spot.X - 24, spot.Y - 24, z), new(spot.X + 24, spot.Y - 24, z), new(spot.X, spot.Y + 24, z), false));
+        p.Navmesh(door ? hall : home, left);
+        var use = AccessWayOutdoorsNarrowedTests.Both(s.Input(Cal.Test, [s.F.Master, p])).Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null);
+        var why = use.Outcome.Reason!;
+        Assert.Equal(door ? NotAssessedCode.NpcDoorArrivalOffNavmesh : NotAssessedCode.NpcStartOffWalkingGround, why.Code);
+        string spoken = string.Format(says, why.Parts[door ? "object" : "actor"], why.Parts[door ? "place" : "start"], p.FileName);
+        Assert.Equal(spoken, why.Established);
+        SaidAgain(use, spoken);
+        // the same use as a scan saved it before it looked for the distance
+        string[] knew = [door ? "object" : "actor", door ? "place" : "start", "target"];
+        var older = System.Text.Json.Nodes.JsonNode.Parse(AccessJson.Write(use))!;
+        var parts = older["outcome"]!["reason"]!["parts"]!.AsObject();
+        foreach (string k in parts.Select(x => x.Key).Except(knew).ToList()) parts.Remove(k);
+        SaidAgain(AccessJson.Read<AccessUseResult>(older.ToJsonString()), string.Format(door
+            ? "{0} in {1} brings an NPC out at a spot with no navmesh near its height; that scan did not record whether any lies farther above or below."
+            : "{0} starts at {1}, at a spot with no navmesh near its height; that scan did not record whether any lies farther above or below.", why.Parts[knew[0]], why.Parts[knew[1]]));
+    }
+
+    /// <summary>A use saved and opened again says the sentence in the check's page and in the app's list of what is not settled.</summary>
+    static void SaidAgain(AccessUseResult use, string sentence)
+    {
+        var names = new AccessNames(new Dictionary<string, AccessNamed>(), new Dictionary<string, string>());
+        var again = AccessJson.Read<AccessUseResult>(AccessJson.Write(use));
+        Assert.Equal(names.Plain(sentence), Assert.Single(AccessWords.NotSettled([again], names)).Words.Established);
+        Assert.Contains(sentence, AccessReasons.Page([again]), StringComparison.Ordinal);
+    }
+
     /// <summary>How many places, by where they are, a start stands on.</summary>
     static int Places(AccessNpcGround g, Vector3 p, AccessPass pass) => g.StartAt(p, pass).Select(k => g.Samples[k].P).Distinct().Count();
 

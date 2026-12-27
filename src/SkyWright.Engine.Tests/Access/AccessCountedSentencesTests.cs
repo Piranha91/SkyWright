@@ -35,7 +35,7 @@ public class AccessCountedSentencesTests
 
     [Theory]
     [InlineData(NotAssessedCode.EntrySideSenseUnmeasured, "Chair lets a sitter in from the sides its entry flags name (Somesides).", "These 2 objects let a sitter in from the sides their entry flags name (Somesides).")]
-    [InlineData(NotAssessedCode.NpcUsePointOffWalkingGround, "Chair stands where there is no navmesh, in Someplace.", "These 2 objects stand where there is no navmesh, in Someplace.")]
+    [InlineData(NotAssessedCode.NpcUsePointOffWalkingGround, "Chair stands at a spot with no navmesh near its height, in Someplace.", "These 2 objects stand at spots with no navmesh near their height, in Someplace.")]
     [InlineData(NotAssessedCode.OutdoorTarget, "Chair stands outdoors in Someplace, and outdoors this scan follows only the approach to load doors.", "These 2 objects stand outdoors in Someplace, and outdoors this scan follows only the approach to load doors.")]
     [InlineData(NotAssessedCode.ReservationUnmeasured, "Chair is claimed by an NPC, who can no longer reach it in this load order.", "These 2 objects are claimed by an NPC, who can no longer reach them in this load order.")]
     [InlineData(NotAssessedCode.EntryBandUnmeasured, "The nearest navmesh to the Someside entry of Chair is 7 units from it.", "The nearest navmesh to the Someside entry of these 2 objects is 7 units from them.")]
