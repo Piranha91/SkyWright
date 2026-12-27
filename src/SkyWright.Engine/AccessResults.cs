@@ -164,9 +164,16 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
 {
     /// <summary>The rooms its answer rests on where the walk was measured beside the use and not in a row: a saved answer is used again only while they are as they were, and as much of them is scanned.</summary>
     public IReadOnlyList<string> Rooms { get; init; } = [];
+
+    /// <summary>The answer is that of the NPC's own row, which reports a blocked walk itself.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool OwnRow { get; init; }
+
+    /// <summary>The walk was measured, and does not get there: a known obstruction, never the same as a walk with no answer.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsBlocked => Outcome is not (null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.Accessible);
 }
 
-/// <summary>How far a use is answered: a use that works for the room's NPCs is no full clearance while the walk of an owner or another NPC a record names for it is open. Its own outcome is kept, and it is counted apart.</summary>
+/// <summary>How far a use is answered: a use that works for the room's NPCs is no full clearance while the walk of an owner or another NPC a record names for it is open, or is measured and blocked. Its own outcome is kept, and
+/// each of the two is counted apart.</summary>
 public static class AccessStanding
 {
     /// <summary>The count, as <see cref="AccessCoverage.Tried"/> and the coverage line name it.</summary>
@@ -175,11 +182,17 @@ public static class AccessStanding
     /// <summary>Accessible for the room's NPCs, and a named NPC who starts elsewhere has no assessed answer.</summary>
     public static bool IsOpen(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && u.NamedElsewhere.Any(n => n.Outcome is null or AccessOutcomeKind.NotAssessed);
 
+    /// <summary>The count of the uses whose every walk has an answer, and a named NPC's is that it does not get there.</summary>
+    public const string Blocked = "accessible for the room's NPCs while the walk of an owner or another named NPC is blocked";
+
+    /// <summary>Accessible for the room's NPCs, with every walk answered, and that of a named NPC who starts elsewhere blocked.</summary>
+    public static bool IsBlocked(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && !IsOpen(u) && u.NamedElsewhere.Any(n => n.IsBlocked);
+
     /// <summary>Whether the use is answered whole.</summary>
     public static bool Settled(AccessUseResult u) => u.Outcome.Kind != AccessOutcomeKind.NotAssessed && !IsOpen(u);
 
-    /// <summary>The uses by their outcome's kind, those of <see cref="IsOpen"/> under <see cref="Open"/>.</summary>
-    public static IReadOnlyDictionary<string, int> Outcomes(IEnumerable<AccessUseResult> uses) => uses.GroupBy(u => IsOpen(u) ? Open : u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
+    /// <summary>The uses by their outcome's kind, those of <see cref="IsOpen"/> under <see cref="Open"/> and those of <see cref="IsBlocked"/> under <see cref="Blocked"/>.</summary>
+    public static IReadOnlyDictionary<string, int> Outcomes(IEnumerable<AccessUseResult> uses) => uses.GroupBy(u => IsOpen(u) ? Open : IsBlocked(u) ? Blocked : u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
 
     /// <summary>The coverage line of an NPC run.</summary>
     public static AccessCoverage Coverage(IReadOnlyCollection<AccessUseResult> uses) => new("NPC uses", uses.Count(Settled),
@@ -217,15 +230,23 @@ public static class AccessStanding
         {
             null => $"{tie} The walk of {n.Name}{from} was not checked, because " + (n.StartsIn is null ? $"no plugin of this load order places {n.Name}, so there is no start to walk from." : "the scan has no answer for it."),
             AccessOutcomeKind.NotAssessed => $"{tie} The walk of {n.Name}{from} is not assessed: {n.Why?.Sentence}",
-            _ => $"{tie} The walk of {n.Name}{from} does not get there.",
+            _ => $"{tie} The walk of {n.Name}{from} was measured and is blocked" + (n.OwnRow ? "; the result of its own says where." : n.Outcome == AccessOutcomeKind.AlreadyOutOfReachBefore ? ", and was already blocked before these mods." : "."),
         };
     }
 
-    /// <summary>The report's part: every use of <see cref="Headline"/> with its sentence; nothing where there is none.</summary>
+    /// <summary>The report's part: every use of <see cref="Headline"/> with its sentence, the open walks and the blocked ones each under a heading of their own; nothing where there is none. A blocked walk an NPC's own row
+    /// reports is not listed a second time.</summary>
     public static string Page(IEnumerable<AccessUseResult> uses)
     {
-        var said = uses.Where(u => u.Headline is not null).ToList(); if (said.Count == 0) return "";
-        return "## Uses that work for the room's NPCs, and not shown to work for an owner or another named NPC\n\n| room | use | said |\n|---|---|---|\n"
+        var all = uses.ToList();
+        return string.Join("\n", new[]
+        {
+            Part("and not shown to work for an owner or another named NPC", all.Where(IsOpen)),
+            Part("while the walk of an owner or another named NPC was measured and is blocked", all.Where(u => IsBlocked(u) && u.NamedElsewhere.Any(n => n.IsBlocked && !n.OwnRow))),
+        }.Where(p => p.Length > 0));
+
+        static string Part(string which, IEnumerable<AccessUseResult> its) => its.ToList() is not { Count: > 0 } said ? ""
+            : $"## Uses that work for the room's NPCs, {which}\n\n| room | use | said |\n|---|---|---|\n"
             + string.Concat(said.Select(u => $"| {u.PlaceName ?? u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {u.Headline} |\n"));
     }
 }
@@ -239,8 +260,8 @@ public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDict
     /// counted as judged. <paramref name="outcomes"/> are the uses by their outcome's kind.</summary>
     public static string Tried(string what, IReadOnlyDictionary<string, int> outcomes)
     {
-        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed)), part = outcomes.GetValueOrDefault(AccessStanding.Open);
-        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open - part:N0}, {(part == 0 ? "" : FormattableString.Invariant($"{AccessStanding.Open} {part:N0}, "))}not settled {open:N0}");
+        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed)), part = outcomes.GetValueOrDefault(AccessStanding.Open), blocked = outcomes.GetValueOrDefault(AccessStanding.Blocked);
+        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open - part:N0}{(blocked == 0 ? "" : FormattableString.Invariant($" ({AccessStanding.Blocked} {blocked:N0})"))}, {(part == 0 ? "" : FormattableString.Invariant($"{AccessStanding.Open} {part:N0}, "))}not settled {open:N0}");
     }
 }
 

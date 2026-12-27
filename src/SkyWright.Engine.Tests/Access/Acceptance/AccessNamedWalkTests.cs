@@ -111,6 +111,34 @@ public class AccessNamedWalkTests
         }
     }
 
+    const string BlockedCount = "accessible for the room's NPCs while the walk of an owner or another named NPC is blocked";
+
+    /// <summary>The owner starts in the scanned cellar, comes into the hall by its door, and a wall stands between that door and the chair, so the walk is measured and blocked: a known answer. The use stays settled, and is told apart from one that works for everybody and
+    /// from one whose owner's walk is not assessed. Where the owner has a row of its own, that row is the one that reports the blocked walk.</summary>
+    [Theory]
+    [InlineData("a mod's wall")] [InlineData("the first plugin's wall")] [InlineData("own row")]
+    public void An_owner_whose_measured_walk_is_blocked_is_told_apart_from_one_that_is_open(string how)
+    {
+        using var h = new Hall($"Nwj{how.Length}", float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(850, 256, 0)); bool row = how == "own row", first = how.StartsWith("the first", StringComparison.Ordinal);
+        FormKey npc; if (row) { npc = h.S.F.Npc("Owner", h.Chair).Npc; h.Record(npc).Race.SetTo(FormKey.Factory("013746:Skyrim.esm")); h.Record(npc).Height = 1; } else npc = h.Person("NordRace o");
+        AccessPossibleNpcsTests.Own(h, npc); var cellar = Cellar(h, door: true); h.M.Actor(cellar, npc, new Vector3(272, 136, 0)); (first ? h.M : h.Bar).Wall(h.Room, new Vector2(700, 0), new Vector2(700, 512));
+        // the wall is one mod's own work, which only a row's cause search tells; a room with a lost use is always judged afresh, so only the walk that has no row is asked for again from its saved room
+        using var store = new AccessSavedRunTests.StoreDir(); var r = row ? AccessS2ReuseTests.Run(h.S, [h.M, h.Bar], store).Result : Twice(h); var u = RoomsOwn(h, r); var one = Assert.Single(u.NamedElsewhere); string name = h.Name(npc), place = $"{cellar.EditorId} ({cellar.Cell})";
+        Assert.Equal($"Accessible, {(first ? AccessOutcomeKind.AlreadyOutOfReachBefore : row ? AccessOutcomeKind.OutOfReachWithItsMastersAlone : AccessOutcomeKind.Lost)}", $"{u.Outcome.Kind}, {one.Outcome}{one.Why?.Sentence}"); Assert.True(AccessStanding.Settled(u));
+        Assert.Equal(row ? 1 : 0, r.Uses.Count(x => h.S.InFocus(x.Use.Target) && x.Outcome.Kind == one.Outcome));
+        // the counts: settled, and in no group of its neighbours
+        Assert.Equal($"NPC uses tried 1, settled 1 ({BlockedCount} 1), not settled 0", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u]))); Assert.Equal(BlockedCount, Assert.Single(AccessStanding.Outcomes([u])).Key);
+        Assert.Equal($"Accessible for the NPC in this room. {name} owns {h.S.Name(h.Chair)}. The walk of {name} from {place} was measured and is blocked"
+            + (row ? "; the result of its own says where." : first ? ", and was already blocked before these mods." : "."), u.Headline);
+        // the report: a part of its own, never under the open walks, and none where the owner's own row reports it
+        string page = AccessStanding.Page(r.Uses); Assert.DoesNotContain("not assessed", page, StringComparison.Ordinal);
+        if (row) Assert.Equal("", page); else { Assert.StartsWith("## Uses that work for the room's NPCs, while the walk of an owner or another named NPC was measured and is blocked", page, StringComparison.Ordinal); Assert.Contains(u.Headline!, page); }
+        if (!row) Assert.Contains(u.Covers, x => x.EndsWith($"The way from there was measured and is blocked for {name}.", StringComparison.Ordinal));
+        // with a second owner whose walk is open the use is open, and both are said
+        var both = u with { NamedElsewhere = [one, one with { Name = "Second", Outcome = null }] }; Assert.False(AccessStanding.Settled(both)); Assert.Equal(OpenCount, Assert.Single(AccessStanding.Outcomes([both])).Key);
+        Assert.Contains("is blocked", both.Headline); Assert.Contains("The walk of Second", both.Headline); Assert.Single(AccessStanding.Page([both]).Split('\n'), l => l.StartsWith("## ", StringComparison.Ordinal));
+    }
+
     static FixtureRoom Cellar(Hall h, bool door)
     {
         var cellar = h.S.L(h.S.F.Room("Cellar")); h.S.L(h.M.Floor(cellar, 0, 0, 304, 272), "cellar floor"); var nav = NavShape.Grid(0, 0, 304, 272, 0);
