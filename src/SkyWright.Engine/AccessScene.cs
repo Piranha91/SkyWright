@@ -74,6 +74,9 @@ public sealed record AccessActorHeight(float? RaceHeight, string? RaceSource, fl
     public string? RaceName { get; init; }
     public AccessNpcSex? Sex { get; init; }
 
+    /// <summary>Where a levelled list picks the NPC: a digest of every body and creature it can put there, so that two setups whose lists differ differ here too.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Possible { get; init; }
+
     /// <summary>The race's height times the own height setting, before the placed scale (null: not read).</summary>
     public float? Factor => NotReadWhy is null && RaceHeight is { } r && OwnHeight is { } o ? r * o : null;
 }

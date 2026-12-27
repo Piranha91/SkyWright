@@ -133,11 +133,14 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// faction's members, a presence not read). Null beside a <see cref="SpeaksFor"/> of an earlier version, which counted them as NPCs.</summary>
     public int? SpeaksForNotRead { get; init; }
 
-    /// <summary>The two counts in words, the same in the file's page and in the app; null when the input gave no list.</summary>
+    /// <summary>How many further actors a levelled list picks, every NPC it can pick asked about. Null: none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? SpeaksForPossible { get; init; }
+
+    /// <summary>The counts in words, the same in the file's page and in the app; null when the input gave no list.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? SpeaksForText => SpeaksFor is not { } known ? null
         : SpeaksForNotRead is not { } unread ? $"{known:N0} NPC{(known == 1 ? "" : "s")}, which may include some whose kind could not be read: the earlier scan did not count them apart"
-        : $"{known:N0} known NPC{(known == 1 ? "" : "s")}" + (unread == 0 ? "" : $" and {unread:N0} whose kind could not be read");
+        : $"{known:N0} known NPC{(known == 1 ? "" : "s")}" + (unread == 0 ? "" : $" and {unread:N0} whose kind could not be read") + (SpeaksForPossible is { } l ? $" and {l:N0} that a levelled list may place" : "");
 
     /// <summary>Creatures placed in the use's room that the verdict does not speak for and that were not judged (plan 13.70 (4)).</summary>
     public int CreaturesNotJudged { get; init; }

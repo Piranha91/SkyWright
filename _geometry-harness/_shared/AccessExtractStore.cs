@@ -65,7 +65,7 @@ public sealed partial class AccessOrderRead
                 case RaceRecord r:
                     b.Write((byte)2); Key(r.Key); PlacementCodec.WriteStr(b, r.EditorId); b.Write(r.Male); b.Write(r.Female); b.Write(r.Deleted); Keys(r.Keywords); b.Write(r.Child);
                     break;
-                case LeveledNpcRecord l: b.Write((byte)3); Key(l.Key); PlacementCodec.WriteStr(b, l.EditorId); break;
+                case LeveledNpcRecord l: b.Write((byte)3); Key(l.Key); PlacementCodec.WriteStr(b, l.EditorId); b.Write(l.Deleted); b.Write(l.Entries.Count); foreach (var x in l.Entries) Key(x); break;
                 case PackageRecord pk: b.Write((byte)4); Key(pk.Key); PlacementCodec.WriteStr(b, pk.EditorId); Keys(pk.Targets); break;
                 case AliasRecord a:
                     b.Write((byte)5); Key(a.Quest); b.Write(a.Id); PlacementCodec.WriteStr(b, a.QuestEditorId); b.Write(a.Name);
@@ -133,6 +133,7 @@ public sealed partial class AccessOrderRead
         }
         FormKey Key() => NKey() ?? throw new InvalidDataException("a key that must be there is not");
         List<FormKey> Keys() { int n = Count(rd); var l = new List<FormKey>(n); for (int i = 0; i < n; i++) l.Add(Key()); return l; }
+        List<FormKey?> NKeys() { int n = Count(rd); var l = new List<FormKey?>(n); for (int i = 0; i < n; i++) l.Add(NKey()); return l; }
         Vector3 Vec() => new(rd.ReadSingle(), rd.ReadSingle(), rd.ReadSingle());
 
         int nm = Count(rd); var masters = new List<string>(nm); for (int i = 0; i < nm; i++) masters.Add(rd.ReadString());
@@ -153,7 +154,7 @@ public sealed partial class AccessOrderRead
             {
                 1 => new NpcRecord(Key(), Keys(), new NpcTraits(PlacementCodec.ReadStr(rd), Key(), NKey(), rd.ReadBoolean(), rd.ReadBoolean(), rd.ReadSingle(), rd.ReadBoolean())),
                 2 => new RaceRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadSingle(), rd.ReadSingle(), rd.ReadBoolean(), Keys(), rd.ReadBoolean()),
-                3 => new LeveledNpcRecord(Key(), PlacementCodec.ReadStr(rd)),
+                3 => new LeveledNpcRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadBoolean(), NKeys()),
                 4 => new PackageRecord(Key(), PlacementCodec.ReadStr(rd), Keys()),
                 5 => new AliasRecord(Key(), rd.ReadUInt32(), PlacementCodec.ReadStr(rd), rd.ReadString(), NKey(), NKey(), Keys()),
                 6 => new FactionRecord(Key(), PlacementCodec.ReadStr(rd)),
@@ -211,7 +212,7 @@ public sealed record AccessExtractMiss(string Plugin, string Why);
 public sealed class AccessExtractStore(string folder)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 1;
+    const int Format = 2;
 
     public string Folder { get; } = Path.GetFullPath(folder);
 

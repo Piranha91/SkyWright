@@ -29,7 +29,7 @@ public static class AccessEndStateTables
     public static IEnumerable<string> ActorLines(string room, string place, AccessUseResult use, IEnumerable<AccessUseActor> actors, Func<string, string> named, AccessCalibration calibration)
     {
         static string Exact(float? v) => v?.ToString("R", CultureInfo.InvariantCulture) ?? "-";
-        foreach (var a in actors)
+        foreach (var a in actors.SelectMany(a => a.Each))
             yield return $"{room}\t{Cell(place)}\t{use.Use.Action}\t{named(use.Use.Target)}\t{named(use.Use.ActorOrClass)}\t{Cell(use.OriginName ?? use.Use.OriginOrPackage)}\t{a.Actor}\t{Cell(a.Name)}\t{a.Body}\t"
                          + $"{Exact(a.RaceHeight)}\t{Exact(a.OwnHeight)}\t{Exact(a.PlacedScale)}\t{a.Tie}\t{Cell(a.NotReadWhy)}\t{AccessNpcBody.HeadRoomSpeaksFor(calibration, [a]).Code?.ToString() ?? "this body was measured"}";
     }

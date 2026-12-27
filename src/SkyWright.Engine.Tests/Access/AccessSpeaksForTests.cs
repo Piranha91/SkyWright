@@ -98,12 +98,12 @@ public class AccessSpeaksForTests
         Assert.Equal(1.03f, A(ann).Height!.RaceHeight!.Value, 4);
         Assert.Equal(AccessSpokenForKind.Creature, A(goat).Kind);
         Assert.Equal(AccessSpokenForKind.Mannequin, A(dummy).Kind);
-        Assert.Equal(AccessSpokenForKind.NotRead, A(bandit).Kind);
-        Assert.Contains("levelled list SfBandits", A(bandit).NotReadWhy);
-        Assert.EndsWith("so whether it is an NPC, a creature or a mannequin is not read.", A(bandit).NotReadWhy);
+        // after ruling (turn 20): a levelled list is read; this one holds nobody, which is known, not unread
+        Assert.Equal((AccessSpokenForKind.Possible, null, null, 0), (A(bandit).Kind, A(bandit).NotReadWhy, A(bandit).ListNotRead, A(bandit).Possible!.Npcs));
+        Assert.Contains("SfBandits", A(bandit).Possible!.List, StringComparison.Ordinal);
         Assert.Equal(AccessSpokenForKind.Npc, A(bob).Kind); Assert.Equal("owner of the target", A(bob).Tie);
         Assert.Equal(AccessSpokenForKind.Npc, A(cat).Kind); Assert.Equal("SfCatUse0", A(cat).Tie);
-        Assert.Equal(3, s.Npcs.Count()); Assert.Equal(3, s.NotJudged.Count()); Assert.Single(s.NotRead);
+        Assert.Equal(3, s.Npcs.Count()); Assert.Equal(3, s.NotJudged.Count()); Assert.Empty(s.NotRead);
         Assert.Equal((AccessSpokenForKind.StartsDead, null), (A(corpse).Kind, A(corpse).NotReadWhy));
         var listed = uses.Single(u => u.Use.Target == chair.Key.ToString() && u.Use.ActorOrClass == AccessActors.NpcsInRoom);
         Assert.Equal((1, 1, 1), (listed.CreaturesNotJudged, listed.MannequinsNotJudged, listed.DeadNotJudged));
@@ -179,9 +179,9 @@ public class AccessSpeaksForTests
         // a child is never claimed with an adult's measured body, whatever its heights
         Assert.Equal(AccessNpcBodyKind.Child, A(kid).Body);
         Assert.Equal(AccessActorTie.Named, A(cat).Tie);
-        // an actor whose kind the records do not tell stays on the list, unread with its reason, so nothing is settled for it
+        // after ruling (turn 20): an actor of a levelled list that holds nobody stays on the list with no body, so nothing is settled for it
         Assert.Null(A(bandit).RaceHeight); Assert.Null(A(bandit).OwnHeight);
-        Assert.Contains("levelled list SgBandits", A(bandit).NotReadWhy);
+        Assert.Equal((null, null, 0, 0), (A(bandit).NotReadWhy, A(bandit).ListNotRead, A(bandit).Possible!.Npcs, A(bandit).Possible!.Bodies.Count));
         Assert.Equal((1, 1), (room.CreaturesNotJudged, room.MannequinsNotJudged));
         // a use named for one actor speaks for that actor alone, wherever it is placed
         var named = Assert.Single(uses.Single(u => u.Use.ActorOrClass == cat.Key.ToString()).Actors ?? []);

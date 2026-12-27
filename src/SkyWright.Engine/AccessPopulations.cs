@@ -94,6 +94,16 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     /// <summary>Whether the records say it is an NPC who is there: false for one a levelled list picks when the game loads, the members of a
     /// faction and one whose presence was not read. Such an actor stays in the assessment and is never counted as a known NPC.</summary>
     public bool KnownNpc { get; init; } = true;
+    /// <summary>The NPCs a levelled list can put here: the game picks one of them when the room loads, so the actor has no body of its own and every one of theirs is asked about. Null: no list picks it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessPossibleNpcs? Possible { get; init; }
+    /// <summary>Why the NPCs a levelled list can put here were not all read (one sentence); null where they were, or where no list picks it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? ListNotRead { get; init; }
+    /// <summary>Every body that can stand here: its own, or each of <see cref="Possible"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public IEnumerable<AccessUseActor> Each => Possible is { } p ? p.Bodies.Select(b => b.Body) : [this];
+    /// <summary>Whether it owns the target, the packages and quest aliases that name it for the target, and the room its placed record stands in. Null: none, or not read.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool Owner { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? NamedBy { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? StartsIn { get; init; }
     /// <summary>Whether its placed record says it starts dead: a dead body walks nowhere, so no way of its own is measured.</summary>
     public bool StartsDead { get; init; }
     /// <summary>Its race's record and that record's name, and its sex (null: not read). Equal heights do not make two bodies the same.</summary>
@@ -107,10 +117,35 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
         ? new AccessActorScope(Body, race, own, PlacedScale, AccessUnderside.Flat, AccessGait.Walk) { Race = Race, RaceName = RaceName, Sex = Sex } : null;
 }
 
+/// <summary>One body of <see cref="AccessPossibleNpcs"/>, and which of the list's NPCs have it (their places in the list's order; one NPC has several where it takes its body from a list too).</summary>
+public sealed record AccessPossibleBody(AccessUseActor Body, IReadOnlyList<int> Of)
+{
+    public bool Equals(AccessPossibleBody? o) => o is not null && Body == o.Body && Of.SequenceEqual(o.Of);
+    public override int GetHashCode() => HashCode.Combine(Body, Of.Count);
+}
+
+/// <summary>The NPCs a levelled list can put where one actor is placed: how many there are, each different body among them, and the animals and monsters, whose bodies are not judged. Which of them the game
+/// picks is decided when the room loads, and nothing here says which.</summary>
+public sealed record AccessPossibleNpcs(string List, int Npcs, IReadOnlyList<AccessPossibleBody> Bodies, IReadOnlyList<string> Creatures)
+{
+    public bool Equals(AccessPossibleNpcs? o) => o is not null && List == o.List && Npcs == o.Npcs && Bodies.SequenceEqual(o.Bodies) && Creatures.SequenceEqual(o.Creatures);
+    public override int GetHashCode() => HashCode.Combine(List, Npcs, Bodies.Count, Creatures.Count);
+
+    /// <summary>What a use says of them: whom the records list and which bodies were compared, and that neither a certain one's being there nor its walk is established.</summary>
+    public string Said(string target)
+    {
+        if (Npcs == 0) return AccessSentences.ListHoldsNoNpc(List, target);
+        string bodies = Bodies.Count == 1 ? (Npcs - Creatures.Count == 1 ? "its body was" : "the one body they share was") : $"each of their {Bodies.Count:N0} different bodies was";
+        string apart = Creatures.Count == 0 ? "" : $" {Creatures.Count:N0} of them {(Creatures.Count == 1 ? "is an animal or monster" : "are animals or monsters")}, which this check does not judge: {string.Join(", ", Creatures.Take(3))}{(Creatures.Count > 3 ? $" and {Creatures.Count - 3:N0} more" : "")}.";
+        return $"The records name {List} for {target}. It lists {Npcs:N0} possible NPC{(Npcs == 1 ? "" : "s")}, and {bodies} compared with the bodies the lab measured.{apart}"
+             + $" Which of them is there when the cell loads, and whether that one walks to {target}, is not established.";
+    }
+}
+
 /// <summary>How an actor a use speaks for is taken (plan 13.70 (4)): an NPC the verdict speaks for; a creature or a mannequin,
 /// listed apart and not judged; one whose placed record says it starts dead, the same; or an actor whose kind or presence the records do
 /// not let the reader tell.</summary>
-public enum AccessSpokenForKind { Npc, Creature, Mannequin, NotRead, StartsDead }
+public enum AccessSpokenForKind { Npc, Creature, Mannequin, NotRead, StartsDead, Possible }
 
 /// <summary>One actor the records tie to a use by the room's NPCs: the placed actor's form key, its name (the NPC record's
 /// editor id and form key), how the records tie it to the use (placed in the room, owner of the target, a package or a quest
@@ -122,13 +157,22 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
     /// <summary>Whether it is placed in the use's room (else a record names it for the use).</summary>
     public AccessActorTie TiedBy { get; init; } = AccessActorTie.Placed;
 
+    /// <summary>For <see cref="AccessSpokenForKind.Possible"/>: the NPCs a levelled list can put there; <see cref="ListNotRead"/>: why they were not all read.</summary>
+    public AccessPossibleNpcs? Possible { get; init; }
+    public string? ListNotRead { get; init; }
+    /// <summary>As <see cref="AccessUseActor.Owner"/>, <see cref="AccessUseActor.NamedBy"/> and <see cref="AccessUseActor.StartsIn"/>.</summary>
+    public bool Owner { get; init; }
+    public string? NamedBy { get; init; }
+    public string? StartsIn { get; init; }
+
     /// <summary>The actor as the NPC check takes it (plan 13.71 (4)). Where the records do not say who or whether, its heights
     /// are left unread with the reason, so no measured end is claimed for it.</summary>
     public AccessUseActor ForCheck() =>
         new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
             Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
         {
-            Body = Body, NotReadWhy = NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.StartsDead, StartsDead = Kind == AccessSpokenForKind.StartsDead,
+            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn,
+            Body = Body, NotReadWhy = Possible is not null ? null : NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.StartsDead, StartsDead = Kind == AccessSpokenForKind.StartsDead,
             Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,
             Sex = Kind == AccessSpokenForKind.NotRead ? null : Height?.Sex,
         };
@@ -154,6 +198,7 @@ public sealed record AccessSpeaksFor(IReadOnlyList<AccessSpokenFor> Actors)
             var s = new System.Text.StringBuilder(npcs.Count == 0 ? "For no NPC the records tie to it"
                 : $"For the {(npcs.Count == 1 ? "NPC" : $"{npcs.Count} NPCs")} the records tie to it: {string.Join(", ", npcs.Select(a => $"{a.Name} ({a.Tie})"))}");
             if (apart.Count > 0) s.Append($"; not judged: {string.Join(", ", apart.Select(a => $"{a.Name} ({(a.Kind switch { AccessSpokenForKind.Creature => "a creature", AccessSpokenForKind.StartsDead => "dead when the room loads", _ => "a mannequin" })})"))}");
+            foreach (var p in Actors.Where(a => a.Possible is not null)) s.Append(p.Possible!.Npcs == 0 ? $"; nobody from {p.Possible.List}, which names no NPC ({p.Tie})" : $"; one of {p.Possible.Npcs:N0} possible NPCs that {p.Possible.List} can place ({p.Tie})");
             if (unread.Count > 0) s.Append($"; not read: {string.Join(" ", unread.Select(a => a.NotReadWhy))}");
             return s.Append(". NPCs who come through a door and whom no record names are not claimed.").ToString();
         }

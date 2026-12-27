@@ -55,7 +55,7 @@ public sealed partial class AccessOrderRead
     readonly Dictionary<(int P, FormKey Ref), FormKey> _owners = new();
     readonly Dictionary<FormKey, string?> _factions = new();
     readonly HashSet<FormKey> _actorTypeNpc = new();
-    readonly Dictionary<FormKey, List<(int P, string? EditorId)>> _leveledNpcs = new();
+    readonly Dictionary<FormKey, List<(int P, string? EditorId, bool Deleted, IReadOnlyList<FormKey?> Entries)>> _leveledNpcs = new();
     internal sealed record NpcTraits(string? EditorId, FormKey Race, FormKey? Template, bool TemplateTraits, bool Female, float Height, bool Deleted);
     static void Note<K, V>(Dictionary<K, List<V>> d, K k, V v) where K : notnull { if (!d.TryGetValue(k, out var l)) d[k] = l = new(1); l.Add(v); }
     static bool Last<V>(List<V>? versions, Func<V, int> plugin, PluginSet? set, out V v)
@@ -231,7 +231,8 @@ public sealed partial class AccessOrderRead
 
     internal sealed record NpcRecord(FormKey Key, IReadOnlyList<FormKey> Packages, NpcTraits Traits);
     internal sealed record RaceRecord(FormKey Key, string? EditorId, float Male, float Female, bool Deleted, IReadOnlyList<FormKey> Keywords, bool Child);
-    internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId);
+    /// <summary>One plugin's version of a levelled list of NPCs: whether that version deletes it, and what its entries name, each once (null: an entry that names nothing). No entry at all is a list known to be empty.</summary>
+    internal sealed record LeveledNpcRecord(FormKey Key, string? EditorId, bool Deleted, IReadOnlyList<FormKey?> Entries);
     internal sealed record PackageRecord(FormKey Key, string? EditorId, IReadOnlyList<FormKey> Targets);
     internal sealed record AliasRecord(FormKey Quest, uint Id, string? QuestEditorId, string Name, FormKey? Forced, FormKey? Unique, IReadOnlyList<FormKey> Packages);
     internal sealed record FactionRecord(FormKey Key, string? EditorId);
@@ -298,7 +299,8 @@ public sealed partial class AccessOrderRead
                     break;
                 case IFactionGetter fac: e.Records.Add(new FactionRecord(fac.FormKey, fac.EditorID)); break;
                 case IKeywordGetter kw when string.Equals(kw.EditorID, "ActorTypeNPC", StringComparison.OrdinalIgnoreCase): e.Records.Add(new NpcKeywordRecord(kw.FormKey)); break;
-                case ILeveledNpcGetter list: e.Records.Add(new LeveledNpcRecord(list.FormKey, list.EditorID)); break;
+                case ILeveledNpcGetter list: e.Records.Add(new LeveledNpcRecord(list.FormKey, list.EditorID, list.IsDeleted,
+                    list.Entries?.Select(x => x.Data?.Reference.FormKey is { IsNull: false } k ? k : (FormKey?)null).Distinct().ToList() ?? [])); break;
                 case IPackageGetter pk:
                     e.Records.Add(new PackageRecord(pk.FormKey, pk.EditorID, pk.Data.Values.OfType<IPackageDataTargetGetter>().Select(d => d.Target)
                         .OfType<IPackageTargetSpecificReferenceGetter>().Select(t => t.Reference.FormKey).Where(k => !k.IsNull).ToList()));
@@ -335,7 +337,7 @@ public sealed partial class AccessOrderRead
                 case RaceRecord r: Note(_races, r.Key, (p, r.EditorId, r.Male, r.Female, r.Deleted, r.Keywords, r.Child)); break;
                 case FactionRecord f: _factions[f.Key] = f.EditorId ?? _factions.GetValueOrDefault(f.Key); break;
                 case NpcKeywordRecord k: _actorTypeNpc.Add(k.Key); break;
-                case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId)); break;
+                case LeveledNpcRecord l: Note(_leveledNpcs, l.Key, (p, l.EditorId, l.Deleted, l.Entries)); break;
                 case PackageRecord pk: Note(_packages, pk.Key, (p, pk.EditorId, pk.Targets)); break;
                 case AliasRecord a: Note(_aliases, (a.Quest, a.Id), (p, a.QuestEditorId, a.Name, a.Forced, a.Unique, a.Packages)); break;
             }
@@ -907,16 +909,22 @@ public sealed partial class AccessOrderRead
     /// positive number leave the heights not read, with the reason.</summary>
     public AccessActorHeight ActorHeightOf(PlacedRef actor, PluginSet set)
     {
-        var (n, np, k, why) = TraitsOf(actor, set);
-        if (why is not null) return new(null, null, null, null, actor.Scale, why + ", so its height is not read.");
-        string npc = $"{n!.EditorId ?? k.ToString()} ({k}) from {Names[np]}";
+        var (n, np, k, why, list) = TraitsOf(actor, set);
+        if (list is not null) return new(null, null, null, null, actor.Scale, why + ", so its height is not read.") { Possible = PossibleToken(actor, list.Value, set) };
+        return why is not null ? new(null, null, null, null, actor.Scale, why + ", so its height is not read.") : HeightOf(n!, np, k, actor.Scale, set);
+    }
+
+    /// <summary>The heights of an NPC record that states its own traits.</summary>
+    AccessActorHeight HeightOf(NpcTraits n, int np, FormKey k, float scale, PluginSet set)
+    {
+        string npc = $"{n.EditorId ?? k.ToString()} ({k}) from {Names[np]}";
         if (!Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) || race.Deleted)
-            return new(null, null, null, null, actor.Scale, $"No plugin of this load order defines the race {n.Race} of the NPC {npc}, so its height is not read.");
+            return new(null, null, null, null, scale, $"No plugin of this load order defines the race {n.Race} of the NPC {npc}, so its height is not read.");
         float rh = n.Female ? race.Female : race.Male;
         string raceName = $"{race.EditorId ?? n.Race.ToString()} ({n.Race}) from {Names[race.P]}, {(n.Female ? "female" : "male")} height";
-        if (!(rh > 0 && float.IsFinite(rh))) return new(null, null, null, null, actor.Scale, $"The race {raceName} is {rh.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so the height of the NPC {npc} is not read.");
-        if (!(n.Height > 0 && float.IsFinite(n.Height))) return new(null, null, null, null, actor.Scale, $"The NPC {npc} has the height {n.Height.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so its height is not read.");
-        return new AccessActorHeight(rh, raceName, n.Height, npc, actor.Scale, null)
+        if (!(rh > 0 && float.IsFinite(rh))) return new(null, null, null, null, scale, $"The race {raceName} is {rh.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so the height of the NPC {npc} is not read.");
+        if (!(n.Height > 0 && float.IsFinite(n.Height))) return new(null, null, null, null, scale, $"The NPC {npc} has the height {n.Height.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not a height, so its height is not read.");
+        return new AccessActorHeight(rh, raceName, n.Height, npc, scale, null)
         { Race = n.Race, RaceName = race.EditorId, Sex = n.Female ? AccessNpcSex.Female : AccessNpcSex.Male };
     }
 
@@ -926,27 +934,114 @@ public sealed partial class AccessOrderRead
     /// records: its own, or where its template flags say it takes its traits from its template, the template's, followed to the
     /// NPC that states them. Why (the start of one sentence) when a levelled list is on the way, a template names nothing or no
     /// plugin defines it, or the templates go in a circle.</summary>
-    (NpcTraits? N, int P, FormKey Key, string? Why) TraitsOf(PlacedRef actor, PluginSet set)
+    (NpcTraits? N, int P, FormKey Key, string? Why, FormKey? List) TraitsOf(PlacedRef actor, PluginSet set) =>
+        actor.Base is not { } start ? (null, -1, FormKey.Null, $"The actor {actor.FormKey} names no NPC record", null) : TraitsFrom(start, $"that the actor {actor.FormKey} places", set);
+
+    /// <summary>The same from an NPC record or a levelled list, <paramref name="named"/> saying what names it; List: the levelled list its traits are left to.</summary>
+    (NpcTraits? N, int P, FormKey Key, string? Why, FormKey? List) TraitsFrom(FormKey start, string named, PluginSet set)
     {
-        if (actor.Base is not { } start) return (null, -1, FormKey.Null, $"The actor {actor.FormKey} names no NPC record");
         var seen = new List<FormKey>();
         var k = start;
         while (true)
         {
-            if (seen.Contains(k)) return (null, -1, k, $"The templates of the NPC {NpcName(start, set)} lead back to {NpcName(k, set)} in a circle");
+            if (seen.Contains(k)) return (null, -1, k, $"The templates of the NPC {NpcName(start, set)} lead back to {NpcName(k, set)} in a circle", null);
             seen.Add(k);
             if (Last(_leveledNpcs.GetValueOrDefault(k), x => x.P, set, out var list))
-                return (null, -1, k, $"The NPC {NpcName(start, set)} takes its race and height from the levelled list {list.EditorId ?? k.ToString()} ({k}), and the game picks the NPC from that list when it loads");
+                return (null, -1, k, $"The NPC {NpcName(start, set)} takes its race and height from the levelled list {list.EditorId ?? k.ToString()} ({k}), and the game picks the NPC from that list when it loads", k);
             if (!Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var n) || n.N.Deleted)
-                return (null, -1, k, k == start ? $"No plugin of this load order defines the NPC {k} that the actor {actor.FormKey} places"
-                                                : $"The NPC {NpcName(start, set)} takes its race and height from the template {k}, which no plugin of this load order defines");
+                return (null, -1, k, k == start ? $"No plugin of this load order defines the NPC {k} {named}"
+                                                : $"The NPC {NpcName(start, set)} takes its race and height from the template {k}, which no plugin of this load order defines", null);
             if (n.N.TemplateTraits)
             {
-                if (n.N.Template is not { } t) return (null, -1, k, $"The NPC {NpcName(k, set)} takes its race and height from a template but names none");
+                if (n.N.Template is not { } t) return (null, -1, k, $"The NPC {NpcName(k, set)} takes its race and height from a template but names none", null);
                 k = t; continue;
             }
-            return (n.N, n.P, k, null);
+            return (n.N, n.P, k, null, null);
         }
+    }
+
+    /// <summary>How many different NPCs a levelled list is followed to, how many records are looked at on the way to them and their bodies, and how many lists deep; past any of them what it can place is said not to
+    /// have been read, each for its own reason.</summary>
+    public const int MostPossibleNpcs = 500, MostPossibleSteps = 5_000, MostListsDeep = 100;
+
+    string ListName(FormKey k, PluginSet set) => Last(_leveledNpcs.GetValueOrDefault(k), x => x.P, set, out var l) && l.EditorId is { } e ? $"{e} ({k})" : k.ToString();
+
+    /// <summary>Every NPC the levelled list <paramref name="list"/> can put where <paramref name="actor"/> stands, through the lists it names: the different bodies among them, each with the NPCs that have
+    /// it, and the creatures and mannequins. Why (one sentence) where one of them was not read: then nothing is said of the others either, since the game may pick that one.</summary>
+    (AccessPossibleNpcs? Npcs, bool AnyCreature, string? Why) PossibleFrom(PlacedRef actor, FormKey list, AccessActorTie tie, PluginSet set)
+    {
+        string first = ListName(list, set); int steps = 0;
+        string? Step(int deep) => ++steps > MostPossibleSteps ? $"The NPCs the levelled list {first} can place are reached through more than {MostPossibleSteps:N0} records, more than this check looks through"
+            : deep > MostListsDeep ? $"The levelled list {first} names lists more than {MostListsDeep} deep, deeper than this check looks" : null;
+        string Circle(FormKey l) => $"The levelled list {first} leads through {ListName(l, set)} back to {ListName(l, set)} in a circle, so what it can place there is not known";
+        // the NPC records a list names, through its lists, in form key order. A list met again on the way down from itself is a circle, whose NPCs are not known; one two lists name is looked through once
+        string? Flat(FormKey l, SortedDictionary<string, FormKey> npcs, HashSet<FormKey> path, HashSet<FormKey> done)
+        {
+            if (path.Contains(l)) return Circle(l);
+            if (!done.Add(l)) return null;
+            if (!Last(_leveledNpcs.GetValueOrDefault(l), x => x.P, set, out var v)) return $"The levelled list {first} names the list {l}, which no plugin of this load order defines";
+            if (v.Deleted) return $"The levelled list {ListName(l, set)} is deleted by {Names[v.P]}, so what the game takes from it is not known";
+            path.Add(l);
+            foreach (var entry in v.Entries)
+            {
+                if (Step(path.Count) is { } far) return far;
+                if (entry is not { } k) return $"The levelled list {ListName(l, set)} has an entry that names no NPC, so what the game takes from it is not known";
+                if (Last(_leveledNpcs.GetValueOrDefault(k), x => x.P, set, out _)) { if (Flat(k, npcs, path, done) is { } why) return why; continue; }
+                if (!Last(_npcTraits.GetValueOrDefault(k), x => x.P, set, out var n) || n.N.Deleted) return $"The levelled list {ListName(l, set)} can place {k}, which no plugin of this load order defines";
+                npcs[k.ToString()] = k;
+                if (npcs.Count > MostPossibleNpcs) return $"The levelled list {first} can place more than {MostPossibleNpcs:N0} NPCs, more than this check looks through";
+            }
+            path.Remove(l);
+            return null;
+        }
+        // the records that state the body of one of them: its own, its template's, or each of a list's
+        string? Stated(FormKey npc, HashSet<FormKey> path, HashSet<FormKey> done, Dictionary<FormKey, (NpcTraits N, int P)> into)
+        {
+            if (Step(path.Count) is { } far) return far;
+            var (n, p, k, why, next) = TraitsFrom(npc, $"that the levelled list {first} can place", set);
+            if (next is not { } l) { if (why is null) into[k] = (n!, p); return why; }
+            if (path.Contains(l)) return Circle(l);
+            if (!done.Add(l)) return null;
+            var more = new SortedDictionary<string, FormKey>(StringComparer.Ordinal);
+            if (Flat(l, more, [], []) is { } gap) return gap;
+            if (more.Count == 0) return $"The NPC {NpcName(npc, set)} takes its race and height from the levelled list {ListName(l, set)}, which names no NPC";
+            path.Add(l);
+            foreach (var m in more.Values) if (Stated(m, path, done, into) is { } w) return w;
+            path.Remove(l);
+            return null;
+        }
+        var all = new SortedDictionary<string, FormKey>(StringComparer.Ordinal);
+        if (Flat(list, all, [], []) is { } not) return (null, false, not);
+        var bodies = new SortedDictionary<string, (AccessUseActor Body, List<int> Of)>(StringComparer.Ordinal); var apart = new List<string>(); bool creature = false; int i = -1;
+        foreach (var npc in all.Values)
+        {
+            i++;
+            var states = new Dictionary<FormKey, (NpcTraits N, int P)>();
+            if (Stated(npc, [], [], states) is { } why) return (null, false, why);
+            foreach (var (k, (n, p)) in states)
+            {
+                var (kind, unread) = KindOf(n, p, k, set);
+                if (kind == AccessSpokenForKind.NotRead) return (null, false, unread!.TrimEnd('.'));
+                if (kind != AccessSpokenForKind.Npc) { creature |= kind == AccessSpokenForKind.Creature; if (NpcName(npc, set) is var name && !apart.Contains(name)) apart.Add(name); continue; }
+                var h = HeightOf(n, p, k, actor.Scale, set);
+                if (h.NotReadWhy is { } none) return (null, false, none.TrimEnd('.'));
+                var body = new AccessUseActor(actor.FormKey, $"{h.RaceName ?? h.Race!.ToString()} {(n.Female ? "female" : "male")}", h.RaceHeight, h.OwnHeight, actor.Scale, tie)
+                { KnownNpc = false, Body = IsChild(n, set) ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult, Race = h.Race, RaceName = h.RaceName, Sex = h.Sex };
+                string key = FormattableString.Invariant($"{h.Race} {h.Sex} {h.RaceHeight:R} {h.OwnHeight:R} {body.Body}");
+                if (!bodies.TryGetValue(key, out var b)) bodies[key] = b = (body, []);
+                if (!b.Of.Contains(i)) b.Of.Add(i);
+            }
+        }
+        return (new AccessPossibleNpcs(first, all.Count, [.. bodies.Values.Select(b => new AccessPossibleBody(b.Body, b.Of))], apart), creature, null);
+    }
+
+    bool IsChild(NpcTraits n, PluginSet set) => Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
+
+    string PossibleToken(PlacedRef actor, FormKey list, PluginSet set)
+    {
+        var (p, _, why) = PossibleFrom(actor, list, AccessActorTie.Placed, set);
+        string text = why ?? FormattableString.Invariant($"{p!.List} {p.Npcs} {string.Join(";", p.Bodies.Select(b => FormattableString.Invariant($"{b.Body.Race} {b.Body.Sex} {b.Body.RaceHeight:R} {b.Body.OwnHeight:R} {b.Body.Body} {string.Join(",", b.Of)}")))} {string.Join(";", p.Creatures)}");
+        return "list " + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
     }
 
     /// <summary>What kind of actor a placed actor is, from its race in <paramref name="set"/>'s winning records (plan 13.70 (4)):
@@ -955,10 +1050,16 @@ public sealed partial class AccessOrderRead
     /// sentence, when the traits cannot be followed or no plugin defines the race.</summary>
     public (AccessSpokenForKind Kind, string? Why) KindOf(PlacedRef actor, PluginSet set)
     {
-        const string end = ", so whether it is an NPC, a creature or a mannequin is not read.";
-        var (n, np, k, why) = TraitsOf(actor, set);
-        if (why is not null) return (AccessSpokenForKind.NotRead, why + end);
-        if (!Last(_races.GetValueOrDefault(n!.Race), x => x.P, set, out var race) || race.Deleted)
+        var (n, np, k, why, _) = TraitsOf(actor, set);
+        return why is not null ? (AccessSpokenForKind.NotRead, why + KindOpen) : KindOf(n!, np, k, set);
+    }
+
+    const string KindOpen = ", so whether it is an NPC, a creature or a mannequin is not read.";
+
+    (AccessSpokenForKind Kind, string? Why) KindOf(NpcTraits n, int np, FormKey k, PluginSet set)
+    {
+        const string end = KindOpen;
+        if (!Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) || race.Deleted)
             return (AccessSpokenForKind.NotRead, $"No plugin of this load order defines the race {n.Race} of the NPC {n.EditorId ?? k.ToString()} ({k}) from {Names[np]}{end}");
         if (string.Equals(race.EditorId, "ManakinRace", StringComparison.OrdinalIgnoreCase)) return (AccessSpokenForKind.Mannequin, null);
         return (race.Keywords.Any(_actorTypeNpc.Contains) ? AccessSpokenForKind.Npc : AccessSpokenForKind.Creature, null);
@@ -975,15 +1076,24 @@ public sealed partial class AccessOrderRead
         if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);
         // a placed body that starts dead uses nothing, whatever else its records say or leave open
         if ((r.RecordFlags & StartsDeadFlag) != 0) (kind, kwhy) = (AccessSpokenForKind.StartsDead, null);
-        var (n, _, _, _) = TraitsOf(r, set);
-        bool child = n is not null && Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
+        var (n, _, _, _, list) = TraitsOf(r, set);
+        bool child = n is not null && IsChild(n, set);
+        // the game picks its NPC from a list: every NPC it can pick is asked about, and one nothing but animals and monsters is on is an animal or monster
+        AccessPossibleNpcs? possible = null; string? listWhy = null;
+        if (list is { } from && kind == AccessSpokenForKind.NotRead && why is null)
+        {
+            (possible, bool creature, listWhy) = PossibleFrom(r, from, by, set);
+            if (possible is { Bodies.Count: 0, Npcs: > 0 }) (kind, kwhy, possible) = (creature ? AccessSpokenForKind.Creature : AccessSpokenForKind.Mannequin, null, null);
+            else if (possible is not null) (kind, kwhy) = (AccessSpokenForKind.Possible, null);
+            else kwhy = listWhy + KindOpen;
+        }
         return new AccessSpokenFor(r.FormKey.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, kind, kwhy, ActorHeightOf(r, set))
-        { TiedBy = by, Body = kind == AccessSpokenForKind.Creature ? AccessNpcBodyKind.Creature : child ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult };
+        { Possible = possible, ListNotRead = listWhy is null ? null : listWhy + ".", TiedBy = by, Body = kind == AccessSpokenForKind.Creature ? AccessNpcBodyKind.Creature : child ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult };
     }
 
     /// <summary>The actors of <paramref name="whom"/> a verdict speaks for: its NPCs, and those not read.</summary>
     static IReadOnlyList<AccessUseActor> ForCheck(AccessSpeaksFor whom) =>
-        whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead).Select(a => a.ForCheck()).ToList();
+        whom.Actors.Where(a => a.Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.NotRead or AccessSpokenForKind.Possible).Select(a => a.ForCheck()).ToList();
 
     /// <summary>The actors <paramref name="use"/> speaks for in this order, read as <see cref="Population"/> reads them for a use it
     /// lists itself; <paramref name="view"/> is the room its target stands in here (null: the target is not in it).</summary>
@@ -1018,10 +1128,10 @@ public sealed partial class AccessOrderRead
     }
 
     /// <summary>A placed actor's body as a use's verdict takes it: its kind, its race's and its own height, its scale.</summary>
-    (AccessSpokenForKind, AccessNpcBodyKind, float?, float?, float, bool) Body(PlacedRef r)
+    (AccessSpokenForKind, AccessNpcBodyKind, float?, float?, float, bool, string?) Body(PlacedRef r)
     {
         var a = Spoken(r, "", AccessActorTie.Placed, Combined); var c = a.ForCheck();
-        return (a.Kind, c.Body, c.RaceHeight, c.OwnHeight, c.PlacedScale, c.NotReadWhy is null);
+        return (a.Kind, c.Body, c.RaceHeight, c.OwnHeight, c.PlacedScale, c.NotReadWhy is null, a.Height?.Possible);
     }
 
     /// <summary>The one actor a named use speaks for, wherever it is placed.</summary>
@@ -1073,7 +1183,12 @@ public sealed partial class AccessOrderRead
         {
             string tie = string.Join("; ", ties);
             if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null) { TiedBy = AccessActorTie.Named }); continue; }
-            list.Add(Spoken(r, tie, ties.Contains("placed in the room") ? AccessActorTie.Placed : AccessActorTie.Named, set, why));
+            var namedBy = ties.Where(t => t is not ("placed in the room" or "owner of the target")).ToList();
+            list.Add(Spoken(r, tie, ties.Contains("placed in the room") ? AccessActorTie.Placed : AccessActorTie.Named, set, why) with
+            {
+                Owner = ties.Contains("owner of the target"), NamedBy = namedBy.Count == 0 ? null : string.Join(" and ", namedBy),
+                StartsIn = LastOf(r.FormKey) is not { } at ? null : at.Interior ? $"{CellEditorId(at.Cell) ?? at.Cell.ToString()} ({at.Cell})" : "the outdoors",
+            });
         }
         return new AccessSpeaksFor(list);
     }

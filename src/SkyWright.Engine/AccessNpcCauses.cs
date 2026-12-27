@@ -343,8 +343,8 @@ sealed partial class NpcAccessRun
         onlyThese = true;
         var comb = Arm(AccessArms.Combined).View!;
         var prev = Arm(baseline).View;
-        var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, c.Actors);
-        var h = AccessNpcWalker.Of(_cal, c.Actors, head);
+        var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, Judged(c));
+        var h = AccessNpcWalker.Of(_cal, Judged(c), head);
         static HashSet<(FormKey, Vector3)> Came(IAccessArmView? v, string cell) => v is null ? [] : v.Arrivals(cell).Select(a => (a.Door, a.Point)).ToHashSet();
         if (!Came(comb, c.Cell).SetEquals(Came(prev, c.Cell))) onlyThese = false;
         var cells = new List<string>();

@@ -74,7 +74,9 @@ public class AccessWhoIsJudgedTests
         Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind);
         Assert.Equal(1, u.SpeaksFor);
         Assert.Equal([guest.Key.ToString()], u.NotTraced);
-        Assert.Contains($"This does not cover {s.Name(guest)}", Assert.Single(u.Covers), StringComparison.Ordinal);
+        // after ruling (turn 20): what ties it to the chair and that it has a row of its own, in place of "This does not cover"
+        Assert.StartsWith($"{s.Name(guest)} is named for {s.Name(chair)}", Assert.Single(u.Covers), StringComparison.Ordinal);
+        Assert.Contains($"{s.Name(guest)} has a row of its own; it is ", Assert.Single(u.Covers), StringComparison.Ordinal);
     }
 
     /// <summary>PatrolIdleMarker 001714 in puzzle room 001703: one NPC and four a levelled list picks were saved as "5 NPCs". All five stay in the

@@ -35,7 +35,7 @@ public sealed class AccessArmSide(string id, AccessOrderRead read, IReadOnlyList
     {
         if (!Named.TryGetValue(reference, out var l)) return null;
         var parts = l.Select(n => n.Actor).OfType<FormKey>().Distinct().Select(a => read.PlacedActorHeight(a) is { } h
-            ? FormattableString.Invariant($"{a} {h.Race}/{h.Sex}/{h.RaceHeight}/{h.OwnHeight}/{h.PlacedScale}/{(h.NotReadWhy is null ? "read" : "not read")}") : null).OfType<string>().Order(StringComparer.Ordinal).ToList();
+            ? FormattableString.Invariant($"{a} {h.Race}/{h.Sex}/{h.RaceHeight}/{h.OwnHeight}/{h.PlacedScale}/{(h.NotReadWhy is null ? "read" : "not read")}{(h.Possible is { } p ? "/" + p : "")}") : null).OfType<string>().Order(StringComparer.Ordinal).ToList();
         return parts.Count == 0 ? null : "heights " + string.Join("; ", parts);
     }
 }

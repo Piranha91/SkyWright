@@ -385,6 +385,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 _shares.Add(AccessInputShare.Between(AccessArms.Combined, now, AccessArms.WithoutSelection, was, c.Cell));
             if (Table) LetGo(all.Skip(i + 1));
         }
+        var own = uses.ToLookup(u => (u.Use.Target, u.Use.Action, u.Use.ActorOrClass));
+        for (int i = 0; i < uses.Count; i++) if (LeftOut(all[i], own).ToList() is { Count: > 0 } left) uses[i] = uses[i] with { Covers = [.. uses[i].Covers, .. left] };
         var na = uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         var coverage = new AccessCoverage("NPC uses", uses.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
         var answered = new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements() };
@@ -462,14 +464,21 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var elsewhere = Elsewhere(c);
         var named = Arm(AccessArms.Combined).View;
-        var here = c.Actors?.Where(a => !elsewhere.Any(e => e.Actor == a.Actor)).ToList();
+        var here = Judged(c);
         return r with { TargetName = PlainName(named), PlaceName = named?.Place(c.Cell) is { } place && place != c.Cell ? place : null,
-                        SpeaksFor = here?.Count(a => a.KnownNpc), SpeaksForNotRead = here?.Count(a => !a.KnownNpc), NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged, DeadNotJudged = c.DeadNotJudged };
+                        SpeaksFor = here?.Count(a => a.KnownNpc), SpeaksForNotRead = here?.Count(a => !a.KnownNpc && a.Possible is null), SpeaksForPossible = here?.Count(a => a.Possible is not null) is > 0 and var listed ? listed : null, NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged, MannequinsNotJudged = c.MannequinsNotJudged, DeadNotJudged = c.DeadNotJudged };
 
         // the view names an object "editor id (form key)", and its form key twice where it has no editor id
         string? PlainName(IAccessArmView? view) => FormKey.TryFactory(c.Use.Target, out var t) && view?.Name(t).Replace($" ({t})", "", StringComparison.Ordinal) is { Length: > 0 } plain
             && plain != t.ToString() ? plain : null;
     }
+
+    /// <summary>Whom a use is judged for in the combined setup: the one list its measure, its cause search, its counts and its words are made from. Those a record names who start in another room are not on it:
+    /// nothing of their bodies or their ways is part of this use.</summary>
+    IReadOnlyList<AccessUseActor>? Judged(AccessCandidateUse c) => Arm(AccessArms.Combined).View is { } view ? Here(c.Actors, view, c.Cell, c) : c.Actors;
+
+    static IReadOnlyList<AccessUseActor>? Here(IReadOnlyList<AccessUseActor>? actors, IAccessArmView view, string cell, AccessCandidateUse c) =>
+        actors is null || !AccessActors.IsToken(c.Use.ActorOrClass) ? actors : [.. actors.Where(a => a.Possible is not { Npcs: 0 } && (a.Actor.IsNull || view.CellOf(a.Actor) == cell))];
 
     /// <summary>For a use by the room's NPCs: those a record names for it who are not placed in the room in the combined setup.</summary>
     IReadOnlyList<AccessUseActor> Elsewhere(AccessCandidateUse c)
@@ -478,15 +487,28 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         return [.. actors.Where(a => !a.Actor.IsNull && view.CellOf(a.Actor) != c.Cell).DistinctBy(a => a.Actor)];
     }
 
+    /// <summary>The sentences about the NPCs a record names for the use who start in another room. Said when every use of the run has its result: whether such an NPC has a row of its own, for this action on this
+    /// target, and whether that row is assessed, is read off those results and never taken for granted.</summary>
+    IEnumerable<string> LeftOut(AccessCandidateUse c, ILookup<(string Target, string Action, string Actor), AccessUseResult> rows)
+    {
+        if (Arm(AccessArms.Combined).View is not { } view || !FormKey.TryFactory(c.Use.Target, out var t)) yield break;
+        foreach (var a in Elsewhere(c))
+        {
+            var own = rows[(c.Use.Target, c.Use.Action, a.Actor.ToString())].OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
+                .Select(u => (u.OriginName ?? u.Use.OriginOrPackage, u.Outcome.Kind == AccessOutcomeKind.NotAssessed ? u.Outcome.Reason : null)).ToList();
+            yield return AccessSentences.DoesNotCover(a.Name, view.Name(t), a.StartsIn, a.Owner, a.NamedBy, own).Text;
+        }
+    }
+
     /// <summary>What a use's result covers and leaves out, in words (<see cref="AccessUseResult.Covers"/>).</summary>
     IReadOnlyList<string> CoverOf(AccessCandidateUse c, IReadOnlyList<AccessStart> from)
     {
-        if (!AccessActors.IsToken(c.Use.ActorOrClass) || Arm(AccessArms.Combined).View is not { } view || !FormKey.TryFactory(c.Use.Target, out var t)) return [];
-        var said = new List<string>();
+        if (Arm(AccessArms.Combined).View is not { } view || !FormKey.TryFactory(c.Use.Target, out var t)) return [];
+        var said = (c.Actors ?? []).Where(a => !AccessActors.IsToken(c.Use.ActorOrClass) || a.Actor.IsNull || view.CellOf(a.Actor) == c.Cell).Select(a => a.Possible).OfType<AccessPossibleNpcs>().Distinct().OrderBy(p => p.List, StringComparer.Ordinal).Select(p => p.Said(view.Name(t))).ToList();
+        if (!AccessActors.IsToken(c.Use.ActorOrClass)) return said;
         if (from.Count > 0 && c.TargetKind != AccessTargetKind.LoadDoor && from.All(s => s.Kind == AccessStartKind.DoorArrival))
             said.Add(AccessSentences.CoversFromDoors(string.Join(" and ", from.Select(s => view.Name(FormKey.Factory(s.Subject)))), view.Name(t)).Text);
-        if (Elsewhere(c) is { Count: > 0 } away)
-            said.Add(AccessSentences.DoesNotCover(string.Join(" and ", away.Select(a => a.Name)), view.Name(t), view.Place(c.Cell)).Text);
+
         return said;
     }
 
@@ -499,6 +521,14 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     readonly HashSet<(string Arm, string Cell)> _restsOn = new();
     readonly HashSet<string> _undecidedRooms = new(StringComparer.Ordinal);
     int _withheld;
+
+    /// <summary>Why a use has nobody to be judged for: only animals and monsters are tied to it, or only a list that holds no NPC; null for every other use.</summary>
+    NotAssessedReason? NobodyToJudge(AccessCandidateUse c)
+    {
+        if (c.Actors is not { } all || Arm(AccessArms.Combined).View is not { } view || !FormKey.TryFactory(c.Use.Target, out var t)) return null;
+        if (all.Count > 0 && all.All(a => a.Possible is { Npcs: 0 })) return NotAssessedReason.Of(NotAssessedCode.NpcListEmpty, ("list", string.Join(" and ", all.Select(a => a.Possible!.List).Distinct(StringComparer.Ordinal))), ("target", view.Name(t)));
+        return AccessActors.IsToken(c.Use.ActorOrClass) && all.Count == 0 && c.CreaturesNotJudged > 0 ? NotAssessedReason.Of(NotAssessedCode.NpcOnlyCreatures, ("target", view.Name(t))) : null;
+    }
 
     AccessUseResult Assess(AccessCandidateUse c)
     {
@@ -562,7 +592,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var proof = Proved(AccessArms.Combined, c, comb).Strict;
         var basic = Whom(new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName }, c);
         // a use no record ties an NPC to says so, whatever its outcome
-        string? nobody = AccessActors.IsToken(c.Use.ActorOrClass) && c.Actors is { Count: 0 } && FormKey.TryFactory(c.Use.Target, out var its) && Arm(AccessArms.Combined).View is { } all
+        string? nobody = AccessActors.IsToken(c.Use.ActorOrClass) && c.Actors is { Count: 0 } && c.CreaturesNotJudged == 0 && FormKey.TryFactory(c.Use.Target, out var its) && Arm(AccessArms.Combined).View is { } all
             ? AccessSentences.NoNpcTied(all.Name(its)).Text : null;
         // a walk that fails late says first what its way there is not settled for: the outcome's reason is the one at the earliest step. Where the outcome's own step
         // still says more of the way than the strict walk shows, the result says so, for whoever reads the step as passed
@@ -577,6 +607,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             bool more = AccessSteps.LastBefore(ActorClass.Npc, o.Step) is { } says && !AccessSteps.AtOrBeyond(ActorClass.Npc, LastOf(p) ?? AccessStep.Start, says);
             return Told(o, prev, cmp) with { WayNotProved = !more ? null : p.Held ?? p.Why ?? NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names why the strict walk stopped")) };
         }
+        if (NobodyToJudge(c) is { } apart) return Told(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, apart), null, []) with { ReachedFrom = [], Covers = CoverOf(c, []) };
         AccessUseResult Told(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
             Outcome = nobody is { } said ? o with { TiedToNobody = said } : o, PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
@@ -835,7 +866,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // plan 13.39 (2), 13.71 (4): the body's top is the head-room row's, read for the NPCs the use speaks for; where it does
         // not speak for every one of them the strict body has no top where a solid is over the way
         // each setup is measured with its own NPCs: a mod may change an NPC's height or scale, or which NPCs the room holds
-        var actors = ActorsIn(arm, view, cell, c);
+        var actors = cell is null ? ActorsIn(arm, view, cell, c) : Here(ActorsIn(arm, view, cell, c), view, cell, c);
         _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors);
         _walkers = actors is { Count: > 0 } ? Names([.. actors.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]) : null;
         var h = AccessNpcWalker.Of(_cal, actors, _head) with { HeadRoomAside = headRoomAside };
@@ -1930,7 +1961,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // plan 13.55 (1): the reason names the NPC the row does not speak for, and carries the calibration's sentences
         var code = _head.Code ?? NotAssessedCode.NpcHeadRoomUnmeasured;
         string who = _head.OpenFor.Count > 0 ? Names(_head.OpenFor) : actor;
-        (string, string)[] whose = code == NotAssessedCode.NpcNoneTiedToUse ? [] : [("actor", who)];
+        (string, string)[] whose = code == NotAssessedCode.NpcNoneTiedToUse ? [] : code == NotAssessedCode.NpcListUnread ? [("actor", _head.Outside!.Name), ("why", _head.Outside.ListNotRead!.TrimEnd('.'))] : [("actor", who)];
         return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", at.Height.ToString("R", CultureInfo.InvariantCulture)), ("target", target), .. whose,
                                            .. NotAssessedReason.HeldOpen(_head.Band)]);
     }
