@@ -196,6 +196,9 @@ public sealed record NotAssessedReason
         }
         // how far the NPC gets is said after any reason
         bool far = dict.Remove(ReachedPart, out var reached);
+        // how a head-room reason's object was chosen is saved with it and printed nowhere
+        string? chosen = null;
+        if (HeadRoomCodes.Contains(code)) dict.Remove(ChosenPart, out chosen);
         var want = Placeholders(code);
         if (MeasuredStillOpen.ContainsKey(code) && dict.ContainsKey("passed") && dict.ContainsKey("refused")) { want.Add("passed"); want.Add("refused"); }
         if ((MeasuredStillOpen.ContainsKey(code) || SaidByTheLab.Contains(code)) && dict.ContainsKey(HeldPart)) want.Add(HeldPart);
@@ -211,11 +214,19 @@ public sealed record NotAssessedReason
                 throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
         }
         if (far) dict.Add(ReachedPart, reached!);
+        if (chosen is not null) dict.Add(ChosenPart, chosen);
         return new NotAssessedReason(code, dict, form);
     }
 
     /// <summary>The part, allowed beside every code, that says how far an NPC followed from another room gets before what the reason names stops it.</summary>
     public const string ReachedPart = "reached";
+
+    /// <summary>The part of a head-room reason that says by which rule its object was chosen (<see cref="AccessNpcGround.HeadRoomChoice"/>): what may be said of the way past it depends on that.
+    /// A file saved before the rule was kept lacks it.</summary>
+    public const string ChosenPart = "chosen";
+    /// <summary>The reasons that name an object an NPC may be too tall for.</summary>
+    public static readonly IReadOnlySet<NotAssessedCode> HeadRoomCodes = new HashSet<NotAssessedCode>
+        { NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread };
 
     /// <summary>What this scan established, with its numbers and names.</summary>
     public string Established => Fill((form ?? Templates[Code]).Established) + (Parts.TryGetValue(ReachedPart, out var reached) ? " " + reached : "");
@@ -247,7 +258,8 @@ public sealed record NotAssessedReason
         && float.TryParse(Parts["height"], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) ? MathF.Round(h).ToString(CultureInfo.InvariantCulture) : Parts[m.Groups[1].Value]);
 
     public bool Equals(NotAssessedReason? other) => other is not null && other.Code == Code && other.Parts.Count == Parts.Count
-                                                    && Parts.All(p => other.Parts.TryGetValue(p.Key, out var v) && v == p.Value);
+                                                    // one object at one height is one reason, whichever rule chose it for a walk
+                                                    && Parts.All(p => other.Parts.TryGetValue(p.Key, out var v) && (v == p.Value || p.Key == ChosenPart));
     public override int GetHashCode() => HashCode.Combine(Code, Sentence);
 
     /// <summary>What is said of a solid met on a way that also stands where the use is entered.</summary>

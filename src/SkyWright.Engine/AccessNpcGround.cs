@@ -1136,7 +1136,7 @@ public sealed partial class AccessNpcGround
         return (stops[0].At.Owner, stops[0].At.Height, HeadRoomChoice.NoRouteShown);
     }
 
-    /// <summary>How <see cref="HeadRoomAtEdge"/> chose the solid it names, in the order it asks: what may be said of the way past that solid differs.</summary>
+    /// <summary>How the solid a head-room reason names was chosen, those of <see cref="HeadRoomAtEdge"/> in the order it asks: what may be said of the way past that solid differs.</summary>
     public enum HeadRoomChoice
     {
         /// <summary>The lowest from which a way to the goal needs nothing but head room.</summary>
@@ -1147,6 +1147,8 @@ public sealed partial class AccessNpcGround
         LeadsOn,
         /// <summary>The lowest of all: no way from there to the goal was found, and none is claimed.</summary>
         NoRouteShown,
+        /// <summary>Not at a walk's end: it hangs over the place an NPC starts at or comes in at.</summary>
+        AtStart,
     }
 
     /// <summary>The first of <paramref name="stops"/> (lowest first) whose own step the generous walk takes and whose far end leads on to the goal (null: none). Two steps

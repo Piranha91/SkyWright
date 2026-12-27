@@ -1391,7 +1391,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         int? me = g.Scene.Refs.FirstOrDefault(r => r.Key == self)?.Index;
         var own = (places ?? g.StartPlaces(p)).Select(k => g.Samples[k].P).ToList();
         // plan 13.39 (2): stopped there only by a solid the generous body walks under: the head room is what is open
-        if (own.Count > 0 && g.HeadRoomAtStart(p, own, me, getsThere) is { } room) return HeadRoomWhy(g, view, room, who, targetName);
+        if (own.Count > 0 && g.HeadRoomAtStart(p, own, me, getsThere) is { } room) return HeadRoomWhy(g, view, room, AccessNpcGround.HeadRoomChoice.AtStart, who, targetName);
         // (what only hangs over it, however high while no head room is measured, does not stand there)
         var over = g.StandingAt(p, own, me).FirstOrDefault(-1);
         // turn 7 ruling 4: navmesh underfoot, nothing unread and nothing standing there, and no place of the raster falls on it. That is not a
@@ -1406,7 +1406,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         }
         if (over < 0 && g.CutsStart(p, own, me) is { } cut)
         {
-            if (cut.HeadRoom is { } height) return HeadRoomWhy(g, view, (cut.Owner, height), who, targetName);
+            if (cut.HeadRoom is { } height) return HeadRoomWhy(g, view, (cut.Owner, height), AccessNpcGround.HeadRoomChoice.AtStart, who, targetName);
             if (g.Scene.Unread.Any(x => x.Ref == cut.Owner)) return UnreadShape(cut.Owner);
             return ShutOff(cut.Owner);
         }
@@ -1979,7 +1979,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     return NotAssessedReason.Of(NotAssessedCode.NpcDeepTopUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin), ("height", Num(high)), ("target", targetName));
             }
         // plan 13.39 (2): the strict reach ends where only a solid the generous body walks under stops it
-        if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, Scored(), OverTheUse, seatRef) is { } edge) return HeadRoomWhy(g, view, (edge.Owner, edge.Height), actor, targetName);
+        if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, Scored(), OverTheUse, seatRef) is { } edge) return HeadRoomWhy(g, view, (edge.Owner, edge.Height), edge.By, actor, targetName);
         // what hangs too low over the body where it stands to enter the use, or on from any ground at the use the walk gets to
         IEnumerable<(int Owner, float Height)> OverTheUse() => stands.SelectMany(a => g.HeadRoomOn(a.Edge, a.Stand, seatRef).Concat(g.HeadRoomOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), seatRef))
             .Concat((point is not null ? Scored() : GroundAt(g, a)).Where(strictNow.Contains).SelectMany(k => g.HeadRoomOn(g.Samples[k].P, a.Stand, seatRef))));
@@ -2044,14 +2044,14 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>A solid over the way the generous body walks under and the strict body does not (plan 13.39 (2)): the head room
     /// is open, or, where the head-room row is given and the NPC's height could not be read, its height.</summary>
-    NotAssessedReason HeadRoomWhy(AccessNpcGround g, IAccessArmView view, (int Owner, float Height) at, string actor, string target)
+    NotAssessedReason HeadRoomWhy(AccessNpcGround g, IAccessArmView view, (int Owner, float Height) at, AccessNpcGround.HeadRoomChoice by, string actor, string target)
     {
         var o = g.Scene.Refs[at.Owner];
         // plan 13.55 (1): the reason names the NPC the row does not speak for, and carries the calibration's sentences
         var code = _head.Code ?? NotAssessedCode.NpcHeadRoomUnmeasured;
         string who = _head.OpenFor.Count > 0 ? Names(_head.OpenFor) : actor;
         (string, string)[] whose = code == NotAssessedCode.NpcNoneTiedToUse ? [] : code == NotAssessedCode.NpcListUnread ? [("actor", _head.Outside!.Name), ("why", _head.Outside.ListNotRead!.TrimEnd('.'))] : [("actor", who)];
-        return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", at.Height.ToString("R", CultureInfo.InvariantCulture)), ("target", target), .. whose,
+        return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", at.Height.ToString("R", CultureInfo.InvariantCulture)), ("target", target), (NotAssessedReason.ChosenPart, by.ToString()), .. whose,
                                            .. NotAssessedReason.HeldOpen(_head.Band)]);
     }
 
