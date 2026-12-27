@@ -215,7 +215,7 @@ public class AccessHeadRoomScopeTests
     public void The_shipped_files_ends_apply_to_the_measured_standard_body()
     {
         // The shipped row is scoped to the standard body (race 1.03, own 1.0, scale 1.0): the standard body gets exactly the band
-        // the file gives that body, its strict end 136, so the beam at 150 is not what holds the use back (the shipped file
+        // the file gives that body, its strict end 131, so the beam at 150 is not what holds the use back (the shipped file
         // leaves walls on the navmesh open, which does). No case here expects a loss from the shipped file's generous end,
         // which reopens (plan 13.67).
         var shipped = Scene.Calibration(Cal.Shipped);
@@ -223,7 +223,7 @@ public class AccessHeadRoomScopeTests
         var hr = AccessNpcBody.HeadRoomSpeaksFor(shipped, [me]);
         Assert.Equal(((NotAssessedCode?)null, (AccessUseActor?)null), (hr.Code, hr.Outside));
         Assert.Equal(shipped.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(HeadRoom.Standard, Pace: AccessPace.Walk)).Band, hr.Band.Band);
-        Assert.Equal(136f, hr.Band.Band.Strict);
+        Assert.Equal(131f, hr.Band.Band.Strict);
         var line = Beam150("Hs6", shipped);
         Assert.True(!line.Contains("NpcHeadRoom", StringComparison.Ordinal), line);
     }

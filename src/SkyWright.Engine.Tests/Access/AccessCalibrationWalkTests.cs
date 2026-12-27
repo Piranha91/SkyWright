@@ -145,7 +145,9 @@ public partial class AccessCalibrationTests
         Assert.All(held, c => Assert.True(c.Class.StartsWith(apart, StringComparison.Ordinal) && c.Conditions.Count == 0 && c.Denominator == 1, c.Class));
         // no count mixes that game, or the pairs and the island series, with one another
         Assert.All(cal.Entries.Values.SelectMany(e => e.Counts).Where(c => c.Lane is not null || c.AttemptsIn is not null), 
-                   c => Assert.Contains(string.Join(" ", c.Games.Select(g => g.Game)), new[] { "W3 W4", "S1 S2", "V4G1 V4G2", "I1 I2 I3", "R1 R2" }));
+                   c => Assert.True(string.Join(" ", c.Games.Select(g => g.Game)) is "W3 W4" or "S1 S2" or "V4G1 V4G2" or "I1 I2 I3" or "R1 R2"
+                                    // the head-room series counts each lane over the games that ran it
+                                    || c.Games.All(g => g.Game is "H1A" or "H1A2" or "H1B" or "H1C" or "H1D" or "H2A" or "H2B"), c.Class));
     }
 
     [Fact]
@@ -153,7 +155,7 @@ public partial class AccessCalibrationTests
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
         var v = cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk));
-        Assert.Equal(new AccessBand(128, false, 136, true), v.Band);
+        Assert.Equal(new AccessBand(128, false, 131, true), v.Band);
         foreach (var lane in new[] { "WMBeam120", "WMBeam136" })
         {
             var c = Lane(cal, AccessBehaviours.NpcHeadRoom, lane);

@@ -41,7 +41,9 @@ public partial class AccessCalibrationTests
     public void The_walks_answer_is_clear_blocked_or_open_for_every_lane_of_the_pair()
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
-        string[] clear = ["PDVG048", "PDVG056", "PDVG064", "RHole", "RHoleBox", "RLow20", "RNo136", "RNs136", "ROpen", "RPostSide", "RSh136", "RTa136", "RWayE", "SIsland start 2", "SOpen", "WMBeam136", "WOpen", "WS056", "WS064"];
+        string[] clear = ["PDVG048", "PDVG056", "PDVG064", "RHole", "RHoleBox", "RLow20", "RNo136", "RNs136", "ROpen", "RPostSide", "RSh136", "RTa136", "RWayE", "SIsland start 2", "SOpen", "WMBeam136", "WOpen", "WS056", "WS064",
+                          // the head-room series walked under 131 and 136 u and stopped at 128 u
+                          .. Series.Where(b => b.At131 > 0).Select(b => "H1" + b.Lane + "131"), .. Series.Select(b => "H1" + b.Lane + "136")];
         // a reading held open answers for no walk
         foreach (var (id, c) in cal.Entries.Values.Where(e => !SeatRow(e.Id)).SelectMany(e => e.Counts.Where(c => c.Lane is not null && c.HeldOpen is null).Select(c => (e.Id, c))))
         {
@@ -52,12 +54,12 @@ public partial class AccessCalibrationTests
         AccessWalkReading At(string id, float u, AccessActorScope? body = null) => cal.WalkFor(id, new AccessScopeClaim(body, Pace: AccessPace.Walk, Value: u));
         Assert.Equal(AccessWalkAnswer.Open, At(AccessBehaviours.NpcWalkingGroundGap, 312).Walk);
         Assert.Equal(AccessWalkAnswer.Blocked, cal.WalkFor(AccessBehaviours.NpcWalkingGroundGap, new AccessScopeClaim(Pace: AccessPace.Walk, Value: 312, Holds: ReviewersGap)).Walk);
-        // the head room is read by its ends: up to 128 u blocked, from 136 u clear, open between, and open for a body not measured
+        // the head room is read by its ends: up to 128 u blocked, from 131 u clear for the standard body, open between, and open for a body not measured
         Assert.Equal([AccessWalkAnswer.Blocked, AccessWalkAnswer.Blocked, AccessWalkAnswer.Open, AccessWalkAnswer.Clear, AccessWalkAnswer.Clear],
-                     new[] { 100f, 128, 132, 136, 200 }.Select(u => At(AccessBehaviours.NpcHeadRoom, u, LadderNpc).Walk));
+                     new[] { 100f, 128, 130, 131, 200 }.Select(u => At(AccessBehaviours.NpcHeadRoom, u, LadderNpc).Walk));
         // open answers say why
         foreach (var r in new[] { At(AccessBehaviours.NpcWalkingGroundStrip, 52), At(AccessBehaviours.NpcWalkingGroundStrip, 96), At(AccessBehaviours.NpcWalkingGroundMissingTriangles, 100),
-                                  At(AccessBehaviours.NpcHeadRoom, 132, LadderNpc), At(AccessBehaviours.NpcHeadRoom, 200, LadderNpc with { OwnHeight = 1.1f }),
+                                  At(AccessBehaviours.NpcHeadRoom, 130, LadderNpc), At(AccessBehaviours.NpcHeadRoom, 200, LadderNpc with { OwnHeight = 1.1f }),
                                   cal.WalkFor(AccessBehaviours.NpcWalkingGroundStrip, new AccessScopeClaim(Pace: AccessPace.Walk)),
                                   cal.WalkFor(AccessBehaviours.NpcWallOnWalkingGround, new AccessScopeClaim()), cal.WalkFor(AccessBehaviours.NpcWalkingGroundUnlinkedEdges, new AccessScopeClaim()) })
         {

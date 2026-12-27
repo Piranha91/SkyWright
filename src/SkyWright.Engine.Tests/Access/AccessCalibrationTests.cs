@@ -680,9 +680,10 @@ public partial class AccessCalibrationTests
         foreach (var body in new[] { LadderNpc, OwnHeight13, PlacedScale13, OwnHeight09 })
         {
             var v = cal.ForScope(id, new AccessScopeClaim(body, Pace: AccessPace.Walk));
-            Assert.True(new AccessBand(128, false, 136, true) == v.Band, $"{body}: the head room reads as {v.Band}");
+            // the head-room series settled 131 u for the standard body (Each_body_of_the_head_room_series_has_its_own_ends_and_no_other)
+            Assert.True(new AccessBand(128, false, body == LadderNpc ? 131 : 136, true) == v.Band, $"{body}: the head room reads as {v.Band}");
             Assert.Equal(((string?)null, (string?)null), (v.GenerousHeldOpen, v.StrictHeldOpen));
-            Assert.Equal((ChairWalk, BeamTarget, ChairWalk, BeamTarget), (v.StrictScope?.Technique, v.StrictScope?.Target, v.GenerousScope?.Technique, v.GenerousScope?.Target));
+            Assert.Equal((ChairWalk, body == LadderNpc ? MeshBeamTarget : BeamTarget, ChairWalk, body == LadderNpc ? MeshBeamTarget : BeamTarget), (v.StrictScope?.Technique, v.StrictScope?.Target, v.GenerousScope?.Technique, v.GenerousScope?.Target));
         }
         // item 1c: own height 0.9 under 136 and 144 u is settled and carries both counts in what a caller reads
         foreach (var at in new[] { 136f, 144f })
@@ -700,7 +701,13 @@ public partial class AccessCalibrationTests
                      + "an adult male of NordRace, race height 1.03, own height setting 0.9 and placed scale 1, so load-time scale 0.927, under a flat underside, walking; "
                      + "an adult male of WoodElfRace, race height 0.98, own height setting 1 and placed scale 1, so load-time scale 0.98, under a flat underside, walking; "
                      + "an adult male of HighElfRace, race height 1.08, own height setting 1 and placed scale 1, so load-time scale 1.08, under a flat underside, walking; "
-                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1.0485, so load-time scale 1.07996 by these numbers and 1.0815 as the game loaded it, under a flat underside, walking"
+                     + "an adult male of NordRace, race height 1.03, own height setting 1 and placed scale 1.0485, so load-time scale 1.07996 by these numbers and 1.0815 as the game loaded it, under a flat underside, walking; "
+                     + "an adult female of NordRace, race height 1.03, own height setting 1 and placed scale 1, so load-time scale 1.03, under a flat underside, walking; "
+                     + "an adult male of ImperialRace, race height 1, own height setting 1 and placed scale 1, so load-time scale 1, under a flat underside, walking; "
+                     + "an adult male of BretonRace, race height 1, own height setting 1 and placed scale 1, so load-time scale 1, under a flat underside, walking; "
+                     + "an adult female of BretonRace, race height 0.95, own height setting 1 and placed scale 1, so load-time scale 0.95, under a flat underside, walking; "
+                     + "an adult female of DarkElfRace, race height 1, own height setting 1 and placed scale 1, so load-time scale 1, under a flat underside, walking; "
+                     + "an adult male of ArgonianRace, race height 1.01, own height setting 1 and placed scale 1, so load-time scale 1.01, under a flat underside, walking"
                      + "); this NPC's body was not measured, so neither end is settled for it.";
         var others = new (string Name, AccessScopeClaim? Claim)[]
         {
@@ -722,7 +729,9 @@ public partial class AccessCalibrationTests
         {
             var v = claim is null ? cal.ForVerdict(id) : cal.ForScope(id, claim);
             Assert.True(new AccessBand(null, false, null, false) == v.Band, $"{name}: the head room reads as {v.Band}");
-            Assert.Equal((why, why), (v.GenerousHeldOpen, v.StrictHeldOpen));
+            // a Nord with the numbers of the Imperial, the Breton man and the Dark Elf the series measured is told that it is the race that differs
+            string said = name == "race height 1.0" ? why.Replace("this NPC's body was not measured,", "this body was not measured: the lab measured these numbers on ImperialRace and BretonRace and DarkElfRace only,", StringComparison.Ordinal) : why;
+            Assert.Equal((said, said), (v.GenerousHeldOpen, v.StrictHeldOpen));
             Assert.Equal(((AccessTrialScope?)null, (AccessTrialScope?)null), (v.GenerousScope, v.StrictScope));
         }
         // a measured body at a run, or fighting: the sentence names the gait that was not measured (plan 13.90 ruling 2)
@@ -744,7 +753,7 @@ public partial class AccessCalibrationTests
         // item 1d: the open cases, each with the sentence a report shows; item 1f: the scope stated
         foreach (var sentence in new[]
         {
-            "No beam between 128 and 136 u was measured, for any body: a beam whose underside is over 128 u and under 136 u above the floor is neither credited nor lost.",
+            "Between 128 and 136 u only 131 u was measured, and only for the Nord man and the Nord woman of race height 1.03 at own height and placed scale 1: both walk under it.",
             "Head room at a run was not measured: every trial was a walking NPC (plan 13.90).",
             "A height changed while the game runs was measured in one game only: the standard record resized with SetScale 1.3 in game H3overheadN, so it settles nothing; a detector reads the plugins and judges such an NPC by the body its plugins give it.",
             "Own height 1.3 under 145.6, 166.4 and 187.2 u was measured in one game only (H3overheadN, 2 of 2 walked under each): observations, never an end.",
@@ -792,6 +801,7 @@ public partial class AccessCalibrationTests
     /// <summary>Own height 0.9 on the record (GetScale 0.927), the fourth body the head-room games measured (V4H1 to V4H4).</summary>
     static readonly AccessActorScope OwnHeight09 = LadderNpc with { OwnHeight = 0.9f };
     const string BeamTarget = "a solid flat beam across the whole lane, over a level floor; its underside's height is measured from the floor the NPC walks on";
+    const string MeshBeamTarget = "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on";
     const string LostSamples = "not scored, the recording lost samples";
 
     const string LabPhaseD = "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/";
@@ -1458,7 +1468,7 @@ public partial class AccessCalibrationTests
         actor is System.Text.Json.Nodes.JsonArray list ? list[0]!.AsObject() : actor.AsObject();
 
     static bool IsStandardBody(System.Text.Json.Nodes.JsonNode? actor) =>
-        actor is null || (Math.Abs((double)actor["raceHeight"]! - 1.03) < 1e-6 && (double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
+        actor is null || ((string?)actor["sex"] == "male" && Math.Abs((double)actor["raceHeight"]! - 1.03) < 1e-6 && (double)actor["ownHeight"]! == 1.0 && (double)actor["placedScale"]! == 1.0);
 
     /// <summary>The shipped head-room row with its scope listing <paramref name="bodies"/>: every count at a value keeps (or gets)
     /// the standard body and the counts of other bodies are dropped; then <paramref name="extra"/> are added, each a count of the
@@ -1698,7 +1708,7 @@ public partial class AccessCalibrationTests
         // a row whose trials have no one pace reads how their pace was read for a use that needs one
         Assert.Contains("no one pace was read for its trials", cal.ForScope(AccessBehaviours.PlayerStepUp, ClosedStep with { Pace = AccessPace.Walk }).StrictHeldOpen, StringComparison.Ordinal);
         // the NPC head room: its walk
-        Assert.Equal(136f, cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk)).Band.Strict);
+        Assert.Equal(131f, cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Walk)).Band.Strict);
         Assert.Null(cal.ForScope(AccessBehaviours.NpcHeadRoom, new AccessScopeClaim(LadderNpc, Pace: AccessPace.Run)).Band.Strict);
     }
     [Fact]

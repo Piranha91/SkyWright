@@ -145,7 +145,9 @@ public partial class AccessCalibrationTests
         {
             foreach (float u in new[] { 1f, 60, 100, 127.9f, 128 }) Assert.True(At(body, u).Walk == AccessWalkAnswer.Blocked, $"{low} at {u} u reads as {At(body, u).Walk}");
             foreach (float u in new[] { 136f, 137, 200, 886, 5000 }) Assert.True(At(body, u).Walk == AccessWalkAnswer.Clear, $"{high} at {u} u reads as {At(body, u).Walk}");
-            foreach (float u in new[] { 128.1f, 130, 132, 135.9f })
+            // the head-room series settled 131 u for the Nord man
+            float strict = body == LadderNpc ? 131 : 136;
+            foreach (float u in new[] { 128.1f, 130, strict - 0.1f })
             {
                 Assert.Equal(AccessWalkAnswer.Open, At(body, u).Walk);
                 Assert.EndsWith("it lies between the values its trials settled.", At(body, u).Open, StringComparison.Ordinal);
@@ -153,7 +155,7 @@ public partial class AccessCalibrationTests
             Assert.Contains(Lane(cal, id, low), At(body, 128).Counts); Assert.Contains(Lane(cal, id, high), At(body, 136).Counts);
             Assert.Equal((0, 4, 4, 4), (Lane(cal, id, low).Numerator, Lane(cal, id, low).Denominator, Lane(cal, id, high).Numerator, Lane(cal, id, high).Denominator));
             Assert.All(Lane(cal, id, low).Attempts, a => Assert.True(a is { Walk: AccessAttemptWalk.Blocked, SatAt: not null } && Assert.Single(a.Moves).Past));
-            Assert.Equal((new AccessBand(128, false, 136, true), true), cal.HeadRoomFor(new AccessScopeClaim(body, Pace: AccessPace.Walk)) is var r ? (r.Verdict.Band, r.BodyMeasured) : default);
+            Assert.Equal((new AccessBand(128, false, strict, true), true), cal.HeadRoomFor(new AccessScopeClaim(body, Pace: AccessPace.Walk)) is var r ? (r.Verdict.Band, r.BodyMeasured) : default);
         }
         // the Nord placed larger has one lane: 136 u is enough for it, and nothing says where it is stopped
         foreach (float u in new[] { 136f, 137, 886 }) Assert.Equal(AccessWalkAnswer.Clear, At(PlacedLarger, u).Walk);
@@ -169,7 +171,7 @@ public partial class AccessCalibrationTests
     {
         var cal = AccessCalibration.ReadFile(ShippedPath);
         var e = cal.Entry(AccessBehaviours.NpcHeadRoom);
-        Assert.Equal([WoodElfRead, HighElfRead, PlacedLargerRead], e.AppliesTo!.Actors.Skip(4));
+        Assert.Equal([WoodElfRead, HighElfRead, PlacedLargerRead], e.AppliesTo!.Actors.Skip(4).Take(3));
         var wood = Lane(cal, e.Id, "RSh128");
         foreach (var says in new[] { wood.Class, e.Known })
             Assert.Contains("4 attempts; 3 if every attempt with a skipped frame number is left out", says, StringComparison.Ordinal);
@@ -196,14 +198,17 @@ public partial class AccessCalibrationTests
                 Assert.Equal((AccessWalkAnswer.Open, 0), cal.WalkFor(id, claim with { Value = u }) is var w ? (w.Walk, w.Counts.Count) : default);
         }
         var measured = cal.Entry(id).AppliesTo!.Actors;
-        Assert.Equal(7, measured.Count);
-        Assert.All(measured, m => Assert.Equal(AccessNpcSex.Male, m.Sex));
-        Assert.Equal(["013743:Skyrim.esm", "013746:Skyrim.esm", "013749:Skyrim.esm"], measured.Select(m => m.Race.ToString()!).Distinct().Order(StringComparer.Ordinal));
+        // seven men of the earlier games and the six bodies the head-room series added
+        Assert.Equal(13, measured.Count);
+        Assert.Equal(["BretonRace", "DarkElfRace", "NordRace"], measured.Where(m => m.Sex == AccessNpcSex.Female).Select(m => m.RaceName!).Order(StringComparer.Ordinal));
         foreach (var m in measured)
         {
             Assert.True(cal.HeadRoomFor(new AccessScopeClaim(m, Pace: AccessPace.Walk)).BodyMeasured, $"{m} is not read as measured");
-            Open(m with { Sex = AccessNpcSex.Female }, "this body was not measured: the lab measured the male of this race");
-            Open(m with { Race = RaceOf(0x013741), RaceName = null }, $"this body was not measured: the lab measured these numbers on {m.RaceName} only");
+            var other = m with { Sex = m.Sex == AccessNpcSex.Male ? AccessNpcSex.Female : AccessNpcSex.Male };
+            if (!measured.Any(x => x.Matches(other))) Open(other, $"this body was not measured: the lab measured the {(m.Sex == AccessNpcSex.Male ? "male" : "female")} of this race");
+            // the Redguards were not tried
+            Open(m with { Race = RaceOf(0x013748), RaceName = null }, "this body was not measured: the lab measured these numbers on "
+                 + string.Join(" and ", measured.Where(x => (x.RaceHeight, x.OwnHeight, x.PlacedScale) == (m.RaceHeight, m.OwnHeight, m.PlacedScale)).Select(x => x.RaceName).Distinct()) + " only");
         }
         // the 22 uses of the reviewer's note: a High Elf man and a High Elf woman with equal numbers
         Assert.Equal(136f, cal.ForScope(id, new AccessScopeClaim(HighElf, Pace: AccessPace.Walk)).Band.Strict);
@@ -217,7 +222,7 @@ public partial class AccessCalibrationTests
         Assert.Equal(48f, cal.ForScope(AccessBehaviours.NpcCorridorGap, through).Band.Strict);
         Assert.Null(cal.ForScope(AccessBehaviours.NpcCorridorGap, through with { Actor = LadderNpc with { Sex = AccessNpcSex.Female } }).Band.Strict);
         foreach (var row in new[] { cal.Entry(id), cal.Entry(AccessBehaviours.NpcCorridorGap) })
-            Assert.Contains("Every NPC tried was a man", row.Known, StringComparison.Ordinal);
+            Assert.Contains(row.Id == id ? "Every NPC tried in these games was a man" : "Every NPC tried was a man", row.Known, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -241,8 +246,8 @@ public partial class AccessCalibrationTests
         foreach (var m in cal.Entry(id).AppliesTo!.Actors)
         {
             Assert.True(m.Matches(AccessActorScope.FromKey(m.Key)!), m.Key);
-            Assert.NotEqual(m.Key, (m with { Sex = AccessNpcSex.Female }).Key);
-            Assert.NotEqual(m.Key, (m with { Race = RaceOf(0x013741) }).Key);
+            Assert.NotEqual(m.Key, (m with { Sex = m.Sex == AccessNpcSex.Male ? AccessNpcSex.Female : AccessNpcSex.Male }).Key);
+            Assert.NotEqual(m.Key, (m with { Race = RaceOf(0x013748) }).Key);
         }
         const string older = "body=Adult;raceHeight=1.08;ownHeight=1;placedScale=1;underside=Flat;gait=Walk";
         Assert.StartsWith(older + ";", HighElf.Key, StringComparison.Ordinal);
