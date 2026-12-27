@@ -194,7 +194,7 @@ public sealed class AccessWords
         {
             AccessOutcomeKind.StateChanged => $"{_names.Mod(u.Outcome.Mod!)} switches {at} off or changes what switches it on, so this is not a blocked approach.",
             AccessOutcomeKind.PreservedWithLostOption => $"One way to use {at} is blocked and another is still clear.",
-            _ => u.Outcome.Words(at) is { } w ? w + " It is not counted as a warning." : null,
+            _ => u.Outcome.Words(at) is { } w ? string.Join(" ", ((string[])[w + " It is not counted as a warning."]).Concat(((u.Outcome.Kind == AccessOutcomeKind.OutOfReachWithItsMastersAlone ? u.Notes : null) ?? []).Select(_names.Plain))) : null,
         };
     }
 

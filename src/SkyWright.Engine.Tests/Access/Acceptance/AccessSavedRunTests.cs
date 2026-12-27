@@ -1347,4 +1347,22 @@ public class AccessSavedRunTests
         Assert.Empty(before.ActorsOf(now)!);
         Assert.Equal("NotAssessed NpcNoStart at OnTheWay in Sv9Hall", SaidOf(NpcAccessCheck.Run(input).Uses, chair));
     }
+
+    /// <summary>A named NPC a reader does not know to be a person is not judged as one, whether or not the reader says why.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Its race is in no plugin.")]
+    public void A_named_npc_not_known_to_be_a_person_is_not_judged_with_or_without_a_why(string? why)
+    {
+        var s = new Scene("Sv12");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.F.Master.Actor(hall, s.F.Npc("Guest", chair).Npc, new Vector3(200, 256, 0));
+        var input = s.Input(Cal.Test, [s.F.Master, s.F.Plugin("Sel")]);
+        input = input with { Scenes = new ViewsAnswering(input.Scenes!, (_, method, _, ask) => ask() is var said && said is IReadOnlyList<AccessCandidateUse> uses
+            ? uses.Select(u => AccessActors.IsToken(u.Use.ActorOrClass) ? u : u with { Actors = u.Actors?.Select(a => a with { KnownNpc = false, NotReadWhy = why }).ToList() }).ToList() : said) };
+        var named = Assert.Single(NpcAccessCheck.Run(input).Uses, u => u.Use.Target == chair.Key.ToString() && !AccessActors.IsToken(u.Use.ActorOrClass));
+        Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcKindUnread), (named.Outcome.Kind, named.Outcome.Reason?.Code));
+    }
 }

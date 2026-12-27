@@ -545,7 +545,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// <summary>What a use's one named actor is in a setup, by its own records there, when it is not known to be a living person (null: it is).</summary>
     static string? NoPerson(AccessCandidateUse c, IReadOnlyList<AccessUseActor>? actors) => AccessActors.IsToken(c.Use.ActorOrClass) || actors is not [var a] ? null
         : a.StartsDead ? "dead when the room loads" : a.NotAPerson == AccessSpokenForKind.Mannequin ? "a mannequin" : a.NotAPerson is not null ? "a creature"
-        : a is { KnownNpc: false, NotReadWhy: not null } ? "an actor whose kind is not read" : null;
+        : !a.KnownNpc ? "an actor whose kind is not read" : null;
 
     /// <summary>Why nothing is measured of a use named for one actor whose presence in a setup is not read, given the setup in words (null: of the
     /// setup that is judged); null where it is read.</summary>
@@ -564,7 +564,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var actor = c.Actors![0];
         var parts = (Actor: ("actor", actor.Name), Target: ("target", FormKey.TryFactory(c.Use.Target, out var t) ? view.Name(t) : c.Use.Target));
         var why = actor.StartsDead ? NotAssessedReason.Of(NotAssessedCode.NpcStartsDead, parts.Actor, ("start", view.CellOf(actor.Actor) is { } room ? view.Place(room) : "a place outdoors"), parts.Target)
-            : actor.NotAPerson is null ? NotAssessedReason.Of(NotAssessedCode.NpcKindUnread, parts.Actor, ("why", actor.NotReadWhy!.TrimEnd('.')), parts.Target)
+            : actor.NotAPerson is null ? NotAssessedReason.Of(NotAssessedCode.NpcKindUnread, parts.Actor, ("why", actor.NotReadWhy?.TrimEnd('.') ?? $"The records read do not say whether {actor.Name} is a person"), parts.Target)
             : NotAssessedReason.Of(NotAssessedCode.NpcNotAPerson, parts.Actor, ("what", what), parts.Target);
         return Open(why);
     }
@@ -1266,12 +1266,15 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (!doors.Leads(cell)) return null;
             var seen = new Dictionary<string, List<IReadOnlySet<int>>>(StringComparer.Ordinal);
             var passed = new HashSet<string>(StringComparer.Ordinal);
-            var q = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples, NotAssessedReason? Via)>();
+            // in the order of the doors it takes to a room; no samples: a room whose shapes were not read
+            var q = new Queue<(string Cell, int Depth, IReadOnlyList<int>? Samples, NotAssessedReason? Via)>();
             q.Enqueue((cell, 0, from, null));
-            NotAssessedReason? open = null;
+            // a way that ends at the number of doors is said only where no other gets there
+            NotAssessedReason? open = null, tooFar = null;
             while (q.Count > 0)
             {
                 var (c, depth, samples, via) = q.Dequeue();
+                if (samples is null) { Pass(c, depth, via!); continue; }
                 // a walk that passed something open is kept apart from one that did not, so it never hides a clear way
                 var key = via is null ? c : c + "\n";
                 var known = seen.TryGetValue(key, out var k) ? k : seen[key] = new();
@@ -1294,7 +1297,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     var door = g.Scene.Refs[d.Ref].Key;
                     var here = gt?.Scene.LoadDoors.FirstOrDefault(x => gt.Scene.Refs[x.Ref].Key == d.OtherDoor) is { } back ? V(back.Arrival) : V(g.Scene.Refs[d.Ref].Position);
                     if (!g.BeforeDoor(door, here, pass).Any(Fresh)) continue;
-                    if (depth + 1 > input.Limits.DoorFollowDepth) { open ??= DepthStop(there); continue; }
+                    if (depth + 1 > input.Limits.DoorFollowDepth) { tooFar ??= DepthStop(there); continue; }
                     if (gt is not null)
                     {
                         var (arrival, assumed) = Landing(gt, V(d.Arrival));
@@ -1302,10 +1305,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                         if (assumed) NoLanding(there, gt, door, V(d.Arrival), depth + 1, via ?? ArrivalWhy(view, gt, door, V(d.Arrival), there, targetName, getsThere: false));
                     }
                     else if (!view.Cells.Contains(there)) open ??= Unread(door, there);
-                    else Pass(there, depth + 1, via ?? Unread(door, there));
+                    else q.Enqueue((there, depth + 1, null, via ?? Unread(door, there)));
                 }
             }
-            return open is null ? null : new NpcLead(open);
+            return (open ?? tooFar) is { } stopped ? new NpcLead(stopped) : null;
 
             // the doors a room whose geometry was not read leads on through, by the arrivals its records name
             void Pass(string u, int depth, NotAssessedReason via)
@@ -1315,8 +1318,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     foreach (var a in view.Arrivals(c))
                     {
                         if (a.FromCell != u || !doors.Leads(c)) continue;
-                        if (depth + 1 > input.Limits.DoorFollowDepth) { open ??= DepthStop(c); continue; }
-                        if (Ground(arm, c, h) is not { } gc) Pass(c, depth + 1, via);
+                        if (depth + 1 > input.Limits.DoorFollowDepth) { tooFar ??= DepthStop(c); continue; }
+                        if (Ground(arm, c, h) is not { } gc) q.Enqueue((c, depth + 1, null, via));
                         else
                         {
                             var (st, assumed) = Landing(gc, a.Point);

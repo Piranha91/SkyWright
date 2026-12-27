@@ -756,6 +756,35 @@ public class AccessS2DetectionReviewTests
             Assert.Contains("Passage", r.Uses.Single(u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is not null).Outcome.Reason!.Parts["place"]);
     }
 
+    /// <summary>Store has two ways on through rooms whose shapes were not read: by Attic and Passage, three doors to the hall, and by Passage at once, two
+    /// doors. With two doors to follow the second gets there, so the reason is the unread room and not the number of doors, whichever way is met first.</summary>
+    [Fact]
+    public void An_unread_room_two_ways_lead_into_is_gone_through_by_the_shorter()
+    {
+        var s = new Scene("S2t8d");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        s.Focus(chair);
+        FixtureRoom store = Room(s, "Store", 256, 256), attic = Room(s, "Attic", 256, 256), passage = Room(s, "Passage", 256, 256);
+        var o = m.LoadDoorOutside(store, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0), new Vector3(6000, 3000, 0), Review.Facing(0, -1), new Vector3(6000, 2940, 0));
+        var up = m.LoadDoors(store, new Vector3(128, 248, 0), Review.Facing(0, -1), new Vector3(128, 192, 0), attic, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        var down = m.LoadDoors(attic, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0), passage, new Vector3(128, 248, 0), Review.Facing(0, -1), new Vector3(128, 192, 0));
+        var straight = m.LoadDoors(store, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0), passage, new Vector3(8, 128, 0), Review.Facing(1, 0), new Vector3(64, 128, 0));
+        var b = m.LoadDoors(passage, new Vector3(248, 128, 0), Review.Facing(-1, 0), new Vector3(192, 128, 0), hall, new Vector3(1016, 256, 0), Review.Facing(-1, 0), new Vector3(900, 256, 0));
+        m.Navmesh(store, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), o.Inside.Key).DoorAt(new Vector2(128, 224), up.Here.Key).DoorAt(new Vector2(224, 128), straight.Here.Key));
+        m.Navmesh(attic, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), up.There.Key).DoorAt(new Vector2(224, 128), down.Here.Key));
+        m.Navmesh(passage, NavShape.Grid(0, 0, 256, 256, 0, 64).DoorAt(new Vector2(32, 128), straight.There.Key).DoorAt(new Vector2(128, 224), down.There.Key).DoorAt(new Vector2(224, 128), b.Here.Key));
+        Review.HallNav(s, hall, (new Vector2(992, 256), b.There));
+        Review.PlaceGuest(s, hall, new Vector3(200, 256, 0), chair);
+        var wall = s.F.Plugin("Wall");
+        s.L(wall.Wall(hall, new Vector2(300, 0), new Vector2(300, 512)), "wall");
+        var input = s.Input(Cal.Test, [m, wall, Review.Rug(s, hall)], limits: AccessLimits.Default with { DoorFollowDepth = 2 });
+        var r = AccessWayOutdoorsNarrowedTests.Both(input with { Scenes = new HideScene(input.Scenes!, passage.Cell.ToString(), also: attic.Cell.ToString()) });
+        Assert.Equal(Expected("npc", Block(Review.Guest, "outcome NotAssessed at OnTheWay: DoorSceneUnread")), Uses(s, r, Part.Outcome | Part.Codes, u => u.Use.OriginOrPackage is not null));
+    }
+
     [Fact]
     public void Turn8_b_a_door_into_a_closet_that_lands_off_its_navmesh_leaves_the_loss()
     {

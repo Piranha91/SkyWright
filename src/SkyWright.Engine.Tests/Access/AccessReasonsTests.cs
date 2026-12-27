@@ -21,6 +21,20 @@ public class AccessReasonsTests
         [Use("000801:A.esp", Open(Sides, Width, Head("one"))), Use("000802:A.esp", Open(Width)), Use("000803:A.esp", Open(Width, Head("one"), Head("two"))),
          Use("000804:A.esp", new AccessOutcome(AccessOutcomeKind.Accessible, AccessStep.Completion))], [], []);
 
+    /// <summary>What was seen beside a loss goes with the use where the loss turns out to be one mod's own work against its masters: the check's page and
+    /// the app's words for that use both say it.</summary>
+    [Theory]
+    [InlineData(AccessOutcomeKind.Lost)]
+    [InlineData(AccessOutcomeKind.OutOfReachWithItsMastersAlone)]
+    public void What_was_seen_beside_a_use_is_said_whether_or_not_one_mod_alone_puts_it_out_of_reach(AccessOutcomeKind kind)
+    {
+        const string seen = "An NPC coming through Door01 comes out inside Crate.";
+        var use = Use("000801:A.esp", new AccessOutcome(kind, AccessStep.OnTheWay, Mod: kind == AccessOutcomeKind.Lost ? null : "Walls.esp")) with { Notes = [seen] };
+        Assert.Contains(seen, AccessReasons.Beside([use]) ?? "no section");
+        if (kind != AccessOutcomeKind.Lost) Assert.Contains(seen, AccessWords.Of(AccessNames.None, []).NotLost(use));
+        Assert.Null(AccessReasons.Beside([use with { Notes = [] }]));
+    }
+
     [Fact]
     public void A_use_with_three_reasons_shows_three_in_the_saved_file_the_page_and_the_summary()
     {

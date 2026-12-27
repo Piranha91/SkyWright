@@ -47,6 +47,17 @@ public static class AccessReasons
         return page.ToString();
     }
 
+    /// <summary>The page's part on what was seen beside a use that is lost, or that one mod alone puts out of reach, and explains none of it; null where nothing was.</summary>
+    public static string? Beside(IReadOnlyList<AccessUseResult> uses)
+    {
+        var beside = uses.Where(u => u.Outcome.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.OutOfReachWithItsMastersAlone && u.Notes is { Count: > 0 }).ToList();
+        if (beside.Count == 0) return null;
+        var page = new System.Text.StringBuilder("## Seen beside a lost use\n\nThat the use is out of reach was measured without these, and they are no repair of it.\n\n| room | use | seen |\n|---|---|---|\n");
+        foreach (var same in beside.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, Said: string.Join(" ", u.Notes))))
+            page.Append($"| {same.Key.Cell} | {same.Key.Action} {same.Key.Target} by {By(same)} | {Cell(same.Key.Said)} |\n");
+        return page.ToString();
+    }
+
     /// <summary>Whom uses of one actor are by, with the name and the key of every package that names them.</summary>
     public static string By(IEnumerable<AccessUseResult> same)
     {
