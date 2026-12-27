@@ -20,6 +20,12 @@ public class AccessMemberTests
         return (Assert.Single(r.Members, m => m.Identity == id), r.Rows[id], Assert.Single(r.Warnings));
     }
 
+    /// <summary>A form key, or the six or eight digits of one.</summary>
+    internal const string AnId = "[0-9A-Fa-f]{6}";
+
+    /// <summary>What the saved recheck holds beside an interaction's sentence for a modder to find it by; null: nothing.</summary>
+    internal static string? Beside(AccessMemberRecheck m) => (string?)System.Text.Json.Nodes.JsonNode.Parse(AccessJson.Write(m))!["reference"];
+
     static AccessRow Row(RowStatus s) => Before().Rows.Single(r => r.Use.Target == Chair.Target) with { Status = s };
 
     [Fact]
@@ -193,7 +199,58 @@ public class AccessMemberTests
     {
         var r = AccessRecheck.Of(Before(), Npcs().Accessible(Bench).Build(), Players().Build());
         Assert.Contains(r.Members, m => m.Words.Contains("Noble Chair in Dengeir's Hall", StringComparison.Ordinal));
-        Assert.All(r.Members.Select(m => m.Words).Concat(r.Warnings.Select(w => w.Words)), t => Assert.DoesNotContain(".esp:", t));
+        Assert.All(r.Members.Select(m => m.Words).Concat(r.Warnings.Select(w => w.Words)), t => Assert.DoesNotMatch(AnId, t));
+    }
+
+    /// <summary>Two chairs the names say the same of: their sentences read alike and hold no id, and each has its own reference beside it. Chairs with names of their own have none; a chair with only an editor id has one.</summary>
+    [Fact]
+    public void Two_chairs_of_one_name_are_told_apart_by_a_reference_beside_the_sentence()
+    {
+        string?[] Of(string? first, string? second, out AccessRecheckResult r)
+        {
+            var names = new AccessNames(new Dictionary<string, AccessNamed> { ["000C01:Chairs.esp"] = new("Dengeir's Hall", null), ["000A01:Chairs.esp"] = new(first, "Chair01"), ["000A02:Chairs.esp"] = new(second, "Chair02") });
+            r = AccessRecheck.Of(Before(), Npcs().Build(), Players().Build(), names);
+            Assert.All(r.Members.Select(m => m.Words).Concat(r.Warnings.Select(w => w.Words)), t => Assert.DoesNotMatch(AnId, t));
+            return [.. r.Members.OrderBy(m => m.Identity, StringComparer.Ordinal).Select(Beside)];
+        }
+        Assert.Equal(["reference 00000A01 in Chairs.esp", "reference 00000A02 in Chairs.esp"], Of("Noble Chair", "Noble Chair", out var alike));
+        Assert.Equal(Enumerable.Repeat("The later scan holds no result for Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.", 2), alike.Members.Select(m => m.Words));
+        Assert.Equal([null, null], Of("Noble Chair", "Bench", out _));
+        Assert.Equal([null, "reference 00000A02 in Chairs.esp"], Of("Noble Chair", null, out _));
+    }
+
+    /// <summary>Lydia and Sven at the very same chair: every sentence that is not both's says whose it is, and since the names tell them apart no id stands beside it.</summary>
+    [Theory]
+    [InlineData("both missing", "The later scan holds no result for Lydia at Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.", "The later scan holds no result for Sven at Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.")]
+    [InlineData("one missing", "The later scan holds no result for Lydia at Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.", "Sven can walk to Noble Chair in Dengeir's Hall again.")]
+    [InlineData("not measured", "Lydia at Noble Chair in Dengeir's Hall was not measured to the end this time. The chair could not be read.", "Sven at Noble Chair in Dengeir's Hall was not measured to the end this time. The chair could not be read.")]
+    [InlineData("gone", "Noble Chair in Dengeir's Hall is no longer there for Lydia to use in the same way: Strip.esp deletes the chair.", "Noble Chair in Dengeir's Hall is no longer there for Sven to use in the same way: Strip.esp deletes the chair.")]
+    [InlineData("another change", "The earlier change no longer blocks Lydia at Noble Chair in Dengeir's Hall, but another one does: There is no room left for Lydia to stand where they step up to Noble Chair in Dengeir's Hall.",
+                "The earlier change no longer blocks Sven at Noble Chair in Dengeir's Hall, but another one does: There is no room left for Sven to stand where they step up to Noble Chair in Dengeir's Hall.")]
+    [InlineData("likely", "Lydia at Noble Chair in Dengeir's Hall: Whether it is still lost is not known: The later scan has no result for this use, which does not show that its way was cleared.",
+                "Sven at Noble Chair in Dengeir's Hall: Whether it is still lost is not known: The later scan has no result for this use, which does not show that its way was cleared.")]
+    public void Two_named_npcs_at_one_chair_are_told_apart_in_every_outcome(string later, string lydiaSaid, string svenSaid)
+    {
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { ["000C01:Chairs.esp"] = new("Dengeir's Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000E01:Skyrim.esm"] = new("Lydia", null), ["000E02:Skyrim.esm"] = new("Sven", null) });
+        AccessUse lydia = Chair with { ActorOrClass = "000E01:Skyrim.esm" }, sven = Chair with { ActorOrClass = "000E02:Skyrim.esm" };
+        var rep = later == "likely" ? new Rep([Hall], Likely: true) : R(Hall);
+        var before = AccessJoin.Join(Receipt(Npcs().Lost(lydia, rep).Lost(sven, rep).Build()), Receipt(Players().Build()), [], names); Assert.Equal([lydia, sven], before.Rows.Select(x => x.Use));
+        AccessCheckResult Own(UseStatus use, string why) => Npcs().Build([.. before.Rows.Select(x => x with { Status = new RowStatus(CauseStatus.NotMeasured, use, why) })]);
+        var after = later switch
+        {
+            "one missing" => Npcs().Accessible(sven).Build(), "not measured" => Own(UseStatus.NotMeasured, "The chair could not be read."), "gone" => Own(UseStatus.NoLongerPresent, "Strip.esp deletes the chair."),
+            "another change" => Npcs().Add(lydia, LostAt(AccessStep.BodyRoomAtEntry), [R(Box)]).Add(sven, LostAt(AccessStep.BodyRoomAtEntry), [R(Box)]).Build(), _ => Npcs().Build(),
+        };
+        var r = AccessRecheck.Of(before, after, Players().Build(), names);
+        Assert.Equal([lydiaSaid, svenSaid], r.Members.Select(m => m.Words)); Assert.All(r.Members, m => Assert.Null(Beside(m)));
+    }
+
+    /// <summary>A recheck saved before an interaction had anything beside its sentence reads as having nothing there.</summary>
+    [Fact]
+    public void A_member_saved_without_a_reference_is_read()
+    {
+        var m = AccessJson.Read<AccessMemberRecheck>("""{"identity":"row","state":"clearAgain","words":"Clear."}""");
+        Assert.Equal(new AccessMemberRecheck("row", AccessMemberState.ClearAgain, "Clear."), m); Assert.Null(Beside(m!));
     }
 
     /// <summary>What a recheck calls the chair, from the names of the earlier join and those of the later scan: an earlier name is kept where the later scan has none, a later name goes before it, and an earlier

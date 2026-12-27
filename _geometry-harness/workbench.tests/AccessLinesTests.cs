@@ -3,6 +3,8 @@ using System.Windows.Controls;
 using SkyWright.Engine;
 using Workbench;
 using Xunit;
+using SkyWright.Engine.Tests.Access.Findings;
+using static SkyWright.Engine.Tests.Access.Findings.ResultBuilder;
 
 namespace WorkbenchTests;
 
@@ -29,7 +31,7 @@ public class AccessLinesTests
         all.UnionWith(j.NotSettledGroups.Select(g => AccessObjects.NotSettled(j, g, AccessNames.None)!));
         if (j.Words is { } v) all.UnionWith([v.Warnings, v.KeepAccess, v.NotSettled]);
         foreach (var one in j.CheckViews) all.UnionWith(Sentences(one));
-        if (r is not null) all.UnionWith([.. r.Warnings.Select(w => w.Words), .. r.Members.Select(m => m.Words)]);
+        if (r is not null) all.UnionWith([.. r.Warnings.Select(w => w.Words), .. r.Members.Select(AccessObjects.Rechecked)]);
         return all;
     }
 
@@ -59,7 +61,46 @@ public class AccessLinesTests
             Assert.All(j.NotSettledGroups, g => Assert.Contains(g.Words.Text, shown));
         }
         if (what == "npc") Assert.Contains(AccessSaved.PlayerSkipped, shown);
-        if (recheck is not null) Assert.All(recheck.Members, m => Assert.Contains(m.Words, shown));
+        if (recheck is not null) Assert.All(recheck.Members, m => Assert.Contains(AccessObjects.Rechecked(m), shown));
+    }
+
+    /// <summary>Two chairs of one name after a recheck: the app's lines hold no id in a sentence, and each chair's line ends with its own reference.</summary>
+    [Fact]
+    public void A_recheck_of_two_chairs_of_one_name_shows_each_with_its_reference()
+    {
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000A02:Chairs.esp"] = new("Noble Chair", null) });
+        var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        AccessCheckFile Later(Func<ResultBuilder, ResultBuilder> of) => AccessSaved.File(AccessCheckKind.NpcAccess, of(new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config())).Build());
+        var saved = AccessJoinStep.Make(Later(b => b.Lost(ResultBuilder.Npc("000A01"), new Rep([AccessSaved.Wall])).Lost(ResultBuilder.Npc("000A02"), new Rep([AccessSaved.Wall]))), player, [], names);
+        var later = AccessJoinStep.Recheck(AccessJoinFile.Write(saved), Later(b => b.Accessible(ResultBuilder.Npc("000A01"))), player, names: names).Saved!.Recheck;
+        var view = AccessRows.Of(saved); int before = AccessLines.Of(view, Nothing).Count;
+        Assert.Equal([
+            "An object from Wall.esp added by Wall.esp still blocks some of these interactions, or some were not measured to the end. 1 of 2 interactions is clear again. "
+              + "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.",
+            "NPCs can walk to Noble Chair in Great Hall again. (reference 00000A01 in Chairs.esp)",
+            "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared. (reference 00000A02 in Chairs.esp)",
+        ], AccessLines.Of(view with { Recheck = later }, Nothing).Skip(before).Select(l => l.Text));
+    }
+
+    /// <summary>Two named NPCs at one chair, one or both missing from the later scan: each has a line of its own that says whose it is.</summary>
+    [Theory]
+    [InlineData(true, "0 of 2 interactions are clear again. The later scan holds no result for Lydia at Noble Chair in Great Hall, which does not show that its approach was cleared. "
+                      + "The later scan holds no result for Sven at Noble Chair in Great Hall, which does not show that its approach was cleared.",
+                "The later scan holds no result for Sven at Noble Chair in Great Hall, which does not show that its approach was cleared.")]
+    [InlineData(false, "1 of 2 interactions is clear again. The later scan holds no result for Lydia at Noble Chair in Great Hall, which does not show that its approach was cleared.",
+                "Sven can walk to Noble Chair in Great Hall again.")]
+    public void A_recheck_of_two_npcs_at_one_chair_has_a_line_for_each(bool both, string counted, string sven)
+    {
+        const string wall = "An object from Wall.esp added by Wall.esp still blocks some of these interactions, or some were not measured to the end. ";
+        AccessUse l = ResultBuilder.Npc("000A01") with { ActorOrClass = "000E01:Skyrim.esm" }, s = l with { ActorOrClass = "000E02:Skyrim.esm" };
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000E01:Skyrim.esm"] = new("Lydia", null), ["000E02:Skyrim.esm"] = new("Sven", null) });
+        var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        AccessCheckFile Later(Func<ResultBuilder, ResultBuilder> of) => AccessSaved.File(AccessCheckKind.NpcAccess, of(new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config())).Build());
+        var saved = AccessJoinStep.Make(Later(b => b.Lost(l, new Rep([AccessSaved.Wall])).Lost(s, new Rep([AccessSaved.Wall]))), player, [], names);
+        var later = AccessJoinStep.Recheck(AccessJoinFile.Write(saved), Later(b => both ? b.Accessible(ResultBuilder.Npc("000A09")) : b.Accessible(s)), player, names: names).Saved!.Recheck;
+        var view = AccessRows.Of(saved); int before = AccessLines.Of(view, Nothing).Count;
+        Assert.Equal([wall + counted, "The later scan holds no result for Lydia at Noble Chair in Great Hall, which does not show that its approach was cleared.", sven],
+                     AccessLines.Of(view with { Recheck = later }, Nothing).Skip(before).Select(x => x.Text));
     }
 
     [Fact]
@@ -265,7 +306,7 @@ public class AccessLinesTests
         "Counted under another check", "Which change blocks it", "so this is not a blocked approach", "another is still clear",
         "It is not counted as a warning", "No warning lists", "counted under other checks", "with no single change found",
         "outside this filter", "was measured clear for", "could not be settled", "can walk to", "The player can reach", "Still blocked",
-        "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use",
+        "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use", "no longer there for",
         "some of these interactions", "did not come back", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
         "one check only", "Neither access check", "warning about the same broken connection", "Whether this is the same problem as",
     ];

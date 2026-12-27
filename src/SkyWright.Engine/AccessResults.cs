@@ -677,7 +677,12 @@ public enum AccessMemberState
 }
 
 /// <summary>One earlier row at a recheck: its state and its sentence.</summary>
-public sealed record AccessMemberRecheck(string Identity, AccessMemberState State, string Words);
+public sealed record AccessMemberRecheck(string Identity, AccessMemberState State, string Words)
+{
+    /// <summary>What a modder finds the interaction by where its sentence does not tell it from another (<see cref="AccessWords.Handles"/>), printed beside the sentence and never in it
+    /// (plan 13.209). Null: the sentence is enough, or the recheck was saved before this was kept.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? Reference { get; init; }
+}
 
 /// <summary>A recheck: every earlier row's two statuses by identity, and every earlier warning.</summary>
 public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> Rows, IReadOnlyList<WarningRecheck> Warnings)

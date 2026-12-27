@@ -47,10 +47,15 @@ public sealed class AccessNames
 
     /// <summary>A placed object's id as a modder looks it up in xEdit, "reference 00000A01 in Chairs.esp": a field of its own, never part of
     /// a sentence (plan 13.209). Null for a key that is not one.</summary>
-    public static string? Reference(string key)
+    public static string? Reference(string key) => InXEdit("reference", key);
+
+    /// <summary>A package's id in the same form, "package 00000E01 in People.esp".</summary>
+    public static string? Package(string key) => InXEdit("package", key);
+
+    static string? InXEdit(string what, string key)
     {
         int colon = key.IndexOf(':');
-        return colon < 1 ? null : $"reference {key[..colon].Trim().ToUpperInvariant().PadLeft(8, '0')} in {key[(colon + 1)..].Trim()}";
+        return colon < 1 ? null : $"{what} {key[..colon].Trim().ToUpperInvariant().PadLeft(8, '0')} in {key[(colon + 1)..].Trim()}";
     }
 
     const string AnObject = "an object", ARoom = "a room";

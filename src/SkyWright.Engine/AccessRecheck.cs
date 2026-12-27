@@ -58,6 +58,7 @@ public static class AccessRecheck
 
         var rows = new SortedDictionary<string, RowStatus>(StringComparer.Ordinal);
         var members = new Dictionary<string, AccessMemberRecheck>(StringComparer.Ordinal);
+        var handles = words.Handles(before.Rows); var sayWho = words.SaysWho(before.Rows);
         foreach (var row in before.Rows)
         {
             var check = row.Use.Kind == AccessCheckKind.NpcAccess ? npc : player;
@@ -85,11 +86,10 @@ public static class AccessRecheck
             };
             // why nothing was measured where the check gave no later result is said once, in the check's words
             members[row.Identity] = new(row.Identity, state, words.Member(row, check is null && row.LikelyOnly is null ? status with { UseWhy = null } : status, state, now is { Outcome.Kind: not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.Accessible) } ? now.Outcome : null,
-                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other));
+                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other, sayWho.Contains(useKey))) { Reference = handles.GetValueOrDefault(useKey) };
         }
 
-        var byUse = new AccessUseWords(before.Rows.Select(r => r.Use).Concat(afterUses.Values.Select(u => u.Use)));
-        var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words, byUse)).ToList();
+        var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words)).ToList();
         return new AccessRecheckResult(rows, warnings) { Refusal = refusal, FixPlugins = fixPlugins ?? [], Members = before.Rows.Select(r => members[r.Identity]).ToList(), Unanswered = unanswered };
     }
 
@@ -222,9 +222,9 @@ public static class AccessRecheck
     }
 
     /// <summary>An earlier warning that named no proved change: never cleared; each outcome once, with its uses.</summary>
-    static WarningRecheck LikelyWarning(AccessFinding f, IReadOnlyList<AccessRow> members, IReadOnlyDictionary<string, RowStatus> rows, AccessUseWords names)
+    static WarningRecheck LikelyWarning(AccessFinding f, IReadOnlyList<AccessRow> members, IReadOnlyDictionary<string, RowStatus> rows, AccessWords text)
     {
-        var said = members.Select(r => (r.Use, S: rows.TryGetValue(r.Identity, out var s) ? s : Likely(r, null, null, UseMissing))).ToList();
+        var said = members.Select(r => (Row: r, S: rows.TryGetValue(r.Identity, out var s) ? s : Likely(r, null, null, UseMissing))).ToList();
         int Uses(UseStatus u) => said.Count(x => x.S.Use == u);
         static string Phrase(LikelyAgain a) => a switch
         {
@@ -238,19 +238,19 @@ public static class AccessRecheck
             _ => "not known whether still lost",
         };
         string words = string.Join("; ", said.GroupBy(x => x.S.Likely ?? LikelyAgain.NotKnown).OrderBy(g => g.Key)
-            .Select(g => $"{g.Count()} {Phrase(g.Key)}: {string.Join(", ", g.OrderBy(x => AccessIdentity.Use(x.Use), StringComparer.Ordinal).Select(x => names.Of(x.Use)))}")) + ".";
+            .Select(g => $"{g.Count()} {Phrase(g.Key)}: {text.Listed(g.Select(x => x.Row))}")) + ".";
         return new WarningRecheck(f.FindingId, false, Uses(UseStatus.WorksAgain), Uses(UseStatus.StillOutOfReach), Uses(UseStatus.NotMeasured), words);
     }
 
     /// <summary>One earlier warning: cleared only when every member row's cause is measured cleared; its members' uses counted
     /// once each, and the words give each use that did not come back with its own reason.</summary>
     static WarningRecheck Warning(AccessFinding f, IReadOnlyList<AccessRow> beforeRows, IReadOnlyDictionary<string, RowStatus> rows,
-                                  IReadOnlyDictionary<string, AccessMemberRecheck> answers, AccessWords text, AccessUseWords names)
+                                  IReadOnlyDictionary<string, AccessMemberRecheck> answers, AccessWords text)
     {
         var members = beforeRows.Where(r => r.FindingId == f.FindingId).ToList();
         // a cause that was only ever likely is not what the warning named; a warning whose changes are proved only together has no other rows
         var named = members.Any(r => r.Likely is null) ? members.Where(r => r.Likely is null).ToList() : members;
-        if (f.Shape == FindingShape.LikelyOnly) return LikelyWarning(f, members, rows, names);
+        if (f.Shape == FindingShape.LikelyOnly) return LikelyWarning(f, members, rows, text);
         bool cleared = members.Count > 0 && named.All(r => rows.TryGetValue(r.Identity, out var s) && s.Cause == CauseStatus.Cleared);
         // a use's state: the worst of its rows' use states (still out of reach, then not measured, no longer present, works again)
         var byUse = members.GroupBy(r => AccessIdentity.Use(r.Use), StringComparer.Ordinal)
@@ -259,11 +259,7 @@ public static class AccessRecheck
                            .OrderBy(x => x.Identity, StringComparer.Ordinal).ToList();
         int again = byUse.Count(x => x.State == UseStatus.WorksAgain), still = byUse.Count(x => x.State == UseStatus.StillOutOfReach),
             notMeasured = byUse.Count(x => x.State == UseStatus.NotMeasured);
-        // uses the names say the same of (two NPCs without a name at one chair, or one NPC there through two packages) are told apart by what they are
-        var useOf = members.DistinctBy(r => r.Identity).ToDictionary(r => r.Identity, r => r, StringComparer.Ordinal);
-        var alike = members.DistinctBy(r => AccessIdentity.Use(r.Use)).GroupBy(r => text.Subject(r.Use, r.Cell), StringComparer.Ordinal).Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
-        string Said(string identity) => answers[identity].Words + (useOf[identity] is var r && alike.Contains(text.Subject(r.Use, r.Cell)) ? $" This is {names.Of(r.Use)}." : "");
-        string words = text.Rechecked(f, cleared, again, byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => Said(x.Identity)).ToList());
+        string words = text.Rechecked(f, cleared, again, byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => answers[x.Identity].Words).ToList());
         return new WarningRecheck(f.FindingId, cleared, again, still, notMeasured, words) { UsesGone = byUse.Count(x => x.State == UseStatus.NoLongerPresent) };
 
         static int Rank(UseStatus s) => s switch { UseStatus.StillOutOfReach => 0, UseStatus.NotMeasured => 1, UseStatus.NoLongerPresent => 2, _ => 3 };

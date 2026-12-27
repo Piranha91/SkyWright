@@ -34,7 +34,7 @@ internal static class AccessLines
         {
             if (r.Refusal is { } refused) lines.Add(new(AccessLineKind.View, refused.Text));
             lines.AddRange(r.Warnings.Select(w => new AccessLine(AccessLineKind.View, w.Words)));
-            lines.AddRange(r.Members.Select(m => m.Words).Distinct(StringComparer.Ordinal).Select(t => new AccessLine(AccessLineKind.Detail, t)));
+            lines.AddRange(r.Members.Select(AccessObjects.Rechecked).Distinct(StringComparer.Ordinal).Select(t => new AccessLine(AccessLineKind.Detail, t)));
         }
         return lines;
     }

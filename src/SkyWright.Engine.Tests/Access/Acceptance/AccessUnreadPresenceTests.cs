@@ -465,7 +465,7 @@ public partial class AccessRealScenesTests
     }
 
     const string NoResult = "The later scan has no result for this use, which does not show that its way was cleared.",
-                 NoResultWords = "The later scan holds no result for an object from Ac1Master.esm in a room from Ac1Master.esm, which does not show that its approach was cleared.",
+                 NoResultWords = "The later scan holds no result for an NPC from Ac1Master.esm at an object from Ac1Master.esm in a room from Ac1Master.esm, which does not show that its approach was cleared.",
                  OtherPackage = " It lists this interaction's NPC at the same object under a different package.";
 
     /// <summary>The later scan holds the same NPC at the same chair under another package: that is shown, so it is said.</summary>

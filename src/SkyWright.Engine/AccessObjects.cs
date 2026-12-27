@@ -27,5 +27,8 @@ public static class AccessObjects
         return (said.Count == 1 ? "Object: " : $"{said.Count} objects: ") + string.Join("; ", said.Take(NamedAtMost)) + (said.Count > NamedAtMost ? $"; and {said.Count - NamedAtMost} more." : ".");
     }
 
+    /// <summary>One interaction of a recheck: its sentence, and after it what tells it from another that reads the same.</summary>
+    public static string Rechecked(AccessMemberRecheck m) => m.Reference is { } id ? $"{m.Words} ({id})" : m.Words;
+
     static string Id(string key) => AccessNames.Reference(key) is { } id ? $" ({id})" : "";
 }

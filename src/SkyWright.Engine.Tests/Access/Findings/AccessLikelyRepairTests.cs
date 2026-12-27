@@ -182,18 +182,23 @@ public class AccessLikelyRepairTests
         Assert.Equal($"sit {Chair(3).Target} by the room's NPCs may also be helped by undoing {A.FormKey} or undoing {B.FormKey} alone; not confirmed.", Assert.Single(Linked(At(f, 1), At(f, 3), ToLikely)).Sentence);
     }
 
-    /// <summary>Two NPCs of one chair whose rechecks differ: the words of the warning say which of them is still out.</summary>
+    /// <summary>Two NPCs of one chair, or two packages of one NPC there, whose rechecks differ: no sentence holds an id, and what tells the two apart stands beside each one's own sentence.</summary>
     [Theory]
     [InlineData(false, false)] [InlineData(true, false)] [InlineData(false, true)] [InlineData(true, true)]
     public void A_recheck_that_differs_for_two_uses_of_one_chair_names_the_npc_and_the_package(bool packages, bool likelyOnly)
     {
-        AccessUse x = packages ? By(1, 1) : By(1), y = packages ? By(1, 2) : By(2); string sx = packages ? Said(1, 1) : Said(1), sy = packages ? Said(1, 2) : Said(2);
+        AccessUse x = packages ? By(1, 1) : By(1), y = packages ? By(1, 2) : By(2);
         var rep = likelyOnly ? Likely(A) : R(A);
-        var w = Assert.Single(AccessRecheck.Of(Join(Npcs().Lost(x, rep).Lost(y, rep).Build()), Npcs().Accessible(x).Lost(y, rep).Build(), null).Warnings);
-        if (likelyOnly) { Assert.Equal($"1 still lost, the likely repair still unconfirmed: {sy}; 1 no longer lost: {sx}.", w.Words); return; }
-        // the names say the same of both, so the one still out is named by its own NPC, and by its package where that is all that differs
+        var r = AccessRecheck.Of(Join(Npcs().Lost(x, rep).Lost(y, rep).Build()), Npcs().Accessible(x).Lost(y, rep).Build(), null); var w = Assert.Single(r.Warnings);
+        // the names say the same of both, so each is told apart by its own NPC, or by its package where that is all that differs; the chair has no name, so its own reference stands there too
+        Assert.Equal(packages ? ["reference 00000A01 in Chairs.esp, package 00000E01 in People.esp", "reference 00000A01 in Chairs.esp, package 00000E02 in People.esp"]
+                              : new[] { "reference 00000A01 in Chairs.esp, NPC reference 00000D01 in People.esp", "reference 00000A01 in Chairs.esp, NPC reference 00000D02 in People.esp" },
+                     new[] { x, y }.Select(u => AccessMemberTests.Beside(Assert.Single(r.Members, m => m.Identity.StartsWith(AccessIdentity.Use(u) + "|", StringComparison.Ordinal)))));
+        Assert.All(r.Members.Select(m => m.Words).Append(w.Words), t => Assert.DoesNotMatch(AccessMemberTests.AnId, t));
+        const string chair = "an object from Chairs.esp in a room from Chairs.esp for an NPC from People.esp";
+        if (likelyOnly) { Assert.Equal($"1 still lost, the likely repair still unconfirmed: {chair}; 1 no longer lost: {chair}.", w.Words); return; }
         Assert.Equal("An object from Mod.esp added by Mod.esp still blocks some of these interactions, or some were not measured to the end. 1 of 2 interactions is clear again. "
-                     + $"Still blocked: The walk of an NPC from People.esp to an object from Chairs.esp in a room from Chairs.esp is blocked. This is {sy}.", w.Words);
+                     + $"Still blocked: The walk of an NPC from People.esp to an object from Chairs.esp in a room from Chairs.esp is blocked.", w.Words);
     }
 
     /// <summary>The pair is still one warning where one of its chairs is known to need both and the other has a likely change beside them; where every chair needs both, it stays two.</summary>
@@ -364,11 +369,15 @@ public class AccessLikelyRepairTests
     public void The_chairs_of_one_likely_warning_that_come_out_differently_are_said_apart()
     {
         var was = Npcs(); for (int i = 1; i <= 7; i++) was.Lost(Chair(i), Likely(A));
-        var w = Assert.Single(AccessRecheck.Of(Join(was.Build()), Npcs().Lost(Chair(1), Likely(A)).Accessible(Chair(2)).Lost(Chair(3), Likely(A)).Lost(Chair(4), R(A)).Lost(Chair(5)).Lost(Chair(6), Likely(B)).Build(), null).Warnings);
-        // after ruling (turn 20): the chairs stood here by their ids alone
-        string T(int i) => $"sit {Chair(i).Target} by the room's NPCs";
-        Assert.Equal($"2 still lost, the likely repair still unconfirmed: {T(1)}, {T(3)}; 1 still lost, a repair now proved: {T(4)}; 1 still lost, no likely repair found now: {T(5)}; 1 still lost, another repair likely now: {T(6)}; "
-                     + $"1 no longer lost: {T(2)}; 1 not known whether still lost: {T(7)}.", w.Words);
+        var r = AccessRecheck.Of(Join(was.Build()), Npcs().Lost(Chair(1), Likely(A)).Accessible(Chair(2)).Lost(Chair(3), Likely(A)).Lost(Chair(4), R(A)).Lost(Chair(5)).Lost(Chair(6), Likely(B)).Build(), null); var w = Assert.Single(r.Warnings);
+        // the chairs have no names: the warning counts them, and which chair came out how stands beside each one's own sentence
+        const string chair = "an object from Chairs.esp in a room from Chairs.esp for NPCs";
+        Assert.Equal($"2 still lost, the likely repair still unconfirmed: {chair} (2 interactions); 1 still lost, a repair now proved: {chair}; 1 still lost, no likely repair found now: {chair}; 1 still lost, another repair likely now: {chair}; "
+                     + $"1 no longer lost: {chair}; 1 not known whether still lost: {chair}.", w.Words);
+        Assert.Equal(["reference 00000A01 in Chairs.esp Still lost; the likely repair is still unconfirmed", "reference 00000A02 in Chairs.esp No longer lost", "reference 00000A03 in Chairs.esp Still lost; the likely repair is still unconfirmed",
+                      "reference 00000A04 in Chairs.esp Still lost; a repair is now proved", "reference 00000A05 in Chairs.esp Still lost; this scan found no change that is likely to repair it.",
+                      "reference 00000A06 in Chairs.esp Still lost; another repair is likely now", "reference 00000A07 in Chairs.esp Whether it is still lost is not known"],
+                     r.Members.Select(m => $"{AccessMemberTests.Beside(m)} {m.Words["An object from Chairs.esp in a room from Chairs.esp: ".Length..].Split(':')[0]}"));
         Assert.Equal((false, 1, 5, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
     }
 

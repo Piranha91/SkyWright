@@ -102,8 +102,35 @@ public sealed class AccessWords
         AccessActors.NpcsInRoom => "NPCs",
         var actor => _names.Actor(actor),
     };
-    /// <summary>Who uses what, where: all that the names tell of an interaction.</summary>
-    public string Subject(AccessUse use, string? cell) => $"{Who(use)}|{At(use, cell)}";
+    /// <summary>What a modder finds each interaction by, by its use key: the object's reference where another object of these interactions reads the same in the same room or this one has no name in the game, and
+    /// the NPC's reference, the action or the package where that is what tells two interactions with one object apart. An interaction whose sentence is enough is not in it.</summary>
+    public IReadOnlyDictionary<string, string> Handles(IEnumerable<AccessRow> rows)
+    {
+        static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        var all = new Dictionary<string, string>(AccessIdentity.Same);
+        foreach (var there in rows.DistinctBy(r => AccessIdentity.Use(r.Use), AccessIdentity.Same).GroupBy(r => At(r.Use, r.Cell), StringComparer.Ordinal).Select(g => g.Select(r => r.Use).ToList()))
+            foreach (var u in there)
+            {
+                // the sentence says who it is where the names of two differ (SaysWho); two NPCs of one name are told apart here
+                var one = there.Where(o => Same(o.Target, u.Target)).ToList(); var named = one.Where(o => Who(o) == Who(u)).ToList();
+                var his = named.Where(o => Same(o.ActorOrClass, u.ActorOrClass)).ToList(); var doing = his.Where(o => Same(o.Action, u.Action)).ToList();
+                var parts = new List<string?>();
+                if (one.Count < there.Count || !_names.HasName(u.Target)) parts.Add(AccessNames.Reference(u.Target));
+                if (his.Count < named.Count) parts.Add($"NPC {AccessNames.Reference(u.ActorOrClass)}");
+                if (doing.Count < his.Count) parts.Add($"action {u.Action}");
+                if (doing.Count > 1) parts.Add(u.OriginOrPackage is { } p ? AccessNames.Package(p) : "no package");
+                if (parts.OfType<string>().ToList() is { Count: > 0 } said) all[AccessIdentity.Use(u)] = string.Join(", ", said);
+            }
+        return all;
+    }
+
+    /// <summary>The use keys whose sentence says who uses the object, because others of these interactions are somebody else's with an object that reads the same.</summary>
+    public IReadOnlySet<string> SaysWho(IEnumerable<AccessRow> rows) => rows.GroupBy(r => At(r.Use, r.Cell), StringComparer.Ordinal)
+        .Where(g => g.Select(r => Who(r.Use)).Distinct(StringComparer.Ordinal).Skip(1).Any()).SelectMany(g => g.Select(r => AccessIdentity.Use(r.Use))).ToHashSet(AccessIdentity.Same);
+
+    /// <summary>Interactions named in the middle of a sentence, each name once with how many it stands for.</summary>
+    public string Listed(IEnumerable<AccessRow> rows) => string.Join(", ", rows.Select(r => $"{At(r.Use, r.Cell)} for {Who(r.Use)}").GroupBy(x => x, StringComparer.Ordinal)
+        .OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Count() == 1 ? g.Key : $"{g.Key} ({g.Count()} interactions)"));
     static string Its(string who) => who.EndsWith('s') ? who + "'" : who + "'s";
 
     /// <summary>What was measured for a use out of reach: the step it stops at and nothing beyond it.</summary>
@@ -374,10 +401,10 @@ public sealed class AccessWords
     // ---- a recheck -----------------------------------------------------------------------------------------------------------
 
     /// <summary>One earlier interaction at a recheck. The four ways not to come back are four sentences (13.117 (9)); an earlier
-    /// change that no longer blocks is said apart from what still does, and both reasons stand where they differ.</summary>
-    public string Member(AccessRow row, RowStatus status, AccessMemberState state, AccessOutcome? now, string? notUsed, bool otherPackage = false)
+    /// change that no longer blocks is said apart from what still does, and both reasons stand where they differ. <paramref name="sayWho"/>: the object alone does not tell whose interaction it is.</summary>
+    public string Member(AccessRow row, RowStatus status, AccessMemberState state, AccessOutcome? now, string? notUsed, bool otherPackage = false, bool sayWho = false)
     {
-        string at = At(row.Use, row.Cell), before = Now(row.Use, row.Cell, row.Outcome.Step);
+        string place = At(row.Use, row.Cell), at = sayWho ? $"{Who(row.Use)} at {place}" : place, before = Now(row.Use, row.Cell, row.Outcome.Step);
         // a use lost with only likely repairs has one sentence for each outcome of its own, and no change is said to have blocked it
         if (status.Likely is not null && status.CauseWhy is { Length: > 0 } itsOwn) return $"{Cap(at)}: {Sentence(itsOwn)}";
         // what is not known of the earlier change, beside what is known of the interaction
@@ -389,7 +416,7 @@ public sealed class AccessWords
                 string today = now is null ? status.UseWhy is { Length: > 0 } w ? Sentence(w) : before : Now(row.Use, row.Cell, now.Step);
                 return status.Cause == CauseStatus.Cleared ? $"The earlier change no longer blocks {at}, but another one does: {today}{cause}"
                      : today == before ? $"Still blocked: {before}{cause}" : $"Still blocked, now at another step: {today} Before: {before}{cause}";
-            case AccessMemberState.NoLongerPresent: return $"{Cap(at)} is no longer there to use in the same way: {Sentence(status.UseWhy!)}";
+            case AccessMemberState.NoLongerPresent: return $"{Cap(place)} is {(sayWho ? $"no longer there for {Who(row.Use)} to use" : "no longer there to use")} in the same way: {Sentence(status.UseWhy!)}";
             case AccessMemberState.MissingFromLaterScan: return $"The later scan holds no result for {at}, which does not show that its approach was cleared.{(otherPackage ? " " + AccessRecheck.OtherPackage : "")}";
             default:
                 string cleared = status.Cause == CauseStatus.Cleared ? "The earlier change no longer blocks it. " : "";
