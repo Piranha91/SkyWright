@@ -528,6 +528,9 @@ public sealed class StateEvaluator
         if (!(MathF.Abs(pose.Scale - 1f) <= 1e-4f)) return "the box scale was outside the measured range";
         if (pose.Rot.X != 0 || pose.Rot.Y != 0) return "the marker top is tilted";
         if (PrimitiveTable is null) return "this scan received no measurements of which invisible boxes can support items";
+        // An unread layer is its own reason: the box may well have a measurement under the layer it really has.
+        if (PrimitiveSolidity.LayerLimit(Index.RefCollisionLayer.TryGetValue(key, out var layer) ? layer : null, Index.CollisionLayers) is { } unread)
+            return unread;
         if (Measurement(key) is not { } m) return "this kind of invisible box has no recorded measurement";
         return m.Stops.Contains("items") ? "the marker bounds could not be read" : "item collision was not measured";
     }

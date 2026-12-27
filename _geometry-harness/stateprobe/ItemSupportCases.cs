@@ -79,6 +79,7 @@ static class ItemSupportCases
                 idx.Record(1, cell, FormKey.Null, new(K(7), "PlacedObject", null, new(150, 200, sunk ? 42 : 10),
                     default, 1f, shelf, false, false, false, null, false));
             }
+            if (candidate == "layer") idx.RefCollisionLayer[K(6)] = 99;   // a layer of its own that no plugin defines
             Place(item, body, pos, linked: !departing, opposite: !departing);
             List<PrimitiveMeasurement> table = [new("base", marker.ToString(), "none", evidence == "pass" ? "not_solid" : "solid", [evidence], "fixture")];
             if (measured)
@@ -132,6 +133,10 @@ static class ItemSupportCases
                         $"{other.Physical} {other.Detail}; {removed}; {stays}");
                 }
             }
+            if (name is "possible replacement layer" or "possible replacement unknown")
+                t.Check("an unread collision layer is its own reason " + candidate, counts.UnmeasuredSupports.Count > 0 && counts.UnmeasuredSupports.All(s =>
+                    s.Reason == (candidate == "layer" ? "collision layer 99 could not be read" : "this kind of invisible box has no recorded measurement")),
+                    string.Join(", ", counts.UnmeasuredSupports.Select(s => s.Reason)));
             if (evidence == "absent" && uncertain)
                 t.Check("missing box measurements explained", counts.UnmeasuredSupports.Any(s =>
                     s.Reason.Contains("this scan received no measurements")), string.Join(", ", counts.UnmeasuredSupports.Select(s => s.Reason)));
@@ -228,7 +233,7 @@ static class ItemSupportCases
         Case("side leaves", new(162, 200, 30), departing: true);
         Case("B remains under the item", onA, departing: true, replace: true);
         Case("B supports after mesh leaves", onA, departing: true, replace: true, mesh: true);
-        foreach (string kind in new[] { "unknown", "edge", "scale", "tilt", "sphere", "player" })
+        foreach (string kind in new[] { "unknown", "layer", "edge", "scale", "tilt", "sphere", "player" })
             Case("possible replacement " + kind, onA, departing: true, candidate: kind, uncertain: true);
         foreach (string kind in new[] { "pass", "far", "disabled", "other cell", "no primitive" })
             Case("irrelevant replacement " + kind, onA, departing: true, candidate: kind, expected: true);

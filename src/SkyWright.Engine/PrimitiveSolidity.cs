@@ -63,14 +63,16 @@ public static class PrimitiveSolidity
     {
         layer = null;
         if (!(MathF.Abs(scale - 1f) <= 1e-4f)) return "the box scale was outside the measured range";
-        if (layerIndex is { } index)
-        {
-            if (!layers.TryGet(index, out var row) || string.IsNullOrWhiteSpace(row.EditorId))
-                return $"collision layer {index} could not be read";
-            layer = row.EditorId;
-        }
+        if (LayerLimit(layerIndex, layers) is { } unread) return unread;
+        if (layerIndex is { } index && layers.TryGet(index, out var row)) layer = row.EditorId;
         return null;
     }
+
+    /// <summary>Why a placement's own collision layer cannot be matched against the measurements, or null when it has
+    /// none or its layer was read. The one sentence for it, for every check that withholds a result over it.</summary>
+    public static string? LayerLimit(uint? layerIndex, CollisionLayerTable layers) =>
+        layerIndex is { } index && (!layers.TryGet(index, out var row) || string.IsNullOrWhiteSpace(row.EditorId))
+            ? $"collision layer {index} could not be read" : null;
 
     public static PrimitiveMeasurement? ForItemSurface(PrimitiveFacts facts, float scale, uint? layerIndex,
         CollisionLayerTable layers, IReadOnlyList<PrimitiveMeasurement> table)
