@@ -196,6 +196,23 @@ public class AccessMemberTests
         Assert.All(r.Members.Select(m => m.Words).Concat(r.Warnings.Select(w => w.Words)), t => Assert.DoesNotContain(".esp:", t));
     }
 
+    /// <summary>What a recheck calls the chair, from the names of the earlier join and those of the later scan: an earlier name is kept where the later scan has none, a later name goes before it, and an earlier
+    /// join that knew no name (it says "an object from Chairs.esp") never stands in for the editor id the later scan gives. Every expected text is written out here.</summary>
+    [Theory]
+    [InlineData(true, "none", "Noble Chair in Dengeir's Hall was not measured to the end this time. Noble Chair could not be read.")]
+    [InlineData(true, "listed without a name", "Noble Chair in Dengeir's Hall was not measured to the end this time. Noble Chair could not be read.")]
+    [InlineData(true, "Carved Chair", "Carved Chair in Dengeir's Hall was not measured to the end this time. Carved Chair could not be read.")]
+    [InlineData(false, "none", "An object from Chairs.esp in a room from Chairs.esp was not measured to the end this time. HallChair03 could not be read.")]
+    [InlineData(false, "editor id", "HallChair03 in a room from Chairs.esp was not measured to the end this time. HallChair03 could not be read.")]
+    public void A_recheck_calls_an_object_by_the_best_name_either_scan_knows(bool namedBefore, string later, string said)
+    {
+        var before = AccessJoin.Join(Receipt(Npcs().Lost(Chair, R(Hall)).Build()), Receipt(Players().Build()), [], namedBefore ? AccessWordsTests.Names : null);
+        var names = later == "none" ? null : new AccessNames(new Dictionary<string, AccessNamed>
+            { [Chair.Target] = later switch { "listed without a name" => new(null, null), "editor id" => new(null, "HallChair03"), _ => new(later, "HallChair03") } });
+        var own = Assert.Single(before.Rows) with { Status = new RowStatus(CauseStatus.NotMeasured, UseStatus.NotMeasured, "HallChair03 (000A01:Chairs.esp) could not be read.") };
+        Assert.Equal(said, Assert.Single(AccessRecheck.Of(before, Npcs().Accessible(Bench).Build([own]), null, names).Members).Words);
+    }
+
     [Fact]
     public void A_later_result_that_spells_the_plugin_in_other_case_answers_the_same_row()
     {

@@ -22,7 +22,7 @@ public sealed class AccessNames
     }
 
     /// <summary>These names, with the names an earlier saved join gave its objects and rooms where these have none, so a recheck
-    /// calls an object the scan no longer lists by the name it had.</summary>
+    /// calls an object the scan no longer lists by the name it had. What an earlier join said of a record it knew no name of is no name, and is not taken over.</summary>
     public AccessNames WithEarlier(AccessJoinResult earlier)
     {
         var all = new Dictionary<string, AccessNamed>(_records, StringComparer.OrdinalIgnoreCase);
@@ -30,10 +30,16 @@ public sealed class AccessNames
                                                   .Concat(earlier.Rows.Select(r => (r.Use.Target, r.Cell, r.Words))))
         {
             if (words is null) continue;
-            all.TryAdd(key, new(words.Target, null));
-            if (cell is not null && words.Place.Length > 0) all.TryAdd(cell, new(words.Place, null));
+            Take(key, words.Target, AnObject);
+            if (cell is not null) Take(cell, words.Place, ARoom);
         }
         return new(all, _mods);
+
+        void Take(string key, string said, string what)
+        {
+            if (string.IsNullOrWhiteSpace(said) || said.StartsWith(Unnamed(what, ""), StringComparison.OrdinalIgnoreCase)) return;
+            if (!all.TryGetValue(key, out var has) || string.IsNullOrWhiteSpace(has.Name) && string.IsNullOrWhiteSpace(has.EditorId)) all[key] = new(said, null);
+        }
     }
 
     /// <summary>Whether the record has a name in the game.</summary>
@@ -47,8 +53,13 @@ public sealed class AccessNames
         return colon < 1 ? null : $"reference {key[..colon].Trim().ToUpperInvariant().PadLeft(8, '0')} in {key[(colon + 1)..].Trim()}";
     }
 
-    public string Object(string key) => Of(key, "an object");
-    public string Place(string key) => Of(key, "a room");
+    const string AnObject = "an object", ARoom = "a room";
+
+    /// <summary>What a record without a name or an editor id is called.</summary>
+    static string Unnamed(string what, string mod) => $"{what} from {mod}";
+
+    public string Object(string key) => Of(key, AnObject);
+    public string Place(string key) => Of(key, ARoom);
     public string Actor(string key) => Of(key, "an NPC");
 
     /// <summary>The mod as a modder knows it: its name, or the plugin's file name.</summary>
@@ -62,7 +73,7 @@ public sealed class AccessNames
             if (!string.IsNullOrWhiteSpace(r.EditorId)) return r.EditorId.Trim();
         }
         int colon = key.IndexOf(':');
-        return colon < 0 ? what : $"{what} from {Mod(key[(colon + 1)..])}";
+        return colon < 0 ? what : Unnamed(what, Mod(key[(colon + 1)..]));
     }
 
     const string Key = @"[0-9A-Fa-f]{6}:[^:|\r\n]+?\.es[pml]";
