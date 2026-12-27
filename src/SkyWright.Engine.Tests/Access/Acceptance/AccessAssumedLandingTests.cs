@@ -115,4 +115,19 @@ public sealed class AccessAssumedLandingTests
         Assert.True(g.LandingPlacesTried == 0, $"the strict body was tried at {g.LandingPlacesTried} places where there is no ground to come to");
         Assert.Equal(before, g.Work.Values.Sum(w => w.BodyTests));
     }
+
+    /// <summary>What stands on the landing itself is the same for both bodies: with the room table it is looked for once, however often the landing is asked for.</summary>
+    [Theory]
+    [InlineData("free")]
+    [InlineData("under beams")]
+    [InlineData("all under beams")]
+    public void What_stands_on_the_landing_is_looked_for_once(string over)
+    {
+        using var s = new Scene("Al3");
+        var g = Ground(s, over);
+        var at = new Vector3(256, 256, 0);
+        Assert.NotEmpty(g.StandingAt(at, [.. g.StartPlaces(at).Select(k => g.Samples[k].P)]));
+        foreach (var pass in new[] { AccessPass.Generous, AccessPass.Strict, AccessPass.Generous }) Assert.NotNull(g.AssumedLanding(at, pass).Ground);
+        Assert.True(g.PlacesLookedAbove == 1, $"what stands on the landing was looked for {g.PlacesLookedAbove} times");
+    }
 }

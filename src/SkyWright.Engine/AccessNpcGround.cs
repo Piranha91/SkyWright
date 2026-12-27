@@ -2387,9 +2387,21 @@ public sealed class AccessNpcGround
     Func<int, bool> StandsBeside(Vector3 p, AccessPass pass)
     {
         var stands = Passable(pass, unread: true);
-        var covers = StandingAt(p, [.. StartPlaces(p).Select(k => _samples[k].P)]).ToHashSet();
+        var covers = CoversAt(p);
         return k => stands[k] && !(covers.Count > 0 && StoppersAt(_samples[k].P, AccessPass.Strict).Any(covers.Contains));
     }
+
+    readonly Dictionary<Vector3, HashSet<int>> _coversAt = new();
+    /// <summary>What stands on <paramref name="p"/> itself: one answer for both bodies, each place looked for once.</summary>
+    HashSet<int> CoversAt(Vector3 p)
+    {
+        if (Tabled && _coversAt.TryGetValue(p, out var known)) return known;
+        PlacesLookedAbove++;
+        return _coversAt[p] = StandingAt(p, [.. StartPlaces(p).Select(k => _samples[k].P)]).ToHashSet();
+    }
+
+    /// <summary>How often what stands on a place itself was looked for, to leave the ground under it out (<see cref="StandsBeside"/>).</summary>
+    public int PlacesLookedAbove { get; private set; }
 
     /// <summary>How many places <see cref="AssumedLanding"/> asked the strict body's footing for (not every body test: what stands on the place itself is looked for apart).</summary>
     public int LandingPlacesTried { get; private set; }
