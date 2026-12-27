@@ -12,7 +12,8 @@ namespace WorkbenchTests;
 /// a file; nothing clears or reads the kept indexes. Base.esm holds the contested static 000800; A.esp and C.esp both
 /// override it, so the winner is whichever of the two loads last. What stands in: the instance is a temp folder and the
 /// plugins are small ones Mutagen writes.</summary>
-[Trait("tier", "unit")]
+// "Shell": the kept indexes are one list for the whole process, so a test that asserts a hit cannot run beside others that fill it.
+[Collection("Shell"), Trait("tier", "unit")]
 public sealed class LoadOrderIndexesTests : IDisposable
 {
     static readonly SkyrimRelease Rel = SkyrimRelease.SkyrimSE;

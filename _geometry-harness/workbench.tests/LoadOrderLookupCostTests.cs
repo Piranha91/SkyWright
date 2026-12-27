@@ -15,7 +15,8 @@ namespace WorkbenchTests;
 /// plugins, each plugin an empty one Mutagen writes into its own mod folder. "First hit" is the first lookup after the index
 /// was built (the files were just written and read, so the system's file metadata is warm; only this path's code is cold);
 /// "warm" is the median of 21 more. The only assertions are that each timed lookup was a hit. The figures are printed.</summary>
-[Trait("tier", "unit")]
+// "Shell": the kept indexes are one list for the whole process, so a test that asserts a hit cannot run beside others that fill it.
+[Collection("Shell"), Trait("tier", "unit")]
 public sealed class LoadOrderLookupCostTests : IDisposable
 {
     static readonly SkyrimRelease Rel = SkyrimRelease.SkyrimSE;

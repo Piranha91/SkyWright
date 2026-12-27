@@ -16,7 +16,8 @@ namespace WorkbenchTests;
 /// SKYWRIGHT_LOOKUP_COST_FIXTURE names a folder to build the fixture in (it is about 1.2 GB, so it is never built in the
 /// temp folder); otherwise it prints that it did not run. The files were just written, so the system's file cache is warm;
 /// a cold read from disk costs more. The only assertion is that the index it hands back holds the 300 plugins.</summary>
-[Trait("tier", "record")]
+// "Shell": the kept indexes are one list for the whole process, so a test that asserts a hit cannot run beside others that fill it.
+[Collection("Shell"), Trait("tier", "record")]
 public sealed class LoadOrderFirstLookupCostTests
 {
     static readonly SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
