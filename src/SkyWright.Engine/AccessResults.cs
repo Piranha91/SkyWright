@@ -121,6 +121,12 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// own way here is their own use; this result neither clears nor condemns them.</summary>
     public IReadOnlyList<string> NotTraced { get; init; } = [];
 
+    /// <summary>Those NPCs, each with its one answer for this action on this target (<see cref="AccessNamedElsewhere"/>).</summary>
+    public IReadOnlyList<AccessNamedElsewhere> NamedElsewhere { get; init; } = [];
+
+    /// <summary>The first thing to say of an accessible use that is no full clearance: whom it is accessible for, and whose walk is open and why. Null: nothing to add to the outcome.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? Headline => AccessStanding.Headline(this);
+
     /// <summary>What the result covers and what it does not, one sentence each, to be shown beside its outcome: a walk measured only from
     /// the doors NPCs come in by, and named NPCs who start elsewhere (<see cref="NotTraced"/>).</summary>
     public IReadOnlyList<string> Covers { get; init; } = [];
@@ -152,6 +158,78 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     public int DeadNotJudged { get; init; }
 }
 
+/// <summary>An owner or another NPC a record names for a target who starts outside the use's room (<paramref name="StartsIn"/>; null: no plugin places it), and the answer for this action on this target by this NPC:
+/// that of the NPC's own row, else of its walk measured beside the use; null where there was none to measure; and why it is not assessed. Never a row of its own.</summary>
+public sealed record AccessNamedElsewhere(string Actor, string Name, string Action, string Target, string? StartsIn, bool Owner, string? NamedBy, AccessOutcomeKind? Outcome, NotAssessedReason? Why)
+{
+    /// <summary>The rooms its answer rests on where the walk was measured beside the use and not in a row: a saved answer is used again only while they are as they were, and as much of them is scanned.</summary>
+    public IReadOnlyList<string> Rooms { get; init; } = [];
+}
+
+/// <summary>How far a use is answered: a use that works for the room's NPCs is no full clearance while the walk of an owner or another NPC a record names for it is open. Its own outcome is kept, and it is counted apart.</summary>
+public static class AccessStanding
+{
+    /// <summary>The count, as <see cref="AccessCoverage.Tried"/> and the coverage line name it.</summary>
+    public const string Open = "accessible for the room's NPCs while the walk of an owner or another named NPC is open";
+
+    /// <summary>Accessible for the room's NPCs, and a named NPC who starts elsewhere has no assessed answer.</summary>
+    public static bool IsOpen(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && u.NamedElsewhere.Any(n => n.Outcome is null or AccessOutcomeKind.NotAssessed);
+
+    /// <summary>Whether the use is answered whole.</summary>
+    public static bool Settled(AccessUseResult u) => u.Outcome.Kind != AccessOutcomeKind.NotAssessed && !IsOpen(u);
+
+    /// <summary>The uses by their outcome's kind, those of <see cref="IsOpen"/> under <see cref="Open"/>.</summary>
+    public static IReadOnlyDictionary<string, int> Outcomes(IEnumerable<AccessUseResult> uses) => uses.GroupBy(u => IsOpen(u) ? Open : u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
+
+    /// <summary>The coverage line of an NPC run.</summary>
+    public static AccessCoverage Coverage(IReadOnlyCollection<AccessUseResult> uses) => new("NPC uses", uses.Count(Settled),
+        uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count()),
+        uses.Count(IsOpen) is > 0 and var open ? new Dictionary<string, int> { [Open] = open } : new Dictionary<string, int>());
+
+    /// <summary>The answer of a named NPC from what was measured for this action on this target: one that is not assessed leaves it open, one that is not accessible comes before one that is. Nothing measured: null.</summary>
+    public static (AccessOutcomeKind? Outcome, NotAssessedReason? Why) Of(IEnumerable<AccessOutcome> own)
+    {
+        var o = own.OrderBy(x => x.Kind switch { AccessOutcomeKind.NotAssessed => 0, AccessOutcomeKind.Accessible => 2, _ => 1 }).FirstOrDefault();
+        return (o?.Kind, o?.Kind == AccessOutcomeKind.NotAssessed ? o.Reason : null);
+    }
+
+    public static string? Headline(AccessUseResult u)
+    {
+        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => n.Outcome != AccessOutcomeKind.Accessible).ToList() is not { Count: > 0 } left) return null;
+        string target = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
+        return $"{For(u)} {string.Join(" ", left.Select(n => Said(n, target)))}";
+    }
+
+    static string For(AccessUseResult u)
+    {
+        if (u.SpeaksFor is not { } known) return "Accessible in this room.";
+        if (u.SpeaksForNotRead is not 0 || u.SpeaksForPossible is not null) return $"Accessible in this room for {u.SpeaksForText}.";
+        int doors = u.ReachedFrom.All(s => s.Kind == AccessStartKind.DoorArrival) ? u.ReachedFrom.Select(s => s.Subject).Distinct(StringComparer.Ordinal).Count() : 0;
+        return known == 1 ? "Accessible for the NPC in this room." : known > 1 ? $"Accessible for the {known:N0} NPCs in this room."
+            : doors == 0 ? "Accessible in this room; no NPC starts in it." : $"Accessible from the door{(doors == 1 ? "" : "s")} of this room; no NPC starts in it.";
+    }
+
+    static string Said(AccessNamedElsewhere n, string target)
+    {
+        string tie = n.Owner ? $"{n.Name} owns {target}." : $"{n.Name} is named for {target}{(n.NamedBy is null ? "" : $" by {n.NamedBy}")}.";
+        string from = n.StartsIn is null ? "" : $" from {n.StartsIn}";
+        return n.Outcome switch
+        {
+            null => $"{tie} The walk of {n.Name}{from} was not checked, because " + (n.StartsIn is null ? $"no plugin of this load order places {n.Name}, so there is no start to walk from." : "the scan has no answer for it."),
+            AccessOutcomeKind.NotAssessed => $"{tie} The walk of {n.Name}{from} is not assessed: {n.Why?.Sentence}",
+            _ => $"{tie} The walk of {n.Name}{from} does not get there.",
+        };
+    }
+
+    /// <summary>The report's part: every use of <see cref="Headline"/> with its sentence; nothing where there is none.</summary>
+    public static string Page(IEnumerable<AccessUseResult> uses)
+    {
+        var said = uses.Where(u => u.Headline is not null).ToList(); if (said.Count == 0) return "";
+        return "## Uses that work for the room's NPCs, and not shown to work for an owner or another named NPC\n\n| room | use | said |\n|---|---|---|\n"
+            + string.Concat(said.Select(u => $"| {u.PlaceName ?? u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {u.Headline} |\n"));
+    }
+}
+
 /// <summary>A coverage line: a population, how many were settled, how many were not by the code of their first reason
 /// (<see cref="AccessReasons"/> counts all of them), set aside by reason.</summary>
 public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDictionary<NotAssessedCode, int> NotAssessed,
@@ -161,8 +239,8 @@ public sealed record AccessCoverage(string Population, int Judged, IReadOnlyDict
     /// counted as judged. <paramref name="outcomes"/> are the uses by their outcome's kind.</summary>
     public static string Tried(string what, IReadOnlyDictionary<string, int> outcomes)
     {
-        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed));
-        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open:N0}, not settled {open:N0}");
+        int all = outcomes.Values.Sum(), open = outcomes.GetValueOrDefault(nameof(AccessOutcomeKind.NotAssessed)), part = outcomes.GetValueOrDefault(AccessStanding.Open);
+        return FormattableString.Invariant($"{what} tried {all:N0}, settled {all - open - part:N0}, {(part == 0 ? "" : FormattableString.Invariant($"{AccessStanding.Open} {part:N0}, "))}not settled {open:N0}");
     }
 }
 

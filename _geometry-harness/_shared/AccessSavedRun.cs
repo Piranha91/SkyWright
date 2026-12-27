@@ -97,8 +97,9 @@ public sealed class AccessSavedRun
 
         // each room's own parts: its inputs in every setup, and each model file it places with its identity per setup
         double inputs = 0, models = 0;
-        foreach (var room in _rooms.Concat(_rooms.SelectMany(WayRooms)).Distinct(StringComparer.Ordinal).ToList())
+        void Own(string room)
         {
+            if (_own.ContainsKey(room)) return;
             var who = _providers[room] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var own = _own[room] = new Dictionary<string, string>(StringComparer.Ordinal);
             var modelIds = new SortedDictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -119,6 +120,8 @@ public sealed class AccessSavedRun
             }
             foreach (var (model, ids) in modelIds) own[$"model {model}"] = string.Join("; ", ids);
         }
+        _readOwn = Own;
+        foreach (var room in _rooms.Concat(_rooms.SelectMany(WayRooms)).Distinct(StringComparer.Ordinal).ToList()) Own(room);
         InputSeconds = inputs; ModelSeconds = models;
 
         // rooms joined by a load door in any setup are judged together, and each one's key holds the others' parts
@@ -130,7 +133,7 @@ public sealed class AccessSavedRun
         foreach (var room in _rooms)
         {
             stale += AccessSavedResults.CleanStale(_store, room);
-            var key = KeyOf(room, LatestExtras(room));
+            var key = KeyOf(room, LatestExtras(room), LatestWalks(room));
             _keys[room] = key;
             var found = AccessSavedResults.Find(_store, room, _comb.Place(room), new AccessSavedKey(key));
             if (found.Hit is { } hit && ReadsBack(hit.Result) is null)
@@ -154,6 +157,15 @@ public sealed class AccessSavedRun
     IEnumerable<string> WayRooms(string room) => _ways is not null && _ways.TryGetValue(room, out var w) ? w.Where(r => r != room) : [];
     /// <summary>The rooms whose inputs a room's key holds: those judged with it, and those on the ways to its named uses.</summary>
     IEnumerable<string> KeyRooms(string room) => _joined[room].Concat(WayRooms(room)).Distinct(StringComparer.Ordinal);
+
+    /// <summary>Reads a room's own parts where they were not read yet.</summary>
+    readonly Action<string> _readOwn;
+
+    static string ScannedPart(string room) => $"scanned for a named NPC's walk {room}";
+
+    /// <summary>The rooms the room's last saved result rests on for the walks of named NPCs who have no row (<see cref="AccessNamedElsewhere.Rooms"/>).</summary>
+    IReadOnlyList<string> LatestWalks(string room) =>
+        [.. (AccessSavedResults.LatestParts(_store, room) ?? []).Where(n => n.StartsWith(ScannedPart(""), StringComparison.Ordinal)).Select(n => n[ScannedPart("").Length..]).Order(StringComparer.Ordinal)];
 
     static string InputsPart(string arm, string room) => $"inputs {arm} {room}";
 
@@ -195,18 +207,20 @@ public sealed class AccessSavedRun
     /// <summary>What a setup built on demand adds to a key for one room.</summary>
     readonly Dictionary<(string Arm, string Room), List<(string Name, string Value)>> _extraParts = new();
 
-    Dictionary<string, string> KeyOf(string room, IEnumerable<string> extraArms)
+    Dictionary<string, string> KeyOf(string room, IEnumerable<string> extraArms, IReadOnlyList<string> walks)
     {
         var key = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var r in walks) { _readOwn(r); key[ScannedPart(r)] = _rooms.Contains(r) ? "yes" : "no"; }
+        var rooms = KeyRooms(room).Concat(walks).Distinct(StringComparer.Ordinal).ToList();
         // a model two of the rooms place has one identity text per setup that places it, so the texts are joined, not replaced
-        foreach (var r in KeyRooms(room))
+        foreach (var r in rooms)
             foreach (var (k, v) in _own[r])
                 key[k] = !key.TryGetValue(k, out var had) || had == v ? v : string.Join("; ", had.Split("; ").Concat(v.Split("; ")).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
         // a setup built only when the check needed it: its inputs and the bytes of each model file it places in the rooms
         foreach (var arm in extraArms)
         {
             // a room's part is the same for every room whose key names it, and reading a room whole for it is what costs: once per setup
-            foreach (var r in KeyRooms(room))
+            foreach (var r in rooms)
             {
                 if (!_extraParts.TryGetValue((arm, r), out var parts))
                 {
@@ -239,9 +253,9 @@ public sealed class AccessSavedRun
 
     /// <summary>A room's result as saved: its uses as the check wrote them, in the check's order, and the model files of the scenes the
     /// check read in the combined setup, of the room and of the rooms its key names.</summary>
-    string RoomResult(string room, IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? run)
+    string RoomResult(string room, IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? run, IReadOnlyList<string> walks)
     {
-        var shapes = KeyRooms(room).Where(_comb.SceneSeconds.ContainsKey).SelectMany(c => _comb.Scene(c)?.ShapesRead ?? []).Select(x => new ShapeDependency(x.Path, "", x.Sha256 ?? ""));
+        var shapes = KeyRooms(room).Concat(walks).Distinct(StringComparer.Ordinal).Where(_comb.SceneSeconds.ContainsKey).SelectMany(c => _comb.Scene(c)?.ShapesRead ?? []).Select(x => new ShapeDependency(x.Path, "", x.Sha256 ?? ""));
         return AccessJson.Write(new RoomAnswers(uses, run is null ? null : run with { Arms = null, Shapes = Ordered(shapes) }));
     }
 
@@ -268,20 +282,21 @@ public sealed class AccessSavedRun
             // a setup the check built only when it needed it is named in the key of every room judged in this run
             var extras = _source.Log.Where(l => l.How.StartsWith("opened", StringComparison.Ordinal)).Select(l => l.Arm)
                                 .Where(a => !_baseArms.Contains(a)).Distinct(StringComparer.Ordinal).ToList();
-            var stopped = fresh.Uses.Where(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached).Select(u => u.Cell).ToHashSet(StringComparer.Ordinal);
+            var stopped = fresh.Uses.Where(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached || u.NamedElsewhere.Any(n => n.Why?.Code == NotAssessedCode.RunBudgetReached)).Select(u => u.Cell).ToHashSet(StringComparer.Ordinal);
             foreach (var room in _rooms.Where(Judge.Contains))
             {
                 var uses = fresh.Uses.Where(u => u.Cell == room).ToList();
                 byRoom[room] = uses;
                 Point?.Invoke(room, "before");
                 bool complete = !_joined[room].Any(stopped.Contains);
-                string text = RoomResult(room, uses, fresh.Configuration);
+                IReadOnlyList<string> walks = [.. uses.SelectMany(u => u.NamedElsewhere).SelectMany(n => n.Rooms).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+                string text = RoomResult(room, uses, fresh.Configuration, walks);
                 Point?.Invoke(room, "result written");
-                var key = KeyOf(room, extras.Concat(LatestExtras(room)).Distinct(StringComparer.Ordinal));
+                var key = KeyOf(room, extras.Concat(LatestExtras(room)).Distinct(StringComparer.Ordinal), walks);
                 Point?.Invoke(room, "key made");
                 bool savedNow = false;
                 if (SaveProblem is null)
-                    try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, KeyRooms(room).Where(r => r != room).ToList())); savedNow = true; }
+                    try { AccessSavedResults.Save(_store, new AccessSavedRoom(room, _comb.Place(room), key, complete, text, KeyRooms(room).Concat(walks).Distinct(StringComparer.Ordinal).Where(r => r != room).ToList())); savedNow = true; }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException)
                     {
                         // a store that cannot be written never costs the verdict: the result stands, and the run says so once
@@ -307,8 +322,7 @@ public sealed class AccessSavedRun
         res = res.OrderBy(r => order[r.Room]).ToList();
         var all = _rooms.SelectMany(r => byRoom[r]).ToList();
         // the coverage line as NpcAccessCheck writes it (a test pins the whole result equal to the check's own on a fresh run)
-        var na = all.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
-        var coverage = new AccessCoverage("NPC uses", all.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
+        var coverage = AccessStanding.Coverage(all);
         configuration = configuration is null ? null : configuration with { Arms = _source.Selection, Shapes = Ordered(shapes) };
         var result = new AccessCheckResult(AccessCheckKind.NpcAccess, true, configuration, all, [coverage], [])
         {

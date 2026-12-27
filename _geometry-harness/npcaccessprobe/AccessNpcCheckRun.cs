@@ -176,11 +176,10 @@ public static class AccessNpcCheckRun
             saved.Point = memory is null ? null : memory.AtSave;
             (result, reuse) = saved.Finish(judge =>
             {
-                if (footprint is null) return Check(checkInput with { Cells = judge });
-                // the rooms judged now, and the rooms on the ways to their named uses, which are read and not judged
-                source.Judge = judge;
-                try { return Check(checkInput with { Cells = footprint.Rooms.Readable(judge).Where(view.Cells.Contains).ToHashSet(StringComparer.Ordinal) }); }
-                finally { source.Judge = footprint.Judged; }
+                // the rooms judged now, and the other rooms of the scan, which are read where a named NPC's walk needs them and not judged
+                var was = source.Judge; source.Judge = judge;
+                try { return Check(checkInput with { Cells = (footprint?.Rooms.Readable(judge) ?? judge).Concat(saved.Rooms).Where(view.Cells.Contains).ToHashSet(StringComparer.Ordinal) }); }
+                finally { source.Judge = was; }
             });
             memory?.At("the results are saved");
             foreach (var r in reuse)
@@ -199,7 +198,7 @@ public static class AccessNpcCheckRun
         var checkEnd = view.Clock.Elapsed;
         File.WriteAllText(Path.Combine(input.Output, "npc-access.json"), AccessJson.Write(result));
 
-        var outcomes = result.Uses.GroupBy(u => u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
+        var outcomes = AccessStanding.Outcomes(result.Uses);
         var proc = Process.GetCurrentProcess(); proc.Refresh();
         long peak = proc.PeakWorkingSet64 >> 20;
 
@@ -241,6 +240,7 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
         md.AppendLine(AccessReasons.Page(result.Uses));
+        if (AccessStanding.Page(result.Uses) is { Length: > 0 } open) md.AppendLine(open);
         md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
         md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
         md.AppendLine("| room | target | counted in the result | NPCs | levelled lists | not judged (creatures, mannequins, dead bodies) | not read |\n|---|---|---|---|---|---|---|");

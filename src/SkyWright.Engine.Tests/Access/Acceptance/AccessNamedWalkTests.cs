@@ -1,0 +1,177 @@
+using System.Numerics;
+using HarnessShared;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Contracts;
+using SkyWright.TestKit;
+using Xunit;
+using Hall = SkyWright.Engine.Tests.Access.Acceptance.AccessPossibleNpcsTests.Hall;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+/// <summary>An owner or another NPC a record names for a target who starts in another room. The result of the room's NPCs stays as it is, and is no full clearance while that walk is open: the NPC has one
+/// answer beside it, for this action on this target, taken from the NPC's own row where there is one. Each is asked of the headline, the counts, the report's page and the saved room alike.</summary>
+public class AccessNamedWalkTests
+{
+    const string OpenCount = "accessible for the room's NPCs while the walk of an owner or another named NPC is open";
+
+    static AccessUseResult RoomsOwn(Hall h, AccessCheckResult r) => Assert.Single(r.Uses, x => h.S.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+
+    /// <summary>The run and the same run read back from its saved room: one answer.</summary>
+    static AccessCheckResult Twice(Hall h)
+    {
+        using var store = new AccessSavedRunTests.StoreDir(); AccessCheckResult? first = null;
+        foreach (bool saved in new[] { false, true })
+        {
+            var run = AccessS2ReuseTests.Run(h.S, [h.M, h.Bar], store); Assert.Equal(saved, run.Of(h.Room.Cell.ToString()).Reused);
+            if (first is null) { first = run.Result; continue; }
+            Assert.Equal(AccessJson.Write(RoomsOwn(h, first).NamedElsewhere), AccessJson.Write(RoomsOwn(h, run.Result).NamedElsewhere)); Assert.Equal(RoomsOwn(h, first).Headline, RoomsOwn(h, run.Result).Headline);
+            Assert.Equal(AccessStanding.Page(first.Uses), AccessStanding.Page(run.Result.Uses)); Assert.Equal(first.Coverage.Single().Judged, run.Result.Coverage.Single().Judged);
+        }
+        return first!;
+    }
+
+    static void Empty(Hall h) { var c = h.M.Cell(h.Room); foreach (var l in new[] { c.Persistent, c.Temporary }) for (int i = l.Count - 1; i >= 0; i--) if (l[i] is PlacedNpc) l.RemoveAt(i); }
+
+    /// <summary>One NPC in the hall or none, and the chair's owner in a scanned cellar with no way out. No package sends the owner to the chair: the walk is measured all the same, and its own reason is the one said.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void An_owner_who_starts_elsewhere_keeps_the_result_from_being_a_full_clearance(bool guard)
+    {
+        using var h = new Hall("Nwa" + (guard ? "a" : "b"), float.NaN, "NordRace a"); Empty(h); if (guard) h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0));
+        var cellar = RealShapes.Plain(h.S, "Cellar"); var npc = h.Person("NordRace o"); var owner = h.M.Actor(cellar, npc, new Vector3(152, 136, 0)); AccessPossibleNpcsTests.Own(h, npc);
+        var r = Twice(h); var u = RoomsOwn(h, r); string name = h.Name(npc), place = $"{cellar.EditorId} ({cellar.Cell})";
+        Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind); Assert.Single(r.Uses, x => h.S.InFocus(x.Use.Target));
+        var one = Assert.Single(u.NamedElsewhere);
+        Assert.Equal((owner.Key.ToString(), u.Use.Action, u.Use.Target, place, true), (one.Actor, one.Action, one.Target, one.StartsIn, one.Owner)); Assert.Equal(NotAssessedCode.NpcRouteNotFound, one.Why?.Code);
+        string head = guard ? "Accessible for the NPC in this room." : "Accessible from the door of this room; no NPC starts in it.";
+        Assert.Equal($"{head} {name} owns {h.S.Name(h.Chair)}. The walk of {name} from {place} is not assessed: {one.Why!.Sentence}", u.Headline);
+        Assert.Contains(OpenCount + " 1,", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u]))); Assert.StartsWith("NPC uses tried 1, settled 0, ", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u])));
+        Assert.Contains(u.Headline!, AccessStanding.Page(r.Uses)); Assert.Equal(r.Uses.Count(x => AccessStanding.Settled(x)), r.Coverage.Single().Judged); Assert.False(AccessStanding.Settled(u));
+    }
+
+    /// <summary>The owner's cellar has a door to the hall, and no package sends the owner anywhere. Scanned, the way is clear and the clearance is full, with no word that the owner takes it. Left out of the scan,
+    /// the cellar is not read, and that is the reason given.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void The_way_of_an_owner_no_package_sends_is_measured_within_the_scan(bool scanned)
+    {
+        using var h = new Hall("Nwg" + (scanned ? "a" : "b"), float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0));
+        var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc); h.M.Actor(Cellar(h, door: true), npc, new Vector3(152, 136, 0)); h.AskAll();
+        var input = h.S.Input(Cal.Test, [h.M, h.Bar]); if (!scanned) input = input with { Cells = new HashSet<string>(StringComparer.Ordinal) { h.Room.Cell.ToString() } };
+        var u = RoomsOwn(h, NpcAccessCheck.Run(input)); Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind); var one = Assert.Single(u.NamedElsewhere);
+        if (scanned)
+        {
+            Assert.Equal(AccessOutcomeKind.Accessible, one.Outcome); Assert.Null(u.Headline); Assert.True(AccessStanding.Settled(u));
+            Assert.Contains(u.Covers, x => x.EndsWith($"No package or quest alias read in this scan sends {h.Name(npc)} there for this action. The way from there is clear for {h.Name(npc)}; that {h.Name(npc)} takes it is not said.", StringComparison.Ordinal));
+        }
+        else { Assert.Equal(NotAssessedCode.RoomNotScanned, one.Why?.Code); Assert.EndsWith(one.Why!.Sentence, u.Headline, StringComparison.Ordinal); Assert.False(AccessStanding.Settled(u)); }
+    }
+
+    /// <summary>The owner's walk is part of what the use costs and is done before the use is told as finished; and a stop in the middle of it leaves the use unfinished, with what was established for the room's NPCs, and is
+    /// not used again at the next scan.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void The_owners_walk_belongs_to_the_use_it_is_measured_for(bool stopped)
+    {
+        (AccessUseResult Use, List<AccessCheckProgress> Told, AccessRoomReuse Again) Of(bool owned)
+        {
+            using var h = new Hall("Nwh" + (owned ? "a" : "b") + (stopped ? "s" : ""), float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0));
+            var npc = h.Person("NordRace o"); if (owned) AccessPossibleNpcsTests.Own(h, npc); var cellar = Cellar(h, door: false); h.M.Actor(cellar, npc, new Vector3(152, 136, 0)); h.AskAll();
+            using var store = new AccessSavedRunTests.StoreDir(); IReadOnlyList<FixturePlugin> order = [h.M, h.Bar]; var told = new List<AccessCheckProgress>(); bool stop = false;
+            AccessSavedRunTests.Ran Go(NpcAccessOptions? o) => AccessSavedRunTests.Go(h.S, h.S.Input(Cal.Test, order), order, store, i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine-1", "reader-1"),
+                _ => (new Dictionary<string, IReadOnlySet<string>>(), judged => judged), options: o);
+            // the cellar holds no use of its own, so its ground is built for the owner's walk alone
+            var r = Go(new NpcAccessOptions { Progress = told.Add, Stop = () => stop, GroundBuilt = g => stop |= stopped && g.Scene.Refs.All(x => x.Key != h.Chair.Key) });
+            var u = RoomsOwn(h, r.Result);
+            return (u, [.. told.Where(p => p.Use == u.Use.ToString())], Go(null).Of(h.Room.Cell.ToString()));
+        }
+        var with = Of(true); Assert.Equal(AccessOutcomeKind.Accessible, with.Use.Outcome.Kind); var one = Assert.Single(with.Use.NamedElsewhere); Assert.Equal(2, with.Told.Count);
+        if (stopped)
+        {
+            Assert.Equal(NotAssessedCode.RunBudgetReached, one.Why?.Code); Assert.DoesNotContain(with.Told, p => p.Judged); Assert.False(AccessStanding.Settled(with.Use));
+            Assert.EndsWith(one.Why!.Sentence, with.Use.Headline, StringComparison.Ordinal); Assert.False(with.Again.Reused); return;
+        }
+        var without = Of(false); Assert.Empty(without.Use.NamedElsewhere); var (a, b) = (with.Told.Single(p => p.Judged).Cost!, without.Told.Single(p => p.Judged).Cost!);
+        Assert.True(a.ReachesAsked > b.ReachesAsked && a.Samples > b.Samples && a.Moves > b.Moves && a.GroundsBuilt > b.GroundsBuilt, $"{a} against {b}"); Assert.True(with.Again.Reused);
+    }
+
+    /// <summary>Only the hall changed between two scans: the cellar's answers are used again, and the owner's walk from it is measured as in a scan of both.</summary>
+    [Fact]
+    public void An_owner_starts_in_a_room_whose_own_answers_are_used_again()
+    {
+        using var store = new AccessSavedRunTests.StoreDir();
+        foreach (int crates in new[] { 1, 2 })
+        {
+            using var h = new Hall("Nwi", float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0)); var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc);
+            var cellar = Cellar(h, door: false); h.M.Actor(cellar, npc, new Vector3(152, 136, 0)); if (crates == 2) h.Bar.Solid(h.Room, new Vector3(80, 40, 0), new Vector3(16, 16, 16)); h.AskAll();
+            var run = AccessS2ReuseTests.Run(h.S, [h.M, h.Bar], store); Assert.False(run.Of(h.Room.Cell.ToString()).Reused); Assert.Equal(crates == 2, run.Of(cellar.Cell.ToString()).Reused);
+            Assert.Equal(NotAssessedCode.NpcRouteNotFound, Assert.Single(RoomsOwn(h, run.Result).NamedElsewhere).Why?.Code);
+        }
+    }
+
+    static FixtureRoom Cellar(Hall h, bool door)
+    {
+        var cellar = h.S.L(h.S.F.Room("Cellar")); h.S.L(h.M.Floor(cellar, 0, 0, 304, 272), "cellar floor"); var nav = NavShape.Grid(0, 0, 304, 272, 0);
+        if (door) { var (there, _) = h.M.LoadDoors(cellar, new(16, 136, 0), 0, new(64, 136, 0), h.Room, new(500, 40, 0), 0, new(500, 100, 0)); nav = nav.DoorAt(new Vector2(32, 136), there.Key); }
+        h.M.Navmesh(cellar, nav); return cellar;
+    }
+
+    /// <summary>The owner stands in the hall: one of its NPCs, and nothing is open.</summary>
+    [Fact]
+    public void An_owner_in_the_room_is_one_of_its_npcs_and_the_clearance_is_full()
+    {
+        using var h = new Hall("Nwc", float.NaN); Empty(h); var npc = h.Person("NordRace o"); h.M.Actor(h.Room, npc, new Vector3(200, 256, 0)); AccessPossibleNpcsTests.Own(h, npc);
+        var r = Twice(h); var u = RoomsOwn(h, r);
+        Assert.Equal((AccessOutcomeKind.Accessible, (int?)1), (u.Outcome.Kind, u.SpeaksFor)); Assert.Null(u.Headline); Assert.Empty(u.NamedElsewhere); Assert.True(AccessStanding.Settled(u));
+        Assert.Equal("NPC uses tried 1, settled 1, not settled 0", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u])));
+    }
+
+    /// <summary>The owner's own task is the chair too. From a closed cellar that row is not assessed, and its reason is the one given; through a door the walk is clear, and so is the whole. A row for another
+    /// action does not fill the gap: the walk is measured for this one. In no case is a row added, and the owner has one answer.</summary>
+    [Theory]
+    [InlineData("closed")] [InlineData("door")] [InlineData("other action")]
+    public void The_owners_own_row_gives_the_answer_once_and_only_for_the_same_action(string how)
+    {
+        using var h = new Hall("Nwd" + "abc"[how.Length % 3], float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0));
+        var (npc, _) = h.S.F.Npc("Owner", h.Chair); h.Record(npc).Race.SetTo(FormKey.Factory("013746:Skyrim.esm")); h.Record(npc).Height = 1; AccessPossibleNpcsTests.Own(h, npc);
+        h.M.Actor(Cellar(h, how == "door"), npc, new Vector3(152, 136, 0));
+        // the row of another action is made by the scene's hook, which a run over saved results does not ask
+        var all = how == "other action" ? h.Uses(u => AccessActors.IsToken(u.Use.ActorOrClass) ? u : u with { Use = u.Use with { Action = "reach" } }) : [.. Twice(h).Uses.Where(x => h.S.InFocus(x.Use.Target))];
+        Assert.Equal(2, all.Count); var u = all.Single(x => AccessActors.IsToken(x.Use.ActorOrClass)); var own = all.Single(x => !AccessActors.IsToken(x.Use.ActorOrClass));
+        Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind); var one = Assert.Single(u.NamedElsewhere);
+        switch (how)
+        {
+            case "door": Assert.Equal(AccessOutcomeKind.Accessible, own.Outcome.Kind); Assert.Equal(AccessOutcomeKind.Accessible, one.Outcome); Assert.Null(one.Why); Assert.Empty(one.Rooms); Assert.Null(u.Headline); Assert.True(AccessStanding.Settled(u)); break;
+            case "closed":
+                Assert.Equal(NotAssessedCode.NpcRouteNotFound, own.Outcome.Reason?.Code); Assert.Equal(AccessOutcomeKind.NotAssessed, one.Outcome); Assert.Equal(own.Outcome.Reason!.Sentence, one.Why?.Sentence);
+                Assert.EndsWith($"{own.Outcome.Reason.Sentence}", u.Headline, StringComparison.Ordinal); Assert.False(AccessStanding.Settled(u)); break;
+            default: Assert.Equal(NotAssessedCode.NpcRouteNotFound, one.Why?.Code); Assert.NotEmpty(one.Rooms); Assert.False(AccessStanding.Settled(u)); break;
+        }
+    }
+
+    /// <summary>The owner is moved to another room between two scans: the saved answer is not used again, and the new start is the one said.</summary>
+    [Fact]
+    public void An_owner_who_starts_in_another_room_after_a_rescan_is_judged_again()
+    {
+        using var store = new AccessSavedRunTests.StoreDir();
+        foreach (var (room, reused) in new[] { ("Cellar", false), ("Cellar", true), ("Attic", false) })
+        {
+            using var h = new Hall("Nwe", float.NaN, "NordRace a"); var rooms = new[] { "Cellar", "Attic" }.ToDictionary(n => n, n => RealShapes.Plain(h.S, n));
+            var npc = h.Person("NordRace o"); h.M.Actor(rooms[room], npc, new Vector3(152, 136, 0)); AccessPossibleNpcsTests.Own(h, npc); h.AskAll();
+            var run = AccessS2ReuseTests.Run(h.S, [h.M, h.Bar], store); Assert.Equal(reused, run.Of(h.Room.Cell.ToString()).Reused);
+            Assert.StartsWith($"{rooms[room].EditorId} (", Assert.Single(RoomsOwn(h, run.Result).NamedElsewhere).StartsIn, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The owner is placed nowhere: there is no start, and that is what is said.</summary>
+    [Fact]
+    public void An_owner_no_plugin_places_is_said_to_have_no_start()
+    {
+        using var h = new Hall("Nwf", float.NaN, "NordRace a"); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0)); var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc);
+        var u = RoomsOwn(h, Twice(h)); var one = Assert.Single(u.NamedElsewhere);
+        Assert.Equal((npc.ToString(), true), (one.Actor, one.Owner)); Assert.Null(one.StartsIn); Assert.Null(one.Outcome); Assert.False(AccessStanding.Settled(u)); Assert.Equal((int?)1, u.SpeaksFor);
+        Assert.Equal($"Accessible for the NPC in this room. {h.Name(npc)} owns {h.S.Name(h.Chair)}. The walk of {h.Name(npc)} was not checked, because no plugin of this load order places {h.Name(npc)}, so there is no start to walk from.", u.Headline);
+    }
+}

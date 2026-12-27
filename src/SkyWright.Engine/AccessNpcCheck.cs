@@ -350,6 +350,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var all = comb.View.Cells.Where(Asked).SelectMany(cell => comb.View.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess)).ToList();
         (double Reading, double Table, double Slowest) room = default; AccessUseCost roomFrom = Spent(); int first = 0; double pointFrom = 0;
         (double Own, double Whole) again = default;
+        var rowsOf = all.Select(u => (u.Use.Target, u.Use.Action, u.Use.ActorOrClass)).ToHashSet();
         for (int i = 0; i < all.Count; i++)
         {
             var c = all[i];
@@ -364,6 +365,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             else
                 try { done = Assess(c); }
                 catch (NpcBudgetStop) { done = Stopped(comb.View, c); }
+            // part of what this use costs, and before it is told as done
+            WalkOfNamed(i, c, done, rowsOf);
             uses.Add(done);
             var cost = Since(before);
             Options.Progress?.Invoke(new AccessCheckProgress(uses.Count, all.Count, c.Cell, _serving, !_stopped) { Cost = cost });
@@ -386,9 +389,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (Table) LetGo(all.Skip(i + 1));
         }
         var own = uses.ToLookup(u => (u.Use.Target, u.Use.Action, u.Use.ActorOrClass));
-        for (int i = 0; i < uses.Count; i++) if (LeftOut(all[i], own).ToList() is { Count: > 0 } left) uses[i] = uses[i] with { Covers = [.. uses[i].Covers, .. left] };
-        var na = uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
-        var coverage = new AccessCoverage("NPC uses", uses.Count(u => u.Outcome.Kind != AccessOutcomeKind.NotAssessed), na, new Dictionary<string, int>());
+        for (int i = 0; i < uses.Count; i++)
+            if (NamedElsewhere(all[i], own, i) is { Count: > 0 } named)
+                uses[i] = uses[i] with { Covers = [.. uses[i].Covers, .. LeftOut(all[i], own, named)], NamedElsewhere = named };
+        var coverage = AccessStanding.Coverage(uses);
         var answered = new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements() };
         return input.Base is { } earlier ? answered with { BaseAnswers = Answers(earlier, answered) } : answered;
     }
@@ -489,16 +493,46 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>The sentences about the NPCs a record names for the use who start in another room. Said when every use of the run has its result: whether such an NPC has a row of its own, for this action on this
     /// target, and whether that row is assessed, is read off those results and never taken for granted.</summary>
-    IEnumerable<string> LeftOut(AccessCandidateUse c, ILookup<(string Target, string Action, string Actor), AccessUseResult> rows)
+    IEnumerable<string> LeftOut(AccessCandidateUse c, ILookup<(string Target, string Action, string Actor), AccessUseResult> rows, IReadOnlyList<AccessNamedElsewhere> named)
     {
         if (Arm(AccessArms.Combined).View is not { } view || !FormKey.TryFactory(c.Use.Target, out var t)) yield break;
         foreach (var a in Elsewhere(c))
         {
             var own = rows[(c.Use.Target, c.Use.Action, a.Actor.ToString())].OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
                 .Select(u => (u.OriginName ?? u.Use.OriginOrPackage, u.Outcome.Kind == AccessOutcomeKind.NotAssessed ? u.Outcome.Reason : null)).ToList();
-            yield return AccessSentences.DoesNotCover(a.Name, view.Name(t), a.StartsIn, a.Owner, a.NamedBy, own).Text;
+            yield return AccessSentences.DoesNotCover(a.Name, view.Name(t), a.StartsIn, a.Owner, a.NamedBy, own, own.Count > 0 ? null : named.First(n => n.Actor == a.Actor.ToString())).Text;
         }
     }
+
+    /// <summary>Set while the walk of a named NPC with no row is measured: its loss is said without a search for its cause, which only a row shows.</summary>
+    bool _walkOnly;
+    readonly Dictionary<(int Use, FormKey Actor), (AccessOutcome Outcome, IReadOnlyList<string> Rooms)> _namedWalks = new();
+
+    /// <summary>For a use that works for the room's NPCs: the walk of each NPC a record names for it who starts elsewhere and has no row for this action on this target, from its own start, measured as a named NPC's
+    /// row is and within the rooms the run was asked for. It is kept beside the use and is no row; that a record sends the NPC there is never said.</summary>
+    void WalkOfNamed(int i, AccessCandidateUse c, AccessUseResult done, IReadOnlySet<(string Target, string Action, string Actor)> rows)
+    {
+        if (done.Outcome.Kind != AccessOutcomeKind.Accessible || Arm(AccessArms.Combined).View is not { } view) return;
+        foreach (var a in Elsewhere(c).Where(a => a.StartsIn is not null && !rows.Contains((c.Use.Target, c.Use.Action, a.Actor.ToString()))))
+        {
+            var walk = c with { Use = c.Use with { ActorOrClass = a.Actor.ToString() }, Actors = [a with { Tie = AccessActorTie.Named }], SpeaksFor = null, ActorPlace = view.CellOf(a.Actor) ?? "outdoors" };
+            var (serving, head, walkers, starters) = (_serving, _head, _walkers, _starters); _serving = walk.Use.ToString(); _walkOnly = true; AccessUseResult its;
+            try { its = Over() ? Stopped(view, walk) : Assess(walk); }
+            catch (NpcBudgetStop) { its = Stopped(view, walk); }
+            finally { _walkOnly = false; (_serving, _head, _walkers, _starters) = (serving, head, walkers, starters); }
+            _namedWalks[(i, a.Actor)] = (its.Outcome, [.. _restsOn.Select(x => x.Cell).Append(view.CellOf(a.Actor)).OfType<string>().Where(r => r != c.Cell).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
+        }
+    }
+
+    /// <summary>The NPCs of <see cref="LeftOut"/> as facts, each with its one answer: that of its own rows, else of <see cref="WalkOfNamed"/>.</summary>
+    IReadOnlyList<AccessNamedElsewhere> NamedElsewhere(AccessCandidateUse c, ILookup<(string Target, string Action, string Actor), AccessUseResult> rows, int i) =>
+        [.. Elsewhere(c).Select(a =>
+        {
+            var own = rows[(c.Use.Target, c.Use.Action, a.Actor.ToString())].OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToList();
+            var walk = _namedWalks.TryGetValue((i, a.Actor), out var w) ? w : default;
+            var (outcome, why) = AccessStanding.Of(own.Count > 0 ? own.Select(u => u.Outcome) : walk.Outcome is { } o ? [o] : []);
+            return new AccessNamedElsewhere(a.Actor.ToString(), a.Name, c.Use.Action, c.Use.Target, a.StartsIn, a.Owner, a.NamedBy, outcome, why) { Rooms = own.Count > 0 ? [] : walk.Rooms ?? [] };
+        })];
 
     /// <summary>What a use's result covers and leaves out, in words (<see cref="AccessUseResult.Covers"/>).</summary>
     IReadOnlyList<string> CoverOf(AccessCandidateUse c, IReadOnlyList<AccessStart> from)
@@ -639,6 +673,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             cmp.Add(Compare(AccessComparisonKind.ViableVersion, AccessPreviousState.ModsOwnArm(m), c, cs, cg));
 
         // the cause search runs only on a loss already decided, and changes nothing of it (plan 13.2, 13.5)
+        if (_walkOnly && cg.Failed is { } gone && cmp.Any(x => x.Verdict == AccessComparisonVerdict.Loss)) return Done(new AccessOutcome(AccessOutcomeKind.Lost, gone), prev, cmp);
         if (cg.Failed is { } lostAt && cmp.FirstOrDefault(x => x.Verdict == AccessComparisonVerdict.Loss) is { } loss)
             return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, proof!, cg), loss.From, cs, cg);
         if (cg.Failed is null)

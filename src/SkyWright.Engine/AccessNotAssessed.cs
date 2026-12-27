@@ -1092,7 +1092,7 @@ public static class AccessSentences
 
     /// <summary>What a result for the NPCs in a room leaves out: an NPC a record ties to the target who starts elsewhere. Where the same action on the target has a row for that NPC, the row is named, with why it is
     /// not assessed where it is not; else whose walk was not followed, or that no placement of the NPC was read.</summary>
-    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, NotAssessedReason? NotAssessed)> own)
+    public static AccessSentence DoesNotCover(string name, string target, string? startsIn, bool owner, string? namedBy, IReadOnlyList<(string? Package, NotAssessedReason? NotAssessed)> own, AccessNamedElsewhere? walked = null)
     {
         string tie = owner && namedBy is not null ? $"owns {target} and is named for it by {namedBy}" : owner ? $"owns {target}" : $"is named for {target}{(namedBy is null ? "" : $" by {namedBy}")}";
         string starts = $"{name} {tie}{(startsIn is null ? $"; no placement of {name} was read." : $" and starts in {startsIn}.")}";
@@ -1100,6 +1100,8 @@ public static class AccessSentences
         string One((string? Package, NotAssessedReason? NotAssessed) r) => r.NotAssessed is { } why ? $"not assessed there: {why.Sentence}" : "assessed there.";
         return own.Count == 1 ? new(starts, $"{name} has a row of its own; it is {One(own[0])}")
             : own.Count > 1 ? new(starts, $"{name} has {own.Count} rows of its own. {string.Join(" ", own.Select(r => $"Through {r.Package ?? "no package"} it is {One(r)}"))}")
+            : walked?.Outcome is { } o ? new(starts, (namedBy is null ? $"No package or quest alias read in this scan sends {name} there for this action. " : "")
+                + (o == AccessOutcomeKind.Accessible ? $"The way from there is clear for {name}; that {name} takes it is not said." : o == AccessOutcomeKind.NotAssessed ? $"The way from there is not assessed: {walked.Why!.Sentence}" : $"The way from there does not lead {name} to it."))
             : new(starts, startsIn is null ? $"This result says nothing about {name}." : $"The walk of {name} from there was not followed, so this result says nothing about {name}.");
     }
 

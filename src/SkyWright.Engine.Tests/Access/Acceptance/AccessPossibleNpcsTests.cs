@@ -16,7 +16,7 @@ public class AccessPossibleNpcsTests
 {
     /// <summary>The hall with one chair and a beam of a selected plugin across the whole hall (the head-room row holds for the man of NordRace: walked under from 136), and one actor in it whose NPC takes its body
     /// from a levelled list.</summary>
-    sealed class Hall : IDisposable
+    internal sealed class Hall : IDisposable
     {
         public readonly Scene S; public readonly FixtureRoom Room; public readonly FixtureRef Chair; public readonly LeveledNpc List; public readonly FixturePlugin Bar;
         readonly FormKey _people; readonly Dictionary<string, FormKey> _races = new(StringComparer.Ordinal);
@@ -332,10 +332,10 @@ public class AccessPossibleNpcsTests
         var u = h.Use();
         Assert.Equal("Accessible", Said(u)); Assert.Single(u.NotTraced);
         Assert.Contains(u.Covers, x => x.StartsWith($"{h.Name(owner)} owns {h.S.Name(h.Chair)} and starts in ", StringComparison.Ordinal) && x.Contains(elsewhere ? "Attic" : "Cellar", StringComparison.Ordinal)
-                                       && x.EndsWith($"The walk of {h.Name(owner)} from there was not followed, so this result says nothing about {h.Name(owner)}.", StringComparison.Ordinal));
+                                       && x.EndsWith($"No package or quest alias read in this scan sends {h.Name(owner)} there for this action. The way from there is not assessed: {u.NamedElsewhere.Single().Why?.Sentence}", StringComparison.Ordinal));
     }
 
-    static void Own(Hall h, FormKey owner) => h.M.Cell(h.Room).Temporary.Concat(h.M.Cell(h.Room).Persistent).OfType<PlacedObject>().Single(o => o.FormKey == h.Chair.Key).Owner.SetTo(owner);
+    internal static void Own(Hall h, FormKey owner) => h.M.Cell(h.Room).Temporary.Concat(h.M.Cell(h.Room).Persistent).OfType<PlacedObject>().Single(o => o.FormKey == h.Chair.Key).Owner.SetTo(owner);
 
     /// <summary>A sitter who starts in a closed cellar and whose own task is the chair has a row of its own, and the room's use says so with why it is not assessed there. A row for another action on the same
     /// chair is no row of this one.</summary>
@@ -348,7 +348,7 @@ public class AccessPossibleNpcsTests
         var all = h.Uses(u => other && !AccessActors.IsToken(u.Use.ActorOrClass) ? u with { Use = u.Use with { Action = "reach" } } : u);
         var u = all.Single(x => AccessActors.IsToken(x.Use.ActorOrClass)); var named = all.Single(x => !AccessActors.IsToken(x.Use.ActorOrClass));
         Assert.Equal(AccessOutcomeKind.NotAssessed, named.Outcome.Kind);
-        string end = other ? $"The walk of {h.Name(npc)} from there was not followed, so this result says nothing about {h.Name(npc)}." : $"{h.Name(npc)} has a row of its own; it is not assessed there: {named.Outcome.Reason!.Sentence}";
+        string end = other ? $"The way from there is not assessed: {u.NamedElsewhere.SingleOrDefault()?.Why?.Sentence}" : $"{h.Name(npc)} has a row of its own; it is not assessed there: {named.Outcome.Reason!.Sentence}";
         Assert.Contains(u.Covers, x => x.StartsWith($"{h.Name(npc)} is named for {h.S.Name(h.Chair)} by ", StringComparison.Ordinal) && x.EndsWith(end, StringComparison.Ordinal));
     }
 

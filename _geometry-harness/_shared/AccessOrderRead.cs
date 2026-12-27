@@ -1162,11 +1162,16 @@ public sealed partial class AccessOrderRead
             else if (a.Presence.Enabled) Tie(a.Ref.FormKey.ToString(), a.Ref, "placed in the room");
         }
         var placed = PlacedActors(set);
-        string targetName = $"{target.Base?.EditorId ?? target.Ref.FormKey.ToString()} ({target.Ref.FormKey})";
+        string targetName = $"{target.Base?.EditorId ?? target.Ref.FormKey.ToString()} ({target.Ref.FormKey})"; AccessSpokenFor? unplaced = null;
         if (_owners.TryGetValue((target.P, target.Ref.FormKey), out var owner))
         {
             if (Last(_npcTraits.GetValueOrDefault(owner), x => x.P, set, out _))
-                foreach (var r in placed.Values.Where(r => r.Base == owner)) Tie(r.FormKey.ToString(), r, "owner of the target");
+            {
+                var stands = placed.Values.Where(r => r.Base == owner).ToList();
+                foreach (var r in stands) Tie(r.FormKey.ToString(), r, "owner of the target");
+                // an owner no plugin places has no start: it is listed by its own record, and nothing of its body is read
+                if (stands.Count == 0) unplaced = new AccessSpokenFor(owner.ToString(), NpcName(owner, set), "owner of the target", AccessSpokenForKind.Npc, null, null) { TiedBy = AccessActorTie.Named, Owner = true };
+            }
             else if (_factions.TryGetValue(owner, out var fe))
                 Tie("faction " + owner, null, "owner of the target",
                     $"{targetName} is owned by the faction {fe ?? owner.ToString()} ({owner}), whose members the reader does not list, so whom this use speaks for among them is not read.",
@@ -1190,6 +1195,7 @@ public sealed partial class AccessOrderRead
                 StartsIn = LastOf(r.FormKey) is not { } at ? null : at.Interior ? $"{CellEditorId(at.Cell) ?? at.Cell.ToString()} ({at.Cell})" : "the outdoors",
             });
         }
+        if (unplaced is not null) list.Add(unplaced);
         return new AccessSpeaksFor(list);
     }
 

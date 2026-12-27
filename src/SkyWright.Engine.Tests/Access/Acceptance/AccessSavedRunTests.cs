@@ -100,7 +100,7 @@ public class AccessSavedRunTests
     /// the ways to each room's named uses, with the rooms the check reads for the rooms it judges, given by the test. <paramref name="only"/>: the rooms judged (null: every room), here and in the fresh scan.</summary>
     internal static Ran Go(Scene s, AccessCheckInput fixture, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessRunParts> parts,
                            Func<AccessRealScenes, (IReadOnlyDictionary<string, IReadOnlySet<string>>? Ways, Func<IReadOnlySet<string>, IReadOnlySet<string>> Readable)> footprint, bool verify = false,
-                           Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null, IReadOnlySet<string>? only = null)
+                           Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null, IReadOnlySet<string>? only = null, NpcAccessOptions? options = null)
     {
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
@@ -123,7 +123,7 @@ public class AccessSavedRunTests
             if (fail) throw new IOException("the check failed");
             // as the probe runs it: the rooms on the ways to the judged rooms' named uses are read and not judged
             source.Judge = judge;
-            try { return NpcAccessCheck.Run(input with { Cells = readable(judge) }, new NpcAccessOptions { Budget = budget }); }
+            try { return NpcAccessCheck.Run(input with { Cells = readable(judge).Concat(run.Rooms).ToHashSet(StringComparer.Ordinal) }, options ?? new NpcAccessOptions { Budget = budget }); }
             finally { source.Judge = null; }
         });
         var other = Source(); other.Judge = only;
