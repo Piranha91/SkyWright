@@ -55,6 +55,12 @@ public sealed record AccessSceneInputRef(PlacedRef Ref, string Plugin, AccessBas
     /// <summary>For a placed actor: its heights as the load order gives them, each with its source, or why they were not read
     /// (null: the reference is not an actor, or the caller did not read heights).</summary>
     public AccessActorHeight? ActorHeight { get; init; }
+
+    /// <summary>Where its presence is not settled: the switch it hangs on.</summary>
+    public AccessUnreadSwitch? Switch { get; init; }
+
+    /// <summary>Its base is of a type that has no body and is no use's target (a sound, a decal).</summary>
+    public bool NoBody { get; init; }
 }
 
 /// <summary>A placed actor's height as the load order gives it: the race's height for the NPC's sex and the NPC record's own
@@ -156,6 +162,8 @@ public sealed class AccessScene
     public required IReadOnlyList<AccessIdleFacts> Idles { get; init; }
     public required IReadOnlyList<AccessActorFacts> Actors { get; init; }
     public required IReadOnlyList<AccessUnreadShape> Unread { get; init; }
+    /// <summary>The objects whose presence the records do not decide and that could change what an NPC can do here, those the scene holds and those it leaves out.</summary>
+    public IReadOnlyList<AccessUndecidedRef> Undecided { get; init; } = [];
     /// <summary>Every shape read for this scene: path, provider, content hash (the configuration identity's inputs).</summary>
     public IEnumerable<(string Path, string? Provider, string? Sha256)> ShapesRead =>
         Refs.Where(r => r.Shape == AccessShapeState.Read).Select(r => (r.ModelPath!, r.Provider, r.ContentSha256)).Distinct();
@@ -187,16 +195,35 @@ public static class AccessSceneBuilder
         var unread = new List<AccessUnreadShape>();
         var cache = new Dictionary<string, AccessShapeRead>(StringComparer.OrdinalIgnoreCase);
 
+        var undecided = new List<AccessUndecidedRef>();
+        AccessShapeRead Shape(string model) => cache.TryGetValue(model, out var known) ? known : cache[model] = shapes(model);
+        ReachRegion Region(PlacedRef r, AccessBaseRecord? b)
+        {
+            var p = r.Primitive!.Value;
+            return PrimitiveSolidity.ForPlacement(new PrimitiveFacts(r.Base?.ToString(), b?.RecordType, null, p.Type, new Vector3(p.Bounds.X, p.Bounds.Y, p.Bounds.Z) / 2, r.Position, r.Rotation),
+                                                  r.Scale, r.CollisionLayerIndex, o.Layers, o.MarkerTable, out _);
+        }
+        // an object that may or may not be there matters unless it is known to have nothing an NPC walks on, runs into, starts from or uses; in doubt it matters
+        bool Matters(AccessSceneInputRef input, AccessRefRole role) => role switch
+        {
+            AccessRefRole.BoxMarker => Region(input.Ref, input.Base) is { Status: var status, Box: var box } && (status == "refused" || status == "certified" && !box.IsEmpty) || Cuts(input.Ref),
+            AccessRefRole.Solid => Cuts(input.Ref) || (input.Base is { } b ? Bodied.Contains(b.RecordType) && b.Model is { } model
+                && !(Shape(model) is { UnreadWhy: null, Facts: { CollisionComplete: true, Collision.Count: 0, Triangles.Count: 0 } }) : !input.NoBody),
+            _ => true,
+        };
+        bool Cuts(PlacedRef r) => r.CollisionLayerIndex is { } l && (!o.Layers.TryGet(l, out var row) || row.NavmeshObstacle);
+
         foreach (var input in refs)
         {
-            if (!input.Present) continue;
             var r = input.Ref; var b = input.Base;
-            int idx = outRefs.Count;
             string? baseType = b?.RecordType;
             var role = r.RecordType == "PlacedNpc" ? AccessRefRole.Actor
                 : r.Primitive is not null ? AccessRefRole.BoxMarker
                 : r.Teleport is not null ? AccessRefRole.LoadDoor
                 : baseType switch { "Door" => AccessRefRole.Door, "Furniture" => AccessRefRole.Furniture, "IdleMarker" => AccessRefRole.IdleMarker, _ => AccessRefRole.Solid };
+            if (!input.PresenceSettled && Matters(input, role)) undecided.Add(new AccessUndecidedRef(r.FormKey, input.Plugin, role, input.Switch));
+            if (!input.Present) continue;
+            int idx = outRefs.Count;
             var state = AccessShapeState.NotAShape; string? path = null, provider = null, sha = null; var layers = new List<string>();
             AccessMeshFacts? facts = null;
             var rot = SpatialOverlap.RefrRotation(r.Rotation);
@@ -206,9 +233,7 @@ public static class AccessSceneBuilder
             if (role == AccessRefRole.BoxMarker)
             {
                 state = AccessShapeState.Primitive;
-                var p = r.Primitive!.Value;
-                var facts1 = new PrimitiveFacts(r.Base?.ToString(), baseType, null, p.Type, new Vector3(p.Bounds.X, p.Bounds.Y, p.Bounds.Z) / 2, r.Position, r.Rotation);
-                var region = PrimitiveSolidity.ForPlacement(facts1, r.Scale, r.CollisionLayerIndex, o.Layers, o.MarkerTable, out _);
+                var region = Region(r, b);
                 bool settled = region.Status != "refused";
                 markers.Add(new AccessBoxMarker(idx, settled, region.Status, region.Reason, region.Box));
                 // a box the table certifies as an obstacle is a solid in the index (its world box, as the marker rule states it)
@@ -226,7 +251,7 @@ public static class AccessSceneBuilder
                 if (b.Model is null) state = AccessShapeState.NoModel;
                 else
                 {
-                    if (!cache.TryGetValue(b.Model, out var read)) cache[b.Model] = read = shapes(b.Model);
+                    var read = Shape(b.Model);
                     path = read.Path; provider = read.Provider; sha = read.ContentSha256;
                     if (read.Facts is { } f && read.UnreadWhy is null)
                     {
@@ -269,7 +294,7 @@ public static class AccessSceneBuilder
         {
             Cell = cell, View = view, Refs = outRefs, Collision = new AccessCollisionIndex(tris), Floors = floors, Navmeshes = navmeshes,
             NavmeshBorderMismatch = borderMismatch, Navcuts = navcuts, Markers = markers, LoadDoors = loadDoors, Doors = doors, Seats = seats,
-            Idles = idles, Actors = actors, Unread = unread,
+            Idles = idles, Actors = actors, Unread = unread, Undecided = undecided,
         };
     }
 

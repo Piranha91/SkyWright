@@ -97,10 +97,10 @@ public class AccessSavedRunTests
         Go(f.S, f.S.Input(Cal.Test, order), order, store, _ => parts ?? Parts, _ => (ways, judged => judged), verify, changed, budget, fail, provider);
 
     /// <summary>The same on a scene of the test's own, with the check's input and, from the source, the parts of the run's key and
-    /// the ways to each room's named uses, with the rooms the check reads for the rooms it judges, given by the test.</summary>
+    /// the ways to each room's named uses, with the rooms the check reads for the rooms it judges, given by the test. <paramref name="only"/>: the rooms judged (null: every room), here and in the fresh scan.</summary>
     internal static Ran Go(Scene s, AccessCheckInput fixture, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessRunParts> parts,
                            Func<AccessRealScenes, (IReadOnlyDictionary<string, IReadOnlySet<string>>? Ways, Func<IReadOnlySet<string>, IReadOnlySet<string>> Readable)> footprint, bool verify = false,
-                           Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null)
+                           Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null, IReadOnlySet<string>? only = null)
     {
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
@@ -116,7 +116,7 @@ public class AccessSavedRunTests
         }
         var source = Source();
         var (ways, readable) = footprint(source);
-        var run = new AccessSavedRun(source, orders, null, parts(fixture), store, verify, ways);
+        var run = new AccessSavedRun(source, orders, only, parts(fixture), store, verify, ways);
         var input = fixture with { Scenes = source, Arms = source.Selection };
         var (result, rooms) = run.Finish(judge =>
         {
@@ -126,7 +126,7 @@ public class AccessSavedRunTests
             try { return NpcAccessCheck.Run(input with { Cells = readable(judge) }, new NpcAccessOptions { Budget = budget }); }
             finally { source.Judge = null; }
         });
-        var other = Source();
+        var other = Source(); other.Judge = only;
         string fresh = AccessSavedRun.Answers(NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection }));
         return new Ran(result, rooms, fresh, run.SaveProblem);
     }

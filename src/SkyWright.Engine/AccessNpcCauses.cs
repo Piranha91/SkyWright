@@ -28,6 +28,7 @@ sealed partial class NpcAccessRun
     NpcFollowed _followed = new([], []);
     readonly Dictionary<(string Arm, string Use, AccessPass Pass), (AccessNpcWalker Who, NpcFollowed Way)> _legs = new();
     readonly List<AccessMeasurement> _measurements = new();
+    readonly HashSet<string> _leaving = new(StringComparer.Ordinal);
     readonly Dictionary<string, HashSet<string>> _roomSets = new(StringComparer.Ordinal);
     readonly HashSet<string> _setsTried = new(StringComparer.Ordinal);
     int _searches, _budgetStops, _pastLikely, _pastLooked, _pastStops;
@@ -41,7 +42,7 @@ sealed partial class NpcAccessRun
                          .GroupBy(x => (x.Cell, x.Pass))
                          .Select(g => new AccessRemeasurement(g.Key.Cell, g.Key.Pass, g.Select(x => x.Arm).Distinct().Count()))
                          .OrderBy(r => r.Cell, StringComparer.Ordinal).ThenBy(r => r.Pass).ToList();
-        return new AccessWork(_built, _searches) { UndoSetsTried = _setsTried.Count, BudgetStops = _budgetStops, UndoSetsPastLikely = _pastLikely, UndoSetsLookedAt = _pastLooked, PastLikelyStops = _pastStops, Remeasured = re };
+        return new AccessWork(_built, _searches) { UndoSetsTried = _setsTried.Count, UndoSetsLeavingObjects = _leaving.Count, RoomsUndecided = _undecidedRooms.Count, UsesUndecided = _withheld, BudgetStops = _budgetStops, UndoSetsPastLikely = _pastLikely, UndoSetsLookedAt = _pastLooked, PastLikelyStops = _pastStops, Remeasured = re };
     }
 
     /// <summary>The saved measurement table, every measurement under the run's own configuration key.</summary>
@@ -95,17 +96,25 @@ sealed partial class NpcAccessRun
         int budget = input.Limits.ContinuedMeasurementsPerCell;
         var room = _roomSets.TryGetValue(c.Cell, out var rs) ? rs : _roomSets[c.Cell] = new(StringComparer.Ordinal);
         int max = Math.Min(input.Limits.MaxUndoSetSize, AccessRepair.MaxUnits);
+        // a set is refused for what it leaves itself: objects without their switch, or switches that hang on each other. That is not a setup a modder can make, so it is neither measured nor taken as measured to fail, and
+        // a larger set is judged for itself. Of a change refused alone it is known which others a set must hold before it can be another matter; any other set asks the setup. Each such undo is said once as not tried
+        var hangOn = new Dictionary<string, AccessLeftObjects>(StringComparer.Ordinal);
+        var refusedSets = new HashSet<string>(StringComparer.Ordinal); var saidLeft = new HashSet<string>(StringComparer.Ordinal);
+        var together = new List<AccessWorkedTogether>();
+        bool Leaves(IReadOnlyList<RepairUnit> units) => refusedSets.Contains(SetKey(units)) || units.Any(u => hangOn.TryGetValue(u.Identity, out var left) && left.Still(k => units.Any(x => x.FormKey == k)));
+        bool NeverTried(RepairUnit u) => refused.Contains(u.Identity) || hangOn.TryGetValue(u.Identity, out var left) && (left.All.Count >= max || left.Still(k => cands.Any(x => x.FormKey == k)));
+        bool OpenedTogether(IReadOnlyList<RepairUnit> units) => together.Any(t => t.Units.All(x => units.Any(u => u.Identity == x.Identity)));
         static bool Holds(IReadOnlyList<RepairUnit> units, AccessRepair r) => r.Units.All(u => units.Any(x => x.Identity == u.Identity));
         for (int k = 1; k <= max && !stopped; k++)
             foreach (var combo in Combinations(cands.Count, k))
             {
                 var units = combo.Select(i => cands[i]).ToList();
-                if (units.Any(u => refused.Contains(u.Identity))) continue;
+                if (units.Any(u => refused.Contains(u.Identity)) || Leaves(units) || OpenedTogether(units)) continue;
                 // a set holding a repair already found (proved or likely) cannot be a smaller change
                 if (repairs.Any(r => Holds(units, r))) continue;
                 // every proper subset must have been measured and stayed out of reach in the generous pass
                 bool open = true;
-                foreach (var sub in ProperSubsets(units))
+                foreach (var sub in ProperSubsets(units).Where(sub => !Leaves(sub)))
                     if (!sets.TryGetValue(SetKey(sub), out var m) || m.GenerousOk) { open = false; break; }
                 if (!open) continue;
                 if (!Try(units)) break;
@@ -134,12 +143,12 @@ sealed partial class NpcAccessRun
                 {
                     if (looked >= input.Limits.UndoSetsPastLikely) { cut = true; break; }
                     looked++;
-                    if (units.Any(u => refused.Contains(u.Identity)) || sets.ContainsKey(SetKey(units)) || ProperSubsets(units).Any(sub => !sets.ContainsKey(SetKey(sub)))) continue;
+                    if (units.Any(u => refused.Contains(u.Identity)) || Leaves(units) || OpenedTogether(units) || sets.ContainsKey(SetKey(units)) || ProperSubsets(units).Any(sub => !Leaves(sub) && !sets.ContainsKey(SetKey(sub)))) continue;
                     past++;
                     if (!Try(units, larger: true)) break;
                 }
             // more changes than the largest set tried holds: what a larger one gives is not known either
-            if (!stopped && repairs.All(r => r.Strength == RepairStrength.Likely) && cands.Count(u => !refused.Contains(u.Identity)) > max) cut = true;
+            if (!stopped && repairs.All(r => r.Strength == RepairStrength.Likely) && cands.Count(u => !NeverTried(u)) > max) cut = true;
             _pastLikely += past; _pastLooked += looked;
             if (cut) _pastStops++;
         }
@@ -153,6 +162,18 @@ sealed partial class NpcAccessRun
                 room.Add(measured); _setsTried.Add(measured); tried++;
                 string arm = UndoArm(units, baseline);
                 var me = Proved(arm, c);
+                if (Arm(arm).LeftWithoutSwitch is { Count: > 0 } left)
+                {
+                    _leaving.Add(measured);
+                    Save(units, AccessPass.Strict, null, me.Unbuilt);
+                    refusedSets.Add(key);
+                    var broken = units.Where(u => left.ContainsKey(u.FormKey)).ToList();
+                    if (units.Count == 1) hangOn[units[0].Identity] = left[units[0].FormKey];
+                    if (broken.Count(u => saidLeft.Add(u.Identity)) > 0)
+                        untested.Add(NotAssessedReason.Of(NotAssessedCode.UndoLeavesObjects, ("unit", string.Join(" together with ", broken.Concat(units.Except(broken)).Select(Word))), ("mod", string.Join(" and ", units.Select(u => u.Plugin).Distinct(StringComparer.OrdinalIgnoreCase))),
+                                                          ("left", left[broken[0].FormKey].Would(k => FormKey.TryFactory(k, out var at) ? view.Name(at) : k)), ("target", targetName)));
+                    return true;
+                }
                 if (me.Unbuilt is { } why)
                 {
                     Save(units, AccessPass.Strict, null, why);
@@ -170,6 +191,12 @@ sealed partial class NpcAccessRun
                 }
                 var entry = (Save(units, AccessPass.Strict, us, null), Save(units, AccessPass.Generous, ug, null), Reaches(us), Reaches(ug), arm);
                 sets[key] = entry;
+                // beside a smaller set that could not be measured, nothing shows that this one is the smallest change
+                if (ProperSubsets(units).Any(Leaves))
+                {
+                    if (entry.Item3) together.Add(new AccessWorkedTogether(useKey, setup, lostAt, units, entry.Item1));
+                    return true;
+                }
                 var subs = ProperSubsets(units).Select(sub => sets[SetKey(sub)].Generous).ToList();
                 // the use's own target put back is a repair only where the use then works, every step proved (plan 13.2)
                 bool own = units.Any(u => u.FormKey == c.Use.Target || u.Kind == RepairUnitKind.BaseRecord && u.FormKey == targetBase);
@@ -190,9 +217,9 @@ sealed partial class NpcAccessRun
         bool Left(string at) => !sets.ContainsKey(at);
         string? untried = !stopped && proved.Count > 0 && sets.Keys.Select(k => cands.Where(u => k.Split('\n').Contains(u.Identity)).ToList())
                 .Where(m => repairs.Any(r => r.Strength == RepairStrength.Likely && Holds(m, r)) && !proved.Any(r => Holds(m, r)))
-                .Any(m => cands.Any(u => !refused.Contains(u.Identity) && m.All(x => x.Identity != u.Identity) && Left(SetKey([.. m, u])) && !proved.Any(r => Holds([.. m, u], r))))
+                .Any(m => cands.Any(u => !refused.Contains(u.Identity) && !Leaves([.. m, u]) && !OpenedTogether([.. m, u]) && m.All(x => x.Identity != u.Identity) && Left(SetKey([.. m, u])) && !proved.Any(r => Holds([.. m, u], r))))
             ? $"Other combinations of changes were not tried once {string.Join(" or ", proved.Select(r => AccessRepairWords.Undoing(r, c.Use.Target, Word)))} was proved to open a way to {targetName}." : null;
-        var every = proved.Count == 0 ? new List<RepairUnit>() : proved[0].Units.Where(u => untried is null && repairs.All(r => r.Units.Any(x => x.Identity == u.Identity))).ToList();
+        var every = proved.Count == 0 ? new List<RepairUnit>() : proved[0].Units.Where(u => untried is null && repairs.All(r => r.Units.Any(x => x.Identity == u.Identity)) && together.All(t => t.Units.Any(x => x.Identity == u.Identity))).ToList();
         // needed only by plan 2.8's argument: the most generous world that leaves the unit alone. The engine builds it only
         // where no other unit differs in the rooms followed, so that world is the combined setup itself, already measured out
         // of reach in the generous pass; elsewhere the unit is "part of every repair found". Not claimed either where the
@@ -219,7 +246,7 @@ sealed partial class NpcAccessRun
             Candidates = cands, InEveryRepair = needed.Count > 0 ? new List<RepairUnit>() : every, StoppedAfterRepairs = after, LeftUntried = untried,
             NotIsolatedAmong = repairs.Count == 0 && needed.Count == 0 ? cands.Count : null,
         };
-        return lost with { Repairs = repairs, Needed = needed, Search = search };
+        return lost with { Repairs = repairs, Needed = needed, Search = search, WorkedTogether = together };
     }
 
     static bool Owns(AccessSelectedMod m, RepairUnit u) =>

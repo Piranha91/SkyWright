@@ -50,6 +50,11 @@ public sealed record AccessWork(int EarlierSetupsBuilt, int CauseSearches)
     /// <summary>Undo sets the cause searches measured, each once however many uses it answered (plan 2.8).</summary>
     public int UndoSetsTried { get; init; }
 
+    /// <summary>Undo sets refused because they would leave objects without their switch, each once; rooms holding an object whose presence the records do not decide; and the uses not assessed for one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int UndoSetsLeavingObjects { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int RoomsUndecided { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int UsesUndecided { get; init; }
+
     /// <summary>Cause searches that stopped at the measurement budget of their room.</summary>
     public int BudgetStops { get; init; }
 

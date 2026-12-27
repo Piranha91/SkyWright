@@ -407,6 +407,62 @@ public sealed partial class AccessOrderRead
     public AccessAtLoad? AtLoad(FormKey reference) => LastOf(reference) is not { Interior: true } ? null : EnableFactsOf(reference) is null ? AccessAtLoad.Deleted
         : EnableState.Resolve(reference, EnableFactsOf) is var r && !r.Resolved ? AccessAtLoad.NotDecided : r.Enabled ? AccessAtLoad.On : AccessAtLoad.Off;
 
+    /// <summary>The switches (enable parents) <paramref name="reference"/> rests on, one after the other, up to the one that cannot be read, and why it cannot be read (null: they are read to the end, or no plugin
+    /// places the reference).</summary>
+    public AccessUnreadSwitch? SwitchUnread(FormKey reference)
+    {
+        if (EnableFactsOf(reference) is not { Parent: { } at } own || PresenceOf(reference).Resolved) return null;
+        var chain = SwitchesFrom(at, own.Opposite, reference);
+        var end = FormKey.Factory(chain[^1].Switch);
+        var why = EnableFactsOf(end) is not null ? AccessSwitchUnread.Circle
+            : Of(end)._enable.Deleted(end) ? AccessSwitchUnread.Deleted
+            : !Names.Contains(end.ModKey.FileName.String, StringComparer.OrdinalIgnoreCase) ? AccessSwitchUnread.PluginNotLoaded : AccessSwitchUnread.NotPlaced;
+        return new AccessUnreadSwitch(chain, why);
+    }
+
+    /// <summary>Every switch from <paramref name="at"/> on, each with the plugin that places it and whether what hangs on it takes the opposite state; the last hangs on nothing, is not placed, or was met before.</summary>
+    List<AccessSwitchLink> SwitchesFrom(FormKey at, bool opposite, FormKey? from = null)
+    {
+        var chain = new List<AccessSwitchLink>(); var seen = new HashSet<FormKey>();
+        if (from is { } f) seen.Add(f);
+        while (true)
+        {
+            var own = at.ID == EnableState.PlayerRefId ? null : EnableFactsOf(at);
+            chain.Add(new(at.ToString(), own is not null && LastOf(at) is { } l ? Names[l.P] : null, opposite));
+            if (own is not { Parent: { } next } it || !seen.Add(at)) return chain;
+            (at, opposite) = (next, it.Opposite);
+        }
+    }
+
+    /// <summary>For each version of a reference a plugin places in the room, where it hangs on another switch than the winning one does: that switch and those behind it as this order holds them, and whether it is on.
+    /// Undoing the later change would hang the reference there again, so whether that can be done, and what it gives, rests on them.</summary>
+    public IReadOnlyList<string> EarlierSwitches(FormKey cell) =>
+        [.. (_interior.GetValueOrDefault(cell) ?? new()).SelectMany(x => x.Cp.Refs).Where(r => !r.Deleted && r.EnableParent is { } p && (EnableFactsOf(r.FormKey) is not { } now || now.Parent != p || now.Opposite != r.EnableParentOpposite))
+            .Select(r => $"{r.FormKey} on {string.Join(" on ", SwitchesFrom(r.EnableParent!.Value, r.EnableParentOpposite).Select(l => $"{l.Switch}/{l.Plugin ?? "-"}{(l.Opposite ? "/opposite" : "")}"))} "
+                         + (PresenceOf(r.EnableParent!.Value) is var e && !e.Resolved ? "not read" : e.Enabled ? "on" : "off")).Distinct().Order(StringComparer.Ordinal)];
+
+    /// <summary>The references, in any room or outdoors, that hang on <paramref name="parent"/> in this order.</summary>
+    public IReadOnlyList<string> HangingOn(FormKey parent) =>
+        [.. _enable.ChildrenOf(parent).Concat(_undo?.Own._enable.ChildrenOf(parent) ?? []).Distinct().Where(c => EnableParentOf(c) == parent).Select(c => c.ToString()).Order(StringComparer.Ordinal)];
+
+    /// <summary>Of the references <paramref name="undone"/> names, those whose undo breaks a chain of enable parents: the reference is gone and others still hang on it, or its earlier version hangs on a chain
+    /// that does not end, because a switch of it is gone or because the switches hang on each other. Each with what a set must undo besides it to be another matter. Such a setup is not one a modder can make by undoing
+    /// the change, and what the game does with the objects left is not known.</summary>
+    public IReadOnlyDictionary<string, AccessLeftObjects> LeftWithoutSwitch(IEnumerable<FormKey> undone)
+    {
+        var res = new Dictionary<string, AccessLeftObjects>(StringComparer.Ordinal);
+        foreach (var k in undone.Distinct())
+            if (EnableFactsOf(k) is null) { if (HangingOn(k) is { Count: > 0 } left) res[k.ToString()] = new(left, [], left.Count, []); }
+            else if (SwitchUnread(k) is { } broken)
+            {
+                string own = k.ToString(); var chain = broken.Chain.Select(l => l.Switch).ToList();
+                List<string> round = [];
+                if (broken.Why == AccessSwitchUnread.Circle) { round = [own, .. chain.SkipLast(1)]; round = round[round.IndexOf(chain[^1])..]; }
+                res[own] = new([], [.. chain.Where(x => x != own).Distinct()], 1, round);
+            }
+        return res;
+    }
+
     /// <summary>A reference's winning record in the combined order, interior or exterior, with its plugin (null: no plugin
     /// places it, or it is deleted).</summary>
     public (int P, PlacedRef R)? RefOf(FormKey reference)
@@ -647,7 +703,7 @@ public sealed partial class AccessOrderRead
     {
         var uses = new List<AccessCandidateUse>(); var outs = new List<AccessExcludedCandidate>();
         string cell = combined.Cell.ToString();
-        bool actorsHere = combined.Refs.Any(r => r.Ref.RecordType == "PlacedNpc" && r.Presence.Enabled);
+        bool actorsHere = combined.Refs.Any(r => r.Ref.RecordType == "PlacedNpc" && (r.Presence.Enabled || !r.Presence.Resolved));
         foreach (var v in combined.Refs)
         {
             var r = v.Ref; string target = r.FormKey.ToString();
@@ -705,9 +761,11 @@ public sealed partial class AccessOrderRead
             }
             if (!v.Presence.Enabled)
             {
-                foreach (var k in kinds.Select(k => k.Check).Distinct())
+                foreach (var k in kinds.Select(k => k.Check).Distinct().Where(k => v.Presence.Resolved || k != AccessCheckKind.NpcAccess))
                     Out(k, AccessExclusionReason.NotThereAtLoad, v.Presence.ViaParent ? "not there when the cell loads (its enable parent)" : "not there when the cell loads (initially disabled)");
-                continue;
+                // nothing decides whether it is there, so leaving it out would say that it is not: an NPC's use of it is listed, and the check says what is not known
+                if (v.Presence.Resolved || !kinds.Any(k => k.Check == AccessCheckKind.NpcAccess)) continue;
+                kinds.RemoveAll(k => k.Check != AccessCheckKind.NpcAccess);
             }
             string animation = b.Markers.FirstOrDefault(m => m.Allowed != AccessEntrySides.None)?.Animation ?? "Sit";
             AccessSpeaksFor? whom = null;
@@ -834,7 +892,8 @@ public sealed partial class AccessOrderRead
     public IReadOnlyList<AccessSceneInputRef> SceneInputs(View v) =>
         v.Refs.Select(r =>
         {
-            var input = new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock);
+            var input = new AccessSceneInputRef(r.Ref, Names[r.P], r.Base, r.Presence.Enabled, r.Presence.Resolved, r.Lock)
+            { Switch = r.Presence.Resolved ? null : SwitchUnread(r.Ref.FormKey), NoBody = r.Base is null && r.Ref.Base is { } none && _otherBases.Contains(none) };
             if (r.Ref.RecordType != "PlacedNpc") return input;
             var h = ActorHeightOf(r.Ref, v.Set);
             return input with { ActorHeight = h, ActorHeightFactor = h.Factor };

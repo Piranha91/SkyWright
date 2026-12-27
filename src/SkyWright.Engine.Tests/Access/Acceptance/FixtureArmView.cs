@@ -64,7 +64,9 @@ public sealed class FixtureArmView : IAccessArmView
         if (!AccessActors.IsToken(u.Use.ActorOrClass))
             return FormKey.TryFactory(u.Use.ActorOrClass, out var a) && _read.LastOf(a) is { Interior: true } l && View(l.Cell).Of(a) is { } v
                 ? [Actor(v, AccessActorTie.Named)] : [];
-        return View(FormKey.Factory(u.Cell)).Refs.Where(r => r.Ref.RecordType == "PlacedNpc" && r.Presence.Enabled).Select(r => Actor(r, AccessActorTie.Placed)).ToList();
+        return View(FormKey.Factory(u.Cell)).Refs.Where(r => r.Ref.RecordType == "PlacedNpc" && (r.Presence.Enabled || !r.Presence.Resolved)).Select(r => Actor(r, AccessActorTie.Placed) is var a && r.Presence.Resolved ? a
+            // whether this one is there at all is not read, so nothing is known of a body in the room
+            : a with { KnownNpc = false, RaceHeight = null, OwnHeight = null, NotReadWhy = "the test scene's enable chain is not read to its end" }).ToList();
     }
 
     AccessUseActor Actor(AccessOrderRead.ViewRef r, AccessActorTie tie)
@@ -99,6 +101,10 @@ public sealed class FixtureArmView : IAccessArmView
     public string? WinnerPlugin(FormKey reference) => _read.LastOf(reference) is { } l ? _read.Names[l.P] : null;
 
     public AccessAtLoad? AtLoad(FormKey reference) => _read.AtLoad(reference);
+
+    public AccessUnreadSwitch? SwitchUnread(FormKey reference) => _read.SwitchUnread(reference);
+
+    public IReadOnlyDictionary<string, AccessLeftObjects> LeftWithoutSwitch(IEnumerable<FormKey> undone) => _read.LeftWithoutSwitch(undone);
 
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 

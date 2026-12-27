@@ -75,10 +75,27 @@ public sealed class EnableFactsIndex
         }
     }
 
+    Dictionary<FormKey, List<FormKey>>? _children;
+    /// <summary>The live references whose winner names <paramref name="parent"/> as its enable parent.</summary>
+    public IReadOnlyList<FormKey> ChildrenOf(FormKey parent)
+    {
+        if (_children is null)
+        {
+            _children = new();
+            foreach (var (k, x) in _xesp)
+                if (x.Parent is { } p && Facts(k) is not null) (_children.TryGetValue(p, out var l) ? l : _children[p] = new()).Add(k);
+        }
+        return _children.TryGetValue(parent, out var res) ? res : [];
+    }
+
+    /// <summary>Whether a plugin of the walk deletes the reference and none after it places it again.</summary>
+    public bool Deleted(FormKey k) => _flags.TryGetValue(k, out var f) && (f & DeletedFlag) != 0;
+
     /// <summary>Record one placed reference, in load order — a later plugin's record of the same reference replaces an
     /// earlier one, exactly as the winner does. An override that DROPS the XESP drops it here too.</summary>
     public void Note(PlacedRef r)
     {
+        _children = null;
         byte f = Placed;
         if (r.InitiallyDisabled) f |= DisabledFlag;
         if (r.Deleted) f |= DeletedFlag;
@@ -134,6 +151,7 @@ public sealed class EnableFactsIndex
     /// do) should call this for every <c>IPlacedGetter</c> it sees deleted — else a deleted parent reads as a live one.</summary>
     public void NoteDeleted(FormKey key)
     {
+        _children = null;
         _flags.TryGetValue(key, out var f);
         _flags[key] = (byte)(f | Placed | DeletedFlag);
     }

@@ -188,6 +188,8 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
                 return Refused($"{Word(u)} would then come from {after?.Plugin ?? "no plugin"}, and the earlier setup has {(earlier is { } e ? $"{e.Plugin}'s own version of it" : "none")}");
         }
 
+        if (records.Count > 0 && read.LeftWithoutSwitch(records.Select(r => r.Key!.Value)) is { Count: > 0 } left) return AccessArmBuild.WithoutSwitch(arm, undo, left);
+
         var files = new HashSet<string>(StringComparer.Ordinal);
         foreach (var u in undo.Where(u => u.Kind == RepairUnitKind.MeshFile))
         {
@@ -444,6 +446,8 @@ public sealed class AccessReadArmView : IAccessArmView
         : DoorView(FormKey.Factory(cell)).Refs.Select(r => r.Ref.Teleport is { } tp ? CellOf(tp.Door) ?? (_read.LastOf(tp.Door) is null ? $"beyond {r.Ref.FormKey}" : null) : null).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
 
     public AccessAtLoad? AtLoad(FormKey reference) => _read.AtLoad(reference);
+
+    public AccessUnreadSwitch? SwitchUnread(FormKey reference) => _read.SwitchUnread(reference);
 
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 

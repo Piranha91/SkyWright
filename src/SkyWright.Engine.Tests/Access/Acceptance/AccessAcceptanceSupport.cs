@@ -496,7 +496,9 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
             for (int i = 0; i < plugins.Count; i++) if (!earlier!.Contains(plugins[i])) skip.Add((i, k));
         }
         var reader = scene.ReaderFor(Providers(arm, plugins));
-        return new(arm, undo, scene.Order.Of([.. plugins]), reader) { View = new FixtureArmView(scene, plugins, reader, markers, skip) };
+        var view = new FixtureArmView(scene, plugins, reader, markers, skip);
+        if (skip.Count > 0 && view.LeftWithoutSwitch(skip.Select(x => x.Record)) is { Count: > 0 } left) return AccessArmBuild.WithoutSwitch(arm, undo, left);
+        return new(arm, undo, scene.Order.Of([.. plugins]), reader) { View = view };
     }
 
     /// <summary>Units (by form key) whose undo the test makes fail, with the clause the source gives.</summary>

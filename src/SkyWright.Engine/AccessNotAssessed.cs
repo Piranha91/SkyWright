@@ -142,6 +142,10 @@ public enum NotAssessedCode
     RoomNotScanned,
     NavmeshBorderMismatch,
     UndoNotPerformed,
+    /// <summary>Undoing the change would leave objects that hang on it without their switch (their enable parent).</summary>
+    UndoLeavesObjects,
+    /// <summary>A room the use's verdict rests on holds an object of which the records do not decide whether it is there when the room loads: the chain of enable parents it hangs on cannot be read to its end.</summary>
+    ObjectPresenceUnread,
     BaselineNotMeasured,
     OutdoorTarget,
     EntrySideSenseUnmeasured,
@@ -519,6 +523,8 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RoomNotScanned] = ("that the way to {target} passes through {place}, which it did not read", "name of the place", "which room the way passes through"),
         [NotAssessedCode.NavmeshBorderMismatch] = ("a gap at the border of the navmesh of {mod}", "distance", "how far apart the two navmeshes end"),
         [NotAssessedCode.UndoNotPerformed] = ("that undoing {unit} failed", "name of the use", "which use it would have brought back"),
+        [NotAssessedCode.UndoLeavesObjects] = ("that undoing {unit} would {left}", "name of the use", "which use it might have brought back"),
+        [NotAssessedCode.ObjectPresenceUnread] = ("that the switch of {object} could not be read", "name of the switch", "which switch it was"),
         [NotAssessedCode.BaselineNotMeasured] = ("that the setup with {mod} and its masters alone could not be built", "name of the use", "whether that use was within reach before"),
         [NotAssessedCode.OutdoorTarget] = ("a use outdoors", "name or place", "which use it was"),
         [NotAssessedCode.EntrySideSenseUnmeasured] = ("the entry sides of {target}", "list of sides", "which sides a sitter can come in from"),
@@ -636,6 +642,8 @@ public sealed record NotAssessedReason
         [NotAssessedCode.RoomNotScanned] = ["place"],
         [NotAssessedCode.NavmeshBorderMismatch] = ["mod", "place", "distance"],
         [NotAssessedCode.UndoNotPerformed] = ["unit", "target", "why"],
+        [NotAssessedCode.UndoLeavesObjects] = ["unit", "mod", "left", "target"],
+        [NotAssessedCode.ObjectPresenceUnread] = ["object", "mod", "place", "switch", "setup", "target"],
         [NotAssessedCode.BaselineNotMeasured] = ["mod", "why"],
         [NotAssessedCode.OutdoorTarget] = ["target", "place"],
         [NotAssessedCode.EntrySideSenseUnmeasured] = ["target", "sides"],
@@ -858,6 +866,12 @@ public sealed record NotAssessedReason
         [NotAssessedCode.UndoNotPerformed] = (
             "{unit} changes the way to {target}, and undoing it in a copy of this load order failed: {why}.",
             "Whether undoing {unit} would bring {target} back depends on that change."),
+        [NotAssessedCode.UndoLeavesObjects] = (
+            "For {target}, not tried: undoing {unit} ({mod}) would {left}.",
+            "Whether that would bring {target} back depends on what the game does with an object whose switch is gone or hangs on itself, which this scan does not know."),
+        [NotAssessedCode.ObjectPresenceUnread] = (
+            "The way to {target} rests on {place}, where {setup} {object} ({mod}) is switched on and off by {switch}.",
+            "Whether {object} is there when that room loads is not known, so whether {target} can be used is not known either."),
         [NotAssessedCode.BaselineNotMeasured] = (
             "The setup with {mod} and its masters alone could not be built: {why}.",
             "Whether {target} [was|were] within reach before the other mods were added depends on that setup."),
@@ -889,8 +903,8 @@ public static class NotAssessedOrder
 {
     public static readonly IReadOnlyList<NotAssessedCode> Fixed =
     [
-        NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
-        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.RepairSearchLimit, NotAssessedCode.DoorFollowDepth,
+        NotAssessedCode.ObjectPresenceUnread, NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
+        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.UndoLeavesObjects, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.RepairSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
         NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWayRoundUnmeasured, NotAssessedCode.NpcShortWayUnread, NotAssessedCode.NpcShortWaysTooMany, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcNarrowingUnmeasured,

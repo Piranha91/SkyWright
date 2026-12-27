@@ -248,6 +248,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// (null: nothing is stated of them).</summary>
     AccessNpcGround? Ground(string arm, string cell, AccessNpcWalker? who = null)
     {
+        _restsOn.Add((arm, cell));
         var height = who ?? AccessNpcWalker.Unknown;
         if (_grounds.TryGetValue((arm, cell, height), out var g)) return g;
         // brief S2 turn 10 item (3): a room the run did not ask for is never read; a way through it stays open, naming it
@@ -494,7 +495,66 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     // ---- the decision (10R.4, 10R.5 (a), 13.1) ------------------------------------------------------------------------------
 
+    /// <summary>The rooms read for the use being judged, in every setup its verdict was compared with.</summary>
+    readonly HashSet<(string Arm, string Cell)> _restsOn = new();
+    readonly HashSet<string> _undecidedRooms = new(StringComparer.Ordinal);
+    int _withheld;
+
     AccessUseResult Assess(AccessCandidateUse c)
+    {
+        _restsOn.Clear();
+        var done = AsRead(c);
+        _restsOn.Add((AccessArms.Combined, c.Cell));
+        return Undecided(c, done);
+    }
+
+    /// <summary>A use's verdict where a room it rests on holds an object of which the records do not decide whether it is there: not assessed, whatever was measured with the object in the room or out of it.
+    /// An NPC of whom that is not known counts for the uses that speak for it.</summary>
+    AccessUseResult Undecided(AccessCandidateUse c, AccessUseResult done)
+    {
+        string who = c.Use.ActorOrClass;
+        var found = new List<(string Arm, string Cell, AccessUndecidedRef Ref)>();
+        // the target and the NPC themselves are asked for by name: a marker with no shape is a target like any other, and an NPC may start in a room this scan was not asked to read
+        foreach (var arm in _restsOn.Select(x => x.Arm).Distinct(StringComparer.Ordinal).OrderBy(a => a == AccessArms.Combined ? 0 : 1).ThenBy(a => a, StringComparer.Ordinal).ToList())
+            foreach (string id in new[] { c.Use.Target, who })
+                if (FormKey.TryFactory(id, out var k) && Arm(arm).View is { } seen && seen.AtLoad(k) == AccessAtLoad.NotDecided && seen.CellOf(k) is { } room)
+                {
+                    _undecidedRooms.Add(room);
+                    found.Add((arm, room, new AccessUndecidedRef(k, seen.WinnerPlugin(k) ?? k.ModKey.FileName.String, AccessRefRole.NoShape, seen.SwitchUnread(k))));
+                }
+        foreach (var (arm, cell) in _restsOn.OrderBy(x => x.Arm == AccessArms.Combined ? 0 : 1).ThenBy(x => x.Cell == c.Cell ? 0 : 1).ThenBy(x => x.Arm, StringComparer.Ordinal).ThenBy(x => x.Cell, StringComparer.Ordinal).ToList())
+        {
+            if (!Asked(cell) || Arm(arm).View is not { } view || view.Scene(cell) is not { Undecided: { Count: > 0 } undecided }) continue;
+            _undecidedRooms.Add(cell);
+            found.AddRange(undecided.Where(u => u.Role != AccessRefRole.Actor || u.Key.ToString() == who || AccessActors.IsToken(who) && (ActorsIn(arm, view, view.CellOf(FormKey.Factory(c.Use.Target)), c) is not { } tied || tied.Any(a => a.Actor == u.Key)))
+                                    .OrderBy(u => u.Key.ToString() == c.Use.Target || u.Key.ToString() == who ? 0 : 1).ThenBy(u => u.Key.ToString(), StringComparer.Ordinal).Select(u => (arm, cell, u)));
+        }
+        if (found.Count == 0) return done;
+        _withheld++;
+        var self = found.Where(f => f.Ref.Key.ToString() == c.Use.Target || f.Ref.Key.ToString() == who).Take(1).ToList();
+        var first = self.Count > 0 ? self[0] : found[0];
+        int others = found.Select(f => f.Ref.Key).Distinct().Count() - 1;
+        var why = NotKnownThere(first.Arm, first.Cell, first.Ref, others, c);
+        // every other reason stands beside it, a room that was not read as well; only what says that the object or the NPC is not there is taken back
+        var was = done.Outcome;
+        var outcome = was is { Kind: AccessOutcomeKind.NotAssessed, Reason: { } reason } && reason.Code is not (NotAssessedCode.NotImplemented or NotAssessedCode.NpcNotThereAtLoad or NotAssessedCode.ObjectPresenceUnread)
+            ? NotAssessedOrder.Outcome(ActorClass.Npc, [(AccessStep.Start, why), (was.Step, reason), .. was.AlsoWithheldBy.Select(x => (x.Step, x.Reason))])
+            : new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why);
+        return done with { Outcome = outcome with { TiedToNobody = was.TiedToNobody }, Assessment = AccessAssessment.Unassessed, Repairs = [], Needed = [], Search = null, WorkedTogether = [], Notes = [], WayNotProved = null };
+    }
+
+    /// <summary>That the records do not decide whether <paramref name="there"/> is in its room, with the switch it hangs on and why that cannot be read.</summary>
+    NotAssessedReason NotKnownThere(string arm, string cell, AccessUndecidedRef there, int others, AccessCandidateUse c)
+    {
+        var its = Arm(arm).View!;
+        return NotAssessedReason.Of(NotAssessedCode.ObjectPresenceUnread, ("object", its.Name(there.Key)), ("mod", there.Plugin), ("place", its.Place(cell)),
+            ("switch", (there.Switch?.Said ?? "another object, and that chain could not be read to its end")
+                       + (others == 0 ? "" : $", and {(others == 1 ? "1 other object hangs" : $"{others.ToString(CultureInfo.InvariantCulture)} other objects hang")} on switches that could not be read either")),
+            ("setup", arm == AccessArms.Combined ? "in this load order" : "in the setup this load order is compared with"),
+            ("target", FormKey.TryFactory(c.Use.Target, out var t) ? Arm(AccessArms.Combined).View!.Name(t) : c.Use.Target));
+    }
+
+    AccessUseResult AsRead(AccessCandidateUse c)
     {
         var use = c.Use;
         var comb = Measure(AccessArms.Combined, c);
@@ -785,6 +845,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (!AccessActors.IsToken(use.ActorOrClass) && FormKey.TryFactory(use.ActorOrClass, out var named)) actorWord = view.Name(named);
         var ground = cell is null ? null : Ground(arm, cell, h);
         int targetRef = ground?.Scene.Refs.FirstOrDefault(r => r.Key == target)?.Index ?? -1;
+        // a target left out of the room because its switch cannot be read is not shown to be missing
+        if (ground is not null && targetRef < 0 && view.AtLoad(target) == AccessAtLoad.NotDecided)
+        {
+            var unread = new NpcStepResult(AccessStep.Start, AccessStep.Start, NotKnownThere(arm, cell!, new AccessUndecidedRef(target, view.WinnerPlugin(target) ?? target.ModKey.FileName.String, AccessRefRole.NoShape, view.SwitchUnread(target)), 0, c), []);
+            return new(null, unread, unread with { Failed = null });
+        }
         if (ground is null || targetRef < 0) return new(NoPreviousUseKind.MissingTarget, null, null);
         var seat = ground.Scene.Seats.FirstOrDefault(s => s.Ref == targetRef);
         NpcPoint? point = null;
@@ -830,7 +896,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 // An actor that is not among what the room holds when it loads is switched off: no start of its own was ever measured
                 var home = Ground(arm, actorCell, h); var placed = home?.Scene.Refs.FirstOrDefault(r => r.Key == actor);
                 if (home is not null && placed is null)
-                    offGround = NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", view.Name(actor)), ("start", view.Place(actorCell)), ("target", view.Name(target)));
+                    offGround = view.AtLoad(actor) == AccessAtLoad.NotDecided
+                        ? NotKnownThere(arm, actorCell, new AccessUndecidedRef(actor, view.WinnerPlugin(actor) ?? actor.ModKey.FileName.String, AccessRefRole.Actor, view.SwitchUnread(actor)), 0, c)
+                        : NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", view.Name(actor)), ("start", view.Place(actorCell)), ("target", view.Name(target)));
                 foreach (var pass in new[] { AccessPass.Strict, AccessPass.Generous })
                 {
                     var (samples, stopped) = Follow(arm, view, actor, actorCell, cell!, view.Name(target), pass, point is null ? UseHere(ground, stands, pass) : point.Of(pass).ToHashSet().Contains, h);

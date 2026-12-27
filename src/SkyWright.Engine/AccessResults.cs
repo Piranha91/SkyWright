@@ -213,7 +213,10 @@ public sealed record AccessImpact(AccessUse Use, AccessOutcome Outcome, string R
     /// <summary>The sentence that says other combinations of changes were not tried (<see cref="RepairSearch.LeftUntried"/>); null: none were left.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? NotTried { get; init; }
 
-    /// <summary>For a use of a <see cref="FindingShape.LikelyOnly"/> warning: the changes that could not be taken out, each with why; null: none.</summary>
+    /// <summary>Sets of changes that brought this use back together, none of them proved to be the smallest (<see cref="AccessWorkedTogether"/>); null: none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<IReadOnlyList<RepairUnit>>? Together { get; init; }
+
+    /// <summary>The changes that were not undone because objects hang on them; for a use of a <see cref="FindingShape.LikelyOnly"/> warning every change that could not be taken out. Each with why; null: none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<NotAssessedReason>? NotUndone { get; init; }
 }
 
@@ -291,6 +294,12 @@ public sealed record AccessRow(string Identity, AccessUse Use, string Cause, str
 
     /// <summary>For a use whose saved repairs hold none that is proved: those that could not be used, each said with why; null: there was none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<string>? Unusable { get; init; }
+
+    /// <summary>For a use with no proved repair: the changes that were not undone because objects hang on them, each with how many; null: none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<NotAssessedReason>? NotUndone { get; init; }
+
+    /// <summary>For a use with no proved repair: sets of changes that brought it back together, none of them proved to be the smallest; null: none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<IReadOnlyList<RepairUnit>>? Together { get; init; }
 
     /// <summary>For such a cause: every set of changes, it among them, that is proved to bring the use back when all of the set are put back, each an alternative; null: no such set was proved.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<IReadOnlyList<RepairUnit>>? ProvedTogether { get; init; }

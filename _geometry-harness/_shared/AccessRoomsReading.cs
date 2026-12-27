@@ -16,7 +16,8 @@ public static class AccessRoomsReading
     static string J<T>(T value) => System.Text.Json.JsonSerializer.Serialize(value, Line);
 
     /// <summary>The room's inputs in <paramref name="view"/>, one line each, sorted within each part.</summary>
-    public static IReadOnlyList<string> Digest(AccessReadArmView view, string cell)
+    /// <param name="named">The targets and NPCs that uses of the room name in any setup: whether each is there rests on its switches, wherever they stand and whichever setup lists the use.</param>
+    public static IReadOnlyList<string> Digest(AccessReadArmView view, string cell, IEnumerable<FormKey>? named = null)
     {
         var read = view.Read;
         var key = FormKey.Factory(cell);
@@ -26,6 +27,9 @@ public static class AccessRoomsReading
             lines.Add($"ref {r.Ref.FormKey} {read.Names[r.P]} {J(r.Ref)} base {(r.Base is null ? "-" : J(r.Base))} "
                       + $"presence {r.Presence.Enabled}/{r.Presence.Resolved} lock {(r.Lock is null ? "-" : J(r.Lock))}");
         foreach (var s in read.SceneInputs(v)) lines.Add("input " + J(s));
+        // what hangs on a reference of the room, wherever it stands: whether the reference can be undone rests on it
+        foreach (var r in v.Refs) if (read.HangingOn(r.Ref.FormKey) is { Count: > 0 } hang) lines.Add($"switch {r.Ref.FormKey} of {string.Join(" ", hang)}");
+        foreach (var was in read.EarlierSwitches(key)) lines.Add("earlier switch of " + was);
         foreach (var n in v.Navmeshes) lines.Add($"navmesh {n.Geometry.FormKey} {n.Plugin} {AccessOrderRead.NavToken(n.Geometry)}");
         foreach (var why in v.BorderMismatch) lines.Add("border " + why);
         foreach (var u in view.Uses(cell))
@@ -35,11 +39,17 @@ public static class AccessRoomsReading
             if (FormKey.TryFactory(u.Use.ActorOrClass, out var actor))
                 lines.Add($"actor-height {actor} " + (read.RefOf(actor) is { } a ? J(read.ActorHeightOf(a.R, read.Combined)) : "not placed in this load order"));
         }
+        foreach (var k in (named ?? []).Concat(NamedIn(view, cell)).Distinct())
+            if (read.SwitchUnread(k) is { } unread) lines.Add($"named {k} in {read.LastOf(k)?.Cell} hangs on {J(unread)}");
         foreach (var a in view.Arrivals(cell))
             lines.Add(string.Create(CultureInfo.InvariantCulture, $"arrival {a.Door} from {a.FromCell ?? "outdoors"} at ({a.Point.X:R}, {a.Point.Y:R}, {a.Point.Z:R}){(a.PresenceUnresolved ? ", whether the door is there not read" : "")}"));
         lines.Sort(1, lines.Count - 1, StringComparer.Ordinal);
         return lines;
     }
+
+    /// <summary>The targets and the NPCs that the uses of a room name in one setup.</summary>
+    public static IEnumerable<FormKey> NamedIn(AccessReadArmView view, string cell) =>
+        view.Uses(cell).SelectMany(u => new[] { u.Use.Target, u.Use.ActorOrClass }).Distinct(StringComparer.Ordinal).Where(x => FormKey.TryFactory(x, out _)).Select(x => FormKey.Factory(x));
 
     /// <summary>The lines of <paramref name="a"/> and <paramref name="b"/> that differ (prefixed "- " and "+ "), empty when
     /// they are the same.</summary>

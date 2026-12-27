@@ -1000,7 +1000,7 @@ public class AccessS2DetectionReviewTests
     /// <summary>The block over Home's door made the loss, and a fix takes it out. It is called gone only by a scan that read Home and did not find it there, and the guest's use is a thing apart: where an object of
     /// no known size stands by the chair the block is gone and the use not measured. A scan that could not read Home, one that knows no room for the block (its mod places it no longer) and one that
     /// does not hold the use any more, because the chair went too, say so. Deleted, switched off and not known to be switched on are three things: the first two are measured, the third clears nothing, whether the
-    /// scene leaves the block out (its enable parent, which no plugin places, is taken as on, and the block is the opposite of it) or keeps it.</summary>
+    /// scene leaves the block out (its enable parent, which no plugin places, is taken as on, and the block is the opposite of it) or keeps it: the use is not assessed either way.</summary>
     [Theory]
     [InlineData("read", "Cleared, WorksAgain", null)]
     [InlineData("read, a lump by the chair", "Cleared, NotMeasured", "The object it had placed is no longer there.")]
@@ -1009,7 +1009,7 @@ public class AccessS2DetectionReviewTests
     [InlineData("switched off, a lump by the chair", "Cleared, NotMeasured", "The object it had placed is switched off when the room loads.")]
     [InlineData("switch not read, a lump by the chair", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: whether {block} is switched on when the room loads could not be read.")]
     [InlineData("switch not read", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: whether {block} is switched on when the room loads could not be read.")]
-    [InlineData("switch not read, kept in the scene", "StillBlocks, StillOutOfReach", "This scan took the object it had placed as there: whether {block} is switched on when the room loads could not be read.")]
+    [InlineData("switch not read, kept in the scene", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: whether {block} is switched on when the room loads could not be read.")]
     [InlineData("chair gone too", "NotMeasured, NotMeasured", null)]
     public void A_cause_is_gone_only_where_this_scan_read_its_room_and_did_not_find_it(string what, string said, string? cause)
     {
@@ -1047,7 +1047,7 @@ public class AccessS2DetectionReviewTests
         var status = after.BaseAnswers.Single(a => a.Use.Equals(was.Use)).Status!; var now = after.Uses.SingleOrDefault(u => u.Use.Equals(was.Use));
         Assert.Equal(what != "chair gone too", now is not null);
         Assert.Equal(said, $"{status.Cause}, {status.Use}");
-        Assert.Equal(now is null ? AccessRecheck.UseMissing : what == "switch not read" ? "The way was measured open as if that object were not there." : now.Outcome.Kind == AccessOutcomeKind.Lost ? "it now stops at " + now.Outcome.Step : now.Outcome.Reason?.Sentence, status.UseWhy);
+        Assert.Equal(now is null ? AccessRecheck.UseMissing : now.Outcome.Kind == AccessOutcomeKind.Lost ? "it now stops at " + now.Outcome.Step : now.Outcome.Reason?.Sentence, status.UseWhy);
         if (cause is null) Assert.Null(status.CauseWhy); else Assert.EndsWith(cause.Replace("{block}", input.Scenes!.Build(AccessArms.Combined, []).View!.Name(first.Block)), status.CauseWhy);
     }
 

@@ -135,6 +135,8 @@ public static class AccessCauses
         public readonly List<AccessRepair> Likely = new();
         public readonly HashSet<string> Needed = new(StringComparer.Ordinal);
         public readonly List<string> Unusable = new();
+        /// <summary>The sets that brought the use back together without being proved the smallest change, each whose saved measurement holds.</summary>
+        public readonly List<IReadOnlyList<RepairUnit>> Together = new();
         public AccessRepair? Find(string repairKey) => Proved.Concat(Likely).FirstOrDefault(r => RepairKey(r.Units) == repairKey);
         public AccessRepair Repair(string repairKey) => Find(repairKey)!;
 
@@ -156,6 +158,8 @@ public static class AccessCauses
                 foreach (var r in found.Proved) if (l.Find(RepairKey(r.Units)) is null) l.Proved.Add(r);
                 foreach (var r in found.Likely) if (l.Find(RepairKey(r.Units)) is null) l.Likely.Add(r);
                 l.Unusable.AddRange(found.Unusable.Select(x => x.Said(u.Use.Target)).Where(x => !l.Unusable.Contains(x)));
+                foreach (var w in u.WorkedTogether)
+                    if (check.Setup is { } at && check.Table is { } saved && w.UseKey == key && w.Setup == at && w.ProofProblem(saved) is null) l.Together.Add(Sorted(w.Units));
                 foreach (var n in u.Needed)
                     if (check.Setup is { } setup && check.Table is { } table && n.UseKey == key && n.Setup == setup && n.ProofProblem(table) is null) l.Needed.Add(n.Unit.Identity);
             }
@@ -252,7 +256,7 @@ public static class AccessCauses
                 string id = AccessIdentity.Row(u.Result.Use, null);
                 rows[id] = new AccessRow(id, u.Result.Use, AccessIdentity.UnknownCause, findings.FirstOrDefault(f => f.Shape == FindingShape.LikelyOnly && f.Impacts.Any(i => AccessIdentity.Use(i.Use) == u.Key))?.FindingId, u.Result.Outcome, null)
                 {
-                    PreviousState = u.Result.PreviousState,
+                    PreviousState = u.Result.PreviousState, NotUndone = Leaving(u), Together = Together(u),
                     Unusable = u.Unusable.Count == 0 ? null : [.. u.Unusable.Distinct(StringComparer.Ordinal)],
                     LikelyOnly = u.Likely.Count == 0 ? null : [.. u.Likely.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Select(r => Sorted(r.Units))],
                 };
@@ -276,7 +280,11 @@ public static class AccessCauses
     }
 
     static AccessImpact Impact(LostUse u, string repairedBy, IEnumerable<RepairUnit> alsoNeeds) =>
-        new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1) { BySetup = u.Result.BySetup, NotTried = u.Result.Search?.LeftUntried };
+        new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1) { BySetup = u.Result.BySetup, NotTried = u.Result.Search?.LeftUntried, NotUndone = Leaving(u), Together = Together(u) };
+
+    /// <summary>The changes not undone because objects hang on them, said beside whatever else was found; null: none.</summary>
+    static IReadOnlyList<NotAssessedReason>? Leaving(LostUse u) => u.Result.Search?.UntestedUndos.Where(x => x.Code == NotAssessedCode.UndoLeavesObjects).ToList() is { Count: > 0 } left ? left : null;
+    static IReadOnlyList<IReadOnlyList<RepairUnit>>? Together(LostUse u) => u.Together.Count > 0 ? u.Together : null;
 
     /// <summary>The likely repairs of a warning's uses, each with the uses it is likely for and why; null: none.</summary>
     static IReadOnlyList<AccessLikelyRepair>? LikelyOf(IReadOnlyList<LostUse> uses) =>

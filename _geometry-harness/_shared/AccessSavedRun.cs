@@ -157,10 +157,10 @@ public sealed class AccessSavedRun
 
     static string InputsPart(string arm, string room) => $"inputs {arm} {room}";
 
-    static string InputsOf(AccessArmBuild build, string room) =>
+    string InputsOf(AccessArmBuild build, string room) =>
         build.View is not AccessReadArmView v ? $"not built: {build.Failure}"
         : !v.Cells.Contains(room) ? "the room is not in this setup"
-        : AccessSavedKey.Of(AccessRoomsReading.Text(AccessRoomsReading.Digest(v, room)));
+        : AccessSavedKey.Of(AccessRoomsReading.Text(AccessRoomsReading.Digest(v, room, _comb.Cells.Contains(room) ? AccessRoomsReading.NamedIn(_comb, room) : null)));
 
     /// <summary>The model files the room's placed references name in <paramref name="v"/>, as the scene builder asks for them.</summary>
     static IEnumerable<string> ModelsOf(AccessReadArmView v, string room) =>

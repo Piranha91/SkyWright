@@ -36,6 +36,9 @@ public static class AccessUndoneRows
     /// <summary>The changes a lost use's search found to put back, each with how far that is proved; for one that is not proved, what is left open with it put back.</summary>
     public static string Repairs(AccessUseResult use, Func<RepairUnit, string> word) =>
         string.Join(" or ", use.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(word))}] {(r.Strength == RepairStrength.Proved ? r.AsBefore ? $"Proved: {AccessRepairWords.Undoing(r, use.Use.Target, word)} restores the way as it was measured before" : "Proved" : $"Likely, not proved: with this put back, {r.Unknown?.Sentence}")}"))
+        + (use.Repairs.Count == 0 && use.WorkedTogether.Count == 0 ? "no repair found" : "")
+        + string.Join(" ", use.WorkedTogether.Select(w => $"[{string.Join(" + ", w.Units.Select(word))}] These changes together, not proved to be the smallest: a smaller set of them could not be measured."))
+        + (use.Search?.UntestedUndos.Where(x => x.Code == NotAssessedCode.UndoLeavesObjects).ToList() is { Count: > 0 } kept ? ". " + string.Join(" ", kept.Select(x => x.Sentence)) : "")
         + (use.Search?.LeftUntried is { } left ? " " + left : "");
 
     /// <summary>Who the rows of a use speak for, in one sentence. Only a use by one named NPC, from its own place in every row, is the

@@ -646,7 +646,57 @@ public sealed record AccessArmBuild(string Arm, IReadOnlyList<RepairUnit> Undone
     /// <summary>The built arm as the checks read it (stage S2): its cells, each cell's scene and uses, and the door arrivals
     /// into each cell. Null from a source that only names the order; the checks then say the arm could not be read.</summary>
     public IAccessArmView? View { get; init; }
+
+    /// <summary>For a set of changes refused because undoing it would leave objects without their switch: each such change, by form key, with those objects.</summary>
+    public IReadOnlyDictionary<string, AccessLeftObjects>? LeftWithoutSwitch { get; init; }
+
+    public static AccessArmBuild WithoutSwitch(string arm, IReadOnlyList<RepairUnit> undo, IReadOnlyDictionary<string, AccessLeftObjects> left) =>
+        new(arm, undo, [], null, $"it would {string.Join(" and ", left.Values.Select(x => x.Would(k => k)).Distinct())}") { LeftWithoutSwitch = left };
+
+    public static string Objects(int n) => n == 1 ? "1 object without its switch" : $"{n.ToString(System.Globalization.CultureInfo.InvariantCulture)} objects without their switch";
 }
+
+/// <summary>What undoing a change would do to the switches (enable parents). Either it leaves <paramref name="Objects"/> distinct objects without theirs, or <paramref name="Circle"/> names the references that would
+/// then hang on each other. A set that holds the change is another matter only where it also undoes every reference of <paramref name="All"/>, or, where that is empty, one of <paramref name="Any"/>.</summary>
+public sealed record AccessLeftObjects(IReadOnlyList<string> All, IReadOnlyList<string> Any, int Objects, IReadOnlyList<string> Circle)
+{
+    /// <summary>Whether every set that undoes the change and, of the rest, only what <paramref name="undone"/> says does the same.</summary>
+    public bool Still(Func<string, bool> undone) => All.Count > 0 ? !All.All(undone) : !Any.Any(undone);
+
+    /// <summary>What the undo would do, after "undoing X would".</summary>
+    public string Would(Func<string, string> name) => Circle.Count switch
+    {
+        0 => "leave " + AccessArmBuild.Objects(Objects),
+        1 => $"make {name(Circle[0])} depend on itself",
+        2 => $"make {name(Circle[0])} and {name(Circle[1])} each depend on the other",
+        _ => $"make {string.Join(", ", Circle.SkipLast(1).Select(name))} and {name(Circle[^1])} depend on each other in a circle",
+    };
+}
+
+/// <summary>Why a chain of enable parents cannot be read to its end.</summary>
+public enum AccessSwitchUnread { NotPlaced, PluginNotLoaded, Deleted, Circle }
+
+/// <summary>One switch (enable parent) of a chain: the plugin that places it (null: none does), and whether what hangs on it takes the opposite state.</summary>
+public sealed record AccessSwitchLink(string Switch, string? Plugin, bool Opposite);
+
+/// <summary>The switches a reference rests on where they cannot be read to the end: every one in order, the last being the one that cannot be read, and why.</summary>
+public sealed record AccessUnreadSwitch(IReadOnlyList<AccessSwitchLink> Chain, AccessSwitchUnread Why)
+{
+    /// <summary>The chain as a sentence says it after "is switched on and off by".</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Said => string.Join(", which is switched on and off by ", Chain.Select(l => l.Switch + ((l.Plugin, l.Opposite) switch
+    {
+        (null, false) => "", (null, true) => " (opposite of parent)", ({ } p, false) => $" ({p})", ({ } p, true) => $" ({p}, opposite of parent)",
+    }))) + ", which " + Why switch
+    {
+        AccessSwitchUnread.PluginNotLoaded => $"belongs to {Chain[^1].Switch[(Chain[^1].Switch.IndexOf(':') + 1)..]}, a plugin that is not loaded",
+        AccessSwitchUnread.Deleted => "is deleted by a plugin of this load order",
+        AccessSwitchUnread.Circle => "hangs on itself through its own switches",
+        _ => "is placed by no plugin of this load order",
+    };
+}
+
+/// <summary>An object of a room of which the records do not decide whether it is there when the room loads, and which could change what an NPC can do there.</summary>
+public sealed record AccessUndecidedRef(FormKey Key, string Plugin, AccessRefRole Role, AccessUnreadSwitch? Switch);
 
 /// <summary>What the records say of a placed reference when its room loads; <c>NotDecided</c>: the chain of enable parents it rests on could not be read to its end.</summary>
 public enum AccessAtLoad { On, Off, Deleted, NotDecided }
@@ -679,6 +729,9 @@ public interface IAccessArmView
     /// <summary>What this arm's records say of a reference placed in a room, when that room loads: from the records themselves, before anything is left out of the room's scene. Null: they give it no room, or
     /// the view does not know.</summary>
     AccessAtLoad? AtLoad(FormKey reference) => null;
+
+    /// <summary>For a reference whose presence is <see cref="AccessAtLoad.NotDecided"/>: where its chain of enable parents breaks off. Null: it does not, or the view does not know.</summary>
+    AccessUnreadSwitch? SwitchUnread(FormKey reference) => null;
 
     /// <summary>A reference as a modder names it in a sentence: its base's editor id and its form key.</summary>
     string Name(FormKey reference);
@@ -1165,7 +1218,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     public AccessArmSelection? Arms { get; init; }
 
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-10";
+    public const string CurrentModelVersion = "access-model-11";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is
