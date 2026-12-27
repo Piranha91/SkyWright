@@ -192,6 +192,17 @@ public class AccessNamedWalkTests
         Assert.Equal(expected, string.Join(" | ", said));
     }
 
+    /// <summary>Where these mods change the target's state no walk was measured, and each place that speaks of the walk gives that reason.</summary>
+    [Theory]
+    [InlineData("headline")] [InlineData("cover sentence")] [InlineData("report")]
+    public void A_target_whose_state_changed_is_the_reason_given_in_each_place(string place)
+    {
+        using var h = new Hall("Nwn" + place[0], float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0)); var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc);
+        var u = h.Use(); u = u with { NamedElsewhere = [Assert.Single(u.NamedElsewhere) with { Outcome = AccessOutcomeKind.StateChanged, Why = null, StartsIn = "Cellar" }] }; string chair = h.S.Name(h.Chair);
+        string said = place switch { "headline" => u.Headline ?? "", "report" => AccessStanding.Page([u]), _ => AccessSentences.DoesNotCover(h.Name(npc), chair, "Cellar", true, null, [], u.NamedElsewhere[0]).Text };
+        Assert.Contains($" was not measured, because these mods change when {chair} is there: they switch it off or tie it to another object.", said, StringComparison.Ordinal);
+    }
+
     static FixtureRoom Cellar(Hall h, bool door)
     {
         var cellar = h.S.L(h.S.F.Room("Cellar")); h.S.L(h.M.Floor(cellar, 0, 0, 304, 272), "cellar floor"); var nav = NavShape.Grid(0, 0, 304, 272, 0);
