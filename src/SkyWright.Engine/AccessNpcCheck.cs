@@ -440,10 +440,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // told which plugins are the fix
         var refused = earlier.Configuration is { } was ? AccessConfigurationIdentity.RefuseComparison(was, Identity())?.Text
             : "The earlier result does not name the configuration it ran on.";
-        var now = uses.GroupBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var now = uses.GroupBy(u => AccessIdentity.Use(u.Use), AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First(), AccessIdentity.Same);
         // the change a row names, from the repairs of that very use whose evidence holds, proved or likely: what is saved badly there, or for another use, says nothing of it
         var proof = new AccessRepairCheck(earlier);
-        RepairUnit? Named(AccessRow row) => earlier.Uses.Where(u => AccessIdentity.Use(u.Use) == AccessIdentity.Use(row.Use)).SelectMany(u => proof.Of(u) is var f ? f.Proved.Concat(f.Likely) : []).SelectMany(r => r.Units).FirstOrDefault(u => u.Cause == row.Cause);
+        RepairUnit? Named(AccessRow row) => earlier.Uses.Where(u => AccessIdentity.Same.Equals(AccessIdentity.Use(u.Use), AccessIdentity.Use(row.Use))).SelectMany(u => proof.Of(u) is var f ? f.Proved.Concat(f.Likely) : []).SelectMany(r => r.Units).FirstOrDefault(u => AccessIdentity.SameSlot.Equals(u.Cause, row.Cause));
         return rows.Select(r => r with { Status = Status(r) }).ToList();
 
         RowStatus Status(AccessRow row)
@@ -453,9 +453,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 : AccessRecheck.Answer(row, u, check.Of(u), gone: () => (Named(row) is { } unit ? Gone(unit) : default) with { Beside = AccessRecheck.Beside(row).Select(Unknown).FirstOrDefault(x => x is not null) });
         }
 
-        // whatever a change did to a placed object, whether it stands there now is not known where its switch could not be read
+        // whatever a change did to a placed object, whether it stands there now is not known where its switch could not be read; said in this setup's own spelling of the object, not in the earlier result's
         string? Unknown(RepairUnit unit) => unit.Kind == RepairUnitKind.PlacedReference && FormKey.TryFactory(unit.FormKey, out var k) && Arm(AccessArms.Combined).View is { } view && view.AtLoad(k) == AccessAtLoad.NotDecided
-            ? new AccessSwitchNotRead(k.ToString(), view.Name(k), view.SwitchUnread(k)?.Said ?? "another object, and that chain could not be read to its end").Said : null;
+            ? view.SwitchesNotRead?.FirstOrDefault(x => AccessIdentity.SameSlot.Equals(x.Reference, k.ToString()))?.Said ?? new AccessSwitchNotRead(k.ToString(), view.Name(k), view.SwitchUnread(k)?.Said ?? "another object, and that chain could not be read to its end").Said : null;
 
         // measured absence: the combined setup's own records of the reference the mod had added delete it or switch it off, and the room they give it was read. That the scene of the room holds no such object is
         // no evidence: one whose switch could not be read may be left out of it

@@ -22,7 +22,7 @@ public static class AccessObjects
     {
         var of = g.Uses.ToHashSet(AccessIdentity.Same);
         var said = j.NotSettled.Where(u => of.Contains(AccessIdentity.Use(u.Use))).OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
-                    .DistinctBy(u => u.Use.Target.Trim(), AccessIdentity.Same).Select(u => $"{names.Object(u.Use.Target)} in {names.Place(u.Cell)}{Id(u.Use.Target)}").ToList();
+                    .DistinctBy(u => u.Use.Target.Trim(), AccessIdentity.SameSlot).Select(u => $"{names.Object(u.Use.Target)} in {names.Place(u.Cell)}{Id(u.Use.Target)}").ToList();
         if (said.Count == 0) return null;
         return (said.Count == 1 ? "Object: " : $"{said.Count} objects: ") + string.Join("; ", said.Take(NamedAtMost)) + (said.Count > NamedAtMost ? $"; and {said.Count - NamedAtMost} more." : ".");
     }

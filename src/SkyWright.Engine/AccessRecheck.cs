@@ -79,7 +79,7 @@ public static class AccessRecheck
             }
             else
             {
-                bool credited = now is not null && now.Outcome.Kind != AccessOutcomeKind.NotAssessed && (now.Outcome.Kind == AccessOutcomeKind.Accessible || Passed(row.Use, row.Outcome.Step, now.Outcome.Step));
+                bool credited = now is not null && now.Outcome.Kind != AccessOutcomeKind.NotAssessed && (now.Outcome.Kind == AccessOutcomeKind.Accessible || Passed(row.Use, row.Outcome.Step, now.Outcome.Step) || RestRepairs(row, repairs.GetValueOrDefault(useKey)));
                 status = missing ?? Answer(row, now, repairs.GetValueOrDefault(useKey), gone: () => Kept(before, row, check, credited), words: words); unanswered++;
             }
             rows[row.Identity] = status;
@@ -110,9 +110,9 @@ public static class AccessRecheck
         var known = before.Warnings.Where(w => w.FindingId == row.FindingId).Concat(before.Warnings).SelectMany(w => w.Units.Concat((w.LikelyRepairs ?? []).SelectMany(r => r.Units))).ToList();
         string? Unknown(string cause)
         {
-            if (later.SwitchesNotRead is { } list) return list.FirstOrDefault(x => string.Equals(x.Reference, cause, StringComparison.OrdinalIgnoreCase))?.Said;
+            if (later.SwitchesNotRead is { } list) return list.FirstOrDefault(x => AccessIdentity.SameSlot.Equals(x.Reference, cause))?.Said;
             if (!credited || cause == AccessIdentity.UnknownCause || cause.StartsWith(AccessIdentity.MeshCausePrefix, StringComparison.Ordinal)) return null;
-            var unit = known.Concat(Beside(row)).FirstOrDefault(u => u.Cause == cause);
+            var unit = known.Concat(Beside(row)).FirstOrDefault(u => AccessIdentity.SameSlot.Equals(u.Cause, cause));
             return unit is { Kind: not RepairUnitKind.PlacedReference } ? null
                 : $"Whether {(unit is null ? cause : AccessRepairWords.Name(unit))} is there when the room loads is not known: that result does not say which switches could not be read. Scan again to find out.";
         }
@@ -121,7 +121,7 @@ public static class AccessRecheck
 
     /// <summary>The changes a row names besides its own: those it was proved with, and for a use with no proved repair the likely ones.</summary>
     internal static IEnumerable<RepairUnit> Beside(AccessRow row) =>
-        row.OtherUnits.Concat((row.ProvedTogether ?? []).SelectMany(x => x)).Concat((row.LikelyOnly ?? []).SelectMany(x => x)).Where(u => u.Cause != row.Cause);
+        row.OtherUnits.Concat((row.ProvedTogether ?? []).SelectMany(x => x)).Concat((row.LikelyOnly ?? []).SelectMany(x => x)).Where(u => !AccessIdentity.SameSlot.Equals(u.Cause, row.Cause));
 
     /// <summary>The answer a later result was saved with. One that does not say which switches could not be read was not asked, so its word that a use works again, or that a placed object no longer blocks because the
     /// way was measured, is not repeated; that an object is deleted or switched off was read from the records and stands, and so does everything that still blocks.</summary>
@@ -153,7 +153,7 @@ public static class AccessRecheck
     /// <summary>Whether the later scan lists the very NPC of this use doing the same at the same object under another package. A use that names no NPC or no package has none to compare.</summary>
     internal static bool UnderAnotherPackage(AccessUse use, IEnumerable<AccessUseResult> later) =>
         use is { Kind: AccessCheckKind.NpcAccess, OriginOrPackage: { } own } && !AccessActors.IsToken(use.ActorOrClass)
-        && later.Any(u => u.Use.OriginOrPackage is { } its && !AccessIdentity.Same.Equals(its, own)
+        && later.Any(u => u.Use.OriginOrPackage is { } its && !AccessIdentity.SameSlot.Equals(its, own)
                           && AccessIdentity.Same.Equals(AccessIdentity.Use(u.Use with { OriginOrPackage = own }), AccessIdentity.Use(use)));
 
     /// <summary>What an older scan saved for a use with only likely repairs whose object a mod had changed, before that counted as gone. The answer alone does not say which other outcome it was; the scan's own result for the use does.</summary>
@@ -191,7 +191,8 @@ public static class AccessRecheck
         if (likely.Count == 0 && found is { Unusable: { Count: > 0 } not }) return Said(LikelyAgain.Unusable, UseStatus.StillOutOfReach, "Still lost; " + string.Join(" Also, ", not.Select(x => x.Said(row.Use.Target))));
         if (likely.Count == 0)
             return Said(LikelyAgain.NoneNow, UseStatus.StillOutOfReach, "Still lost; this scan found no change that is likely to repair it." + (now.Search?.StoppedAt is { } at ? " " + at.Sentence : ""));
-        bool same = likely.Select(r => AccessCauses.RepairKey(r.Units)).SequenceEqual((row.LikelyOnly ?? []).Select(AccessCauses.RepairKey));
+        // each repair by its changes, a plugin's file name in any case
+        bool same = likely.Select(r => AccessCauses.RepairKey(r.Units)).Order(StringComparer.OrdinalIgnoreCase).SequenceEqual((row.LikelyOnly ?? []).Select(AccessCauses.RepairKey).Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
         return Said(same ? LikelyAgain.StillUnconfirmed : LikelyAgain.AnotherNow, UseStatus.StillOutOfReach, (same ? "Still lost; the likely repair is still unconfirmed: " : "Still lost; another repair is likely now: ")
                     + string.Join(" Or ", likely.Select(r => AccessRepairWords.Unconfirmed(r.Units, r.Unknown!, row.Use.Target, AccessRepairWords.Name))));
     }
@@ -234,7 +235,7 @@ public static class AccessRecheck
         if (lost && likely is not null) return RowStatus.NotShown(row, likely, UseStatus.StillOutOfReach, stops, o.Step);
         // what the earlier scan had shown of the change by itself
         string? alone = row.Likely is null ? null
-            : row.ProvedTogether is { Count: > 0 } sets ? $"The earlier scan proved only that it blocks the use together with {string.Join(", or with ", sets.Select(set => string.Join(" and ", set.Where(x => x.Cause != row.Cause).Select(AccessRepairWords.Name))))}; alone it was only likely to."
+            : row.ProvedTogether is { Count: > 0 } sets ? $"The earlier scan proved only that it blocks the use together with {string.Join(", or with ", sets.Select(set => string.Join(" and ", set.Where(x => !AccessIdentity.SameSlot.Equals(x.Cause, row.Cause)).Select(AccessRepairWords.Name))))}; alone it was only likely to."
             : "The earlier scan found it only likely to block the use.";
         // a measured absence, whatever became of the use
         if (look.Gone is not null) return As(CauseStatus.Cleared, alone is null ? look.Gone : $"{look.Gone} {alone}");
@@ -242,8 +243,7 @@ public static class AccessRecheck
         if (!settled) return As(CauseStatus.NotMeasured, Both(past ? $"{open}this scan could not tell {Place(o.Step)}, and getting that far does not show the way before it open." : null));
         if (row.Likely is not null) return As(CauseStatus.NotMeasured, Both(null));
         // the later scan proves that undoing only the other changes of the row's repair now clears the way: the row's own change is no longer in it
-        var rest = row.OtherUnits.Select(u => u.Cause).ToHashSet(AccessIdentity.Same);
-        if (known && rest.Count > 0 && found?.Proved.Any(r => r.Units.All(u => rest.Contains(u.Cause))) == true) return As(CauseStatus.Cleared);
+        if (known && RestRepairs(row, found)) return look.Unknown is null ? As(CauseStatus.Cleared) : As(CauseStatus.NotMeasured, Both(open + "the way was measured without knowing whether it stands there."));
         if (row.OtherUnits.Count > 0) return As(CauseStatus.NotMeasured, Both(open + "the earlier scan showed it to block only together with other changes."));
         if (!past) return As(CauseStatus.NotMeasured, Both(open + "the use is still stopped no further on, and this scan found no repair with this change."));
         if (look.Unknown is not null) return As(CauseStatus.NotMeasured, Both(open + "the way was measured without knowing whether it stands there."));
@@ -266,6 +266,13 @@ public static class AccessRecheck
         AccessStep.Completion => "whether the use completes",
         _ => "where the walk starts",
     };
+
+    /// <summary>Whether undoing only the other changes of the row's repair is proved to clear the way now.</summary>
+    static bool RestRepairs(AccessRow row, AccessRepairsFound? found)
+    {
+        var rest = row.OtherUnits.Select(u => u.Cause).ToHashSet(AccessIdentity.SameSlot);
+        return rest.Count > 0 && found?.Proved.Any(r => r.Units.All(u => rest.Contains(u.Cause))) == true;
+    }
 
     static bool Passed(AccessUse use, AccessStep lostAt, AccessStep now)
     {

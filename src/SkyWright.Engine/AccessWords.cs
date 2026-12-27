@@ -236,7 +236,7 @@ public sealed class AccessWords
     {
         var doors = npc.Where(i => AccessActions.IsLoadDoor(i.Use)).ToList();
         if (doors.Count == 0) return N(npc.Count, "NPC interaction");
-        var each = doors.Select(i => i.Use.Target).Distinct(AccessIdentity.Same).ToList();
+        var each = doors.Select(i => i.Use.Target).Distinct(AccessIdentity.SameSlot).ToList();
         string name = _names.Object(each[0]);
         const string unnamed = "an object";
         string said = each.Count > 1 ? N(each.Count, "load door") : name.StartsWith(unnamed, StringComparison.Ordinal) ? "a load door" + name[unnamed.Length..] : $"the load door {name}";
@@ -465,7 +465,7 @@ public sealed class AccessWords
     {
         static string Many(int n, string one, string name) => name.StartsWith("an " + one, StringComparison.Ordinal) ? $"{n} {one}s{name[("an " + one).Length..]}" : $"{n} {one}s named {name}";
         var use = rows[0].Use; string who = Who(use), at = At(use, rows[0].Cell);
-        int objects = rows.Select(r => r.Use.Target.Trim()).Distinct(AccessIdentity.Same).Count(), npcs = rows.Select(r => r.Use.ActorOrClass.Trim()).Distinct(AccessIdentity.Same).Count();
+        int objects = rows.Select(r => r.Use.Target.Trim()).Distinct(AccessIdentity.SameSlot).Count(), npcs = rows.Select(r => r.Use.ActorOrClass.Trim()).Distinct(AccessIdentity.SameSlot).Count();
         if (objects > 1) at = Many(objects, "object", at);
         return objects == rows.Count ? sayWho ? $"{who} at {at}" : at : objects == 1 && npcs == rows.Count ? $"{Many(npcs, "NPC", who)} at {at}" : $"{rows.Count} interactions {(sayWho ? $"of {who} " : "")}with {at}";
     }

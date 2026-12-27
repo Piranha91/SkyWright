@@ -185,6 +185,8 @@ public class AccessMemberTests
                 + "The later scan has no result for 4 objects named Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open.")]
     [InlineData("four guards at one chair missing", "Narrow Halls' navmesh edit may still block these interactions. None of the 4 interactions is settled. "
                 + "The later scan has no result for 4 NPCs named Guard at Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open.")]
+    [InlineData("four guards at one chair missing, its plugin in capitals for two", "Narrow Halls' navmesh edit may still block these interactions. None of the 4 interactions is settled. "
+                + "The later scan has no result for 4 NPCs named Guard at Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open.")]
     [InlineData("two packages at each of two chairs missing", "Narrow Halls' navmesh edit may still block these interactions. None of the 4 interactions is settled. "
                 + "The later scan has no result for 4 interactions with 2 objects named Noble Chair in Dengeir's Hall. Whether the approaches are clear is still open.")]
     [InlineData("two blocked, two missing", "Narrow Halls' navmesh edit still blocks 2 of these 4 interactions and may still block 2 more. Of 4 interactions, 2 are still blocked and 2 are not settled. "
@@ -200,6 +202,7 @@ public class AccessMemberTests
         AccessUse[] uses = what switch
         {
             "four guards at one chair missing" => [.. Enumerable.Range(1, 4).Select(i => Guard(1, i, 1))],
+            "four guards at one chair missing, its plugin in capitals for two" => [.. Enumerable.Range(1, 4).Select(i => i > 2 ? Guard(1, i, 1) with { Target = "000A01:CHAIRS.ESP" } : Guard(1, i, 1))],
             "two packages at each of two chairs missing" => [Guard(1, 1, 1), Guard(1, 1, 2), Guard(2, 1, 1), Guard(2, 1, 2)],
             "four chairs and three others missing" => [.. Enumerable.Range(1, 7).Select(i => Npc($"000A0{i}"))], _ => [.. Enumerable.Range(1, 4).Select(i => Npc($"000A0{i}"))],
         };
@@ -211,6 +214,23 @@ public class AccessMemberTests
         var r = AccessRecheck.Of(AccessJoin.Join(Receipt(was.Build()), Receipt(Players().Build()), [], names), after.Build(), null, names);
         Assert.Equal(said, Assert.Single(r.Warnings).Words);
         Assert.Equal(uses.Length, r.Members.Select(m => m.Words + Beside(m)).Distinct().Count());
+    }
+
+    /// <summary>Two people whose way to one chair, and to one load door, is told in one sentence: the object is one, however its plugin is spelled for either.</summary>
+    [Theory]
+    [InlineData("Chairs.esp")] [InlineData("CHAIRS.ESP")]
+    public void One_object_is_counted_once_however_its_plugin_is_spelled(string plugin)
+    {
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { ["000C01:Chairs.esp"] = new("Dengeir's Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null) });
+        AccessUse one = Npc("000A01") with { ActorOrClass = "000E01:People.esp" }, two = one with { ActorOrClass = "000E02:People.esp", Target = "000A01:" + plugin };
+        AccessUseResult Open(AccessUse u) => new(u, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, NotAssessedReason.Of(NotAssessedCode.NpcHeadRoomUnmeasured,
+            ("object", "a beam"), ("height", "368"), ("mod", "Skyrim.esm"), ("target", "Noble Chair"), ("actor", "Guard"))), [], [], [], null, "test", []);
+        var j = AccessJoin.Join(Receipt(Npcs().Use(Open(one)).Use(Open(two)).Build()), Receipt(Players().Build()), [], names);
+        var group = Assert.Single(j.NotSettledGroups); Assert.Equal(2, group.Uses.Count);
+        Assert.StartsWith("Object: Noble Chair in Dengeir's Hall (reference 00000A01 in ", AccessObjects.NotSettled(j, group, names));
+        AccessUse door = one with { Action = AccessActions.Open }, other = two with { Action = AccessActions.Open }; Assert.True(AccessActions.IsLoadDoor(door));
+        var lost = AccessJoin.Join(Receipt(Npcs().Lost(door, R(Hall)).Lost(other, R(Hall)).Build()), Receipt(Players().Build()), [], names);
+        Assert.EndsWith(" blocks the walk to the load door Noble Chair (2 interactions).", Assert.Single(lost.Warnings).Words!.Title);
     }
 
     /// <summary>Two chairs the one edit had blocked, both blocked now, only the first shown to be by that edit: the warning says the edit is proved for one and open for the other, and gives both reasons.</summary>

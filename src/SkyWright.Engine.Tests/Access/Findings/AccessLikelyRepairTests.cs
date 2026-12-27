@@ -411,6 +411,54 @@ public class AccessLikelyRepairTests
         Assert.Equal((2, 2), (r.Rows.Count, r.Rows.Values.Count(x => x.Use == use)));
     }
 
+    /// <summary>A and B had to go together, and now undoing B alone is proved to clear the way. A is no longer in the way only where this scan read whether A is there: with A's switch not read, or not said to be read, the
+    /// way may have been measured without A, so A stays open and the reason is its switch.</summary>
+    [Theory]
+    [InlineData("read", CauseStatus.Cleared, null)] [InlineData("unread", CauseStatus.NotMeasured, CrateNotKnown)]
+    [InlineData("not said", CauseStatus.NotMeasured, "is there when the room loads is not known: that result does not say which switches could not be read. Scan again to find out.")]
+    public void A_change_that_may_have_been_left_out_is_not_cleared_by_the_other_one_alone(string switches, CauseStatus cause, string? why)
+    {
+        var after = Npcs().Lost(Chair(1), R(B)).Build() with { SwitchesNotRead = switches switch { "read" => [], "unread" => [NotRead(A)], _ => null } };
+        var r = AccessRecheck.Of(Join(Npcs().Lost(Chair(1), R(A, B)).Build()), after, null);
+        var a = r.Rows.Single(x => x.Key.EndsWith("|" + A.Cause, StringComparison.Ordinal)).Value; var b = r.Rows.Single(x => x.Key.EndsWith("|" + B.Cause, StringComparison.Ordinal)).Value;
+        Assert.Equal((cause, UseStatus.StillOutOfReach, CauseStatus.StillBlocks), (a.Cause, a.Use, b.Cause));
+        if (why is null) Assert.Null(a.CauseWhy); else Assert.EndsWith(why, a.CauseWhy, StringComparison.Ordinal);
+    }
+
+    /// <summary>The navmesh edit that closed the way, in a joined file whose row spells its plugin in capitals. A navmesh edit hangs on no switch, so the open way clears it, however the plugin is spelled and whether or not the
+    /// later result says which switches were read.</summary>
+    [Theory]
+    [InlineData(false, true)] [InlineData(true, true)] [InlineData(false, false)] [InlineData(true, false)]
+    public void A_cause_is_the_same_one_however_its_plugin_is_spelled(bool capitals, bool said)
+    {
+        var edit = Nav("000D01"); var join = Join(Npcs().Lost(Chair(1), R(edit)).Build()); var row = Assert.Single(join.Rows);
+        if (capitals) join = join with { Rows = [row with { Identity = row.Identity.Replace("Strip.esp", "STRIP.ESP"), Cause = row.Cause.Replace("Strip.esp", "STRIP.ESP") }] };
+        Assert.Equal(capitals ? "000D01:STRIP.ESP" : "000D01:Strip.esp", join.Rows[0].Cause);
+        var s = Assert.Single(AccessRecheck.Of(join, Npcs().Accessible(Chair(1)).Build() with { SwitchesNotRead = said ? [] : null }, null).Rows).Value;
+        Assert.Equal((CauseStatus.Cleared, UseStatus.WorksAgain, null), (s.Cause, s.Use, s.CauseWhy));
+    }
+
+    /// <summary>A and B had to go together, and now B alone is proved, with its plugin spelled in capitals: A is no longer in the way.</summary>
+    [Theory]
+    [InlineData("Mod.esp")] [InlineData("MOD.ESP")]
+    public void The_other_change_alone_clears_the_row_however_its_plugin_is_spelled(string plugin)
+    {
+        var r = AccessRecheck.Of(Join(Npcs().Lost(Chair(1), R(A, B)).Build()), Npcs().Lost(Chair(1), R(Ref("000B02", plugin))).Build(), null);
+        Assert.Equal(CauseStatus.Cleared, r.Rows.Single(x => x.Key.EndsWith("|" + A.Cause, StringComparison.Ordinal)).Value.Cause);
+    }
+
+    /// <summary>The same change blocks the chair now, or is only likely to, and its plugin is spelled in capitals: it still blocks, also where the chair now stops further on, and it is no other likely repair.</summary>
+    [Theory]
+    [InlineData("Mod.esp")] [InlineData("MOD.ESP")]
+    public void A_change_that_still_blocks_does_so_however_its_plugin_is_spelled(string plugin)
+    {
+        var a = Ref("000B01", plugin);
+        var still = Assert.Single(AccessRecheck.Of(Join(Npcs().Lost(Chair(1), R(A)).Build()), Npcs().Add(Chair(1), LostAt(AccessStep.SweepIntoSeat), [R(a)]).Build(), null).Rows).Value;
+        Assert.Equal((CauseStatus.StillBlocks, UseStatus.StillOutOfReach), (still.Cause, still.Use));
+        var likely = Assert.Single(AccessRecheck.Of(Join(Npcs().Lost(Chair(1), Likely(A)).Build()), Npcs().Lost(Chair(1), Likely(a)).Build(), null).Rows).Value;
+        Assert.Equal(LikelyAgain.StillUnconfirmed, likely.Likely);
+    }
+
     /// <summary>A was proved to block the chair; now nothing is proved for it and A is only likely: said as where another change is proved beside it.</summary>
     [Fact]
     public void A_proved_cause_that_is_the_only_likely_one_now_is_said_to_be_shown_no_longer()

@@ -173,6 +173,16 @@ public static class AccessIdentity
     /// it, and every other slot has one spelling. A text that is no whole identity equals only itself.</summary>
     public static readonly IEqualityComparer<string> Same = new SameIdentity();
 
+    /// <summary>Whether two causes, or the keys of two records, name the same one: <see cref="Same"/>'s rule for one slot alone, which <see cref="Same"/> itself compares exactly because it is no whole identity.</summary>
+    public static readonly IEqualityComparer<string> SameSlot = new SameOneSlot();
+
+    sealed class SameOneSlot : IEqualityComparer<string>
+    {
+        const string Before = "NPC-ACCESS|sit|000000:Skyrim.esm|npcs-in-room|-|";
+        public bool Equals(string? a, string? b) => a is null || b is null ? a == b : Same.Equals(Before + a, Before + b);
+        public int GetHashCode(string s) => StringComparer.OrdinalIgnoreCase.GetHashCode(s);
+    }
+
     sealed class SameIdentity : IEqualityComparer<string>
     {
         internal static readonly System.Text.RegularExpressions.Regex Whole = new(

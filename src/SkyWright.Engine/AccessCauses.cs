@@ -391,7 +391,7 @@ public static class AccessCauses
     /// likely to help or the proof of it does not hold. Neither: the scan found no repair with it.</summary>
     public static (bool Blocks, string? Why) Standing(AccessRepairsFound found, string target, string? cause)
     {
-        bool With(AccessRepair? r) => cause is null || r?.Units?.Any(u => u is not null && u.Cause == cause) == true;
+        bool With(AccessRepair? r) => cause is null || r?.Units?.Any(u => u is not null && AccessIdentity.SameSlot.Equals(u.Cause, cause)) == true;
         return Singly(found.Proved, found.Likely).Any(With) ? (true, null)
             : (false, found.Likely.FirstOrDefault(With)?.Unknown!.Sentence ?? found.Unusable.Where(x => With(x.Repair)).Select(x => x.Said(target)).FirstOrDefault());
     }
