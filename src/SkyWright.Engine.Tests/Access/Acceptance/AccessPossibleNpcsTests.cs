@@ -232,6 +232,15 @@ public class AccessPossibleNpcsTests
         Assert.Equal("0 known NPCs and 5 that a levelled list may place", u.SpeaksForText); Assert.Equal(2, u.Covers.Count(x => x.StartsWith($"The records name {h.Words(lists[3])} for ", StringComparison.Ordinal)));
     }
 
+    /// <summary>One list placed twice, at two scales: the man of NordRace is measured at the first and not at the second, so he stays open too, and the reason names the list once with all of its NPCs that are open.</summary>
+    [Fact]
+    public void An_npc_open_at_one_of_two_placements_of_its_list_is_open()
+    {
+        using var h = new Hall("Pnm", 150, "NordRace a", "ElfRace b"); h.M.Actor(h.Room, h.From(h.S.F.Npc("Second").Npc, h.List), new Vector3(240, 200, 0), scale: 1.2f);
+        var u = h.Use(); Assert.Equal("NotAssessed NpcHeadRoomUnmeasured", Said(u));
+        Assert.StartsWith($"2 of the 2 possible NPCs that {h.Words()} can place (", u.Outcome.Reason!.Parts["actor"], StringComparison.Ordinal);
+    }
+
     /// <summary>Two placed actors who take their NPC from one list (LCharBanditMelee1H in 037CC6, where all 27 uses said its sentence twice): both are kept, with their references and where they start, and the list is
     /// described once. At two scales the bodies are other bodies, and each keeps its own sentence. The report's table names the list. It is one use, and a saved room says the same.</summary>
     [Theory]
