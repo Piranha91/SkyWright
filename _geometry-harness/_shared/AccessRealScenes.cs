@@ -449,6 +449,9 @@ public sealed class AccessReadArmView : IAccessArmView
 
     public AccessUnreadSwitch? SwitchUnread(FormKey reference) => _read.SwitchUnread(reference);
 
+    IReadOnlyList<AccessSwitchNotRead>? _notRead;
+    public IReadOnlyList<AccessSwitchNotRead> SwitchesNotRead => _notRead ??= _read.SwitchesNotRead(Name);
+
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 
     public string Place(string cell) => _read.CellEditorId(FormKey.Factory(cell)) ?? cell;

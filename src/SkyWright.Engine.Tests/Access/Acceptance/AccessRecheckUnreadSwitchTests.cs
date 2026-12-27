@@ -1,0 +1,144 @@
+using System.Numerics;
+using System.Text.Json.Nodes;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+/// <summary>A wall of a mod closes the hall between the guest and the chair. A fix beside the mod then takes the wall into another room, where it hangs on a switch no plugin places; or deletes it; or leaves
+/// it where it is. The way to the chair is measured open in the first two, and only the deleted wall is shown to be gone. The three are told apart by the later scan itself, which is given the earlier result, and by
+/// a recheck of the saved join against the later result read back from its file, which holds no answers of its own.</summary>
+public class AccessRecheckUnreadSwitchTests
+{
+    public const string Fresh = "fresh", Reopened = "reopened";
+
+    sealed record Asked(RowStatus Row, WarningRecheck Warning, string Wall, string Switch, string Chair);
+
+    /// <summary>The recheck of the wall's row and of its warning. <paramref name="moved"/>: the wall is the game's own and the mod moved it into the hall. <paramref name="old"/>: the later result was saved before results said which switches were not read.
+    /// <paramref name="kept"/>: the answer such a file still holds for the row.</summary>
+    static Asked Ask(string wall, string path, bool moved = false, bool old = false, RowStatus? kept = null)
+    {
+        using var s = new Scene("Aru"); var m = s.F.Master; var hall = s.BuildHall(); var attic = RealShapes.Plain(s, "Attic");
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        s.L(m.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
+        var mod = s.F.Plugin("Mod"); Vector3 across = new(576, 256, 0), size = new(16, 512, 256);
+        FixtureRef w;
+        if (moved) { w = m.Solid(hall, across with { Z = -2000 }, size); mod.Move(w, across); } else w = mod.Solid(hall, across, size);
+        var fix = s.F.Plugin("Fix", m, mod); s.NotSelected.Add(fix); var gone = new FormKey(m.Key, 0xDEAD);
+        if (wall == "deleted") fix.Remove(w);
+        if (wall == "unread switch")
+        {
+            var up = w with { Room = attic }; fix.Move(up, new Vector3(256, 256, 0));
+            var to = new EnableParent(); to.Reference.SetTo(gone);
+            fix.Cell(attic).Temporary.OfType<PlacedObject>().Single(x => x.FormKey == w.Key).EnableParent = to;
+        }
+        FixturePlugin[] order = [m, mod], then = [m, mod, fix];
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, order)); var was = before.Uses.Single(u => u.Use.Target == chair.Key.ToString());
+        // the premises: the wall alone made the loss, and the later scan measures the way open wherever the wall is not in the hall
+        Assert.Equal((AccessOutcomeKind.Lost, w.Key.ToString()), (was.Outcome.Kind, Assert.Single(Assert.Single(was.Repairs, r => r.Strength == RepairStrength.Proved).Units).FormKey));
+        var input = s.Input(Cal.Test, then, baseResult: before); var after = NpcAccessCheck.Run(input); var view = input.Scenes!.Build(AccessArms.Combined, []).View!;
+        Assert.Null(AccessConfigurationIdentity.RefuseComparison(before.Configuration!, after.Configuration!));
+        Assert.Equal(wall == "in the hall" ? AccessOutcomeKind.Lost : AccessOutcomeKind.Accessible, after.Uses.Single(u => u.Use.Equals(was.Use)).Outcome.Kind);
+        Assert.Equal(wall switch { "deleted" => AccessAtLoad.Deleted, "in the hall" => AccessAtLoad.On, _ => AccessAtLoad.NotDecided }, view.AtLoad(w.Key));
+        var join = AccessJson.Read<AccessJoinResult>(AccessJson.Write(AccessJoin.Join(Scene.Receipt(before), Scene.Receipt(new AccessCheckResult(AccessCheckKind.PlayerAccess, true, before.Configuration, [], [], [])), [])));
+        if (path == Reopened) after = after with { BaseAnswers = [] };
+        if (kept is not null) after = after with { BaseAnswers = [.. after.BaseAnswers.Select(x => x with { Status = kept })] };
+        var file = JsonNode.Parse(AccessJson.Write(after))!.AsObject(); if (old) file.Remove("switchesNotRead");
+        after = AccessJson.Read<AccessCheckResult>(file.ToJsonString());
+        var row = Assert.Single(join.Rows); var r = AccessRecheck.Of(join, after, null);
+        Assert.Equal((null, path == Reopened ? 1 : 0), (r.Refusal, r.Unanswered));
+        return new(r.Rows[row.Identity], Assert.Single(r.Warnings), s.Name(w), gone.ToString(), view.Name(chair.Key));
+    }
+
+    const string OpenButNotKnown = "The way was measured open, and whether that object stands in it is not known.",
+                 NotKnown = "Whether {wall} is there when the room loads is not known: it is switched on and off by {switch}, which is placed by no plugin of this load order.";
+
+    static string? Said(string? template, Asked a) => template?.Replace("{wall}", a.Wall).Replace("{switch}", a.Switch);
+
+    [Theory]
+    [InlineData("unread switch", Fresh, CauseStatus.NotMeasured)] [InlineData("unread switch", Reopened, CauseStatus.NotMeasured)]
+    [InlineData("deleted", Fresh, CauseStatus.Cleared)] [InlineData("deleted", Reopened, CauseStatus.Cleared)]
+    [InlineData("in the hall", Fresh, CauseStatus.StillBlocks)] [InlineData("in the hall", Reopened, CauseStatus.StillBlocks)]
+    public void What_is_said_of_the_wall(string wall, string path, CauseStatus cause) => Assert.Equal(cause, Ask(wall, path).Row.Cause);
+
+    [Theory]
+    [InlineData("unread switch", Fresh, UseStatus.NotMeasured)] [InlineData("unread switch", Reopened, UseStatus.NotMeasured)]
+    [InlineData("deleted", Fresh, UseStatus.WorksAgain)] [InlineData("deleted", Reopened, UseStatus.WorksAgain)]
+    [InlineData("in the hall", Fresh, UseStatus.StillOutOfReach)] [InlineData("in the hall", Reopened, UseStatus.StillOutOfReach)]
+    public void What_is_said_of_the_chair(string wall, string path, UseStatus use) => Assert.Equal(use, Ask(wall, path).Row.Use);
+
+    [Theory]
+    [InlineData("unread switch", Fresh, NotKnown)] [InlineData("unread switch", Reopened, NotKnown)]
+    [InlineData("deleted", Fresh, null)] [InlineData("deleted", Reopened, null)] [InlineData("in the hall", Fresh, null)] [InlineData("in the hall", Reopened, null)]
+    public void Why_the_wall_is_not_known_names_it_and_its_switch(string wall, string path, string? why) { var a = Ask(wall, path); Assert.Equal(Said(why, a), a.Row.CauseWhy); }
+
+    [Theory]
+    [InlineData("unread switch", Fresh, OpenButNotKnown)] [InlineData("unread switch", Reopened, OpenButNotKnown)]
+    [InlineData("deleted", Fresh, null)] [InlineData("deleted", Reopened, null)]
+    [InlineData("in the hall", Fresh, "it now stops at OnTheWay")] [InlineData("in the hall", Reopened, "it now stops at OnTheWay")]
+    public void Why_the_chair_is_or_is_not_within_reach(string wall, string path, string? why) => Assert.Equal(why, Ask(wall, path).Row.UseWhy);
+
+    [Theory]
+    [InlineData("unread switch", Fresh, false, 0, 0, 1)] [InlineData("unread switch", Reopened, false, 0, 0, 1)]
+    [InlineData("deleted", Fresh, true, 1, 0, 0)] [InlineData("deleted", Reopened, true, 1, 0, 0)]
+    [InlineData("in the hall", Fresh, false, 0, 1, 0)] [InlineData("in the hall", Reopened, false, 0, 1, 0)]
+    public void The_warning_counts_its_uses_by_what_is_known(string wall, string path, bool cleared, int again, int still, int notMeasured)
+    {
+        var w = Ask(wall, path).Warning;
+        Assert.Equal((cleared, again, still, notMeasured), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
+    }
+
+    [Theory]
+    [InlineData("unread switch", Fresh, NotKnown + " " + OpenButNotKnown)] [InlineData("unread switch", Reopened, NotKnown + " " + OpenButNotKnown)]
+    [InlineData("deleted", Fresh, "This change no longer blocks any of its uses; 1 work again.")] [InlineData("deleted", Reopened, "This change no longer blocks any of its uses; 1 work again.")]
+    [InlineData("in the hall", Fresh, "This change still blocks, or was not measured again for, some of its uses; 1 still out of reach: ")] [InlineData("in the hall", Reopened, "This change still blocks, or was not measured again for, some of its uses; 1 still out of reach: ")]
+    public void The_warnings_words_say_which_of_the_three_it_is(string wall, string path, string words)
+    {
+        var a = Ask(wall, path);
+        Assert.Contains(Said(words, a)!, a.Warning.Words, StringComparison.Ordinal);
+        Assert.Equal(wall == "deleted", a.Warning.Words.Contains("work again", StringComparison.Ordinal));
+    }
+
+    /// <summary>A wall of the game's own that the mod moved into the hall is as unknown on an unread switch as one the mod placed.</summary>
+    [Theory]
+    [InlineData(Fresh)] [InlineData(Reopened)]
+    public void A_wall_the_mod_had_moved_is_not_known_either(string path)
+    {
+        var a = Ask("unread switch", path, moved: true);
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, Said(NotKnown, a)), (a.Row.Cause, a.Row.Use, a.Row.CauseWhy));
+    }
+
+    /// <summary>A later result saved before results said which switches were not read cannot tell a deleted wall from one on such a switch, so it repairs neither, and says so; a wall it measured to block still blocks.</summary>
+    [Theory]
+    [InlineData("unread switch", "NotMeasured, NotMeasured")] [InlineData("deleted", "NotMeasured, NotMeasured")] [InlineData("in the hall", "StillBlocks, StillOutOfReach")]
+    public void An_older_result_that_does_not_say_which_switches_were_read_repairs_nothing(string wall, string said)
+    {
+        var a = Ask(wall, Reopened, old: true);
+        Assert.Equal(said, $"{a.Row.Cause}, {a.Row.Use}");
+        Assert.Equal(wall == "in the hall" ? null : OldFile(a), a.Row.CauseWhy);
+    }
+
+    static string OldFile(Asked a) => $"Whether {a.Wall} is there when the room loads is not known: that result does not say which switches could not be read. Scan again to find out.";
+
+    /// <summary>The same older file with the answer it was saved with, which called the wall no longer in the way because the way was measured open. The file is still read, since what it measured to block still blocks; only its
+    /// word that the chair works again is not repeated.</summary>
+    [Theory]
+    [InlineData("unread switch", false)] [InlineData("unread switch", true)] [InlineData("deleted", false)]
+    public void An_older_files_own_word_that_the_chair_works_again_is_not_repeated(string wall, bool moved)
+    {
+        var a = Ask(wall, Fresh, moved, old: true, kept: new(CauseStatus.Cleared, UseStatus.WorksAgain));
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, OpenButNotKnown, OldFile(a)), (a.Row.Cause, a.Row.Use, a.Row.UseWhy, a.Row.CauseWhy));
+        Assert.Equal((false, 0, 0, 1), (a.Warning.Cleared, a.Warning.UsesWorkAgain, a.Warning.UsesStillOut, a.Warning.UsesNotMeasured));
+    }
+
+    [Fact]
+    public void An_older_files_own_word_that_the_wall_still_blocks_stands()
+    {
+        var saved = new RowStatus(CauseStatus.StillBlocks, UseStatus.StillOutOfReach, "it now stops at OnTheWay") { LastFailingStep = AccessStep.OnTheWay };
+        var a = Ask("in the hall", Fresh, old: true, kept: saved);
+        Assert.Equal(saved, a.Row); Assert.Equal((false, 0, 1, 0), (a.Warning.Cleared, a.Warning.UsesWorkAgain, a.Warning.UsesStillOut, a.Warning.UsesNotMeasured));
+    }
+}

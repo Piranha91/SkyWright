@@ -369,6 +369,36 @@ public class AccessLikelyRepairTests
         Assert.Equal((false, 1, 5, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
     }
 
+    static AccessSwitchNotRead NotRead(RepairUnit u) => new(u.FormKey, "the crate", "00DEAD:Skyrim.esm, which is placed by no plugin of this load order");
+    const string CrateNotKnown = "Whether the crate is there when the room loads is not known: it is switched on and off by 00DEAD:Skyrim.esm, which is placed by no plugin of this load order.";
+
+    /// <summary>A loss whose only likely repair is an object that now hangs on a switch nobody could read is not said to be over because the way was measured open; with every switch read it is.</summary>
+    [Theory]
+    [InlineData(true, LikelyAgain.NotKnown, UseStatus.NotMeasured)] [InlineData(false, LikelyAgain.Open, UseStatus.WorksAgain)]
+    public void A_likely_cause_on_an_unread_switch_leaves_open_whether_the_chair_is_still_lost(bool unread, LikelyAgain likely, UseStatus use)
+    {
+        var s = Assert.Single(AccessRecheck.Of(Join(Npcs().Lost(Chair(1), Likely(A)).Build()), Npcs().Accessible(Chair(1)).Build() with { SwitchesNotRead = unread ? [NotRead(A)] : [] }, null).Rows).Value;
+        Assert.Equal((likely, use, unread), (s.Likely, s.Use, s.CauseWhy!.EndsWith(CrateNotKnown, StringComparison.Ordinal)));
+    }
+
+    /// <summary>The chair fails later than before: the change that had closed the way no longer blocks, unless it hangs on a switch nobody could read.</summary>
+    [Theory]
+    [InlineData(true, CauseStatus.NotMeasured)] [InlineData(false, CauseStatus.Cleared)]
+    public void A_cause_on_an_unread_switch_is_not_cleared_by_a_step_passed(bool unread, CauseStatus cause)
+    {
+        var s = Assert.Single(AccessRecheck.Of(Join(Npcs().Lost(Chair(1), R(A)).Build()), Npcs().Add(Chair(1), LostAt(AccessStep.SweepIntoSeat), []).Build() with { SwitchesNotRead = unread ? [NotRead(A)] : [] }, null).Rows).Value;
+        Assert.Equal((cause, UseStatus.StillOutOfReach, unread), (s.Cause, s.Use, s.CauseWhy?.EndsWith(CrateNotKnown, StringComparison.Ordinal) ?? false));
+    }
+
+    /// <summary>Two changes that had to go together: with one of them on a switch nobody could read, neither row says that the chair works again.</summary>
+    [Theory]
+    [InlineData(true, UseStatus.NotMeasured)] [InlineData(false, UseStatus.WorksAgain)]
+    public void A_cause_proved_only_with_one_on_an_unread_switch_brings_nothing_back(bool unread, UseStatus use)
+    {
+        var r = AccessRecheck.Of(Join(Npcs().Lost(Chair(1), R(A, B)).Build()), Npcs().Accessible(Chair(1)).Build() with { SwitchesNotRead = unread ? [NotRead(B)] : [] }, null);
+        Assert.Equal((2, 2), (r.Rows.Count, r.Rows.Values.Count(x => x.Use == use)));
+    }
+
     /// <summary>A was proved to block the chair; now nothing is proved for it and A is only likely: said as where another change is proved beside it.</summary>
     [Fact]
     public void A_proved_cause_that_is_the_only_likely_one_now_is_said_to_be_shown_no_longer()

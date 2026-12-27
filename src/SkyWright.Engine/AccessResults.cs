@@ -307,6 +307,10 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// <summary>Per measured cell, whether a saved answer was reused (plan 12.9 (4)).</summary>
     public IReadOnlyList<AccessReuseDecision> Reuse { get; init; } = [];
 
+    /// <summary>The objects, in any room of the load order, whose switch could not be read, so that nothing here says whether they are there. A recheck that asks this result for one of them learns that it is not known.
+    /// Empty: every switch was read. Null: the result does not say, as one saved before this was kept.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessSwitchNotRead>? SwitchesNotRead { get; init; }
+
     /// <summary>Every mesh file that differs between the arms and what its comparison decided (plan 12.7).</summary>
     public IReadOnlyList<AccessMeshComparison> MeshComparisons { get; init; } = [];
 }

@@ -698,6 +698,13 @@ public sealed record AccessUnreadSwitch(IReadOnlyList<AccessSwitchLink> Chain, A
 /// <summary>An object of a room of which the records do not decide whether it is there when the room loads, and which could change what an NPC can do there.</summary>
 public sealed record AccessUndecidedRef(FormKey Key, string Plugin, AccessRefRole Role, AccessUnreadSwitch? Switch);
 
+/// <summary>A reference in a room of which a setup's records do not decide whether it is there when the room loads, as a saved result keeps it: its name, and the switches it hangs on with why they could not be read.</summary>
+public sealed record AccessSwitchNotRead(string Reference, string Name, string Switch)
+{
+    /// <summary>What is not known of it, and why, in one sentence.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Said => $"Whether {Name} is there when the room loads is not known: it is switched on and off by {Switch}.";
+}
+
 /// <summary>What the records say of a placed reference when its room loads; <c>NotDecided</c>: the chain of enable parents it rests on could not be read to its end.</summary>
 public enum AccessAtLoad { On, Off, Deleted, NotDecided }
 
@@ -732,6 +739,9 @@ public interface IAccessArmView
 
     /// <summary>For a reference whose presence is <see cref="AccessAtLoad.NotDecided"/>: where its chain of enable parents breaks off. Null: it does not, or the view does not know.</summary>
     AccessUnreadSwitch? SwitchUnread(FormKey reference) => null;
+
+    /// <summary>Every reference in any room of this arm whose presence is <see cref="AccessAtLoad.NotDecided"/>, by its form key. Empty: every switch was read. Null: the view does not know.</summary>
+    IReadOnlyList<AccessSwitchNotRead>? SwitchesNotRead => null;
 
     /// <summary>A reference as a modder names it in a sentence: its base's editor id and its form key.</summary>
     string Name(FormKey reference);

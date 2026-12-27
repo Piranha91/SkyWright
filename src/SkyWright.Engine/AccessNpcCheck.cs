@@ -393,7 +393,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (NamedElsewhere(all[i], own, i) is { Count: > 0 } named)
                 uses[i] = uses[i] with { Covers = [.. uses[i].Covers, .. LeftOut(all[i], own, named)], NamedElsewhere = named };
         var coverage = AccessStanding.Coverage(uses);
-        var answered = new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements() };
+        var answered = new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements(), SwitchesNotRead = Arm(AccessArms.Combined).View?.SwitchesNotRead };
         return input.Base is { } earlier ? answered with { BaseAnswers = Answers(earlier, answered) } : answered;
     }
 
@@ -420,20 +420,24 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         {
             if (refused is not null) return AccessRecheck.Answer(row, null, null, refused);
             return !now.TryGetValue(AccessIdentity.Use(row.Use), out var u) ? AccessRecheck.Answer(row, null, null)
-                : AccessRecheck.Answer(row, u, check.Of(u), gone: () => Named(row) is { } unit ? Gone(unit) : default);
+                : AccessRecheck.Answer(row, u, check.Of(u), gone: () => (Named(row) is { } unit ? Gone(unit) : default) with { Beside = AccessRecheck.Beside(row).Select(Unknown).FirstOrDefault(x => x is not null) });
         }
+
+        // whatever a change did to a placed object, whether it stands there now is not known where its switch could not be read
+        string? Unknown(RepairUnit unit) => unit.Kind == RepairUnitKind.PlacedReference && FormKey.TryFactory(unit.FormKey, out var k) && Arm(AccessArms.Combined).View is { } view && view.AtLoad(k) == AccessAtLoad.NotDecided
+            ? new AccessSwitchNotRead(k.ToString(), view.Name(k), view.SwitchUnread(k)?.Said ?? "another object, and that chain could not be read to its end").Said : null;
 
         // measured absence: the combined setup's own records of the reference the mod had added delete it or switch it off, and the room they give it was read. That the scene of the room holds no such object is
         // no evidence: one whose switch could not be read may be left out of it
         AccessCauseNow Gone(RepairUnit unit)
         {
+            if (Unknown(unit) is { } unknown) return new() { Unknown = unknown };
             if (unit is not { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved } || !FormKey.TryFactory(unit.FormKey, out var k) || Arm(AccessArms.Combined).View is not { } view) return default;
             if (view.CellOf(k) is not { } room || view.AtLoad(k) is not { } at) return new(null, "no room is known for it in this scan");
             if (!Read(room)) return new(null, $"{view.Place(room)} could not be read");
             return at switch
             {
-                AccessAtLoad.Deleted => new(AccessRecheck.Absent, null), AccessAtLoad.Off => new(AccessRecheck.SwitchedOff, null),
-                AccessAtLoad.NotDecided => new(null, $"whether {view.Name(k)} is switched on when the room loads could not be read") { Switch = true }, _ => default,
+                AccessAtLoad.Deleted => new(AccessRecheck.Absent, null), AccessAtLoad.Off => new(AccessRecheck.SwitchedOff, null), _ => default,
             };
         }
 

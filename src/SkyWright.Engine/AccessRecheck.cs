@@ -4,7 +4,8 @@ namespace SkyWright.Engine;
 /// every earlier warning cleared only when every member's cause is measured cleared, its members' uses reported beside it.
 /// <list type="bullet">
 /// <item>One rule answers a row (<see cref="Answer"/>), for the later check itself (its base answers) and for a check that holds no answer for it; how many rows had none is said
-/// (<see cref="AccessRecheckResult.Unanswered"/>). Only the check itself can look up whether an object a mod had placed is gone.</item>
+/// (<see cref="AccessRecheckResult.Unanswered"/>). Only the check itself can look up whether an object a mod had placed is gone. That an object hangs on a switch
+/// that could not be read is kept in the later result (<see cref="AccessCheckResult.SwitchesNotRead"/>), and no way measured open repairs anything of such an object, whoever asks.</item>
 /// <item>The use within reach now is cause cleared and works again. A cause proved again is cause still blocks, use still out of reach, with the step it stops at. A use now measured to fail
 /// at a step past the one it was lost at, with its way there shown and where the cause alone repaired it, is cause cleared, use still out of reach. A use withheld at any step proves nothing of
 /// the way before it. A row whose cause was not isolated and that now has isolated causes is reclassified and inherits no decision. Anything else, and a use the later result does not hold,
@@ -12,8 +13,8 @@ namespace SkyWright.Engine;
 /// <item>Two results of other configuration identities are never compared: the refusal says what differs, and every row of
 /// that check is not measured.</item>
 /// </list></summary>
-/// <summary>What a scan's own records say now of the object a cause had placed: that it is gone, in a sentence, or why that was not looked up. <c>Switch</c>: it is placed, and whether it is switched on is not known.</summary>
-readonly record struct AccessCauseNow(string? Gone, string? NotLooked) { public bool Switch { get; init; } }
+/// <summary>What a scan's own records say now of the object a cause had placed: that it is gone, in a sentence, or why that was not looked up. <c>Unknown</c>: the sentence that says it may be there and why that is not known. <c>Beside</c>: the same of a change the row names beside its cause.</summary>
+readonly record struct AccessCauseNow(string? Gone, string? NotLooked) { public string? Unknown { get; init; } public string? Beside { get; init; } }
 
 public static class AccessRecheck
 {
@@ -53,15 +54,49 @@ public static class AccessRecheck
             var check = row.Use.Kind == AccessCheckKind.NpcAccess ? npc : player;
             if (check is null) { rows[row.Identity] = Answer(row, null, null, refusal?.Text ?? NotRun); continue; }
             // an answer that is there and holds no status is not one that is missing
-            if (answers.TryGetValue(row.Identity, out var answered)) { rows[row.Identity] = answered.Status ?? Answer(row, null, null, AnswerUnread); continue; }
+            if (answers.TryGetValue(row.Identity, out var answered)) { rows[row.Identity] = answered.Status is { } said ? Saved(before, row, check, said) : Answer(row, null, null, AnswerUnread); continue; }
             unanswered++;
             string useKey = AccessIdentity.Use(row.Use);
-            rows[row.Identity] = Answer(row, afterUses.GetValueOrDefault(useKey), repairs.GetValueOrDefault(useKey));
+            var now = afterUses.GetValueOrDefault(useKey);
+            bool credited = now is not null && now.Outcome.Kind != AccessOutcomeKind.NotAssessed && (now.Outcome.Kind == AccessOutcomeKind.Accessible || Passed(row.Use, row.Outcome.Step, now.Outcome.Step));
+            rows[row.Identity] = Answer(row, now, repairs.GetValueOrDefault(useKey), gone: () => Kept(before, row, check, credited));
         }
 
         var words = new AccessUseWords(before.Rows.Select(r => r.Use).Concat(afterUses.Values.Select(u => u.Use)));
         var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, words)).ToList();
         return new AccessRecheckResult(rows, warnings) { Refusal = refusal, Unanswered = unanswered };
+    }
+
+    /// <summary>What a later result keeps of the objects a row names, where the scan gave no answer for the row: which of them hang on a switch that could not be read. A result that does not say which switches could not
+    /// be read leaves that open for every placed object it would credit (<paramref name="credited"/>).</summary>
+    static AccessCauseNow Kept(AccessJoinResult before, AccessRow row, AccessCheckResult later, bool credited)
+    {
+        var known = before.Warnings.Where(w => w.FindingId == row.FindingId).Concat(before.Warnings).SelectMany(w => w.Units.Concat((w.LikelyRepairs ?? []).SelectMany(r => r.Units))).ToList();
+        string? Unknown(string cause)
+        {
+            if (later.SwitchesNotRead is { } list) return list.FirstOrDefault(x => string.Equals(x.Reference, cause, StringComparison.OrdinalIgnoreCase))?.Said;
+            if (!credited || cause == AccessIdentity.UnknownCause || cause.StartsWith(AccessIdentity.MeshCausePrefix, StringComparison.Ordinal)) return null;
+            var unit = known.Concat(Beside(row)).FirstOrDefault(u => u.Cause == cause);
+            return unit is { Kind: not RepairUnitKind.PlacedReference } ? null
+                : $"Whether {(unit is null ? cause : AccessRepairWords.Name(unit))} is there when the room loads is not known: that result does not say which switches could not be read. Scan again to find out.";
+        }
+        return new() { Unknown = Unknown(row.Cause), Beside = Beside(row).Select(u => Unknown(u.Cause)).FirstOrDefault(x => x is not null) };
+    }
+
+    /// <summary>The changes a row names besides its own: those it was proved with, and for a use with no proved repair the likely ones.</summary>
+    internal static IEnumerable<RepairUnit> Beside(AccessRow row) =>
+        row.OtherUnits.Concat((row.ProvedTogether ?? []).SelectMany(x => x)).Concat((row.LikelyOnly ?? []).SelectMany(x => x)).Where(u => u.Cause != row.Cause);
+
+    /// <summary>The answer a later result was saved with. One that does not say which switches could not be read was not asked, so its word that a use works again, or that a placed object no longer blocks because the
+    /// way was measured, is not repeated; that an object is deleted or switched off was read from the records and stands, and so does everything that still blocks.</summary>
+    static RowStatus Saved(AccessJoinResult before, AccessRow row, AccessCheckResult later, RowStatus said)
+    {
+        bool again = said.Use == UseStatus.WorksAgain, cleared = said.Cause == CauseStatus.Cleared && !(said.CauseWhy is { } why && (why.StartsWith(Absent, StringComparison.Ordinal) || why.StartsWith(SwitchedOff, StringComparison.Ordinal)));
+        if (later.SwitchesNotRead is not null || !again && !cleared) return said;
+        var kept = Kept(before, row, later, credited: true);
+        if ((kept.Unknown ?? kept.Beside) is not { } unknown) return said;
+        return said with { Cause = cleared ? CauseStatus.NotMeasured : said.Cause, Use = again ? UseStatus.NotMeasured : said.Use, UseWhy = again ? OpenNotKnown : said.UseWhy, CauseWhy = unknown,
+                           LastFailingStep = again ? row.Outcome.Step : said.LastFailingStep, Likely = again && said.Likely is not null ? LikelyAgain.NotKnown : said.Likely };
     }
 
     /// <summary>A recheck refused across configuration identities (plan 2.10): the two-part sentence of
@@ -77,17 +112,18 @@ public static class AccessRecheck
     }
 
     public const string UseMissing = "This run does not hold the use: its target or its NPC is no longer placed, or its room was not scanned.",
-                        NotRun = "This check was not run again.", AnswerUnread = "This run's own answer for the use holds no result that can be read.";
+                        NotRun = "This check was not run again.", OpenNotKnown = "The way was measured open, and whether that object stands in it is not known.", AnswerUnread = "This run's own answer for the use holds no result that can be read.";
 
     /// <summary>A use that was lost with only likely repairs, by the use itself, whatever warning it is in now: each outcome in its own sentence; what a repair is worth is <paramref name="found"/>'s to say. It is no longer lost only where its way was measured
-    /// open, and no change is said to block it still or to block it no longer, since none was shown to. <paramref name="missing"/>: why there is no later answer for it.</summary>
-    public static RowStatus Likely(AccessRow row, AccessUseResult? now, AccessRepairsFound? found, string? missing = null)
+    /// open, and no change is said to block it still or to block it no longer, since none was shown to. <paramref name="missing"/>: why there is no later answer for it. <paramref name="unknown"/>: that one of the likely changes may be there, and why that is not known.</summary>
+    public static RowStatus Likely(AccessRow row, AccessUseResult? now, AccessRepairsFound? found, string? missing = null, string? unknown = null)
     {
         RowStatus Said(LikelyAgain a, UseStatus use, string words, CauseStatus cause = CauseStatus.NotMeasured) =>
             new(cause, use) { Likely = a, CauseWhy = words, LastFailingStep = use == UseStatus.StillOutOfReach ? now!.Outcome.Step : row.Outcome.Step };
         const string NotKnown = "Whether it is still lost is not known: ";
         if (now is null) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, NotKnown + missing);
         var o = now.Outcome;
+        if (o.Kind == AccessOutcomeKind.Accessible && unknown is not null) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, $"{NotKnown}its way was measured open, and an object that may close it may be there. {unknown}");
         if (o.Kind == AccessOutcomeKind.Accessible) return Said(LikelyAgain.Open, UseStatus.WorksAgain, "No longer lost: its way was measured open. Which change had closed it was never confirmed.");
         if (o.Kind == AccessOutcomeKind.NotAssessed) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, NotKnown + (o.Reason?.Sentence ?? "it was not settled."));
         if (!AccessCauses.IsLoss(now))
@@ -109,14 +145,14 @@ public static class AccessRecheck
     internal static RowStatus Answer(AccessRow row, AccessUseResult? now, AccessRepairsFound? found, string? missing = null, Func<AccessCauseNow>? gone = null)
     {
         if (now is null) missing ??= UseMissing;
-        if (row.LikelyOnly is not null) return Likely(row, now, found, missing);
+        var look = now is not null && gone is not null ? gone() : default;
+        if (row.LikelyOnly is not null) return Likely(row, now, found, missing, look.Beside);
         if (now is null) return new(CauseStatus.NotMeasured, UseStatus.NotMeasured, missing) { LastFailingStep = row.Outcome.Step };
         var o = now.Outcome;
-        var look = row.Cause != AccessIdentity.UnknownCause && gone is not null ? gone() : default;
-        string? looked = look.NotLooked is null ? null : $"Whether the object it had placed is gone was not looked up: {look.NotLooked}.";
+        string? looked = look.Unknown ?? (look.NotLooked is null ? null : $"Whether the object it had placed is gone was not looked up: {look.NotLooked}.");
         // an object that may stand there is not in the way that was measured, so that way shows nothing of it
         if (o.Kind == AccessOutcomeKind.Accessible)
-            return look.Switch ? new(CauseStatus.NotMeasured, UseStatus.NotMeasured, "The way was measured open as if that object were not there.") { CauseWhy = looked, LastFailingStep = row.Outcome.Step } : new(CauseStatus.Cleared, UseStatus.WorksAgain);
+            return (look.Unknown ?? look.Beside) is { } there ? new(CauseStatus.NotMeasured, UseStatus.NotMeasured, OpenNotKnown) { CauseWhy = there, LastFailingStep = row.Outcome.Step } : new(CauseStatus.Cleared, UseStatus.WorksAgain);
         bool settled = o.Kind != AccessOutcomeKind.NotAssessed, lost = AccessCauses.IsLoss(now), past = Passed(row.Use, row.Outcome.Step, o.Step);
         RowStatus As(CauseStatus cause, string? why = null) =>
             new(cause, settled ? UseStatus.StillOutOfReach : UseStatus.NotMeasured, settled ? $"it now stops at {o.Step}" : o.Reason?.Sentence ?? "The scan gives no reason why the use was not measured.")
@@ -124,7 +160,7 @@ public static class AccessRecheck
         bool known = row.Cause != AccessIdentity.UnknownCause;
         var (blocks, likely) = settled && found is not null ? AccessCauses.Standing(found, row.Use.Target, known ? row.Cause : null) : (false, null);
         if (!known) return As(blocks ? CauseStatus.Reclassified : lost ? CauseStatus.StillBlocks : CauseStatus.NotMeasured, row.Unusable is { Count: > 0 } bad ? "In the earlier result, " + string.Join(" Also, ", bad) : null);
-        if (blocks) return As(CauseStatus.StillBlocks, look.Switch ? $"This scan took the object it had placed as there: {look.NotLooked}." : null);
+        if (blocks) return As(CauseStatus.StillBlocks, look.Unknown is { } unknown ? $"This scan took that object as there. {unknown}" : null);
         if (lost && likely is not null) return RowStatus.NotShown(row, likely, UseStatus.StillOutOfReach, $"it now stops at {o.Step}", o.Step);
         // what the earlier scan had shown of the change by itself
         string? alone = row.Likely is null ? null
@@ -137,6 +173,7 @@ public static class AccessRecheck
         if (row.Likely is not null) return As(CauseStatus.NotMeasured, Both(null));
         if (row.OtherUnits.Count > 0) return As(CauseStatus.NotMeasured, Both(open + "the earlier scan showed it to block only together with other changes."));
         if (!past) return As(CauseStatus.NotMeasured, Both(open + "the use is still stopped no further on, and this scan found no repair with this change."));
+        if (look.Unknown is not null) return As(CauseStatus.NotMeasured, Both(open + "the way was measured without knowing whether it stands there."));
         // the use now fails past the step it was lost at, on a way that is shown, and the row's cause alone repaired it: that cause no longer blocks
         return now.WayNotProved is { } held ? As(CauseStatus.NotMeasured, Both(open + held.Sentence)) : As(CauseStatus.Cleared);
 
