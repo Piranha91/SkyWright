@@ -30,6 +30,26 @@ public class AccessSpeaksForTests
 
     static Npc NpcOf(FixturePlugin p, FormKey k) => p.Mod.Npcs.Single(n => n.FormKey == k);
 
+    /// <summary>A chair in a room whose only NPC hangs on a switch that cannot be read is in a room with a placed NPC, as beside one who is there: nothing says that the NPC is not. One who is switched off is
+    /// none.</summary>
+    [Theory]
+    [InlineData("there", AccessEvidenceClass.FurnitureInCellWithActors)]
+    [InlineData("switch not read", AccessEvidenceClass.FurnitureInCellWithActors)]
+    [InlineData("switch not read, opposite", AccessEvidenceClass.FurnitureInCellWithActors)]
+    [InlineData("switched off", AccessEvidenceClass.FurnitureNpcsCouldUse)]
+    public void A_chair_beside_an_npc_whose_switch_cannot_be_read_is_in_a_room_with_a_placed_npc(string how, AccessEvidenceClass wanted)
+    {
+        var f = new AccessFixture("Sfh"); var hall = f.Room("Hall"); var m = f.Master; m.Navmesh(hall, NavShape.Grid(0, 0, 512, 512, 0));
+        var chair = m.Place(hall, f.Chair(), new Vector3(256, 256, 0)); var guest = m.Actor(hall, f.Npc("Guest").Npc, new Vector3(100, 100, 0));
+        var placed = m.Cell(hall).Persistent.Concat(m.Cell(hall).Temporary).OfType<PlacedNpc>().Single(x => x.FormKey == guest.Key);
+        if (how == "switched off") placed.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+        if (how.StartsWith("switch not read", StringComparison.Ordinal)) { placed.EnableParent = new EnableParent { Flags = how.EndsWith("opposite", StringComparison.Ordinal) ? EnableParent.Flag.SetEnableStateToOppositeOfParent : 0 }; placed.EnableParent.Reference.SetTo(new FormKey(m.Key, 0xDEAD)); }
+        using var o = new Opened(f, m); var v = o.Read.ViewOf(hall.Cell, o.Read.Combined);
+        // an unread switch leaves the state the record alone would give, turned round for an opposite one
+        var presence = v.Refs.Single(r => r.Ref.FormKey == guest.Key).Presence; Assert.Equal((how is "there" or "switch not read", how is "there" or "switched off"), (presence.Enabled, presence.Resolved));
+        Assert.Equal(wanted, o.Read.Population(v, o.Read.NamedTargets()).Uses.Single(u => u.Use.Target == chair.Key.ToString() && u.Use.Kind == AccessCheckKind.NpcAccess).Evidence);
+    }
+
     [Fact]
     public void A_use_by_the_rooms_npcs_lists_the_actors_the_records_tie_to_it_with_creatures_and_mannequins_apart()
     {
