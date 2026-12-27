@@ -155,6 +155,17 @@ public sealed class SwitchWordsTests
         Assert.Contains("face", text);
         Assert.Contains("editor", text);
         Assert.Contains("no surface", CheckStatusWords.SurfaceLine([]));
+        // Each reason a pair went unchecked keeps its own words; only a model fault is called incomplete geometry.
+        var mixed = CheckStatusWords.SurfaceLine([a with { Unjudgeable = null, SetAside = null }, b with { Unjudgeable = new Dictionary<string, long> {
+            ["triangle_pair_budget_exhausted"] = 3, ["polygon_piece_budget"] = 2, ["the enable chain could not be resolved"] = 4,
+            ["A: empty_mesh"] = 1, ["2 visible shape(s) have incomplete triangles"] = 6, ["some new reason."] = 7 } }]);
+        Assert.Contains("SkyWright could not check 23 more pairs.", mixed);
+        Assert.Contains("5 were too large to compare within this scan's limits", mixed);
+        Assert.Contains("4 depended on a switch SkyWright could not follow", mixed);
+        Assert.Contains("1 had a model with no surface to compare", mixed);
+        Assert.Contains("6 had incomplete geometry.", mixed);
+        Assert.Contains("7 could not be compared (some new reason).", mixed);
+        Assert.DoesNotContain("incomplete geometry (", mixed);
         var complete = CheckStatusWords.SurfaceLine([a with { Unjudgeable = null, SetAside = null }, b with { Unjudgeable = null }]);
         Assert.Contains("pairs checked", complete);
         Assert.DoesNotContain("could not", complete);
