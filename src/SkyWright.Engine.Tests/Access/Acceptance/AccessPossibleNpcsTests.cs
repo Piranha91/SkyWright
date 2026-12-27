@@ -189,6 +189,32 @@ public class AccessPossibleNpcsTests
         Assert.Empty(wolf.Read.RoomsWhereBodiesDiffer(same.Read)); Assert.Equal([wolf.Room], wolf.Read.RoomsWhereBodiesDiffer(dummy.Read));
     }
 
+    /// <summary>Four placed actors, each from a list of its own, and nobody measured: two lists are named, and the others are counted as lists, with how many of their NPCs stay open. NPCs with a body of their own are
+    /// counted apart from them.</summary>
+    [Theory]
+    [InlineData(4, 0)] [InlineData(4, 2)] [InlineData(1, 4)] [InlineData(3, 0)]
+    public void Lists_that_are_not_named_are_counted_as_lists_and_not_as_npcs(int lists, int people)
+    {
+        using var h = new Hall("Pnj" + lists + people, 150, "ElfRace a0"); var all = new List<LeveledNpc> { h.List };
+        for (int i = 1; i < lists; i++)
+        {
+            var l = h.NewList("List" + i); all.Add(l); for (int k = 0; k <= i; k++) Hall.Add(l, h.Person($"{(i == 3 && k == 0 ? "NordRace" : "ElfRace")} b{i}{k}"));
+            h.M.Actor(h.Room, h.From(h.S.F.Npc("Guard" + i).Npc, l), new Vector3(200 + 40 * i, 200, 0));
+        }
+        for (int i = 0; i < people; i++) h.M.Actor(h.Room, h.Person("ElfRace p" + i), new Vector3(200 + 40 * i, 320, 0));
+        string One(int i) => $"{i + (i == 3 ? 0 : 1)} of the {i + 1} possible NPCs that {h.Words(all[i])} can place (ElfRace male)";
+        var u = h.Use(); Assert.Equal("NotAssessed NpcHeadRoomUnmeasured", Said(u)); string who = u.Outcome.Reason!.Parts["actor"];
+        if (lists == 3) { Assert.Equal($"{One(0)}, {One(1)} or {One(2)}", who); return; }
+        string rest = (lists, people) switch
+        {
+            (4, 0) => "one that 2 other levelled lists can place (6 of their 7 possible NPCs, counted list by list)",
+            (4, 2) => "one of 2 other NPCs or one that 2 other levelled lists can place (6 of their 7 possible NPCs, counted list by list)",
+            _ => "one of 3 other NPCs",
+        };
+        Assert.EndsWith(" or " + rest, who, StringComparison.Ordinal);
+        Assert.StartsWith(One(0) + ", ", who, StringComparison.Ordinal);
+    }
+
     /// <summary>A list in the list, and an NPC whose own body comes from a third list. The third list is reached by two NPCs: that is no circle.</summary>
     [Fact]
     public void A_list_is_followed_through_the_lists_it_names_and_the_lists_its_npcs_take_their_bodies_from()

@@ -91,10 +91,10 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;
         AccessVerdictBand? band = null;
         // every NPC of the use is judged for itself; the reason names each one it stays open for
-        var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band, string Name)>();
+        var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band, AccessOpenFor Name)>();
         foreach (var a in actors)
         {
-            if (a.ListNotRead is not null) { outside.Add((a, NotAssessedCode.NpcListUnread, open, a.Name)); continue; }
+            if (a.ListNotRead is not null) { outside.Add((a, NotAssessedCode.NpcListUnread, open, new(a.Name))); continue; }
             // where a list picks the NPC, every body it can pick is asked about: the way is settled only where all of them settle it alike
             var unmeasured = new List<AccessPossibleBody>(); AccessVerdictBand? first = null; bool unread = false;
             foreach (var one in a.Possible?.Bodies ?? [new AccessPossibleBody(a, [0])])
@@ -105,19 +105,19 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
                 if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) { unmeasured.Add(one); first ??= mine; continue; }
                 band = band is null ? mine : Both(band, mine);
             }
-            if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, a.Name));
-            else if (unmeasured.Count > 0) outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, first!, a.Possible is { } p ? Of(p, unmeasured) : a.Name));
+            if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name)));
+            else if (unmeasured.Count > 0) outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, first!, a.Possible is { } p ? Of(p, unmeasured) : new(a.Name)));
         }
         // lists known to be empty put nobody there
         if (outside.Count == 0) return band is null ? new(open, null, NotAssessedCode.NpcNoneTiedToUse) : new(band, null, null);
         var at = outside[0];
-        return new(at.Band, at.Who, at.Code) { OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Name).Distinct(StringComparer.Ordinal)] };
+        return new(at.Band, at.Who, at.Code) { OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Name).Distinct()] };
 
         // how many of the list's NPCs have a body that was not measured, and which bodies those are
-        static string Of(AccessPossibleNpcs p, List<AccessPossibleBody> not)
+        static AccessOpenFor Of(AccessPossibleNpcs p, List<AccessPossibleBody> not)
         {
             int n = not.SelectMany(b => b.Of).Distinct().Count(); var kinds = not.Select(b => b.Body.Name).Distinct(StringComparer.Ordinal).ToList();
-            return $"{n:N0} of the {p.Npcs:N0} possible NPCs that {p.List} can place ({string.Join(", ", kinds.Take(4))}{(kinds.Count > 4 ? $" and {kinds.Count - 4:N0} more" : "")})";
+            return new($"{n:N0} of the {p.Npcs:N0} possible NPCs that {p.List} can place ({string.Join(", ", kinds.Take(4))}{(kinds.Count > 4 ? $" and {kinds.Count - 4:N0} more" : "")})", n, p.Npcs);
         }
     }
 
@@ -198,8 +198,11 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
 public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor? Outside, NotAssessedCode? Code)
 {
     /// <summary>The names of every NPC of the use the row does not speak for, for the reason of <see cref="Code"/>.</summary>
-    public IReadOnlyList<string> OpenFor { get; init; } = [];
+    public IReadOnlyList<AccessOpenFor> OpenFor { get; init; } = [];
 }
+
+/// <summary>One NPC a head-room row does not speak for, or one levelled list that can place such NPCs: then how many of its possible NPCs (<paramref name="Open"/> of <paramref name="All"/>); 0 of 0 for an NPC.</summary>
+public sealed record AccessOpenFor(string Name, int Open = 0, int All = 0);
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
 public readonly record struct AccessRunPart(int Owner, float Underside, float Top);

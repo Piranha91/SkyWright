@@ -869,7 +869,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // each setup is measured with its own NPCs: a mod may change an NPC's height or scale, or which NPCs the room holds
         var actors = cell is null ? ActorsIn(arm, view, cell, c) : Here(ActorsIn(arm, view, cell, c), view, cell, c);
         _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors);
-        _walkers = actors is { Count: > 0 } ? Names([.. actors.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]) : null;
+        _walkers = actors is { Count: > 0 } ? Names([.. actors.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(n => new AccessOpenFor(n))]) : null;
         var h = AccessNpcWalker.Of(_cal, actors, _head) with { HeadRoomAside = headRoomAside };
         // the room's own starts are the NPCs the order read lists for the use; one it leaves out (a creature, a mannequin) is no start
         _starters = AccessActors.IsToken(use.ActorOrClass) && actors is not null ? actors.Select(a => a.Actor).ToHashSet() : null;
@@ -1975,10 +1975,15 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// <summary>The NPCs the use being measured speaks for, in words; null where none is known.</summary>
     string? _walkers;
 
-    static string Names(IReadOnlyList<string> n) => n.Count switch
+    // up to three by name; of more, two by name and the rest counted, the NPCs apart from the levelled lists. Two lists can hold one NPC, so what the lists can place is counted list by list
+    static string Names(IReadOnlyList<AccessOpenFor> n)
     {
-        1 => n[0], 2 => $"{n[0]} or {n[1]}", 3 => $"{n[0]}, {n[1]} or {n[2]}", _ => $"{n[0]}, {n[1]} or one of {n.Count - 2} other NPCs",
-    };
+        if (n.Count <= 3) return n.Count switch { 1 => n[0].Name, 2 => $"{n[0].Name} or {n[1].Name}", _ => $"{n[0].Name}, {n[1].Name} or {n[2].Name}" };
+        var lists = n.Skip(2).Where(x => x.All > 0).ToList(); int npcs = n.Count - 2 - lists.Count;
+        string one = npcs == 0 ? "" : npcs == 1 ? " or another NPC" : $" or one of {npcs:N0} other NPCs";
+        string listed = lists.Count == 0 ? "" : $" or one that {lists.Count:N0} other levelled list{(lists.Count == 1 ? "" : "s")} can place ({lists.Sum(x => x.Open):N0} of {(lists.Count == 1 ? "its" : "their")} {lists.Sum(x => x.All):N0} possible NPCs{(lists.Count == 1 ? "" : ", counted list by list")})";
+        return $"{n[0].Name}, {n[1].Name}{one}{listed}";
+    }
 
     /// <summary>What the head-room row says for the use being measured (set at the start of each measurement).</summary>
     AccessHeadRoomScope _head = new(new AccessVerdictBand(new AccessBand(null, false, null, false), null, null), null, NotAssessedCode.NpcHeightUnread);
