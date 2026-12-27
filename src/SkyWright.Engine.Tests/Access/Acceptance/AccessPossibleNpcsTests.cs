@@ -56,9 +56,13 @@ public class AccessPossibleNpcsTests
         /// <summary>The uses of the chair, whom each speaks for taken from the order read, and read back from their saved form.</summary>
         public IReadOnlyList<AccessUseResult> Uses(Func<AccessCandidateUse, AccessCandidateUse>? also = null)
         {
-            S.UseHook = u => { var v = AccessActors.IsToken(u.Use.ActorOrClass) && u.SpeaksFor is { } whom ? u with { Actors = [.. whom.Actors.Where(Asked).Select(a => a.ForCheck())] } : u; return also?.Invoke(v) ?? v; };
+            AskAll(also);
             var r = AccessJson.Read<AccessCheckResult>(AccessJson.Write(NpcAccessCheck.Run(S.Input(Cal.Test, [M, Bar]) with { Calibration = HeadRoom.Given(scoped: true) })));
             return [.. r.Uses.Where(x => S.InFocus(x.Use.Target))];
+        }
+        public void AskAll(Func<AccessCandidateUse, AccessCandidateUse>? also = null)
+        {
+            S.UseHook = u => { var v = AccessActors.IsToken(u.Use.ActorOrClass) && u.SpeaksFor is { } whom ? u with { Actors = [.. whom.Actors.Where(Asked).Select(a => a.ForCheck())] } : u; return also?.Invoke(v) ?? v; };
             static bool Asked(AccessSpokenFor a) => a.Kind is not (AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin or AccessSpokenForKind.StartsDead);
         }
         public AccessUseResult Use() => Uses().Single(x => AccessActors.IsToken(x.Use.ActorOrClass));
@@ -107,6 +111,64 @@ public class AccessPossibleNpcsTests
         Assert.Equal("NotAssessed NpcOnlyCreatures", Said(u)); Assert.Equal(1, u.CreaturesNotJudged);
         Assert.Equal($"{all.S.Name(all.Chair)} is not judged: the records read tie only animals or monsters to it. Whether they get to it was not looked at, because this check judges people only.", u.Outcome.Reason!.Sentence);
         Assert.Null(u.Outcome.TiedToNobody);
+    }
+
+    static string Listed(Hall h, string rest) => $"The records name {h.Words()} for {h.S.Name(h.Chair)}. It lists {rest}";
+    static string OneOfThem(Hall h) => $"Which of them is there when the cell loads, and whether that one walks to {h.S.Name(h.Chair)}, is not established.";
+    static string OneBody(Hall h) => $"The game picks one from a levelled list, so which body it has when the cell loads, and whether it then walks to {h.S.Name(h.Chair)}, is not established.";
+    const string Compared = "compared with the bodies the lab measured.";
+
+    /// <summary>A mannequin of a list is said to be one, apart from the animals and monsters.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void A_mannequin_of_a_list_is_called_a_mannequin_and_no_animal_or_monster(bool wolf)
+    {
+        using var h = new Hall("Pnf" + (wolf ? "b" : "a"), 150, wolf ? ["NordRace a", "ManakinRace b", "WolfRace c"] : ["NordRace a", "ManakinRace b"]); var u = h.Use();
+        string Of(int i) => h.Name(h.List.Entries![i].Data!.Reference.FormKey);
+        string animal = wolf ? $"1 of them is an animal or monster, which this check does not judge: {Of(2)}. " : "";
+        Assert.Equal(Listed(h, $"{(wolf ? 3 : 2)} possible NPCs, and the one person's body they can have was {Compared} {animal}1 of them is a mannequin, which this check does not judge: {Of(1)}. {OneOfThem(h)}"),
+                     Assert.Single(u.Covers, x => x.StartsWith("The records name", StringComparison.Ordinal)));
+        Assert.Equal("Accessible", Said(u));
+    }
+
+    /// <summary>One NPC that takes its body from a list of its own: the bodies are alternatives for that one NPC, so none of them is counted as an NPC, and the ones compared are said apart from the kinds left
+    /// out. The room judged and the room read back from its saved result say the same.</summary>
+    [Theory]
+    [InlineData("a person or a wolf")] [InlineData("a person, a wolf or a mannequin")] [InlineData("two persons")] [InlineData("a wolf or a mannequin, beside a person")]
+    public void The_bodies_one_npc_can_have_are_alternatives_and_the_saved_room_says_the_same(string what)
+    {
+        using var h = new Hall("Png" + "abcdefg"[what.Length % 7], float.NaN); var heads = h.NewList("Heads"); var one = h.From(h.Person("NordRace o"), heads); Hall.Add(h.List, one); string name = h.Name(one), said;
+        foreach (var race in what switch { "a person or a wolf" => new[] { "NordRace a", "WolfRace b" }, "a person, a wolf or a mannequin" => ["NordRace a", "WolfRace b", "ManakinRace c"], "two persons" => ["NordRace a", "ElfRace b"], _ => ["WolfRace b", "ManakinRace c"] })
+            Hall.Add(heads, h.Person(race));
+        const string animal = "have the body of an animal or monster, which this check does not judge: ", dummy = "have the body of a mannequin, which this check does not judge: ";
+        switch (what)
+        {
+            case "a person or a wolf": said = $"1 possible NPC, and the one person's body it can have was {Compared} It can also {animal}{name}. {OneBody(h)}"; break;
+            case "a person, a wolf or a mannequin": said = $"1 possible NPC, and the one person's body it can have was {Compared} It can also {animal}{name}. It can also {dummy}{name}. {OneBody(h)}"; break;
+            case "two persons": said = $"1 possible NPC, and each of the 2 different bodies it can have was {Compared} {OneBody(h)}"; break;
+            default: Hall.Add(h.List, h.Person("NordRace p")); said = $"2 possible NPCs, and the one person's body they can have was {Compared} 1 of them can {animal}{name}. 1 of them can {dummy}{name}. {OneOfThem(h)}"; break;
+        }
+        using var store = new AccessSavedRunTests.StoreDir(); h.AskAll();
+        foreach (bool saved in new[] { false, true })
+        {
+            var run = AccessS2ReuseTests.Run(h.S, [h.M, h.Bar], store); Assert.Equal(saved, run.Of(h.Room.Cell.ToString()).Reused);
+            var u = Assert.Single(run.Result.Uses, x => h.S.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+            Assert.Equal(Listed(h, said), Assert.Single(u.Covers, x => x.StartsWith("The records name", StringComparison.Ordinal)));
+        }
+    }
+
+    /// <summary>The same NPCs under the same names, one of them a mannequin where it was a wolf: the words change, so the room is one to judge again.</summary>
+    [Fact]
+    public void A_wolf_that_becomes_a_mannequin_changes_the_rooms_inputs()
+    {
+        static (AccessOrderRead Read, FormKey Room, Hall H) Read(bool mannequin)
+        {
+            var h = new Hall("Pnh", 150, "NordRace a", "WolfRace b"); var other = h.Record(h.Person("ManakinRace z")).Race.FormKey;
+            if (mannequin) h.Record(h.List.Entries![1].Data!.Reference.FormKey).Race.SetTo(other);
+            return (AccessRoomsReadingTests.Open(h.S, [h.M, h.Bar], null).Item2, h.Room.Cell, h);
+        }
+        var wolf = Read(false); var same = Read(false); var dummy = Read(true); using var a = wolf.H; using var b = same.H; using var c = dummy.H;
+        Assert.Empty(wolf.Read.RoomsWhereBodiesDiffer(same.Read)); Assert.Equal([wolf.Room], wolf.Read.RoomsWhereBodiesDiffer(dummy.Read));
     }
 
     /// <summary>A list in the list, and an NPC whose own body comes from a third list. The third list is reached by two NPCs: that is no circle.</summary>

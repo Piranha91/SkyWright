@@ -124,21 +124,41 @@ public sealed record AccessPossibleBody(AccessUseActor Body, IReadOnlyList<int> 
     public override int GetHashCode() => HashCode.Combine(Body, Of.Count);
 }
 
-/// <summary>The NPCs a levelled list can put where one actor is placed: how many there are, each different body among them, and the animals and monsters, whose bodies are not judged. Which of them the game
-/// picks is decided when the room loads, and nothing here says which.</summary>
-public sealed record AccessPossibleNpcs(string List, int Npcs, IReadOnlyList<AccessPossibleBody> Bodies, IReadOnlyList<string> Creatures)
+/// <summary>One NPC of <see cref="AccessPossibleNpcs"/> (its place in the list's order) that can have the body of an animal or monster, or of a mannequin (<paramref name="Kind"/>), which is not judged. It
+/// can have a person's body as well, where it takes its body from a list too.</summary>
+public sealed record AccessPossibleLeftOut(string Name, AccessSpokenForKind Kind, int Of);
+
+/// <summary>The NPCs a levelled list can put where one actor is placed: how many there are, each different body of a person among them, and which of them can have a body that is not judged. Which of them the
+/// game picks is decided when the room loads, and nothing here says which.</summary>
+public sealed record AccessPossibleNpcs(string List, int Npcs, IReadOnlyList<AccessPossibleBody> Bodies, IReadOnlyList<AccessPossibleLeftOut> LeftOut)
 {
-    public bool Equals(AccessPossibleNpcs? o) => o is not null && List == o.List && Npcs == o.Npcs && Bodies.SequenceEqual(o.Bodies) && Creatures.SequenceEqual(o.Creatures);
-    public override int GetHashCode() => HashCode.Combine(List, Npcs, Bodies.Count, Creatures.Count);
+    public bool Equals(AccessPossibleNpcs? o) => o is not null && List == o.List && Npcs == o.Npcs && Bodies.SequenceEqual(o.Bodies) && LeftOut.SequenceEqual(o.LeftOut);
+    public override int GetHashCode() => HashCode.Combine(List, Npcs, Bodies.Count, LeftOut.Count);
 
     /// <summary>What a use says of them: whom the records list and which bodies were compared, and that neither a certain one's being there nor its walk is established.</summary>
     public string Said(string target)
     {
         if (Npcs == 0) return AccessSentences.ListHoldsNoNpc(List, target);
-        string bodies = Bodies.Count == 1 ? (Npcs - Creatures.Count == 1 ? "its body was" : "the one body they share was") : $"each of their {Bodies.Count:N0} different bodies was";
-        string apart = Creatures.Count == 0 ? "" : $" {Creatures.Count:N0} of them {(Creatures.Count == 1 ? "is an animal or monster" : "are animals or monsters")}, which this check does not judge: {string.Join(", ", Creatures.Take(3))}{(Creatures.Count > 3 ? $" and {Creatures.Count - 3:N0} more" : "")}.";
-        return $"The records name {List} for {target}. It lists {Npcs:N0} possible NPC{(Npcs == 1 ? "" : "s")}, and {bodies} compared with the bodies the lab measured.{apart}"
-             + $" Which of them is there when the cell loads, and whether that one walks to {target}, is not established.";
+        bool one = Npcs == 1; string can = one ? "it can have" : "they can have";
+        string bodies = LeftOut.Count > 0 ? (Bodies.Count == 1 ? $"the one person's body {can} was" : $"each of the {Bodies.Count:N0} different people's bodies {can} was")
+            : Bodies.Count == 1 ? (one ? "its body was" : "the one body they share was") : one ? $"each of the {Bodies.Count:N0} different bodies it can have was" : $"each of their {Bodies.Count:N0} different bodies was";
+        // an NPC whose every body is of one kind is of that kind; one that takes its body from a list can have this one or another
+        var person = Bodies.SelectMany(b => b.Of).ToHashSet(); var kinds = LeftOut.ToLookup(x => x.Of, x => x.Kind);
+        string apart = Apart(AccessSpokenForKind.Creature, "is an animal or monster", "are animals or monsters", "an animal or monster") + Apart(AccessSpokenForKind.Mannequin, "is a mannequin", "are mannequins", "a mannequin");
+        string open = one && Bodies.Count + LeftOut.Count > 1 ? $" The game picks one from a levelled list, so which body it has when the cell loads, and whether it then walks to {target}, is not established."
+            : $" Which of them is there when the cell loads, and whether that one walks to {target}, is not established.";
+        return $"The records name {List} for {target}. It lists {Npcs:N0} possible NPC{(one ? "" : "s")}, and {bodies} compared with the bodies the lab measured.{apart}{open}";
+
+        string Apart(AccessSpokenForKind kind, string isOne, string areMany, string body)
+        {
+            var of = LeftOut.Where(x => x.Kind == kind).ToList();
+            var sure = of.Where(x => !person.Contains(x.Of) && kinds[x.Of].Count() == 1).ToList();
+            return Line(sure, sure.Count == 1 ? isOne : areMany)
+                 + Line([.. of.Where(x => !person.Contains(x.Of) && kinds[x.Of].Count() > 1)], $"can have the body of {body}")
+                 + Line([.. of.Where(x => person.Contains(x.Of))], $"can also have the body of {body}");
+        }
+        string Line(List<AccessPossibleLeftOut> which, string what) => which.Count == 0 ? "" : $" {(one ? "It" : $"{which.Count:N0} of them")} {what}, which this check does not judge: "
+            + $"{string.Join(", ", which.Take(3).Select(x => x.Name))}{(which.Count > 3 ? $" and {which.Count - 3:N0} more" : "")}.";
     }
 }
 

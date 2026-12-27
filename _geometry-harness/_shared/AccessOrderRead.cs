@@ -967,7 +967,7 @@ public sealed partial class AccessOrderRead
     string ListName(FormKey k, PluginSet set) => Last(_leveledNpcs.GetValueOrDefault(k), x => x.P, set, out var l) && l.EditorId is { } e ? $"{e} ({k})" : k.ToString();
 
     /// <summary>Every NPC the levelled list <paramref name="list"/> can put where <paramref name="actor"/> stands, through the lists it names: the different bodies among them, each with the NPCs that have
-    /// it, and the creatures and mannequins. Why (one sentence) where one of them was not read: then nothing is said of the others either, since the game may pick that one.</summary>
+    /// it, and the NPCs that can have the body of a creature or mannequin. Why (one sentence) where one of them was not read: then nothing is said of the others either, since the game may pick that one.</summary>
     (AccessPossibleNpcs? Npcs, bool AnyCreature, string? Why) PossibleFrom(PlacedRef actor, FormKey list, AccessActorTie tie, PluginSet set)
     {
         string first = ListName(list, set); int steps = 0;
@@ -1012,7 +1012,7 @@ public sealed partial class AccessOrderRead
         }
         var all = new SortedDictionary<string, FormKey>(StringComparer.Ordinal);
         if (Flat(list, all, [], []) is { } not) return (null, false, not);
-        var bodies = new SortedDictionary<string, (AccessUseActor Body, List<int> Of)>(StringComparer.Ordinal); var apart = new List<string>(); bool creature = false; int i = -1;
+        var bodies = new SortedDictionary<string, (AccessUseActor Body, List<int> Of)>(StringComparer.Ordinal); var apart = new List<AccessPossibleLeftOut>(); int i = -1;
         foreach (var npc in all.Values)
         {
             i++;
@@ -1022,7 +1022,7 @@ public sealed partial class AccessOrderRead
             {
                 var (kind, unread) = KindOf(n, p, k, set);
                 if (kind == AccessSpokenForKind.NotRead) return (null, false, unread!.TrimEnd('.'));
-                if (kind != AccessSpokenForKind.Npc) { creature |= kind == AccessSpokenForKind.Creature; if (NpcName(npc, set) is var name && !apart.Contains(name)) apart.Add(name); continue; }
+                if (kind != AccessSpokenForKind.Npc) { if (new AccessPossibleLeftOut(NpcName(npc, set), kind, i) is var left && !apart.Contains(left)) apart.Add(left); continue; }
                 var h = HeightOf(n, p, k, actor.Scale, set);
                 if (h.NotReadWhy is { } none) return (null, false, none.TrimEnd('.'));
                 var body = new AccessUseActor(actor.FormKey, $"{h.RaceName ?? h.Race!.ToString()} {(n.Female ? "female" : "male")}", h.RaceHeight, h.OwnHeight, actor.Scale, tie)
@@ -1032,7 +1032,7 @@ public sealed partial class AccessOrderRead
                 if (!b.Of.Contains(i)) b.Of.Add(i);
             }
         }
-        return (new AccessPossibleNpcs(first, all.Count, [.. bodies.Values.Select(b => new AccessPossibleBody(b.Body, b.Of))], apart), creature, null);
+        return (new AccessPossibleNpcs(first, all.Count, [.. bodies.Values.Select(b => new AccessPossibleBody(b.Body, b.Of))], [.. apart.OrderBy(x => x.Of).ThenBy(x => x.Kind)]), apart.Any(x => x.Kind == AccessSpokenForKind.Creature), null);
     }
 
     bool IsChild(NpcTraits n, PluginSet set) => Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) && race.Child;
@@ -1040,7 +1040,7 @@ public sealed partial class AccessOrderRead
     string PossibleToken(PlacedRef actor, FormKey list, PluginSet set)
     {
         var (p, _, why) = PossibleFrom(actor, list, AccessActorTie.Placed, set);
-        string text = why ?? FormattableString.Invariant($"{p!.List} {p.Npcs} {string.Join(";", p.Bodies.Select(b => FormattableString.Invariant($"{b.Body.Race} {b.Body.Sex} {b.Body.RaceHeight:R} {b.Body.OwnHeight:R} {b.Body.Body} {string.Join(",", b.Of)}")))} {string.Join(";", p.Creatures)}");
+        string text = why ?? FormattableString.Invariant($"{p!.List} {p.Npcs} {string.Join(";", p.Bodies.Select(b => FormattableString.Invariant($"{b.Body.Race} {b.Body.Sex} {b.Body.RaceHeight:R} {b.Body.OwnHeight:R} {b.Body.Body} {string.Join(",", b.Of)}")))} {string.Join(";", p.LeftOut.Select(x => FormattableString.Invariant($"{x.Kind} {x.Of} {x.Name}")))}");
         return "list " + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
     }
 
