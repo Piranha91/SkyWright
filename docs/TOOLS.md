@@ -5235,6 +5235,7 @@ Modifiers (do not select a separate mode):
 - `--input-shares` — With --check: also count, per judged room, the walking-ground samples whose surroundings differ between the setups.
 - `--inputs-only` — With --check: write inputs.txt (each judged room's inputs in every setup the check builds without an undo set: the combined, the previous and each selected mod on its own) and inputs.md (time and memory) instead of running the check, so two readings can be compared.
 - `--instance` — Mod Organizer instance folder, read only.
+- `--look-past-head-room` — With --check: walk a use that stops where head room was not measured once more with the head room left aside, and say what else stops it. It settles no use and names no repair; off unless given.
 - `--memory-at` — With --check, measurement only: write the memory held before and after each use whose text holds one of the given texts, when the check ends and around the save.
 - `--motion-cache` — With --arm-orders: the folder where each model file's access content (collision, layers, furniture markers) is kept by its hash and the engine build; default SKYWRIGHT_MOTION_CACHE_DIR or the local application data folder.
 - `--no-motion-cache` — With --arm-orders: keep no model access content on disk.

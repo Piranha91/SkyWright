@@ -97,6 +97,7 @@
         "--compare-walks": "With --check: answer each use from the room table and by walking the room, and stop where the two differ.",
         "--every-room-outdoors": "With --check: weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to the target; for comparing the answers.",
         "--memory-at": "With --check, measurement only: write the memory held before and after each use whose text holds one of the given texts, when the check ends and around the save.",
+        "--look-past-head-room": "With --check: walk a use that stops where head room was not measured once more with the head room left aside, and say what else stops it. It settles no use and names no repair; off unless given.",
         "--input-shares": "With --check: also count, per judged room, the walking-ground samples whose surroundings differ between the setups.",
         "--diagnostic-calibration": "With --check: allow --calibration to be a test file; every page of the run is labelled diagnostic: test calibration.",
         "--budget": "With --check: seconds after which the check stops and prints what it did so far; uses not reached are not assessed.",
