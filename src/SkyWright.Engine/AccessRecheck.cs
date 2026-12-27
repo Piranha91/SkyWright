@@ -129,15 +129,17 @@ public static class AccessRecheck
 
     /// <summary>A use that was lost with only likely repairs, by the use itself, whatever warning it is in now: each outcome in its own sentence; what a repair is worth is <paramref name="found"/>'s to say. It is no longer lost only where its way was measured
     /// open, and no change is said to block it still or to block it no longer, since none was shown to. <paramref name="missing"/>: why there is no later answer for it.</summary>
-    public static RowStatus Likely(AccessRow row, AccessUseResult? now, AccessRepairsFound? found, string? missing = null)
+    public static RowStatus Likely(AccessRow row, AccessUseResult? now, AccessRepairsFound? found, string? missing = null, AccessWords? words = null)
     {
-        RowStatus Said(LikelyAgain a, UseStatus use, string words, CauseStatus cause = CauseStatus.NotMeasured) =>
-            new(cause, use) { Likely = a, CauseWhy = words, LastFailingStep = use == UseStatus.StillOutOfReach ? now!.Outcome.Step : row.Outcome.Step };
+        RowStatus Said(LikelyAgain a, UseStatus use, string said, CauseStatus cause = CauseStatus.NotMeasured) =>
+            new(cause, use) { Likely = a, CauseWhy = said, LastFailingStep = use == UseStatus.StillOutOfReach ? now!.Outcome.Step : row.Outcome.Step };
         const string NotKnown = "Whether it is still lost is not known: ";
         if (now is null) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, NotKnown + missing);
         var o = now.Outcome;
         if (o.Kind == AccessOutcomeKind.Accessible) return Said(LikelyAgain.Open, UseStatus.WorksAgain, "No longer lost: its way was measured open. Which change had closed it was never confirmed.");
         if (o.Kind == AccessOutcomeKind.NotAssessed) return Said(LikelyAgain.NotKnown, UseStatus.NotMeasured, NotKnown + (o.Reason?.Sentence ?? "it was not settled."));
+        // the object itself changed, as for a use with a proved cause: that says nothing of what had closed its way
+        if (Changed(row, now, words) is { } changed) return Said(LikelyAgain.Gone, UseStatus.NoLongerPresent, NeverConfirmed) with { UseWhy = changed };
         if (!AccessCauses.IsLoss(now))
             return Said(LikelyAgain.OtherOutcome, o.Kind == AccessOutcomeKind.StateChanged ? UseStatus.NotMeasured : UseStatus.StillOutOfReach,
                         "It is not counted as lost to these mods now, and its way was not measured open: " + (o.Words(row.Use.Target) ?? $"{o.Kind}{(o.Mod is null ? "" : " by " + o.Mod)}."));
@@ -152,16 +154,23 @@ public static class AccessRecheck
                     + string.Join(" Or ", likely.Select(r => AccessRepairWords.Unconfirmed(r.Units, r.Unknown!, row.Use.Target, AccessRepairWords.Name))));
     }
 
+    /// <summary>What is said of the changes beside a use that was lost with only likely repairs and is gone now.</summary>
+    internal const string NeverConfirmed = "Which change had closed its way was never confirmed.";
+
+    /// <summary>How a mod changed the object itself, where that is what the later scan found; null: it found something else, or does not say what.</summary>
+    static string? Changed(AccessRow row, AccessUseResult now, AccessWords? words) =>
+        now.Outcome.Kind != AccessOutcomeKind.StateChanged ? null : words is null ? now.Outcome.Words(row.Use.Target) : words.NotLost(now);
+
     /// <summary>What a later scan says of an earlier row: the one rule, whoever asks. <paramref name="now"/> null: the scan holds no such use, and <paramref name="missing"/> says why. <paramref name="gone"/>
     /// looks up whether the object the cause had placed is no longer in its room, or says why it could not; null: nobody could look. <paramref name="words"/>: the modder's names, where the caller has them.</summary>
     internal static RowStatus Answer(AccessRow row, AccessUseResult? now, AccessRepairsFound? found, string? missing = null, Func<AccessCauseNow>? gone = null, AccessWords? words = null)
     {
         if (now is null) missing ??= UseMissing;
-        if (row.LikelyOnly is not null) return Likely(row, now, found, missing);
+        if (row.LikelyOnly is not null) return Likely(row, now, found, missing, words);
         if (now is null) return new(CauseStatus.NotMeasured, UseStatus.NotMeasured, missing) { LastFailingStep = row.Outcome.Step };
         var o = now.Outcome;
         // the object itself changed: no change is credited with clearing the way
-        if (o.Kind == AccessOutcomeKind.StateChanged && (words is null ? o.Words(row.Use.Target) : words.NotLost(now)) is { } changed)
+        if (Changed(row, now, words) is { } changed)
             return new(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, changed) { LastFailingStep = row.Outcome.Step };
         var look = row.Cause != AccessIdentity.UnknownCause && gone is not null ? gone() : default;
         string? looked = look.NotLooked is null ? null : $"Whether the object it had placed is gone was not looked up: {look.NotLooked}.";
@@ -234,12 +243,13 @@ public static class AccessRecheck
             LikelyAgain.NoneNow => "still lost, no likely repair found now",
             LikelyAgain.AnotherNow => "still lost, another repair likely now",
             LikelyAgain.Open => "no longer lost",
+            LikelyAgain.Gone => "no longer there to use in the same way",
             LikelyAgain.OtherOutcome => "not counted as lost to these mods now, and not measured open",
             _ => "not known whether still lost",
         };
-        string words = string.Join("; ", said.GroupBy(x => x.S.Likely ?? LikelyAgain.NotKnown).OrderBy(g => g.Key)
+        string words = string.Join("; ", said.GroupBy(x => x.S.Use == UseStatus.NoLongerPresent ? LikelyAgain.Gone : x.S.Likely ?? LikelyAgain.NotKnown).OrderBy(g => g.Key)
             .Select(g => $"{g.Count()} {Phrase(g.Key)}: {text.Listed(g.Select(x => x.Row))}")) + ".";
-        return new WarningRecheck(f.FindingId, false, Uses(UseStatus.WorksAgain), Uses(UseStatus.StillOutOfReach), Uses(UseStatus.NotMeasured), words);
+        return new WarningRecheck(f.FindingId, false, Uses(UseStatus.WorksAgain), Uses(UseStatus.StillOutOfReach), Uses(UseStatus.NotMeasured), words) { UsesGone = Uses(UseStatus.NoLongerPresent) };
     }
 
     /// <summary>One earlier warning: cleared only when every member row's cause is measured cleared; its members' uses counted

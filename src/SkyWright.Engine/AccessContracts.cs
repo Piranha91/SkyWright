@@ -1217,7 +1217,9 @@ public enum UseStatus
     NoLongerPresent,
 }
 /// <summary>What a later scan says of a use that was lost with only likely repairs.</summary>
-public enum LikelyAgain { StillUnconfirmed, NowProved, NoneNow, AnotherNow, Unusable, Open, NotKnown, OtherOutcome }
+public enum LikelyAgain { StillUnconfirmed, NowProved, NoneNow, AnotherNow, Unusable, Open, NotKnown, OtherOutcome,
+    /// <summary>The object is no longer there in the same way, with the proof in <see cref="RowStatus.UseWhy"/>.</summary>
+    Gone }
 public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy = null)
 {
     /// <summary>For a use that was lost with only likely repairs: which of the outcomes <see cref="CauseWhy"/> says.</summary>

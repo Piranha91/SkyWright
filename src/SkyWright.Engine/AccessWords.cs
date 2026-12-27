@@ -406,7 +406,7 @@ public sealed class AccessWords
     {
         string place = At(row.Use, row.Cell), at = sayWho ? $"{Who(row.Use)} at {place}" : place, before = Now(row.Use, row.Cell, row.Outcome.Step);
         // a use lost with only likely repairs has one sentence for each outcome of its own, and no change is said to have blocked it
-        if (status.Likely is not null && status.CauseWhy is { Length: > 0 } itsOwn) return $"{Cap(at)}: {Sentence(itsOwn)}";
+        if (status.Likely is not null && state != AccessMemberState.NoLongerPresent && status.CauseWhy is { Length: > 0 } itsOwn) return $"{Cap(at)}: {Sentence(itsOwn)}";
         // what is not known of the earlier change, beside what is known of the interaction
         string cause = status.CauseWhy is { Length: > 0 } open ? " " + Sentence(open) : "";
         switch (state)
@@ -416,7 +416,7 @@ public sealed class AccessWords
                 string today = now is null ? status.UseWhy is { Length: > 0 } w ? Sentence(w) : before : Now(row.Use, row.Cell, now.Step);
                 return status.Cause == CauseStatus.Cleared ? $"The earlier change no longer blocks {at}, but another one does: {today}{cause}"
                      : today == before ? $"Still blocked: {before}{cause}" : $"Still blocked, now at another step: {today} Before: {before}{cause}";
-            case AccessMemberState.NoLongerPresent: return $"{Cap(place)} is {(sayWho ? $"no longer there for {Who(row.Use)} to use" : "no longer there to use")} in the same way: {Sentence(status.UseWhy!)}";
+            case AccessMemberState.NoLongerPresent: return $"{Cap(place)} is {(sayWho ? $"no longer there for {Who(row.Use)} to use" : "no longer there to use")} in the same way: {Sentence(status.UseWhy!)}{(row.LikelyOnly is null ? "" : " " + AccessRecheck.NeverConfirmed)}";
             case AccessMemberState.MissingFromLaterScan: return $"The later scan holds no result for {at}, which does not show that its approach was cleared.{(otherPackage ? " " + AccessRecheck.OtherPackage : "")}";
             default:
                 string cleared = status.Cause == CauseStatus.Cleared ? "The earlier change no longer blocks it. " : "";

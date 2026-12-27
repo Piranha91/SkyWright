@@ -101,6 +101,33 @@ public class AccessMemberTests
         Assert.Equal((cleared, said), (w.Cleared, w.Words));
     }
 
+    /// <summary>A chair a mod switched off is gone with proof whether its earlier cause was proved or only likely, and whether the later scan measured that or saved it as its own answer; without the proof it is open. No case
+    /// clears or confirms the cause.</summary>
+    [Theory]
+    [InlineData(false, "measured", "Narrow Halls' navmesh edit is not shown to block this interaction now. Noble Chair in Dengeir's Hall is no longer there to use in the same way: Narrow Halls switches Noble Chair in Dengeir's Hall off or changes what switches it on, so this is not a blocked approach.",
+                "Noble Chair in Dengeir's Hall is no longer there to use in the same way: Narrow Halls switches Noble Chair in Dengeir's Hall off or changes what switches it on, so this is not a blocked approach.")]
+    [InlineData(true, "measured", "1 no longer there to use in the same way: Noble Chair in Dengeir's Hall for NPCs.",
+                "Noble Chair in Dengeir's Hall is no longer there to use in the same way: Narrow Halls switches Noble Chair in Dengeir's Hall off or changes what switches it on, so this is not a blocked approach. Which change had closed its way was never confirmed.")]
+    [InlineData(false, "saved", "Narrow Halls' navmesh edit is not shown to block this interaction now. Noble Chair in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the chair.",
+                "Noble Chair in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the chair.")]
+    [InlineData(true, "saved", "1 no longer there to use in the same way: Noble Chair in Dengeir's Hall for NPCs.",
+                "Noble Chair in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the chair. Which change had closed its way was never confirmed.")]
+    [InlineData(false, "saved without proof", "Narrow Halls' navmesh edit may still block this interaction. Noble Chair in Dengeir's Hall was not measured to the end this time. This run's own answer for the use holds no result that can be read.",
+                "Noble Chair in Dengeir's Hall was not measured to the end this time. This run's own answer for the use holds no result that can be read.")]
+    [InlineData(true, "saved without proof", "1 not known whether still lost: Noble Chair in Dengeir's Hall for NPCs.",
+                "Noble Chair in Dengeir's Hall: Whether it is still lost is not known: This run's own answer for the use holds no result that can be read.")]
+    public void A_chair_that_is_gone_with_proof_is_counted_so_whether_its_cause_was_proved_or_only_likely(bool likely, string how, string warning, string member)
+    {
+        var before = AccessJoin.Join(Receipt(Npcs().Lost(Chair, likely ? new Rep([Hall], Likely: true) : R(Hall)).Build()), Receipt(Players().Build()), [], AccessWordsTests.Names);
+        var row = Assert.Single(before.Rows); Assert.Equal(likely, row.LikelyOnly is not null);
+        var after = how == "measured" ? Npcs().Use(new AccessUseResult(Chair, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Strip.esp"), [], [], [], null, "test", [])).Build()
+                                      : Npcs().Build([row with { Status = new RowStatus(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, how == "saved" ? "Strip.esp deletes the chair" : null) }]);
+        var r = AccessJson.Read<AccessRecheckResult>(AccessJson.Write(AccessRecheck.Of(before, after, null, AccessWordsTests.Names))); var w = Assert.Single(r.Warnings); var m = Assert.Single(r.Members); bool gone = how != "saved without proof";
+        Assert.Equal((false, 0, 0, gone ? 0 : 1, gone ? 1 : 0), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured, w.UsesGone));
+        Assert.Equal((CauseStatus.NotMeasured, gone ? UseStatus.NoLongerPresent : UseStatus.NotMeasured), (Assert.Single(r.Rows).Value.Cause, Assert.Single(r.Rows).Value.Use));
+        Assert.Equal(warning, w.Words); Assert.Equal(member, m.Words);
+    }
+
     /// <summary>Two chairs the one edit had blocked, both blocked now, only the first shown to be by that edit: the warning says the edit is proved for one and open for the other, and gives both reasons.</summary>
     [Fact]
     public void A_later_failure_that_does_not_show_the_earlier_change_is_counted_apart_from_a_proved_one()
