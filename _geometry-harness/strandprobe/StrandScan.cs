@@ -219,7 +219,8 @@ static class StrandScan
             {
                 var result = StrandedRule.BeforeClearance(trigger, dw, dow, shape.Unread);
                 res.Rechecked[k.ToString()] = result is { State: StrandedState.NoRow, Reason: StrandedRule.WithinReach }
-                    ? (PhysicalState.Gone, StrandedRule.WithinReach)
+                    ? StrandedRule.ClearlyWithinReach(trigger, dw) ? (PhysicalState.Gone, StrandedRule.WithinReach)
+                        : (PhysicalState.Unmeasured, StrandedRule.NearReach(dw))
                     : (PhysicalState.Unmeasured, shape.Unread ?? (dw.Distance is null ? dw.Reason : null)
                        ?? excluded ?? "The measurements did not establish that this object is within reach.");
             }
