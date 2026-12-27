@@ -210,7 +210,7 @@ sealed partial class NpcAccessRun
         IReadOnlyList<NpcWalkEnd> walks = []; IReadOnlyList<NpcStartObstacle> starts = [];
         try
         {
-            if (o.Kind == AccessOutcomeKind.Accessible) worksBefore = Measure(before, c) is { Unbuilt: null, Absent: null, Strict.Failed: null };
+            if (o.Kind == AccessOutcomeKind.Accessible) worksBefore = Proved(before, c) is { Unbuilt: null, Absent: null, Strict.Failed: null };
             if (o.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.AlreadyOutOfReachBefore or AccessOutcomeKind.OutOfReachWithItsMastersAlone or AccessOutcomeKind.AlreadyOutOfReachWithoutOtherMod
                 // a named NPC whose way into the room was not found: the use is not settled, and what was measured of the way, its start and
                 // each door it came to in each setup, is kept beside that
@@ -401,8 +401,8 @@ sealed partial class NpcAccessRun
     /// there otherwise than by head room, or, where none does, those on the lines to the walking ground under the start.</summary>
     IReadOnlyList<NpcStartObstacle> StartObstacles(string arm, AccessCandidateUse c)
     {
-        var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, c.Actors);
-        var h = AccessNpcWalker.Of(_cal, c.Actors, head);
+        var head = AccessNpcBody.HeadRoomSpeaksFor(_cal, Judged(c));
+        var h = AccessNpcWalker.Of(_cal, Judged(c), head);
         if (Arm(arm).View is not { } view) return [];
         var list = new List<NpcStartObstacle>();
         if (!AccessActors.IsToken(c.Use.ActorOrClass))

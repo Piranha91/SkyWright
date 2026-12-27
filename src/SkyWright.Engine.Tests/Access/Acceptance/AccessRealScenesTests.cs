@@ -299,6 +299,38 @@ public partial class AccessRealScenesTests
         Assert.Equal(rows[0], rows[1]);
     }
 
+    /// <summary>The room's own row counts an NPC whose enable chain cannot be read to its end as not read and never as an NPC the use speaks for,
+    /// in the hand-filled source as in the real one; the same NPC with a chain that is read is counted as one. </summary>
+    [Theory]
+    [InlineData(true, "1 not read 0")]
+    [InlineData(false, "0 not read 1")]
+    public void The_rooms_own_row_counts_an_npc_whose_presence_is_not_read_as_not_read(bool read, string counts)
+    {
+        var (s, hall, chairs, strip) = StrandedHall.Build();
+        using var _s = s;
+        var m = s.F.Master;
+        var human = new Keyword(m.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" }; m.Mod.Keywords.Add(human);
+        var race = new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "SomeRace", Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(1, 1), Keywords = [new FormLink<IKeywordGetter>(human.FormKey)] };
+        m.Mod.Races.Add(race);
+        var (npc, _) = s.F.Npc("Sitter", chairs[1]);
+        m.Mod.Npcs.Single(n => n.FormKey == npc).Race.SetTo(race.FormKey);
+        var actor = m.Actor(hall, npc, new Vector3(200, 256, 0));
+        if (!read)
+        {
+            var to = new EnableParent(); to.Reference.SetTo(new FormKey(m.Key, 0xDEAD));
+            m.Cell(hall).Temporary.Concat(m.Cell(hall).Persistent).OfType<PlacedNpc>().Single(r => r.FormKey == actor.Key).EnableParent = to;
+        }
+        var (fixture, real, _, _) = Inputs(s, [m, strip]);
+        string Row(AccessCheckInput input)
+        {
+            var rows = NpcAccessCheck.Run(input).Uses.Where(u => u.Use.ActorOrClass == AccessActors.NpcsInRoom && u.Cell == hall.Cell.ToString()).ToList();
+            Assert.NotEmpty(rows);
+            return string.Join(" / ", rows.Select(u => $"{u.SpeaksFor} not read {u.SpeaksForNotRead}").Distinct());
+        }
+        Assert.Equal("real " + counts, "real " + Row(real));
+        Assert.Equal("fixture " + counts, "fixture " + Row(fixture));
+    }
+
     /// <summary>A use listed in the combined setup is measured in the earlier one too: there it speaks for the NPCs as the earlier
     /// setup has them (their race's height, their own height, their scale), whether the room's NPCs use it or it is named for one.</summary>
     [Fact]

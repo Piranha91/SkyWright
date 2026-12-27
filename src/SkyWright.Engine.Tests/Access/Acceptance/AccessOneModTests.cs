@@ -142,10 +142,16 @@ public class AccessOneModTests
         else other.Solid(hall, new Vector3(544, 128, 0), new Vector3(65, 256, 184));
         var closes = part.EndsWith("needed", StringComparison.Ordinal) ? s.F.Plugin("Closes", s.F.Master, other) : s.F.Plugin("Closes");
         bool half = part.StartsWith("the way", StringComparison.Ordinal);
-        s.L(closes.Solid(hall, new Vector3(544, half ? 384 : 256, 0), new Vector3(65, half ? 256 : 512, 184)), "wardrobe");
+        var wardrobe = s.L(closes.Solid(hall, new Vector3(544, half ? 384 : 256, 0), new Vector3(65, half ? 256 : 512, 184)), "wardrobe");
         var run = s.Run(Cal.Test, [s.F.Master, other, closes]);
         Assert.Equal(AccessOutcomeKind.Lost, Of(run, chair).Outcome.Kind);
         Assert.Contains(run.Join.Warnings, w => w.Impacts.Any(i => i.Use.Kind == AccessCheckKind.NpcAccess));
+        // with the other mod's half put back the wardrobe stands on a short way and the way round it is open: whether that mod has a part in it is not known, and the loss says so
+        Assert.Equal(part.EndsWith("needed", StringComparison.Ordinal) ? $"Whether {s.Name(chair)} would be out of reach without the changes of {other.FileName} is not known. With only the changes of {closes.FileName}: "
+                         + NotAssessedReason.Of(NotAssessedCode.NpcWayRoundUnmeasured, ("object", s.Name(wardrobe)), ("mod", closes.FileName), ("target", s.Name(chair))).Sentence : null,
+                     Of(run, chair).Outcome.Words(s.Name(chair)));
+        // and so does its warning
+        Assert.All(run.Join.Warnings.SelectMany(w => w.Impacts).Where(i => i.Use.Equals(Of(run, chair).Use)), i => Assert.Equal(Of(run, chair).Outcome.Note, i.Outcome.Note));
         if (part.EndsWith("needed", StringComparison.Ordinal)) Assert.All(Of(run, chair).Repairs, r => Assert.All(r.Units, u => Assert.Equal(closes.FileName, u.Plugin)));
     }
 

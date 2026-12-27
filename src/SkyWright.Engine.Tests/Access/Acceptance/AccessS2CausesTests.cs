@@ -38,7 +38,8 @@ public class AccessS2CausesTests
         var a = s.F.Plugin("A"); s.L(a.Solid(hall, new Vector3(416, 448, 0), new Vector3(32, 128, 256)), "box A");
         var b = s.F.Plugin("B"); s.F.OverrideStatic(b, postB, "PostBWide", wide);
         var c = s.F.Plugin("C"); s.F.OverrideStatic(c, postC, "PostCWide", wide);
-        Assert.Equal(Expected("npc", Block(LossBeforeMod.Npc, "repairs [post B + post C] Proved")),
+        // after output (turn 20): with the posts alone thin again box A still stands on a short way, the one by the north gap
+        Assert.Equal(Expected("npc", Block(LossBeforeMod.Npc, "repairs [post B + post C + box A] Proved or [post B + post C] Likely")),
                      LossBeforeMod.NpcUses(s, [m, a, b, c], Part.Repairs));
     }
 
@@ -76,7 +77,8 @@ public class AccessS2CausesTests
         s.L(ledge.Floor(hall, 512, 0, 704, 128, 0, 8), "ledge");
         ledge.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 704 && y > 128 && y < 384));
         var rail = s.F.Plugin("Rail", m, ledge); s.L(rail.Solid(hall, new Vector3(608, 64, 0), new Vector3(192, 128, 256)), "rail");
-        Assert.Equal(Expected("npc", Block(LossBeforeMod.Npc, "repairs [closing box] Proved or [rail] Proved", "needed none")),
+        // after output (turn 20): with the rail alone gone the closing box still stands on a short way, the one over the plank
+        Assert.Equal(Expected("npc", Block(LossBeforeMod.Npc, "repairs [closing box] Proved or [rail] Likely", "needed none")),
                      LossBeforeMod.NpcUses(s, [m, close, ledge, rail], Part.Repairs | Part.Needed));
     }
 
@@ -143,7 +145,7 @@ public class AccessS2CausesTests
         IReadOnlyList<FixturePlugin> order = [s.F.Master, north, south, edit, crates];
         var narrowed = NpcAccessCheck.Run(s.Input(Cal.Test, order));
         var unfiltered = NpcAccessCheck.Run(s.Input(Cal.Test, order) with { UnfilteredCauseSearch = true });
-        var expected = Expected("npc", Block(LossBeforeMod.Npc, "outcome Lost at OnTheWay", "repairs [north box] Proved or [south box] Proved"));
+        var expected = Expected("npc", Block(LossBeforeMod.Npc, "outcome Lost at OnTheWay", "repairs [north box] Proved or [south box] Likely"));   // after output (turn 20): the north box then still stands on a short way
         Assert.Equal("narrowed\n" + expected + "unfiltered\n" + expected,
                      "narrowed\n" + Uses(s, narrowed, Part.Outcome | Part.Repairs) + "unfiltered\n" + Uses(s, unfiltered, Part.Outcome | Part.Repairs));
     }

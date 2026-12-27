@@ -11,7 +11,7 @@ public class AccessCausesTests
     static readonly RepairUnit Hall = Nav("000D01"), Cupboard = Ref("000B07", "Cupboard.esp"), BoxA = Ref("000B01"), BoxB = Ref("000B02"), BoxC = Ref("000B03");
     static AccessUse Chair(int i) => Npc($"000A{i:00}");
 
-    static AccessFindings Group(params AccessCheckResult[] results) => AccessCauses.Findings(results);
+    static AccessFindings Group(params AccessCheckResult[] results) { var f = AccessCauses.Findings(results); LossPlaces.Check(f, results); return f; }
 
     [Fact]
     public void One_unit_in_every_verified_repair_of_20_uses_is_one_finding_with_20_impacts()
@@ -83,6 +83,8 @@ public class AccessCausesTests
         Assert.Equal(2, f.Findings.Count);
         Assert.All(f.Findings, x => Assert.Empty(x.RefersTo));
         Assert.All(f.Findings, x => Assert.Equal(2, Assert.Single(x.Impacts).ListedUnder));
+        // listed twice, counted once
+        Assert.Equal((1, 0, 0), LossPlaces.Check(f, Npcs().Lost(Chair(1), new Rep([BoxA, BoxB], Needed: [BoxA, BoxB])).Build()));
     }
 
     [Fact]
@@ -277,10 +279,12 @@ public class AccessCausesTests
     [Fact]
     public void A_lead_never_forms_or_absorbs_a_finding()
     {
-        // chair02's only repair of box A is likely: it stays a row with cause unknown, not an impact of box A's proven warning
+        // chair02's only repair of box A is likely: its row keeps the cause unknown and it is no impact of box A's proven warning; after output (turn 20): chairs 02 and 03 have warnings of their own that name
+        // nothing as proved
         var f = Group(Npcs().Lost(Chair(1), R(BoxA)).Lost(Chair(2), new Rep([BoxA], Likely: true)).Lost(Chair(3), new Rep([BoxB], Likely: true)).Build());
-        var w = Assert.Single(f.Findings);
-        Assert.Equal(Chair(1), Assert.Single(w.Impacts).Use);
+        var w = Assert.Single(f.Findings, x => x.Shape != FindingShape.LikelyOnly);
+        Assert.Equal(Chair(1), Assert.Single(w.Impacts).Use); Assert.Null(w.LikelyRepairs);
+        Assert.Equal([Chair(2).Target, Chair(3).Target], f.Findings.Where(x => x.Shape == FindingShape.LikelyOnly).Select(x => Assert.Single(x.Impacts).Use.Target).Order(StringComparer.Ordinal));
         Assert.Equal(2, f.Rows.Count(r => r.Cause == AccessIdentity.UnknownCause));
     }
 

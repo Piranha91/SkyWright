@@ -126,21 +126,23 @@ public class AccessFurtherGeometryTests
     /// a slit from <paramref name="south"/> below that middle to <paramref name="north"/> above it, at <paramref name="x"/>. The samples of the walk
     /// stand at x 536 and 552. The answer for the chair is read with the seat's rows settled and the opening row holding the lab's two ends, so that
     /// only the walk decides; the answer for the idle marker is read under the shipped file, which holds nothing open at a marker but the walk.</summary>
-    internal static AccessUseResult PastASheet(float x, float south, float north, bool marker, out Scene scene, out FixtureRef sheet, AccessCalibration? cal = null, float cy = 280)
+    internal static AccessUseResult PastASheet(float x, float south, float north, bool marker, out Scene scene, out FixtureRef sheet, AccessCalibration? cal = null, float cy = 280,
+                                                bool waysRound = false, float? useY = null, float guestY = 256, Action<AccessNpcGround>? built = null)
     {
         var s = scene = new Scene("Af9");
         var hall = s.BuildHall(omitNav: (px, py) => px > 512 && px < 576 && MathF.Abs(py - cy) > 64);
         s.F.Master.Wall(hall, new Vector2(544, 0), new Vector2(544, cy - 64));
         s.F.Master.Wall(hall, new Vector2(544, cy + 64), new Vector2(544, Scene.HallY));
-        var use = marker ? s.L(s.F.Master.Place(hall, s.F.IdleMarker("Idle"), new Vector3(960, 440, 0)), "idle01") : s.Chairs(hall, 1, 960, 960, 440)[0];
-        if (marker) s.L(s.F.Master.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
+        var use = marker ? s.L(s.F.Master.Place(hall, s.F.IdleMarker("Idle"), new Vector3(960, useY ?? 440, 0)), "idle01") : s.Chairs(hall, 1, 960, 960, useY ?? 440)[0];
+        if (marker) s.L(s.F.Master.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, guestY, 0)), "guest");
         s.Focus(use);
         var boxes = new List<FixtureBox> { new(new(-0.5f, -64, 0), new(0.5f, -south, 256), AccessFixture.Static) };
         if (north < 64) boxes.Add(new(new(-0.5f, north, 0), new(0.5f, 64, 256), AccessFixture.Static));
         var p = s.F.Plugin("Sheet");
         sheet = s.L(p.Place(hall, s.F.StaticOf("Sheet", new FixtureMesh(boxes, [])), new Vector3(x, cy, 0)), "sheet");
-        var run = marker ? s.Run(Half.Npc, Cal.Shipped, [s.F.Master, p])
-            : s.Run(Half.Npc, cal is null ? Cal.Test : Cal.Shipped, [s.F.Master, p], calibration: cal ?? BodyRows.With((AccessBehaviours.NpcCorridorGap, 48, 44)));
+        var how = new NpcAccessOptions { WaysRound = waysRound, GroundBuilt = built };
+        var run = marker ? s.Run(Half.Npc, Cal.Shipped, [s.F.Master, p], npcOptions: how)
+            : s.Run(Half.Npc, cal is null ? Cal.Test : Cal.Shipped, [s.F.Master, p], calibration: cal ?? BodyRows.With((AccessBehaviours.NpcCorridorGap, 48, 44)), npcOptions: how);
         return Assert.Single(run.Npc.Uses, u => s.InFocus(u.Use.Target) && u.Use.OriginOrPackage is null);
     }
 
@@ -191,6 +193,45 @@ public class AccessFurtherGeometryTests
         var others = new List<string>(); var clear = Clear(50, 264, others);
         Assert.Equal(["chair 543.5", "chair 544", "marker 543.5", "marker 544"], clear);
         Assert.All(others, o => Assert.Contains(": NotAssessed ", o));
+    }
+
+    /// <summary>The same 22 slits the body gets through, asked with the ways themselves. In every one the way that was there before bends at the corner of the navmesh beyond the doorway (648, 328) and meets
+    /// the sheet north of the slit (at y 310 to 316, the slit ending at 305 or 289), and the way left bends into the slit: whether an NPC steers there was not measured, so none is called clear.</summary>
+    [Theory]
+    [InlineData(280f)] [InlineData(264f)]
+    public void A_slit_beside_the_way_that_was_there_is_not_called_clear(float cy)
+    {
+        var said = new List<string>(); int cases = 0;
+        foreach (bool marker in new[] { false, true })
+            foreach (float x in cy == 280 ? AlongALeg : [543.5f, 544])
+            {
+                AccessNpcGround? now = null;
+                var u = PastASheet(x, 25, 25, marker, out var s, out var sheet, cy: cy, waysRound: true, built: g => now ??= g); using var _s = s; cases++;
+                Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcWayRoundUnmeasured, s.Name(sheet)), (u.Outcome.Kind, u.Outcome.Reason!.Code, u.Outcome.Reason.Parts["object"]));
+                foreach (var from in marker ? [new Vector3(200, 256, 0), new(64, 256, 0)] : new[] { new Vector3(64, 256, 0) })
+                {
+                    var way = now!.ShortWays(from, new Vector3(960, marker ? 440 : 416, 0), null).First();
+                    int i = Enumerable.Range(1, way.Count - 1).First(i => way[i].X >= x);
+                    float y = way[i - 1].Y + (way[i].Y - way[i - 1].Y) * (x - way[i - 1].X) / (way[i].X - way[i - 1].X);
+                    said.Add(FormattableString.Invariant($"{(marker ? "marker" : "chair")} {x} from {from.X}: {string.Join(" > ", way.Select(p => FormattableString.Invariant($"{p.X:0},{p.Y:0}")))} meets the sheet at y {y:0.0}{(y > cy - 25 && y < cy + 25 ? " IN THE SLIT" : "")}"));
+                }
+            }
+        Assert.Equal(cy == 280 ? 18 : 4, cases);
+        if (Environment.GetEnvironmentVariable("ACCESS_TRACE_TO") is { Length: > 0 } to) File.AppendAllLines(to, said.Select(l => $"slit y {cy} {l}"));
+        Assert.DoesNotContain(said, l => l.EndsWith("IN THE SLIT", StringComparison.Ordinal));
+    }
+
+    /// <summary>The control: with the NPC and the use both level with the slit's middle the straight way goes through it, before and now, and nothing is taken away.</summary>
+    [Fact]
+    public void A_slit_on_the_straight_way_is_called_clear()
+    {
+        var others = new List<string>();
+        foreach (float x in AlongALeg)
+        {
+            var u = PastASheet(x, 25, 25, true, out var s, out _, waysRound: true, useY: 280, guestY: 280); using var _s = s;
+            if (u.Outcome.Kind != AccessOutcomeKind.Accessible) others.Add($"{x}: {u.Outcome.Reason}");
+        }
+        Assert.True(others.Count == 0, string.Join(" | ", others));
     }
 
     /// <summary>A guest whose way to an idle marker starts with a leg of 128 u inside one large navmesh triangle, and an object 2 u thick across the whole
@@ -685,8 +726,11 @@ public class AccessFurtherAttributionTests
         var p = s.F.Plugin("Barricade");
         for (int i = 0; i < 3; i++) s.L(p.Solid(hall, new Vector3(544, 192 + 64 * i, 0), new Vector3(32, 64, 256)), $"piece {i + 1}");
         var run = s.Run(half, Cal.Test, [s.F.Master, p]);
+        // after output (turn 20): two of the pieces are alternatives that are likely and not proved, because the piece on the shorter way then still stands there
+        var use = run.Npc!.Uses.Single(u => s.Sub(u.Use.Target) == "chair01");
+        Assert.Equal("piece 1 Likely NpcWayRoundUnmeasured, piece 2 Likely NpcWayRoundUnmeasured, piece 3 Proved", string.Join(", ", use.Repairs.Select(r => $"{s.Sub(r.Combination)} {r.Strength} {r.Unknown?.Code}".Trim()).Order(StringComparer.Ordinal)));
         s.Check(half, new Expect().Warnings(1)
-                 .Finding($"finding Alternatives [piece 1 by {p.FileName} | piece 2 by {p.FileName} | piece 3 by {p.FileName}] npc 1 player 1")
+                 .Finding($"finding Alternatives [piece 3 by {p.FileName}] or likely [piece 1 by {p.FileName} | piece 2 by {p.FileName}] npc 1 player 1")
                  .Totals(1, 2, 1, 1), run, Show.Warnings | Show.Totals);
     }
 

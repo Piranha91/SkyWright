@@ -213,7 +213,7 @@ public class AccessRowsTests
         Assert.Equal("00A001:Hall.esp", row.Cell);
         Assert.Same(u, row.Words);
         var not = WithNotLost();
-        not = not with { NotLostWords = [new AccessUseWords(AccessIdentity.Use(Npc(33)), "switched off")] };
+        not = not with { NotLostWords = [new AccessNotLostWords(AccessIdentity.Use(Npc(33)), "switched off")] };
         Assert.Equal([null, null, "switched off (reference 00000A21 in Chairs.esp)", null], AccessRows.Of(not).NotLost.OrderBy(n => n.Target(), StringComparer.Ordinal).Select(n => n.Words));
     }
 

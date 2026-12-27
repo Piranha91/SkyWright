@@ -51,7 +51,8 @@ public class AccessSearchWorkTests
         // crosses a corner of a third triangle is a step for it and no longer tried as a gap
         // both guests stand on an edge two triangles share (y 256 and y 128 are lines of the grid) and start from the places of both, where
         // only the triangle met first counted before: other start places, so slightly other counts, and the same reaches
-        const string want = "Strict requests=6 reaches=3 sets=3 moves=18612 repeated=5942 uses=2\n"
+        // the straight ways to a use that works are looked at from each of the three starts' places: two of them ask for their strict reach once more, and are served from it
+        const string want = "Strict requests=8 reaches=3 sets=3 moves=18612 repeated=5942 uses=2\n"
                    + "Generous requests=5 reaches=3 sets=3 moves=16665 repeated=10111 uses=2";
         Assert.True(rows == want, rows);
         Assert.Empty(r.SearchWork.RoomsReadBeyond);

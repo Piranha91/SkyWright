@@ -91,18 +91,36 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;
         AccessVerdictBand? band = null;
         // every NPC of the use is judged for itself; the reason names each one it stays open for
-        var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band)>();
+        var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band, AccessOpenFor Name)>(); var ofList = new Dictionary<string, List<AccessPossibleBody>>(StringComparer.Ordinal);
         foreach (var a in actors)
         {
-            if (a.Walking is not { } body) { outside.Add((a, NotAssessedCode.NpcHeightUnread, open)); continue; }
-            // each NPC's body reads only its own counts (the row lists several exact bodies, plan 13.85)
-            var mine = cal.ForScope(id, new AccessScopeClaim(body, Pace: pace));
-            if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) { outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, mine)); continue; }
-            band = band is null ? mine : Both(band, mine);
+            if (a.ListNotRead is not null) { outside.Add((a, NotAssessedCode.NpcListUnread, open, new(a.Name))); continue; }
+            // where a list picks the NPC, every body it can pick is asked about: the way is settled only where all of them settle it alike
+            var unmeasured = new List<AccessPossibleBody>(); AccessVerdictBand? first = null; bool unread = false;
+            foreach (var one in a.Possible?.Bodies ?? [new AccessPossibleBody(a, [0])])
+            {
+                if (one.Body.Walking is not { } body) { unread = true; break; }
+                // each NPC's body reads only its own counts (the row lists several exact bodies, plan 13.85)
+                var mine = cal.ForScope(id, new AccessScopeClaim(body, Pace: pace));
+                if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) { unmeasured.Add(one); first ??= mine; continue; }
+                band = band is null ? mine : Both(band, mine);
+            }
+            if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name)));
+            else if (unmeasured.Count > 0 && a.Possible is { } its && !ofList.TryAdd(its.List, unmeasured)) ofList[its.List].AddRange(unmeasured);
+            else if (unmeasured.Count > 0) outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, first!, a.Possible is { } p ? new(p.List, 0, p.Npcs) : new(a.Name)));
         }
-        if (outside.Count == 0) return new(band!, null, null);
-        var first = outside[0];
-        return new(first.Band, first.Who, first.Code) { OpenFor = [.. outside.Where(o => o.Code == first.Code).Select(o => o.Who.Name).Distinct(StringComparer.Ordinal)] };
+        // lists known to be empty put nobody there
+        if (outside.Count == 0) return band is null ? new(open, null, NotAssessedCode.NpcNoneTiedToUse) : new(band, null, null);
+        var at = outside[0];
+        return new(at.Band, at.Who, at.Code) { OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Who.Possible is { } p && o.Name.All > 0 ? Of(p, ofList[p.List]) : o.Name).Distinct()] };
+
+        // a list placed twice, at two scales, is one list: an NPC of it is open where either placement leaves it open
+        // how many of the list's NPCs have a body that was not measured, and which bodies those are
+        static AccessOpenFor Of(AccessPossibleNpcs p, List<AccessPossibleBody> not)
+        {
+            int n = not.SelectMany(b => b.Of).Distinct().Count(); var kinds = not.Select(b => b.Body.Name).Distinct(StringComparer.Ordinal).ToList();
+            return new($"{n:N0} of the {p.Npcs:N0} possible NPCs that {p.List} can place ({string.Join(", ", kinds.Take(4))}{(kinds.Count > 4 ? $" and {kinds.Count - 4:N0} more" : "")})", n, p.Npcs);
+        }
     }
 
     /// <summary>The ends that hold for both of two NPCs' bodies: the highest strict end, the lowest generous end, and an end open
@@ -161,6 +179,7 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
 
     public static AccessNpcWalker Of(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors, AccessHeadRoomScope head)
     {
+        actors = actors?.SelectMany(a => a.Each).ToList();
         bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.Walking is { } body && is_(body));
         var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo?.Actors ?? [];
         return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))))
@@ -181,8 +200,11 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
 public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor? Outside, NotAssessedCode? Code)
 {
     /// <summary>The names of every NPC of the use the row does not speak for, for the reason of <see cref="Code"/>.</summary>
-    public IReadOnlyList<string> OpenFor { get; init; } = [];
+    public IReadOnlyList<AccessOpenFor> OpenFor { get; init; } = [];
 }
+
+/// <summary>One NPC a head-room row does not speak for, or one levelled list that can place such NPCs: then how many of its possible NPCs (<paramref name="Open"/> of <paramref name="All"/>); 0 of 0 for an NPC.</summary>
+public sealed record AccessOpenFor(string Name, int Open = 0, int All = 0);
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
 public readonly record struct AccessRunPart(int Owner, float Underside, float Top);
@@ -253,7 +275,7 @@ public readonly record struct AccessGroundSample(int I, int J, Vector3 P, NavGra
 
 /// <summary>The walking ground of one scene and the solids on it, read once; each pass's passability and reach is computed from
 /// it on demand. A reached place keeps which starts reached it (plan 13.3).</summary>
-public sealed class AccessNpcGround
+public sealed partial class AccessNpcGround
 {
     /// <summary>The walkable raster of plan 2.5.1 (RouteConnectivity's 16 u).</summary>
     public const float Step = 16f;

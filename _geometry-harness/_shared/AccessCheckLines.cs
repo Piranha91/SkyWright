@@ -28,7 +28,8 @@ public sealed class AccessCheckLines
 
     public void Progress(AccessCheckProgress p) =>
         Line($"progress {p.UsesDone}/{p.UsesTotal} room={p.Cell} use={p.Use} {(p.Judged ? "judged" : "begun")}"
-             + (p.Cost is { } c ? string.Create(CultureInfo.InvariantCulture, $" s={c.Seconds:0.00} naming={c.NamingSeconds:0.00} asked={c.ReachesAsked} walked={c.ReachesWalked} samples={c.Samples} moves={c.Moves} grounds={c.GroundsBuilt}") : ""));
+             + (p.Cost is { } c ? string.Create(CultureInfo.InvariantCulture, $" s={c.Seconds:0.00} naming={c.NamingSeconds:0.00} asked={c.ReachesAsked} walked={c.ReachesWalked} samples={c.Samples} moves={c.Moves} grounds={c.GroundsBuilt}")
+                 + (c.Ways is { Sought: > 0 } w ? string.Create(CultureInfo.InvariantCulture, $" ways sought={w.Sought} places={w.Places} pulled={w.Pulled} kept={w.Kept} lines={w.LinesMade}/{w.Lines} pieces={w.PiecesMade}/{w.Pieces} faces={w.FacesNear} readings={w.NearReadings}+{w.BareReadings}+{w.RoundReadings}") : "") : ""));
 
     /// <summary>The counters, one line per reach row and per room read beyond those asked, then the evidence seconds;
     /// <paramref name="state"/> says whether the run finished or stopped at its budget.</summary>

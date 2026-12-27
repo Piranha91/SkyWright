@@ -208,7 +208,7 @@ public static class AccessNpcCheckRun
         var checkEnd = view.Clock.Elapsed;
         File.WriteAllText(Path.Combine(input.Output, "npc-access.json"), AccessJson.Write(result));
 
-        var outcomes = result.Uses.GroupBy(u => u.Outcome.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
+        var outcomes = AccessStanding.Outcomes(result.Uses);
         var proc = Process.GetCurrentProcess(); proc.Refresh();
         long peak = proc.PeakWorkingSet64 >> 20;
 
@@ -255,14 +255,15 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
         md.AppendLine(AccessReasons.Page(result.Uses, result.Configuration));
+        if (AccessStanding.Page(result.Uses) is { Length: > 0 } open) md.AppendLine(open);
         md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
         md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
-        md.AppendLine("| room | target | counted in the result | NPCs | not judged (creatures, mannequins, dead bodies) | not read |\n|---|---|---|---|---|---|");
+        md.AppendLine("| room | target | counted in the result | NPCs | levelled lists | not judged (creatures, mannequins, dead bodies) | not read |\n|---|---|---|---|---|---|---|");
         var saidFor = result.Uses.ToDictionary(u => (u.Cell, u.Use), u => u.SpeaksForText);
         foreach (var cell in view.Cells.Where(view.Judged))
             foreach (var u in view.Listed.GetValueOrDefault(cell) ?? [])
                 if (u.SpeaksFor is { } sf)
-                    md.AppendLine($"| {view.Place(cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} | {saidFor.GetValueOrDefault((cell, u.Use)) ?? "-"} | {sf.Npcs.Count()}: {string.Join(", ", sf.Npcs.Select(a => $"{a.Name} ({a.Tie})"))} | "
+                    md.AppendLine($"| {view.Place(cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} | {saidFor.GetValueOrDefault((cell, u.Use)) ?? "-"} | {sf.Npcs.Count()}: {string.Join(", ", sf.Npcs.Select(a => $"{a.Name} ({a.Tie})"))} | {sf.ListsText} | "
                                   + $"{string.Join(", ", sf.NotJudged.Select(a => $"{a.Name} ({a.Kind})"))} | {string.Join(" ", sf.NotRead.Select(a => a.NotReadWhy))} |");
         md.AppendLine();
         md.AppendLine("## What an answer covers and leaves out\n\n| room | use | said |\n|---|---|---|");

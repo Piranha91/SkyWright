@@ -55,7 +55,9 @@ public class AccessS2DoorTriangleTests
     {
         var (s, _, door, order) = Hall("Ad18c", 320);
         using var _s = s;
-        Assert.Equal("Accessible", Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, order)), door));
+        // the body gets there; the wall stands on the guest's straight way, so whether an NPC takes the way round is not said
+        Assert.Equal("Accessible", Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, order), new NpcAccessOptions { WaysRound = false }), door));
+        Assert.Equal("NotAssessed at OnTheWay (NpcWayRoundUnmeasured)", Say(s, NpcAccessCheck.Run(s.Input(Cal.Test, order)), door));
     }
 
     [Fact]

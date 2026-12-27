@@ -30,6 +30,26 @@ public class AccessSpeaksForTests
 
     static Npc NpcOf(FixturePlugin p, FormKey k) => p.Mod.Npcs.Single(n => n.FormKey == k);
 
+    /// <summary>A chair in a room whose only NPC hangs on a switch that cannot be read is in a room with a placed NPC, as beside one who is there: nothing says that the NPC is not. One who is switched off is
+    /// none.</summary>
+    [Theory]
+    [InlineData("there", AccessEvidenceClass.FurnitureInCellWithActors)]
+    [InlineData("switch not read", AccessEvidenceClass.FurnitureInCellWithActors)]
+    [InlineData("switch not read, opposite", AccessEvidenceClass.FurnitureInCellWithActors)]
+    [InlineData("switched off", AccessEvidenceClass.FurnitureNpcsCouldUse)]
+    public void A_chair_beside_an_npc_whose_switch_cannot_be_read_is_in_a_room_with_a_placed_npc(string how, AccessEvidenceClass wanted)
+    {
+        var f = new AccessFixture("Sfh"); var hall = f.Room("Hall"); var m = f.Master; m.Navmesh(hall, NavShape.Grid(0, 0, 512, 512, 0));
+        var chair = m.Place(hall, f.Chair(), new Vector3(256, 256, 0)); var guest = m.Actor(hall, f.Npc("Guest").Npc, new Vector3(100, 100, 0));
+        var placed = m.Cell(hall).Persistent.Concat(m.Cell(hall).Temporary).OfType<PlacedNpc>().Single(x => x.FormKey == guest.Key);
+        if (how == "switched off") placed.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+        if (how.StartsWith("switch not read", StringComparison.Ordinal)) { placed.EnableParent = new EnableParent { Flags = how.EndsWith("opposite", StringComparison.Ordinal) ? EnableParent.Flag.SetEnableStateToOppositeOfParent : 0 }; placed.EnableParent.Reference.SetTo(new FormKey(m.Key, 0xDEAD)); }
+        using var o = new Opened(f, m); var v = o.Read.ViewOf(hall.Cell, o.Read.Combined);
+        // an unread switch leaves the state the record alone would give, turned round for an opposite one
+        var presence = v.Refs.Single(r => r.Ref.FormKey == guest.Key).Presence; Assert.Equal((how is "there" or "switch not read", how is "there" or "switched off"), (presence.Enabled, presence.Resolved));
+        Assert.Equal(wanted, o.Read.Population(v, o.Read.NamedTargets()).Uses.Single(u => u.Use.Target == chair.Key.ToString() && u.Use.Kind == AccessCheckKind.NpcAccess).Evidence);
+    }
+
     [Fact]
     public void A_use_by_the_rooms_npcs_lists_the_actors_the_records_tie_to_it_with_creatures_and_mannequins_apart()
     {
@@ -98,12 +118,12 @@ public class AccessSpeaksForTests
         Assert.Equal(1.03f, A(ann).Height!.RaceHeight!.Value, 4);
         Assert.Equal(AccessSpokenForKind.Creature, A(goat).Kind);
         Assert.Equal(AccessSpokenForKind.Mannequin, A(dummy).Kind);
-        Assert.Equal(AccessSpokenForKind.NotRead, A(bandit).Kind);
-        Assert.Contains("levelled list SfBandits", A(bandit).NotReadWhy);
-        Assert.EndsWith("so whether it is an NPC, a creature or a mannequin is not read.", A(bandit).NotReadWhy);
+        // after ruling (turn 20): a levelled list is read; this one holds nobody, which is known, not unread
+        Assert.Equal((AccessSpokenForKind.Possible, null, null, 0), (A(bandit).Kind, A(bandit).NotReadWhy, A(bandit).ListNotRead, A(bandit).Possible!.Npcs));
+        Assert.Contains("SfBandits", A(bandit).Possible!.List, StringComparison.Ordinal);
         Assert.Equal(AccessSpokenForKind.Npc, A(bob).Kind); Assert.Equal("owner of the target", A(bob).Tie);
         Assert.Equal(AccessSpokenForKind.Npc, A(cat).Kind); Assert.Equal("SfCatUse0", A(cat).Tie);
-        Assert.Equal(3, s.Npcs.Count()); Assert.Equal(3, s.NotJudged.Count()); Assert.Single(s.NotRead);
+        Assert.Equal(3, s.Npcs.Count()); Assert.Equal(3, s.NotJudged.Count()); Assert.Empty(s.NotRead);
         Assert.Equal((AccessSpokenForKind.StartsDead, null), (A(corpse).Kind, A(corpse).NotReadWhy));
         var listed = uses.Single(u => u.Use.Target == chair.Key.ToString() && u.Use.ActorOrClass == AccessActors.NpcsInRoom);
         Assert.Equal((1, 1, 1), (listed.CreaturesNotJudged, listed.MannequinsNotJudged, listed.DeadNotJudged));
@@ -179,9 +199,9 @@ public class AccessSpeaksForTests
         // a child is never claimed with an adult's measured body, whatever its heights
         Assert.Equal(AccessNpcBodyKind.Child, A(kid).Body);
         Assert.Equal(AccessActorTie.Named, A(cat).Tie);
-        // an actor whose kind the records do not tell stays on the list, unread with its reason, so nothing is settled for it
+        // after ruling (turn 20): an actor of a levelled list that holds nobody stays on the list with no body, so nothing is settled for it
         Assert.Null(A(bandit).RaceHeight); Assert.Null(A(bandit).OwnHeight);
-        Assert.Contains("levelled list SgBandits", A(bandit).NotReadWhy);
+        Assert.Equal((null, null, 0, 0), (A(bandit).NotReadWhy, A(bandit).ListNotRead, A(bandit).Possible!.Npcs, A(bandit).Possible!.Bodies.Count));
         Assert.Equal((1, 1), (room.CreaturesNotJudged, room.MannequinsNotJudged));
         // a use named for one actor speaks for that actor alone, wherever it is placed
         var named = Assert.Single(uses.Single(u => u.Use.ActorOrClass == cat.Key.ToString()).Actors ?? []);

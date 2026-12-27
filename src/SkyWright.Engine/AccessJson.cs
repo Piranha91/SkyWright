@@ -16,7 +16,7 @@ public static class AccessJson
     public static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter(), new NotAssessedReasonConverter(), new PointConverter(), new BoxConverter() },
+        Converters = { new JsonStringEnumConverter(), new NotAssessedReasonConverter(), new NotAssessedCountsConverter(), new PointConverter(), new BoxConverter() },
     };
 
     /// <summary>Why a saved point or box is refused on read (plan 11.1's two parts: what the file lacks, what cannot be shown
@@ -107,8 +107,31 @@ public static class AccessJson
 
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
 
-    public static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, Options)
-        ?? throw new JsonException($"The saved access result holds no {typeof(T).Name}.");
+    public static T Read<T>(string json)
+    {
+        var read = JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException($"The saved access result holds no {typeof(T).Name}.");
+        return read is AccessCheckResult result ? (T)(object)result.Counted() : read;
+    }
+
+    /// <summary>How many uses each reason left open, by the reason's code. An earlier result's counts are read under the codes its uses are read with, so the two agree.</summary>
+    public sealed class NotAssessedCountsConverter : JsonConverter<IReadOnlyDictionary<NotAssessedCode, int>>
+    {
+        public override IReadOnlyDictionary<NotAssessedCode, int> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            using var doc = JsonDocument.ParseValue(ref reader); var counts = new Dictionary<NotAssessedCode, int>();
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("The saved access result's counts of uses not settled are not a list of reasons.");
+            foreach (var x in doc.RootElement.EnumerateObject())
+            {
+                var code = NotAssessedReason.CountedAs(x.Name); counts[code] = counts.GetValueOrDefault(code) + x.Value.GetInt32();
+            }
+            return counts;
+        }
+
+        public override void Write(Utf8JsonWriter writer, IReadOnlyDictionary<NotAssessedCode, int> value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject(); foreach (var (code, n) in value) writer.WriteNumber(code.ToString(), n); writer.WriteEndObject();
+        }
+    }
 
     /// <summary>A reason as <c>{ "code", "parts", "established", "stillOpen" }</c>. The two parts are written for readers that
     /// show the file without SkyWright; reading rebuilds them from the code and the values.</summary>

@@ -50,7 +50,7 @@ public sealed record AccessSavedLookup(AccessSavedRoom? Hit, string? Why)
 /// written as their number, and an empty field is not the same as none.</summary>
 public sealed record AccessKeyPart(string Kind, string? Setup = null, string? Of = null)
 {
-    public const string Inputs = "inputs", Doors = "doors", Model = "model", EveryRoom = "rooms this scan reads";
+    public const string Inputs = "inputs", Doors = "doors", Model = "model", EveryRoom = "rooms this scan reads", WalkedThrough = "scanned for a named NPC's walk";
     const char Between = '>', Escape = '%';
 
     public string Name => Of is not null ? $"{Write(Kind)}{Between}{Write(Setup)}{Between}{Write(Of)}" : Setup is not null ? $"{Write(Kind)}{Between}{Write(Setup)}" : Write(Kind);
@@ -135,6 +135,15 @@ public static class AccessReuseReason
         var files = models.Where(p => Both(p) && Differs(saved[p.Name], now[p.Name])).Select(p => p.Of!).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         if (files.Count > 0) because.Add($"the contents of {(files.Count > 3 ? $"{files.Count} model files" : $"the model file{(files.Count == 1 ? "" : "s")} {List(files)}")} changed");
         else if (models.Count > 0 && because.Count == ofTheCheck) because.Add("the list of model files it uses changed");
+
+        // a room the walk of an owner or a named NPC of another room rests on says only whether the scan judges it
+        var walked = Take(p => p.Kind == AccessKeyPart.WalkedThrough);
+        if (walked.Count > 0 && because.Count == ofTheCheck)
+        {
+            var (inScan, notInScan) = (walked.Where(p => now.GetValueOrDefault(p.Name) == "yes").Select(p => p.Of!).ToList(), walked.Where(p => now.GetValueOrDefault(p.Name) != "yes").Select(p => p.Of!).ToList());
+            if (inScan.Count > 0) because.Add($"this scan includes {Rooms(inScan)}, which the earlier scan left out");
+            if (notInScan.Count > 0) because.Add($"this scan leaves out {Rooms(notInScan)}");
+        }
 
         // the rooms of the scan are in one part, which changes with each of them: it is a cause only where none of the rooms said above is.
         // The NPC's way outdoors is the reason only where that part alone changed, and only in the setups every key names

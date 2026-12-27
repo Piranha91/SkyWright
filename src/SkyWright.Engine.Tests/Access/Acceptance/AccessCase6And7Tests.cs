@@ -61,7 +61,7 @@ public class AccessCase6AlternativesTests
         var run = s.Run(half, cal, [s.F.Master, north, south, edit]);
         if (cal == Cal.Test)
             s.Check(half, new Expect().Warnings(1)
-                     .Finding($"finding Alternatives [north box by {north.FileName} | south box by {south.FileName}] npc 1 player 1")
+                     .Finding($"finding Alternatives [north box by {north.FileName}] or likely [south box by {south.FileName}] npc 1 player 1")   // after output (turn 20): with the south box alone gone the north box stands on a short way
                      .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint)))
                      .Player(1, (1, Lost(Step.StanceReached)))
                      .Totals(1, 2, 1, 1), run);
@@ -86,8 +86,11 @@ public class AccessCase6AlternativesTests
         var north = s.F.Plugin("North"); DividedHall.North(s, north, hall, "north box");
         var south = s.F.Plugin("South"); DividedHall.South(s, south, hall, "south box");
         var run = s.Run(half, Cal.Test, [s.F.Master, north, south]);
+        // after output (turn 20): the south box is an alternative that is likely and not proved, because the north box then still stands on a short way
+        var use = run.Npc!.Uses.Single(u => s.Sub(u.Use.Target) == "chair01");
+        Assert.Equal("north box Proved, south box Likely NpcWayRoundUnmeasured", string.Join(", ", use.Repairs.Select(r => $"{s.Sub(r.Combination)} {r.Strength} {r.Unknown?.Code}".Trim()).Order(StringComparer.Ordinal)));
         s.Check(half, new Expect().Warnings(1)
-                 .Finding($"finding Alternatives [north box by {north.FileName} | south box by {south.FileName}] npc 1 player 1")
+                 .Finding($"finding Alternatives [north box by {north.FileName}] or likely [south box by {south.FileName}] npc 1 player 1")
                  .Totals(1, 2, 1, 1), run, Show.Warnings | Show.Totals);
     }
 
@@ -107,8 +110,9 @@ public class AccessCase6AlternativesTests
         var (s, _, north, south) = BuildTwoPieces();
         using var _s = s;
         var run = s.Run(Cal.Test, [s.F.Master, north, south]);
+        // after output (turn 20): with the south boxes alone undone the north box still stands on a short way, so that alternative is likely and not proved
         s.Check(new Expect()
-                 .Npc(1, (1, Lost(Step.OnTheWay) + "; repairs: [north box] Proved or [south box 1 + south box 2] Proved; needed: none")),
+                 .Npc(1, (1, Lost(Step.OnTheWay) + "; repairs: [north box] Proved or [south box 1 + south box 2] Likely; needed: none")),
                 run, Show.NpcUses | Show.Repairs);
     }
 
@@ -146,7 +150,8 @@ public class AccessCase6AlternativesTests
             .Where(row => half == Half.Both || row.StartsWith("row NPC-ACCESS|", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         Assert.Equal("run 1\n" + Rows("north box", "south box") +
                      "run 2\nwarnings: 1\n" +
-                     $"finding Alternatives [middle box by {mid.FileName} | north box by {north.FileName} | south box by {south.FileName}] npc 1 player {(half == Half.Both ? 1 : 0)}\n" +
+                     // after output (turn 20): with any one of the three gone another still stands on a short way; with the middle and the north one gone the south one stands on none, so these two together are proved
+                     $"finding Alternatives [middle box by {mid.FileName} | north box by {north.FileName}] or likely [middle box by {mid.FileName} | north box by {north.FileName} | south box by {south.FileName}] npc 1 player {(half == Half.Both ? 1 : 0)}\n" +
                      Rows("middle box", "north box", "south box"),
                      "run 1\n" + s.Render(one, Show.Rows) + "run 2\n" + s.Render(two, Show.Warnings | Show.Rows));
     }
@@ -179,7 +184,7 @@ public class AccessCase6AlternativesTests
         var block = s.F.Plugin("Block", s.F.Master, bridge); DividedHall.North(s, block, hall, "blocking box");
         var run = s.Run(half, Cal.Test, [s.F.Master, close, bridge, block]);
         s.Check(half, new Expect().Warnings(1)
-                 .Finding($"finding Alternatives [blocking box by {block.FileName} | closing box by {close.FileName}] npc 1 player 1")
+                 .Finding($"finding Alternatives [blocking box by {block.FileName}] or likely [closing box by {close.FileName}] npc 1 player 1")   // after output (turn 20): with the closing box alone gone the blocking box stands on a short way
                  .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none"))
                  .Player(1, (1, Lost(Step.StanceReached) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none")),
                 run, Show.Warnings | Show.Uses | Show.Repairs);

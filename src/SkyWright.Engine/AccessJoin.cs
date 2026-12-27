@@ -129,7 +129,7 @@ public static class AccessJoin
             Rows = rows,
             NotSettled = notSettled,
             NotSettledGroups = AccessWords.NotSettled(notSettled, names),
-            NotLostWords = notLost.Select(u => (u, words.NotLost(u))).Where(x => x.Item2 is not null).Select(x => new AccessUseWords(AccessIdentity.Use(x.u.Use), x.Item2!)).ToList(),
+            NotLostWords = notLost.Select(u => (u, words.NotLost(u))).Where(x => x.Item2 is not null).Select(x => new AccessNotLostWords(AccessIdentity.Use(x.u.Use), x.Item2!)).ToList(),
             KeepsAccess = keeps,
             Checks = checks,
             WithoutNumber = withoutNumber,

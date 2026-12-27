@@ -58,7 +58,7 @@ public class AccessS2ReuseTests
 {
     /// <summary>One run over the saved results in <paramref name="store"/>, its key and the ways to its named uses made as the
     /// probe makes them; the answers are a fresh run's whatever was reused.</summary>
-    static AccessSavedRunTests.Ran Run(Scene s, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessCheckInput>? edit = null,
+    internal static AccessSavedRunTests.Ran Run(Scene s, IReadOnlyList<FixturePlugin> order, string store, Func<AccessCheckInput, AccessCheckInput>? edit = null,
                                        string testFile = "test-measured.json")
     {
         var input = s.Input(Cal.Test, order, testFile: testFile);
@@ -227,8 +227,8 @@ public class AccessS2ReuseTests
     /// <summary>A room saved before the strict body took its full width between two samples (access-model-4), or before an object of no known size
     /// withheld its room (access-model-5), is measured again, and a room saved by this model is not.</summary>
     [Theory]
-    [InlineData("access-model-4")] [InlineData("access-model-5")] [InlineData("access-model-7")]
-    [InlineData("access-model-1")] [InlineData("access-model-8")]   // the last of each of two branches that were put together here
+    [InlineData("access-model-4")] [InlineData("access-model-5")] [InlineData("access-model-7")] [InlineData("access-model-8")] [InlineData("access-model-9")] [InlineData("access-model-10")] [InlineData("access-model-11")] [InlineData("access-model-12")]
+    [InlineData("access-model-1")] [InlineData("access-model-13")]   // the first of the other branch and the last of this one before the two were put together
     public void A_room_saved_by_the_model_before_the_body_kept_its_width_between_samples_is_judged_afresh(string earlier)
     {
         var s = new Scene("S2old");

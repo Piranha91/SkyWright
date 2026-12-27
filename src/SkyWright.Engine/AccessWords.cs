@@ -9,7 +9,7 @@ public sealed record AccessWarningWords(string Title, string Change, string Repa
 public sealed record AccessImpactWords(string Target, string Place, string Who, string Now, string Repair, IReadOnlyList<string> Notes);
 
 /// <summary>A sentence about one use, by its key (<see cref="AccessIdentity.Use"/>).</summary>
-public sealed record AccessUseWords(string Use, string Words);
+public sealed record AccessNotLostWords(string Use, string Words);
 
 /// <summary>The sentences of a whole view: its warnings and interactions, the interactions still clear, and those not settled.</summary>
 public sealed record AccessViewWords(string Warnings, string KeepAccess, string NotSettled);
@@ -46,7 +46,7 @@ public sealed class AccessWords
     /// <summary>The words over the changes a view names. <paramref name="move"/>: what the lab saw of the game's own move, from the
     /// NPC check's result.</summary>
     public static AccessWords Of(AccessNames names, IReadOnlyList<AccessFinding> findings, AccessGameMove? move = null) => new(names,
-        findings.SelectMany(f => f.Units.Concat(f.Impacts.SelectMany(i => i.Repairs).SelectMany(r => r)).Concat(f.PartialRepairs.SelectMany(p => p.Units))), move);
+        findings.SelectMany(f => f.Units.Concat(f.Impacts.SelectMany(i => i.Repairs).SelectMany(r => r)).Concat(f.PartialRepairs.SelectMany(p => p.Units)).Concat((f.LikelyRepairs ?? []).SelectMany(l => l.Units))), move);
 
     // ---- the changes ---------------------------------------------------------------------------------------------------
 
@@ -236,9 +236,10 @@ public sealed class AccessWords
 
     public AccessWarningWords Warning(AccessFinding f, IReadOnlyList<AccessFinding> all)
     {
-        bool joint = f.Shape == FindingShape.Alternatives;
+        if (f.Shape == FindingShape.LikelyOnly) return OnlyLikely(f);
+        bool joint = f.Alternatives.Count > 0, several = f.Units.Count > 1 && joint;
         string change = And(f.Units.Select(Change).ToList());
-        string title = Cap(change) + (joint ? " together " : " ") + Blocked(f.Impacts, joint) + ".";
+        string title = Cap(change) + (several ? " together " : " ") + Blocked(f.Impacts, several) + ".";
 
         // the warning's own condition, then for each group of interactions what their repairs hold besides it
         IReadOnlyList<IReadOnlyList<RepairUnit>> own = joint ? f.Alternatives : [f.Units];
@@ -266,6 +267,8 @@ public sealed class AccessWords
             var uses = p.Uses.Where(byKey.ContainsKey).Select(k => byKey[k]).ToList();
             if (uses.Count > 0) notes.Add($"To clear the approach to {Whom(uses)} alone, it is enough to {Condition([p.Units])}.");
         }
+        notes.AddRange(LikelyNotes(f));
+        foreach (var s in f.SeeAlso ?? []) notes.Add(_names.Plain(s.Sentence));
         foreach (var o in f.RefersTo.Select(id => all.FirstOrDefault(x => x.FindingId == id)).OfType<AccessFinding>())
             notes.Add($"Some of these interactions are also listed under {And(o.Units.Select(Change).ToList())}.");
         foreach (var same in f.NotCompared.GroupBy(o => o.Why, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -275,6 +278,24 @@ public sealed class AccessWords
                 ? $"Counted under another check's warning about the same broken connection: {hostTitle.TrimEnd('.')}."
                 : "Counted under another check's warning about the same broken connection.");
         return new(title, Cap(change), repair, notes);
+    }
+
+    /// <summary>What is only likely to open the way of a warning's interactions, each with why it is not confirmed.</summary>
+    IEnumerable<string> LikelyNotes(AccessFinding f)
+    {
+        var uses = f.Impacts.DistinctBy(i => AccessIdentity.Use(i.Use)).ToDictionary(i => AccessIdentity.Use(i.Use), i => i.Use, AccessIdentity.Same);
+        foreach (var l in f.LikelyRepairs ?? [])
+            if (l.Uses.Where(uses.ContainsKey).Select(k => uses[k]).ToList() is { Count: > 0 } of)
+                yield return $"The approach to {Whom(of)} may be clear again once you {Condition([l.Units])}; this is not confirmed: {_names.Plain(l.Why.Sentence)}";
+    }
+
+    /// <summary>A warning of lost interactions for which changes are only likely to be the cause: none is named as blocking them.</summary>
+    AccessWarningWords OnlyLikely(AccessFinding f)
+    {
+        var uses = f.Impacts.Select(i => i.Use).ToList();
+        string title = $"The approach to {Whom(uses)} is blocked; what blocks it is likely but not confirmed.";
+        var notes = f.Impacts.SelectMany(i => i.NotUndone ?? []).Select(r => _names.Plain(r.Sentence)).Distinct(StringComparer.Ordinal).ToList();
+        return new(title, "A likely change", string.Join(" ", LikelyNotes(f)), notes);
     }
 
     // ---- the view ----------------------------------------------------------------------------------------------------------
@@ -355,18 +376,22 @@ public sealed class AccessWords
     public string Member(AccessRow row, RowStatus status, AccessMemberState state, AccessOutcome? now, string? notUsed)
     {
         string at = At(row.Use, row.Cell), before = Now(row.Use, row.Cell, row.Outcome.Step);
+        // a use lost with only likely repairs has one sentence for each outcome of its own, and no change is said to have blocked it
+        if (status.Likely is not null && status.CauseWhy is { Length: > 0 } itsOwn) return $"{Cap(at)}: {Sentence(itsOwn)}";
+        // what is not known of the earlier change, beside what is known of the interaction
+        string cause = status.CauseWhy is { Length: > 0 } open ? " " + Sentence(open) : "";
         switch (state)
         {
-            case AccessMemberState.ClearAgain: return Again(row.Use, row.Cell);
+            case AccessMemberState.ClearAgain: return Again(row.Use, row.Cell) + cause;
             case AccessMemberState.StillBlocked:
                 string today = now is null ? status.UseWhy is { Length: > 0 } w ? Sentence(w) : before : Now(row.Use, row.Cell, now.Step);
-                return status.Cause == CauseStatus.Cleared ? $"The earlier change no longer blocks {at}, but another one does: {today}"
-                     : today == before ? $"Still blocked: {before}" : $"Still blocked, now at another step: {today} Before: {before}";
+                return status.Cause == CauseStatus.Cleared ? $"The earlier change no longer blocks {at}, but another one does: {today}{cause}"
+                     : today == before ? $"Still blocked: {before}{cause}" : $"Still blocked, now at another step: {today} Before: {before}{cause}";
             case AccessMemberState.NoLongerPresent: return $"{Cap(at)} is no longer there to use in the same way: {Sentence(status.UseWhy!)}";
             case AccessMemberState.MissingFromLaterScan: return $"The later scan holds no result for {at}, which does not show that its approach was cleared.";
             default:
                 string cleared = status.Cause == CauseStatus.Cleared ? "The earlier change no longer blocks it. " : "";
-                return $"{Cap(at)} was not measured to the end this time. {cleared}{Sentence(status.UseWhy ?? notUsed ?? "The later result gives no reason, so whether the approach is clear is still open.")}";
+                return $"{Cap(at)} was not measured to the end this time. {cleared}{Sentence(status.UseWhy ?? notUsed ?? "The later result gives no reason, so whether the approach is clear is still open.")}{cause}";
         }
     }
 

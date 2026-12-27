@@ -34,12 +34,12 @@ public sealed partial class Scene
     /// <summary>A run of one share of a test: both checks, or the NPC check with the player check skipped.
     /// <paramref name="calibration"/>: the rows the test declares itself, in place of a file's.</summary>
     public AccessRun Run(Half half, Cal cal, IReadOnlyList<FixturePlugin> order, ActiveSetup? setup = null, AccessLimits? limits = null,
-                         IReadOnlyList<OtherCheckRow>? others = null, string testFile = "test-measured.json", AccessCalibration? calibration = null)
+                         IReadOnlyList<OtherCheckRow>? others = null, string testFile = "test-measured.json", AccessCalibration? calibration = null, NpcAccessOptions? npcOptions = null)
     {
-        if (half == Half.Both && calibration is null) return Run(cal, order, setup, limits, others, testFile);
+        if (half == Half.Both && calibration is null && npcOptions is null) return Run(cal, order, setup, limits, others, testFile);
         var input = Input(cal, order, setup, limits, testFile: testFile);
         if (calibration is not null) input = input with { Calibration = calibration };
-        var npc = NpcAccessCheck.Run(input);
+        var npc = NpcAccessCheck.Run(input, npcOptions ?? new NpcAccessOptions());
         string setupName = (setup ?? Ordinary).Setup?.Name ?? "not identified";
         var arms = Selection(order);
         if (half == Half.Npc) return NpcAlone(npc, setupName, arms, others);
@@ -128,7 +128,7 @@ public sealed partial class Expect
             if (t[5] != 0 && !_npcShown) throw new InvalidOperationException("uses out of reach with their masters alone are counted and not stated");
             int inside = t[5] == 0 ? 0 : _npc.Where(l => l.Line.StartsWith("OutOfReachWithItsMastersAlone ", StringComparison.Ordinal)).Sum(l => l.N);
             // the player check did not run, so the join gives no number for it
-            e._totals = [e._w, t[2], t[2], null, 0, inside];
+            e._totals = [e._w, t[3] == 0 ? t[1] : t[2], t[2], null, 0, inside];   // with no player impact every lost use stated is an NPC's, also one in no warning
         }
         return e;
     }

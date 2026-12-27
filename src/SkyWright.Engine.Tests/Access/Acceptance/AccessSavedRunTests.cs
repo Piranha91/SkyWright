@@ -112,7 +112,7 @@ public class AccessSavedRunTests
                            Func<AccessRealScenes, IReadOnlyDictionary<string, IReadOnlySet<string>>?> ways, bool verify = false,
                            Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
                            Action? during = null, Func<string, int, string?>? refused = null, Func<string, string>? label = null,
-                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null, Action<string>? naming = null)
+                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null, Action<string>? naming = null, NpcAccessOptions? options = null)
     {
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
@@ -132,9 +132,9 @@ public class AccessSavedRunTests
         var run = new AccessSavedRun(source, orders, readable, parts(fixture), store, verify, ways(source));
         var input = fixture with { Scenes = source, Arms = source.Selection };
         var (result, rooms) = run.Finish(() => { during?.Invoke(); return fail ? throw new IOException("the check failed")
-                                                       : NpcAccessCheck.Run(input, new NpcAccessOptions { Budget = budget, Naming = naming }); });
+                                                       : NpcAccessCheck.Run(input, options ?? new NpcAccessOptions { Budget = budget, Naming = naming }); });
         Assert.All(rooms, r => AccessSavedResultsTests.Plain(r.Why));
-        var other = Source();
+        var other = Source(); other.Judge = judged;
         var without = NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection });
         return new Ran(result, rooms, AccessSavedRun.Answers(without), run.SaveProblem) { WithoutAKey = run.RoomsWithoutAKey, WithoutAKeyCounted = run.KeyWork.RoomsWithoutAKey, FreshUses = without.Uses, Setups = source.Log.Select(l => (l.Arm, l.How)).ToList() };
     }

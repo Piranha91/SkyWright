@@ -202,7 +202,7 @@ public class AccessWordsTests
     {
         var use = Npc("000A01");
         var j = Join(Npcs().Use(new AccessUseResult(use, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Strip.esp"), [], [], [], null, "test", [])));
-        Assert.Equal(new AccessUseWords(AccessIdentity.Use(use), "Narrow Halls switches Noble Chair in Dengeir's Hall off or changes what switches it on, so this is not a blocked approach."),
+        Assert.Equal(new AccessNotLostWords(AccessIdentity.Use(use), "Narrow Halls switches Noble Chair in Dengeir's Hall off or changes what switches it on, so this is not a blocked approach."),
                      Assert.Single(j.NotLostWords));
     }
 

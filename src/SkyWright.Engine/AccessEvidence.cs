@@ -50,8 +50,18 @@ public sealed record AccessWork(int EarlierSetupsBuilt, int CauseSearches)
     /// <summary>Undo sets the cause searches measured, each once however many uses it answered (plan 2.8).</summary>
     public int UndoSetsTried { get; init; }
 
+    /// <summary>Undo sets refused because they would leave objects without their switch, each once; rooms holding an object whose presence the records do not decide; and the uses not assessed for one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int UndoSetsLeavingObjects { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int RoomsUndecided { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int UsesUndecided { get; init; }
+
     /// <summary>Cause searches that stopped at the measurement budget of their room.</summary>
     public int BudgetStops { get; init; }
+
+    /// <summary>Larger sets tried where only likely repairs were found, over all uses; the combinations looked at for them; and the uses whose search stopped at its bound on them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int UndoSetsPastLikely { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int UndoSetsLookedAt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public int PastLikelyStops { get; init; }
 
     /// <summary>Re-measurements of a room with units undone, per room and pass: how many undo sets were walked there.</summary>
     public IReadOnlyList<AccessRemeasurement> Remeasured { get; init; } = [];
@@ -117,7 +127,11 @@ public sealed record AccessCheckProgress(int UsesDone, int UsesTotal, string Cel
 /// <summary>What one use cost beside what earlier uses had already worked out: its seconds and the part of them spent naming why
 /// a pass stopped, the reaches it asked for and those walked for it (the others were an earlier walk's, served again), the
 /// samples taken and moves worked out in its walks, and the rooms whose walking ground was built for it.</summary>
-public sealed record AccessUseCost(double Seconds, double NamingSeconds, int ReachesAsked, int ReachesWalked, long Samples, long Moves, int GroundsBuilt);
+public sealed record AccessUseCost(double Seconds, double NamingSeconds, int ReachesAsked, int ReachesWalked, long Samples, long Moves, int GroundsBuilt)
+{
+    /// <summary>What its looks for short ways cost (no look: all zero).</summary>
+    public AccessWayWork Ways { get; init; } = new();
+}
 
 /// <summary>The NPC check's heartbeat (coordinator, turn 10): sent at a fixed interval while the check runs, whatever step it is
 /// in, so a long step is never silent: the step (<c>building a setup</c>, <c>reading a room</c>, <c>measuring a use</c>,
