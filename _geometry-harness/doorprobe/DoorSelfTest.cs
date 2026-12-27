@@ -399,6 +399,9 @@ static partial class DoorSelfTest
             ReadPair(k17.Da, k17.Vd2).Physical == PhysicalState.Unmeasured
             && ReadPair(k21a, k21b) is { Physical: PhysicalState.Unmeasured, Detail: LoadDoorRule.OneWayAlone }
             ? null : $"{ReadPair(k17.Da, k17.Vd2)} {ReadPair(k21a, k21b)}");
+        Line("KD25b", "the same door re-targeted to a far door that leads back is no longer the broken pair",
+            ReadPair(k17.Vd1, k17.Da) is { Physical: PhysicalState.Gone, Detail: DoorEmit.ElsewhereAndBack }
+            ? null : $"{ReadPair(k17.Vd1, k17.Da)}");
         // the summary shapes the app reads (DoorWords): KD01's arrival row and KD17's pairing row as the emit words them
         var s01 = fullFile.Conflicts.FirstOrDefault(cf => cf.Kind == DoorEmit.ArrivalKind && cf.Necessary[0].FormKey == k01.D1.ToString())?.Summary ?? "";
         Line("KDW", "arrival wording explains the held claim without declaring an unusable landing",
