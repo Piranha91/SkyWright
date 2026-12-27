@@ -180,6 +180,8 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
     /// <summary>For <see cref="AccessSpokenForKind.Possible"/>: the NPCs a levelled list can put there; <see cref="ListNotRead"/>: why they were not all read.</summary>
     public AccessPossibleNpcs? Possible { get; init; }
     public string? ListNotRead { get; init; }
+    /// <summary>For <see cref="AccessSpokenForKind.Creature"/>: whether the levelled list that picks it can put a mannequin there instead.</summary>
+    public bool OrMannequin { get; init; }
     /// <summary>As <see cref="AccessUseActor.Owner"/>, <see cref="AccessUseActor.NamedBy"/> and <see cref="AccessUseActor.StartsIn"/>.</summary>
     public bool Owner { get; init; }
     public string? NamedBy { get; init; }
@@ -217,7 +219,7 @@ public sealed record AccessSpeaksFor(IReadOnlyList<AccessSpokenFor> Actors)
             var npcs = Npcs.ToList(); var apart = NotJudged.ToList(); var unread = NotRead.ToList();
             var s = new System.Text.StringBuilder(npcs.Count == 0 ? "For no NPC the records tie to it"
                 : $"For the {(npcs.Count == 1 ? "NPC" : $"{npcs.Count} NPCs")} the records tie to it: {string.Join(", ", npcs.Select(a => $"{a.Name} ({a.Tie})"))}");
-            if (apart.Count > 0) s.Append($"; not judged: {string.Join(", ", apart.Select(a => $"{a.Name} ({(a.Kind switch { AccessSpokenForKind.Creature => "a creature", AccessSpokenForKind.StartsDead => "dead when the room loads", _ => "a mannequin" })})"))}");
+            if (apart.Count > 0) s.Append($"; not judged: {string.Join(", ", apart.Select(a => $"{a.Name} ({(a.Kind switch { AccessSpokenForKind.Creature => a.OrMannequin ? "a creature or a mannequin" : "a creature", AccessSpokenForKind.StartsDead => "dead when the room loads", _ => "a mannequin" })})"))}");
             foreach (var p in Actors.Where(a => a.Possible is not null)) s.Append(p.Possible!.Npcs == 0 ? $"; nobody from {p.Possible.List}, which names no NPC ({p.Tie})" : $"; one of {p.Possible.Npcs:N0} possible NPCs that {p.Possible.List} can place ({p.Tie})");
             if (unread.Count > 0) s.Append($"; not read: {string.Join(" ", unread.Select(a => a.NotReadWhy))}");
             return s.Append(". NPCs who come through a door and whom no record names are not claimed.").ToString();

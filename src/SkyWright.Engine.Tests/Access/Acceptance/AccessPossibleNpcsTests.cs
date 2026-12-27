@@ -113,6 +113,24 @@ public class AccessPossibleNpcsTests
         Assert.Null(u.Outcome.TiedToNobody);
     }
 
+    /// <summary>A mannequin beside the wolves, on the same list, standing in the room, or as another body of the one NPC: the reason names mannequins too, and each saved and fresh room says it alike.</summary>
+    [Theory]
+    [InlineData("on the list")] [InlineData("in the room")] [InlineData("one npc's other body")]
+    public void A_use_tied_only_to_animals_and_mannequins_does_not_say_only_animals_or_monsters(string where)
+    {
+        using var h = where switch { "on the list" => new Hall("Pnia", 150, "WolfRace a", "ManakinRace b"), "in the room" => new Hall("Pnib", 150, "WolfRace a"), _ => new Hall("Pnic") };
+        if (where == "in the room") h.M.Actor(h.Room, h.Person("ManakinRace z"), new Vector3(300, 320, 0));
+        if (where == "one npc's other body") { var heads = h.NewList("Heads"); Hall.Add(heads, h.Person("WolfRace a")); Hall.Add(heads, h.Person("ManakinRace b")); Hall.Add(h.List, h.From(h.Person("NordRace o"), heads)); }
+        using var store = new AccessSavedRunTests.StoreDir(); h.AskAll();
+        foreach (bool saved in new[] { false, true })
+        {
+            var run = AccessS2ReuseTests.Run(h.S, [h.M, h.Bar], store); Assert.Equal(saved, run.Of(h.Room.Cell.ToString()).Reused);
+            var u = Assert.Single(run.Result.Uses, x => h.S.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+            Assert.Equal("NotAssessed NpcOnlyCreatures", Said(u));
+            Assert.Equal($"{h.S.Name(h.Chair)} is not judged: the records read tie only animals, monsters or mannequins to it. Whether they get to it was not looked at, because this check judges people only.", u.Outcome.Reason!.Sentence);
+        }
+    }
+
     static string Listed(Hall h, string rest) => $"The records name {h.Words()} for {h.S.Name(h.Chair)}. It lists {rest}";
     static string OneOfThem(Hall h) => $"Which of them is there when the cell loads, and whether that one walks to {h.S.Name(h.Chair)}, is not established.";
     static string OneBody(Hall h) => $"The game picks one from a levelled list, so which body it has when the cell loads, and whether it then walks to {h.S.Name(h.Chair)}, is not established.";

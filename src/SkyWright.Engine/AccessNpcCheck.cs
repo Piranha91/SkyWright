@@ -527,7 +527,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         if (c.Actors is not { } all || Arm(AccessArms.Combined).View is not { } view || !FormKey.TryFactory(c.Use.Target, out var t)) return null;
         if (all.Count > 0 && all.All(a => a.Possible is { Npcs: 0 })) return NotAssessedReason.Of(NotAssessedCode.NpcListEmpty, ("list", string.Join(" and ", all.Select(a => a.Possible!.List).Distinct(StringComparer.Ordinal))), ("target", view.Name(t)));
-        return AccessActors.IsToken(c.Use.ActorOrClass) && all.Count == 0 && c.CreaturesNotJudged > 0 ? NotAssessedReason.Of(NotAssessedCode.NpcOnlyCreatures, ("target", view.Name(t))) : null;
+        return AccessActors.IsToken(c.Use.ActorOrClass) && all.Count == 0 && c.CreaturesNotJudged > 0
+            ? NotAssessedReason.Of(NotAssessedCode.NpcOnlyCreatures, ("kinds", c.MannequinsNotJudged > 0 || c.SpeaksFor?.Actors.Any(a => a.OrMannequin) == true ? "animals, monsters or mannequins" : "animals or monsters"), ("target", view.Name(t))) : null;
     }
 
     AccessUseResult Assess(AccessCandidateUse c)

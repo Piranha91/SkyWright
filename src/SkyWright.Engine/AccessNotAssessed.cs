@@ -487,7 +487,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcHeightUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
         [NotAssessedCode.NpcNoneTiedToUse] = ("{object} over the navmesh on the way to {target}", "height", "whether NPCs walk under it"),
         [NotAssessedCode.NpcListUnread] = ("{object} over the navmesh on {actor}'s way to {target}", "height", "whether NPCs walk under it"),
-        [NotAssessedCode.NpcOnlyCreatures] = ("that only animals or monsters are tied to {target}", "NPCs", "whom the use is for"),
+        [NotAssessedCode.NpcOnlyCreatures] = ("that only {kinds} are tied to {target}", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcListEmpty] = ("that {list}, named for {target}, holds no NPC", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcNarrowingUnmeasured] = ("{object} narrowing the way to {target}", "width of the gap beside it", "whether NPCs get through"),
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = ("thin triangles of the navmesh on the way to {target}", "width", "whether NPCs can follow it"),
@@ -608,7 +608,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcHeightUnread] = ["object", "mod", "height", "actor"],
         [NotAssessedCode.NpcNoneTiedToUse] = ["object", "mod", "height", "target"],
         [NotAssessedCode.NpcListUnread] = ["object", "mod", "height", "actor", "why"],
-        [NotAssessedCode.NpcOnlyCreatures] = ["target"],
+        [NotAssessedCode.NpcOnlyCreatures] = ["kinds", "target"],
         [NotAssessedCode.NpcListEmpty] = ["list", "target"],
         [NotAssessedCode.NpcNarrowingUnmeasured] = ["object", "mod", "width", "target"],
         [NotAssessedCode.NpcNarrowWalkingGroundUnmeasured] = ["target", "width", "place"],
@@ -750,7 +750,7 @@ public sealed record NotAssessedReason
             "The lowest part of {object} from {mod} over an NPC's width is {height} units above the navmesh on {actor}'s way to {target}, and who {actor} is comes from a levelled list. {why}.",
             "Whether {actor}, walking there, gets under it depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
         [NotAssessedCode.NpcOnlyCreatures] = (
-            "{target} [is|are] not judged: the records read tie only animals or monsters to [it|them].",
+            "{target} [is|are] not judged: the records read tie only {kinds} to [it|them].",
             "Whether they get to it was not looked at, because this check judges people only."),
         [NotAssessedCode.NpcListEmpty] = (
             "The records name {list} for {target}; the list holds no NPC.",

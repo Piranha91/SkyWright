@@ -1079,16 +1079,16 @@ public sealed partial class AccessOrderRead
         var (n, _, _, _, list) = TraitsOf(r, set);
         bool child = n is not null && IsChild(n, set);
         // the game picks its NPC from a list: every NPC it can pick is asked about, and one nothing but animals and monsters is on is an animal or monster
-        AccessPossibleNpcs? possible = null; string? listWhy = null;
+        AccessPossibleNpcs? possible = null; string? listWhy = null; bool orMannequin = false;
         if (list is { } from && kind == AccessSpokenForKind.NotRead && why is null)
         {
             (possible, bool creature, listWhy) = PossibleFrom(r, from, by, set);
-            if (possible is { Bodies.Count: 0, Npcs: > 0 }) (kind, kwhy, possible) = (creature ? AccessSpokenForKind.Creature : AccessSpokenForKind.Mannequin, null, null);
+            if (possible is { Bodies.Count: 0, Npcs: > 0 }) (orMannequin, kind, kwhy, possible) = (creature && possible.LeftOut.Any(x => x.Kind == AccessSpokenForKind.Mannequin), creature ? AccessSpokenForKind.Creature : AccessSpokenForKind.Mannequin, null, null);
             else if (possible is not null) (kind, kwhy) = (AccessSpokenForKind.Possible, null);
             else kwhy = listWhy + KindOpen;
         }
         return new AccessSpokenFor(r.FormKey.ToString(), r.Base is { } b ? NpcName(b, set) : r.FormKey.ToString(), tie, kind, kwhy, ActorHeightOf(r, set))
-        { Possible = possible, ListNotRead = listWhy is null ? null : listWhy + ".", TiedBy = by, Body = kind == AccessSpokenForKind.Creature ? AccessNpcBodyKind.Creature : child ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult };
+        { Possible = possible, OrMannequin = orMannequin, ListNotRead = listWhy is null ? null : listWhy + ".", TiedBy = by, Body = kind == AccessSpokenForKind.Creature ? AccessNpcBodyKind.Creature : child ? AccessNpcBodyKind.Child : AccessNpcBodyKind.Adult };
     }
 
     /// <summary>The actors of <paramref name="whom"/> a verdict speaks for: its NPCs, and those not read.</summary>
