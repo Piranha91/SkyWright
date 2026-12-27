@@ -1365,4 +1365,19 @@ public class AccessSavedRunTests
         var named = Assert.Single(NpcAccessCheck.Run(input).Uses, u => u.Use.Target == chair.Key.ToString() && !AccessActors.IsToken(u.Use.ActorOrClass));
         Assert.Equal((AccessOutcomeKind.NotAssessed, NotAssessedCode.NpcKindUnread), (named.Outcome.Kind, named.Outcome.Reason?.Code));
     }
+
+    /// <summary>A saved result is used only by a scan made the same way: one that looks past unmeasured head room never gets the answer of one that does not,
+    /// nor the other way round, and each finds its own again.</summary>
+    [Fact]
+    public void Looking_past_head_room_and_not_keep_their_saved_results_apart()
+    {
+        var (f, _, _, _) = ChairMovedToAnotherRoom();
+        using var _f = f;
+        using var store = new StoreDir();
+        var order = new[] { f.S.F.Master, f.Later, f.Sel };
+        Ran Scan(bool past) => Go(f.S, f.S.Input(Cal.Test, order) with { PastHeadRoom = past }, order, store,
+            i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine-1", "reader-1"), _ => null);
+        string Say(Ran r) => $"{r.Of(f.DenKey).Reused} {r.Result.Configuration!.PastHeadRoom} {r.Fresh == AccessSavedRun.Answers(r.Result)}";
+        Assert.Equal(["False False True", "False True True", "True False True", "True True True"], new[] { false, true, false, true }.Select(p => Say(Scan(p))));
+    }
 }

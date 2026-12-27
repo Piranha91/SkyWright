@@ -254,7 +254,7 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| whole run (s) | {N(total.Elapsed.TotalSeconds)} |");
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
-        md.AppendLine(AccessReasons.Page(result.Uses));
+        md.AppendLine(AccessReasons.Page(result.Uses, result.Configuration));
         md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
         md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
         md.AppendLine("| room | target | counted in the result | NPCs | not judged (creatures, mannequins, dead bodies) | not read |\n|---|---|---|---|---|---|");

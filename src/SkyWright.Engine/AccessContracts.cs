@@ -1172,6 +1172,10 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     /// (the stage-S0 stubs); two runs of which only one names it are not compared.</summary>
     public AccessArmSelection? Arms { get; init; }
 
+    /// <summary>Whether the NPC check looked for other obstacles past unmeasured head room (<see cref="AccessCheckInput.PastHeadRoom"/>): it names other steps
+    /// and reasons then. Null for the player check, and in a result saved before it was kept.</summary>
+    public bool? PastHeadRoom { get; init; }
+
     /// <summary>The model files of a run as a result lists them: each path, provider and content once, by path in one form and then by
     /// provider. The one owner of that order: a result's text is compared as it stands.</summary>
     public static List<ShapeDependency> Listed(IEnumerable<ShapeDependency> shapes) =>
@@ -1213,6 +1217,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
         F("markers", MarkerTableSha256.ToLowerInvariant());
         F("model", ModelVersion);
         F("arms", Arms?.Canonical() ?? "");
+        if (PastHeadRoom is { } past) F("past-head-room", past ? "yes" : "no");
         foreach (var s in Shapes.Select(s => (s.Path, s.Provider, Sha: s.ContentSha256.ToLowerInvariant())).Distinct()
                                 .OrderBy(s => s.Path, StringComparer.Ordinal).ThenBy(s => s.Provider, StringComparer.Ordinal))
         { F("shape", s.Path); F("provider", s.Provider); F("sha", s.Sha); }
@@ -1252,6 +1257,9 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
                 ? "The table of collision shapes SkyWright measured differs between the two results" : null;
         d ??= a.ModelVersion != b.ModelVersion
                 ? $"The two results were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})" : null;
+        d ??= a.PastHeadRoom == b.PastHeadRoom ? null
+            : a.PastHeadRoom is null || b.PastHeadRoom is null ? "One of the two results does not say whether its NPC check looked for other obstacles past head room the lab has not measured"
+            : $"The NPC check looked for other obstacles past head room the lab has not measured in the {(a.PastHeadRoom == true ? "first" : "second")} result and not in the other";
         d ??= AccessArmSelection.Difference(a.Arms, b.Arms, "the first result", "the second", fixPlugins);
         d ??= ShapeChange(a, b);
         return d is null ? null : new(d + ".", SideBySideOpen);

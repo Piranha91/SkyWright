@@ -100,6 +100,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// out, or more than one object stops the walk.</summary>
     public float? ObstacleDepth { get; init; }
 
+    /// <summary>For a use the NPC check would walk once more with the head room left aside, to look for other obstacles: whether it did
+    /// (<see cref="AccessCheckInput.PastHeadRoom"/>). Null: there was no such walk to make, or the result was saved before this was kept.</summary>
+    public bool? WalkedPastHeadRoom { get; init; }
+
     /// <summary>The two observations of plan 13.1, each with its direction.</summary>
     public IReadOnlyList<AccessComparison> Comparisons { get; init; } = [];
 

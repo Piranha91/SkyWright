@@ -26,14 +26,27 @@ public static class AccessReasons
         static string Said(IEnumerable<(NotAssessedCode Code, int Uses)> of) => string.Join(", ", of.Select(c => FormattableString.Invariant($"{c.Code} {c.Uses:N0}")));
     }
 
-    /// <summary>The page's part: the two counts beside each other, then every unsettled use with each of its reasons on a line of its own.</summary>
-    public static string Page(IReadOnlyList<AccessUseResult> uses)
+    /// <summary>For how many of these uses the check left out the walk past unmeasured head room (<see cref="AccessUseResult.WalkedPastHeadRoom"/>), in words;
+    /// null where it left out none. A result that does not say how it was made says that, where a use of it stopped at such head room.</summary>
+    public static string? NotLookedPast(IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? made)
+    {
+        if (made is { PastHeadRoom: null })
+            return uses.SelectMany(u => Of(u.Outcome)).Any(r => r.Reason.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse)
+                ? "This result does not record whether the check also looked for obstacles past head room the lab has not measured." : null;
+        int n = uses.Count(u => u.WalkedPastHeadRoom == false);
+        return n == 0 ? null : FormattableString.Invariant($"For {n:N0} of them the check skipped the extra walk that leaves head room aside to look for other obstacles; its option --look-past-head-room makes that walk.");
+    }
+
+    /// <summary>The page's part: the two counts beside each other, then every unsettled use with each of its reasons on a line of its own.
+    /// <paramref name="made"/>: how the check was made, where the result says.</summary>
+    public static string Page(IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? made = null)
     {
         var page = new System.Text.StringBuilder("## What each unsettled use waits for\n\n");
         var counts = Counts(uses);
         if (counts.Count == 0) return page.Append("Every use was settled.\n").ToString();
         page.Append("| reason | uses with it as first reason | uses with it among all reasons |\n|---|---|---|\n");
         foreach (var c in counts) page.Append(FormattableString.Invariant($"| {c.Code} | {c.First:N0} | {c.All:N0} |\n"));
+        if (NotLookedPast(uses, made) is { } past) page.Append(FormattableString.Invariant($"\nNot settled: {uses.Count(u => Of(u.Outcome).Count > 0):N0} uses. {past}\n"));
         page.Append("\n| room | use | reason | step | said |\n|---|---|---|---|---|\n");
         // one actor's packages for one place are one thing to mend: where they are answered alike they are said once, with every package's name
         foreach (var same in uses.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, Said: string.Join("\n", Of(u.Outcome).Select(r => $"{r.Reason.Code} {r.Step} {r.Reason.Sentence}")))))

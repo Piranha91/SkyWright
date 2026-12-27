@@ -462,7 +462,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var shapes = AccessConfigurationIdentity.Listed(_grounds.Where(g => g.Key.Item1 == AccessArms.Combined && g.Value is not null).Select(g => g.Value!.Scene).Distinct()
                              .SelectMany(ShapesOf).Concat(_closed.SelectMany(x => x.Shapes)));
-        return new AccessConfigurationIdentity(_cal.Sha256, input.Setup, shapes, input.MarkerTableSha256, input.ModelVersion) { Arms = input.Arms };
+        return new AccessConfigurationIdentity(_cal.Sha256, input.Setup, shapes, input.MarkerTableSha256, input.ModelVersion) { Arms = input.Arms, PastHeadRoom = input.PastHeadRoom };
     }
 
     /// <summary>A use the run did not finish because it stopped at its budget: open, never out of reach.</summary>
@@ -610,7 +610,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (cg.Failed is { } lostAt && cmp.FirstOrDefault(x => x.Verdict == AccessComparisonVerdict.Loss) is { } loss)
             return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, cs, cg), loss.From, cs, cg);
         if (cg.Failed is null)
-            return Done(headRoomOpen && input.PastHeadRoom ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp);
+        {
+            bool again = headRoomOpen && cs.Why is not null;
+            return Done(again && input.PastHeadRoom ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp) with { WalkedPastHeadRoom = again ? input.PastHeadRoom : null };
+        }
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
         if (cs.NoPlaceWhy is { } unknown) return Done(new AccessOutcome(AccessOutcomeKind.NotAssessed, cs.Failed.Value, unknown), prev, cmp);
         // the NPCs that got there before now start where something stands: it is their start that is not settled
@@ -627,7 +630,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// order of <see cref="NotAssessedOrder"/>. Where that walk gets there, the head room is all that is open.</summary>
     AccessOutcome BesidesHeadRoom(AccessCandidateUse c, NpcStepResult cs)
     {
-        return cs.Why is null || MeasuredAgain(c).Strict is not { } further ? NotSettled(cs) : BothWalks(cs, further);
+        return MeasuredAgain(c).Strict is not { } further ? NotSettled(cs) : BothWalks(cs, further);
     }
 
     /// <summary>What the walk stops at and what the one with the head room left aside does, each thing once.</summary>

@@ -312,7 +312,8 @@ public sealed class AccessWords
         int open = j.NotSettled.Count;
         return new(AccessCounting.Of(j) is { } c ? Counts(c) : "",
                    parts.Count == 0 ? "" : $"The approach was measured clear for {And(parts)}{string.Concat(j.WithoutNumber.Select(w => "; " + w))}.",
-                   open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, "reason")} listed with {(open == 1 ? "it" : "them")}.");
+                   open == 0 ? "" : $"{N(open, j.Checks is [var only] ? only == AccessCheckKind.NpcAccess ? "NPC interaction" : "player interaction" : "interaction")} could not be settled, for {N(j.NotSettledGroups.Count, "reason")} listed with {(open == 1 ? "it" : "them")}."
+                       + (AccessReasons.NotLookedPast(j.NotSettled, j.NpcConfiguration) is { } past ? " " + past : ""));
     }
 
     // ---- not settled -------------------------------------------------------------------------------------------------------

@@ -62,6 +62,28 @@ public class AccessFixAddedTests
     static string Says(AccessRecheckResult r) =>
         string.Join(", ", r.Members.Select(m => m.State).GroupBy(s => s).OrderBy(g => g.Key.ToString(), StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}")) + "; " + string.Join(", ", r.Warnings.Select(w => w.Cleared ? "cleared" : "not cleared"));
 
+    /// <summary>A scan that looked past unmeasured head room and one that did not name other steps and reasons for the same uses: a recheck of one by the
+    /// other is refused and says so, and shows no use as mended or changed. Two scans of one kind are compared.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(null, false)]
+    public void A_recheck_between_a_scan_that_looked_past_head_room_and_one_that_did_not_is_refused(bool? first, bool? then)
+    {
+        ResultBuilder With(int blocked, bool? past)
+        {
+            var b = new ResultBuilder(AccessCheckKind.NpcAccess, Of(Halls) with { PastHeadRoom = past });
+            for (int i = 1; i <= 3; i++) if (i <= blocked) b.Lost(Chair(i), new Rep([Hall], Restores: [Edge(1, 2)])); else b.Accessible(Chair(i));
+            return b;
+        }
+        var r = Recheck(Earlier(With(3, first)), With(0, then));
+        Assert.Equal(first is null ? "One of the two results does not say whether its NPC check looked for other obstacles past head room the lab has not measured."
+            : $"The NPC check looked for other obstacles past head room the lab has not measured in the {(first == true ? "first" : "second")} result and not in the other.", r.Refusal?.Established);
+        Assert.Equal("3 NotMeasured; not cleared", Says(r));
+        Assert.Equal("3 ClearAgain; cleared", Says(Recheck(Earlier(With(3, then)), With(0, then))));
+        Assert.Null(AccessWording.Problem(r.Refusal!));
+    }
+
     [Fact]
     public void A_full_repair_a_partial_one_and_the_undo_are_answered_with_the_fix_named()
     {

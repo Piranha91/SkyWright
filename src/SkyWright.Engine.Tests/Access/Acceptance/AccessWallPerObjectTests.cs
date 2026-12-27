@@ -201,7 +201,38 @@ public class AccessWallPerObjectTests
         Assert.Equal(AccessJson.Write(a.Comparisons), AccessJson.Write(b.Comparisons));
         Assert.Equal((0, 0), (a.Repairs.Count, b.Repairs.Count));
         Assert.Equal((0, 0L), (off.SearchWork!.Rooms.Sum(r => r.SecondWalks), off.SearchWork.Tables.Sum(t => t.BodyTestsHeadRoomAside)));
+        // said once, with the number of uses it goes for: in the list of what is not settled, which the app and the report print, and on the check's page
+        const string left = "For 1 of them the check skipped the extra walk that leaves head room aside to look for other obstacles; its option --look-past-head-room makes that walk.";
+        static AccessJoinResult Join(AccessCheckResult r) => AccessJoin.Join(Scene.Receipt(r, arms: r.Configuration!.Arms), Scene.Receipt(r with { Kind = AccessCheckKind.PlayerAccess, Uses = [] }, AccessProgramState.Skipped), []);
+        AccessCheckResult One(AccessCheckResult r) => AccessJson.Read<AccessCheckResult>(AccessJson.Write(r with { Uses = [ByRoom(s, r)] }));
+        Assert.EndsWith(" " + left, Join(One(off)).Words!.NotSettled);
+        Assert.DoesNotContain("--look-past-head-room", Join(One(on)).Words!.NotSettled);
+        Assert.Contains(left, AccessReasons.Page(One(off).Uses, One(off).Configuration));
+        Assert.DoesNotContain("--look-past-head-room", AccessReasons.Page(One(on).Uses, One(on).Configuration));
+        // a result that does not say how it was made is not said to have looked, nor to have left nothing out
+        const string unsaid = "This result does not record whether the check also looked for obstacles past head room the lab has not measured.";
+        var old = One(off); old = old with { Configuration = old.Configuration! with { PastHeadRoom = null } };
+        Assert.EndsWith(" " + unsaid, Join(old).Words!.NotSettled);
+        Assert.Contains(unsaid, AccessReasons.Page(old.Uses, old.Configuration));
         Assert.True(on.SearchWork!.Rooms.Sum(r => r.SecondWalks) > 0 && on.SearchWork.Tables.Sum(t => t.BodyTestsHeadRoomAside) > 0);
+    }
+
+    /// <summary>The number of uses said to be left without the further walk is the number the option walks once more on the same input, whatever
+    /// reason each gives: where the NPCs start inside a crate the head room is not among the reasons, and the walk is left out all the same.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void As_many_uses_are_said_to_be_left_without_the_further_walk_as_the_option_walks_again(bool startsCovered)
+    {
+        var (s, chair, mod, _) = Room("Wo10" + (startsCovered ? "c" : ""), roofed: true);
+        using var _s = s;
+        if (startsCovered) foreach (float y in new[] { 150f, 350f }) s.L(mod.Solid(chair.Room, new Vector3(200, y, 0), new Vector3(64, 64, 100)), "crate " + y);
+        var input = s.Input(Cal.Shipped, [s.F.Master, mod]);
+        var off = NpcAccessCheck.Run(input);
+        int walked = NpcAccessCheck.Run(input with { PastHeadRoom = true }).SearchWork!.Rooms.Sum(r => r.SecondWalks);
+        Assert.True(walked > 0, "the option walked nothing again");
+        if (startsCovered) Assert.Contains(off.Uses, u => u.Outcome.Reason?.Code == NotAssessedCode.NpcStartObstructed);
+        Assert.Contains($"For {walked} of them the check skipped the extra walk", AccessReasons.Page(off.Uses, off.Configuration));
     }
 
     [Theory]
