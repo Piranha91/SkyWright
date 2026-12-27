@@ -127,6 +127,26 @@ public class AccessHeadRoomSeriesTests
     }
 
     [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void With_the_open_height_left_aside_a_beam_the_NPC_is_known_not_to_pass_still_stops_it(bool lowBeam)
+    {
+        // one way holds a beam at 100 u, which stops a Nord by measurement; the other a beam at 130 u, not settled for her, and past it a box that leaves 46 u:
+        // the way under the low beam is no way, so the narrow opening is on the only one left
+        using var s = new Scene("Hsk" + lowBeam);
+        var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest"); Dress(s.F.Master, npc, Body("Nord woman"));
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(560, 256, 0), new Vector3(320, 32, 200)), "divider");
+        s.L(bar.Solid(hall, new Vector3(480, 392, 130), new Vector3(32, 240, 16)), "open beam");
+        s.L(bar.Solid(hall, new Vector3(620, 369, 0), new Vector3(32, 194, 96)), "box");
+        if (lowBeam) s.L(bar.Solid(hall, new Vector3(560, 120, 100), new Vector3(32, 240, 16)), "low beam");
+        var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman").Outcome;
+        var codes = o.AlsoWithheldBy.Select(w => w.Reason.Code).Append(o.Reason!.Code).ToList();
+        Assert.True(lowBeam == codes.Contains(NotAssessedCode.NpcWallUnmeasured), string.Join(", ", codes));
+        if (lowBeam) Assert.Contains(NotAssessedCode.NpcHeadRoomUnmeasured, codes);
+    }
+
+    [Theory]
     [InlineData(100, "one way", "Accessible")] [InlineData(200, "one way", "Accessible")]
     [InlineData(100, "none", "Accessible")] [InlineData(200, "none", "Accessible")]
     [InlineData(0, "one beam", "head room")] [InlineData(100, "one beam", "head room")] [InlineData(200, "one beam", "head room")]
