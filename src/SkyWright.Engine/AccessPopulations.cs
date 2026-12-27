@@ -135,6 +135,26 @@ public sealed record AccessPossibleNpcs(string List, int Npcs, IReadOnlyList<Acc
     public bool Equals(AccessPossibleNpcs? o) => o is not null && List == o.List && Npcs == o.Npcs && Bodies.SequenceEqual(o.Bodies) && LeftOut.SequenceEqual(o.LeftOut);
     public override int GetHashCode() => HashCode.Combine(List, Npcs, Bodies.Count, LeftOut.Count);
 
+    /// <summary>What a use says of the actors levelled lists pick: once for all of one list whose bodies are the same, with the placed actors it is said of where there are several. At another scale the bodies are others.</summary>
+    public static IReadOnlyList<string> Said(IEnumerable<AccessUseActor> actors, string target)
+    {
+        var res = new List<string>();
+        foreach (var list in actors.Where(a => a.Possible is not null).GroupBy(a => a.Possible!.List, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var placed = list.OrderBy(a => a.Actor.ToString(), StringComparer.Ordinal).ToList(); bool scales = placed.Select(a => a.PlacedScale).Distinct().Count() > 1;
+            string One(AccessUseActor a) => $"{a.Name} placed as {a.Actor}{(scales ? $" at scale {a.PlacedScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}" : "")}";
+            foreach (var same in placed.GroupBy(a => (a.PlacedScale, a.Possible! with { Bodies = [.. a.Possible.Bodies.Select(b => b with { Body = b.Body with { Actor = FormKey.Null, Tie = AccessActorTie.Placed } })] })))
+            {
+                var these = same.ToList(); var starts = these.Select(a => a.StartsIn).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+                res.Add(these[0].Possible!.Said(target) + (placed.Count == 1 ? "" : these.Count == 1 ? $" This is said of {One(these[0])}{(starts.Count == 0 ? "" : $", who starts in {starts[0]}")}."
+                    : $" This is said of {these.Count:N0} placed actors: {And([.. these.Select(One)])}.{(starts.Count == 0 ? "" : $" They start in {And(starts)}.")}"));
+            }
+        }
+        return res;
+    }
+
+    internal static string And(IReadOnlyList<string> s) => s.Count < 2 ? string.Concat(s) : $"{string.Join(", ", s.Take(s.Count - 1))} and {s[^1]}";
+
     /// <summary>What a use says of them: whom the records list and which bodies were compared, and that neither a certain one's being there nor its walk is established.</summary>
     public string Said(string target)
     {
@@ -210,6 +230,10 @@ public sealed record AccessSpeaksFor(IReadOnlyList<AccessSpokenFor> Actors)
     public IEnumerable<AccessSpokenFor> NotJudged => Actors.Where(a => a.Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin or AccessSpokenForKind.StartsDead);
     /// <summary>Actors whose kind, presence or tie the records do not let the reader tell.</summary>
     public IEnumerable<AccessSpokenFor> NotRead => Actors.Where(a => a.Kind == AccessSpokenForKind.NotRead);
+
+    /// <summary>The levelled lists that pick an actor of the use, each with how many NPCs it can place and the placed actors that take theirs from it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string ListsText => string.Join("; ", Actors.Where(a => a.Possible is not null).GroupBy(a => (a.Possible!.List, a.Possible.Npcs)).OrderBy(g => g.Key.List, StringComparer.Ordinal)
+        .Select(g => $"{g.Key.List}, {g.Key.Npcs:N0} possible NPC{(g.Key.Npcs == 1 ? "" : "s")}, for {AccessPossibleNpcs.And([.. g.Select(a => $"{a.Name} placed as {a.Actor}")])}"));
 
     /// <summary>One sentence a modder reads: whom the verdict speaks for, what is listed apart, what is not read.</summary>
     public string Text

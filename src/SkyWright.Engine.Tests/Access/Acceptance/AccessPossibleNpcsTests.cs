@@ -207,12 +207,53 @@ public class AccessPossibleNpcsTests
         if (lists == 3) { Assert.Equal($"{One(0)}, {One(1)} or {One(2)}", who); return; }
         string rest = (lists, people) switch
         {
-            (4, 0) => "one that 2 other levelled lists can place (6 of their 7 possible NPCs, counted list by list)",
-            (4, 2) => "one of 2 other NPCs or one that 2 other levelled lists can place (6 of their 7 possible NPCs, counted list by list)",
+            (4, 0) => "one from 2 other levelled lists (3 of 3 candidates in one, 3 of 4 in the other)",
+            (4, 2) => "one of 2 other NPCs or one from 2 other levelled lists (3 of 3 candidates in one, 3 of 4 in the other)",
             _ => "one of 3 other NPCs",
         };
         Assert.EndsWith(" or " + rest, who, StringComparison.Ordinal);
         Assert.StartsWith(One(0) + ", ", who, StringComparison.Ordinal);
+    }
+
+    /// <summary>Four lists hold one and the same NPC, and one of them is placed twice, the second time at another scale. Each list is told with its own count, no total of people is given, and the list with two placements is
+    /// one list.</summary>
+    [Fact]
+    public void An_npc_on_several_lists_and_a_list_placed_twice_are_not_added_up()
+    {
+        using var h = new Hall("Pnl", 150); var shared = h.Person("ElfRace x"); Hall.Add(h.List, shared); var lists = new List<LeveledNpc> { h.List };
+        for (int i = 1; i < 4; i++)
+        {
+            var l = h.NewList("List" + i); lists.Add(l); Hall.Add(l, shared); for (int k = 1; k < i; k++) Hall.Add(l, h.Person($"ElfRace o{i}{k}"));
+            h.M.Actor(h.Room, h.From(h.S.F.Npc("Guard" + i).Npc, l), new Vector3(200 + 40 * i, 200, 0));
+        }
+        h.M.Actor(h.Room, h.From(h.S.F.Npc("Again").Npc, lists[3]), new Vector3(200, 320, 0), scale: 1.2f);
+        var u = h.Use(); Assert.Equal("NotAssessed NpcHeadRoomUnmeasured", Said(u)); string who = u.Outcome.Reason!.Parts["actor"];
+        Assert.EndsWith(" or one from 2 other levelled lists (2 of 2 candidates in one, 3 of 3 in the other)", who, StringComparison.Ordinal);
+        Assert.Equal("0 known NPCs and 5 that a levelled list may place", u.SpeaksForText); Assert.Equal(2, u.Covers.Count(x => x.StartsWith($"The records name {h.Words(lists[3])} for ", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Two placed actors who take their NPC from one list (LCharBanditMelee1H in 037CC6, where all 27 uses said its sentence twice): both are kept, with their references and where they start, and the list is
+    /// described once. At two scales the bodies are other bodies, and each keeps its own sentence. The report's table names the list. It is one use, and a saved room says the same.</summary>
+    [Theory]
+    [InlineData(1f, 1)] [InlineData(1.2f, 2)]
+    public void Two_actors_of_one_list_are_both_named_and_the_list_is_described_once_for_each_scale(float scale, int times)
+    {
+        using var h = new Hall("Pnk" + times, 150, "NordRace a", "NordRace b"); using var store = new AccessSavedRunTests.StoreDir(); var npc = h.From(h.S.F.Npc("Second").Npc, h.List);
+        var two = h.M.Actor(h.Room, npc, new Vector3(240, 200, 0), scale: scale); var one = h.M.Cell(h.Room).Temporary.Concat(h.M.Cell(h.Room).Persistent).OfType<PlacedNpc>().Single(a => a.FormKey != two.Key);
+        AccessSpeaksFor? whom = null; h.Uses(u => { if (AccessActors.IsToken(u.Use.ActorOrClass) && u.Use.Target == h.Chair.Key.ToString()) whom ??= u.SpeaksFor; return u; });
+        string first = $"{h.Name(one.Base.FormKey)} placed as {one.FormKey}", second = $"{h.Name(npc)} placed as {two.Key}", room = $"{h.Room.EditorId} ({h.Room.Cell})";
+        IReadOnlyList<string>? fresh = null;
+        foreach (bool saved in new[] { false, true })
+        {
+            var run = AccessS2ReuseTests.Run(h.S, [h.M, h.Bar], store); Assert.Equal(saved, run.Of(h.Room.Cell.ToString()).Reused);
+            var u = Assert.Single(run.Result.Uses, x => h.S.InFocus(x.Use.Target)); Assert.Equal("0 known NPCs and 2 that a levelled list may place", u.SpeaksForText);
+            var said = u.Covers.Where(x => x.StartsWith($"The records name {h.Words()} for ", StringComparison.Ordinal)).ToList();
+            Assert.Equal(times, said.Count); Assert.Equal(times, said.Distinct(StringComparer.Ordinal).Count());
+            if (times == 1) Assert.EndsWith($" This is said of 2 placed actors: {first} and {second}. They start in {room}.", said[0], StringComparison.Ordinal);
+            else { Assert.Contains(said, x => x.EndsWith($" This is said of {first} at scale 1, who starts in {room}.", StringComparison.Ordinal)); Assert.Contains(said, x => x.EndsWith($" This is said of {second} at scale 1.2, who starts in {room}.", StringComparison.Ordinal)); }
+            Assert.Equal(fresh ?? u.Covers, u.Covers); fresh = u.Covers;
+        }
+        Assert.Equal($"{h.Words()}, 2 possible NPCs, for {first} and {second}", whom!.ListsText);
     }
 
     /// <summary>A list in the list, and an NPC whose own body comes from a third list. The third list is reached by two NPCs: that is no circle.</summary>

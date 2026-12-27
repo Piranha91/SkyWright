@@ -91,7 +91,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;
         AccessVerdictBand? band = null;
         // every NPC of the use is judged for itself; the reason names each one it stays open for
-        var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band, AccessOpenFor Name)>();
+        var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band, AccessOpenFor Name)>(); var ofList = new Dictionary<string, List<AccessPossibleBody>>(StringComparer.Ordinal);
         foreach (var a in actors)
         {
             if (a.ListNotRead is not null) { outside.Add((a, NotAssessedCode.NpcListUnread, open, new(a.Name))); continue; }
@@ -106,13 +106,15 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
                 band = band is null ? mine : Both(band, mine);
             }
             if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name)));
-            else if (unmeasured.Count > 0) outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, first!, a.Possible is { } p ? Of(p, unmeasured) : new(a.Name)));
+            else if (unmeasured.Count > 0 && a.Possible is { } its && !ofList.TryAdd(its.List, unmeasured)) ofList[its.List].AddRange(unmeasured);
+            else if (unmeasured.Count > 0) outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, first!, a.Possible is { } p ? new(p.List, 0, p.Npcs) : new(a.Name)));
         }
         // lists known to be empty put nobody there
         if (outside.Count == 0) return band is null ? new(open, null, NotAssessedCode.NpcNoneTiedToUse) : new(band, null, null);
         var at = outside[0];
-        return new(at.Band, at.Who, at.Code) { OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Name).Distinct()] };
+        return new(at.Band, at.Who, at.Code) { OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Who.Possible is { } p && o.Name.All > 0 ? Of(p, ofList[p.List]) : o.Name).Distinct()] };
 
+        // a list placed twice, at two scales, is one list: an NPC of it is open where either placement leaves it open
         // how many of the list's NPCs have a body that was not measured, and which bodies those are
         static AccessOpenFor Of(AccessPossibleNpcs p, List<AccessPossibleBody> not)
         {

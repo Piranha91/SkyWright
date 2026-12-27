@@ -504,7 +504,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     IReadOnlyList<string> CoverOf(AccessCandidateUse c, IReadOnlyList<AccessStart> from)
     {
         if (Arm(AccessArms.Combined).View is not { } view || !FormKey.TryFactory(c.Use.Target, out var t)) return [];
-        var said = (c.Actors ?? []).Where(a => !AccessActors.IsToken(c.Use.ActorOrClass) || a.Actor.IsNull || view.CellOf(a.Actor) == c.Cell).Select(a => a.Possible).OfType<AccessPossibleNpcs>().Distinct().OrderBy(p => p.List, StringComparer.Ordinal).Select(p => p.Said(view.Name(t))).ToList();
+        var its = (c.Actors ?? []).Where(a => !AccessActors.IsToken(c.Use.ActorOrClass) || a.Actor.IsNull || view.CellOf(a.Actor) == c.Cell);
+        var said = AccessPossibleNpcs.Said(its, view.Name(t)).ToList();
         if (!AccessActors.IsToken(c.Use.ActorOrClass)) return said;
         if (from.Count > 0 && c.TargetKind != AccessTargetKind.LoadDoor && from.All(s => s.Kind == AccessStartKind.DoorArrival))
             said.Add(AccessSentences.CoversFromDoors(string.Join(" and ", from.Select(s => view.Name(FormKey.Factory(s.Subject)))), view.Name(t)).Text);
@@ -1975,14 +1976,20 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// <summary>The NPCs the use being measured speaks for, in words; null where none is known.</summary>
     string? _walkers;
 
-    // up to three by name; of more, two by name and the rest counted, the NPCs apart from the levelled lists. Two lists can hold one NPC, so what the lists can place is counted list by list
+    // up to three by name; of more, two by name and the rest counted, the NPCs apart from the levelled lists. Two lists can hold one NPC, so their candidates are never added up
     static string Names(IReadOnlyList<AccessOpenFor> n)
     {
         if (n.Count <= 3) return n.Count switch { 1 => n[0].Name, 2 => $"{n[0].Name} or {n[1].Name}", _ => $"{n[0].Name}, {n[1].Name} or {n[2].Name}" };
         var lists = n.Skip(2).Where(x => x.All > 0).ToList(); int npcs = n.Count - 2 - lists.Count;
         string one = npcs == 0 ? "" : npcs == 1 ? " or another NPC" : $" or one of {npcs:N0} other NPCs";
-        string listed = lists.Count == 0 ? "" : $" or one that {lists.Count:N0} other levelled list{(lists.Count == 1 ? "" : "s")} can place ({lists.Sum(x => x.Open):N0} of {(lists.Count == 1 ? "its" : "their")} {lists.Sum(x => x.All):N0} possible NPCs{(lists.Count == 1 ? "" : ", counted list by list")})";
+        string listed = lists.Count == 0 ? "" : $" or one from {(lists.Count == 1 ? "another levelled list" : $"{lists.Count:N0} other levelled lists")} ({Each()})";
         return $"{n[0].Name}, {n[1].Name}{one}{listed}";
+        string Each() => lists.Count switch
+        {
+            1 => $"{lists[0].Open:N0} of its {lists[0].All:N0} candidates",
+            2 => $"{lists[0].Open:N0} of {lists[0].All:N0} candidates in one, {lists[1].Open:N0} of {lists[1].All:N0} in the other",
+            _ => $"{AccessPossibleNpcs.And([.. lists.Select(x => $"{x.Open:N0} of {x.All:N0}")])} candidates, list by list",
+        };
     }
 
     /// <summary>What the head-room row says for the use being measured (set at the start of each measurement).</summary>
