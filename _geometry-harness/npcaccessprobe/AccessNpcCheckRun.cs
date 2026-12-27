@@ -171,6 +171,7 @@ public static class AccessNpcCheckRun
                 .Prepend("setup\ttarget\trooms read\trooms with a way on to the target\trooms that let one in to those\trooms joined by a door\texits not read\tthe first of them"));
             memory?.At("the check has ended");
             // the check compares a run without a budget whole and stops at a difference (NpcAccessCheck.Run)
+            if (input.CompareWalks && r.Uses.Count == 0) throw new InvalidDataException("nothing was compared: this scan holds no NPC use; name a room NPCs use something in, or leave out --compare-walks.");
             if (input.CompareWalks) log(input.Budget is null && input.RoomTable ? $"   room tables and walks compared for {r.Uses.Count} of {r.Uses.Count} uses: the same answers" : $"   room tables and walks compared for 0 of {r.Uses.Count} uses");
             lines.Counters(r.SearchWork, r.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
             return r;

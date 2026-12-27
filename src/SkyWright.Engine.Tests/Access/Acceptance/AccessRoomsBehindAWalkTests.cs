@@ -143,8 +143,8 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
     /// Den the guest starts in), "in under a crate on the near side" or "on the far side" (where a crate stands on the place), "in under a crate on an island" (the far side, where the ground round the crate joins no other),
     /// the same with "a beam over it" (over all the ground of that piece the crate leaves free, high enough for the generous body alone), "in, midway under a crate on an island" (the same crate
     /// and island, and beam, where the door from Shed comes out in the room behind it), or "out" (from Den's east part into the last room and not
-    /// back).</summary>
-    (string Den, string Shed, string Target, string Guest) WriteOutdoors(bool cutByMod, bool porch, bool shedMoved = false, bool doorHidden = false, bool leads = false, bool broken = false, int row = 7, bool rowCut = false, string last = "in", string who = "person")
+    /// back). With <paramref name="loft"/> there is one more room, Bw2Loft, with a floor and nothing in it that NPCs use.</summary>
+    (string Den, string Shed, string Target, string Guest) WriteOutdoors(bool cutByMod, bool porch, bool shedMoved = false, bool doorHidden = false, bool leads = false, bool broken = false, int row = 7, bool rowCut = false, string last = "in", string who = "person", bool loft = false)
     {
         using var s = new Scene("Bw2");
         var m = s.F.Master;
@@ -163,6 +163,7 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
                 nav = NavShape.Grid(0, 0, 1024, 512, 0, 64, (x, y) => cut && x > 512 && x < 576 || x > 704 && x < 960 && y > 320 && !(x > 768 && x < 896 && y > 384));
             return denEast is null ? nav : nav.DoorAt(new Vector2(800, 480), denEast.Key);
         }
+        if (loft) { var bare = s.F.Room("Loft"); m.Floor(bare, 0, 0, 512, 512); m.Navmesh(bare, NavShape.Grid(0, 0, 512, 512, 0, 64)); }
         FixtureRoom? between = porch ? s.F.Room("Porch") : null;
         FixtureRef denOut;
         if (between is null) denOut = Out(den, 600).Inside;
@@ -512,20 +513,35 @@ public sealed class AccessRoomsBehindAWalkTests : IDisposable
         Assert.False(Directory.Exists(At(Store)));
     }
 
-    /// <summary>A run asked to compare the room tables with the walks compares every use, and says so; one that would compare none or only
-    /// some of them is refused.</summary>
+    /// <summary>A run asked to compare the room tables with the walks that would compare none of the uses, or only some of them, is refused,
+    /// each by its own name.</summary>
+    [Theory]
+    [InlineData("--budget", "--compare-walks compares nothing in a run that may stop at a budget; leave out --budget")]
+    [InlineData("--saved-results", "--compare-walks compares only what this run checks, and a saved result is not checked; leave out --saved-results")]
+    [InlineData("--inputs-only", "--compare-walks compares the answers of a check, and --inputs-only runs none; leave out one of them")]
+    [InlineData("--rooms-only", "--compare-walks compares the answers of a check, and --rooms-only runs none; leave out one of them")]
+    [InlineData("a room with no use", "nothing was compared: this scan holds no NPC use; name a room NPCs use something in, or leave out --compare-walks")]
+    public void Comparing_the_walks_is_refused_where_it_would_leave_uses_out(string with, string says)
+    {
+        WriteOutdoors(false, false, loft: true);
+        string[] how = with switch { "--budget" => [.. Evaluated, "--budget", "100000"], "--saved-results" => Saved(Evaluated), "a room with no use" => ["--cells", "Bw2Loft"], _ => [.. Evaluated, with] };
+        if (with == "--saved-results")
+        {
+            // every room of this scan has a saved result that would be used, so none would be compared
+            Scan("out", how);
+            Assert.All(Scan("out", how).Reused.Values, Assert.True);
+        }
+        if (with == "a room with no use") Assert.Empty(Scan("alone", how).Uses);
+        var ended = Record.Exception(() => Run("--check", "cmp", ["--diagnostic-calibration", "--compare-walks", .. how]));
+        Assert.True(ended is not null, "the comparison was not refused");
+        Assert.Contains($"exit 2: npcaccessprobe could not finish: {says}", ended.Message);
+    }
+
+    /// <summary>A comparison that is not refused covers every use, and says so.</summary>
     [Fact]
-    public void Comparing_the_walks_covers_every_use_or_is_refused()
+    public void Comparing_the_walks_covers_every_use()
     {
         WriteOutdoors(false, false);
-        string Refused(params string[] more) => Assert.Throws<Xunit.Sdk.TrueException>(() => Run("--check", "cmp", ["--diagnostic-calibration", "--compare-walks", .. more])).Message;
-        Assert.Contains("exit 2: npcaccessprobe could not finish: --compare-walks compares nothing in a run that may stop at a budget; leave out --budget", Refused("--budget", "100000"));
-        // every room of this scan has a saved result that would be used, so none would be compared
-        Scan("out", Saved(Evaluated));
-        Assert.All(Scan("out", Saved(Evaluated)).Reused.Values, Assert.True);
-        Assert.Contains("exit 2: npcaccessprobe could not finish: --compare-walks compares only what this run checks, and a saved result is not checked; leave out --saved-results", Refused(Saved(Evaluated)));
-        foreach (string only in new[] { "--inputs-only", "--rooms-only" })
-            Assert.Contains($"exit 2: npcaccessprobe could not finish: --compare-walks compares the answers of a check, and {only} runs none; leave out one of them", Refused([.. Evaluated, only]));
         string said = Run("--check", "cmp", ["--diagnostic-calibration", "--compare-walks", .. Evaluated]);
         int uses = AccessJson.Read<AccessCheckResult>(File.ReadAllText(At("cmp", "npc-access.json")))!.Uses.Count;
         Assert.True(uses > 0);
