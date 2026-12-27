@@ -112,7 +112,7 @@ public class AccessSavedRunTests
                            Func<AccessRealScenes, IReadOnlyDictionary<string, IReadOnlySet<string>>?> ways, bool verify = false,
                            Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
                            Action? during = null, Func<string, int, string?>? refused = null, Func<string, string>? label = null,
-                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null)
+                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null, Action<string>? naming = null)
     {
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
@@ -132,7 +132,7 @@ public class AccessSavedRunTests
         var run = new AccessSavedRun(source, orders, readable, parts(fixture), store, verify, ways(source));
         var input = fixture with { Scenes = source, Arms = source.Selection };
         var (result, rooms) = run.Finish(() => { during?.Invoke(); return fail ? throw new IOException("the check failed")
-                                                       : NpcAccessCheck.Run(input, new NpcAccessOptions { Budget = budget }); });
+                                                       : NpcAccessCheck.Run(input, new NpcAccessOptions { Budget = budget, Naming = naming }); });
         Assert.All(rooms, r => AccessSavedResultsTests.Plain(r.Why));
         var other = Source();
         var without = NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection });
@@ -1237,5 +1237,68 @@ public class AccessSavedRunTests
         Assert.Equal((denKey, "NotAssessed NpcWayBackOneWay"), (whole.Cell, $"{whole.Outcome.Kind} {whole.Outcome.Reason?.Code}"));
         Assert.Equal("NotAssessed NpcWayBackOneWay", $"{alone.Outcome.Kind} {alone.Outcome.Reason?.Code}");
         Assert.Equal(AccessJson.Write(whole), AccessJson.Write(alone));
+    }
+
+    /// <summary>One fault while a reason is named costs that use alone: the use says so, every other use of the scan is answered as ever, and the
+    /// room's result is not used again, so the next scan of the same setups gives the use its answer. A stop at the time limit and a stop asked
+    /// for are no such fault.</summary>
+    [Fact]
+    public void A_fault_while_naming_a_reason_costs_one_use_and_is_not_kept()
+    {
+        var (f, chair, _, _) = ChairMovedToAnotherRoom();
+        using var _f = f;
+        using var store = new StoreDir();
+        // a second chair in Den, on the near side of its wall
+        var near = f.S.F.Master.Place(f.Den, f.S.F.Chair(), new Vector3(400, 256, 0), MathF.PI);
+        var order = new[] { f.S.F.Master, f.Later, f.Sel };
+        // one fault: the comparison with the walks would judge every use a second time, without it
+        int thrown = 0;
+        Ran? ran = null;
+        var ended = Record.Exception(() => ran = Go(f.S, f.S.Input(Cal.Test, order) with { CompareWalks = false }, order, store, _ => Parts, _ => null,
+            naming: use => { if (use.Contains(chair.Key.ToString(), StringComparison.Ordinal) && thrown++ == 0) throw new InvalidOperationException("the test's own fault."); }));
+        Assert.True(thrown > 0, "no reason was named for the chair, so nothing was tried");
+        Assert.True(ended is null, $"the fault ended the scan: {ended?.Message}");
+        var use = ByTheRoomsNpcs(ran!.Result.Uses, chair);
+        Assert.Equal("NotAssessed ReasonNotNamed", $"{use.Outcome.Kind} {use.Outcome.Reason?.Code}");
+        Assert.Contains("the reason could not be named: the test's own fault.", use.Outcome.Reason!.Sentence);
+        Assert.Equal(AccessJson.Write(ByTheRoomsNpcs(ran.FreshUses, near)), AccessJson.Write(ByTheRoomsNpcs(ran.Result.Uses, near)));
+        Assert.Equal((false, true), (ran.Of(f.DenKey).Complete, ran.Of(f.HallKey).Complete));
+        // the same setups again: the room is judged afresh and the use has its answer, and only then is the result used
+        var next = Go(f, order, store);
+        Assert.Equal((false, true), (next.Of(f.DenKey).Reused, next.Of(f.HallKey).Reused));
+        Assert.Equal(AccessOutcomeKind.AlreadyOutOfReachBefore, ByTheRoomsNpcs(next.Result.Uses, chair).Outcome.Kind);
+        Assert.Equal(next.Fresh, AccessSavedRun.Answers(next.Result));
+        Assert.True(Go(f, order, store).Of(f.DenKey).Reused);
+    }
+
+    /// <summary>A stop asked for while a reason is named is that stop, not a fault of the naming.</summary>
+    [Fact]
+    public void A_stop_asked_for_while_a_reason_is_named_still_stops_the_scan()
+    {
+        var (f, _, _, _) = ChairMovedToAnotherRoom();
+        using var _f = f;
+        var order = new[] { f.S.F.Master, f.Later, f.Sel };
+        Assert.Throws<OperationCanceledException>(() => NpcAccessCheck.Run(f.S.Input(Cal.Test, order), new NpcAccessOptions { Naming = _ => throw new OperationCanceledException() }));
+    }
+
+    /// <summary>The comparison of the room table with the walks judges every use twice. A fault that comes once is in one of the two answers and not in the
+    /// other, and the comparison says so; a fault that comes every time is contained alike in both, and costs its one use.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_comparison_with_the_walks_tells_a_fault_that_comes_once_from_one_that_stays(bool once)
+    {
+        var (f, chair, _, _) = ChairMovedToAnotherRoom();
+        using var _f = f;
+        var input = f.S.Input(Cal.Test, [f.S.F.Master, f.Later, f.Sel]);
+        Assert.True(input.CompareWalks);
+        int thrown = 0;
+        AccessCheckResult? r = null;
+        var ended = Record.Exception(() => r = NpcAccessCheck.Run(input, new NpcAccessOptions
+            { Naming = use => { if (use.Contains(chair.Key.ToString(), StringComparison.Ordinal) && (thrown++ == 0 || !once)) throw new InvalidOperationException("the test's own fault."); } }));
+        Assert.True(thrown > 1, "the second walk named no reason, so nothing was compared");
+        if (once) { Assert.StartsWith("The NPC check's room table gives another answer than walking from every start.", ended?.Message); return; }
+        Assert.True(ended is null, $"the fault ended the scan: {ended?.Message}");
+        Assert.Equal(chair.Key.ToString(), Assert.Single(r!.Uses, u => u.Outcome.Reason?.Code == NotAssessedCode.ReasonNotNamed).Use.Target);
     }
 }

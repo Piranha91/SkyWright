@@ -484,7 +484,8 @@ public sealed class AccessSavedRun
                 var uses = fresh.Uses.Where(u => u.Cell == room).ToList();
                 byRoom[room] = uses;
                 Point?.Invoke(room, "before");
-                bool complete = !_joined[room].Any(stopped.Contains);
+                // a use whose reason could not be named has no answer yet: what failed may not fail again
+                bool complete = !_joined[room].Any(stopped.Contains) && uses.All(u => u.Outcome.Reason?.Code != NotAssessedCode.ReasonNotNamed);
                 string text = RoomResult(room, uses, fresh.Configuration);
                 Point?.Invoke(room, "result written");
                 var key = KeyOrNone(room, extras);

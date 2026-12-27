@@ -59,6 +59,8 @@ public sealed record NpcAccessOptions
     public bool NarrowByDoors { get; init; } = true;
     /// <summary>Told once per setup and target what <see cref="NarrowByDoors"/> went by.</summary>
     public Action<NpcNarrowing>? Narrowed { get; init; }
+    /// <summary>For a test: told the use whose reason is about to be named; what it throws is a fault in the naming.</summary>
+    internal Action<string>? Naming { get; init; }
     /// <summary>Measurement only: told what the check is about to do or has done with a use (null: nothing is told). It may not change the
     /// check's state.</summary>
     public Action<string>? Point { get; init; }
@@ -74,6 +76,9 @@ sealed class NpcBudgetStop : Exception
 {
     public NpcBudgetStop() : base("The NPC check stopped at its budget.") { }
 }
+
+/// <summary>Thrown out of the naming of a reason when that fails; the run catches it and leaves that use open.</summary>
+sealed class NpcNamingFault(Exception inner) : Exception(inner.Message, inner);
 
 /// <summary>How far one use got in one setup and one pass: the first step that failed (null: none), why the strict pass
 /// stopped there, and the starts that reached the use's walking ground.</summary>
@@ -289,7 +294,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     T Evidence<T>(Func<T> name)
     {
         Step("naming why", _stepArm, _stepCell);
-        return Phase(ref _evidence, name);
+        return Phase(ref _evidence, () => Named(() => { Options.Naming?.Invoke(_serving); return name(); }));
+    }
+
+    static bool OfOneUse(Exception ex) => ex is not (NpcBudgetStop or OperationCanceledException or OutOfMemoryException);
+
+    /// <summary>A fault while a reason is named is that use's own. A stop at the time limit, one asked for and the want of memory are the run's.</summary>
+    static T Named<T>(Func<T> name)
+    {
+        try { return name(); }
+        catch (Exception ex) when (ex is not NpcNamingFault && OfOneUse(ex)) { throw new NpcNamingFault(ex); }
     }
 
     /// <summary>The walk made once more with the head room set aside: its own part, and the whole of it with the reading, tables and naming
@@ -363,6 +377,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             else
                 try { done = Assess(c); }
                 catch (NpcBudgetStop) { done = Stopped(comb.View, c); }
+                catch (NpcNamingFault fault) { done = Unnamed(comb.View, c, fault.Message); }
             // a loss names the plugin whose version of the target is used (plan 2.10); its room's scene is already built
             if (AccessCauses.IsLoss(done) && FormKey.TryFactory(c.Use.Target, out var targetKey))
                 done = done with { TargetPlugin = comb.View.Scene(c.Cell)?.Refs.FirstOrDefault(r => r.Key == targetKey)?.Plugin };
@@ -455,10 +470,26 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         string target = FormKey.TryFactory(c.Use.Target, out var t) ? view.Name(t) : c.Use.Target;
         double seconds = Options.Budget?.TotalSeconds ?? _clock.Elapsed.TotalSeconds;
-        var why = NotAssessedReason.Of(NotAssessedCode.RunBudgetReached, ("seconds", Num((float)seconds)), ("place", view.Place(c.Cell)), ("target", target));
-        var o = new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why);
-        return Whom(new AccessUseResult(c.Use, c.Cell, o, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed }, c);
+        return Unfinished(c, NotAssessedReason.Of(NotAssessedCode.RunBudgetReached, ("seconds", Num((float)seconds)), ("place", view.Place(c.Cell)), ("target", target)));
     }
+
+    /// <summary>A use whose reason could not be named, with what failed: open, and never kept as an answer (AccessSavedRun).</summary>
+    AccessUseResult Unnamed(IAccessArmView view, AccessCandidateUse c, string what)
+    {
+        // the names may be what could not be read: then the use is told of by its keys
+        static string Or(Func<string> name, string key) { try { return name(); } catch (Exception ex) when (OfOneUse(ex)) { return key; } }
+        var why = NotAssessedReason.Of(NotAssessedCode.ReasonNotNamed, ("place", Or(() => view.Place(c.Cell), c.Cell)),
+            ("target", Or(() => FormKey.TryFactory(c.Use.Target, out var t) ? view.Name(t) : c.Use.Target, c.Use.Target)), ("why", Cause(what)));
+        try { return Unfinished(c, why); }
+        catch (Exception ex) when (OfOneUse(ex)) { return NotJudged(c, why); }
+    }
+
+    /// <summary>What a fault said, as part of a sentence.</summary>
+    static string Cause(string what) => string.Join(" ", what.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)).TrimEnd('.') is { Length: > 0 } said ? said : "no cause was given";
+
+    AccessUseResult Unfinished(AccessCandidateUse c, NotAssessedReason why) => Whom(NotJudged(c, why), c);
+    static AccessUseResult NotJudged(AccessCandidateUse c, NotAssessedReason why) =>
+        new(c.Use, c.Cell, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why), [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName, Assessment = AccessAssessment.Unassessed };
 
     /// <summary>Whom a use's verdict speaks for (plan 13.70 (3), (4)): the NPCs its input lists, and the creatures and mannequins
     /// it did not judge.</summary>
@@ -1391,9 +1422,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// <summary>Why an NPC who comes through <paramref name="door"/> has no start where it brings the NPC out, the same results as a
     /// named actor's own start (reviewer point 20): off every triangle, under a shape that could not be read, inside a solid
     /// (or under one too low) on intact navmesh, or on navmesh too narrow for a sample.</summary>
-    NotAssessedReason ArrivalWhy(IAccessArmView view, AccessNpcGround g, FormKey door, Vector3 at, string cell, string targetName, bool getsThere) => !g.GroundUnder(at)
+    NotAssessedReason ArrivalWhy(IAccessArmView view, AccessNpcGround g, FormKey door, Vector3 at, string cell, string targetName, bool getsThere) => Named(() => !g.GroundUnder(at)
         ? NotAssessedReason.Of(NotAssessedCode.NpcDoorArrivalOffNavmesh, ("object", view.Name(door)), ("place", view.Place(cell)), ("target", targetName))
-        : StartCovered(g, view, "an NPC coming through " + view.Name(door), null, at, view.Place(cell), targetName, getsThere: getsThere);
+        : StartCovered(g, view, "an NPC coming through " + view.Name(door), null, at, view.Place(cell), targetName, getsThere: getsThere));
 
     /// <summary>Why the strict pass found no start in the target's room (plan 13.28 (2), 13.38 (3)): for a named actor, what
     /// stands where it starts, else the open way its walk stopped at; for the room's NPCs, what stands at the first start in
