@@ -128,6 +128,33 @@ public class AccessMemberTests
         Assert.Equal(warning, w.Words); Assert.Equal(member, m.Words);
     }
 
+    /// <summary>A chair lost with only a likely repair, and what an older scan had saved of it when a mod had switched it off: that it is not counted as lost, and nothing measured. Alone that answer stays open. Where the same scan's own
+    /// result for that very use holds the change with its proof, the chair is gone; a refusal or a switch that could not be read is kept even then. The cause is confirmed in none, and the earlier row keeps what it was.</summary>
+    [Theory]
+    [InlineData("other outcome", false, false, "It is not counted as lost to these mods now, and its way was not measured open: StateChanged by Strip.esp.")]
+    [InlineData("other outcome", true, true, "Which change had closed its way was never confirmed.")]
+    [InlineData("refusal", true, false, "Whether it is still lost is not known: The earlier result does not name the configuration it ran on.")]
+    [InlineData("unread switch", true, false, "Whether it is still lost is not known: whether Chair01 is switched on when the room loads could not be read.")]
+    public void An_older_likely_answer_takes_the_proof_that_the_object_is_gone_only_from_the_same_scans_own_result(string saved, bool held, bool gone, string why)
+    {
+        var before = AccessJoin.Join(Receipt(Npcs().Lost(Chair, new Rep([Hall], Likely: true)).Build()), Receipt(Players().Build()), [], AccessWordsTests.Names); var row = Assert.Single(before.Rows); string history = AccessJson.Write(before);
+        const string open = "Whether it is still lost is not known: ";
+        var old = new RowStatus(CauseStatus.NotMeasured, UseStatus.NotMeasured) { LastFailingStep = row.Outcome.Step, Likely = saved == "other outcome" ? LikelyAgain.OtherOutcome : LikelyAgain.NotKnown, CauseWhy = saved switch
+        {
+            "refusal" => open + "The earlier result does not name the configuration it ran on.", "unread switch" => open + "whether Chair01 is switched on when the room loads could not be read.",
+            _ => "It is not counted as lost to these mods now, and its way was not measured open: StateChanged by Strip.esp.",
+        } };
+        var after = Npcs().Accessible(Bench);
+        if (held) after.Use(new AccessUseResult(Chair, "000C01:Chairs.esp", new AccessOutcome(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Strip.esp"), [], [], [], null, "test", []));
+        var r = AccessRecheck.Of(before, after.Build([row with { Status = old }]), null, AccessWordsTests.Names); var s = Assert.Single(r.Rows).Value; var w = Assert.Single(r.Warnings);
+        Assert.Equal((CauseStatus.NotMeasured, gone ? UseStatus.NoLongerPresent : UseStatus.NotMeasured, why, row.Outcome.Step), (s.Cause, s.Use, s.CauseWhy, s.LastFailingStep!.Value));
+        Assert.Equal((false, 0, 0, gone ? 0 : 1, gone ? 1 : 0), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured, w.UsesGone));
+        if (gone) Assert.Equal("Noble Chair in Dengeir's Hall is no longer there to use in the same way: Narrow Halls switches Noble Chair in Dengeir's Hall off or changes what switches it on, so this is not a blocked approach. "
+                               + "Which change had closed its way was never confirmed.", Assert.Single(r.Members).Words);
+        else Assert.Equal(old, s);
+        Assert.Equal(history, AccessJson.Write(before));
+    }
+
     /// <summary>Interactions of one warning that read the same are one answer with their number, counted by what they are; those that are missing and those that are blocked stay apart, and the three answers a warning gives are three
     /// different ones. Each interaction still has its own line and reference.</summary>
     [Theory]

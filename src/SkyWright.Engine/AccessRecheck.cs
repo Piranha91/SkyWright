@@ -71,7 +71,8 @@ public static class AccessRecheck
             // an answer that is there and holds no status is not one that is missing
             else if (answers.TryGetValue(row.Identity, out var a))
             {
-                status = a.Status is { } own ? Proved(row, own) : Answer(row, null, null, AnswerUnread);
+                status = a.Status is not { } own ? Answer(row, null, null, AnswerUnread)
+                       : MissedTheProof(own) && now is not null && Changed(row, now, words) is not null ? Answer(row, now, null, words: words) : Proved(row, own);
                 // an older scan saved a list of guessed causes for a use it did not hold; every other reason of its own (a refusal, a switch that could not be read, a proof) stands
                 if (missing is not null && SaysTheSame(status, Answer(row, null, null, GuessedMissing))) status = missing;
             }
@@ -117,6 +118,9 @@ public static class AccessRecheck
         use is { Kind: AccessCheckKind.NpcAccess, OriginOrPackage: { } own } && !AccessActors.IsToken(use.ActorOrClass)
         && later.Any(u => u.Use.OriginOrPackage is { } its && !AccessIdentity.Same.Equals(its, own)
                           && AccessIdentity.Same.Equals(AccessIdentity.Use(u.Use with { OriginOrPackage = own }), AccessIdentity.Use(use)));
+
+    /// <summary>What an older scan saved for a use with only likely repairs whose object a mod had changed, before that counted as gone. The answer alone does not say which other outcome it was; the scan's own result for the use does.</summary>
+    static bool MissedTheProof(RowStatus s) => s is { Likely: LikelyAgain.OtherOutcome, Use: UseStatus.NotMeasured };
 
     static bool SaysTheSame(RowStatus a, RowStatus b) => a with { LastFailingStep = null } == b with { LastFailingStep = null };
 
