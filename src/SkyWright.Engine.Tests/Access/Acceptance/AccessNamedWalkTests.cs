@@ -181,15 +181,17 @@ public class AccessNamedWalkTests
     {
         using var h = new Hall("Nwm" + scans.Length, float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0)); var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc);
         var cellar = Cellar(h, door: false); h.M.Actor(cellar, npc, new Vector3(152, 136, 0)); h.AskAll(); string hall = h.Room.Cell.ToString(); IReadOnlyList<FixturePlugin> order = [h.M, h.Bar];
-        using var store = new AccessSavedRunTests.StoreDir(); var said = new List<string>();
+        using var store = new AccessSavedRunTests.StoreDir(); var said = new List<string>(); var answers = new Dictionary<bool, string>();
         foreach (bool both in scans.Split(", ").Select(x => x == "both"))
         {
             var asked = new HashSet<string>(StringComparer.Ordinal) { hall }; if (both) asked.Add(cellar.Cell.ToString());
             var run = AccessSavedRunTests.Go(h.S, h.S.Input(Cal.Test, order), order, store, i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine-1", "reader-1"),
                 _ => (new Dictionary<string, IReadOnlySet<string>>(), judged => judged), only: asked);
             said.Add($"{(both ? "both" : "alone")}: {Assert.Single(RoomsOwn(h, run.Result).NamedElsewhere).Why?.Code}{(run.Of(hall).Reused ? ", used again" : "")}");
+            // the whole answer, not only the reason, is that of the earlier scan of the same rooms
+            string answer = AccessSavedRun.Answers(run.Result); if (answers.TryGetValue(both, out var earlier)) Assert.Equal(earlier, answer); else answers[both] = answer;
         }
-        Assert.Equal(expected, string.Join(" | ", said));
+        Assert.Equal(expected, string.Join(" | ", said)); Assert.NotEqual(answers[false], answers[true]);
     }
 
     /// <summary>Where these mods change the target's state no walk was measured, and each place that speaks of the walk gives that reason.</summary>
