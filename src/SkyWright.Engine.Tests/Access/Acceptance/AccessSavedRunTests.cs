@@ -1150,6 +1150,26 @@ public class AccessSavedRunTests
         Assert.Equal(beside.Fresh, AccessSavedRun.Answers(beside.Result));
     }
 
+    /// <summary>The mod turns the creature of the room the chair stood in into a person and takes it along with the chair. Before, nobody this check judges
+    /// was in that room; that the one who sits there now stood in it too, as a creature, is no loss.</summary>
+    [Fact]
+    public void One_who_was_a_creature_in_the_room_the_chair_stood_in_is_not_taken_for_a_person_there()
+    {
+        var (f, chair, own, _) = ChairMovedToAnotherRoom(hallsOwnIsACreature: true);
+        using var _f = f;
+        using var store = new StoreDir();
+        var m = f.S.F.Master.Mod;
+        var npc = f.S.F.Master.Cell(f.Hall).Temporary.Concat(f.S.F.Master.Cell(f.Hall).Persistent).OfType<PlacedNpc>().Single(r => r.FormKey == own.Key).Base.FormKey;
+        var person = m.Npcs.Single(n => n.FormKey == npc).DeepCopy();
+        person.Race.SetTo(f.S.F.AdultRace());
+        f.Sel.Mod.Npcs.Add(person);
+        f.Sel.Rescale(own with { Room = f.Den }, 1);
+        var ran = Go(f, [f.S.F.Master, f.Sel], store);
+        // premise: the use speaks for that NPC now
+        Assert.Contains(f.S.Input(Cal.Test, [f.S.F.Master, f.Sel]).Scenes!.Build(AccessArms.Combined, []).View!.Uses(f.DenKey).Where(u => u.Use.Target == chair.Key.ToString()).SelectMany(u => u.Actors ?? []), a => a.Actor == own.Key);
+        Assert.Equal("NotAssessed NpcNoStart at OnTheWay in Sv9Hall", SaidOf(ran.FreshUses, chair));
+    }
+
     /// <summary>Only the creature of the room the chair stood in becomes a person: the chair's room is judged again, and the loss is said.</summary>
     [Fact]
     public void The_creature_of_the_room_its_chair_stood_in_becoming_a_person_judges_the_chairs_room_again()
