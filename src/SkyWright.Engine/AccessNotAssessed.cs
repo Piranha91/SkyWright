@@ -1101,7 +1101,7 @@ public static class AccessSentences
         return own.Count == 1 ? new(starts, $"{name} has a row of its own; it is {One(own[0])}")
             : own.Count > 1 ? new(starts, $"{name} has {own.Count} rows of its own. {string.Join(" ", own.Select(r => $"Through {r.Package ?? "no package"} it is {One(r)}"))}")
             : walked?.Outcome is { } o ? new(starts, (namedBy is null ? $"No package or quest alias read in this scan sends {name} there for this action. " : "")
-                + (o == AccessOutcomeKind.Accessible ? $"The way from there is clear for {name}; that {name} takes it is not said." : o == AccessOutcomeKind.NotAssessed ? $"The way from there is not assessed: {walked.Why!.Sentence}" : $"The way from there was measured and is blocked for {name}."))
+                + (walked.HasAWay ? $"The way from there is clear for {name}; that {name} takes it is not said." : o == AccessOutcomeKind.StateChanged ? $"The way from there {AccessStanding.TargetChanged(name, target)}" : o == AccessOutcomeKind.NotAssessed ? $"The way from there is not assessed: {walked.Why!.Sentence}" : $"The way from there was measured and is blocked for {name}."))
             : new(starts, startsIn is null ? $"This result says nothing about {name}." : $"The walk of {name} from there was not followed, so this result says nothing about {name}.");
     }
 

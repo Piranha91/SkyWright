@@ -139,6 +139,27 @@ public class AccessNamedWalkTests
         Assert.Contains("is blocked", both.Headline); Assert.Contains("The walk of Second", both.Headline); Assert.Single(AccessStanding.Page([both]).Split('\n'), l => l.StartsWith("## ", StringComparison.Ordinal));
     }
 
+    /// <summary>Two outcomes are no blocked walk: one whose target's state a mod changed was not measured, and one that lost an option still has a way. No NPC result has either today; if one does, it is not told as blocked.</summary>
+    [Theory]
+    [InlineData(AccessOutcomeKind.StateChanged, false)] [InlineData(AccessOutcomeKind.PreservedWithLostOption, true)]
+    public void A_named_walk_that_was_not_measured_or_still_has_a_way_is_never_called_blocked(AccessOutcomeKind kind, bool usable)
+    {
+        using var h = new Hall("Nwk" + (usable ? "a" : "b"), float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(200, 256, 0)); var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc);
+        var u = h.Use(); u = u with { NamedElsewhere = [Assert.Single(u.NamedElsewhere) with { Outcome = kind, Why = null, StartsIn = "Cellar" }] }; Assert.Equal(AccessOutcomeKind.Accessible, u.Outcome.Kind);
+        Assert.DoesNotContain("blocked", $"{u.Headline} {AccessStanding.Page([u])} {string.Join(" ", AccessStanding.Outcomes([u]).Keys)}", StringComparison.Ordinal); Assert.Equal(usable, AccessStanding.Settled(u));
+        // the reason is the one known: the target is not there in the state it was, so there was no walk to measure
+        string name = h.Name(npc), chair = h.S.Name(h.Chair), why = $"was not measured, because these mods change when {chair} is there: they switch it off or tie it to another object. Whether {name} gets there depends on whether {chair} is there at that time.";
+        string cover = AccessSentences.DoesNotCover(name, chair, "Cellar", true, null, [], u.NamedElsewhere[0]).Text;
+        if (usable) { Assert.Null(u.Headline); Assert.Contains($"The way from there is clear for {name}", cover, StringComparison.Ordinal); }
+        else
+        {
+            Assert.EndsWith($"The walk of {name} from Cellar {why}", u.Headline, StringComparison.Ordinal); Assert.EndsWith($"The way from there {why}", cover, StringComparison.Ordinal);
+            Assert.Contains(why, AccessStanding.Page([u]), StringComparison.Ordinal); Assert.DoesNotContain("has no answer", u.Headline + cover, StringComparison.Ordinal);
+        }
+        // of two rows of one NPC the one with no answer is the one said, then a measured block, then a way
+        Assert.Equal(usable ? AccessOutcomeKind.Lost : kind, AccessStanding.Of([new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.OnTheWay), new AccessOutcome(kind, AccessStep.OnTheWay)]).Outcome);
+    }
+
     static FixtureRoom Cellar(Hall h, bool door)
     {
         var cellar = h.S.L(h.S.F.Room("Cellar")); h.S.L(h.M.Floor(cellar, 0, 0, 304, 272), "cellar floor"); var nav = NavShape.Grid(0, 0, 304, 272, 0);

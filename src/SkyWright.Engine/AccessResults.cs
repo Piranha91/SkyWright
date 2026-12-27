@@ -169,7 +169,13 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool OwnRow { get; init; }
 
     /// <summary>The walk was measured, and does not get there: a known obstruction, never the same as a walk with no answer.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsBlocked => Outcome is not (null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.Accessible);
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsBlocked => !IsOpen && !HasAWay;
+
+    /// <summary>Nothing says whether the walk gets there: none was measured, or it is not assessed, or a mod changed the target's state.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;
+
+    /// <summary>The walk gets there; an option lost beside one that works leaves a way.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasAWay => Outcome is AccessOutcomeKind.Accessible or AccessOutcomeKind.PreservedWithLostOption;
 }
 
 /// <summary>How far a use is answered: a use that works for the room's NPCs is no full clearance while the walk of an owner or another NPC a record names for it is open, or is measured and blocked. Its own outcome is kept, and
@@ -180,7 +186,7 @@ public static class AccessStanding
     public const string Open = "accessible for the room's NPCs while the walk of an owner or another named NPC is open";
 
     /// <summary>Accessible for the room's NPCs, and a named NPC who starts elsewhere has no assessed answer.</summary>
-    public static bool IsOpen(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && u.NamedElsewhere.Any(n => n.Outcome is null or AccessOutcomeKind.NotAssessed);
+    public static bool IsOpen(AccessUseResult u) => u.Outcome.Kind == AccessOutcomeKind.Accessible && u.NamedElsewhere.Any(n => n.IsOpen);
 
     /// <summary>The count of the uses whose every walk has an answer, and a named NPC's is that it does not get there.</summary>
     public const string Blocked = "accessible for the room's NPCs while the walk of an owner or another named NPC is blocked";
@@ -202,13 +208,13 @@ public static class AccessStanding
     /// <summary>The answer of a named NPC from what was measured for this action on this target: one that is not assessed leaves it open, one that is not accessible comes before one that is. Nothing measured: null.</summary>
     public static (AccessOutcomeKind? Outcome, NotAssessedReason? Why) Of(IEnumerable<AccessOutcome> own)
     {
-        var o = own.OrderBy(x => x.Kind switch { AccessOutcomeKind.NotAssessed => 0, AccessOutcomeKind.Accessible => 2, _ => 1 }).FirstOrDefault();
+        var o = own.OrderBy(x => x.Kind switch { AccessOutcomeKind.NotAssessed => 0, AccessOutcomeKind.StateChanged => 1, AccessOutcomeKind.PreservedWithLostOption => 3, AccessOutcomeKind.Accessible => 4, _ => 2 }).FirstOrDefault();
         return (o?.Kind, o?.Kind == AccessOutcomeKind.NotAssessed ? o.Reason : null);
     }
 
     public static string? Headline(AccessUseResult u)
     {
-        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => n.Outcome != AccessOutcomeKind.Accessible).ToList() is not { Count: > 0 } left) return null;
+        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => !n.HasAWay).ToList() is not { Count: > 0 } left) return null;
         string target = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
         return $"{For(u)} {string.Join(" ", left.Select(n => Said(n, target)))}";
     }
@@ -222,12 +228,17 @@ public static class AccessStanding
             : doors == 0 ? "Accessible in this room; no NPC starts in it." : $"Accessible from the door{(doors == 1 ? "" : "s")} of this room; no NPC starts in it.";
     }
 
+    /// <summary>Why there was no walk to measure where these mods change the target's state.</summary>
+    public static string TargetChanged(string name, string target) =>
+        $"was not measured, because these mods change when {target} is there: they switch it off or tie it to another object. Whether {name} gets there depends on whether {target} is there at that time.";
+
     static string Said(AccessNamedElsewhere n, string target)
     {
         string tie = n.Owner ? $"{n.Name} owns {target}." : $"{n.Name} is named for {target}{(n.NamedBy is null ? "" : $" by {n.NamedBy}")}.";
         string from = n.StartsIn is null ? "" : $" from {n.StartsIn}";
         return n.Outcome switch
         {
+            AccessOutcomeKind.StateChanged => $"{tie} The walk of {n.Name}{from} {TargetChanged(n.Name, target)}",
             null => $"{tie} The walk of {n.Name}{from} was not checked, because " + (n.StartsIn is null ? $"no plugin of this load order places {n.Name}, so there is no start to walk from." : "the scan has no answer for it."),
             AccessOutcomeKind.NotAssessed => $"{tie} The walk of {n.Name}{from} is not assessed: {n.Why?.Sentence}",
             _ => $"{tie} The walk of {n.Name}{from} was measured and is blocked" + (n.OwnRow ? "; the result of its own says where." : n.Outcome == AccessOutcomeKind.AlreadyOutOfReachBefore ? ", and was already blocked before these mods." : "."),
