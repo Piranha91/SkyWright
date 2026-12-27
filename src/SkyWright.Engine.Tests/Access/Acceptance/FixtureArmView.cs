@@ -98,6 +98,8 @@ public sealed class FixtureArmView : IAccessArmView
     /// <summary>The plugin whose version of a reference is its last sighting in this arm (a removal included).</summary>
     public string? WinnerPlugin(FormKey reference) => _read.LastOf(reference) is { } l ? _read.Names[l.P] : null;
 
+    public AccessAtLoad? AtLoad(FormKey reference) => _read.AtLoad(reference);
+
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 
     public string Place(string cell) => _read.CellEditorId(FormKey.Factory(cell)) ?? cell;

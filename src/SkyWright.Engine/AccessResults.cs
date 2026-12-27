@@ -289,6 +289,9 @@ public sealed record AccessRow(string Identity, AccessUse Use, string Cause, str
     /// <summary>For a use with likely repairs and no proved one: the sets of changes of all of them; null: it has none, or a proved one stands beside them.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<IReadOnlyList<RepairUnit>>? LikelyOnly { get; init; }
 
+    /// <summary>For a use whose saved repairs hold none that is proved: those that could not be used, each said with why; null: there was none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<string>? Unusable { get; init; }
+
     /// <summary>For such a cause: every set of changes, it among them, that is proved to bring the use back when all of the set are put back, each an alternative; null: no such set was proved.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<IReadOnlyList<RepairUnit>>? ProvedTogether { get; init; }
 }
@@ -363,6 +366,11 @@ public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> 
     /// <summary>Why a comparison was refused for some or all rows (another configuration identity), in two parts; those rows
     /// are answered not measured, never cleared.</summary>
     public AccessSentence? Refusal { get; init; }
+
+    /// <summary>How many rows the later scan held no answer of its own for. They are judged by what it measured of their uses, by the same rule; one thing nobody looked up for them.</summary>
+    public int Unanswered { get; init; }
+    public string? UnansweredSaid => Unanswered == 0 ? null
+        : $"The later scan holds no answer of its own for {(Unanswered == 1 ? "one earlier result" : $"{Unanswered} earlier results")}: what it measured of the uses is given, and whether an object a mod had placed is gone was not looked up.";
 }
 
 /// <summary>How an older saved result reads when reopened (plan 2.10): distance evidence only, never rechecked by the access

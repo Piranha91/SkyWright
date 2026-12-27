@@ -190,28 +190,148 @@ public class AccessS2RulingsTests
 
     // ---- item 5: the rows of an earlier result -------------------------------------------------------------------------------
 
-    [Fact]
-    public void An_earlier_results_rows_are_answered_still_blocks_no_longer_present_and_not_assessed_with_the_reason()
+    static (Scene S, FixtureRef[] Chairs, List<FixtureRef> Boxes, FixturePlugin Master, List<FixturePlugin> Plugins, FixturePlugin Fix) Alcoves(string prefix, bool boxCAlone = false)
     {
         // Four alcoves along the north wall, each closed by its own plugin's box. Fix removes box A, leaves boxes B
         // and D, and replaces box C by a crate whose model cannot be read, in the same alcove mouth.
-        var s = new Scene("Ar9");
-        using var _s = s;
+        var s = new Scene(prefix);
         var hall = s.BuildHall();
         var m = s.F.Master;
         foreach (var x in new[] { 448f, 576, 704, 832, 960 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
         var chairs = new[] { 512f, 640, 768, 896 }.Select((x, i) => s.L(m.Place(hall, s.F.Chair(), new Vector3(x, 470, 0), MathF.PI), $"chair{(char)('A' + i)}")).ToArray();
         var plugins = new List<FixturePlugin>(); var boxes = new List<FixtureRef>();
         for (int i = 0; i < 4; i++)
+            if (!boxCAlone || i == 2)
         {
             var p = s.F.Plugin("Box" + (char)('A' + i));
             boxes.Add(s.L(p.Solid(hall, new Vector3(chairs[i].Position.X, 392, 0), new Vector3(128, 16, 256)), "box" + (char)('A' + i)));
             plugins.Add(p);
         }
         var fix = s.F.Plugin("Fix", [m, .. plugins]);
-        fix.Remove(boxes[0]); fix.Remove(boxes[2]);
+        if (!boxCAlone) fix.Remove(boxes[0]);
+        fix.Remove(boxes[boxCAlone ? 0 : 2]);
         var crate = s.F.UnreadStatic("Crate", (new Vector3(-64, -8, 0), new Vector3(64, 8, 256)));
         s.L(fix.Place(hall, crate, new Vector3(896 - 128, 392, 0)), "crate");
+        return (s, chairs, boxes, m, plugins, fix);
+    }
+
+    /// <summary>What an earlier result saved badly for one use ends no scan that is given it: that use says what could not be used, the others are answered as from a whole result, and where the two scans cannot
+    /// be compared that is all that is said. Nor does a bad entry decide whether another use's box is gone: box C is, whatever is saved of it with chair A.</summary>
+    [Theory]
+    [InlineData("no reason", "undoing {boxA} was tried; its result could not be used, because a likely repair is reached in the generous pass; one reached in the strict pass is proved.")]
+    [InlineData("no changes", "a change was tried; its result could not be used, because its saved record could not be read.")]
+    [InlineData("a change missing", "a change was tried; its result could not be used, because its saved record could not be read.")]
+    [InlineData("nothing", "a change was tried; its result could not be used, because its saved record could not be read.")]
+    [InlineData("box C, put back", null)]
+    public void A_badly_saved_repair_of_an_earlier_result_ends_no_scan(string how, string? why)
+    {
+        var (s, chairs, boxes, m, plugins, fix) = Alcoves("Arb");
+        using var _s = s; s.NotSelected.Add(fix);   // a fix beside the mods evaluated: the two scans can be compared
+        FixturePlugin[] order = [m, .. plugins], repaired = [.. order, fix];
+        string of(FixtureRef chair) => chair.Key.ToString();
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, order)); var whole = NpcAccessCheck.Run(s.Input(Cal.Test, repaired, baseResult: before)).BaseAnswers;
+        bool LostA(AccessUseResult u) => u.Use.Target == of(chairs[0]) && u.Outcome.Kind == AccessOutcomeKind.Lost;
+        var boxC = before.Uses.Single(u => u.Use.Target == of(chairs[2]) && u.Outcome.Kind == AccessOutcomeKind.Lost).Repairs.SelectMany(r => r.Units).First(u => u.FormKey == boxes[2].Key.ToString());
+        AccessRepair Bad(AccessRepair r) => how switch
+        {
+            "no reason" => r with { Strength = RepairStrength.Likely, Unknown = null }, "no changes" => r with { Units = null! }, "a change missing" => r with { Units = [null!] },
+            "nothing" => null!, _ => r with { Units = [boxC with { Undo = UndoKind.ReferencePutBack }] },
+        };
+        var broken = before with { Uses = [.. before.Uses.OrderBy(u => !LostA(u)).Select(u => LostA(u) ? u with { Repairs = [.. u.Repairs.Select(Bad)] } : u)] };
+        AccessCheckResult Scan(FixturePlugin[] with, AccessCheckResult was)
+        {
+            AccessCheckResult? done = null; var ended = Record.Exception(() => done = NpcAccessCheck.Run(s.Input(Cal.Test, with, baseResult: was)));
+            Assert.True(ended is null, $"the scan ended: {ended?.GetType().Name} {ended?.Message}");
+            return done!;
+        }
+        Assert.Null(AccessConfigurationIdentity.RefuseComparison(before.Configuration!, Scan(repaired, before).Configuration!));   // the two can be compared
+        // (a) alone, with the box still there
+        var alone = Assert.Single(Scan(order, broken with { Uses = [broken.Uses[0]] }).BaseAnswers);
+        Assert.Equal((AccessIdentity.UnknownCause, CauseStatus.Reclassified, UseStatus.StillOutOfReach), (alone.Cause, alone.Status!.Cause, alone.Status.Use));
+        Assert.StartsWith("In the earlier result, ", alone.Status.CauseWhy);
+        if (why is not null) Assert.Equal("In the earlier result, " + why.Replace("{boxA}", s.Name(boxes[0])), alone.Status.CauseWhy);
+        // (b) beside the others, after the fix: theirs are the answers a whole result gives, box C gone among them
+        var beside = Scan(repaired, broken).BaseAnswers;
+        string Said(IEnumerable<AccessRow> rows) => string.Join("\n", rows.Where(r => r.Use.Target != of(chairs[0])).Select(r => $"{s.Sub(r.Identity)} {r.Status}"));
+        Assert.Equal(Said(whole), Said(beside));
+        var c = beside.Single(r => r.Use.Target == of(chairs[2]));
+        Assert.True(c.Status!.Cause == CauseStatus.Cleared && c.Status.CauseWhy!.StartsWith("The object it had placed is no longer there.", StringComparison.Ordinal), $"box C: {c.Status!.CauseWhy ?? "no word of it"}; repairs before: {string.Join(" or ", before.Uses.Where(u => u.Use.Target == c.Use.Target).SelectMany(u => u.Repairs).Select(r => $"{r.Strength} [{string.Join(" + ", r.Units.Select(x => $"{s.Sub(x.FormKey)} {x.Kind} {x.Undo}"))}]"))}");
+        var a = beside.Single(r => r.Use.Target == of(chairs[0])); Assert.Equal((AccessIdentity.UnknownCause, whole.First(r => r.Use.Target == of(chairs[0])).Status!.Use), (a.Cause, a.Status!.Use));
+        // (c) from a scan of another calibration: every row says that and nothing else
+        var refused = Scan(repaired, broken with { Configuration = broken.Configuration! with { CalibrationSha256 = "other" } }).BaseAnswers;
+        Assert.Equal(4, refused.Select(r => AccessIdentity.Use(r.Use)).Distinct().Count());
+        Assert.All(refused, r => Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, "The access calibration file differs between the two results. " + AccessConfigurationIdentity.SideBySideOpen, null), (r.Status!.Cause, r.Status.Use, r.Status.UseWhy, r.Status.CauseWhy)));
+    }
+
+    /// <summary>A bad entry beside a good one of the very same use does not speak for the box either: the good one's change is looked up.</summary>
+    [Fact]
+    public void A_bad_repair_beside_a_good_one_does_not_speak_for_its_box()
+    {
+        var (s, chairs, boxes, m, plugins, fix) = Alcoves("Arf");
+        using var _s = s; s.NotSelected.Add(fix);
+        FixturePlugin[] order = [m, .. plugins], repaired = [.. order, fix];
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, order));
+        bool LostC(AccessUseResult u) => u.Use.Target == chairs[2].Key.ToString() && u.Outcome.Kind == AccessOutcomeKind.Lost;
+        AccessRepair PutBack(AccessRepair r) => r with { Units = [r.Units.First(u => u.FormKey == boxes[2].Key.ToString()) with { Undo = UndoKind.ReferencePutBack }] };
+        var broken = before with { Uses = [.. before.Uses.Select(u => LostC(u) ? u with { Repairs = [PutBack(u.Repairs[0]), .. u.Repairs] } : u)] };
+        Assert.Single(broken.Uses, u => LostC(u) && u.Repairs[0].Units[0].Undo == UndoKind.ReferencePutBack);
+        AccessRow C(AccessCheckResult was) => NpcAccessCheck.Run(s.Input(Cal.Test, repaired, baseResult: was)).BaseAnswers.Single(r => r.Use.Target == chairs[2].Key.ToString() && r.Cause == boxes[2].Key.ToString());
+        var (whole, beside) = (C(before).Status!, C(broken).Status!);
+        Assert.StartsWith("The object it had placed is no longer there.", whole.CauseWhy);
+        Assert.Equal((whole.Cause, whole.Use, whole.UseWhy, whole.CauseWhy), (beside.Cause, beside.Use, beside.UseWhy, beside.CauseWhy));
+    }
+
+    /// <summary>One box blocks two chairs and is a different change for each: for the old chair the mods added it, for a mod's new chair, whose own mod places the box out of the way, another mod moved it. Later the
+    /// box is deleted and a crate that cannot be read stands there. That it is gone is said for the chair whose own proof is that it was added, and each chair's answer is its own in whichever order the earlier uses come.</summary>
+    [Fact]
+    public void A_box_that_was_added_for_one_chair_and_moved_for_another_is_answered_for_each_by_its_own_proof()
+    {
+        using var s = new Scene("Arg"); var hall = s.BuildHall(); var m = s.F.Master;
+        foreach (var x in new[] { 448f, 704 }) m.Wall(hall, new Vector2(x, 512), new Vector2(x, 384));
+        var old = s.L(m.Place(hall, s.F.Chair(), new Vector3(512, 470, 0), MathF.PI), "old");
+        var own = s.F.Plugin("Own"); var box = s.L(own.Solid(hall, new Vector3(576, 40, 0), new Vector3(256, 16, 256)), "box"); var fresh = s.L(own.Place(hall, s.F.Chair(), new Vector3(640, 470, 0), MathF.PI), "new");
+        var mover = s.F.Plugin("Mover", m, own); mover.Move(box, new Vector3(576, 392, 0));
+        var fix = s.F.Plugin("Fix", m, own, mover); fix.Remove(box);
+        s.L(fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-128, -8, 0), new Vector3(128, 8, 256))), new Vector3(576, 392, 0)), "crate");
+        s.NotSelected.Add(fix);
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, own, mover]));
+        // the premise: both are lost to the box, each by a proof that holds, with another undo
+        var proof = new AccessRepairCheck(before);
+        string Undo(FixtureRef chair) => string.Join(", ", before.Uses.Where(u => u.Use.Target == chair.Key.ToString()).SelectMany(u => proof.Of(u).Proved).SelectMany(r => r.Units).Select(u => $"{s.Sub(u.FormKey)} {u.Undo}").Distinct());
+        Assert.Equal(("box ReferenceRemoved", "box ReferencePutBack"), (Undo(old), Undo(fresh)));
+        string Answers(AccessCheckResult was) => string.Join("\n", NpcAccessCheck.Run(s.Input(Cal.Test, [m, own, mover, fix], baseResult: was)).BaseAnswers.Where(r => r.Cause == box.Key.ToString())
+            .Select(r => $"{s.Sub(r.Use.Target)}: {r.Status!.Cause}, {r.Status.Use}, {r.Status.CauseWhy ?? "nothing said of the box"}").Order(StringComparer.Ordinal));
+        const string said = "new: NotMeasured, NotMeasured, nothing said of the box\nold: Cleared, NotMeasured, The object it had placed is no longer there.";
+        Assert.Equal(said, Answers(before));
+        Assert.Equal(said, Answers(before with { Uses = [.. before.Uses.Reverse()] }));
+    }
+
+    /// <summary>Box C is gone and a crate whose model cannot be read stands in its place. Three things are said apart: that the box is gone, which this scan looked up; what the earlier scan had shown of it alone
+    /// (proved, or proved only with the other boxes and likely alone); and that the chair is not measured. Only the scan itself can look for the box: asked of its saved join, nothing is cleared.</summary>
+    [Theory]
+    [InlineData(true, "[boxC] Proved", null)]
+    [InlineData(false, "[boxA + boxB + boxC] Proved or [boxC] Likely", " The earlier scan proved only that it blocks the use together with {boxA} and {boxB}; alone it was only likely to.")]
+    public void A_box_that_is_gone_is_told_apart_from_what_was_proved_of_it(bool boxCAlone, string repairs, string? alone)
+    {
+        var (s, chairs, boxes, m, plugins, fix) = Alcoves(boxCAlone ? "Arc" : "Ard", boxCAlone);
+        using var _s = s; s.NotSelected.Add(fix);
+        var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins])); var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins, fix], baseResult: before));
+        Assert.Null(AccessConfigurationIdentity.RefuseComparison(before.Configuration!, after.Configuration!));
+        var boxC = boxes[boxCAlone ? 0 : 2]; var was = before.Uses.Single(u => u.Use.Target == chairs[2].Key.ToString() && u.Outcome.Kind == AccessOutcomeKind.Lost);
+        Assert.Equal(repairs, string.Join(" or ", was.Repairs.Select(r => $"[{string.Join(" + ", r.Units.Select(u => s.Sub(u.FormKey)).Order(StringComparer.Ordinal))}] {r.Strength}").Order(StringComparer.Ordinal)));
+        alone = alone?.Replace("{boxA}", s.Name(boxes[0])).Replace("{boxB}", s.Name(boxes[1]));
+        var given = after.BaseAnswers.Single(r => r.Use.Equals(was.Use) && r.Cause == boxC.Key.ToString()); var now = after.Uses.Single(u => u.Use.Equals(was.Use));
+        Assert.Equal((CauseStatus.Cleared, UseStatus.NotMeasured, now.Outcome.Reason!.Sentence, "The object it had placed is no longer there." + alone), (given.Status!.Cause, given.Status.Use, given.Status.UseWhy, given.Status.CauseWhy));
+        var join = AccessJoin.Join(Scene.Receipt(before), Scene.Receipt(new AccessCheckResult(AccessCheckKind.PlayerAccess, true, before.Configuration, [], [], [])), []);
+        var asked = AccessRecheck.Of(join, after with { BaseAnswers = [] }, null).Rows[given.Identity];
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, given.Status.UseWhy, alone?.TrimStart()), (asked.Cause, asked.Use, asked.UseWhy, asked.CauseWhy));
+    }
+
+    [Fact]
+    public void An_earlier_results_rows_are_answered_still_blocks_no_longer_present_and_not_assessed_with_the_reason()
+    {
+        var (s, chairs, _, m, plugins, fix) = Alcoves("Ar9");
+        using var _s = s;
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins]));
         Assert.Empty(before.BaseAnswers);
         var after = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins, fix], baseResult: before));

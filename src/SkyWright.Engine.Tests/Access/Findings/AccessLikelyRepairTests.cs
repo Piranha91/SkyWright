@@ -412,9 +412,13 @@ public class AccessLikelyRepairTests
     public void A_likely_cause_is_not_cleared_by_a_step_passed()
     {
         var join = Join(Npcs().Lost(Chair(1), R(A), Likely(B)).Build());
-        var again = AccessRecheck.Of(join, Npcs().NotAssessedAt(Chair(1), AccessStep.SweepIntoSeat).Build(), null);
+        var again = AccessRecheck.Of(join, Npcs().Add(Chair(1), LostAt(AccessStep.SweepIntoSeat), []).Build(), null);
         Assert.Equal(["A Cleared", "B NotMeasured"], join.Rows.Select(r => $"{Name(r)} {again.Rows[r.Identity].Cause}").Order(StringComparer.Ordinal));
-        Assert.Equal((true, 1), (Assert.Single(again.Warnings).Cleared, again.Warnings[0].UsesNotMeasured));
+        Assert.Equal((true, 1), (Assert.Single(again.Warnings).Cleared, again.Warnings[0].UsesStillOut));
+        // after ruling (turn 20): withheld there, neither is
+        again = AccessRecheck.Of(join, Npcs().NotAssessedAt(Chair(1), AccessStep.SweepIntoSeat).Build(), null);
+        Assert.Equal(["A NotMeasured", "B NotMeasured"], join.Rows.Select(r => $"{Name(r)} {again.Rows[r.Identity].Cause}").Order(StringComparer.Ordinal));
+        Assert.False(Assert.Single(again.Warnings).Cleared);
     }
 
     /// <summary>The chair is lost in both scans. A was proved to block it and is only likely to now: it is no longer shown to block, with the reason, and the chair is still out of reach. What this scan

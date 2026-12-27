@@ -970,6 +970,7 @@ public class AccessS2DetectionReviewTests
             public IReadOnlyList<AccessArrival> Arrivals(string cell) =>
                 !nothing ? v.Arrivals(cell) : hidden.Contains(cell) ? [] : [.. v.Arrivals(cell).Where(a => a.FromCell is null || !hidden.Contains(a.FromCell))];
             public string? CellOf(Mutagen.Bethesda.Plugins.FormKey reference) => v.CellOf(reference);
+            public AccessAtLoad? AtLoad(Mutagen.Bethesda.Plugins.FormKey reference) => v.AtLoad(reference);
             public IReadOnlyList<string>? RoomsBeyond(string cell) => nothing && hidden.Contains(cell) ? ["beyond " + cell] : v.RoomsBeyond(cell);
             public string Name(Mutagen.Bethesda.Plugins.FormKey reference) => v.Name(reference);
             public string Place(string cell) => v.Place(cell);
@@ -979,7 +980,7 @@ public class AccessS2DetectionReviewTests
     /// <summary>Home holds the guest; before the selection its west door leads straight into the hall by the chair, and Gone,
     /// a selected plugin, stands a block over that door.</summary>
     static (Scene S, FixtureRoom Hall, FixtureRoom Home, FixtureRef Chair, NavShape HomeNav, List<(Vector2, FixtureRef)> HallDoors, FixturePlugin Gone)
-        DirectDoorGone(string prefix)
+        DirectDoorGone(string prefix, bool block = true)
     {
         var s = new Scene(prefix);
         var hall = s.BuildHall();
@@ -991,9 +992,63 @@ public class AccessS2DetectionReviewTests
                                  hall, new Vector3(1016, 128, 0), Review.Facing(-1, 0), new Vector3(960, 128, 0));
         Review.PlaceGuest(s, home, new Vector3(256, 256, 0), chair);
         var gone = s.F.Plugin("Gone");
-        s.L(gone.Solid(home, new Vector3(40, 256, 0), new Vector3(80, 160, 256)), "block");
+        if (block) s.L(gone.Solid(home, new Vector3(40, 256, 0), new Vector3(80, 160, 256)), "block");
         return (s, hall, home, chair, NavShape.Grid(0, 0, 512, 512, 0, 64).DoorAt(new Vector2(32, 256), direct.Here.Key),
                 [(new Vector2(992, 128), direct.There)], gone);
+    }
+
+    /// <summary>The block over Home's door made the loss, and a fix takes it out. It is called gone only by a scan that read Home and did not find it there, and the guest's use is a thing apart: where an object of
+    /// no known size stands by the chair the block is gone and the use not measured. A scan that could not read Home, one that knows no room for the block (its mod places it no longer) and one that
+    /// does not hold the use any more, because the chair went too, say so. Deleted, switched off and not known to be switched on are three things: the first two are measured, the third clears nothing, whether the
+    /// scene leaves the block out (its enable parent, which no plugin places, is taken as on, and the block is the opposite of it) or keeps it.</summary>
+    [Theory]
+    [InlineData("read", "Cleared, WorksAgain", null)]
+    [InlineData("read, a lump by the chair", "Cleared, NotMeasured", "The object it had placed is no longer there.")]
+    [InlineData("home not read", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: S2goneHome could not be read.")]
+    [InlineData("not placed, a lump by the chair", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: no room is known for it in this scan.")]
+    [InlineData("switched off, a lump by the chair", "Cleared, NotMeasured", "The object it had placed is switched off when the room loads.")]
+    [InlineData("switch not read, a lump by the chair", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: whether {block} is switched on when the room loads could not be read.")]
+    [InlineData("switch not read", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: whether {block} is switched on when the room loads could not be read.")]
+    [InlineData("switch not read, kept in the scene", "StillBlocks, StillOutOfReach", "This scan took the object it had placed as there: whether {block} is switched on when the room loads could not be read.")]
+    [InlineData("chair gone too", "NotMeasured, NotMeasured", null)]
+    public void A_cause_is_gone_only_where_this_scan_read_its_room_and_did_not_find_it(string what, string said, string? cause)
+    {
+        (Scene S, FixtureRoom Home, FixtureRef Chair, FixturePlugin[] First, FixturePlugin[] Then, Mutagen.Bethesda.Plugins.FormKey Block) Make(bool block, bool changed)
+        {
+            var (s, hall, home, chair, homeNav, hallDoors, gone) = DirectDoorGone("S2gone", block);
+            var m = s.F.Master;
+            m.Navmesh(home, homeNav); Review.HallNav(s, hall, [.. hallDoors]);
+            var key = gone.Cell(home).Temporary.Concat(gone.Cell(home).Persistent).SingleOrDefault()?.FormKey ?? default;
+            var fix = s.F.Plugin("Fix", [m, gone]);
+            var placed = gone.Cell(home).Temporary.Concat(gone.Cell(home).Persistent).OfType<Mutagen.Bethesda.Skyrim.PlacedObject>().SingleOrDefault();
+            if (changed && what.StartsWith("switched off", StringComparison.Ordinal)) placed!.SkyrimMajorRecordFlags |= Mutagen.Bethesda.Skyrim.SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled;
+            else if (changed && what.StartsWith("switch not read", StringComparison.Ordinal))
+            {
+                placed!.EnableParent = new Mutagen.Bethesda.Skyrim.EnableParent { Flags = what.EndsWith("kept in the scene", StringComparison.Ordinal) ? 0 : Mutagen.Bethesda.Skyrim.EnableParent.Flag.SetEnableStateToOppositeOfParent };
+                placed.EnableParent.Reference.SetTo(new Mutagen.Bethesda.Plugins.FormKey(m.Key, 0xDEAD));
+            }
+            else if (block) fix.Remove(new FixtureRef(key, default, home, Vector3.Zero, 0));
+            if (what == "chair gone too") fix.Remove(chair);
+            if (what.EndsWith("a lump by the chair", StringComparison.Ordinal)) fix.Place(hall, s.F.UnreadStatic("Lump", null), chair.Position + new Vector3(0, -60, 0));
+            s.NotSelected.Add(fix);   // a fix beside the mod evaluated: the two scans can be compared
+            return (s, home, chair, [m, gone], [m, gone, fix], key);
+        }
+        var first = Make(block: true, changed: false); using var _a = first.S;
+        bool unplaced = what.StartsWith("not placed", StringComparison.Ordinal), switched = what.StartsWith("switch", StringComparison.Ordinal);
+        var then = unplaced || switched ? Make(block: !unplaced, changed: true) : first; using var _b = then.S;
+        Assert.Equal(first.Chair.Key, then.Chair.Key);
+        var before = NpcAccessCheck.Run(first.S.Input(Cal.Test, first.First));
+        var was = before.Uses.Single(u => u.Use.Target == first.Chair.Key.ToString() && u.Outcome.Kind == AccessOutcomeKind.Lost);
+        Assert.Equal(first.Block.ToString(), Assert.Single(Assert.Single(was.Repairs, r => r.Strength == RepairStrength.Proved).Units).FormKey);
+        var input = then.S.Input(Cal.Test, then.Then, baseResult: before);
+        if (what == "home not read") input = input with { Scenes = new HideScene(input.Scenes!, then.Home.Cell.ToString()) };
+        var after = NpcAccessCheck.Run(input);
+        Assert.Null(AccessConfigurationIdentity.RefuseComparison(before.Configuration!, after.Configuration!));
+        var status = after.BaseAnswers.Single(a => a.Use.Equals(was.Use)).Status!; var now = after.Uses.SingleOrDefault(u => u.Use.Equals(was.Use));
+        Assert.Equal(what != "chair gone too", now is not null);
+        Assert.Equal(said, $"{status.Cause}, {status.Use}");
+        Assert.Equal(now is null ? AccessRecheck.UseMissing : what == "switch not read" ? "The way was measured open as if that object were not there." : now.Outcome.Kind == AccessOutcomeKind.Lost ? "it now stops at " + now.Outcome.Step : now.Outcome.Reason?.Sentence, status.UseWhy);
+        if (cause is null) Assert.Null(status.CauseWhy); else Assert.EndsWith(cause.Replace("{block}", input.Scenes!.Build(AccessArms.Combined, []).View!.Name(first.Block)), status.CauseWhy);
     }
 
     [Fact]

@@ -443,6 +443,8 @@ public sealed class AccessReadArmView : IAccessArmView
     public IReadOnlyList<string> RoomsBeyond(string cell) => !_cellSet.Contains(cell) ? []
         : DoorView(FormKey.Factory(cell)).Refs.Select(r => r.Ref.Teleport is { } tp ? CellOf(tp.Door) ?? (_read.LastOf(tp.Door) is null ? $"beyond {r.Ref.FormKey}" : null) : null).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
 
+    public AccessAtLoad? AtLoad(FormKey reference) => _read.AtLoad(reference);
+
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;
 
     public string Place(string cell) => _read.CellEditorId(FormKey.Factory(cell)) ?? cell;

@@ -316,10 +316,11 @@ public class AccessWayRoundRepairTests
     }
 
     /// <summary>A loss the wall alone made, looked at again with the wall gone and something else wrong at the target: a solid over the seat; a wall close to the marker, which leaves the strict body no
-    /// room there, or one on the marker, a loss of its own at that step, to which the strict body is not shown to come; an object of no known size, which may stand on the way. The wall is credited with no longer blocking only where the walk past it is shown.</summary>
+    /// room there, or one on the marker, a loss of its own at that step, to which the strict body is not shown to come; an object of no known size, which may stand on the way. The wall is not credited with no longer blocking in any of them, and why is said: the
+    /// same of the cause, the use, the reason and the warning whether the later scan was given the earlier result or its saved join is asked. (After ruling, turn 20: a use withheld at a later step proves nothing of the way before it.)</summary>
     [Theory]
-    [InlineData(At.OverTheSeat, true, "NotAssessed at OnTheWay: NpcWayRoundUnmeasured", CauseStatus.NotMeasured)] [InlineData(At.OverTheSeat, false, "NotAssessed at SweepIntoSeat: LastStretchUnmeasured", CauseStatus.Cleared)]
-    [InlineData(At.CloseToTheMarker, true, "NotAssessed at OnTheWay: NpcWayRoundUnmeasured", CauseStatus.NotMeasured)] [InlineData(At.CloseToTheMarker, false, "NotAssessed at BodyRoomAtEntry: NpcStartObstructed", CauseStatus.Cleared)]
+    [InlineData(At.OverTheSeat, true, "NotAssessed at OnTheWay: NpcWayRoundUnmeasured", CauseStatus.NotMeasured)] [InlineData(At.OverTheSeat, false, "NotAssessed at SweepIntoSeat: LastStretchUnmeasured", CauseStatus.NotMeasured)]
+    [InlineData(At.CloseToTheMarker, true, "NotAssessed at OnTheWay: NpcWayRoundUnmeasured", CauseStatus.NotMeasured)] [InlineData(At.CloseToTheMarker, false, "NotAssessed at BodyRoomAtEntry: NpcStartObstructed", CauseStatus.NotMeasured)]
     [InlineData(At.OnTheMarker, false, "Lost at BodyRoomAtEntry", CauseStatus.NotMeasured)]
     [InlineData(At.UnsizedInTheRoom, false, "NotAssessed at BodyRoomAtEntry: ShapeUnboundedInCell", CauseStatus.NotMeasured)]
     public void A_later_failure_clears_the_wall_only_where_the_way_past_it_is_shown(At what, bool box, string outcome, CauseStatus cause)
@@ -334,10 +335,17 @@ public class AccessWayRoundRepairTests
         var key = Assert.Single(join.Rows, x => x.Use.Target == first.Target.Key.ToString()).Identity;
         // the premise of each case: the step the later scan stops at (the way round says so first where it does not call the way open)
         if (!box || now.Outcome.Kind == AccessOutcomeKind.Lost) Assert.True(outcome == Said(now.Outcome), $"{Said(now.Outcome)}: {now.Outcome.Reason?.Sentence}");
-        Assert.Equal(cause, AccessRecheck.Of(join, after with { BaseAnswers = [] }, null).Rows[key].Cause);
-        // the scan's own answer clears a cause by a step passed only where the use is measured to fail later
+        var (given, asked) = (AccessRecheck.Of(join, after, null), AccessRecheck.Of(join, after with { BaseAnswers = [] }, null));
         Assert.True(outcome == Said(now.Outcome), $"{Said(now.Outcome)}: {now.Outcome.Reason?.Sentence}");
-        Assert.Equal(now.Outcome.Kind == AccessOutcomeKind.Lost ? cause : CauseStatus.NotMeasured, after.BaseAnswers.Single(x => x.Identity == key).Status!.Cause);
+        Assert.Equal(cause, asked.Rows[key].Cause);
+        Assert.Equal(after.BaseAnswers.Single(x => x.Identity == key).Status, given.Rows[key]); Assert.Equal(given.Rows[key], asked.Rows[key]);
+        bool lost = now.Outcome.Kind == AccessOutcomeKind.Lost;
+        Assert.Equal((lost ? UseStatus.StillOutOfReach : UseStatus.NotMeasured, lost ? "it now stops at BodyRoomAtEntry" : now.Outcome.Reason!.Sentence), (asked.Rows[key].Use, asked.Rows[key].UseWhy));
+        // the warning: not cleared, with what is not known, the same both ways
+        string id = join.Rows.Single(x => x.Identity == key).FindingId!; var w = asked.Warnings.Single(x => x.FindingId == id);
+        Assert.Equal(given.Warnings.Single(x => x.FindingId == id), w);
+        Assert.False(w.Cleared);
+        Assert.Contains(lost ? now.WayNotProved!.Sentence : now.Outcome.Reason!.Sentence, w.Words, StringComparison.Ordinal);
     }
 
     /// <summary>A scan with both solids and one with those that are left, given the first's result. The premises: what is left is the same object at the same place, and the two scans can be compared.</summary>

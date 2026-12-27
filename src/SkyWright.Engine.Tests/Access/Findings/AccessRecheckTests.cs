@@ -46,15 +46,44 @@ public class AccessRecheckTests
     [Fact]
     public void The_cause_cleared_and_the_use_not_measured_are_kept_apart()
     {
-        // chair20 now passes the walking ground it was lost at and is not settled at the seat: its cause is cleared, its use not measured
+        // chair20 passes the walking ground it was lost at and is now measured to fail at the room there: its cause is cleared, its use still out of reach
+        var after = Npcs();
+        for (int i = 1; i <= 19; i++) after.Accessible(Chair(i));
+        after.Add(Chair(20), LostAt(AccessStep.BodyRoomAtEntry), [R(Cupboard)]);
+        var r = AccessRecheck.Of(Before(), after.Build(), Players().Build());
+        Assert.Equal("1 x cause Cleared, use StillOutOfReach\n19 x cause Cleared, use WorksAgain\ncleared, 19 work again, 1 still out, 0 not measured", Render(r));
+    }
+
+    /// <summary>After ruling (turn 20): a use withheld at a later step proves nothing of the way before it, so its cause is not cleared, and the row and the warning say why.</summary>
+    [Fact]
+    public void A_use_withheld_at_a_later_step_clears_no_cause_and_says_why()
+    {
         var after = Npcs();
         for (int i = 1; i <= 19; i++) after.Accessible(Chair(i));
         after.NotAssessedAt(Chair(20), AccessStep.BodyRoomAtEntry);
-        var r = AccessRecheck.Of(Before(), after.Build(), Players().Build());
-        Assert.Equal("1 x cause Cleared, use NotMeasured\n19 x cause Cleared, use WorksAgain\ncleared, 19 work again, 0 still out, 1 not measured", Render(r));
+        var later = after.Build(); var r = AccessRecheck.Of(Before(), later, Players().Build());
+        Assert.Equal("19 x cause Cleared, use WorksAgain\n1 x cause NotMeasured, use NotMeasured\nnot cleared, 19 work again, 0 still out, 1 not measured", Render(r));
         var row = Assert.Contains(AccessIdentity.Row(Chair(20), Hall.FormKey), r.Rows);
-        Assert.Equal(AccessStep.WalkingGroundAtUsePoint, row.LastFailingStep);
-        Assert.NotNull(row.UseWhy);
+        string why = later.Uses.Single(u => u.Use == Chair(20)).Outcome.Reason!.Sentence;
+        Assert.Equal((AccessStep.WalkingGroundAtUsePoint, why), (row.LastFailingStep!.Value, row.UseWhy));
+        Assert.Contains("could not tell whether there is room to stand at the target", row.CauseWhy);
+        Assert.Contains(why, Assert.Single(r.Warnings).Words);
+    }
+
+    /// <summary>A scan that holds no answer of its own is told apart from one whose answer cannot be read: the first is judged by what it measured, and says that it held none; the second says so and
+    /// clears nothing.</summary>
+    [Fact]
+    public void A_scan_without_an_answer_and_one_with_an_answer_that_cannot_be_read_are_told_apart()
+    {
+        var before = Before(2); var later = Npcs().Accessible(Chair(1)).Accessible(Chair(2));
+        var unread = before.Rows.Single(x => x.Use == Chair(1)) with { Status = null };
+        var r = AccessRecheck.Of(before, later.Build([unread]), Players().Build());
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, "This run's own answer for the use holds no result that can be read."), (r.Rows[unread.Identity].Cause, r.Rows[unread.Identity].Use, r.Rows[unread.Identity].UseWhy));
+        Assert.Equal((CauseStatus.Cleared, UseStatus.WorksAgain), (r.Rows[AccessIdentity.Row(Chair(2), Hall.FormKey)].Cause, r.Rows[AccessIdentity.Row(Chair(2), Hall.FormKey)].Use));
+        Assert.False(Assert.Single(r.Warnings).Cleared);
+        Assert.StartsWith("The later scan holds no answer of its own for one earlier result: ", r.UnansweredSaid);
+        Assert.StartsWith("The later scan holds no answer of its own for 2 earlier results: ", AccessRecheck.Of(before, later.Build(), null).UnansweredSaid);
+        Assert.Null(AccessRecheck.Of(before, later.Build(before.Rows.Select(x => x with { Status = new(CauseStatus.StillBlocks, UseStatus.StillOutOfReach) })), null).UnansweredSaid);
     }
 
     [Fact]
@@ -76,6 +105,10 @@ public class AccessRecheckTests
         var r = AccessRecheck.Of(Before(), after.Build(), null);
         Assert.Equal("19 x cause Cleared, use WorksAgain\n1 x cause NotMeasured, use NotMeasured\nnot cleared, 19 work again, 0 still out, 1 not measured", Render(r));
         Assert.Equal("1 x cause NotMeasured, use NotMeasured\nnot cleared, 0 work again, 0 still out, 1 not measured", Render(AccessRecheck.Of(Before(1), null, null)));
+        // each says why, on its row and in the warning
+        Assert.Equal(AccessRecheck.UseMissing, r.Rows[AccessIdentity.Row(Chair(20), Hall.FormKey)].UseWhy);
+        Assert.Contains(AccessRecheck.UseMissing, Assert.Single(r.Warnings).Words);
+        Assert.Equal("This check was not run again.", Assert.Single(AccessRecheck.Of(Before(1), null, null).Rows).Value.UseWhy);
     }
 
     [Fact]

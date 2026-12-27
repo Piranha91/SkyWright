@@ -648,6 +648,9 @@ public sealed record AccessArmBuild(string Arm, IReadOnlyList<RepairUnit> Undone
     public IAccessArmView? View { get; init; }
 }
 
+/// <summary>What the records say of a placed reference when its room loads; <c>NotDecided</c>: the chain of enable parents it rests on could not be read to its end.</summary>
+public enum AccessAtLoad { On, Off, Deleted, NotDecided }
+
 /// <summary>One built arm as the access checks read it (plan 10R.7): the scene source reads the order and builds the scenes,
 /// so the engine never reads a load order itself. Cells are named by their form key's text.</summary>
 public interface IAccessArmView
@@ -672,6 +675,10 @@ public interface IAccessArmView
     /// plugin places included, a door outdoors not); a door whose other side no plugin places leads nobody knows where, and is listed as a room of
     /// its own that is among no arm's cells ("beyond" and the door). Null when the view does not know; nothing is then left out on its word.</summary>
     IReadOnlyList<string>? RoomsBeyond(string cell) => null;
+
+    /// <summary>What this arm's records say of a reference placed in a room, when that room loads: from the records themselves, before anything is left out of the room's scene. Null: they give it no room, or
+    /// the view does not know.</summary>
+    AccessAtLoad? AtLoad(FormKey reference) => null;
 
     /// <summary>A reference as a modder names it in a sentence: its base's editor id and its form key.</summary>
     string Name(FormKey reference);

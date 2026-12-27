@@ -403,6 +403,10 @@ public sealed partial class AccessOrderRead
     /// <summary>Where a reference's last sighting in this order stands (null: no plugin places it).</summary>
     public (int P, FormKey Cell, bool Interior)? LastOf(FormKey reference) => Of(reference)._last.TryGetValue(reference, out var l) ? l : null;
 
+    /// <summary>What the records say of a reference placed in a room when that room loads (<see cref="IAccessArmView.AtLoad"/>).</summary>
+    public AccessAtLoad? AtLoad(FormKey reference) => LastOf(reference) is not { Interior: true } ? null : EnableFactsOf(reference) is null ? AccessAtLoad.Deleted
+        : EnableState.Resolve(reference, EnableFactsOf) is var r && !r.Resolved ? AccessAtLoad.NotDecided : r.Enabled ? AccessAtLoad.On : AccessAtLoad.Off;
+
     /// <summary>A reference's winning record in the combined order, interior or exterior, with its plugin (null: no plugin
     /// places it, or it is deleted).</summary>
     public (int P, PlacedRef R)? RefOf(FormKey reference)

@@ -180,7 +180,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
     /// <summary>What stays of a room's ground when the room is let go: its counters and the shapes it was read from.</summary>
     sealed record ClosedGround(string Arm, string Cell, IReadOnlyDictionary<AccessPass, AccessNpcPassWork> Work, IReadOnlyList<AccessRoomTableWork> Rows,
-                               IReadOnlyList<ShapeDependency> Shapes, IReadOnlySet<FormKey>? Placed);
+                               IReadOnlyList<ShapeDependency> Shapes);
     readonly List<ClosedGround> _closed = new();
     /// <summary>Seconds spent telling a narrow opening beside a seat from a closed side: the room grouped once more, for a point.</summary>
     double _pointSeconds;
@@ -194,7 +194,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var (pieces, samples, moves) = g.TableSize(p);
         return new AccessRoomTableWork(arm, cell, p, g.Samples.Count, g.StartsFound, pieces, samples, moves, g.Work[p].BodyTests, g.Work[p].Seconds, g.SampleScans, released && p == AccessPass.Strict ? g.HeldBytes : 0);
-    }).ToList(), [], null);
+    }).ToList(), []);
 
     /// <summary>Lets go every room no use still to come can ask for. A use of a room's own NPCs asks for that room alone; the walk
     /// of a named NPC may go through any room, so while one is still to come every room is kept. A room asked for again all the
@@ -210,7 +210,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 bool combined = key.Item1 == AccessArms.Combined;
                 _closed.Add(Closing(key.Item1, key.Item2, g, true) with
                 {
-                    Shapes = combined ? ShapesOf(g.Scene).ToList() : [], Placed = combined && input.Base is not null ? g.Scene.Refs.Select(x => x.Key).ToHashSet() : null,
+                    Shapes = combined ? ShapesOf(g.Scene).ToList() : [],
                 });
                 foreach (var k in _stands.Keys.Where(k => ReferenceEquals(k.Item1, g)).ToList()) _stands.Remove(k);
                 foreach (var k in _sides.Keys.Where(k => ReferenceEquals(k.Item1, g)).ToList()) _sides.Remove(k);
@@ -404,41 +404,33 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var refused = earlier.Configuration is { } was ? AccessConfigurationIdentity.RefuseComparison(was, Identity())?.Text
             : "The earlier result does not name the configuration it ran on.";
         var now = uses.GroupBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var units = earlier.Uses.SelectMany(u => u.Repairs).SelectMany(r => r.Units).GroupBy(u => u.Cause, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        // the change a row names, from the repairs of that very use whose evidence holds, proved or likely: what is saved badly there, or for another use, says nothing of it
+        var proof = new AccessRepairCheck(earlier);
+        RepairUnit? Named(AccessRow row) => earlier.Uses.Where(u => AccessIdentity.Use(u.Use) == AccessIdentity.Use(row.Use)).SelectMany(u => proof.Of(u) is var f ? f.Proved.Concat(f.Likely) : []).SelectMany(r => r.Units).FirstOrDefault(u => u.Cause == row.Cause);
         return rows.Select(r => r with { Status = Status(r) }).ToList();
 
         RowStatus Status(AccessRow row)
         {
-            RowStatus Open(string? why, UseStatus use = UseStatus.NotMeasured) => new(CauseStatus.NotMeasured, use, why) { LastFailingStep = row.Outcome.Step };
-            if (refused is not null) return row.LikelyOnly is null ? Open(refused) : AccessRecheck.Likely(row, null, null, refused);
-            if (!now.TryGetValue(AccessIdentity.Use(row.Use), out var u)) return row.LikelyOnly is null ? Open(AccessRecheck.UseMissing) : AccessRecheck.Likely(row, null, null, AccessRecheck.UseMissing);
-            if (row.LikelyOnly is not null) return AccessRecheck.Likely(row, u, check.Of(u));
-            var o = u.Outcome;
-            if (o.Kind == AccessOutcomeKind.Accessible) return new(CauseStatus.Cleared, UseStatus.WorksAgain);
-            bool settled = o.Kind != AccessOutcomeKind.NotAssessed;
-            var use = settled ? UseStatus.StillOutOfReach : UseStatus.NotMeasured;
-            string why = settled ? $"it now stops at {o.Step}" : o.Reason?.Sentence ?? "it was not settled";
-            RowStatus As(CauseStatus s) => new(s, use, why) { LastFailingStep = settled ? o.Step : row.Outcome.Step };
-            if (row.Cause == AccessIdentity.UnknownCause)
-                return !settled ? Open(why) : AccessCauses.Standing(check.Of(u), row.Use.Target, null).Blocks ? As(CauseStatus.Reclassified) : As(CauseStatus.StillBlocks);
-            var (blocks, likely) = AccessCauses.Standing(check.Of(u), row.Use.Target, row.Cause);
-            if (blocks) return As(CauseStatus.StillBlocks);
-            if (settled && likely is not null) return RowStatus.NotShown(row, likely, use, why, o.Step);
-            if (row.Likely is null && units.TryGetValue(row.Cause, out var unit) && Gone(unit, u.Cell)) return As(CauseStatus.Cleared);
-            if (settled && row.OtherUnits.Count == 0 && row.Likely is null && u.WayNotProved is null && AccessSteps.Past(AccessKinds.ClassOf(row.Use.Kind), row.Outcome.Step, o.Step)) return As(CauseStatus.Cleared);
-            return Open(why, use);
+            if (refused is not null) return AccessRecheck.Answer(row, null, null, refused);
+            return !now.TryGetValue(AccessIdentity.Use(row.Use), out var u) ? AccessRecheck.Answer(row, null, null)
+                : AccessRecheck.Answer(row, u, check.Of(u), gone: () => Named(row) is { } unit ? Gone(unit) : default);
         }
 
-        // measured absence: the reference the mod had added is not in the room the combined setup's records give it (the use's
-        // own room where they give none), and that room was read
-        bool Gone(RepairUnit unit, string cell) =>
-            unit is { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved } && FormKey.TryFactory(unit.FormKey, out var k)
-            && Arm(AccessArms.Combined).View is { } view && Placed(view.CellOf(k) ?? cell) is { } placed && !placed(k);
+        // measured absence: the combined setup's own records of the reference the mod had added delete it or switch it off, and the room they give it was read. That the scene of the room holds no such object is
+        // no evidence: one whose switch could not be read may be left out of it
+        AccessCauseNow Gone(RepairUnit unit)
+        {
+            if (unit is not { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved } || !FormKey.TryFactory(unit.FormKey, out var k) || Arm(AccessArms.Combined).View is not { } view) return default;
+            if (view.CellOf(k) is not { } room || view.AtLoad(k) is not { } at) return new(null, "no room is known for it in this scan");
+            if (!Read(room)) return new(null, $"{view.Place(room)} could not be read");
+            return at switch
+            {
+                AccessAtLoad.Deleted => new(AccessRecheck.Absent, null), AccessAtLoad.Off => new(AccessRecheck.SwitchedOff, null),
+                AccessAtLoad.NotDecided => new(null, $"whether {view.Name(k)} is switched on when the room loads could not be read") { Switch = true }, _ => default,
+            };
+        }
 
-        // what a room of the combined setup places, from what was kept of it when it was let go
-        Func<FormKey, bool>? Placed(string cell) =>
-            _closed.FirstOrDefault(x => x.Arm == AccessArms.Combined && x.Cell == cell && x.Placed is not null)?.Placed is { } kept ? kept.Contains
-            : Ground(AccessArms.Combined, cell)?.Scene is { } scene ? k => scene.Refs.Any(r => r.Key == k) : null;
+        bool Read(string cell) => _closed.Any(x => x.Arm == AccessArms.Combined && x.Cell == cell) || Ground(AccessArms.Combined, cell) is not null;
     }
 
     /// <summary>The run's configuration identity (plan 2.10, brief S2 turn 13 item 1), made once from the run's own inputs: the

@@ -134,6 +134,7 @@ public static class AccessCauses
         public readonly List<AccessRepair> Proved = new();
         public readonly List<AccessRepair> Likely = new();
         public readonly HashSet<string> Needed = new(StringComparer.Ordinal);
+        public readonly List<string> Unusable = new();
         public AccessRepair? Find(string repairKey) => Proved.Concat(Likely).FirstOrDefault(r => RepairKey(r.Units) == repairKey);
         public AccessRepair Repair(string repairKey) => Find(repairKey)!;
 
@@ -154,6 +155,7 @@ public static class AccessCauses
                 var found = check.Of(u);
                 foreach (var r in found.Proved) if (l.Find(RepairKey(r.Units)) is null) l.Proved.Add(r);
                 foreach (var r in found.Likely) if (l.Find(RepairKey(r.Units)) is null) l.Likely.Add(r);
+                l.Unusable.AddRange(found.Unusable.Select(x => x.Said(u.Use.Target)).Where(x => !l.Unusable.Contains(x)));
                 foreach (var n in u.Needed)
                     if (check.Setup is { } setup && check.Table is { } table && n.UseKey == key && n.Setup == setup && n.ProofProblem(table) is null) l.Needed.Add(n.Unit.Identity);
             }
@@ -251,6 +253,7 @@ public static class AccessCauses
                 rows[id] = new AccessRow(id, u.Result.Use, AccessIdentity.UnknownCause, findings.FirstOrDefault(f => f.Shape == FindingShape.LikelyOnly && f.Impacts.Any(i => AccessIdentity.Use(i.Use) == u.Key))?.FindingId, u.Result.Outcome, null)
                 {
                     PreviousState = u.Result.PreviousState,
+                    Unusable = u.Unusable.Count == 0 ? null : [.. u.Unusable.Distinct(StringComparer.Ordinal)],
                     LikelyOnly = u.Likely.Count == 0 ? null : [.. u.Likely.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Select(r => Sorted(r.Units))],
                 };
                 continue;
