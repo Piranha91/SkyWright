@@ -1033,7 +1033,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                 if (back is null)
                     return new(AccessStep.Start, AccessStep.Start, view.Arrivals(cell!).FirstOrDefault(a => a.Door == target) is { } own
                         ? Evidence(() => ArrivalWhy(view, ground, target, own.Point, cell!, view.Name(target), getsThere: false))
-                        : NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that judges a load door no NPC starts away from")), []);
+                        : NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", view.Name(target)), ("place", view.Place(cell!))), []);
                 return back.Why is { } lost ? new(AccessStep.OnTheWay, AccessStep.Start, lost, [])
                     : new(null, point.Last, null, [new AccessStart(AccessStartKind.DoorArrival, use.Target)]);
             }
@@ -1042,9 +1042,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (AccessActors.IsToken(use.ActorOrClass) && mine.All(s => noPlace.Contains(s.Start)))
                 return pass == AccessPass.Generous ? new(null, AccessStep.Start, null, [])
                     : new(AccessStep.Start, AccessStep.Start, mine.Count == 0 ? NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", view.Name(target)), ("place", view.Place(cell!)))
-                        : Evidence(() => StrictStartWhy(view, ground, cell!, target, use, false, point?.Kind == AccessTargetKind.LoadDoor)), []);
+                        : Evidence(() => StrictStartWhy(arm, view, ground, cell!, target, use, false, point?.Kind == AccessTargetKind.LoadDoor)), []);
             var r = mine.All(s => s.Samples.Count == 0)
-                ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : Evidence(() => StrictStartWhy(view, ground, cell!, target, use, UseAt(AccessPass.Generous) is not { } wideAt || reach[AccessPass.Generous].Any(x => x.Reach.Overlaps(wideAt)), point?.Kind == AccessTargetKind.LoadDoor)), [])
+                ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : Evidence(() => StrictStartWhy(arm, view, ground, cell!, target, use, UseAt(AccessPass.Generous) is not { } wideAt || reach[AccessPass.Generous].Any(x => x.Reach.Overlaps(wideAt)), point?.Kind == AccessTargetKind.LoadDoor)), [])
                 : point is not null ? PointSteps(ground, view, target, point, reach, pass, ReachWith, actorWord)
                 : SeatSteps();
             NpcStepResult SeatSteps() { var at = new List<(Vector3, IReadOnlyList<int>)>(); return Steps(ground, view, target, seat!, stands, senseOpen, reach, pass, ReachWith, actorWord, at) with { UsedAt = at }; }
@@ -1123,7 +1123,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var reached = new Dictionary<string, List<IReadOnlySet<int>>>(StringComparer.Ordinal);
         var ways = new List<(string From, IReadOnlyList<int> Before, string To)>();
         var through = new List<(string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)>();
-        _followed = new(reached, ways) { Through = through };
+        _followed = new(reached, ways) { Through = through, Arrived = arrived };
         bool Got(string cell, int x) => reached.TryGetValue(cell, out var l) && l.Any(s => s.Contains(x));
         var queue = new Queue<(string Cell, int Depth, IReadOnlyList<int> Samples)>();
         var beyond = new List<(string Cell, IReadOnlyList<int> Samples)>();
@@ -1426,13 +1426,13 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// order (the actors placed in the room, whom the use speaks for, then the doors' arrivals): no navmesh there (a door's arrival: the door brings an
     /// NPC out off the navmesh), a shape that could not be read, a solid over it on intact navmesh, the head room, or navmesh
     /// too narrow for a sample.</summary>
-    NotAssessedReason StrictStartWhy(IAccessArmView view, AccessNpcGround g, string cell, FormKey target, AccessUse use, bool getsThere, bool ownDoor = false)
+    NotAssessedReason StrictStartWhy(string arm, IAccessArmView view, AccessNpcGround g, string cell, FormKey target, AccessUse use, bool getsThere, bool ownDoor = false)
     {
         string targetName = view.Name(target), place = view.Place(cell);
         // a named actor's own start is judged where it stands (StartCovered, in Measure); here its walk did not come into the
         // target's room, which is not a start
         if (!AccessActors.IsToken(use.ActorOrClass))
-            return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what stops a named actor's strict walk before the target's room"));
+            return FollowEnds(arm, view, FormKey.Factory(use.ActorOrClass), cell, use, targetName);
         foreach (var r in Starters(g))
         {
             return StartCovered(g, view, view.Name(r.Key), r.Key, V(r.Position), place, targetName, getsThere);
@@ -1443,8 +1443,50 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return ArrivalWhy(view, g, a.Door, a.Point, cell, targetName, getsThere);
         }
         if (ownDoor)
-            return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that judges a load door no NPC starts away from"));
+            return view.Arrivals(cell).FirstOrDefault(a => a.Door == target) is { } own ? ArrivalWhy(view, g, target, own.Point, cell, targetName, getsThere)
+                : NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", targetName), ("place", place));
         throw new InvalidOperationException($"The NPC check found no start in {place} for {targetName} and no reason why; this is a fault in SkyWright, please report it with this load order.");
+    }
+
+    /// <summary>Why a named NPC's strict walk ends before the target's room, with the last room it gets to: the walk is held against the way the generous body
+    /// takes there, and at the first door on that way the strict body does not go through, what stops it on the way to that door is the reason. Where the
+    /// generous body finds no way either, no way was found.</summary>
+    NotAssessedReason FollowEnds(string arm, IAccessArmView view, FormKey actor, string cell, AccessUse use, string targetName)
+    {
+        string who = view.Name(actor), home = view.CellOf(actor)!;
+        var none = NotAssessedReason.Of(NotAssessedCode.NpcRouteNotFound, ("actor", who), ("start", view.Place(home)), ("place", view.Place(cell)), ("target", targetName));
+        if (!_legs.TryGetValue((arm, use.ToString(), AccessPass.Strict), out var strict) || !_legs.TryGetValue((arm, use.ToString(), AccessPass.Generous), out var wide)) return none;
+        // the generous way with the fewest doors, in the order they were found
+        var by = new Dictionary<string, (string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)>(StringComparer.Ordinal);
+        var next = new Queue<string>([home]);
+        while (next.TryDequeue(out var at) && !by.ContainsKey(cell))
+            foreach (var t in wide.Way.Through.Where(t => t.Cell == at && t.To != home && !by.ContainsKey(t.To))) { by[t.To] = t; next.Enqueue(t.To); }
+        if (!by.ContainsKey(cell)) return none;
+        var way = new List<(string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)>();
+        for (var at = cell; at != home; at = way[^1].Cell) way.Add(by[at]);
+        way.Reverse();
+        var leg = way.FirstOrDefault(t => !strict.Way.Through.Any(s => s.Cell == t.Cell && s.Door == t.Door));
+        if (leg.Cell is null) return none;
+        var g = Ground(arm, leg.Cell, strict.Who)!;
+        var from = new Dictionary<AccessPass, IReadOnlyList<int>>();
+        foreach (var (pass, w) in new[] { (AccessPass.Strict, strict.Way), (AccessPass.Generous, wide.Way) }) from[pass] = w.Arrived.TryGetValue(leg.Cell, out var s) ? [.. s.Order()] : [];
+        NotAssessedReason why;
+        if (from[AccessPass.Strict].Count == 0)
+            // the strict body has no place at its own start (it comes into every room before this one)
+            why = leg.Cell == home ? StartCovered(g, view, who, actor, V(g.Scene.Refs.First(r => r.Key == actor).Position), view.Place(home), targetName, getsThere: true) : none;
+        else
+        {
+            var door = view.Name(leg.Door);
+            var point = PointOf(g, AccessTargetKind.LoadDoor, g.Scene.LoadDoors.First(d => g.Scene.Refs[d.Ref].Key == leg.Door).Ref, leg.Door, leg.Here);
+            var reach = from.ToDictionary(f => f.Key, f => new List<(AccessStart, IReadOnlySet<int>)> { (new AccessStart(AccessStartKind.NamedActor, use.ActorOrClass), g.Reach(f.Value, f.Key)) });
+            var step = PointSteps(g, view, leg.Door, point, reach, AccessPass.Strict, (body, links, strips, gaps) => g.Reach(from[body], body, true, links, strips, gaps), who);
+            // the walk gets to the door but not through it: the far side gives the strict body no place
+            why = step.Why ?? (Ground(arm, leg.To, strict.Who) is { } far ? ArrivalWhy(view, far, leg.Door, leg.Landing, leg.To, targetName, getsThere: true) : none);
+            return With(why, $"{who} gets as far as {view.Place(leg.Cell)}, from which the way to {targetName} goes on through {door}.");
+        }
+        return With(why, $"{who} gets no farther than {view.Place(leg.Cell)}.");
+        static NotAssessedReason With(NotAssessedReason r, string reached) =>
+            NotAssessedReason.Of(r.Code, [.. r.Parts.Where(p => p.Key != NotAssessedReason.ReachedPart).Select(p => (p.Key, p.Value)), (NotAssessedReason.ReachedPart, reached)]);
     }
 
     static Vector3 V(Vec3 v) => new(v.X, v.Y, v.Z);
@@ -1966,7 +2008,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName),
                                         ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))),
                                         .. Held(AccessBehaviours.SeatEntryOffWalkingGround), .. NotAssessedReason.ForABed(g.Scene.Seats.FirstOrDefault(x => x.Ref == seatRef) is { } lies && IsBed(lies))]);
-        return NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names what narrows an NPC's way where only the strict pass is stopped"));
+        // the solids that stop the wider body on a way the narrower one takes, or that nothing of that kind was found there
+        var beside = strictNow.Count == 0 || !Joins() ? [] : Towards().SelectMany(x => x).Distinct().Take(3).Select(Solid).ToList();
+        return NotAssessedReason.Of(NotAssessedCode.NpcWalkEndsBetweenBodies, ("target", targetName), ("place", place),
+            ("beside", beside.Count == 0 ? "no object of the kinds this check measures was found to stop it there" : $"it is stopped at {string.Join(", ", beside)}"));
     }
 
     /// <summary>The one solid the calibration does not settle that closes the whole way from a strict reach to every place of

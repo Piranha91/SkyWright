@@ -24,6 +24,8 @@ sealed partial class NpcAccessRun
     {
         /// <summary>Each door the walk goes through: its room, the place an NPC comes to it at, and where it comes out.</summary>
         public IReadOnlyList<(string Cell, FormKey Door, Vector3 Here, string To, Vector3 Landing)> Through { get; init; } = [];
+        /// <summary>The places it comes into each room at.</summary>
+        public IReadOnlyDictionary<string, HashSet<int>> Arrived { get; init; } = new Dictionary<string, HashSet<int>>();
     }
     NpcFollowed _followed = new([], []);
     readonly Dictionary<(string Arm, string Use, AccessPass Pass), (AccessNpcWalker Who, NpcFollowed Way)> _legs = new();

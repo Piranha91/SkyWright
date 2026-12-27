@@ -160,6 +160,18 @@ public class AccessNamedWalkTests
         Assert.Equal(usable ? AccessOutcomeKind.Lost : kind, AccessStanding.Of([new AccessOutcome(AccessOutcomeKind.Lost, AccessStep.OnTheWay), new AccessOutcome(kind, AccessStep.OnTheWay)]).Outcome);
     }
 
+    /// <summary>A mod's wall stands in the owner's own room, close enough to the owner that the wider body is stopped and the narrower one starts past it. The reason is one a modder can read, with the room the
+    /// owner gets to, and never a step this version lacks.</summary>
+    [Fact]
+    public void An_owner_stopped_in_its_own_room_is_given_a_reason_a_modder_can_read()
+    {
+        using var h = new Hall("Nwl", float.NaN); Empty(h); h.M.Actor(h.Room, h.Person("NordRace g"), new Vector3(850, 256, 0)); var npc = h.Person("NordRace o"); AccessPossibleNpcsTests.Own(h, npc);
+        var cellar = Cellar(h, door: true); h.M.Actor(cellar, npc, new Vector3(152, 136, 0)); h.Bar.Wall(cellar, new Vector2(100, 0), new Vector2(100, 272));
+        var u = RoomsOwn(h, Twice(h)); var one = Assert.Single(u.NamedElsewhere); Assert.Equal((AccessOutcomeKind?)AccessOutcomeKind.NotAssessed, one.Outcome);
+        Assert.DoesNotContain("NotImplemented", AccessJson.Write(u), StringComparison.Ordinal); Assert.DoesNotContain("This version of SkyWright", u.Headline + string.Join(" ", u.Covers) + AccessStanding.Page([u]), StringComparison.Ordinal); Assert.True(NotAssessedReason.IsVisible(one.Why!.Code));
+        Assert.Contains(cellar.EditorId, one.Why.Sentence, StringComparison.Ordinal); Assert.False(AccessStanding.Settled(u));
+    }
+
     static FixtureRoom Cellar(Hall h, bool door)
     {
         var cellar = h.S.L(h.S.F.Room("Cellar")); h.S.L(h.M.Floor(cellar, 0, 0, 304, 272), "cellar floor"); var nav = NavShape.Grid(0, 0, 304, 272, 0);

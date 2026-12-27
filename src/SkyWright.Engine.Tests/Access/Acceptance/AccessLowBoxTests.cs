@@ -460,7 +460,7 @@ public class AccessLowBoxTests
 
     // the walk by record: what a beam across the whole hall does to a guest's way to a chair
     [Theory]
-    [InlineData("a", 0, 75.5f, "the test's ends: NotAssessed at OnTheWay: NotImplemented part=that names what narrows an NPC's way where only the strict pass is stopped; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfaMod.esp object=beam target=chair01")]
+    [InlineData("a", 0, 75.5f, "the test's ends: NotAssessed at OnTheWay: NpcWalkEndsBetweenBodies beside=beam from LbfaMod.esp place=LbfaHall target=chair01; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfaMod.esp object=beam target=chair01")]
     [InlineData("b", 0, 76, "the test's ends: Lost at OnTheWay; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfbMod.esp object=beam target=chair01")]
     [InlineData("c", 21.5f, 44, "the test's ends: NotAssessed at OnTheWay: NpcDeepTopUnmeasured height=44 mod=LbfcMod.esp object=beam target=chair01; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfcMod.esp object=beam target=chair01")]
     [InlineData("d", 22, 44, "the test's ends: Lost at OnTheWay; the shipped file: NotAssessed at OnTheWay: NpcWayClosedUnmeasured actor=guest depth=20 mod=LbfdMod.esp object=beam target=chair01")]
