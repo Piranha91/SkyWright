@@ -1979,7 +1979,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     return NotAssessedReason.Of(NotAssessedCode.NpcDeepTopUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin), ("height", Num(high)), ("target", targetName));
             }
         // plan 13.39 (2): the strict reach ends where only a solid the generous body walks under stops it
-        if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, Scored(), OverTheUse, seatRef) is { } edge) return HeadRoomWhy(g, view, edge, actor, targetName);
+        if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, Scored(), OverTheUse, seatRef) is { } edge) return HeadRoomWhy(g, view, (edge.Owner, edge.Height), actor, targetName);
         // what hangs too low over the body where it stands to enter the use, or on from any ground at the use the walk gets to
         IEnumerable<(int Owner, float Height)> OverTheUse() => stands.SelectMany(a => g.HeadRoomOn(a.Edge, a.Stand, seatRef).Concat(g.HeadRoomOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), seatRef))
             .Concat((point is not null ? Scored() : GroundAt(g, a)).Where(strictNow.Contains).SelectMany(k => g.HeadRoomOn(g.Samples[k].P, a.Stand, seatRef))));

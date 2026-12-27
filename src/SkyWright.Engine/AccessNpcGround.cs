@@ -1110,10 +1110,9 @@ public sealed partial class AccessNpcGround
     }
 
     /// <summary>Where a strict reach (<paramref name="inside"/>) ends on a way to <paramref name="goal"/>: of the steps out of it the links and the step
-    /// allow, those stopped only for want of head room, one solid with its height above the navmesh (null: none). In this order: the lowest from which a way to the
-    /// goal needs nothing but head room; where the reach is at the goal already, the lowest that hangs over the last stretch (<paramref name="overUse"/>), as high as it hangs there, or none;
-    /// the lowest whose step leads to the goal for the generous walk, whatever else is on that way; the lowest of all, where none of them does.</summary>
-    public (int Owner, float Height)? HeadRoomAtEdge(IReadOnlySet<int> inside, IReadOnlySet<int> goal, Func<IEnumerable<(int Owner, float Height)>> overUse, int? except)
+    /// allow, those stopped only for want of head room, one solid with its height above the navmesh and how it was chosen (null: none), in the order of <see cref="HeadRoomChoice"/>.
+    /// <paramref name="overUse"/>: what hangs over the last stretch at the goal, as high as it hangs there.</summary>
+    public (int Owner, float Height, HeadRoomChoice By)? HeadRoomAtEdge(IReadOnlySet<int> inside, IReadOnlySet<int> goal, Func<IEnumerable<(int Owner, float Height)>> overUse, int? except)
     {
         var stops = new List<(EdgeStep Step, (int Owner, float Height) At)>();
         var body = Body(AccessPass.Strict);
@@ -1129,12 +1128,25 @@ public sealed partial class AccessNpcGround
         var on = LeadingOn(inside, goal, stops.Select(s => s.Step), moves);
         bool Taken(int from, int to) => WideMoves(from, moves).Contains(to);
         var tried = new HashSet<int>();
-        foreach (var (e, at) in stops) if (Taken(e.From, e.To) && on.Contains(e.To) && NeedsOnlyHeadRoom(e, goal, on, tried, moves, except)) return at;
+        foreach (var (e, at) in stops) if (Taken(e.From, e.To) && on.Contains(e.To) && NeedsOnlyHeadRoom(e, goal, on, tried, moves, except)) return (at.Owner, at.Height, HeadRoomChoice.OnlyHeadRoom);
         if (goal.Any(inside.Contains))
-            return overUse().Where(o => stops.Any(s => s.At.Owner == o.Owner)).OrderBy(o => o.Height).ThenBy(o => o.Owner).Select(o => ((int, float)?)o).FirstOrDefault();
-        if (OnRoute(stops.Select(s => (s.Step.From, s.Step.To, s.At)), Taken, on) is { } route) return route;
+            return overUse().Where(o => stops.Any(s => s.At.Owner == o.Owner)).OrderBy(o => o.Height).ThenBy(o => o.Owner).Select(o => ((int, float, HeadRoomChoice)?)(o.Owner, o.Height, HeadRoomChoice.LastStretch)).FirstOrDefault();
+        if (OnRoute(stops.Select(s => (s.Step.From, s.Step.To, s.At)), Taken, on) is { } route) return (route.Owner, route.Height, HeadRoomChoice.LeadsOn);
         // no step is shown to lead on. One the generous walk does not take says nothing of where it leads, so the lowest solid is named and no route is claimed
-        return stops[0].At;
+        return (stops[0].At.Owner, stops[0].At.Height, HeadRoomChoice.NoRouteShown);
+    }
+
+    /// <summary>How <see cref="HeadRoomAtEdge"/> chose the solid it names, in the order it asks: what may be said of the way past that solid differs.</summary>
+    public enum HeadRoomChoice
+    {
+        /// <summary>The lowest from which a way to the goal needs nothing but head room.</summary>
+        OnlyHeadRoom,
+        /// <summary>The walk is at the goal's ground already: the lowest over the last stretch.</summary>
+        LastStretch,
+        /// <summary>The lowest whose own step the generous walk takes and that leads on to the goal, whatever else is on that way.</summary>
+        LeadsOn,
+        /// <summary>The lowest of all: no way from there to the goal was found, and none is claimed.</summary>
+        NoRouteShown,
     }
 
     /// <summary>The first of <paramref name="stops"/> (lowest first) whose own step the generous walk takes and whose far end leads on to the goal (null: none). Two steps

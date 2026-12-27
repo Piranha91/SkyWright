@@ -256,7 +256,7 @@ public class AccessHeadRoomSeriesTests
             Vector3 stand = g.Samples[at(new(960, 400))].P, seat = new(960, 440, stand.Z); var inside = g.Reach([at(guest)], AccessPass.Strict); Assert.Contains(at(new(960, 400)), inside);
             Assert.Equal((Ref(both), 129f), Assert.Single(g.HeadRoomOn(g.Samples[at(low)].P, g.Samples[at(low)].P, null).Distinct()));
             Assert.Equal((Ref(both), 130f), Assert.Single(g.HeadRoomOn(stand, seat, Ref(chair)).Distinct()));
-            Assert.Equal((Ref(both), 130f), g.HeadRoomAtEdge(inside, new HashSet<int> { at(new(960, 400)) }, () => g.HeadRoomOn(stand, seat, Ref(chair)), Ref(chair)));
+            Assert.Equal((Ref(both), 130f, AccessNpcGround.HeadRoomChoice.LastStretch), g.HeadRoomAtEdge(inside, new HashSet<int> { at(new(960, 400)) }, () => g.HeadRoomOn(stand, seat, Ref(chair)), Ref(chair)));
             Assert.Null(g.HeadRoomAtEdge(inside, new HashSet<int> { at(new(960, 400)) }, () => [], Ref(chair)));
         }).Outcome;
         Assert.Equal($"130 {both.Key}", Heights(o));
@@ -302,6 +302,16 @@ public class AccessHeadRoomSeriesTests
             var (g, at) = Judging(s, hall, i, null);
             Assert.Equal(broken, g.Gaps(at(new(312, 424)), AccessPass.Generous, true).Any(x => x.To == at(new(584, 424))));
             Assert.Equal("under the slab", Beside(s, hall, i, guest, new(312, 424), to));
+            // how the beam was chosen travels with it: under the slab alone nothing but its height is in question, past the open beam a box stands too, and to no ground no way is claimed
+            if (!broken)
+            {
+                int Ref(FixtureRef r) => g.Scene.Refs.Single(x => x.Key == r.Key).Index; var inside = g.Reach([at(guest)], AccessPass.Strict);
+                (int, float, AccessNpcGround.HeadRoomChoice)? To(params Vector2[] goal) => g.HeadRoomAtEdge(inside, goal.Select(at).ToHashSet(), () => [], null);
+                Assert.Equal((Ref(low), 129f, AccessNpcGround.HeadRoomChoice.OnlyHeadRoom), To(slab));
+                Assert.Equal((Ref(way), 130f, AccessNpcGround.HeadRoomChoice.OnlyHeadRoom), To(past));
+                Assert.Equal((Ref(way), 130f, AccessNpcGround.HeadRoomChoice.LeadsOn), To(new Vector2(960, 400)));
+                Assert.Equal((Ref(low), 129f, AccessNpcGround.HeadRoomChoice.NoRouteShown), To());
+            }
             AccessSavedMovesTests.Same(s, i);
         }).Outcome;
         Assert.Equal(broken ? $"129 {low.Key}" : $"130 {way.Key}", Heights(o));
