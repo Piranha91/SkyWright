@@ -31,16 +31,22 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
 
     /// <summary>A hall with two idle markers. Crates, not selected, cuts its walking ground in two; Seats, selected, puts the far marker
     /// behind the cut; the master's near marker stands before it. Returns the two markers' keys and the hall's.</summary>
-    (string Near, string Far, string Hall) Instance(string failing)
+    (string Near, string Far, string Hall) Instance(string failing) => Instance(failing, out _, false);
+
+    /// <summary>The same, and where <paramref name="twoHalls"/> says so a second hall without the cut, with a marker of Seats.</summary>
+    (string Near, string Far, string Hall) Instance(string failing, out string other, bool twoHalls)
     {
         using var s = new Scene("Sv7");
         var hall = s.BuildHall();
         var idle = s.F.IdleMarker("Idle");
         var near = s.F.Master.Place(hall, idle, new Vector3(400, 256, 0));
+        other = "";
+        var second = twoHalls ? s.BuildHall() : null;
         var crates = s.F.Plugin("Crates");
         crates.Navmesh(hall, s.HallNavWithDoor((x, y) => x > 512 && x < 576));
         var seats = s.F.Plugin("Seats");
         var far = seats.Place(hall, idle, new Vector3(960, 440, 0));
+        if (second is not null) { seats.Place(second, idle, new Vector3(400, 256, 0)); other = second.Cell.ToString(); }
         foreach (var d in new[] { At("game", "Data"), At("instance", "overwrite"), At("instance", "profiles", Profile) }) Directory.CreateDirectory(d);
         var plugins = new[] { (s.F.Master, "BaseMod"), (crates, "CratesMod"), (seats, "SeatsMod") };
         foreach (var (p, mod) in plugins)
@@ -126,6 +132,33 @@ public sealed class AccessEarlierSetupNotOpenedTests : IDisposable
         // what the app lists for it: the joined result's one reason
         var join = AccessJoin.Join(Scene.Receipt(result, arms: result.Configuration!.Arms), Scene.Receipt(result with { Kind = AccessCheckKind.PlayerAccess, Uses = [] }, AccessProgramState.Skipped), []);
         Assert.Equal(use.Outcome.Reason.Sentence.Replace(target, "Sv7Idle"), Assert.Single(join.NotSettledGroups, g => g.Code == NotAssessedCode.BaselineNotMeasured).Words.Text);
+    }
+
+    /// <summary>What npcaccessprobe --end-states prints where one room stopped at the time limit and another holds a use whose reason could not be named:
+    /// a line and a number for each. Neither room is written down as done, and the next run judges both.</summary>
+    [Fact]
+    public void The_end_states_run_prints_the_time_limit_and_a_reason_not_named_apart()
+    {
+        var (_, far, hall) = Instance("nothing", out string other, twoHalls: true);
+        int thrown = 0, asked = 0;
+        var said = new List<string>();
+        var input = new npcaccessprobe::AccessEndStatesRun.Input(At("arm-orders.json"), At("instance"), Profile, At("game"), At("ends"), AccessCalibrationTests.TestPath("test-measured.json"),
+            Path.Combine(AccessTestCalibrationGuardTests.BuildData(), "primitive-solidity.json"), new HashSet<string> { hall, other }, null, null);
+        Directory.CreateDirectory(At("ends"));
+        string end = npcaccessprobe::AccessEndStatesRun.Run(input with
+        {
+            Options = (room, o) => room == other ? o with { Stop = () => { asked++; return true; } }
+                : o with { Naming = use => { if (use.Contains(far, StringComparison.Ordinal)) { thrown++; throw new InvalidOperationException("the test's own fault."); } } },
+        }, said.Add);
+        Assert.True(thrown > 0, "no reason was named for the far marker, so nothing was tried");
+        Assert.True(asked > 0, "the second hall was never judged, so nothing stopped at the time limit: " + string.Join(" / ", said) + " / " + end);
+        Assert.Equal(["   1 room was left at the time limit; the next run goes on with it.",
+                      "   1 use could not be explained, because a reason could not be named (the test's own fault); the next run checks it again."], said.Where(l => l.Contains("the next run", StringComparison.Ordinal)));
+        Assert.StartsWith("0 rooms judged now (0 in which the check stopped), 0 before, 1 left at the budget; ", end);
+        string[] Done() => [.. File.ReadLines(At("ends", "rooms.tsv")).Skip(1).Select(l => l.Split('\t')[0]).Order(StringComparer.Ordinal)];
+        Assert.Empty(Done());
+        npcaccessprobe::AccessEndStatesRun.Run(input, _ => { });
+        Assert.Equal(new[] { hall, other }.Order(StringComparer.Ordinal), Done());
     }
 
     /// <summary>reuse.tsv says of a room apart whether a result of it is saved and whether its check finished every use: a room whose result

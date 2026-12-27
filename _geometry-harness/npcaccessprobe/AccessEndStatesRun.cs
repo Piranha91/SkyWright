@@ -12,7 +12,11 @@ using SkyWright.Engine;
 public static class AccessEndStatesRun
 {
     public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration, string MarkerTable,
-                               IReadOnlySet<string>? Cells, string? Readings, TimeSpan? Budget);
+                               IReadOnlySet<string>? Cells, string? Readings, TimeSpan? Budget)
+    {
+        /// <summary>What a test changes in the check of one room (null: nothing).</summary>
+        public Func<string, NpcAccessOptions, NpcAccessOptions>? Options { get; init; }
+    }
 
 
 
@@ -123,7 +127,7 @@ public static class AccessEndStatesRun
             {
                 res = NpcAccessUseEnds.Run(new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha, ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default,
                                                                 footprint.Rooms.Readable([cell]).Where(view.Cells.Contains).ToHashSet(StringComparer.Ordinal)) { Arms = source.Selection, Scenes = source },
-                                           new NpcAccessOptions { Budget = remaining });
+                                           input.Options is { } change ? change(cell, new() { Budget = remaining }) : new() { Budget = remaining });
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { problem = ex.Message; }
             // a room the budget cut short, while a use was judged or while its end was worked out, and one with a use whose reason could not be
