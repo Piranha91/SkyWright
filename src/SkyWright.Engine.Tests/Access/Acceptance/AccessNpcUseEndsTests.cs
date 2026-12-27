@@ -195,7 +195,8 @@ public class AccessNpcUseEndsTests
         strip.Navmesh(hall, s.HallNavWithDoor((x, _) => x > 512 && x < 576));
         bool failing = false; int thrown = 0;
         var input = s.Input(Cal.Test, [s.F.Master, strip]) with { CompareWalks = false };
-        input = input with { Scenes = new NamelessSource(input.Scenes!, () => failing) };
+        input = input with { Scenes = new ViewsAnswering(input.Scenes!, (_, method, _, ask) =>
+            failing && method is nameof(IAccessArmView.Name) or nameof(IAccessArmView.Place) && failing ? throw new InvalidOperationException("the names cannot be read") : ask()) };
         AccessCheckResult? r = null;
         var ended = Record.Exception(() => r = NpcAccessCheck.Run(input, new NpcAccessOptions
         {
@@ -206,32 +207,6 @@ public class AccessNpcUseEndsTests
         Assert.True(ended is null, $"the fault ended the scan: {ended?.Message}");
         var why = Assert.Single(r!.Uses, u => u.Outcome.Reason?.Code == NotAssessedCode.ReasonNotNamed).Outcome.Reason!;
         Assert.Equal((chair.Key.ToString(), hall.Cell.ToString(), "the test's own fault"), (why.Parts["target"], why.Parts["place"], why.Parts["why"]));
-    }
-
-    /// <summary>A scene source whose views name nothing while <paramref name="failing"/> says so.</summary>
-    sealed class NamelessSource(IAccessSceneSource inner, Func<bool> failing) : IAccessSceneSource
-    {
-        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => Over(inner.Build(arm, undo));
-        public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => Over(inner.Build(arm, undo, baseline));
-        AccessArmBuild Over(AccessArmBuild b) => b.View is { } view ? b with { View = Nameless.Over(view, failing) } : b;
-    }
-
-    public class Nameless : System.Reflection.DispatchProxy
-    {
-        IAccessArmView _view = null!; Func<bool> _failing = null!;
-        internal static IAccessArmView Over(IAccessArmView view, Func<bool> failing)
-        {
-            var p = Create<IAccessArmView, Nameless>(); var its = (Nameless)(object)p;
-            its._view = view; its._failing = failing;
-            return p;
-        }
-
-        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
-        {
-            if (_failing() && method!.Name is (nameof(IAccessArmView.Name) or nameof(IAccessArmView.Place))) throw new InvalidOperationException("the names cannot be read");
-            try { return method!.Invoke(_view, args); }
-            catch (System.Reflection.TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException!).Throw(); throw; }
-        }
     }
 
     [Fact]

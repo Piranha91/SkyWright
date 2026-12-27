@@ -1150,20 +1150,26 @@ public class AccessSavedRunTests
         Assert.Equal(beside.Fresh, AccessSavedRun.Answers(beside.Result));
     }
 
-    /// <summary>The mod turns the creature of the room the chair stood in into a person and takes it along with the chair. Before, nobody this check judges
-    /// was in that room; that the one who sits there now stood in it too, as a creature, is no loss.</summary>
-    [Fact]
-    public void One_who_was_a_creature_in_the_room_the_chair_stood_in_is_not_taken_for_a_person_there()
+    static (Fixture F, FixtureRef Chair, FixtureRef Own) CreatureTakenAlongAsAPerson()
     {
         var (f, chair, own, _) = ChairMovedToAnotherRoom(hallsOwnIsACreature: true);
-        using var _f = f;
-        using var store = new StoreDir();
         var m = f.S.F.Master.Mod;
         var npc = f.S.F.Master.Cell(f.Hall).Temporary.Concat(f.S.F.Master.Cell(f.Hall).Persistent).OfType<PlacedNpc>().Single(r => r.FormKey == own.Key).Base.FormKey;
         var person = m.Npcs.Single(n => n.FormKey == npc).DeepCopy();
         person.Race.SetTo(f.S.F.AdultRace());
         f.Sel.Mod.Npcs.Add(person);
         f.Sel.Rescale(own with { Room = f.Den }, 1);
+        return (f, chair, own);
+    }
+
+    /// <summary>The mod turns the creature of the room the chair stood in into a person and takes it along with the chair. Before, nobody this check judges
+    /// was in that room; that the one who sits there now stood in it too, as a creature, is no loss.</summary>
+    [Fact]
+    public void One_who_was_a_creature_in_the_room_the_chair_stood_in_is_not_taken_for_a_person_there()
+    {
+        var (f, chair, own) = CreatureTakenAlongAsAPerson();
+        using var _f = f;
+        using var store = new StoreDir();
         var ran = Go(f, [f.S.F.Master, f.Sel], store);
         // premise: the use speaks for that NPC now
         Assert.Contains(f.S.Input(Cal.Test, [f.S.F.Master, f.Sel]).Scenes!.Build(AccessArms.Combined, []).View!.Uses(f.DenKey).Where(u => u.Use.Target == chair.Key.ToString()).SelectMany(u => u.Actors ?? []), a => a.Actor == own.Key);
@@ -1320,5 +1326,25 @@ public class AccessSavedRunTests
         if (once) { Assert.StartsWith("The NPC check's room table gives another answer than walking from every start.", ended?.Message); return; }
         Assert.True(ended is null, $"the fault ended the scan: {ended?.Message}");
         Assert.Equal(chair.Key.ToString(), Assert.Single(r!.Uses, u => u.Outcome.Reason?.Code == NotAssessedCode.ReasonNotNamed).Use.Target);
+    }
+
+    /// <summary>The same creature, where the setup without the mod still has the chair in that room but no longer lists it as a use there: the setup is then
+    /// asked for whom the use speaks, and its answer, nobody, is an answer too.</summary>
+    [Fact]
+    public void Nobody_is_the_answer_too_where_the_earlier_setup_does_not_list_the_use()
+    {
+        var (f, chair, own) = CreatureTakenAlongAsAPerson();
+        using var _f = f;
+        var input = f.S.Input(Cal.Test, [f.S.F.Master, f.Sel]);
+        string target = chair.Key.ToString();
+        input = input with { Scenes = new ViewsAnswering(input.Scenes!, (arm, method, args, ask) =>
+            arm != AccessArms.Combined && method == nameof(IAccessArmView.UsesOf) && (string)args[0]! == f.HallKey ? ((IEnumerable<AccessCandidateUse>)ask()!).Where(u => u.Use.Target != target).ToList() : ask()) };
+        // premises: the use speaks for that NPC now, the earlier setup lists no such use in the room, and asked for whom it speaks there it says nobody
+        var now = input.Scenes!.Build(AccessArms.Combined, []).View!.Uses(f.DenKey).Single(u => u.Use.Kind == AccessCheckKind.NpcAccess && u.Use.Target == target && AccessActors.IsToken(u.Use.ActorOrClass));
+        Assert.Contains(now.Actors!, a => a.Actor == own.Key && a.NotAPerson is null);
+        var before = input.Scenes.Build(AccessArms.WithoutSelection, []).View!;
+        Assert.Equal((f.HallKey, 0), (before.CellOf(chair.Key), before.UsesOf(f.HallKey).Count(u => u.Use.Target == target)));
+        Assert.Empty(before.ActorsOf(now)!);
+        Assert.Equal("NotAssessed NpcNoStart at OnTheWay in Sv9Hall", SaidOf(NpcAccessCheck.Run(input).Uses, chair));
     }
 }

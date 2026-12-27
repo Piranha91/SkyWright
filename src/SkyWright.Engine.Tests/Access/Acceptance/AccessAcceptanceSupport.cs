@@ -530,3 +530,30 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
         return order.Where(closure.Contains).ToList();
     }
 }
+
+/// <summary>A scene source whose views answer as <paramref name="answer"/> says: given the setup, the question's name, what it was asked with, and what asks
+/// the view itself.</summary>
+sealed class ViewsAnswering(IAccessSceneSource inner, Func<string, string, object?[], Func<object?>, object?> answer) : IAccessSceneSource
+{
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => Over(arm, inner.Build(arm, undo));
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => Over(arm, inner.Build(arm, undo, baseline));
+    AccessArmBuild Over(string arm, AccessArmBuild b) => b.View is { } view ? b with { View = AnsweringView.Over(view, (method, args, ask) => answer(arm, method, args, ask)) } : b;
+}
+
+/// <summary>Made at run time over a view; public because the runtime asks that of the class it derives from.</summary>
+public class AnsweringView : System.Reflection.DispatchProxy
+{
+    IAccessArmView _view = null!; Func<string, object?[], Func<object?>, object?> _answer = null!;
+    internal static IAccessArmView Over(IAccessArmView view, Func<string, object?[], Func<object?>, object?> answer)
+    {
+        var p = Create<IAccessArmView, AnsweringView>(); var its = (AnsweringView)(object)p;
+        its._view = view; its._answer = answer;
+        return p;
+    }
+
+    protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args) => _answer(method!.Name, args ?? [], () =>
+    {
+        try { return method.Invoke(_view, args); }
+        catch (System.Reflection.TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException!).Throw(); throw; }
+    });
+}
