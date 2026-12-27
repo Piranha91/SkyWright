@@ -342,12 +342,12 @@ def case_10_a_reader_gone_between_calls_is_still_the_deadline(tmp):
     T.check(isinstance(got, er.Refusal) and "deadline" in str(got), f"10: a write to a stopped reader is the deadline's refusal, got {type(got).__name__}: {got}")
 
 
-def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp):
+def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp, seconds=12, folder="a"):
     from runlog import Runner
-    lab = Lab(tmp / "a")
+    lab = Lab(tmp / folder)
     argv = lab.argv(workers=3)
     env = lab.env({"candidate-03": {"hang": True}})
-    end = time.perf_counter() + 12
+    end = time.perf_counter() + seconds
     job = {"id": "outer", "argv": argv, "env": {k: env[k] for k in ("FAKE_CAPTURE_DIR", "FAKE_CAPTURE_SCRIPT", "EVALRECORDS_MEMORY_FILE", "SKYWRIGHT_RUNLOG_DIR")}}
     # Each reader is held by an identity-bound handle taken as its start event appears, so while it runs and BEFORE the
     # stop from outside; one that cannot be bound (gone already, or its number now another process's) counts as gone.
@@ -383,6 +383,12 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
         stopped, stopped_mono = time.time(), time.monotonic()
         running.set()
         binder.join()
+    if seconds == 12 and not plant and not any(w.label == "candidate-03" for w in watched):
+        # The hung reader had not started when the deadline came: the machine was busy (seen once beside other suites).
+        # That is the case's setting, not the stop it tests, so it runs once more with room for the readers to start.
+        # Every assertion below is unchanged, and a second miss fails on them.
+        print(f"   11: the hung reader had not started within {seconds} s; run once more with 40 s", flush=True)
+        return case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp, 40, "a-slow")
     T.expect(res.get("stopped"), "deadline", "11: the outer stop reached its deadline with the hung arm still reading")
     T.check(res.get("treeStopped") is True, "11: the whole tree is confirmed gone")
     unbound = [r for r in lab.starts() if (r["pid"], r["t"]) not in seen]
