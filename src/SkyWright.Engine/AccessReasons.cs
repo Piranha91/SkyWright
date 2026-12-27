@@ -34,8 +34,11 @@ public static class AccessReasons
             return uses.SelectMany(u => Of(u.Outcome)).Any(r => r.Reason.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse)
                 ? "This result does not record whether the check also looked for obstacles past head room the lab has not measured." : null;
         int n = uses.Count(u => u.WalkedPastHeadRoom == false);
-        return n == 0 ? null : FormattableString.Invariant($"For {n:N0} of them the check skipped the extra walk that leaves head room aside to look for other obstacles; its option --look-past-head-room makes that walk.");
+        return n == 0 ? null : FormattableString.Invariant($"For {n:N0} of them the check skipped the extra walk past the head room, which shows what else blocks the way; the setting \"look past head room\" (--look-past-head-room) turns it on.");
     }
+
+    /// <summary>What one use left without that walk says of it on its own row.</summary>
+    public const string SkippedPast = "What else blocks the way was not looked for, because the setting \"look past head room\" was off.";
 
     /// <summary>The page's part: the two counts beside each other, then every unsettled use with each of its reasons on a line of its own.
     /// <paramref name="made"/>: how the check was made, where the result says.</summary>
@@ -49,13 +52,13 @@ public static class AccessReasons
         if (NotLookedPast(uses, made) is { } past) page.Append(FormattableString.Invariant($"\nNot settled: {uses.Count(u => Of(u.Outcome).Count > 0):N0} uses. {past}\n"));
         page.Append("\n| room | use | reason | step | said |\n|---|---|---|---|---|\n");
         // one actor's packages for one place are one thing to mend: where they are answered alike they are said once, with every package's name
-        foreach (var same in uses.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, Said: string.Join("\n", Of(u.Outcome).Select(r => $"{r.Reason.Code} {r.Step} {r.Reason.Sentence}")))))
+        foreach (var same in uses.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, u.WalkedPastHeadRoom, Said: string.Join("\n", Of(u.Outcome).Select(r => $"{r.Reason.Code} {r.Step} {r.Reason.Sentence}")))))
         {
             var u = same.First();
             string by = By(same);
             var all = Of(u.Outcome);
             for (int i = 0; i < all.Count; i++)
-                page.Append(FormattableString.Invariant($"| {Cell(u.PlaceName ?? "")} {u.Cell} | {u.Use.Action} {Cell(u.TargetName ?? "")} {u.Use.Target} by {by} | {i + 1} of {all.Count}: {all[i].Reason.Code} | {all[i].Step} | {Cell(all[i].Reason.Sentence)} |\n"));
+                page.Append(FormattableString.Invariant($"| {Cell(u.PlaceName ?? "")} {u.Cell} | {u.Use.Action} {Cell(u.TargetName ?? "")} {u.Use.Target} by {by} | {i + 1} of {all.Count}: {all[i].Reason.Code} | {all[i].Step} | {Cell(all[i].Reason.Sentence)}{(i == all.Count - 1 && u.WalkedPastHeadRoom == false ? " " + SkippedPast : "")} |\n"));
         }
         return page.ToString();
     }

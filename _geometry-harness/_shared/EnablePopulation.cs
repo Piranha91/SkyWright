@@ -88,6 +88,9 @@ public sealed class EnableFactsIndex
         return _children.TryGetValue(parent, out var res) ? res : [];
     }
 
+    /// <summary>The live references whose winner names an enable parent.</summary>
+    public IEnumerable<FormKey> Hanging => _xesp.Where(x => x.Value.Parent is not null && Facts(x.Key) is not null).Select(x => x.Key);
+
     /// <summary>Whether a plugin of the walk deletes the reference and none after it places it again.</summary>
     public bool Deleted(FormKey k) => _flags.TryGetValue(k, out var f) && (f & DeletedFlag) != 0;
 

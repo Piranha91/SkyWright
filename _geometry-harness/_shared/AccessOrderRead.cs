@@ -426,6 +426,11 @@ public sealed partial class AccessOrderRead
         return new AccessUnreadSwitch(chain, why);
     }
 
+    /// <summary>Every reference in a room whose switches cannot be read to the end (<see cref="IAccessArmView.SwitchesNotRead"/>), in the order of their form keys. It reads records only.</summary>
+    public IReadOnlyList<AccessSwitchNotRead> SwitchesNotRead(Func<FormKey, string> name) =>
+        [.. _enable.Hanging.Concat(_undo?.Own._enable.Hanging ?? []).Distinct().Where(k => AtLoad(k) == AccessAtLoad.NotDecided).OrderBy(k => k.ToString(), StringComparer.Ordinal)
+            .Select(k => new AccessSwitchNotRead(k.ToString(), name(k), SwitchUnread(k)!.Said))];
+
     /// <summary>Every switch from <paramref name="at"/> on, each with the plugin that places it and whether what hangs on it takes the opposite state; the last hangs on nothing, is not placed, or was met before.</summary>
     List<AccessSwitchLink> SwitchesFrom(FormKey at, bool opposite, FormKey? from = null)
     {

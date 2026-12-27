@@ -541,6 +541,7 @@ public sealed class AccessSavedRun
         configuration = configuration is null ? null : configuration with { Arms = _source.Selection, Shapes = AccessConfigurationIdentity.Listed(shapes) };
         var result = new AccessCheckResult(AccessCheckKind.NpcAccess, true, configuration, everyUse, [coverage], [])
         {
+            SwitchesNotRead = _comb.SwitchesNotRead,
             PaceClaim = AccessSentences.NpcPace, Work = fresh?.Work ?? new AccessWork(0, 0), SearchWork = fresh?.SearchWork ?? AccessSearchWork.None,
             // a room with a cause search is always judged in this run, so every measurement a repair names is this run's
             Measurements = fresh is null || configuration is null ? [] : fresh.Measurements.Select(m => m with { ConfigurationKey = configuration.Key }).ToList(),

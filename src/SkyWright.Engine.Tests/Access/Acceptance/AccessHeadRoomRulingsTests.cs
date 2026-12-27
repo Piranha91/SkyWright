@@ -73,11 +73,11 @@ public class AccessHeadRoomRulingsTests
     [Fact]
     public void The_head_room_claim_is_for_an_NPC_at_a_walk_and_an_end_whose_trials_ran_at_another_pace_is_open_for_it()
     {
-        // The shipped row's counts are all at a walk, so the standard body gets its settled strict end 136. The same file with
+        // The shipped row's counts are all at a walk, so the standard body gets its settled strict end 131. The same file with
         // every head-room count at a run gives that body no end: the claim is at a walk.
         var standard = new AccessUseActor(Mutagen.Bethesda.Plugins.FormKey.Factory("000801:Skyrim.esm"), "guest", 1.03f, 1f, 1f, AccessActorTie.Named) { Race = AccessNpcBody.Standard.Race, Sex = AccessNpcSex.Male };
         var shipped = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath);
-        Assert.Equal((float?)136, AccessNpcBody.HeadRoomSpeaksFor(shipped, [standard]).Band.Band.Strict);
+        Assert.Equal((float?)131, AccessNpcBody.HeadRoomSpeaksFor(shipped, [standard]).Band.Band.Strict);
         var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.ShippedPath))!.AsObject();
         var row = doc["behaviours"]!.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == AccessBehaviours.NpcHeadRoom);
         int changed = 0;
@@ -87,7 +87,7 @@ public class AccessHeadRoomRulingsTests
         var run = AccessCalibration.Parse(System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString()), "run-paced-head-room.json");
         var band = AccessNpcBody.HeadRoomSpeaksFor(run, [standard]).Band;
         Assert.Null(band.Band.Strict);
-        Assert.Equal($"The strict end 136 u of '{run.Entry(AccessBehaviours.NpcHeadRoom).Quantity}' is open for this use: its trials were at a run, and this use is at a walk.", band.StrictHeldOpen);
+        Assert.Equal($"The strict end 131 u of '{run.Entry(AccessBehaviours.NpcHeadRoom).Quantity}' is open for this use: its trials were at a run, and this use is at a walk.", band.StrictHeldOpen);
     }
 
     [Fact]

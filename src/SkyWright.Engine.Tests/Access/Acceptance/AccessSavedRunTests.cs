@@ -112,7 +112,8 @@ public class AccessSavedRunTests
                            Func<AccessRealScenes, IReadOnlyDictionary<string, IReadOnlySet<string>>?> ways, bool verify = false,
                            Func<string, bool>? changed = null, TimeSpan? budget = null, bool fail = false, Func<string, string?>? provider = null,
                            Action? during = null, Func<string, int, string?>? refused = null, Func<string, string>? label = null,
-                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null, Action<string>? naming = null, NpcAccessOptions? options = null)
+                           IReadOnlySet<string>? judged = null, IReadOnlySet<string>? readable = null, Action<string>? naming = null, NpcAccessOptions? options = null,
+                           Action<AccessCheckInput>? inputs = null)
     {
         var selected = s.Selected(order);
         var orders = new AccessArmOrders(AccessArmOrders.CurrentSchema, AccessArmOrders.InPlace, new AccessArmRef(AccessArms.WithoutSelection, "previous.json"),
@@ -130,12 +131,14 @@ public class AccessSavedRunTests
         var source = Source();
         fixture = fixture with { Cells = readable };
         var run = new AccessSavedRun(source, orders, readable, parts(fixture), store, verify, ways(source));
-        var input = fixture with { Scenes = source, Arms = source.Selection };
+        // the inputs the check judges, not the one the test made: the rooms and the bodies in them are read from the plugins here
+        var input = fixture with { Scenes = source, Arms = source.Selection }; inputs?.Invoke(input);
         var (result, rooms) = run.Finish(() => { during?.Invoke(); return fail ? throw new IOException("the check failed")
                                                        : NpcAccessCheck.Run(input, options ?? new NpcAccessOptions { Budget = budget, Naming = naming }); });
         Assert.All(rooms, r => AccessSavedResultsTests.Plain(r.Why));
         var other = Source(); other.Judge = judged;
-        var without = NpcAccessCheck.Run(fixture with { Scenes = other, Arms = other.Selection });
+        var again = fixture with { Scenes = other, Arms = other.Selection }; inputs?.Invoke(again);
+        var without = NpcAccessCheck.Run(again);
         return new Ran(result, rooms, AccessSavedRun.Answers(without), run.SaveProblem) { WithoutAKey = run.RoomsWithoutAKey, WithoutAKeyCounted = run.KeyWork.RoomsWithoutAKey, FreshUses = without.Uses, Setups = source.Log.Select(l => (l.Arm, l.How)).ToList() };
     }
 

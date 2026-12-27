@@ -285,6 +285,10 @@ public class AccessNpcUseEndsTests
             // the run's own list of tables, not one made for the test
             var tables = HarnessShared.AccessEndStateTables.Of(dir);
             foreach (var (path, header) in tables) File.WriteAllText(path, header + "\n");
+            // the last column of starts.tsv says which limit it used: the Nord man's own is 131 u
+            Assert.EndsWith("\tclear using the row's common head-room limit, not a body's own", tables.Single(t => t.Path == Path.Combine(dir, "starts.tsv")).Header, StringComparison.Ordinal);
+            var file = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath);
+            Assert.Equal(("no, at 136 u", "yes, at 136 u", "-"), (HarnessShared.AccessEndStateTables.ClearCell(false, file), HarnessShared.AccessEndStateTables.ClearCell(true, file), HarnessShared.AccessEndStateTables.ClearCell(null, file)));
             string actors = Path.Combine(dir, "actors.tsv"), notes = Path.Combine(dir, "room-notes.tsv"), ways = Path.Combine(dir, "named-ways.tsv");
             const string done = "000001:Done.esp\tDone\tsit\ta\tb\tc\t000002:Done.esp";
             File.AppendAllLines(actors, [done]);

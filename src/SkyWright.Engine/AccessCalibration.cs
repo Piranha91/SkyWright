@@ -310,7 +310,15 @@ public sealed record AccessActorScope(AccessNpcBodyKind Body, float RaceHeight, 
 /// heights its jumps landed on ("ledgeHeight", u above the take-off floor; plan 13.72 B), and the range of depths of those tops
 /// behind their edge ("topDepth", u; plan 13.144 ruling 3), each null where it states none.
 /// A row with one gives its ends only to a caller whose stated scope matches every part (<see cref="AccessCalibration.ForScope"/>).</summary>
-public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, string? Layer, IReadOnlyList<string> Conditions, AccessSpan? EyeDistance = null, AccessSpan? LedgeHeight = null, AccessSpan? TopDepth = null);
+public sealed record AccessRowScope(IReadOnlyList<AccessActorScope> Actors, string? Layer, IReadOnlyList<string> Conditions, AccessSpan? EyeDistance = null, AccessSpan? LedgeHeight = null, AccessSpan? TopDepth = null)
+{
+    /// <summary>The bodies whose own counts settle a strict end nearer to the generous one than the row's ("strict" on the body in the file).
+    /// Only that body reads it, and a file whose counts of that body do not carry it is refused.</summary>
+    public IReadOnlyList<AccessBodyStrict> OwnStrict { get; init; } = [];
+}
+
+/// <summary>A strict end of one listed NPC body's own (<see cref="AccessRowScope.OwnStrict"/>).</summary>
+public sealed record AccessBodyStrict(AccessActorScope Actor, float Strict, bool Inclusive);
 
 /// <summary>The scope a detector states for one use: the body of the NPC it judges, the collision layer of the body it judges,
 /// the conditions it has established for the use (names from <see cref="AccessScopeConditions"/>), and the distance in u from the
@@ -1353,15 +1361,16 @@ public sealed partial class AccessCalibration
         if (underLabRule && counts.FirstOrDefault(k => k.Games.Count == 0) is { } bare)
             throw Refuse(source, $"the count '{bare.Class}' of '{id}' names no games, and every count of a row that rests on this lab's games must name them");
         // the band the lab's rule gives on some of the row's counts: all of them, or one NPC body's own (plan 13.67 (2))
-        AccessVerdictBand Rule(IReadOnlyList<AccessCount> counts)
+        AccessVerdictBand Rule(IReadOnlyList<AccessCount> counts, AccessBodyStrict? own = null)
         {
+            var (strict, strictInclusive) = own is null ? (s, si) : (own.Strict, own.Inclusive);
             string? gHeld = null, sHeld = null;
             AccessCount? gBy = null, sBy = null;
             IReadOnlyList<AccessCount> gAll = [], sAll = [];
             if (underLabRule)
             {
                 bool higher = favours == AccessFavours.Higher;
-                if (s is { } sEnd)
+                if (strict is { } sEnd)
                     (sHeld, sAll) = HeldOpenAll(id, unit, "strict", sEnd, true,
                         counts.Where(k => MaySettle(k) && k.Numerator == k.Denominator && OnlyAt(k, sEnd, higher ? MathF.Floor : MathF.Ceiling)).ToList());
                 if (g is { } gEnd)
@@ -1392,7 +1401,7 @@ public sealed partial class AccessCalibration
             string? modelHeld = status == "model"
                 ? $"'{id}' is a model value that only the rule '{scope}' may use, so it gives no settled end." : null;
             return modelHeld is not null ? new AccessVerdictBand(new AccessBand(null, false, null, false), modelHeld, modelHeld)
-                : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? s : null, sHeld is null && si), gHeld, sHeld)
+                : new AccessVerdictBand(new AccessBand(gHeld is null ? g : null, gHeld is null && gi, sHeld is null ? strict : null, sHeld is null && strictInclusive), gHeld, sHeld)
                   {
                       GenerousScope = gHeld is null ? gBy?.Scope : null, StrictScope = sHeld is null ? sBy?.Scope : null,
                       GenerousSettledBy = gHeld is null ? Scopes(gAll) : Array.Empty<AccessTrialScope>(),
@@ -1412,7 +1421,20 @@ public sealed partial class AccessCalibration
         // each listed NPC body reads the rule on its own counts only: a count that names it, or in a row of one body a count
         // that names none; no body lends another its counts (plan 13.67 (2), 13.69)
         var bodyVerdicts = appliesTo is not { Actors.Count: > 0 } ? new List<AccessBodyVerdict>()
-            : appliesTo.Actors.Select(a => new AccessBodyVerdict(a, Rule(counts.Where(k => k.Actor is { } kb ? kb.Matches(a) : appliesTo.Actors.Count == 1).ToList()))).ToList();
+            : appliesTo.Actors.Select(a => new AccessBodyVerdict(a, Rule(CountsOf(a), appliesTo.OwnStrict.FirstOrDefault(o => o.Actor.Matches(a))))).ToList();
+        List<AccessCount> CountsOf(AccessActorScope a) => counts.Where(k => k.Actor is { } kb ? kb.Matches(a) : appliesTo!.Actors.Count == 1).ToList();
+        // a body's own strict end is a claim about its own attempts: the file states it only where they carry it
+        foreach (var own in appliesTo?.OwnStrict ?? [])
+        {
+            bool higher = favours == AccessFavours.Higher;
+            bool Easier(float v, float than) => higher ? v < than : v > than;
+            string what = $"'{id}' states a strict end {Num(own.Strict)} of its own for one NPC body ({Describe(own.Actor)}), and ";
+            if (g is not { } hard || s is not { } easy || !Easier(own.Strict, hard) || !Easier(easy, own.Strict)) throw Refuse(source, what + "it does not lie between the row's two ends");
+            if (CountsOf(own.Actor).Any(k => k.Scored && k.Numerator < k.Denominator && k.At.Any(v => Same(v, own.Strict) || Easier(v, own.Strict))))
+                throw Refuse(source, what + "a scored attempt of that body failed at that value or at an easier one");
+            if (!underLabRule || bodyVerdicts.First(b => b.Actor.Matches(own.Actor)).Verdict.Band.Strict is null)
+                throw Refuse(source, what + "that body's counts do not settle it by the lab's rule: at least four attempts across at least two games at that value, every one passed");
+        }
         // a row that states what its ends were measured on gives them only through ForScope, to a caller whose scope matches;
         // every other reader gets the row open with the reason (plan 13.48 (2), (4))
         var verdict = appliesTo is null || type == AccessEntryType.Category ? WithoutPace(id, unit, ruled) : HeldForScope(OutsideScope(id, rowName, appliesTo, null)!, moreMeasured);
@@ -1503,7 +1525,8 @@ public sealed partial class AccessCalibration
             throw Refuse(source, $"the category '{id}' states a scope of trials other than the conditions a use must meet");
         if (status == "model") throw Refuse(source, $"the model value '{id}' states a scope of trials, and only the one rule it names may use it");
         if (a.ValueKind != JsonValueKind.Object) throw Refuse(source, $"the scope of trials of '{id}' is not a JSON object");
-        var actors = new List<AccessActorScope>();
+        var actors = new List<AccessActorScope>(); var ownStrict = new List<AccessBodyStrict>();
+        void Own(JsonElement one, AccessActorScope body) { if (one.TryGetProperty("strict", out _) && End(one, "strict", id, source) is (float v, var inclusive)) ownStrict.Add(new(body, v, inclusive)); }
         if (a.TryGetProperty("actor", out var ac) && ac.ValueKind != JsonValueKind.Null)
         {
             if (ac.ValueKind == JsonValueKind.Array)
@@ -1514,10 +1537,10 @@ public sealed partial class AccessCalibration
                     var body = Body(one, id, source);
                     if (actors.Any(x => x.Matches(body)))
                         throw Refuse(source, $"the behaviour '{id}' names the same NPC body twice in its scope of trials, and each measured body is one entry");
-                    actors.Add(body);
+                    actors.Add(body); Own(one, body);
                 }
             }
-            else actors.Add(Body(ac, id, source));
+            else { actors.Add(Body(ac, id, source)); Own(ac, actors[0]); }
         }
         string layer = Str(a, "layer", source, optional: true);
         var conditions = new List<string>();
@@ -1531,7 +1554,7 @@ public sealed partial class AccessCalibration
         var ledge = Span(a, "ledgeHeight", $"the scope of trials of '{id}'", source);
         var top = Span(a, "topDepth", $"the scope of trials of '{id}'", source);
         if (actors.Count == 0 && layer.Length == 0 && conditions.Count == 0 && eye is null && ledge is null && top is null) throw Refuse(source, $"the behaviour '{id}' states a scope of trials that names nothing");
-        return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye, ledge, top);
+        return new AccessRowScope(actors, layer.Length > 0 ? layer : null, conditions, eye, ledge, top) { OwnStrict = ownStrict };
     }
 
     /// <summary>One NPC body as the file gives it: its kind, race and sex, race height, own height setting, placed scale, underside and gait.</summary>

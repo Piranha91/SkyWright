@@ -128,7 +128,7 @@ sealed class ResultBuilder
             new AccessOutcome(AccessOutcomeKind.NotAssessed, step, NotAssessedReason.Of(NotAssessedCode.NpcGapUnmeasured, ("target", use.Target), ("width", "64"), ("place", "Hall"))),
             [], [], [], null, "test", []));
 
-    public AccessCheckResult Build() => new(_kind, true, _cfg, _uses.ToList(), [], []) { Measurements = _m.Values.ToList() };
+    public AccessCheckResult Build() => new(_kind, true, _cfg, _uses.ToList(), [], []) { Measurements = _m.Values.ToList(), SwitchesNotRead = [] };
 
     public AccessCheckResult Build(IEnumerable<AccessRow> baseAnswers) => Build() with { BaseAnswers = baseAnswers.ToList() };
 

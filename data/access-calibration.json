@@ -1251,7 +1251,9 @@
             "ownHeight": 1.0,
             "placedScale": 1.0,
             "underside": "flat",
-            "gait": "walk"
+            "gait": "walk",
+            "strict": 131,
+            "strictInclusive": true
           },
           {
             "body": "adult",
@@ -1321,6 +1323,80 @@
             "underside": "flat",
             "gait": "walk",
             "loadedScale": 1.081499934
+          },
+          {
+            "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "female",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk",
+            "loadedScale": 1.03,
+            "strict": 131,
+            "strictInclusive": true
+          },
+          {
+            "body": "adult",
+            "race": "013744:Skyrim.esm",
+            "raceName": "ImperialRace",
+            "sex": "male",
+            "raceHeight": 1,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk",
+            "loadedScale": 1.0
+          },
+          {
+            "body": "adult",
+            "race": "013741:Skyrim.esm",
+            "raceName": "BretonRace",
+            "sex": "male",
+            "raceHeight": 1,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk",
+            "loadedScale": 1.0
+          },
+          {
+            "body": "adult",
+            "race": "013741:Skyrim.esm",
+            "raceName": "BretonRace",
+            "sex": "female",
+            "raceHeight": 0.95,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk",
+            "loadedScale": 0.95
+          },
+          {
+            "body": "adult",
+            "race": "013742:Skyrim.esm",
+            "raceName": "DarkElfRace",
+            "sex": "female",
+            "raceHeight": 1,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk",
+            "loadedScale": 1.0
+          },
+          {
+            "body": "adult",
+            "race": "013740:Skyrim.esm",
+            "raceName": "ArgonianRace",
+            "sex": "male",
+            "raceHeight": 1.01,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk",
+            "loadedScale": 1.01
           }
         ]
       },
@@ -1328,7 +1404,7 @@
       "generousInclusive": false,
       "strict": 136,
       "strictInclusive": true,
-      "known": "Counted on the line only, by count B of lab/phaseD/THREEWAY-V4H4.md (plan 13.108, 13.118, 13.119): every head-room game (H1overhead, H2overhead, H3overheadN, V4H1, V4H2, V4H3, V4H4) without V4H3's round 3 and without the three attempts whose recording lost samples (V4H3 PD5S120 a2; V4H4 PD5N128 a2 and PD5S128 a2), which are kept as observations, not scored. An attempt counts only if the NPC stayed within 23 u of its lane's centre line up to the beam (lab/phaseD/RETAB-ONLINE.md; the v5 games by the same measure, SCORE-V5.md and SCORE-V5-V4H4.md). Scope of every end: a walking NPC of the bodies named; a solid flat beam across the whole lane; a level floor; the beam's underside height measured from the floor the NPC walks on. Settled, each body on its own counts at the end's own value (at least 4 attempts over at least 2 games, one outcome): the generous end 128 u (exclusive) and the strict end 136 u (inclusive) for four bodies. The standard body (an adult Nord of race height 1.03, own height setting 1.0, no placed scale; load-time scale 1.03) is stopped at 120 u (6 attempts over 4 games) and at 128 u (7 over 4) and walks under 136 u (8 over 4), and also 144 and 160 u (4 over 2 each). Own height 1.3 on the record (load-time scale 1.339) is stopped at 120 u (6 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each, V4H1 and V4H2). Placed scale 1.3 in the plugin (load-time scale 1.339) is stopped at 120 u (5 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each). Own height 1.3 and placed scale 1.3 are separate entries, never merged. Own height 0.9 on the record (GetScale 0.927) is stopped at 104, 112, 120 and 128 u (6 over 4 each) and walks under 136 and 144 u: 4 attempts over 2 games; 3 if the first game's second round is also set aside (V4H3's round 2), settled under the ruled count B, and both numbers are shown wherever this result is stated (plan 13.119). A detector states race height, own height and placed scale apart and gets the ends only for a body the list names exactly; nothing between or beyond the measured bodies is claimed (own height 1.15, for one, reads open). Open: No beam between 128 and 136 u was measured, for any body: a beam whose underside is over 128 u and under 136 u above the floor is neither credited nor lost. Head room at a run was not measured: every trial was a walking NPC (plan 13.90). A height changed while the game runs was measured in one game only: the standard record resized with SetScale 1.3 in game H3overheadN, so it settles nothing; a detector reads the plugins and judges such an NPC by the body its plugins give it. Own height 1.3 under 145.6, 166.4 and 187.2 u was measured in one game only (H3overheadN, 2 of 2 walked under each): observations, never an end. The standard body under 96, 104 and 112 u has 2 attempts on the line over two games at each value (H1overhead, H2overhead), all stopped, short of the lab's rule at those values; it reads as not walked under only through the settled generous end 128 u, because the row is a threshold (no reading credits a walk under a beam at or below its generous end). Not scored, with their reason, and counted nowhere: the three attempts whose recording lost samples and V4H3's wall control after the lanes (its recording lost samples; plan 13.107, 13.108); set aside by ruling: V4H3's round 3 (one attempt, the standard body at 128 u). The order effect (every second guest sent down a lane after a re-entry stayed on the line with the first guest's outcome, in both v5 games) is an observation with its source and no calibration use. Every second guest that followed a stopped first guest without a re-entry left the line (28 of 28 over the five earlier games) and is set apart as an observation that changes no count. Higher walks, as observations: placed scale 1.3 walked under 145.6, 166.4 and 187.2 u, 4 of 4 each (H1overhead, H2overhead). Controls: no beam, walked through 4 of 4 (H1overhead, H2overhead), 2 of 2 in H3overheadN, 4 of 4 over V4H1 and V4H2, and 4 of 4 over V4H3 and V4H4; a wall to the floor, stopped about 23 u short and moved by the game, never walked through (2 over H1overhead and H2overhead, 2 over V4H1 and V4H2, 3 over V4H3 and V4H4 with V4H3's second unrecorded); the beam heights read back 0.0 u off the manifest after every re-entry; the lab restored after every game. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and every body not listed. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20). Own height 1.3 under 136 and 144 u is settled as walked under, 4 attempts over two fresh games at each (coordinator, turn 14). For the standard body a beam at 96, 104 or 112 u reads as not walked under from the 128 u stop, because a solid beam across the lane lower than one that stops also stops: those three heights have 2 attempts each and settle nothing of their own. Games W3 and W4 tried one static mesh beam (three counters, 54.1 u deep) with the standard body: at 120 u it stopped the walk in 6 of 6 attempts, the game then moved the NPC past and it sat; at 136 u the NPC walked under in 6 of 6. No height between 128 and 136 u was tried. Games R1 and R2 tried the same mesh beam at 128 u, which stopped the standard body too, 4 of 4, and at 136 u, where it walked under 4 of 4. They tried three more bodies, each on its own counts, four attempts over the two games at each height. A Wood Elf man (race height 0.98, loaded at 0.98) was stopped at 128 u in 4 attempts; 3 if every attempt with a skipped frame number is left out: the first attempt of game R1 skips one number, 17518, at 19.24 s, over 18 ms and 0.013 u, while the NPC was held, and apart from the game's move of about 101 u between frames 17714 and 17715. It walked under 136 u 4 of 4. A High Elf (race height 1.08, loaded at 1.08) was stopped at 128 u 4 of 4 and walked under 136 u 4 of 4. At 128 u the game moved each of these NPCs past the beam in one frame and it sat; the walk was blocked all the same. A Nord placed at scale 1.0485 walked under 136 u 4 of 4 and was not tried at 128 u, so nothing says where it is stopped. Its placement and the scale the game loaded are two numbers and stay apart: the plugin holds 1.04849994, which times race height 1.03 gives 1.079955, and the game loaded 1.081499934 in all four attempts. 1.03 times 1.05 is 1.0815, as if the game kept the placed scale in hundredths; that is a reading of the numbers and not a measurement, and earlier guests placed at 1.30 fit both. Guests placed at 1.0485 and 1.05, each with its loaded scale read back, would settle it. No rule carries this row to another placed scale. Every NPC tried was a man of his race: NordRace, WoodElfRace or HighElfRace. Women use another skeleton file, so a woman of the same race with the same numbers is not settled by these games, and neither are children, other races and larger scales.",
+      "known": "Counted on the line only, by count B of lab/phaseD/THREEWAY-V4H4.md (plan 13.108, 13.118, 13.119): every head-room game (H1overhead, H2overhead, H3overheadN, V4H1, V4H2, V4H3, V4H4) without V4H3's round 3 and without the three attempts whose recording lost samples (V4H3 PD5S120 a2; V4H4 PD5N128 a2 and PD5S128 a2), which are kept as observations, not scored. An attempt counts only if the NPC stayed within 23 u of its lane's centre line up to the beam (lab/phaseD/RETAB-ONLINE.md; the v5 games by the same measure, SCORE-V5.md and SCORE-V5-V4H4.md). Scope of every end: a walking NPC of the bodies named; a solid flat beam across the whole lane; a level floor; the beam's underside height measured from the floor the NPC walks on. Settled, each body on its own counts at the end's own value (at least 4 attempts over at least 2 games, one outcome): the generous end 128 u (exclusive) and the strict end 136 u (inclusive) for four bodies. The standard body (an adult Nord of race height 1.03, own height setting 1.0, no placed scale; load-time scale 1.03) is stopped at 120 u (6 attempts over 4 games) and at 128 u (7 over 4) and walks under 136 u (8 over 4), and also 144 and 160 u (4 over 2 each). Own height 1.3 on the record (load-time scale 1.339) is stopped at 120 u (6 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each, V4H1 and V4H2). Placed scale 1.3 in the plugin (load-time scale 1.339) is stopped at 120 u (5 over 4) and 128 u (5 over 4) and walks under 136 and 144 u (4 over 2 each). Own height 1.3 and placed scale 1.3 are separate entries, never merged. Own height 0.9 on the record (GetScale 0.927) is stopped at 104, 112, 120 and 128 u (6 over 4 each) and walks under 136 and 144 u: 4 attempts over 2 games; 3 if the first game's second round is also set aside (V4H3's round 2), settled under the ruled count B, and both numbers are shown wherever this result is stated (plan 13.119). A detector states race height, own height and placed scale apart and gets the ends only for a body the list names exactly; nothing between or beyond the measured bodies is claimed (own height 1.15, for one, reads open). Open: Between 128 and 136 u only 131 u was measured, and only for the Nord man and the Nord woman of race height 1.03 at own height and placed scale 1: both walk under it. For them a beam whose underside is over 128 u and under 131 u above the floor is neither credited nor lost; for every other body stopped at 128 u that holds from over 128 u to under 136 u. Head room at a run was not measured: every trial was a walking NPC (plan 13.90). A height changed while the game runs was measured in one game only: the standard record resized with SetScale 1.3 in game H3overheadN, so it settles nothing; a detector reads the plugins and judges such an NPC by the body its plugins give it. Own height 1.3 under 145.6, 166.4 and 187.2 u was measured in one game only (H3overheadN, 2 of 2 walked under each): observations, never an end. The standard body under 96, 104 and 112 u has 2 attempts on the line over two games at each value (H1overhead, H2overhead), all stopped, short of the lab's rule at those values; it reads as not walked under only through the settled generous end 128 u, because the row is a threshold (no reading credits a walk under a beam at or below its generous end). Not scored, with their reason, and counted nowhere: the three attempts whose recording lost samples and V4H3's wall control after the lanes (its recording lost samples; plan 13.107, 13.108); set aside by ruling: V4H3's round 3 (one attempt, the standard body at 128 u). The order effect (every second guest sent down a lane after a re-entry stayed on the line with the first guest's outcome, in both v5 games) is an observation with its source and no calibration use. Every second guest that followed a stopped first guest without a re-entry left the line (28 of 28 over the five earlier games) and is set apart as an observation that changes no count. Higher walks, as observations: placed scale 1.3 walked under 145.6, 166.4 and 187.2 u, 4 of 4 each (H1overhead, H2overhead). Controls: no beam, walked through 4 of 4 (H1overhead, H2overhead), 2 of 2 in H3overheadN, 4 of 4 over V4H1 and V4H2, and 4 of 4 over V4H3 and V4H4; a wall to the floor, stopped about 23 u short and moved by the game, never walked through (2 over H1overhead and H2overhead, 2 over V4H1 and V4H2, 3 over V4H3 and V4H4 with V4H3's second unrecorded); the beam heights read back 0.0 u off the manifest after every re-entry; the lab restored after every game. Outside the scope by name: a round underside, a running or fighting NPC, a creature, a child, and every body not listed. The one earlier trial (research record NAVMESH-BLOCKAGE-GROUNDING-2026-09-02, Part C, Station 1, the overhead ladder, which ROUTE-CUT-RULE-2026-09-02 uses): a scale-1 Nord, race height 1.03, one commanded walker with no AI packages, one attempt per rung, a StockadeWoodbeam03 across the Ratway hall; it stopped 17 u short of a beam whose underside was 100 u above the navmesh, passed under one at 120 u (steering aside, it reacted to the beam), and passed under 140 u and 160 u without reacting. The navmesh floated 10.0 u over the collision floor at that station (its addendum Q24), so each observation's low is the height above the navmesh and its high the height above the feet. One walker and one attempt per rung in one game settle nothing under the lab's rule (plan 13.20). Own height 1.3 under 136 and 144 u is settled as walked under, 4 attempts over two fresh games at each (coordinator, turn 14). For the standard body a beam at 96, 104 or 112 u reads as not walked under from the 128 u stop, because a solid beam across the lane lower than one that stops also stops: those three heights have 2 attempts each and settle nothing of their own. Games W3 and W4 tried one static mesh beam (three counters, 54.1 u deep) with the standard body: at 120 u it stopped the walk in 6 of 6 attempts, the game then moved the NPC past and it sat; at 136 u the NPC walked under in 6 of 6. No height between 128 and 136 u was tried in them. Games R1 and R2 tried the same mesh beam at 128 u, which stopped the standard body too, 4 of 4, and at 136 u, where it walked under 4 of 4. They tried three more bodies, each on its own counts, four attempts over the two games at each height. A Wood Elf man (race height 0.98, loaded at 0.98) was stopped at 128 u in 4 attempts; 3 if every attempt with a skipped frame number is left out: the first attempt of game R1 skips one number, 17518, at 19.24 s, over 18 ms and 0.013 u, while the NPC was held, and apart from the game's move of about 101 u between frames 17714 and 17715. It walked under 136 u 4 of 4. A High Elf (race height 1.08, loaded at 1.08) was stopped at 128 u 4 of 4 and walked under 136 u 4 of 4. At 128 u the game moved each of these NPCs past the beam in one frame and it sat; the walk was blocked all the same. A Nord placed at scale 1.0485 walked under 136 u 4 of 4 and was not tried at 128 u, so nothing says where it is stopped. Its placement and the scale the game loaded are two numbers and stay apart: the plugin holds 1.04849994, which times race height 1.03 gives 1.079955, and the game loaded 1.081499934 in all four attempts. 1.03 times 1.05 is 1.0815, as if the game kept the placed scale in hundredths; that is a reading of the numbers and not a measurement, and earlier guests placed at 1.30 fit both. Guests placed at 1.0485 and 1.05, each with its loaded scale read back, would settle it. No rule carries this row to another placed scale. Every NPC tried in these games was a man of his race: NordRace, WoodElfRace or HighElfRace. Women use another skeleton file, so a woman is settled only where a woman of her race was tried. The head-room series (seven games, H1A, H1A2, H1B, H1C, H1D, H2A and H2B; lab/phaseD/SERIES-RESULT.md) tried the same mesh beam on nine bodies, all at own height 1 and placed scale 1, each on its own counts: 137 counted attempts of 172, and no attempt went the other way. At 128 u the beam stopped the Nord man (7 attempts), the Nord woman (8), the Imperial man (9), the Wood Elf man (10) and the High Elf man (10). At 131 u the Nord man (7) and the Nord woman (8) walked under; no other body was tried there. At 136 u all nine walked under: the Nord man (9), the Nord woman (8), the Imperial man (10), the Breton man (10), the Breton woman (7), the Dark Elf woman (9), the Argonian man (8), the Wood Elf man (8) and the High Elf man (9). The Breton man, the Breton woman, the Dark Elf woman and the Argonian man were not tried at 128 u, so nothing says where they are stopped, and a beam under 136 u is open for them. The scale the game loaded was read for every guest and equals the race height of each body. No other race, no other woman, no child, no other scale, no sloped or partial beam and no running NPC was tried in the series, and no body lends another its counts.",
       "counts": [
         {
           "class": "standard body (race height 1.03, own height 1.0, placed scale 1.0): flat beam underside 96 u above the feet, on the line (H1overhead 1, H2overhead 1): stopped short, then moved by the game",
@@ -3204,6 +3280,763 @@
               "trials": 2
             }
           ]
+        },
+        {
+          "class": "Nord man (race height 1.03, own height 1.0, placed scale 1.0): static mesh beam underside 128 u above the feet: stopped short, then moved by the game (lane H1NoM128: H1A 1, H1A2 2, H1B 2, H1C 1, H1D 1)",
+          "lane": "H1NoM128",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 7,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 1
+            },
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 1
+            },
+            {
+              "game": "H1D",
+              "trials": 1
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          },
+          "limits": "The walk was blocked. The game then moved the NPC past the beam, and it sat; sitting after such a move is not a walk under it."
+        },
+        {
+          "class": "Nord woman (race height 1.03, own height 1.0, placed scale 1.0): static mesh beam underside 128 u above the feet: stopped short, then moved by the game (lane H1NoF128: H1A2 2, H1B 2, H1C 2, H1D 2)",
+          "lane": "H1NoF128",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 8,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "female",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          },
+          "limits": "The walk was blocked. The game then moved the NPC past the beam, and it sat; sitting after such a move is not a walk under it."
+        },
+        {
+          "class": "Imperial man (race height 1, own height 1.0, placed scale 1.0): static mesh beam underside 128 u above the feet: stopped short, then moved by the game (lane H1ImM128: H1A 2, H1A2 2, H1B 2, H1C 2, H1D 1)",
+          "lane": "H1ImM128",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 9,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 2
+            },
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 1
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013744:Skyrim.esm",
+            "raceName": "ImperialRace",
+            "sex": "male",
+            "raceHeight": 1,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          },
+          "limits": "The walk was blocked. The game then moved the NPC past the beam, and it sat; sitting after such a move is not a walk under it."
+        },
+        {
+          "class": "Wood Elf man (race height 0.98, own height 1.0, placed scale 1.0): static mesh beam underside 128 u above the feet: stopped short, then moved by the game (lane H1WeM128: H1A 2, H1A2 2, H1B 2, H1C 2, H1D 2)",
+          "lane": "H1WeM128",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 10,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 2
+            },
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013749:Skyrim.esm",
+            "raceName": "WoodElfRace",
+            "sex": "male",
+            "raceHeight": 0.98,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          },
+          "limits": "The walk was blocked. The game then moved the NPC past the beam, and it sat; sitting after such a move is not a walk under it."
+        },
+        {
+          "class": "High Elf man (race height 1.08, own height 1.0, placed scale 1.0): static mesh beam underside 128 u above the feet: stopped short, then moved by the game (lane H1HeM128: H1A 2, H1A2 2, H1B 2, H1C 2, H1D 2)",
+          "lane": "H1HeM128",
+          "at": [
+            128
+          ],
+          "numerator": 0,
+          "denominator": 10,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 2
+            },
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013743:Skyrim.esm",
+            "raceName": "HighElfRace",
+            "sex": "male",
+            "raceHeight": 1.08,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          },
+          "limits": "The walk was blocked. The game then moved the NPC past the beam, and it sat; sitting after such a move is not a walk under it."
+        },
+        {
+          "class": "Nord man (race height 1.03, own height 1.0, placed scale 1.0): static mesh beam underside 131 u above the feet: walked under (lane H1NoM131: H1A 1, H1A2 1, H1B 2, H1C 1, H1D 2)",
+          "lane": "H1NoM131",
+          "at": [
+            131
+          ],
+          "numerator": 7,
+          "denominator": 7,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 1
+            },
+            {
+              "game": "H1A2",
+              "trials": 1
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 1
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Nord woman (race height 1.03, own height 1.0, placed scale 1.0): static mesh beam underside 131 u above the feet: walked under (lane H1NoF131: H1A2 1, H1C 1, H1D 2, H2A 2, H2B 2)",
+          "lane": "H1NoF131",
+          "at": [
+            131
+          ],
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A2",
+              "trials": 1
+            },
+            {
+              "game": "H1C",
+              "trials": 1
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            },
+            {
+              "game": "H2A",
+              "trials": 2
+            },
+            {
+              "game": "H2B",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "female",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Nord man (race height 1.03, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1NoM136: H1A 1, H1A2 1, H1B 2, H1C 2, H1D 1, H2A 2)",
+          "lane": "H1NoM136",
+          "at": [
+            136
+          ],
+          "numerator": 9,
+          "denominator": 9,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 1
+            },
+            {
+              "game": "H1A2",
+              "trials": 1
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 1
+            },
+            {
+              "game": "H2A",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "male",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Nord woman (race height 1.03, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1NoF136: H1A2 2, H1B 2, H1C 2, H1D 2)",
+          "lane": "H1NoF136",
+          "at": [
+            136
+          ],
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013746:Skyrim.esm",
+            "raceName": "NordRace",
+            "sex": "female",
+            "raceHeight": 1.03,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Imperial man (race height 1, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1ImM136: H1A 2, H1A2 1, H1B 2, H1C 2, H1D 1, H2A 2)",
+          "lane": "H1ImM136",
+          "at": [
+            136
+          ],
+          "numerator": 10,
+          "denominator": 10,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 2
+            },
+            {
+              "game": "H1A2",
+              "trials": 1
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 1
+            },
+            {
+              "game": "H2A",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013744:Skyrim.esm",
+            "raceName": "ImperialRace",
+            "sex": "male",
+            "raceHeight": 1,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Breton man (race height 1, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1BrM136: H1A 2, H1A2 2, H1B 2, H1C 1, H1D 1, H2A 2)",
+          "lane": "H1BrM136",
+          "at": [
+            136
+          ],
+          "numerator": 10,
+          "denominator": 10,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 2
+            },
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 1
+            },
+            {
+              "game": "H1D",
+              "trials": 1
+            },
+            {
+              "game": "H2A",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013741:Skyrim.esm",
+            "raceName": "BretonRace",
+            "sex": "male",
+            "raceHeight": 1,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Breton woman (race height 0.95, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1BrF136: H1A2 2, H1B 2, H1C 1, H1D 2)",
+          "lane": "H1BrF136",
+          "at": [
+            136
+          ],
+          "numerator": 7,
+          "denominator": 7,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 1
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013741:Skyrim.esm",
+            "raceName": "BretonRace",
+            "sex": "female",
+            "raceHeight": 0.95,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Dark Elf woman (race height 1, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1DeF136: H1A2 2, H1B 2, H1C 2, H1D 1, H2A 2)",
+          "lane": "H1DeF136",
+          "at": [
+            136
+          ],
+          "numerator": 9,
+          "denominator": 9,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 1
+            },
+            {
+              "game": "H2A",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013742:Skyrim.esm",
+            "raceName": "DarkElfRace",
+            "sex": "female",
+            "raceHeight": 1,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Argonian man (race height 1.01, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1ArM136: H1A 1, H1A2 2, H1B 2, H1C 1, H1D 2)",
+          "lane": "H1ArM136",
+          "at": [
+            136
+          ],
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 1
+            },
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 1
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013740:Skyrim.esm",
+            "raceName": "ArgonianRace",
+            "sex": "male",
+            "raceHeight": 1.01,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "Wood Elf man (race height 0.98, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1WeM136: H1A 1, H1A2 1, H1B 2, H1C 2, H1D 2)",
+          "lane": "H1WeM136",
+          "at": [
+            136
+          ],
+          "numerator": 8,
+          "denominator": 8,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 1
+            },
+            {
+              "game": "H1A2",
+              "trials": 1
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 2
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013749:Skyrim.esm",
+            "raceName": "WoodElfRace",
+            "sex": "male",
+            "raceHeight": 0.98,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
+        },
+        {
+          "class": "High Elf man (race height 1.08, own height 1.0, placed scale 1.0): static mesh beam underside 136 u above the feet: walked under (lane H1HeM136: H1A 2, H1A2 2, H1B 2, H1C 1, H1D 2)",
+          "lane": "H1HeM136",
+          "at": [
+            136
+          ],
+          "numerator": 9,
+          "denominator": 9,
+          "scored": true,
+          "depth": 54.103,
+          "technique": "the default walk to a chair at walking pace",
+          "pace": "walk",
+          "games": [
+            {
+              "game": "H1A",
+              "trials": 2
+            },
+            {
+              "game": "H1A2",
+              "trials": 2
+            },
+            {
+              "game": "H1B",
+              "trials": 2
+            },
+            {
+              "game": "H1C",
+              "trials": 1
+            },
+            {
+              "game": "H1D",
+              "trials": 2
+            }
+          ],
+          "target": "a static mesh beam of three counters across the whole lane, 54.1 u deep, over a level floor; its underside's height is measured from the floor the NPC walks on",
+          "actor": {
+            "body": "adult",
+            "race": "013743:Skyrim.esm",
+            "raceName": "HighElfRace",
+            "sex": "male",
+            "raceHeight": 1.08,
+            "ownHeight": 1.0,
+            "placedScale": 1.0,
+            "underside": "flat",
+            "gait": "walk"
+          }
         }
       ],
       "observations": [
@@ -3528,12 +4361,16 @@
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-R1.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-R2.md",
         "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-BUILD-R.md",
-        "the frozen predictions of games R1 and R2: sha256 f393a707aefd4c725b598b243ddd52808744419ae8c050772e530515b498b281"
+        "the frozen predictions of games R1 and R2: sha256 f393a707aefd4c725b598b243ddd52808744419ae8c050772e530515b498b281",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SERIES-RESULT.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/hseries-table/SERIES-TABLE.tsv (sha256 f51f4dc8b72882bfd8b246abea500b24ab4c0dca62da14ef6dbe59ef1fca06c3)",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/SERIES-CRITERIA.md",
+        "C:/hc-runs/2026-12-21-interaction-access/lab/phaseD/HANDBACK-BUILD-H.md"
       ],
-      "date": "2026-12-24",
+      "date": "2026-12-27",
       "owner": "the NPC lab lane",
-      "test": "women of NordRace, WoodElfRace and HighElfRace at 128 and 136 u; a beam between 128 and 136 u for every body; the Nord placed at 1.0485 at 128 u; the loaded scale of guests placed at 1.0485 and 1.05; the standard body at 96 to 112 u in two more games; own height 1.3 above 144 u in a second game; a height changed while the game runs in a second game; head room at a run (plan 13.90 ruling 2)",
-      "withholds": "NPC ways under a beam between the generous end 128 u and the strict end 136 u, every way under a solid for an NPC body or gait the trials did not measure, and any claim from a height changed while the game runs"
+      "test": "women of WoodElfRace, HighElfRace and the other races not tried; the Breton man, the Breton woman, the Dark Elf woman and the Argonian man at 128 u; a beam between 128 and 136 u for every body but the Nord man and the Nord woman, and between 128 and 131 u for these two; the Nord placed at 1.0485 at 128 u; the loaded scale of guests placed at 1.0485 and 1.05; the standard body at 96 to 112 u in two more games; own height 1.3 above 144 u in a second game; a height changed while the game runs in a second game; head room at a run (plan 13.90 ruling 2)",
+      "withholds": "NPC ways under a beam between the generous end 128 u and the strict end 136 u (131 u for the Nord man and the Nord woman), ways under any beam lower than 136 u for a body not tried at 128 u, every way under a solid for an NPC body or gait the trials did not measure, and any claim from a height changed while the game runs"
     },
     {
       "id": "npc.walking-ground-gap",

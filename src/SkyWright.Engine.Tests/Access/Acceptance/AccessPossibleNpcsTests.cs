@@ -366,9 +366,25 @@ public class AccessPossibleNpcsTests
     public void Every_row_of_a_named_npc_is_reported_where_two_packages_have_two_answers()
     {
         var why = NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", "Chair"), ("place", "Hall"));
-        var many = (IReadOnlyList<(string?, NotAssessedReason?)>)[("Eat", null), ("Sleep", why)];
+        var many = (IReadOnlyList<(string?, AccessOutcome)>)[("Eat", new(AccessOutcomeKind.Lost, AccessStep.OnTheWay)), ("Sleep", new(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, why))];
         Assert.Equal($"Ann is named for Chair by Eat and starts in Yard. Ann has 2 rows of its own. Through Eat it is assessed there. Through Sleep it is not assessed there: {why.Sentence}", AccessSentences.DoesNotCover("Ann", "Chair", "Yard", false, "Eat", many).Text);
         Assert.Equal("Ann owns Chair; no placement of Ann was read. This result says nothing about Ann.", AccessSentences.DoesNotCover("Ann", "Chair", null, true, null, []).Text);
+    }
+
+    /// <summary>A row of a named NPC that was not measured, because the mods change when the target is there, is not called assessed: it gives the reason the walk of an NPC without a row gives, whatever its other rows say.
+    /// The rows are made by hand: a scan leaves such a target out before it has a use (<see cref="AccessOrderReadTests"/>), and only a saved result can hold one.</summary>
+    [Theory]
+    [InlineData("StateChanged", "a row of its own; it {changed}")]
+    [InlineData("StateChanged, StateChanged", "2 rows of its own. Through P0 it {changed} Through P1 it {changed}")]
+    [InlineData("Accessible, StateChanged", "2 rows of its own. Through P0 it is assessed there. Through P1 it {changed}")]
+    [InlineData("NotAssessed, StateChanged", "2 rows of its own. Through P0 it is not assessed there: {why} Through P1 it {changed}")]
+    [InlineData("NotAssessed", "a row of its own; it is not assessed there: {why}")] [InlineData("Lost", "a row of its own; it is assessed there.")]
+    public void A_row_that_was_not_measured_because_the_target_changes_is_not_called_assessed(string rows, string said)
+    {
+        var why = NotAssessedReason.Of(NotAssessedCode.NpcNoStart, ("target", "Chair"), ("place", "Hall"));
+        const string changed = "was not measured, because these mods change when Chair is there: they switch it off or tie it to another object. Whether Ann gets there depends on whether Chair is there at that time.";
+        (string?, AccessOutcome)[] own = [.. rows.Split(", ").Select(Enum.Parse<AccessOutcomeKind>).Select((k, i) => ((string?)$"P{i}", new AccessOutcome(k, AccessStep.OnTheWay, k == AccessOutcomeKind.NotAssessed ? why : null)))];
+        Assert.Equal("Ann is named for Chair by Eat and starts in Yard. Ann has " + said.Replace("{changed}", changed).Replace("{why}", why.Sentence), AccessSentences.DoesNotCover("Ann", "Chair", "Yard", false, "Eat", own).Text);
     }
 
     /// <summary>A list known to hold no NPC: alone, there is nobody to judge the use for; beside a local NPC, that one is judged and the result says both.</summary>

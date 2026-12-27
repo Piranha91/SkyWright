@@ -423,7 +423,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (NamedElsewhere(all[i], own, i) is { Count: > 0 } named)
                 uses[i] = uses[i] with { Covers = [.. uses[i].Covers, .. LeftOut(all[i], own, named)], NamedElsewhere = named };
         var coverage = AccessStanding.Coverage(uses);
-        var answered = new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements() };
+        var answered = new AccessCheckResult(AccessCheckKind.NpcAccess, true, Identity(), uses, [coverage], []) { PaceClaim = AccessSentences.NpcPace, Work = Work(), SearchWork = SearchWork(), Measurements = Measurements(), SwitchesNotRead = Arm(AccessArms.Combined).View?.SwitchesNotRead };
         return input.Base is { } earlier ? answered with { BaseAnswers = Answers(earlier, answered) } : answered;
     }
 
@@ -450,20 +450,24 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         {
             if (refused is not null) return AccessRecheck.Answer(row, null, null, refused);
             return !now.TryGetValue(AccessIdentity.Use(row.Use), out var u) ? AccessRecheck.Answer(row, null, null, AccessRecheck.Missing(AccessRecheck.UnderAnotherPackage(row.Use, uses)))
-                : AccessRecheck.Answer(row, u, check.Of(u), gone: () => Named(row) is { } unit ? Gone(unit) : default);
+                : AccessRecheck.Answer(row, u, check.Of(u), gone: () => (Named(row) is { } unit ? Gone(unit) : default) with { Beside = AccessRecheck.Beside(row).Select(Unknown).FirstOrDefault(x => x is not null) });
         }
+
+        // whatever a change did to a placed object, whether it stands there now is not known where its switch could not be read
+        string? Unknown(RepairUnit unit) => unit.Kind == RepairUnitKind.PlacedReference && FormKey.TryFactory(unit.FormKey, out var k) && Arm(AccessArms.Combined).View is { } view && view.AtLoad(k) == AccessAtLoad.NotDecided
+            ? new AccessSwitchNotRead(k.ToString(), view.Name(k), view.SwitchUnread(k)?.Said ?? "another object, and that chain could not be read to its end").Said : null;
 
         // measured absence: the combined setup's own records of the reference the mod had added delete it or switch it off, and the room they give it was read. That the scene of the room holds no such object is
         // no evidence: one whose switch could not be read may be left out of it
         AccessCauseNow Gone(RepairUnit unit)
         {
+            if (Unknown(unit) is { } unknown) return new() { Unknown = unknown };
             if (unit is not { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved } || !FormKey.TryFactory(unit.FormKey, out var k) || Arm(AccessArms.Combined).View is not { } view) return default;
             if (view.CellOf(k) is not { } room || view.AtLoad(k) is not { } at) return new(null, "no room is known for it in this scan");
             if (!Read(room)) return new(null, $"{view.Place(room)} could not be read");
             return at switch
             {
-                AccessAtLoad.Deleted => new(AccessRecheck.Absent, null), AccessAtLoad.Off => new(AccessRecheck.SwitchedOff, null),
-                AccessAtLoad.NotDecided => new(null, $"whether {view.Name(k)} is switched on when the room loads could not be read") { Switch = true }, _ => default,
+                AccessAtLoad.Deleted => new(AccessRecheck.Absent, null), AccessAtLoad.Off => new(AccessRecheck.SwitchedOff, null), _ => default,
             };
         }
 
@@ -548,7 +552,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         foreach (var a in Elsewhere(c))
         {
             var own = rows[(c.Use.Target, c.Use.Action, a.Actor.ToString())].OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal)
-                .Select(u => (u.OriginName ?? u.Use.OriginOrPackage, u.Outcome.Kind == AccessOutcomeKind.NotAssessed ? u.Outcome.Reason : null)).ToList();
+                .Select(u => (u.OriginName ?? u.Use.OriginOrPackage, u.Outcome)).ToList();
             yield return AccessSentences.DoesNotCover(a.Name, view.Name(t), a.StartsIn, a.Owner, a.NamedBy, own, own.Count > 0 ? null : named.First(n => n.Actor == a.Actor.ToString())).Text;
         }
     }
@@ -764,7 +768,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return OneModsOwn(c, Search(c, Done(new AccessOutcome(AccessOutcomeKind.Lost, lostAt), prev, cmp), loss.From, lostAt, proof!, cg), loss.From, cs, cg);
         if (cg.Failed is null)
         {
-            bool again = headRoomOpen && cs.Why is not null;
+            bool again = cs.Why is { } stop && (headRoomOpen || stop.Code == NotAssessedCode.NpcHeadRoomUnmeasured);
             return Done(again && input.PastHeadRoom ? BesidesHeadRoom(c, cs) : NotSettled(cs), prev, cmp) with { WalkedPastHeadRoom = again ? input.PastHeadRoom : null };
         }
         // out of reach before and now for every NPC whose start is known; one whose start is not known now may still get there
@@ -777,8 +781,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             ? said with { Outcome = said.Outcome with { Kind = AccessOutcomeKind.NotAssessed, Step = AccessStep.Start, Reason = never, Mod = null }, Assessment = AccessAssessment.Unassessed } : said;
     }
 
-    /// <summary>What a use is not settled for, where the head room its NPCs need was not measured. Every room has a ceiling, so such a use stops at
-    /// the first solid overhead, however high, and says nothing of what stands in the way further on. The combined setup is walked once more
+    /// <summary>What a use is not settled for, where the head room its NPCs need was not measured, or not at the height that stops them. Without any
+    /// measured height such a use stops at the first solid overhead, however high, and says nothing of what stands in the way further on. The combined setup is walked once more
     /// with the head room left aside: another reason found there is said with the head room, at the step where that walk stops, in the
     /// order of <see cref="NotAssessedOrder"/>. Where that walk gets there, the head room is all that is open.</summary>
     AccessOutcome BesidesHeadRoom(AccessCandidateUse c, NpcStepResult cs)
@@ -2164,7 +2168,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     return NotAssessedReason.Of(NotAssessedCode.NpcDeepTopUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin), ("height", Num(high)), ("target", targetName));
             }
         // plan 13.39 (2): the strict reach ends where only a solid the generous body walks under stops it
-        if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, seatRef) is { } edge) return HeadRoomWhy(g, view, edge, actor, targetName);
+        if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, Scored(), OverTheUse, seatRef) is { } edge) return HeadRoomWhy(g, view, edge, actor, targetName);
+        // what hangs too low over the body where it stands to enter the use, or on from any ground at the use the walk gets to
+        IEnumerable<(int Owner, float Height)> OverTheUse() => stands.SelectMany(a => g.HeadRoomOn(a.Edge, a.Stand, seatRef).Concat(g.HeadRoomOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), seatRef))
+            .Concat((point is not null ? Scored() : GroundAt(g, a)).Where(strictNow.Contains).SelectMany(k => g.HeadRoomOn(g.Samples[k].P, a.Stand, seatRef))));
         // each solid on its own: one the calibration settles stops the generous body too, any other is what is not settled
         {
             bool Unsettled(int w) => g.WallFor(w) != AccessWalkAnswer.Blocked;

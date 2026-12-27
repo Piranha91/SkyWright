@@ -1000,6 +1000,8 @@ public class AccessS2DetectionReviewTests
                 !nothing ? v.Arrivals(cell) : hidden.Contains(cell) ? [] : [.. v.Arrivals(cell).Where(a => a.FromCell is null || !hidden.Contains(a.FromCell))];
             public string? CellOf(Mutagen.Bethesda.Plugins.FormKey reference) => v.CellOf(reference);
             public AccessAtLoad? AtLoad(Mutagen.Bethesda.Plugins.FormKey reference) => v.AtLoad(reference);
+            public AccessUnreadSwitch? SwitchUnread(Mutagen.Bethesda.Plugins.FormKey reference) => v.SwitchUnread(reference);
+            public IReadOnlyList<AccessSwitchNotRead>? SwitchesNotRead => v.SwitchesNotRead;
             public IReadOnlyList<string>? RoomsBeyond(string cell) => nothing && hidden.Contains(cell) ? ["beyond " + cell] : v.RoomsBeyond(cell);
             public string Name(Mutagen.Bethesda.Plugins.FormKey reference) => v.Name(reference);
             public string Place(string cell) => v.Place(cell);
@@ -1036,9 +1038,9 @@ public class AccessS2DetectionReviewTests
     [InlineData("home not read", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: S2goneHome could not be read.")]
     [InlineData("not placed, a lump by the chair", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: no room is known for it in this scan.")]
     [InlineData("switched off, a lump by the chair", "Cleared, NotMeasured", "The object it had placed is switched off when the room loads.")]
-    [InlineData("switch not read, a lump by the chair", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: whether {block} is switched on when the room loads could not be read.")]
-    [InlineData("switch not read", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: whether {block} is switched on when the room loads could not be read.")]
-    [InlineData("switch not read, kept in the scene", "NotMeasured, NotMeasured", "Whether the object it had placed is gone was not looked up: whether {block} is switched on when the room loads could not be read.")]
+    [InlineData("switch not read, a lump by the chair", "NotMeasured, NotMeasured", "Whether {block} is there when the room loads is not known: it is switched on and off by 00DEAD:S2goneMaster.esm (opposite of parent), which is placed by no plugin of this load order.")]
+    [InlineData("switch not read", "NotMeasured, NotMeasured", "Whether {block} is there when the room loads is not known: it is switched on and off by 00DEAD:S2goneMaster.esm (opposite of parent), which is placed by no plugin of this load order.")]
+    [InlineData("switch not read, kept in the scene", "NotMeasured, NotMeasured", "Whether {block} is there when the room loads is not known: it is switched on and off by 00DEAD:S2goneMaster.esm, which is placed by no plugin of this load order.")]
     [InlineData("chair gone too", "NotMeasured, NotMeasured", null)]
     public void A_cause_is_gone_only_where_this_scan_read_its_room_and_did_not_find_it(string what, string said, string? cause)
     {

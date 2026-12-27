@@ -110,6 +110,9 @@ public sealed class FixtureArmView : IAccessArmView
 
     public AccessUnreadSwitch? SwitchUnread(FormKey reference) => _read.SwitchUnread(reference);
 
+    IReadOnlyList<AccessSwitchNotRead>? _notRead;
+    public IReadOnlyList<AccessSwitchNotRead> SwitchesNotRead => _notRead ??= _read.SwitchesNotRead(Name);
+
     public IReadOnlyDictionary<string, AccessLeftObjects> LeftWithoutSwitch(IEnumerable<FormKey> undone) => _read.LeftWithoutSwitch(undone);
 
     public string? CellOf(FormKey reference) => _read.LastOf(reference) is { Interior: true } l ? l.Cell.ToString() : null;

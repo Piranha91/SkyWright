@@ -217,6 +217,10 @@ public partial class AccessRealScenesTests
         {
             var r = NpcAccessCheck.Run(input); var u = ByTheRoom(s, r);
             NotKnown(s, r, u, why, "is switched on and off by " + s.Sub(parent.ToString()));
+            // the saved result lists every object whose switch was not read, by both readers: the box, and the pebble where it hangs on the same chain; and nothing else
+            string[] unread = broken is "circle" or "chain" ? [box.Key.ToString(), parent.ToString()] : [box.Key.ToString()];
+            var listed = AccessJson.Read<AccessCheckResult>(AccessJson.Write(r)).SwitchesNotRead!;
+            Assert.Equal(unread.Order(StringComparer.Ordinal), listed.Select(x => x.Reference)); Assert.Contains(why, listed.Single(x => x.Reference == box.Key.ToString()).Said, StringComparison.Ordinal);
             Assert.Contains(", where in this load order ", u.Outcome.Reason!.Sentence);
             if (broken is "missing" or "deleted") Assert.Contains($"rests on {hall.EditorId}, where in this load order {s.Sub(s.F.Name(box))} ({s.Sub(south.FileName)}) is switched", s.Sub(u.Outcome.Reason!.Sentence));
         }

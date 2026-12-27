@@ -50,10 +50,12 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // height (an NPC at scale 1.3 walked under what stopped the standard one). Where the pass's end is open, or the ends do
         // not speak for this NPC, the strict body has no top (every solid over the way stops it) and the generous body ignores
         // anything whose underside floats above the step it gets up
-        float? end = who.HeadRoomAside ? null : strict ? headRoom?.Strict : headRoom?.Generous;
+        // with the head room left aside only the height between the two ends is: what the row says stops these NPCs still stops both bodies
+        bool certain = strict && !who.HeadRoomAside;
+        float? end = certain ? headRoom?.Strict : headRoom?.Generous;
         bool known = end is not null;
-        float top = known ? end!.Value : strict && !who.HeadRoomAside ? float.PositiveInfinity : stepUp;
-        bool under = !known || (strict ? headRoom!.StrictInclusive : headRoom!.GenerousInclusive);
+        float top = known ? end!.Value : certain ? float.PositiveInfinity : stepUp;
+        bool under = !known || (certain ? headRoom!.StrictInclusive : headRoom!.GenerousInclusive);
         // the opening a body needs comes from the two ends of npc.corridor-gap (the narrowest width walked through every time, the
         // widest refused every time), read for this walk: its trials met the opening on its centre line, which no walk over a
         // raster can state, so for a room the row is open and the generous body needs no width. The strict body never takes an
@@ -1107,21 +1109,93 @@ public sealed partial class AccessNpcGround
         return room ?? solid;
     }
 
-    /// <summary>Where a strict reach (<paramref name="inside"/>) ends: of the steps out of it the links and the step allow, those
-    /// stopped only for want of head room, the lowest solid with its height above the navmesh (null: none).</summary>
-    public (int Owner, float Height)? HeadRoomAtEdge(IReadOnlySet<int> inside, int? except)
+    /// <summary>Where a strict reach (<paramref name="inside"/>) ends on a way to <paramref name="goal"/>: of the steps out of it the links and the step
+    /// allow, those stopped only for want of head room, one solid with its height above the navmesh (null: none). In this order: the lowest from which a way to the
+    /// goal needs nothing but head room; where the reach is at the goal already, the lowest that hangs over the last stretch (<paramref name="overUse"/>), as high as it hangs there, or none;
+    /// the lowest whose step leads to the goal for the generous walk, whatever else is on that way; the lowest of all, where none of them does.</summary>
+    public (int Owner, float Height)? HeadRoomAtEdge(IReadOnlySet<int> inside, IReadOnlySet<int> goal, Func<IEnumerable<(int Owner, float Height)>> overUse, int? except)
     {
-        (int Owner, float Height)? best = null;
+        var stops = new List<(EdgeStep Step, (int Owner, float Height) At)>();
         var body = Body(AccessPass.Strict);
         foreach (var e in EdgeOf(inside, AccessPass.Strict))
         {
             (int Owner, float Height)? Lowest(int? x) => UnreadAt(_samples[e.To].P, body.Radius).Any() ? null : HeadRoom(StrictRunsOn(_samples[e.From].P, _samples[e.To].P, x));
             if (Tabled && !e.Room.Known) e.Room = (Lowest(null), true);
-            if ((Tabled && (except is null || !Meets(e, AccessPass.Strict).Contains(except.Value)) ? e.Room.Lowest : Lowest(except)) is { } h
-                && (best is null || h.Height < best.Value.Height || h.Height == best.Value.Height && h.Owner < best.Value.Owner)) best = h;
+            if ((Tabled && (except is null || !Meets(e, AccessPass.Strict).Contains(except.Value)) ? e.Room.Lowest : Lowest(except)) is { } h) stops.Add((e, h));
         }
-        return best;
+        if (stops.Count == 0) return null;
+        stops = [.. stops.OrderBy(s => s.At.Height).ThenBy(s => s.At.Owner)];
+        var moves = SavedMoves ? _wideMoves : new Dictionary<int, int[]>();
+        var on = LeadingOn(inside, goal, stops.Select(s => s.Step), moves);
+        bool Taken(int from, int to) => WideMoves(from, moves).Contains(to);
+        var tried = new HashSet<int>();
+        foreach (var (e, at) in stops) if (Taken(e.From, e.To) && on.Contains(e.To) && NeedsOnlyHeadRoom(e, goal, on, tried, moves, except)) return at;
+        if (goal.Any(inside.Contains))
+            return overUse().Where(o => stops.Any(s => s.At.Owner == o.Owner)).OrderBy(o => o.Height).ThenBy(o => o.Owner).Select(o => ((int, float)?)o).FirstOrDefault();
+        if (OnRoute(stops.Select(s => (s.Step.From, s.Step.To, s.At)), Taken, on) is { } route) return route;
+        // no step is shown to lead on. One the generous walk does not take says nothing of where it leads, so the lowest solid is named and no route is claimed
+        return stops[0].At;
     }
+
+    /// <summary>The first of <paramref name="stops"/> (lowest first) whose own step the generous walk takes and whose far end leads on to the goal (null: none). Two steps
+    /// can end on one place, and only the one that is taken makes a route of it.</summary>
+    internal static (int Owner, float Height)? OnRoute(IEnumerable<(int From, int To, (int Owner, float Height) At)> stops, Func<int, int, bool> taken, IReadOnlySet<int> on) =>
+        stops.Where(s => on.Contains(s.To) && taken(s.From, s.To)).Select(s => ((int, float)?)s.At).FirstOrDefault();
+
+    /// <summary>The solids that stop the strict body from <paramref name="a"/> to <paramref name="b"/> only for want of head room, each with its height above the feet there.</summary>
+    public IEnumerable<(int Owner, float Height)> HeadRoomOn(Vector3 a, Vector3 b, int? except) =>
+        StrictRunsOn(a, b, except).Where(x => HeadRoomOnly(x.Item1, x.Item2)).SelectMany(x => x.Item1.Parts.Where(p => x.Item1.Named.Contains(p.Owner)).Select(p => (p.Owner, p.Underside - x.Item2)));
+
+    /// <summary>Whether a way from this step to <paramref name="goal"/> meets nothing that stops the strict body but head room. <paramref name="on"/> are the places
+    /// that lead to the goal at all, <paramref name="tried"/> those already found to have no such way.</summary>
+    bool NeedsOnlyHeadRoom(EdgeStep first, IReadOnlySet<int> goal, HashSet<int> on, HashSet<int> tried, Dictionary<int, int[]> moves, int? except)
+    {
+        var body = Body(AccessPass.Strict);
+        bool Open(int a, int b) => b < _samples.Count && Neighbours(a).Contains(b) && body.StepsUp(MathF.Abs(_samples[a].P.Z - _samples[b].P.Z)) && MayStep(a, b, AccessPass.Strict)
+            && !UnreadAt(_samples[b].P, body.Radius).Any() && !UnreadAlong(_samples[a].P, _samples[b].P, body.Radius).Any()
+            && StrictRunsOn(_samples[a].P, _samples[b].P, except).All(x => !x.Item1.Stops || HeadRoomOnly(x.Item1, x.Item2));
+        if (tried.Contains(first.To) || !Open(first.From, first.To)) return false;
+        tried.Add(first.To); var q = new Queue<int>([first.To]);
+        while (q.TryDequeue(out var k))
+        {
+            if (goal.Contains(k)) return true;
+            foreach (var n in WideMoves(k, moves)) if (on.Contains(n) && !tried.Contains(n) && Open(k, n)) { tried.Add(n); q.Enqueue(n); }
+        }
+        return false;
+    }
+
+    /// <summary>The places past <paramref name="steps"/> that lead on to <paramref name="goal"/> by the generous walk's own moves (its footing, step, links, strips and
+    /// gaps), without coming back into <paramref name="inside"/>.</summary>
+    HashSet<int> LeadingOn(IReadOnlySet<int> inside, IReadOnlySet<int> goal, IEnumerable<EdgeStep> steps, Dictionary<int, int[]> moves)
+    {
+        var into = new Dictionary<int, List<int>>();
+        var seen = steps.Where(e => WideMoves(e.From, moves).Contains(e.To)).Select(e => e.To).ToHashSet(); var q = new Queue<int>(seen);
+        while (q.TryDequeue(out var k))
+            foreach (var n in WideMoves(k, moves))
+            {
+                if (inside.Contains(n)) continue;
+                (into.TryGetValue(n, out var from) ? from : into[n] = new()).Add(k);
+                if (seen.Add(n)) q.Enqueue(n);
+            }
+        var on = goal.Where(k => !inside.Contains(k) && seen.Contains(k)).ToHashSet(); var back = new Queue<int>(on);
+        while (back.TryDequeue(out var n))
+            if (into.TryGetValue(n, out var from)) foreach (var k in from) if (on.Add(k)) back.Enqueue(k);
+        return on;
+    }
+
+    /// <summary>Where the generous walk goes in one move from a place, as <paramref name="moves"/> holds it (the uses of a room ask the same places; where no moves
+    /// are saved, one search's own).</summary>
+    int[] WideMoves(int k, Dictionary<int, int[]> moves)
+    {
+        if (InterruptNaming?.Invoke() == true) throw new NpcBudgetStop();
+        if (moves.TryGetValue(k, out var known)) return known;
+        const AccessPass pass = AccessPass.Generous;
+        var ok = Passable(pass, true); var rules = new AccessNpcMoveRules(Body(pass), true, pass, true, true, Solids);
+        return moves[k] = Tabled ? OutOf(k, rules, ok) : MovesOf(k, rules, ok);
+    }
+    readonly Dictionary<int, int[]> _wideMoves = new();
+    /// <summary>How many places' moves <see cref="HeadRoomAtEdge"/> keeps, and roughly how many bytes they take.</summary>
+    internal (int Places, long Bytes) WideMovesHeld => (_wideMoves.Count, _wideMoves.Values.Sum(v => 56L + v.Length * 4L));
 
     /// <summary>Unread shapes whose known bounds the strict body meets anywhere on the leg from <paramref name="a"/> to <paramref name="b"/>: the
     /// legs from a start to the samples of its triangle are long, and a thin shape can stand between two ends that are both clear of it.</summary>
@@ -1925,7 +1999,7 @@ public sealed partial class AccessNpcGround
 
     /// <summary>Roughly how many bytes the room's samples, tables and body tests take (their entries by their sizes; the
     /// scene's own collision and navmesh are not counted).</summary>
-    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L);
+    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L) + WideMovesHeld.Bytes;
 
     /// <summary>The pieces, samples grouped and moves kept of the default rules of a pass in this ground's room table.</summary>
     public (int Pieces, int Samples, long Moves) TableSize(AccessPass pass) =>

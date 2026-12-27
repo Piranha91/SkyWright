@@ -148,7 +148,7 @@ public static class AccessEndStatesRun
                 if (e.Unexplained is { } missing) walkLines.Add($"{id}\t{by}\t{state}\t-\tNotWorkedOut\t-\t-\t-\t-\t-\t{T(missing)}");
                 foreach (var s in e.AtStarts)
                     startLines.Add($"{cell}\t{T(place)}\t{u.Use.Action} {Named(u.Use.Target)} by {Named(u.Use.ActorOrClass)}\t{s.StartKind}\t{T(view.Name(s.Start))}\t{N(s.At.X)} {N(s.At.Y)} {N(s.At.Z)}\t{T(s.Name)}\t{s.Plugin}\t{s.BaseType ?? "-"}\t{T(s.Model)}\t"
-                                   + $"{(s.AtStart ? "at the start" : "between the start and the walking ground under it")}\t{N(s.Overlap)}\t{N(s.BodyRadius)}\t{N(s.Underside)}\t{N(s.Top)}\t{N(s.Size.X)}\t{N(s.Size.Y)}\t{N(s.Size.Z)}\t{(s.ClearWithMeasuredHeadRoom is { } clear ? clear ? "yes" : "no" : "-")}");
+                                   + $"{(s.AtStart ? "at the start" : "between the start and the walking ground under it")}\t{N(s.Overlap)}\t{N(s.BodyRadius)}\t{N(s.Underside)}\t{N(s.Top)}\t{N(s.Size.X)}\t{N(s.Size.Y)}\t{N(s.Size.Z)}\t{AccessEndStateTables.ClearCell(s.ClearWithMeasuredHeadRoom, calibration)}");
                 string key = o.Reason is { } why ? $"{state}: {why.Code}" : state;
                 states[key] = states.GetValueOrDefault(key) + 1; total++;
             }
