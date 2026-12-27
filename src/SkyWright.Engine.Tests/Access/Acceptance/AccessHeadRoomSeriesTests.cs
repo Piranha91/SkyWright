@@ -93,12 +93,50 @@ public class AccessHeadRoomSeriesTests
 
     /// <summary>The room's use for any NPC, judged through the reader that takes the NPC's body from its records: an input made without it judges a
     /// standard Nord man in every NPC's place.</summary>
-    static AccessUseResult Judged(Scene s, FixturePlugin bar, AccessCalibration cal, string who)
+    static AccessUseResult Judged(Scene s, FixturePlugin bar, AccessCalibration cal, string who, Action<AccessCheckInput>? also = null)
     {
         using var store = new AccessSavedRunTests.StoreDir(); int read = 0;
-        var u = Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = cal }, judged: i => { JudgedAs(s, i, who); read++; }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        var u = Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = cal }, judged: i => { JudgedAs(s, i, who); also?.Invoke(i); read++; }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
         Assert.Equal((int?)1, u.SpeaksFor); Assert.Equal(2, read);
         return u;
+    }
+
+    /// <summary>Where the strict body of the NPC the check judges walks in the room it was given, from <paramref name="from"/> to each place of <paramref name="to"/>.
+    /// <paramref name="under"/> puts another height in place of the one the shipped file gives its body: the lowest it walks under.</summary>
+    static string Walks(Scene s, FixtureRoom hall, AccessCheckInput judged, Vector2 from, float? under, params (string Name, Vector2 At)[] to)
+    {
+        var (g, at) = Judging(s, hall, judged, under); var reach = g.Reach([at(from)], AccessPass.Strict);
+        return Named(to.Where(t => reach.Contains(at(t.At))));
+    }
+
+    /// <summary>The same for the generous body; <paramref name="gaps"/>: whether it walks over breaks in the navmesh.</summary>
+    static string WalksWide(Scene s, FixtureRoom hall, AccessCheckInput judged, Vector2 from, bool gaps, params (string Name, Vector2 At)[] to)
+    {
+        var (g, at) = Judging(s, hall, judged, null); var reach = g.Reach([at(from)], AccessPass.Generous, gaps: gaps);
+        return Named(to.Where(t => reach.Contains(at(t.At))));
+    }
+
+    /// <summary>Which places join <paramref name="from"/> over neighbouring places that the strict walk from <paramref name="start"/> does not get to, whatever stands on them:
+    /// with no break in the navmesh, no walk gets further than these without coming back over ground the strict walk has.</summary>
+    static string Beside(Scene s, FixtureRoom hall, AccessCheckInput judged, Vector2 start, Vector2 from, params (string Name, Vector2 At)[] to)
+    {
+        var (g, at) = Judging(s, hall, judged, null); var inside = g.Reach([at(start)], AccessPass.Strict);
+        var seen = new HashSet<int> { at(from) }; var q = new Queue<int>(seen); Assert.DoesNotContain(at(from), inside);
+        while (q.TryDequeue(out var k))
+            foreach (int n in Enumerable.Range(0, g.Samples.Count).Where(n => !inside.Contains(n) && Vector3.Distance(g.Samples[n].P, g.Samples[k].P) < 2 * AccessNpcGround.Step)) if (seen.Add(n)) q.Enqueue(n);
+        return Named(to.Where(t => seen.Contains(at(t.At))));
+    }
+
+    static string Named(IEnumerable<(string Name, Vector2 At)> to) => string.Join(", ", to.Select(t => t.Name).DefaultIfEmpty("neither"));
+
+    static (AccessNpcGround G, Func<Vector2, int> At) Judging(Scene s, FixtureRoom hall, AccessCheckInput judged, float? under)
+    {
+        var view = judged.Scenes!.Build(AccessArms.Combined, []).View!; string cell = hall.Cell.ToString();
+        var actors = view.Uses(cell).Single(c => c.Use.Kind == AccessCheckKind.NpcAccess && s.InFocus(c.Use.Target) && AccessActors.IsToken(c.Use.ActorOrClass)).Actors!;
+        var hers = AccessNpcWalker.Of(judged.Calibration, actors, AccessNpcBody.HeadRoomSpeaksFor(judged.Calibration, actors));
+        Assert.True(hers.HeadRoom is { Strict: 131, Generous: 128 }, $"the body judged has the ends {hers.HeadRoom}");
+        var g = new AccessNpcGround(view.Scene(cell)!, judged.Calibration, under is { } u ? hers with { HeadRoom = hers.HeadRoom! with { Strict = u, StrictInclusive = true } } : hers);
+        return (g, p => Enumerable.Range(0, g.Samples.Count).MinBy(k => Vector2.DistanceSquared(new(g.Samples[k].P.X, g.Samples[k].P.Y), p)));
     }
 
     [Theory]
@@ -140,10 +178,154 @@ public class AccessHeadRoomSeriesTests
         s.L(bar.Solid(hall, new Vector3(480, 392, 130), new Vector3(32, 240, 16)), "open beam");
         s.L(bar.Solid(hall, new Vector3(620, 369, 0), new Vector3(32, 194, 96)), "box");
         if (lowBeam) s.L(bar.Solid(hall, new Vector3(560, 120, 100), new Vector3(32, 240, 16)), "low beam");
-        var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman").Outcome;
+        // with the low beam she does not get to the chair even if she passes under the one at 130 u: a box past it is in her way; without it she needs neither beam
+        var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman", i =>
+        {
+            foreach (float? under in new float?[] { null, 130 }) Assert.Equal(lowBeam ? "neither" : "chair", Walks(s, hall, i, new(200, 256), under, ("chair", new(960, 400))));
+            Assert.Equal("chair", WalksWide(s, hall, i, new(200, 256), true, ("chair", new(960, 400))));
+        }).Outcome;
         var codes = o.AlsoWithheldBy.Select(w => w.Reason.Code).Append(o.Reason!.Code).ToList();
         Assert.True(lowBeam == codes.Contains(NotAssessedCode.NpcWallUnmeasured), string.Join(", ", codes));
-        if (lowBeam) Assert.Contains(NotAssessedCode.NpcHeadRoomUnmeasured, codes);
+        // with the other way clear, the beam over this one is not in hers
+        Assert.Equal(lowBeam, codes.Contains(NotAssessedCode.NpcHeadRoomUnmeasured));
+    }
+
+    [Theory]
+    [InlineData("over the way", 130f)] [InlineData("over the chair", 130f)] [InlineData("nothing", null)]
+    public void A_beam_over_a_dead_end_is_not_named_for_the_way_to_the_chair(string other, float? want)
+    {
+        // a corner closed on three sides, its mouth under a beam at 129 u; the way to the chair goes past it: under a beam at 130 u, up to one over the chair's front, or clear.
+        // The Nord woman is stopped at 128 u and passes at 131 u: neither height is settled for her
+        using var s = new Scene("Hsd" + other.Split(' ')[^1]);
+        var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest"); Dress(s.F.Master, npc, Body("Nord woman"));
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(240, 432, 0), new Vector3(32, 160, 200)), "corner wall");
+        s.L(bar.Solid(hall, new Vector3(112, 368, 129), new Vector3(224, 32, 16)), "corner beam");
+        var named = other switch
+        {
+            "over the way" => s.L(bar.Solid(hall, new Vector3(600, 256, 130), new Vector3(32, 512, 16)), "way beam"),
+            "over the chair" => s.L(bar.Solid(hall, new Vector3(960, 410, 130), new Vector3(64, 8, 16)), "chair beam"),
+            _ => null,
+        };
+        var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman", i =>
+        {
+            Vector2 guest = new(200, 256), corner = new(112, 440); (string, Vector2)[] to = [("chair", new(960, 400)), ("corner", corner)];
+            // she gets to neither under a beam that is not settled for her; one who passes at 130 u and not at 129 u gets to the chair without the corner,
+            // so the walk needs the other beam's height and not the corner's; the corner's beam is all that shuts it, and nothing leads out of it but its mouth
+            Assert.Equal(other == "nothing" ? "chair" : "neither", Walks(s, hall, i, guest, null, to));
+            Assert.Equal("chair", Walks(s, hall, i, guest, 130, to));
+            Assert.Equal("chair, corner", Walks(s, hall, i, guest, 129, to));
+            Assert.Equal("corner", Walks(s, hall, i, corner, null, [("guest", guest), .. to]));
+            // the generous body passes under both beams
+            Assert.Equal("chair, corner", WalksWide(s, hall, i, guest, true, to));
+            AccessSavedMovesTests.Same(s, i);
+        }).Outcome;
+        Assert.Equal(want is { } h ? $"{h} {named!.Key}" : "none", Heights(o));
+    }
+
+    [Fact]
+    public void Of_two_steps_onto_one_place_only_the_one_the_generous_walk_takes_makes_a_route()
+    {
+        // the lower solid is over a step from 1 to 3 that is not taken, the higher over the one from 2 to 3 that is; 3 leads on
+        (int, int, (int, float))[] stops = [(1, 3, (7, 129f)), (2, 3, (8, 130f))]; bool Taken(int from, int to) => (from, to) == (2, 3);
+        Assert.Equal((8, 130f), AccessNpcGround.OnRoute(stops, Taken, new HashSet<int> { 3 }));
+        Assert.Null(AccessNpcGround.OnRoute(stops, Taken, new HashSet<int> { 4 }));
+        Assert.Null(AccessNpcGround.OnRoute(stops[..1], Taken, new HashSet<int> { 3 }));
+    }
+
+    [Fact]
+    public void An_object_lower_elsewhere_is_named_as_high_as_it_hangs_over_the_seat()
+    {
+        // one object of two slabs: over the chair at 130 u, and beside the way at 129 u, where a step under it leads only back out from under it
+        using var s = new Scene("Hsl");
+        var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest"); Dress(s.F.Master, npc, Body("Nord woman"));
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        var bar = s.F.Plugin("Bar");
+        var two = s.F.StaticOf("TwoSlabs", new FixtureMesh([new FixtureBox(new(-24, 452, 130), new(24, 468, 146), AccessFixture.Static), new FixtureBox(new(-584, 232, 129), new(-536, 280, 146), AccessFixture.Static)], []));
+        var both = s.L(bar.Place(hall, two, new Vector3(960, 0, 0)), "two slabs");
+        var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman", i =>
+        {
+            Vector2 guest = new(200, 256), low = new(400, 256); (string, Vector2)[] to = [("chair", new(960, 400)), ("under the low slab", low)];
+            foreach (float? under in new float?[] { null, 130 }) Assert.Equal("chair", Walks(s, hall, i, guest, under, to));
+            Assert.Equal("chair, under the low slab", WalksWide(s, hall, i, guest, true, to));
+            Assert.Equal("under the low slab", Beside(s, hall, i, guest, low, to));
+            // asked for ground at the chair that the walk is at already, nothing is left but what hangs over the last stretch: this object, 129 u beside the way and 130 u over the chair
+            var (g, at) = Judging(s, hall, i, null); int Ref(FixtureRef r) => g.Scene.Refs.Single(x => x.Key == r.Key).Index;
+            Vector3 stand = g.Samples[at(new(960, 400))].P, seat = new(960, 440, stand.Z); var inside = g.Reach([at(guest)], AccessPass.Strict); Assert.Contains(at(new(960, 400)), inside);
+            Assert.Equal((Ref(both), 129f), Assert.Single(g.HeadRoomOn(g.Samples[at(low)].P, g.Samples[at(low)].P, null).Distinct()));
+            Assert.Equal((Ref(both), 130f), Assert.Single(g.HeadRoomOn(stand, seat, Ref(chair)).Distinct()));
+            Assert.Equal((Ref(both), 130f), g.HeadRoomAtEdge(inside, new HashSet<int> { at(new(960, 400)) }, () => g.HeadRoomOn(stand, seat, Ref(chair)), Ref(chair)));
+            Assert.Null(g.HeadRoomAtEdge(inside, new HashSet<int> { at(new(960, 400)) }, () => [], Ref(chair)));
+        }).Outcome;
+        Assert.Equal($"130 {both.Key}", Heights(o));
+    }
+
+    /// <summary>Each height an answer names, with its object.</summary>
+    static string Heights(AccessOutcome o) => string.Join(" and ", o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!).Where(r => r.Code == NotAssessedCode.NpcHeadRoomUnmeasured)
+        .Select(r => $"{r.Parts["height"]} {r.Parts["object"].Split('(')[^1].TrimEnd(')')}").DefaultIfEmpty("none"));
+
+    /// <summary>Two ways to the chair, one shut by a beam at 100 u, the other under a beam at 130 u and then past a box that leaves 46 u.</summary>
+    static (Scene S, FixtureRoom Hall, FixturePlugin Bar, FixtureRef Way) TwoWays(string name, Func<float, float, bool>? omitNav = null)
+    {
+        var s = new Scene(name);
+        var hall = s.BuildHall(omitNav: omitNav); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest"); Dress(s.F.Master, npc, Body("Nord woman"));
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(560, 256, 0), new Vector3(320, 32, 200)), "divider");
+        var way = s.L(bar.Solid(hall, new Vector3(480, 392, 130), new Vector3(32, 240, 16)), "open beam");
+        s.L(bar.Solid(hall, new Vector3(620, 369, 0), new Vector3(32, 194, 96)), "box");
+        s.L(bar.Solid(hall, new Vector3(560, 120, 100), new Vector3(32, 240, 16)), "low beam");
+        return (s, hall, bar, way);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void A_slab_over_a_dead_end_gives_way_to_a_beam_on_a_way_that_another_thing_also_closes(bool broken)
+    {
+        // beside the guest a small slab hangs at 129 u over open floor: a step under it leads only back out from under it. With a break in the navmesh beside it, over whole floor, it may lead on:
+        // how wide a break an NPC walks over is not measured, and past this one is the ground past the open beam
+        var (s, hall, bar, way) = TwoWays("Hsp" + broken, broken ? (x, y) => x > 320 && x < 576 && y > 384 && y < 448 : null); using var _s = s;
+        var low = s.L(bar.Solid(hall, new Vector3(264, 408, 129), new Vector3(64, 64, 16)), "slab");
+        var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman", i =>
+        {
+            Vector2 guest = new(200, 256), slab = new(264, 408), past = new(540, 480); (string, Vector2)[] to = [("chair", new(960, 400)), ("past the open beam", past), ("under the slab", slab)];
+            // passing at 130 u gets her past that beam but not to the chair; passing at 129 u as well adds the place under the slab alone
+            Assert.Equal("neither", Walks(s, hall, i, guest, null, to));
+            Assert.Equal("past the open beam", Walks(s, hall, i, guest, 130, to));
+            Assert.Equal("past the open beam, under the slab", Walks(s, hall, i, guest, 129, to));
+            Assert.Equal("chair, past the open beam, under the slab", WalksWide(s, hall, i, guest, true, to));
+            // whatever a body passes, from one neighbouring place to the next the slab's place leads nowhere else and the open beam's leads to the chair: only the break joins the two
+            Assert.Equal("under the slab", Beside(s, hall, i, guest, slab, to));
+            Assert.Equal("chair, past the open beam", Beside(s, hall, i, guest, new(584, 424), to));
+            var (g, at) = Judging(s, hall, i, null);
+            Assert.Equal(broken, g.Gaps(at(new(312, 424)), AccessPass.Generous, true).Any(x => x.To == at(new(584, 424))));
+            Assert.Equal("under the slab", Beside(s, hall, i, guest, new(312, 424), to));
+            AccessSavedMovesTests.Same(s, i);
+        }).Outcome;
+        Assert.Equal(broken ? $"129 {low.Key}" : $"130 {way.Key}", Heights(o));
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void The_moves_read_to_name_a_height_are_kept_and_counted_only_where_moves_are_saved(bool saved)
+    {
+        var (s, _, bar, _) = TwoWays("Hsm" + saved); using var _s = s;
+        var grounds = new List<AccessNpcGround>(); int named = 0;
+        Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman", i =>
+        {
+            var u = NpcAccessCheck.Run(i, new NpcAccessOptions { SavedMoves = saved, GroundBuilt = grounds.Add }).Uses.Single(x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+            named += Heights(u.Outcome).StartsWith("130 ", StringComparison.Ordinal) ? 1 : 0;
+        });
+        Assert.Equal(2, named);
+        Assert.Equal(saved, grounds.Any(g => g.WideMovesHeld.Places > 0));
+        foreach (var g in grounds)
+        {
+            var (places, bytes) = g.WideMovesHeld; long all = g.HeldBytes; Assert.True(bytes >= places * 56L);
+            ((Dictionary<int, int[]>)typeof(AccessNpcGround).GetField("_wideMoves", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(g)!).Clear();
+            Assert.Equal(bytes, all - g.HeldBytes);
+        }
     }
 
     [Theory]
