@@ -1073,7 +1073,33 @@ public class AccessSavedRunTests
             var rooms = new HashSet<string> { key };
             var ran = Go(s, s.Input(Cal.Test, [m, sel]), [m, sel], store, _ => Parts, _ => null, judged: rooms, readable: rooms);
             var row = Assert.Single(ran.FreshUses, u => u.Use.ActorOrClass == actor.Key.ToString() && u.Use.Target == chair.Key.ToString());
+            if (what == "presence") Presence(ran, known, actor.Key.ToString(), chair.Key.ToString());
             return (ran, key, AccessJson.Write(row));
+        }
+        // judged or reused: the comparison stops at the room that was not read, whatever the switch says, and is no loss and no missing input; the switch is said of this use, and of no other
+        static void Presence(Ran ran, bool known, string actor, string chair)
+        {
+            var u = Assert.Single(ran.Result.Uses, x => x.Use.ActorOrClass == actor && x.Use.Target == chair);
+            Assert.NotEmpty(u.Comparisons);
+            Assert.All(u.Comparisons, c =>
+            {
+                Assert.Equal((AccessComparisonVerdict.Open, (NoPreviousUseKind?)null, (NotAssessedCode?)NotAssessedCode.RoomNotScanned), (c.Verdict, c.NoPreviousUse, c.Open?.Code));
+                Assert.Contains("Sv11Home", c.Open!.Parts["place"]);
+            });
+            var reasons = new[] { u.Outcome.Reason! }.Concat(u.Outcome.AlsoWithheldBy.Select(x => x.Reason)).ToList();
+            Assert.Equal(known ? [NotAssessedCode.RoomNotScanned] : new[] { NotAssessedCode.ObjectPresenceUnread, NotAssessedCode.RoomNotScanned }, reasons.Select(r => r.Code));
+            if (!known)
+            {
+                Assert.Equal("in the setup this load order is compared with", reasons[0].Parts["setup"]);
+                Assert.Contains(actor, reasons[0].Parts["object"]); Assert.StartsWith("00DEAD:", reasons[0].Parts["switch"]); Assert.Contains("Sv11Home", reasons[0].Parts["place"]);
+            }
+            // the use by the room's NPCs is not withheld by it: it only lists this NPC's own answer beside its own
+            Assert.All(ran.Result.Uses.Where(x => !ReferenceEquals(x, u)), x =>
+            {
+                Assert.DoesNotContain("00DEAD", AccessJson.Write(x.Outcome)); Assert.All(x.Comparisons, c => Assert.DoesNotContain("00DEAD", AccessJson.Write(c)));
+                Assert.All(x.Notes.Where(n => n.Contains("00DEAD", StringComparison.Ordinal)), n => Assert.Contains(actor, n));
+                Assert.All(x.NamedElsewhere.Where(n => AccessJson.Write(n).Contains("00DEAD", StringComparison.Ordinal)), n => Assert.Equal((actor, reasons[0].Sentence), (n.Actor, n.Why!.Sentence)));
+            });
         }
         var first = Once(knownFirst); var then = Once(!knownFirst);
         // premises: the first result was saved and nothing of it held it back, and a fresh scan says another thing now
