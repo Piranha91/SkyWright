@@ -30,5 +30,9 @@ public static class AccessObjects
     /// <summary>One interaction of a recheck: its sentence, and after it what tells it from another that reads the same.</summary>
     public static string Rechecked(AccessMemberRecheck m) => m.Reference is { } id ? $"{m.Words} ({id})" : m.Words;
 
+    /// <summary>The interactions of one earlier warning at a recheck, or of none (null), each with its line: two that differ in nothing a modder can see are one line.</summary>
+    public static IReadOnlyList<string> Rechecked(AccessRecheckResult r, string? finding) =>
+        r.Members.Where(m => finding is null ? r.Warnings.All(w => w.FindingId != m.FindingId) : m.FindingId == finding).Select(Rechecked).Distinct(StringComparer.Ordinal).ToList();
+
     static string Id(string key) => AccessNames.Reference(key) is { } id ? $" ({id})" : "";
 }

@@ -58,9 +58,9 @@ public class AccessTwoChairTests
         // the wall is out of it for both chairs, which is not said of the box
         Assert.Equal((true, 1, 1, 0), (Of(r, Wall).Cleared, Of(r, Wall).UsesWorkAgain, Of(r, Wall).UsesStillOut, Of(r, Wall).UsesNotMeasured));
         Assert.Equal((false, 0, 1, 0), (Of(r, Box).Cleared, Of(r, Box).UsesWorkAgain, Of(r, Box).UsesStillOut, Of(r, Box).UsesNotMeasured));
-        Assert.Equal("ShackWall01 added by More Walls no longer blocks any of these interactions. 1 of 2 interactions is clear again. "
+        Assert.Equal("ShackWall01 added by More Walls no longer blocks any of these interactions. Of 2 interactions, 1 is clear again and 1 is still blocked by something else. "
                      + "The earlier change no longer blocks Noble Chair in Dengeir's Hall, but another one does: NPCs' walk to Noble Chair in Dengeir's Hall is blocked.", Of(r, Wall).Words);
-        Assert.StartsWith("Crate added by BoxA.esp still blocks some of these interactions", Of(r, Box).Words);
+        Assert.StartsWith("Crate added by BoxA.esp still blocks this interaction. ", Of(r, Box).Words);
         var left = Assert.Single(Save(WallGone()).Join.Warnings);
         Assert.Equal([A.Target], Uses(left));
     }

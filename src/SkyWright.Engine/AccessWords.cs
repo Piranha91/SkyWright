@@ -426,17 +426,42 @@ public sealed class AccessWords
 
     string Sentence(string s) { s = _names.Plain(s.Trim()); return Cap(s.EndsWith('.') ? s : s + "."); }
 
-    /// <summary>One earlier warning at a recheck: whether its change still blocks, how many interactions are clear again, and each
-    /// that is not with its own reason.</summary>
-    public string Rechecked(AccessFinding f, bool cleared, int again, IReadOnlyList<string> notBack)
+    /// <summary>One earlier warning at a recheck: what is known of its change, what became of its interactions, and the first of those not clear again with their reasons. The change is said to block still only the
+    /// interactions it was proved to block again; one with neither that proof nor a measured clearance it may still block, and an interaction whose object is gone shows nothing of it either way.</summary>
+    /// <param name="blocking">The changes proved to block again.</param>
+    /// <param name="uses">Each interaction of the warning, once: what became of it, and what is known of the warning's change for it (null: the change was never proved for it).</param>
+    public string Rechecked(AccessFinding f, bool cleared, IReadOnlyList<RepairUnit> blocking, IReadOnlyList<(UseStatus State, CauseStatus? Change)> uses, IReadOnlyList<string> notBack)
     {
-        int all = f.Impacts.Count;
-        string change = f.Words?.Change ?? Cap(And(f.Units.Select(Change).ToList()));
-        bool several = f.Units.Count > 1;
-        string lead = cleared ? $"{change} no longer {(several ? "block" : "blocks")} any of these interactions."
-                              : $"{change} still {(several ? "block" : "blocks")} some of these interactions, or some were not measured to the end.";
-        string count = $" {again} of {N(all, "interaction")} {(again == 1 ? "is" : "are")} clear again.";
-        string rest = string.Concat(notBack.Take(NamedAtMost).Select(x => " " + x));
-        return lead + count + rest + (notBack.Count > NamedAtMost ? $" {notBack.Count - NamedAtMost} more did not come back; each is listed with its reason." : "");
+        var still = blocking.Count > 0 && blocking.Count < f.Units.Count ? blocking : f.Units;
+        string change = still == f.Units && f.Words is { } w ? w.Change : Cap(And(still.Select(Change).ToList())), blocks = still.Count > 1 ? "block" : "blocks";
+        int blocked = uses.Count(u => u.Change == CauseStatus.StillBlocks), open = uses.Count(u => u.Change == CauseStatus.NotMeasured && u.State != UseStatus.NoLongerPresent);
+        string These(int n, string all) => uses.Count == 1 ? "this interaction" : n == uses.Count ? all : $"{n} of these {uses.Count} interactions";
+        string lead = cleared ? $"{change} no longer {blocks} {These(uses.Count, "any of these interactions")}."
+                    : blocked > 0 ? $"{change} still {blocks} {These(blocked, "all of these interactions")}{(open > 0 ? $" and may still block {open} more" : "")}."
+                    : open > 0 ? $"{change} may still block {These(open, "these interactions")}."
+                    : $"{change} {(still.Count > 1 ? "are" : "is")} not shown to block {These(uses.Count, "any of these interactions")} now.";
+        return lead + Became(uses) + string.Concat(notBack.Take(NamedAtMost).Select(x => " " + x))
+             + (notBack.Count - NamedAtMost is > 0 and var more ? $" And {more} more did not come back; {(more == 1 ? "it" : "each")} is listed with its reason." : "");
+    }
+
+    /// <summary>What became of a warning's interactions, each counted once; one still blocked is told apart by whether the warning's change was proved to do it. One alone that is not clear again has its own sentence.</summary>
+    static string Became(IReadOnlyList<(UseStatus State, CauseStatus? Change)> uses)
+    {
+        const string open = "settled";
+        // a use is clear again while its change is not cleared only where another way to use it is open
+        static string Of((UseStatus State, CauseStatus? Change) u) => u.State switch
+        {
+            UseStatus.WorksAgain => u.Change is null or CauseStatus.Cleared ? "clear again" : "clear again by another way",
+            UseStatus.StillOutOfReach => u.Change switch { CauseStatus.StillBlocks => "still blocked", CauseStatus.Cleared => "still blocked by something else", _ => "still blocked without proof that the earlier change does it" },
+            UseStatus.NoLongerPresent => "no longer there to use in the same way",
+            _ => open,
+        };
+        int n = uses.Count;
+        if (n == 1) return uses[0].State == UseStatus.WorksAgain ? $" It is {Of(uses[0])}." : "";
+        var said = uses.OrderBy(u => u.State switch { UseStatus.WorksAgain => 0, UseStatus.StillOutOfReach => 1, UseStatus.NoLongerPresent => 3, _ => 2 }).ThenBy(u => u.Change is not CauseStatus.StillBlocks)
+                       .GroupBy(Of, StringComparer.Ordinal).Select(g => (Words: g.Key, Count: g.Count())).ToList();
+        if (said.Count > 1) return $" Of {n} interactions, {And(said.Select(x => $"{x.Count} {(x.Count == 1 ? "is" : "are")} {(x.Words == open ? "not " : "")}{x.Words}").ToList())}.";
+        if (said is not [var one]) return "";
+        return one.Words == open ? n == 2 ? " Neither interaction is settled." : $" None of the {n} interactions is settled." : $" {(n == 2 ? "Both" : $"All {n}")} interactions are {one.Words}.";
     }
 }

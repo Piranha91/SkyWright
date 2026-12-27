@@ -33,7 +33,7 @@ public class AccessMemberTests
     {
         var (m, _, w) = Recheck(Npcs().Accessible(Chair).Accessible(Bench));
         Assert.Equal((AccessMemberState.ClearAgain, "NPCs can walk to Noble Chair in Dengeir's Hall again."), (m.State, m.Words));
-        Assert.Equal("Narrow Halls' navmesh edit no longer blocks any of these interactions. 2 of 2 interactions are clear again.", w.Words);
+        Assert.Equal("Narrow Halls' navmesh edit no longer blocks any of these interactions. Both interactions are clear again.", w.Words);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public class AccessMemberTests
     {
         var (m, _, w) = Recheck(Npcs().Lost(Chair, R(Hall)).Accessible(Bench));
         Assert.Equal((AccessMemberState.StillBlocked, "Still blocked: NPCs' walk to Noble Chair in Dengeir's Hall is blocked."), (m.State, m.Words));
-        Assert.Equal("Narrow Halls' navmesh edit still blocks some of these interactions, or some were not measured to the end. 1 of 2 interactions is clear again. "
+        Assert.Equal("Narrow Halls' navmesh edit still blocks 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is still blocked. "
                      + "Still blocked: NPCs' walk to Noble Chair in Dengeir's Hall is blocked.", w.Words);
     }
 
@@ -76,6 +76,56 @@ public class AccessMemberTests
         var none = Recheck(null);
         Assert.Equal(AccessMemberState.NotMeasured, none.Member.State);
         Assert.Contains("The NPC check left no later result to compare", none.Member.Words);
+    }
+
+    /// <summary>One chair, one warning: what the warning says of its change is what was measured of that change. Proved again it still blocks; lost at the same step to something else, or with no result, it may still block;
+    /// a chair that is gone shows nothing of it.</summary>
+    [Theory]
+    [InlineData("clear", true, "Narrow Halls' navmesh edit no longer blocks this interaction. It is clear again.")]
+    [InlineData("blocked", false, "Narrow Halls' navmesh edit still blocks this interaction. Still blocked: NPCs' walk to Noble Chair in Dengeir's Hall is blocked.")]
+    [InlineData("another loss", false, "Narrow Halls' navmesh edit may still block this interaction. Still blocked: NPCs' walk to Noble Chair in Dengeir's Hall is blocked. "
+                                       + "Whether this change still blocks it is not known: the use is still stopped no further on, and this scan found no repair with this change.")]
+    [InlineData("missing", false, "Narrow Halls' navmesh edit may still block this interaction. The later scan holds no result for Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.")]
+    [InlineData("another way", false, "Narrow Halls' navmesh edit still blocks this interaction. It is clear again by another way.")]
+    [InlineData("gone", false, "Narrow Halls' navmesh edit is not shown to block this interaction now. Noble Chair in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the chair.")]
+    public void A_warning_of_one_chair_says_only_what_was_measured_of_its_change(string later, bool cleared, string said)
+    {
+        var before = AccessJoin.Join(Receipt(Npcs().Lost(Chair, R(Hall)).Build()), Receipt(Players().Build()), [], AccessWordsTests.Names);
+        var after = later switch
+        {
+            "clear" => Npcs().Accessible(Chair).Build(), "blocked" => Npcs().Lost(Chair, R(Hall)).Build(), "another loss" => Npcs().Lost(Chair, R(Box)).Build(), "missing" => Npcs().Accessible(Bench).Build(),
+            "another way" => Npcs().Add(Chair, new AccessOutcome(AccessOutcomeKind.PreservedWithLostOption, AccessStep.WalkingGroundAtUsePoint), [R(Hall)]).Build(),
+            _ => Npcs().Build([Assert.Single(before.Rows) with { Status = new RowStatus(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, "Strip.esp deletes the chair") }]),
+        };
+        var w = Assert.Single(AccessRecheck.Of(before, after, null, AccessWordsTests.Names).Warnings);
+        Assert.Equal((cleared, said), (w.Cleared, w.Words));
+    }
+
+    /// <summary>Two chairs the one edit had blocked, both blocked now, only the first shown to be by that edit: the warning says the edit is proved for one and open for the other, and gives both reasons.</summary>
+    [Fact]
+    public void A_later_failure_that_does_not_show_the_earlier_change_is_counted_apart_from_a_proved_one()
+    {
+        var (_, _, w) = Recheck(Npcs().Lost(Chair, R(Hall)).Lost(Bench, R(Box)));
+        Assert.Equal((false, 0, 2, 0, 0), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured, w.UsesGone));
+        Assert.Equal("Narrow Halls' navmesh edit still blocks 1 of these 2 interactions and may still block 1 more. Of 2 interactions, 1 is still blocked and 1 is still blocked without proof that the earlier change does it. "
+                     + "Still blocked: NPCs' walk to Noble Chair in Dengeir's Hall is blocked. Still blocked: NPCs' walk to Bench in Dengeir's Hall is blocked. "
+                     + "Whether this change still blocks it is not known: the use is still stopped no further on, and this scan found no repair with this change.", w.Words);
+    }
+
+    /// <summary>Four chairs that come out in the four ways: each is counted once and in its own way, and the change is said to block only the one it was proved for again.</summary>
+    [Fact]
+    public void A_warning_counts_what_came_back_what_is_blocked_what_is_open_and_what_is_gone_apart()
+    {
+        var chairs = Enumerable.Range(1, 4).Select(i => Npc($"000A0{i}")).ToArray(); var was = Npcs(); foreach (var c in chairs) was.Lost(c, R(Hall));
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { ["000C01:Chairs.esp"] = new("Dengeir's Hall", null), ["000A01:Chairs.esp"] = new("Chair", null), ["000A02:Chairs.esp"] = new("Bench", null),
+                                                                          ["000A03:Chairs.esp"] = new("Stool", null), ["000A04:Chairs.esp"] = new("Throne", null) }, new Dictionary<string, string> { ["Strip.esp"] = "Narrow Halls" });
+        var before = AccessJoin.Join(Receipt(was.Build()), Receipt(Players().Build()), [], names);
+        var gone = before.Rows.Single(r => r.Use.Equals(chairs[3])) with { Status = new RowStatus(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, "Strip.esp deletes the throne") };
+        var w = Assert.Single(AccessRecheck.Of(before, Npcs().Accessible(chairs[0]).Lost(chairs[1], R(Hall)).Build([gone]), null, names).Warnings);
+        Assert.Equal((false, 1, 1, 1, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured, w.UsesGone));
+        Assert.Equal("Narrow Halls' navmesh edit still blocks 1 of these 4 interactions and may still block 1 more. Of 4 interactions, 1 is clear again, 1 is still blocked, 1 is not settled and 1 is no longer there to use in the same way. "
+                     + "Still blocked: NPCs' walk to Bench in Dengeir's Hall is blocked. The later scan holds no result for Stool in Dengeir's Hall, which does not show that its approach was cleared. "
+                     + "Throne in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the throne.", w.Words);
     }
 
     /// <summary>A use missing from the later scan, a check that is missing, an answer that cannot be read and a target a mod changed are four things, each in its own words, and none clears the warning.</summary>
@@ -154,8 +204,8 @@ public class AccessMemberTests
         Assert.Equal((cause, UseStatus.NotMeasured, useWhy ?? AccessRecheck.AnswerUnread, causeWhy), (s.Cause, s.Use, s.UseWhy, s.CauseWhy));
         string words = "Noble Chair in Dengeir's Hall was not measured to the end this time. " + said;
         Assert.Equal((AccessMemberState.NotMeasured, words), (m.State, m.Words));
-        Assert.Equal("Narrow Halls' navmesh edit " + (cause == CauseStatus.Cleared ? "no longer blocks any of these interactions." : "still blocks some of these interactions, or some were not measured to the end.")
-                     + " 1 of 2 interactions is clear again. " + words, w.Words);
+        Assert.Equal("Narrow Halls' navmesh edit " + (cause == CauseStatus.Cleared ? "no longer blocks any of these interactions." : "may still block 1 of these 2 interactions.")
+                     + " Of 2 interactions, 1 is clear again and 1 is not settled. " + words, w.Words);
         Assert.Equal((cause == CauseStatus.Cleared, 1, 0, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
     }
 

@@ -197,7 +197,7 @@ public class AccessLikelyRepairTests
         Assert.All(r.Members.Select(m => m.Words).Append(w.Words), t => Assert.DoesNotMatch(AccessMemberTests.AnId, t));
         const string chair = "an object from Chairs.esp in a room from Chairs.esp for an NPC from People.esp";
         if (likelyOnly) { Assert.Equal($"1 still lost, the likely repair still unconfirmed: {chair}; 1 no longer lost: {chair}.", w.Words); return; }
-        Assert.Equal("An object from Mod.esp added by Mod.esp still blocks some of these interactions, or some were not measured to the end. 1 of 2 interactions is clear again. "
+        Assert.Equal("An object from Mod.esp added by Mod.esp still blocks 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is still blocked. "
                      + $"Still blocked: The walk of an NPC from People.esp to an object from Chairs.esp in a room from Chairs.esp is blocked.", w.Words);
     }
 

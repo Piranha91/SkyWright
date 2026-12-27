@@ -86,7 +86,7 @@ public static class AccessRecheck
             };
             // why nothing was measured where the check gave no later result is said once, in the check's words
             members[row.Identity] = new(row.Identity, state, words.Member(row, check is null && row.LikelyOnly is null ? status with { UseWhy = null } : status, state, now is { Outcome.Kind: not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.Accessible) } ? now.Outcome : null,
-                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other, sayWho.Contains(useKey))) { Reference = handles.GetValueOrDefault(useKey) };
+                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other, sayWho.Contains(useKey))) { Reference = handles.GetValueOrDefault(useKey), FindingId = row.FindingId };
         }
 
         var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words)).ToList();
@@ -254,12 +254,16 @@ public static class AccessRecheck
         bool cleared = members.Count > 0 && named.All(r => rows.TryGetValue(r.Identity, out var s) && s.Cause == CauseStatus.Cleared);
         // a use's state: the worst of its rows' use states (still out of reach, then not measured, no longer present, works again)
         var byUse = members.GroupBy(r => AccessIdentity.Use(r.Use), StringComparer.Ordinal)
-                           .Select(g => g.Select(r => (r.Identity, State: rows.TryGetValue(r.Identity, out var s) ? s.Use : UseStatus.NotMeasured))
+                           .Select(g => g.Select(r => (r.Identity, Use: g.Key, State: rows.TryGetValue(r.Identity, out var s) ? s.Use : UseStatus.NotMeasured))
                                          .OrderBy(x => Rank(x.State)).ThenBy(x => x.Identity, StringComparer.Ordinal).First())
                            .OrderBy(x => x.Identity, StringComparer.Ordinal).ToList();
         int again = byUse.Count(x => x.State == UseStatus.WorksAgain), still = byUse.Count(x => x.State == UseStatus.StillOutOfReach),
             notMeasured = byUse.Count(x => x.State == UseStatus.NotMeasured);
-        string words = text.Rechecked(f, cleared, again, byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => answers[x.Identity].Words).ToList());
+        // what is known of the change for each of them: proved to block again for one of its rows, or measured cleared for all, or neither; null: it was never proved for this one
+        var changes = named.GroupBy(r => AccessIdentity.Use(r.Use), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Select(r => rows.GetValueOrDefault(r.Identity)?.Cause ?? CauseStatus.NotMeasured).ToList(), StringComparer.Ordinal);
+        CauseStatus? Of(string use) => !changes.TryGetValue(use, out var s) ? null : s.Contains(CauseStatus.StillBlocks) ? CauseStatus.StillBlocks : s.All(x => x == CauseStatus.Cleared) ? CauseStatus.Cleared : CauseStatus.NotMeasured;
+        var blocking = f.Units.Where(u => named.Any(r => AccessIdentity.Same.Equals(r.Identity, AccessIdentity.Row(r.Use, u.Cause)) && rows.GetValueOrDefault(r.Identity)?.Cause == CauseStatus.StillBlocks)).ToList();
+        string words = text.Rechecked(f, cleared, blocking, byUse.Select(x => (x.State, Of(x.Use))).ToList(), byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => answers[x.Identity].Words).ToList());
         return new WarningRecheck(f.FindingId, cleared, again, still, notMeasured, words) { UsesGone = byUse.Count(x => x.State == UseStatus.NoLongerPresent) };
 
         static int Rank(UseStatus s) => s switch { UseStatus.StillOutOfReach => 0, UseStatus.NotMeasured => 1, UseStatus.NoLongerPresent => 2, _ => 3 };

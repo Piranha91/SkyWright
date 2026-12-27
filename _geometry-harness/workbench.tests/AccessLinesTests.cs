@@ -75,23 +75,77 @@ public class AccessLinesTests
         var later = AccessJoinStep.Recheck(AccessJoinFile.Write(saved), Later(b => b.Accessible(ResultBuilder.Npc("000A01"))), player, names: names).Saved!.Recheck;
         var view = AccessRows.Of(saved); int before = AccessLines.Of(view, Nothing).Count;
         Assert.Equal([
-            "An object from Wall.esp added by Wall.esp still blocks some of these interactions, or some were not measured to the end. 1 of 2 interactions is clear again. "
+            "An object from Wall.esp added by Wall.esp may still block 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is not settled. "
               + "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.",
             "NPCs can walk to Noble Chair in Great Hall again. (reference 00000A01 in Chairs.esp)",
             "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared. (reference 00000A02 in Chairs.esp)",
         ], AccessLines.Of(view with { Recheck = later }, Nothing).Skip(before).Select(l => l.Text));
     }
 
+    /// <summary>Four chairs of one name behind the wall, all missing from the later scan, and two more of that name behind a box, one blocked and one clear: every chair has its own line, under the warning it belongs to, and the
+    /// warning over the four says how many of them it does not name.</summary>
+    [Fact]
+    public void Every_chair_of_one_name_is_listed_under_its_own_warning_after_a_recheck()
+    {
+        var chairs = Enumerable.Range(1, 6).Select(i => ResultBuilder.Npc($"000A0{i}")).ToArray();
+        var names = new AccessNames(chairs.Select(c => (c.Target, "Noble Chair")).Append((AccessSaved.Hall, "Great Hall")).ToDictionary(x => x.Item1, x => new AccessNamed(x.Item2, null)));
+        var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        AccessCheckFile Later(Func<ResultBuilder, ResultBuilder> of) => AccessSaved.File(AccessCheckKind.NpcAccess, of(new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config())).Build());
+        var saved = AccessJoinStep.Make(Later(b => { for (int i = 0; i < 6; i++) b.Lost(chairs[i], new Rep([i < 4 ? AccessSaved.Wall : AccessSaved.BoxA])); return b; }), player, [], names);
+        var recheck = AccessJoinFile.ReadRecheck(AccessJoinFile.WriteRecheck(AccessJoinStep.Recheck(AccessJoinFile.Write(saved), Later(b => b.Lost(chairs[4], new Rep([AccessSaved.BoxA])).Accessible(chairs[5])), player, names: names).Saved!))!.Recheck;
+        var view = AccessRows.Of(saved); int before = AccessLines.Of(view, Nothing).Count;
+        var lines = AccessLines.Of(view with { Recheck = recheck }, Nothing).Skip(before).ToList();
+        string Id(RepairUnit u) => Assert.Single(saved.Join.Warnings, w => w.Units.Any(x => x.Identity == u.Identity)).FindingId;
+        const string none = "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.", blocked = "Still blocked: NPCs' walk to Noble Chair in Great Hall is blocked.";
+        string[] wall = ["An object from Wall.esp added by Wall.esp may still block these interactions. None of the 4 interactions is settled. " + none + " " + none + " " + none + " And 1 more did not come back; it is listed with its reason.",
+                         none + " (reference 00000A01 in Chairs.esp)", none + " (reference 00000A02 in Chairs.esp)", none + " (reference 00000A03 in Chairs.esp)", none + " (reference 00000A04 in Chairs.esp)"],
+                 box = ["An object from Boxes.esp added by Boxes.esp still blocks 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is still blocked. " + blocked,
+                        blocked + " (reference 00000A05 in Chairs.esp)", "NPCs can walk to Noble Chair in Great Hall again. (reference 00000A06 in Chairs.esp)"];
+        Assert.Equal(lines[0].Text == wall[0] ? [.. wall, .. box] : [.. box, .. wall], lines.Select(l => l.Text));
+        Assert.Equal(wall, lines.Where(l => l.Finding == Id(AccessSaved.Wall)).Select(l => l.Text)); Assert.Equal(box, lines.Where(l => l.Finding == Id(AccessSaved.BoxA)).Select(l => l.Text));
+    }
+
+    /// <summary>Two chairs of one name, each behind a box of its own and both behind one wall, so the wall's removal is part of both repairs. The later scan finds the first blocked by the wall alone and holds nothing for the
+    /// second: under the wall both are listed, and under each box only its own chair, so it can be read which chair is still blocked and which has no result.</summary>
+    [Fact]
+    public void A_repair_shared_by_two_chairs_of_one_name_lists_each_chair_under_every_warning_it_is_in()
+    {
+        AccessUse one = ResultBuilder.Npc("000A01"), two = ResultBuilder.Npc("000A02"); RepairUnit wall = AccessSaved.Wall, a = AccessSaved.BoxA, b = Ref("000B04", "Crates.esp");
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000A02:Chairs.esp"] = new("Noble Chair", null) });
+        var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        AccessCheckFile Later(Func<ResultBuilder, ResultBuilder> of) => AccessSaved.File(AccessCheckKind.NpcAccess, of(new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config())).Build());
+        Rep Both(RepairUnit box) => new([wall, box], Needed: [wall, box], Restores: [Blocks(wall), Blocks(box)]);
+        var saved = AccessJoinStep.Make(Later(x => x.Lost(one, Both(a)).Lost(two, Both(b))), player, [], names); Assert.Equal(3, saved.Join.Warnings.Count);
+        var recheck = AccessJoinFile.ReadRecheck(AccessJoinFile.WriteRecheck(AccessJoinStep.Recheck(AccessJoinFile.Write(saved), Later(x => x.Lost(one, new Rep([wall], Restores: [Blocks(wall)]))), player, names: names).Saved!))!.Recheck;
+        var view = AccessRows.Of(saved); int before = AccessLines.Of(view, Nothing).Count; var lines = AccessLines.Of(view with { Recheck = recheck }, Nothing).Skip(before).ToList();
+        string[] Under(RepairUnit u) { string id = Assert.Single(saved.Join.Warnings, w => w.Units.Any(x => x.Identity == u.Identity)).FindingId; return [.. lines.Where(l => l.Finding == id).Select(l => l.Text)]; }
+        Assert.Equal([
+            "An object from Wall.esp added by Wall.esp still blocks 1 of these 2 interactions and may still block 1 more. Of 2 interactions, 1 is still blocked and 1 is not settled. "
+              + "Still blocked: NPCs' walk to Noble Chair in Great Hall is blocked. The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.",
+            "Still blocked: NPCs' walk to Noble Chair in Great Hall is blocked. (reference 00000A01 in Chairs.esp)",
+            "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared. (reference 00000A02 in Chairs.esp)",
+        ], Under(wall));
+        Assert.Equal([
+            "An object from Boxes.esp added by Boxes.esp no longer blocks this interaction. The earlier change no longer blocks Noble Chair in Great Hall, but another one does: NPCs' walk to Noble Chair in Great Hall is blocked.",
+            "The earlier change no longer blocks Noble Chair in Great Hall, but another one does: NPCs' walk to Noble Chair in Great Hall is blocked. (reference 00000A01 in Chairs.esp)",
+        ], Under(a));
+        Assert.Equal([
+            "An object from Crates.esp added by Crates.esp may still block this interaction. The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.",
+            "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared. (reference 00000A02 in Chairs.esp)",
+        ], Under(b));
+        Assert.Equal(7, lines.Count);
+    }
+
     /// <summary>Two named NPCs at one chair, one or both missing from the later scan: each has a line of its own that says whose it is.</summary>
     [Theory]
-    [InlineData(true, "0 of 2 interactions are clear again. The later scan holds no result for Lydia at Noble Chair in Great Hall, which does not show that its approach was cleared. "
+    [InlineData(true, "these interactions. Neither interaction is settled. The later scan holds no result for Lydia at Noble Chair in Great Hall, which does not show that its approach was cleared. "
                       + "The later scan holds no result for Sven at Noble Chair in Great Hall, which does not show that its approach was cleared.",
                 "The later scan holds no result for Sven at Noble Chair in Great Hall, which does not show that its approach was cleared.")]
-    [InlineData(false, "1 of 2 interactions is clear again. The later scan holds no result for Lydia at Noble Chair in Great Hall, which does not show that its approach was cleared.",
+    [InlineData(false, "1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is not settled. The later scan holds no result for Lydia at Noble Chair in Great Hall, which does not show that its approach was cleared.",
                 "Sven can walk to Noble Chair in Great Hall again.")]
     public void A_recheck_of_two_npcs_at_one_chair_has_a_line_for_each(bool both, string counted, string sven)
     {
-        const string wall = "An object from Wall.esp added by Wall.esp still blocks some of these interactions, or some were not measured to the end. ";
+        const string wall = "An object from Wall.esp added by Wall.esp may still block ";
         AccessUse l = ResultBuilder.Npc("000A01") with { ActorOrClass = "000E01:Skyrim.esm" }, s = l with { ActorOrClass = "000E02:Skyrim.esm" };
         var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000E01:Skyrim.esm"] = new("Lydia", null), ["000E02:Skyrim.esm"] = new("Sven", null) });
         var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
@@ -307,7 +361,7 @@ public class AccessLinesTests
         "It is not counted as a warning", "No warning lists", "counted under other checks", "with no single change found",
         "outside this filter", "was measured clear for", "could not be settled", "can walk to", "The player can reach", "Still blocked",
         "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use", "no longer there for",
-        "some of these interactions", "did not come back", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
+        "any of these interactions", "all of these interactions", "Neither interaction is settled", "interactions is settled", "may still block", "not shown to block", "without proof that the earlier change", "did not come back", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
         "one check only", "Neither access check", "warning about the same broken connection", "Whether this is the same problem as",
     ];
 

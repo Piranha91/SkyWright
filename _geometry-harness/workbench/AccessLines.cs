@@ -33,8 +33,10 @@ internal static class AccessLines
         if (v.Recheck is { } r && !f.Any)
         {
             if (r.Refusal is { } refused) lines.Add(new(AccessLineKind.View, refused.Text));
-            lines.AddRange(r.Warnings.Select(w => new AccessLine(AccessLineKind.View, w.Words)));
-            lines.AddRange(r.Members.Select(AccessObjects.Rechecked).Distinct(StringComparer.Ordinal).Select(t => new AccessLine(AccessLineKind.Detail, t)));
+            // each earlier warning with its own interactions under it; then those of none
+            foreach (var w in r.Warnings)
+                lines.AddRange(AccessObjects.Rechecked(r, w.FindingId).Select(t => new AccessLine(AccessLineKind.Detail, t, w.FindingId)).Prepend(new(AccessLineKind.View, w.Words, w.FindingId)));
+            lines.AddRange(AccessObjects.Rechecked(r, null).Select(t => new AccessLine(AccessLineKind.Detail, t)));
         }
         return lines;
     }
