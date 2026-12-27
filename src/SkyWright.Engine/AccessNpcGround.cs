@@ -2361,20 +2361,40 @@ public sealed class AccessNpcGround
     public List<int> NearestStanding(Vector3 p, AccessPass pass)
     {
         if (Tabled && _nearestStanding.TryGetValue((p, pass), out var known)) return known;
-        var stands = Passable(pass, unread: true);
-        var covers = StandingAt(p, [.. StartPlaces(p).Select(k => _samples[k].P)]).ToHashSet();
-        var found = new List<int>(); float far = float.PositiveInfinity;
-        foreach (var (k, d) in Enumerable.Range(0, _samples.Count).Select(k => (k, Vector3.Distance(_samples[k].P, p))).OrderBy(x => x.Item2).ThenBy(x => x.k))
+        return _nearestStanding[(p, pass)] = NearestOf(ByDistance(p), StandsBeside(p, pass), float.PositiveInfinity);
+    }
+
+    /// <summary>Of places in the order of their distance, those <paramref name="stands"/> holds for that lie no more than one raster square farther than the nearest
+    /// such one; no place farther than <paramref name="within"/> is asked for.</summary>
+    public static List<int> NearestOf(IEnumerable<(int K, float D)> byDistance, Func<int, bool> stands, float within)
+    {
+        var found = new List<int>(); float far = within;
+        foreach (var (k, d) in byDistance)
         {
             if (d > far) break;
-            if (!stands[k] || covers.Count > 0 && StoppersAt(_samples[k].P, AccessPass.Strict).Any(covers.Contains)) continue;
-            if (found.Count == 0) far = d + Step;
+            if (!stands(k)) continue;
+            if (found.Count == 0) far = MathF.Min(far, d + Step);
             found.Add(k);
         }
         found.Sort();
-        return _nearestStanding[(p, pass)] = found;
+        return found;
     }
 
+    IEnumerable<(int K, float D)> ByDistance(Vector3 p) =>
+        Enumerable.Range(0, _samples.Count).Select(k => (K: k, D: Vector3.Distance(_samples[k].P, p))).OrderBy(x => x.D).ThenBy(x => x.K);
+
+    /// <summary>Whether a body of this pass stands on a sample, and not under what stands on <paramref name="p"/> itself.</summary>
+    Func<int, bool> StandsBeside(Vector3 p, AccessPass pass)
+    {
+        var stands = Passable(pass, unread: true);
+        var covers = StandingAt(p, [.. StartPlaces(p).Select(k => _samples[k].P)]).ToHashSet();
+        return k => stands[k] && !(covers.Count > 0 && StoppersAt(_samples[k].P, AccessPass.Strict).Any(covers.Contains));
+    }
+
+    /// <summary>How many places <see cref="AssumedLanding"/> asked the strict body's footing for (not every body test: what stands on the place itself is looked for apart).</summary>
+    public int LandingPlacesTried { get; private set; }
+
+    readonly Dictionary<Vector3, List<int>> _landingStrict = new();
     /// <summary>The one piece of walking ground an NPC is taken to come to from <paramref name="p"/>, a place it does not stand on itself: the ground
     /// nearest to it that the generous body stands on, for both bodies. <c>Agreed</c>: the strict body stands on some of it too. Where it does
     /// not, its own nearest ground is another place, so which of the two the NPC comes to is not known. It is assumed either way, never measured:
@@ -2382,8 +2402,16 @@ public sealed class AccessNpcGround
     public (IReadOnlyList<int> Ground, bool Agreed) AssumedLanding(Vector3 p, AccessPass pass)
     {
         var ground = NearestStanding(p, AccessPass.Generous);
-        var strict = ground.Intersect(NearestStanding(p, AccessPass.Strict)).ToList();
-        return (pass == AccessPass.Strict ? strict : ground, ground.Count == 0 || strict.Count > 0);
+        if (ground.Count == 0) return ([], true);
+        if (!Tabled || !_landingStrict.TryGetValue(p, out var strict))
+        {
+            // the strict body's own nearest ground matters only where it is this ground, so no place farther out than this ground is tried:
+            // a nearer one still decides, and what was found is kept as this landing's answer, never as the strict body's nearest ground
+            float far = ground.Max(k => Vector3.Distance(_samples[k].P, p));
+            var stands = StandsBeside(p, AccessPass.Strict);
+            _landingStrict[p] = strict = ground.Intersect(NearestOf(ByDistance(p), k => { LandingPlacesTried++; return stands(k); }, far)).ToList();
+        }
+        return (pass == AccessPass.Strict ? strict : ground, strict.Count > 0);
     }
 
     /// <summary>Whether <paramref name="reach"/> holds walking ground within <paramref name="band"/> of <paramref name="p"/> in plan and
