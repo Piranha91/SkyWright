@@ -185,19 +185,19 @@ public class AccessHeadRoomSeriesTests
 
         var first = Scan(false); var again = Scan(false); var looked = Scan(true);
         Assert.Equal((false, true, false), (Reused(first), Reused(again), Reused(looked)));
-        const string left = "For 1 of them the check skipped the extra walk past the head room, which shows what else blocks the way; the setting \"look past head room\" (--look-past-head-room) turns it on.";
+        const string left = "For 1 of them the check skipped the extra walk past the head room, so what else blocks the way there was not looked for.";
         foreach (var off in new[] { One(first), One(again) })
         {
             Assert.Equal([NotAssessedCode.NpcHeadRoomUnmeasured], Codes(off));
             Assert.Equal((bool?)false, off.Uses[0].WalkedPastHeadRoom);
             Assert.EndsWith(" " + left, Join(off).Words!.NotSettled);
             Assert.Contains(left, AccessReasons.Page(off.Uses, off.Configuration), StringComparison.Ordinal);
-            Assert.Contains("What else blocks the way was not looked for, because the setting \"look past head room\" was off. |", AccessReasons.Page(off.Uses, off.Configuration), StringComparison.Ordinal);
+            Assert.Contains("What else blocks the way was not looked for: the check stopped at the head room. |", AccessReasons.Page(off.Uses, off.Configuration), StringComparison.Ordinal);
         }
         var on = One(looked);
         Assert.True(Codes(on).Count > 1 && Codes(on).Contains(NotAssessedCode.NpcHeadRoomUnmeasured), string.Join(", ", Codes(on)));
         Assert.Equal((bool?)true, on.Uses[0].WalkedPastHeadRoom);
-        Assert.DoesNotContain("look past head room", Join(on).Words!.NotSettled + AccessReasons.Page(on.Uses, on.Configuration), StringComparison.Ordinal);
+        Assert.DoesNotContain("not looked for", Join(on).Words!.NotSettled + AccessReasons.Page(on.Uses, on.Configuration), StringComparison.Ordinal);
     }
 
     [Theory]

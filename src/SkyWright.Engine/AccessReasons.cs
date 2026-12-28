@@ -34,11 +34,11 @@ public static class AccessReasons
             return uses.SelectMany(u => Of(u.Outcome)).Any(r => r.Reason.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse)
                 ? "This result does not record whether the check also looked for obstacles past head room the lab has not measured." : null;
         int n = uses.Count(u => u.WalkedPastHeadRoom == false);
-        return n == 0 ? null : FormattableString.Invariant($"For {n:N0} of them the check skipped the extra walk past the head room, which shows what else blocks the way; the setting \"look past head room\" (--look-past-head-room) turns it on.");
+        return n == 0 ? null : FormattableString.Invariant($"For {n:N0} of them the check skipped the extra walk past the head room, so what else blocks the way there was not looked for.");
     }
 
     /// <summary>What one use left without that walk says of it on its own row.</summary>
-    public const string SkippedPast = "What else blocks the way was not looked for, because the setting \"look past head room\" was off.";
+    public const string SkippedPast = "What else blocks the way was not looked for: the check stopped at the head room.";
 
     /// <summary>The page's part: the two counts beside each other, then every unsettled use with each of its reasons on a line of its own.
     /// <paramref name="made"/>: how the check was made, where the result says.</summary>

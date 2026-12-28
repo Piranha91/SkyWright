@@ -202,13 +202,13 @@ public class AccessWallPerObjectTests
         Assert.Equal((0, 0), (a.Repairs.Count, b.Repairs.Count));
         Assert.Equal((0, 0L), (off.SearchWork!.Rooms.Sum(r => r.SecondWalks), off.SearchWork.Tables.Sum(t => t.BodyTestsHeadRoomAside)));
         // said once, with the number of uses it goes for: in the list of what is not settled, which the app and the report print, and on the check's page
-        const string left = "For 1 of them the check skipped the extra walk past the head room, which shows what else blocks the way; the setting \"look past head room\" (--look-past-head-room) turns it on.";
+        const string left = "For 1 of them the check skipped the extra walk past the head room, so what else blocks the way there was not looked for.";
         static AccessJoinResult Join(AccessCheckResult r) => AccessJoin.Join(Scene.Receipt(r, arms: r.Configuration!.Arms), Scene.Receipt(r with { Kind = AccessCheckKind.PlayerAccess, Uses = [] }, AccessProgramState.Skipped), []);
         AccessCheckResult One(AccessCheckResult r) => AccessJson.Read<AccessCheckResult>(AccessJson.Write(r with { Uses = [ByRoom(s, r)] }));
         Assert.EndsWith(" " + left, Join(One(off)).Words!.NotSettled);
-        Assert.DoesNotContain("--look-past-head-room", Join(One(on)).Words!.NotSettled);
+        Assert.DoesNotContain("not looked for", Join(One(on)).Words!.NotSettled);
         Assert.Contains(left, AccessReasons.Page(One(off).Uses, One(off).Configuration));
-        Assert.DoesNotContain("--look-past-head-room", AccessReasons.Page(One(on).Uses, One(on).Configuration));
+        Assert.DoesNotContain("not looked for", AccessReasons.Page(One(on).Uses, One(on).Configuration));
         // a result that does not say how it was made is not said to have looked, nor to have left nothing out
         const string unsaid = "This result does not record whether the check also looked for obstacles past head room the lab has not measured.";
         var old = One(off); old = old with { Configuration = old.Configuration! with { PastHeadRoom = null } };
