@@ -94,6 +94,8 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     /// <summary>Whether the records say it is an NPC who is there: false for one a levelled list picks when the game loads, the members of a
     /// faction and one whose presence was not read. Such an actor stays in the assessment and is never counted as a known NPC.</summary>
     public bool KnownNpc { get; init; } = true;
+    /// <summary>Whether it stands for the members of a faction that owns the target, which are not listed: no NPC, and no body to ask about.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool Faction { get; init; }
     /// <summary>The NPCs a levelled list can put here: the game picks one of them when the room loads, so the actor has no body of its own and every one of theirs is asked about. Null: no list picks it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessPossibleNpcs? Possible { get; init; }
     /// <summary>Why the NPCs a levelled list can put here were not all read (one sentence); null where they were, or where no list picks it.</summary>
@@ -206,6 +208,8 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
     public bool Owner { get; init; }
     public string? NamedBy { get; init; }
     public string? StartsIn { get; init; }
+    /// <summary>As <see cref="AccessUseActor.Faction"/>.</summary>
+    public bool Faction { get; init; }
 
     /// <summary>The actor as the NPC check takes it (plan 13.71 (4)). Where the records do not say who or whether, its heights
     /// are left unread with the reason, so no measured end is claimed for it.</summary>
@@ -213,7 +217,7 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
         new(FormKey.TryFactory(Actor, out var k) ? k : FormKey.Null, Name, Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceHeight,
             Kind == AccessSpokenForKind.NotRead ? null : Height?.OwnHeight, Height?.PlacedScale ?? 1, TiedBy)
         {
-            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn,
+            Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn, Faction = Faction,
             Body = Body, NotReadWhy = Possible is not null ? null : NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.StartsDead, StartsDead = Kind == AccessSpokenForKind.StartsDead,
             Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,
             Sex = Kind == AccessSpokenForKind.NotRead ? null : Height?.Sex,

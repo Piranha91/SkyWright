@@ -107,7 +107,7 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
                 if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } scope && !scope.Actors.Any(m => m.Matches(body))) { unmeasured.Add(one); first ??= mine; continue; }
                 band = band is null ? mine : Both(band, mine);
             }
-            if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name)));
+            if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name) { Faction = a.Faction }));
             else if (unmeasured.Count > 0 && a.Possible is { } its && !ofList.TryAdd(its.List, unmeasured)) ofList[its.List].AddRange(unmeasured);
             else if (unmeasured.Count > 0) outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, first!, a.Possible is { } p ? new(p.List, 0, p.Npcs) : new(a.Name)));
         }
@@ -206,7 +206,11 @@ public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor?
 }
 
 /// <summary>One NPC a head-room row does not speak for, or one levelled list that can place such NPCs: then how many of its possible NPCs (<paramref name="Open"/> of <paramref name="All"/>); 0 of 0 for an NPC.</summary>
-public sealed record AccessOpenFor(string Name, int Open = 0, int All = 0);
+public sealed record AccessOpenFor(string Name, int Open = 0, int All = 0)
+{
+    /// <summary>As <see cref="AccessUseActor.Faction"/>.</summary>
+    public bool Faction { get; init; }
+}
 
 /// <summary>One object's share of a run: its lowest and highest clipped point in the body's space.</summary>
 public readonly record struct AccessRunPart(int Owner, float Underside, float Top);
@@ -1147,8 +1151,10 @@ public sealed partial class AccessNpcGround
         LeadsOn,
         /// <summary>The lowest of all: no way from there to the goal was found, and none is claimed.</summary>
         NoRouteShown,
-        /// <summary>Not at a walk's end: it hangs over the place an NPC starts at or comes in at.</summary>
+        /// <summary>It hangs over the place an NPC starts at or comes in at, and no way from there to the goal is shown.</summary>
         AtStart,
+        /// <summary>It hangs over such a place, and the way on from there is shown, or the place is the goal itself.</summary>
+        StartOnWay,
     }
 
     /// <summary>The first of <paramref name="stops"/> (lowest first) whose own step the generous walk takes and whose far end leads on to the goal (null: none). Two steps

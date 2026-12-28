@@ -1192,7 +1192,7 @@ public sealed partial class AccessOrderRead
         foreach (var (key, (r, ties, why, label)) in found)
         {
             string tie = string.Join("; ", ties);
-            if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null) { TiedBy = AccessActorTie.Named }); continue; }
+            if (r is null) { list.Add(new AccessSpokenFor("-", label ?? key, tie, AccessSpokenForKind.NotRead, why, null) { TiedBy = AccessActorTie.Named, Faction = key.StartsWith("faction ", StringComparison.Ordinal) }); continue; }
             var namedBy = ties.Where(t => t is not ("placed in the room" or "owner of the target")).ToList();
             list.Add(Spoken(r, tie, ties.Contains("placed in the room") ? AccessActorTie.Placed : AccessActorTie.Named, set, why) with
             {

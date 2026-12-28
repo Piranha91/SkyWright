@@ -38,16 +38,18 @@ public class AccessHeadRoomChoiceTests
         Assert.DoesNotContain(want, r[0].Sentence, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void An_object_over_the_place_an_NPC_starts_at_is_saved_as_that()
+    /// <summary>The seat's sides known, the way on from the start is shown; not known, it is not.</summary>
+    [Theory]
+    [InlineData(true, "StartOnWay")] [InlineData(false, "AtStart")]
+    public void An_object_over_the_place_an_NPC_starts_at_is_saved_with_whether_the_way_on_is_shown(bool sides, string want)
     {
-        using var s = new Scene("Hcd");
+        using var s = new Scene("Hcd" + sides);
         var (room, _) = RealShapes.Room(s, oneMesh: true);
-        var chair = s.L(s.F.Master.Place(room, s.F.Chair(), new Vector3(296, 200, 0), MathF.PI), "chair01"); s.Focus(chair);
+        var chair = s.L(s.F.Master.Place(room, sides ? s.F.Chair() : s.F.Chair("Seat", []), new Vector3(296, 200, 0), MathF.PI), "chair01"); s.Focus(chair);
         s.L(s.F.Master.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(96, 72, 0)), "guest");
         var rug = s.F.Plugin("Rug"); s.L(rug.Solid(room, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
         var u = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug])).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null);
-        Assert.Equal("AtStart", Saved(HeadRoom(u.Outcome).First()));
+        Assert.Equal(want, Saved(HeadRoom(u.Outcome).First()));
     }
 
     [Fact]
@@ -55,8 +57,10 @@ public class AccessHeadRoomChoiceTests
     {
         static NotAssessedReason Read(string chosen) => AccessJson.Read<NotAssessedReason>(
             "{\"code\":\"NpcHeadRoomUnmeasured\",\"parts\":{\"actor\":\"Guest (000803:A.esp)\",\"height\":\"129.6\",\"mod\":\"B.esp\",\"object\":\"Beam (000801:B.esp)\",\"target\":\"Chair (000802:A.esp)\"" + chosen + "}}");
-        var (a, b, old) = (Read(",\"chosen\":\"OnlyHeadRoom\""), Read(",\"chosen\":\"AtStart\""), Read(""));
-        Assert.Equal("AtStart", Saved(b)); Assert.Null(Saved(old));
+        var (a, b, old) = (Read(",\"chosen\":\"OnlyHeadRoom\""), Read(",\"chosen\":\"LastStretch\""), Read(""));
+        Assert.Equal("LastStretch", Saved(b)); Assert.Null(Saved(old));
         Assert.Equal(a, b); Assert.Equal(a.GetHashCode(), b.GetHashCode()); Assert.Equal(a.Sentence, b.Sentence); Assert.NotEqual(a, old);
+        // counted or looked up, they are one as well
+        Assert.Single(new HashSet<NotAssessedReason> { a, b }); Assert.Equal(1, new Dictionary<NotAssessedReason, int> { [a] = 1 }[b]);
     }
 }

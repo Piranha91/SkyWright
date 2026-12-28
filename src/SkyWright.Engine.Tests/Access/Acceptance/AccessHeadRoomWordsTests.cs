@@ -1,0 +1,177 @@
+using System.Numerics;
+using System.Text.RegularExpressions;
+using HarnessShared;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
+using SkyWright.TestKit;
+using Xunit;
+
+namespace SkyWright.Engine.Tests.Access.Acceptance;
+
+/// <summary>What a height that is not settled says of where it was measured: on a way shown to lead to the target, on one approach that something else also holds open, where the walk ended, or
+/// where an NPC starts from which no way is shown.</summary>
+public class AccessHeadRoomWordsTests
+{
+    const string Sides = "the record and the model of the seat name no side an NPC gets in from";
+
+    /// <summary>The sentence without the keys its names carry.</summary>
+    static string Plain(NotAssessedReason r, string? text = null) => Regex.Replace(text ?? r.Sentence, @" \([0-9A-Fa-f]{6}:[^)]+\)", "");
+
+    static NotAssessedReason Of(NotAssessedCode code, params (string, string)[] parts) =>
+        NotAssessedReason.Of(code, [("object", "Beam (000801:B.esp)"), ("mod", "B.esp"), ("height", "129.6"), ("target", "Chair (000802:A.esp)"),
+                                      .. parts.Any(p => p.Item1 == "chosen") ? [] : new[] { ("chosen", "OnlyHeadRoom") }, .. parts]);
+
+    [Theory]
+    [InlineData("approach", "one possible approach", "on one possible approach to Chair. Something besides head room on that approach is not settled either, so an NPC that gets under Beam may still not get to Chair.")]
+    [InlineData("edge", "at the edge of the area this check's walk reached", "at the edge of the area this check's walk reached. This check could not trace a way from there to Chair.")]
+    [InlineData("starter", "Guest (000803:A.esp)", "where Guest is placed. This check could not show that the way from there leads to Chair, because " + Sides + ".")]
+    [InlineData("starter", "000803:A.esp", "where an NPC from A.esp is placed. This check could not show that the way from there leads to Chair, because " + Sides + ".")]
+    [InlineData("door", "Door (000804:A.esp)", "where Door brings an NPC in. This check could not show that the way from there leads to Chair, because " + Sides + ".")]
+    public void A_height_says_where_it_was_measured_and_what_is_not_known_of_the_way_on(string part, string value, string where)
+    {
+        (string, string)[] parts = [("actor", "Guest (000803:A.esp)"), (part, value), .. part switch
+        { "approach" => new[] { ("chosen", "LeadsOn") }, "edge" => [("chosen", "NoRouteShown")], _ => [("chosen", "AtStart"), ("link", Sides)] }];
+        var r = Of(NotAssessedCode.NpcHeadRoomUnmeasured, parts);
+        Assert.Equal("The lowest part of Beam from B.esp over an NPC's width is 130 units above the navmesh " + where
+                     + " Whether Guest, walking there, can get under Beam depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there.", Plain(r));
+        Assert.Equal(value, r.Parts[part]);   // a start with no name of its own keeps its key, by which it can be named elsewhere
+    }
+
+    [Fact]
+    public void A_faction_is_said_to_own_the_target_and_is_given_no_height()
+    {
+        const string who = "Chair belongs to the faction Guild, and this check does not list its members.";
+        var alone = Of(NotAssessedCode.NpcHeightUnread, ("actor", "the faction Guild (000805:A.esp)"), ("members", "this check does not list its members"));
+        Assert.Equal("The lowest part of Beam from B.esp over an NPC's width is 130 units above the navmesh on the way to Chair. " + who
+                     + " Whether an NPC who comes to use Chair can get under Beam depends on which NPC that is and how much head room it needs; nothing is said here for an NPC that runs there.", Plain(alone));
+        var beside = Of(NotAssessedCode.NpcHeightUnread, ("actor", "Guest (000803:A.esp)"), ("faction", "the faction Guild (000805:A.esp)"), ("members", "this check does not list its members"));
+        Assert.Contains("The height of Guest could not be read from the load order. " + who, Plain(beside), StringComparison.Ordinal);
+        // an NPC whose own height was not read keeps the words it had
+        Assert.Contains("on Guest's way to Chair, and the height of Guest could not be read", Plain(Of(NotAssessedCode.NpcHeightUnread, ("actor", "Guest (000803:A.esp)"))), StringComparison.Ordinal);
+    }
+
+    static IEnumerable<NotAssessedReason> Reasons(AccessUseResult u) => u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason!);
+
+    /// <summary>The hall with one seat by its east wall and, where asked, the guest by its west door; a beam at 130 u across the only way.</summary>
+    static NotAssessedReason Hall(string name, NotAssessedCode code, bool guest, bool owned, bool sides)
+    {
+        using var s = new Scene(name);
+        var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440, sides ? null : s.F.Chair("Seat", []))[0]; s.Focus(chair);
+        if (guest) s.L(s.F.Master.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
+        if (owned)
+        {
+            var guild = new Faction(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "Guild" }; s.F.Master.Mod.Factions.Add(guild);
+            var cell = s.F.Master.Cell(hall); cell.Temporary.Concat(cell.Persistent).OfType<PlacedObject>().Single(o => o.FormKey == chair.Key).Owner.SetTo(guild.FormKey);
+        }
+        var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(600, 256, 130), new Vector3(32, 512, 16)), "beam");
+        using var store = new AccessSavedRunTests.StoreDir();
+        var u = Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = HeadRoom.Given(scoped: true) }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        var all = Reasons(u).ToList(); Assert.True(all.Any(r => r.Code == code), string.Join(" | ", all));
+        return all.First(r => r.Code == code);
+    }
+
+    [Fact]
+    public void A_seat_owned_by_a_faction_does_not_give_the_faction_a_height()
+    {
+        var r = Hall("Hwa", NotAssessedCode.NpcHeightUnread, guest: false, owned: true, sides: true);
+        Assert.StartsWith("the faction Guild (", r.Parts["actor"], StringComparison.Ordinal);
+        Assert.Contains(" belongs to the faction Guild, and this check does not list its members.", Plain(r), StringComparison.Ordinal);
+        Assert.DoesNotContain("height of the faction", r.Sentence, StringComparison.Ordinal);
+        Assert.Matches(@"^the faction Guild \([0-9A-F]{6}:[^)]+\)$", Owner(r));
+    }
+
+    /// <summary>The faction the target belongs to, as a reader of a saved file finds it: by the part's name, never in a sentence.</summary>
+    static string Owner(NotAssessedReason r) => AccessJson.Read<NotAssessedReason>(AccessJson.Write(r)).Parts.GetValueOrDefault("owner") ?? "<no owner saved>";
+
+    [Fact]
+    public void A_faction_beside_an_NPC_whose_height_was_not_read_is_said_and_saved_as_the_owner()
+    {
+        var r = Hall("Hwd", NotAssessedCode.NpcHeightUnread, guest: true, owned: true, sides: true);
+        Assert.Matches(@"^the faction Guild \([0-9A-F]{6}:[^)]+\)$", Owner(r));
+        Assert.Equal(Owner(r), r.Parts["faction"]);
+        Assert.DoesNotContain("Guild", r.Parts["actor"], StringComparison.Ordinal);
+        Assert.Contains("The height of " + Plain(r, r.Parts["actor"]) + " could not be read from the load order. ", Plain(r), StringComparison.Ordinal);
+        Assert.Contains(" belongs to the faction Guild, and this check does not list its members.", Plain(r), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_unread_height_with_no_faction_saves_no_owner() =>
+        Assert.Equal("<no owner saved>", Owner(Hall("Hwe", NotAssessedCode.NpcHeightUnread, guest: true, owned: false, sides: true)));
+
+    /// <summary>The way to the chair goes past a box that leaves 46 u. With a beam at 130 u before the box, the beam hangs on that one approach; without it, the only low thing is a slab over a
+    /// dead end, and no way to the chair is claimed for it.</summary>
+    [Theory]
+    [InlineData(true, "on one possible approach to HwbChair. Something besides head room on that approach is not settled either, so an NPC that gets under HwbBeam may still not get to HwbChair.")]
+    [InlineData(false, "at the edge of the area this check's walk reached. This check could not trace a way from there to HwbChair.")]
+    public void A_low_object_is_said_to_hang_on_an_approach_only_where_its_place_leads_on(bool beam, string where)
+    {
+        var (s, hall, bar, way) = AccessHeadRoomSeriesTests.TwoWays("Hwb" + beam, beam: beam); using var _s = s;
+        var slab = s.L(bar.Solid(hall, new Vector3(264, 408, 129), new Vector3(64, 64, 16)), "slab");
+        var u = AccessHeadRoomSeriesTests.Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman");
+        var r = Reasons(u).FirstOrDefault(x => x.Code == NotAssessedCode.NpcHeadRoomUnmeasured); Assert.True(r is not null, string.Join(" | ", Reasons(u)));
+        Assert.Contains((beam ? way! : slab).Key.ToString(), r.Parts["object"], StringComparison.Ordinal);
+        string Name(string part) => Plain(r, r.Parts[part]);
+        Assert.Contains("units above the navmesh " + where.Replace("HwbChair", Name("target")).Replace("HwbBeam", Name("object")), Plain(r), StringComparison.Ordinal);
+    }
+
+    /// <summary>A seat entered from the front, its marker 36 u behind its front edge. One object of two slabs hangs at 130 u over the last of the way into the seat, clear of every place the walk ends at,
+    /// and at 129 u over a spot beside the way: the ground at the seat is walked to, and what is saved is the height over the seat.</summary>
+    [Fact]
+    public void A_height_over_the_last_stretch_into_the_seat_is_saved_as_that_and_reads_the_same()
+    {
+        using var s = new Scene("Hwl"); var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440, s.F.Chair("Deep", [new FixtureEntry(new Vector3(0, -20, 34), 0, "Sit", "Front")]))[0]; s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest"); AccessHeadRoomSeriesTests.Dress(s.F.Master, npc, AccessHeadRoomSeriesTests.Body("Nord woman"));
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        var bar = s.F.Plugin("Bar");
+        var two = s.F.StaticOf("TwoSlabs", new FixtureMesh([new FixtureBox(new(-24, 470, 130), new(24, 478, 146), AccessFixture.Static), new FixtureBox(new(-584, 232, 129), new(-536, 280, 146), AccessFixture.Static)], []));
+        var both = s.L(bar.Place(hall, two, new Vector3(960, 0, 0)), "two slabs");
+        var r = Assert.Single(Reasons(AccessHeadRoomSeriesTests.Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), "Nord woman")), x => NotAssessedReason.HeadRoomCodes.Contains(x.Code));
+        var saved = AccessJson.Read<NotAssessedReason>(AccessJson.Write(r));
+        // the room's own use, for whoever comes: its one NPC has a body the trials measured (Judged asks for it), so no NPC is named as one they leave open
+        foreach (var x in new[] { r, saved })
+        {
+            Assert.Equal((NotAssessedCode.NpcHeadRoomUnmeasured, "LastStretch", "130"), (x.Code, x.Parts["chosen"], x.Parts["height"]));
+            Assert.Contains(both.Key.ToString(), x.Parts["object"], StringComparison.Ordinal); Assert.Contains(chair.Key.ToString(), x.Parts["target"], StringComparison.Ordinal); Assert.Equal("an NPC", x.Parts["actor"]);
+            string Name(string part) => Plain(x, x.Parts[part]);
+            Assert.Equal($"The lowest part of {Name("object")} from {x.Parts["mod"]} over an NPC's width is 130 units above the navmesh on {Name("actor")}'s way to {Name("target")}.", Plain(x, x.Established));
+            Assert.Equal("Whether an NPC walking there gets under it depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there.", x.StillOpen);
+        }
+        Assert.Equal(r, saved); Assert.Equal(r.GetHashCode(), saved.GetHashCode()); Assert.Equal(r.Sentence, saved.Sentence);
+    }
+
+    /// <summary>The marker the guest goes to stands on bare floor, 84 u past the last navmesh of the room. The navmesh nearest to it is walked to, and that is no way to the marker.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void A_height_over_a_start_shows_no_way_to_a_place_off_the_navmesh(bool off)
+    {
+        using var s = new Scene("Hwo" + off); var room = s.L(s.F.Room("Room"));
+        var (floor, walls, ceiling) = RealShapes.RoomTriangles(); RealShapes.Piece(s, room, "room piece", [.. floor, .. walls, .. ceiling]);
+        s.F.Master.Navmesh(room, NavShape.Grid(0, 0, off ? 256 : RealShapes.RoomX, RealShapes.RoomY, 0));
+        var idle = s.L(s.F.Master.Place(room, s.F.IdleMarker("Idle"), new Vector3(340, 200, 0)), "idle01"); s.Focus(idle);
+        s.L(s.F.Master.Actor(room, s.F.Npc("Guest", idle).Npc, new Vector3(96, 72, 0)), "guest");
+        var rug = s.F.Plugin("Rug"); s.L(rug.Solid(room, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var u = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug])).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null);
+        var r = Reasons(u).FirstOrDefault(x => x.Code == NotAssessedCode.NpcHeadRoomUnmeasured); Assert.True(r is not null, string.Join(" | ", Reasons(u)));
+        Assert.Equal(off, Reasons(u).Any(x => x.Code == NotAssessedCode.NpcUsePointOffWalkingGround));
+        Assert.Equal(off ? "AtStart" : "StartOnWay", r.Parts["chosen"]);
+        if (off) Assert.Matches(@"288 units above the navmesh where .+? is placed\. This check could not show that the way from there leads to .+?, because no navmesh was found where that object stands\.", Plain(r));
+        else Assert.Matches(@"288 units above the navmesh on .+?'s way to ", Plain(r));
+    }
+
+    /// <summary>The guest stands under a ceiling at 288 u whose head room is not measured, the seat's sides known or not.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void A_height_over_a_start_says_why_the_way_on_is_not_shown_only_where_it_is_not(bool sides)
+    {
+        using var s = new Scene("Hwc" + sides);
+        var (room, _) = RealShapes.Room(s, oneMesh: true);
+        var chair = s.L(s.F.Master.Place(room, sides ? s.F.Chair() : s.F.Chair("Seat", []), new Vector3(296, 200, 0), MathF.PI), "chair01"); s.Focus(chair);
+        s.L(s.F.Master.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(96, 72, 0)), "guest");
+        var rug = s.F.Plugin("Rug"); s.L(rug.Solid(room, new Vector3(40, 40, 0), new Vector3(16, 16, 16)), "crate");
+        var u = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, rug])).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null);
+        var r = Reasons(u).FirstOrDefault(x => x.Code == NotAssessedCode.NpcHeadRoomUnmeasured); Assert.True(r is not null, string.Join(" | ", Reasons(u)));
+        if (sides) Assert.Matches(@"288 units above the navmesh on .+?'s way to ", Plain(r));
+        else Assert.Matches(@"288 units above the navmesh where .+? is placed\. This check could not show that the way from there leads to .+?, because " + Sides + @"\.", Plain(r));
+    }
+}
