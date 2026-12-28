@@ -231,6 +231,9 @@ public sealed partial class Scene : IDisposable
     /// <summary>The race and sex a scene gives an NPC base; any other NPC is the man of NordRace of the lab's trials.</summary>
     public readonly Dictionary<Mutagen.Bethesda.Plugins.FormKey, (Mutagen.Bethesda.Plugins.FormKey Race, string Name, AccessNpcSex Sex)> Races = new();
 
+    /// <summary>The default heights of the playable adults every setup gives; null, unless the test sets them: none are given, and head room is then not judged by height.</summary>
+    public AccessPlayableHeights? PlayableHeights;
+
     /// <summary>A change the test makes to every use the scene source gives (to stand in for what a reader would fill).</summary>
     public Func<AccessCandidateUse, AccessCandidateUse>? UseHook;
 

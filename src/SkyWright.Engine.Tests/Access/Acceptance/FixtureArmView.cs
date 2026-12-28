@@ -20,6 +20,8 @@ public sealed class FixtureArmView : IAccessArmView
     IReadOnlyDictionary<FormKey, List<(FormKey? Actor, string Origin, FormKey? ActorCell, bool ActorInterior, FormKey? Package)>>? _named;
     readonly Scene _scene;
 
+    public AccessPlayableHeights? PlayableHeights => _scene.PlayableHeights;
+
     public FixtureArmView(Scene scene, IReadOnlyList<FixturePlugin> plugins, AccessMeshReader meshes, IReadOnlyList<PrimitiveMeasurement>? markers,
                           IReadOnlySet<(int P, FormKey Record)>? skip = null)
     {

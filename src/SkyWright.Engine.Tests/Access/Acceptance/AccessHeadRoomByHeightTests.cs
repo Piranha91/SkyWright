@@ -174,4 +174,19 @@ public class AccessHeadRoomByHeightTests
         var after = Scan(); Assert.True(after.Room.Reused == reused, $"{what} changed: the saved room was {(after.Room.Reused ? "" : "not ")}used: {after.Room.Why}");
         Assert.Equal(("EntryBandUnmeasured 136", then), (again.Said, after.Said));
     }
+
+    /// <summary>Head room is judged for a person: an interaction only creatures make carries no body it was judged by, in the result or in what is saved of it, and one of the same room that people make does.</summary>
+    [Fact]
+    public void An_interaction_only_creatures_make_carries_no_head_room()
+    {
+        using var s = new Scene("Hbc");
+        var hall = s.BuildHall(); var people = s.Chairs(hall, 1, 960, 960, 440)[0]; var wolfs = s.Chairs(hall, 1, 800, 800, 440)[0];
+        s.PlayableHeights = Heights();
+        s.UseHook = u => u.Use.Target == wolfs.Key.ToString() && AccessActors.IsToken(u.Use.ActorOrClass) ? u with { Actors = [], CreaturesNotJudged = 1 } : u;
+        var r = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master]) with { Calibration = Shipped });
+        AccessUseResult Of(FixtureRef chair) => Assert.Single(r.Uses, x => x.Use.Target == chair.Key.ToString() && AccessActors.IsToken(x.Use.ActorOrClass));
+        Assert.Equal(1.08f, Of(people).HeadRoom?.Scale); Assert.Contains("\"headRoom\"", AccessJson.Write(Of(people)), StringComparison.Ordinal);
+        Assert.Equal(NotAssessedCode.NpcOnlyCreatures, Of(wolfs).Outcome.Reason?.Code);
+        Assert.Null(Of(wolfs).HeadRoom); Assert.DoesNotContain("\"headRoom\"", AccessJson.Write(Of(wolfs)), StringComparison.Ordinal);
+    }
 }
