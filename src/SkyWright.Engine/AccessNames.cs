@@ -123,7 +123,7 @@ public sealed class AccessNames
     /// <summary>As <see cref="Plain(string)"/>, for a text about <paramref name="why"/> or about a use by <paramref name="actor"/>: an NPC whose key stands alone there is called an NPC from the plugin that adds it, and no object.</summary>
     public string Plain(string text, NotAssessedReason? why, string? actor = null)
     {
-        var npcs = (why?.Parts.GetValueOrDefault("actor") is { } said ? AloneInAList.Matches(said).Select(m => m.Groups["key"].Value) : []).Concat(actor is not null && !AccessActors.IsToken(actor) ? [actor.Trim()] : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var npcs = (why?.Parts.GetValueOrDefault("actor") is { } said ? AloneInAList.Matches(said).Select(m => m.Groups["key"].Value) : []).Concat(actor is not null && !AccessActors.IsToken(actor) ? AloneInAList.Matches(actor.Trim()).Select(m => m.Groups["key"].Value) : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         text = KeyAndKey.Replace(text, m => m.Groups["key"].Value);
         text = IdAndKey.Replace(text, m => _records.TryGetValue(m.Groups["key"].Value, out var r) && !string.IsNullOrWhiteSpace(r.Name) ? r.Name.Trim() : m.Groups["id"].Value);
         text = BareKey.Replace(text, m => !npcs.Contains(m.Groups["key"].Value) ? Object(m.Groups["key"].Value)

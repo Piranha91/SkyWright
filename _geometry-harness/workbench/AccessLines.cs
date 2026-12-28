@@ -75,6 +75,8 @@ internal static class AccessLines
         foreach (var u in v.NotAttributed.Where(u => f.Keeps(u.Use, u.Cell))) Interaction(u.Words, words => Said(u.UseKey, words), u.Use.Target, u.Cell, null, null, lines);
         foreach (var n in v.NotLost.Where(n => f.Keeps(n.Use, n.Cell)))
             if (n.Words is { Length: > 0 }) lines.Add(new(AccessLineKind.Interaction, v.Names.WithReference(n.Words, AccessNames.Reference(n.Use.Target)), null, n.Use.Target, n.Cell));
+        foreach (var c in (v.Source?.ClearInRoom ?? []).Where(c => f.Keeps(c.Use, c.Cell)))
+            lines.Add(new(c.Open.Count > 0 ? AccessLineKind.NotSettled : AccessLineKind.Interaction, AccessObjects.InRoomOnly(c, v.Names), null, c.Use.Target, c.Cell));
         foreach (var g in open.Groups)
         {
             lines.Add(new(AccessLineKind.NotSettled, g.Words.Text));

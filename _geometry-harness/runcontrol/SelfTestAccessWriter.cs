@@ -188,6 +188,37 @@ internal static partial class SelfTestAccessJoin
             return null;
         });
 
+        // chair 1 is clear for all, chair 2 has a named walk that is open and chair 3 one that is blocked with the mods
+        static string Named()
+        {
+            AccessUseResult Beside(string id, AccessNamedElsewhere walk) => Accessible(Chair(AccessCheckKind.NpcAccess, id)) with { NamedElsewhere = [walk], SpeaksFor = 1, SpeaksForNotRead = 0 };
+            AccessNamedElsewhere Of(string id, string name, AccessOutcomeKind outcome, NotAssessedReason? why) => new("000E01:People.esp", name, "sit", id + ":Chairs.esp", "Cellar", true, null, outcome, why);
+            return AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, Config(), [Accessible(Chair(AccessCheckKind.NpcAccess, "000A01")),
+                Beside("000A02", Of("000A02", "Olga", AccessOutcomeKind.NotAssessed, NotAssessedReason.Of(NotAssessedCode.OutdoorLegUnmeasured, ("object", "FrontDoor"), ("place", "Cellar"), ("target", "000A02:Chairs.esp")))),
+                Beside("000A03", Of("000A03", "Bjorn", AccessOutcomeKind.Lost, null))], [], []));
+        }
+
+        foreach (string writer in new[] { "same", "another", "unknown" })
+            test($"access join W16: a named NPC's open or blocked walk is in the results beside the count, the file written by {writer}", () =>
+            {
+                using var b = Joined(Named()); WrittenBy(b, writer);
+                // another version wrote no such list: it is made again from the check's own result
+                if (writer != "same") Edit(b, AccessJoinBundle.FileRel, n => n["join"]!.AsObject().Remove("clearInRoom"));
+                var found = new List<string>(); var answer = AccessJoinBundle.Verify(b.D, b.Manifest, (kind, _, why) => found.Add($"{kind}: {why}"));
+                if (found.Count > 0 || answer?.Join is not { } join) return "the verifier found: " + string.Join("; ", found);
+                var r = AccessJoinBundle.Results(b.D, join.Shown, null)!;
+                string Of(string list, string who) => string.Join("|", Ev.Items(r.Get(list)).Select(Ev.Str).Where(x => x!.Contains($"The walk of {who} from Cellar ", StringComparison.Ordinal)).Select(x => x!.Contains("(reference 00000A0", StringComparison.Ordinal) ? "named" : x));
+                string three = $"open {Of("open", "Olga")}, blocked {Of("found", "Bjorn")}, elsewhere {Of("found", "Olga")}{Of("open", "Bjorn")}";
+                return Require(three == "open named, blocked named, elsewhere ", "the two walks are listed as: " + three)
+                    ?? Require(Ev.Str(Ev.Items(r.Get("limits")).First())!.StartsWith("The approach was measured clear for 1 NPC interaction; ", StringComparison.Ordinal), "the count line is: " + Ev.Str(Ev.Items(r.Get("limits")).First()));
+            });
+
+        test("access join W17: a file this version wrote without its list of named walks is a defect", () =>
+        {
+            using var b = Joined(Named()); Edit(b, AccessJoinBundle.FileRel, n => n["join"]!.AsObject().Remove("clearInRoom"));
+            return Finds(b, "lacks the property clearInRoom");
+        });
+
         // the later scan: chair 1 clear again, chair 2 still blocked
         static string? Rechecked(string writer, Func<Bundle, string, string?> then)
         {

@@ -57,7 +57,8 @@ public static class AccessJoin
     public static AccessJoinSaved WithEnd(AccessJoinSaved saved, AccessCheckKind kind, AccessProgramState state, string why)
     {
         var was = saved.Receipts.Single(r => r.Kind == kind);
-        string Said(string s) => s.Replace($"the {Name(kind)} {StateWords(was.State)}", $"the {Name(kind)} {StateWords(state)}", StringComparison.Ordinal);
+        string Said(string s) => s.Replace($"the {Name(kind)} {StateWords(was.State)}", $"the {Name(kind)} {StateWords(state)}", StringComparison.Ordinal)
+                                  .Replace($"The {Name(kind)} {StateWords(was.State)}", $"The {Name(kind)} {StateWords(state)}", StringComparison.Ordinal);
         var j = saved.Join;
         return saved with
         {
@@ -131,6 +132,7 @@ public static class AccessJoin
             NotSettledGroups = AccessWords.NotSettled(notSettled, names),
             NotLostWords = notLost.Select(u => (u, words.NotLost(u))).Where(x => x.Item2 is not null).Select(x => new AccessNotLostWords(AccessIdentity.Use(x.u.Use), x.Item2!)).ToList(),
             KeepsAccess = keeps,
+            ClearInRoom = [.. uses.OrderBy(u => AccessIdentity.Use(u.Use), StringComparer.Ordinal).Select(u => AccessClearInRoom.Of(u, words)).OfType<AccessClearInRoom>()],
             Checks = checks,
             WithoutNumber = withoutNumber,
             NpcCoverage = results.FirstOrDefault(r => r.Kind == AccessCheckKind.NpcAccess)?.Coverage ?? [],

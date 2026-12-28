@@ -129,7 +129,7 @@ public class AccessNamedWalkTests
         // the counts: settled, and in no group of its neighbours
         Assert.Equal($"NPC uses tried 1, settled 1 ({BlockedCount} 1), not settled 0", AccessCoverage.Tried("NPC uses", AccessStanding.Outcomes([u]))); Assert.Equal(BlockedCount, Assert.Single(AccessStanding.Outcomes([u])).Key);
         Assert.Equal($"Accessible for the NPC in this room. {name} owns {h.S.Name(h.Chair)}. The walk of {name} from {place} was measured and is blocked"
-            + (row ? "; the result of its own says where." : first ? ", and was already blocked before these mods." : "."), u.Headline);
+            + (row ? "; the result of its own says where." : first ? ", and was already blocked before these mods." : " with these mods; it was open in the load order it was compared with. SkyWright did not look for what blocks it."), u.Headline);
         // the report: a part of its own, never under the open walks, and none where the owner's own row reports it
         string page = AccessStanding.Page(r.Uses); Assert.DoesNotContain("not assessed", page, StringComparison.Ordinal);
         if (row) Assert.Equal("", page); else { Assert.StartsWith("## Uses that work for the room's NPCs, while the walk of an owner or another named NPC was measured and is blocked", page, StringComparison.Ordinal); Assert.Contains(u.Headline!, page); }

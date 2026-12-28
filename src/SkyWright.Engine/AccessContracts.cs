@@ -176,6 +176,13 @@ public static class AccessIdentity
     /// <summary>Whether two causes, or the keys of two records, name the same one: <see cref="Same"/>'s rule for one slot alone, which <see cref="Same"/> itself compares exactly because it is no whole identity.</summary>
     public static readonly IEqualityComparer<string> SameSlot = new SameOneSlot();
 
+    /// <summary>Whether a text is one record's key in the form it is saved in: a slot that names a record, and no token.</summary>
+    public static bool IsKey(string? text)
+    {
+        try { return text is not null && Key(text, "record") == text; }
+        catch (ArgumentException) { return false; }
+    }
+
     sealed class SameOneSlot : IEqualityComparer<string>
     {
         const string Before = "NPC-ACCESS|sit|000000:Skyrim.esm|npcs-in-room|-|";

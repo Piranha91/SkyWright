@@ -198,6 +198,9 @@ public sealed record AccessNamedElsewhere(string Actor, string Name, string Acti
     /// <summary>Nothing says whether the walk gets there: none was measured, or it is not assessed, or a mod changed the target's state.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool IsOpen => Outcome is null or AccessOutcomeKind.NotAssessed or AccessOutcomeKind.StateChanged;
 
+    /// <summary>The walk is blocked, and was not in a load order it was compared with.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool WasOpenBefore => Outcome is AccessOutcomeKind.Lost or AccessOutcomeKind.ClosedByEachAlone;
+
     /// <summary>The walk gets there; an option lost beside one that works leaves a way.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool HasAWay => Outcome is AccessOutcomeKind.Accessible or AccessOutcomeKind.PreservedWithLostOption;
 }
@@ -236,11 +239,14 @@ public static class AccessStanding
         return (o?.Kind, o?.Kind == AccessOutcomeKind.NotAssessed ? o.Reason : null);
     }
 
-    public static string? Headline(AccessUseResult u)
+    public static string? Headline(AccessUseResult u) => Said(u) is { Count: > 0 } said ? string.Join(" ", said.Select(s => s.Text)) : null;
+
+    /// <summary>The sentences of <see cref="Headline"/>: for whom the use works, then each named NPC whose walk is open or blocked with what is known of it. Empty where the use is a full clearance, or none.</summary>
+    public static IReadOnlyList<(string Text, AccessNamedElsewhere? About)> Said(AccessUseResult u)
     {
-        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => !n.HasAWay).ToList() is not { Count: > 0 } left) return null;
+        if (u.Outcome.Kind != AccessOutcomeKind.Accessible || u.NamedElsewhere.Where(n => !n.HasAWay).ToList() is not { Count: > 0 } left) return [];
         string target = u.TargetName is { } plain ? $"{plain} ({u.Use.Target})" : u.Use.Target;
-        return $"{For(u)} {string.Join(" ", left.Select(n => Said(n, target)))}";
+        return [(For(u), null), .. left.Select(n => (Said(n, target), (AccessNamedElsewhere?)n))];
     }
 
     static string For(AccessUseResult u)
@@ -265,7 +271,8 @@ public static class AccessStanding
             AccessOutcomeKind.StateChanged => $"{tie} The walk of {n.Name}{from} {TargetChanged(n.Name, target)}",
             null => $"{tie} The walk of {n.Name}{from} was not checked, because " + (n.StartsIn is null ? $"no plugin of this load order places {n.Name}, so there is no start to walk from." : "the scan has no answer for it."),
             AccessOutcomeKind.NotAssessed => $"{tie} The walk of {n.Name}{from} is not assessed: {n.Why?.Sentence}",
-            _ => $"{tie} The walk of {n.Name}{from} was measured and is blocked" + (n.OwnRow ? "; the result of its own says where." : n.Outcome == AccessOutcomeKind.AlreadyOutOfReachBefore ? ", and was already blocked before these mods." : "."),
+            _ => $"{tie} The walk of {n.Name}{from} was measured and is blocked" + (n.OwnRow ? "; the result of its own says where." : n.Outcome == AccessOutcomeKind.AlreadyOutOfReachBefore ? ", and was already blocked before these mods."
+                : n.WasOpenBefore ? " with these mods; it was open in the load order it was compared with. SkyWright did not look for what blocks it." : "."),
         };
     }
 
@@ -677,6 +684,9 @@ public sealed record AccessJoinResult(bool Verified, string View, IReadOnlyList<
     /// <summary>The use keys (<see cref="AccessIdentity.Use"/>) that keep access, in order: what <see cref="AccessTotals.NpcAccessible"/>
     /// and <see cref="AccessTotals.PlayerAccessible"/> count, so a reader of the saved file alone can check them.</summary>
     public IReadOnlyList<string> KeepsAccess { get; init; } = [];
+
+    /// <summary>Those of <see cref="KeepsAccess"/> that are no full clearance: a named NPC who starts elsewhere has a walk there that is open or blocked. Null: the file does not record it, which is never the same as none.</summary>
+    public IReadOnlyList<AccessClearInRoom>? ClearInRoom { get; init; }
 
     /// <summary><see cref="NotSettled"/> grouped by what the uses share, each group with its one reason.</summary>
     public IReadOnlyList<AccessNotSettledGroup> NotSettledGroups { get; init; } = [];

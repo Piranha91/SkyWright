@@ -208,7 +208,7 @@ internal static class AccessRows
     /// <summary>The joined file as it was read. One of another format version, a damaged one or one whose totals are not what its own rows give lists nothing and counts nothing: the engine's one sentence says why.
     /// <paramref name="dir"/>: the bundle it is in, whose receipts say how a check without a result ended.</summary>
     static AccessView Read(AccessJoinRead read, string? dir) => read.Saved is not { } saved ? Unreadable(read.Refusal!)
-        : AccessJoinFile.TotalsDisagreement(saved) is { } wrong ? Unreadable(wrong) : Of(dir is null ? saved : Ended(dir, saved));
+        : AccessJoinFile.TotalsDisagreement(saved) is { } wrong ? Unreadable(wrong) : AccessJoinCheck.LacksInRoom(saved.Join) ? Unreadable(AccessJoinCheck.InRoomNotRecorded) : Of(dir is null ? saved : Ended(dir, saved));
 
     /// <summary><paramref name="saved"/> with a check it calls stopped said as the check's own receipt records it: earlier versions
     /// called a check that never started stopped. The receipt is the one the joined file was made from, or it says nothing here.</summary>

@@ -1,0 +1,144 @@
+using System.Text.Json.Nodes;
+using SkyWright.Engine;
+using Xunit;
+using static SkyWright.Engine.Tests.Access.Findings.AccessNamedWalkCase;
+using static SkyWright.Engine.Tests.Access.Findings.ResultBuilder;
+
+namespace SkyWright.Engine.Tests.Access.Findings;
+
+/// <summary>An interaction that is clear for the NPCs of its room is no full clearance while the walk of an owner or another named NPC is open or blocked: the joined file counts each of the two apart and says whose walk it is.</summary>
+public class AccessNamedWalkJoinTests
+{
+    /// <summary>Each as the file holds it: how many named walks are open, how many are blocked, how many of those were open in the load order they were compared with, and the sentence.</summary>
+    static List<string> Listed(AccessJoinSaved saved) =>
+        [.. (JsonNode.Parse(AccessJoinFile.Write(saved))!["join"]!["clearInRoom"]?.AsArray() ?? []).Select(x => $"{x!["use"]!["target"]} {x["open"]!.AsArray().Count}/{x["blocked"]!.AsArray().Count}/{x["openBefore"]!.AsArray().Count}: {x["words"]}")];
+
+    [Fact]
+    public void The_count_line_keeps_an_open_and_a_blocked_named_walk_apart_from_a_full_clearance()
+    {
+        var j = Saved().Join;
+        Assert.Equal(CountLine, j.Words!.KeepAccess);
+        // each counted once: six clear in all, and the one that is not settled is her own interaction
+        Assert.Equal((6, 6), (j.Totals.NpcAccessible, j.KeepsAccess.Count));
+        Assert.Equal("1 NPC interaction could not be settled, for 1 reason listed with it.", j.Words.NotSettled);
+        Assert.Equal([AccessIdentity.Use(HerOwn)], j.NotSettledGroups.SelectMany(g => g.Uses));
+    }
+
+    [Fact]
+    public void Each_of_them_is_listed_once_with_whose_walk_it_is_and_why()
+    {
+        Assert.Equal([$"{Own} 1/0/0: {JulienneOpen}", $"{Alone} 1/0/0: {JulienneOpen}", $"{Blocked} 0/1/1: {FaidaBlocked}", $"{Before} 0/1/0: {FaidaBefore}", $"{Both} 1/1/1: {OpenAndBlocked}"], Listed(Saved()));
+    }
+
+    /// <summary>With none clear for everybody there is no "clear for 0" before them, and the check that is not in the view is still named, also once its receipt says how it ended.</summary>
+    [Fact]
+    public void With_no_full_clearance_the_line_opens_with_the_interaction_that_is_clear_inside_its_room()
+    {
+        const string Open = "1 NPC interaction was measured clear inside its room, while the walk of an NPC who owns the object or is named for it could not be judged; it is listed with that NPC and the reason.",
+                     Shut = "NPC interaction was measured clear inside its room, while the walk of an NPC who owns the object or is named for it is blocked", Before = " (that walk was open in the load order it was compared with)", Its = "; it is listed with that NPC.";
+        var one = Saved(Of(InRoom(Alone, Julienne(Alone))));
+        Assert.Equal($"{Open} The player check did not run.", one.Join.Words!.KeepAccess);
+        Assert.Equal($"{Open} The player check had not started when the scan ended.", AccessJoin.WithEnd(one, AccessCheckKind.PlayerAccess, AccessProgramState.NotStarted, "why").Join.Words!.KeepAccess);
+        Assert.Equal($"1 {Shut}{Before}{Its} The player check did not run.", Saved(Of(InRoom(Blocked, Faida(Blocked)))).Join.Words!.KeepAccess);
+        Assert.Equal($"1 {Shut}{Its} The player check did not run.", Saved(Of(InRoom(Blocked, Faida(Blocked, AccessOutcomeKind.AlreadyOutOfReachBefore)))).Join.Words!.KeepAccess);
+        Assert.Equal($"{Open} 1 other {Shut}{Before}{Its} The player check did not run.", Saved(Of(InRoom(Alone, Julienne(Alone)), InRoom(Blocked, Faida(Blocked)))).Join.Words!.KeepAccess);
+        Assert.Contains("is blocked (for all of them that walk was open in the load order it was compared with); each is", Saved(Of(InRoom(Alone, Faida(Alone)), InRoom(Blocked, Faida(Blocked)))).Join.Words!.KeepAccess, StringComparison.Ordinal);
+        // an open walk and a blocked one on one object: counted once, and the block is said in the line
+        string Mixed(AccessOutcomeKind faida) => Saved(Of(InRoom(Both, Julienne(Both), Faida(Both, faida)))).Join.Words!.KeepAccess;
+        const string Another = "could not be judged (the walk of another such NPC is blocked";
+        Assert.Equal(Open.Replace("could not be judged", $"{Another} and was open in the load order it was compared with)") + " The player check did not run.", Mixed(AccessOutcomeKind.Lost));
+        Assert.Equal(Open.Replace("could not be judged", $"{Another})") + " The player check did not run.", Mixed(AccessOutcomeKind.AlreadyOutOfReachBefore));
+        Assert.Contains("could not be judged (for all of them the walk of another such NPC is blocked, and for 1 of those it was open in the load order it was compared with); each is",
+            Saved(Of(InRoom(Both, Julienne(Both), Faida(Both)), InRoom(Alone, Julienne(Alone), Faida(Alone, AccessOutcomeKind.AlreadyOutOfReachBefore)))).Join.Words!.KeepAccess, StringComparison.Ordinal);
+        // the player's own clear interactions keep the sentence they have
+        var both = AccessJoin.Join(Receipt(Of(InRoom(Alone, Julienne(Alone)))), Receipt(Players().Accessible(Player("000A01")).Build()), []);
+        Assert.Equal($"The approach was measured clear for 1 player interaction. {Open}", both.Words!.KeepAccess);
+    }
+
+    [Fact]
+    public void An_owner_without_a_name_or_an_editor_id_is_an_NPC_there()
+    {
+        var owner = new AccessNamedElsewhere("000B02:People.esp", "000B01:People.esp (000B01:People.esp)", "idle", Alone, null, true, null, null, null);
+        Assert.Equal([$"{Alone} 1/0/0: {InThisRoom}An NPC from People.esp owns SweepIdleMarker. The walk of an NPC from People.esp was not checked, because no plugin of this load order places an NPC from People.esp, so there is no start to walk from."],
+                     Listed(Saved(Of(InRoom(Alone, owner)))));
+    }
+
+    /// <summary>The check records the player as an owner like any other, without a start, so such an object counts as clear inside its room in the check's own count, on its page and here alike.</summary>
+    [Fact]
+    public void The_player_as_owner_is_said_as_the_check_records_it()
+    {
+        var use = InRoom(Alone, ThePlayer(Alone)); Assert.True(AccessStanding.IsOpen(use)); var saved = Saved(Of(use));
+        Assert.Equal("1 NPC interaction was measured clear inside its room, while the walk of an NPC who owns the object or is named for it could not be judged; it is listed with that NPC and the reason. The player check did not run.", saved.Join.Words!.KeepAccess);
+        Assert.Equal([$"{Alone} 1/0/0: {InThisRoom}Player owns SweepIdleMarker. The walk of Player was not checked, because no plugin of this load order places Player, so there is no start to walk from."], Listed(saved));
+    }
+
+    /// <summary>What the builder makes, in this room.</summary>
+    static AccessCheckResult There(ResultBuilder b, params AccessRow[] answers) => b.Build(answers) is var r ? r with { Uses = [.. r.Uses.Select(u => u with { Cell = Inn })] } : null!;
+
+    /// <summary>However an answer comes to say that a way works again, or that it was measured open, the walk of the named NPC stands with it and the warning keeps the limit. A cause that was never confirmed stays so, and nothing is called cleared for it.</summary>
+    [Theory]
+    [InlineData("proved", true)] [InlineData("proved, as the scan's own answer", true)] [InlineData("proved together", true)] [InlineData("likely", false)] [InlineData("likely, and may be there", null)] [InlineData("proved, and may be there", null)]
+    public void Every_answer_that_a_way_is_open_again_keeps_the_limit(string how, bool? cleared)
+    {
+        RepairUnit a = Ref("000B01", "Wall.esp"), b = Ref("000B02", "Wall.esp"); bool likely = how.StartsWith("likely", StringComparison.Ordinal), there = how.EndsWith("may be there", StringComparison.Ordinal);
+        var before = Saved(There(how == "proved together" ? ResultBuilder.Npcs().Lost(Use(Alone), new Rep([a, b]), new Rep([a], Likely: true)) : ResultBuilder.Npcs().Lost(Use(Alone), new Rep([a], Likely: likely))));
+        var given = how.EndsWith("own answer", StringComparison.Ordinal) ? before.Join.Rows.Select(r => r with { Status = new(CauseStatus.Cleared, UseStatus.WorksAgain) }).ToArray() : [];
+        var now = There(ResultBuilder.Npcs().Use(InRoom(Alone, Julienne(Alone))), given) with { SwitchesNotRead = there ? [new(a.FormKey, "Wall", "a quest")] : [] };
+        var r = AccessJoinStep.Recheck(AccessJoinFile.Write(before), File(now), NoPlayer, names: Names).Saved!.Recheck; Assert.Equal(given.Length > 0 ? 0 : before.Join.Rows.Count, r.Unanswered);
+        Assert.All(r.Members, m => Assert.EndsWith(" " + JulienneOpen, m.Words, StringComparison.Ordinal)); Assert.All(r.Members, m => Assert.Equal(there ? AccessMemberState.NotMeasured : AccessMemberState.ClearAgain, m.State));
+        var w = Assert.Single(r.Warnings); Assert.Equal((cleared ?? false, there ? 0 : 1), (w.Cleared, w.UsesWorkAgain));
+        Assert.Equal(!there, w.Words.EndsWith(" It is clear inside its room only: the walk of an NPC who owns the object or is named for it could not be judged or is blocked, as said with the interaction.", StringComparison.Ordinal));
+        if (likely) Assert.All(r.Rows.Values, s => Assert.Equal(CauseStatus.NotMeasured, s.Cause));
+    }
+
+    /// <summary>A repair proved for the room's NPCs keeps its words, with the named walk that is open or blocked right after them; a clearance of that kind that was never a warning answers nothing.</summary>
+    [Fact]
+    public void A_repair_for_the_rooms_NPCs_is_said_with_the_named_walk_beside_it_and_an_open_walk_is_no_repair()
+    {
+        var wall = Ref("000B01", "Wall.esp"); var now = Of(InRoom(Alone, Julienne(Alone)), InRoom(Blocked, Faida(Blocked)));
+        var before = Saved(There(ResultBuilder.Npcs().Lost(Use(Alone), new Rep([wall], Restores: [Blocks(wall)]))));
+        AccessRecheckResult Answer(AccessJoinSaved earlier) => AccessJoinStep.Recheck(AccessJoinFile.Write(earlier), File(now), NoPlayer, names: Names).Saved!.Recheck;
+        var put = Assert.Single(Answer(before).Members);
+        Assert.Equal((AccessMemberState.ClearAgain, $"NPCs can walk to SweepIdleMarker in Four Shields Tavern again. {JulienneOpen}"), (put.State, put.Words));
+        Assert.EndsWith(" It is clear inside its room only: the walk of an NPC who owns the object or is named for it could not be judged or is blocked, as said with the interaction.", Assert.Single(Answer(before).Warnings).Words, StringComparison.Ordinal);
+        var two = Saved(There(ResultBuilder.Npcs().Lost(Use(Alone), new Rep([wall], Restores: [Blocks(wall)])).Lost(Use(Clear), new Rep([wall], Restores: [Blocks(wall)])))); now = now with { Uses = [.. now.Uses, InRoom(Clear)] };
+        Assert.EndsWith(" 1 of them is clear inside its room only: the walk of an NPC who owns the object or is named for it could not be judged or is blocked, as said with the interaction.", Assert.Single(Answer(two).Warnings).Words, StringComparison.Ordinal);
+        Assert.Equal("NPCs can walk to SweepIdleMarker in Four Shields Tavern again.", Answer(two).Members.Single(m => m.Identity.Contains(Clear, StringComparison.Ordinal)).Words);
+        var none = Answer(Saved(now)); Assert.Empty(none.Members); Assert.Empty(none.Warnings); Assert.NotNull(AccessObjects.NothingToCompare(none));
+        Assert.Equal([$"{Alone} 1/0/0: {JulienneOpen}", $"{Blocked} 0/1/1: {FaidaBlocked}"], Listed(Saved(now)));
+    }
+
+    /// <summary>A file of another version has no such list: its data still matches, and what is shown is made again from the check's own result. One this version wrote that lacks it was changed.</summary>
+    [Theory]
+    [InlineData(AccessWriter.Another, null)] [InlineData(AccessWriter.Unknown, null)] [InlineData(AccessWriter.Same, "the joined file, join lacks the property clearInRoom")]
+    public void A_file_without_the_list_is_accepted_from_another_version_only(AccessWriter writer, string? said)
+    {
+        var npc = File(AccessNamedWalkCase.Npcs()); var saved = Saved(); var node = JsonNode.Parse(AccessJoinFile.Write(saved))!; node["join"]!.AsObject().Remove("clearInRoom");
+        Assert.Equal(said, AccessJoinCheck.Disagreement(node.ToJsonString(), saved, new Dictionary<AccessCheckKind, string?> { [npc.Kind] = npc.ResultText }, Names, writer));
+    }
+
+    /// <summary>A current file whose list cannot be true is refused, by itself and as the earlier scan of a comparison, where nothing of its source is there to compare it with.</summary>
+    [Theory]
+    [InlineData("0FFFFF", "026F13:Skyrim.esm", "", "", " as clear inside its room and not among those that keep access.")]
+    [InlineData("054A15", "", "", "", " as clear inside its room only and names no NPC whose walk is open or blocked.")]
+    [InlineData("054A15", "026F13:Skyrim.esm", "", "026F13:Skyrim.esm", " as clear inside its room only and calls a walk open before that it does not list as blocked.")]
+    [InlineData("054A15", "026F13:Skyrim.esm", "026F13:skyrim.esm", "", " as clear inside its room only and lists the walk of 026F13:skyrim.esm more than once.")]
+    [InlineData("054A15", "026F13:Skyrim.esm", "026f13:skyrim.esm", "", " as clear inside its room only and does not say whose walk is open or blocked.")]
+    [InlineData("054A15", "026F13:Skyrim.esm,026F13:Skyrim.esm", "", "", " as clear inside its room only and lists the walk of 026F13:Skyrim.esm more than once.")]
+    [InlineData("054A15", "026F13:Skyrim.esm, ", "", "", " as clear inside its room only and does not say whose walk is open or blocked.")]
+    public void A_list_that_cannot_be_true_contradicts_the_file_and_is_compared_with_nothing(string target, string open, string blocked, string before, string said)
+    {
+        static JsonArray Who(string s) => [.. s.Length == 0 ? [] : s.Split(',').Select(x => (JsonNode?)x.Trim())];
+        var node = JsonNode.Parse(AccessJoinFile.Write(Saved()))!; string key = target + ":Skyrim.esm";
+        node["join"]!["clearInRoom"] = new JsonArray(new JsonObject { ["use"] = JsonNode.Parse(AccessJson.Write(Use(key))), ["cell"] = Inn, ["open"] = Who(open), ["blocked"] = Who(blocked), ["openBefore"] = Who(before), ["words"] = "x" });
+        Assert.Equal($"The joined file lists the interaction {AccessIdentity.Use(Use(key))}{said}", AccessJoinFile.TotalsDisagreement(AccessJoinFile.Read(node.ToJsonString()).Saved!));
+        var compared = AccessJoinStep.Recheck(node.ToJsonString(), File(AccessNamedWalkCase.Npcs()), NoPlayer, names: Names); Assert.Null(compared.Saved); Assert.Equal(AccessJoinFile.EarlierContradicts, compared.Refusal);
+    }
+
+    [Fact]
+    public void A_damaged_list_is_not_read_as_none()
+    {
+        var node = JsonNode.Parse(AccessJoinFile.Write(Saved()))!; node["join"]!["clearInRoom"] = new JsonArray((JsonNode?)null);
+        Assert.Equal(AccessJoinFile.Damaged, AccessJoinFile.Read(node.ToJsonString()).Refusal);
+    }
+}
