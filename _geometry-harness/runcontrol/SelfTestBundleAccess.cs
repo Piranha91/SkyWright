@@ -34,16 +34,17 @@ public static partial class SelfTestFinalize
             ?? ResultsGiven(dir, saved.Join);
     }));
 
-    static void OtherRegistryCase() => Case("run: a scan is refused before it starts while another check registry is named, and starts when none is", () =>
+    static void OtherRegistryCase() => Case("run: a scan is refused before it starts while another check registry or another rulebook is named, and starts when none is", () =>
     {
         using var t = new Temp("other-registry");
-        string Start(string? named) => WithEnv("WB_REGISTRY", named, () =>
+        string Start(string? named, string? rulebook = null) => WithEnv("WB_CORPUS", rulebook, () => WithEnv("WB_REGISTRY", named, () =>
         {
             try { new Driver { SetsRunLogFolder = false, MakeContext = _ => throw new InvalidOperationException("the scan started") }.Run(new PipelineArgs(Entry: "e.json", Out: t.At("run"), Through: "plan")); return "it ended"; }
             catch (Refusal r) { return r.Message; }
             catch (InvalidOperationException e) { return e.Message; }
-        })!;
+        }))!;
         return Same("with one named", Start("X:/other.json"), "WB_REGISTRY is set to X:/other.json, but a scan always uses the check list and calibration of its own SkyWright build; clear WB_REGISTRY and start the scan again, or start it from a copy of the build that holds that file as Data/check-registry.json.")
+            ?? Same("with another rulebook", Start(null, "X:/corpus.json"), "WB_CORPUS is set to X:/corpus.json, but a scan always uses the rulebook of its own SkyWright build; clear WB_CORPUS and start the scan again, or start it from a copy of the build that holds that file as Data/corpus.json.")
             ?? Same("the run's folder", Directory.Exists(t.At("run")).ToString(), "False") ?? Same("with none", Start(null), "the scan started");
     });
 

@@ -50,17 +50,22 @@ public sealed class Driver
         return planned != null && want != null && Py.Float(want) != Py.Float(planned) ? want : null;
     }
 
-    /// <summary>Why a scan does not start while a variable names another check registry: its plan is made from the build's own, so the named one would be dropped without a word. Null: none is named.</summary>
-    internal static string? OtherRegistry()
+    /// <summary>Why a scan does not start while a variable names another check registry or another rulebook. Its plan is made from the build's own registry, so a named one would be dropped without a word; and its own steps read the build's
+    /// rulebook where the scope step's program would read the named one, so one scan would use two. Null: neither is named.</summary>
+    internal static string? OtherFile()
     {
-        string variable = HarnessShared.CheckoutLayout.OverrideVariable(HarnessShared.CheckoutLayout.Piece.Registry);
-        return Environment.GetEnvironmentVariable(variable) is { } named && !string.IsNullOrWhiteSpace(named)
-            ? $"{variable} is set to {named}, but a scan always uses the check list and calibration of its own SkyWright build; clear {variable} and start the scan again, or start it from a copy of the build that holds that file as Data/{Path.GetFileName(Checkout.Registry)}." : null;
+        foreach (var (piece, what, file) in new[] { (HarnessShared.CheckoutLayout.Piece.Registry, "check list and calibration", Checkout.Registry), (HarnessShared.CheckoutLayout.Piece.Corpus, "rulebook", Checkout.Corpus) })
+        {
+            string variable = HarnessShared.CheckoutLayout.OverrideVariable(piece);
+            if (Environment.GetEnvironmentVariable(variable) is { } named && !string.IsNullOrWhiteSpace(named))
+                return $"{variable} is set to {named}, but a scan always uses the {what} of its own SkyWright build; clear {variable} and start the scan again, or start it from a copy of the build that holds that file as Data/{Path.GetFileName(file)}.";
+        }
+        return null;
     }
 
     public int Run(PipelineArgs a)
     {
-        if (OtherRegistry() is { } other) throw new Refusal(other);
+        if (OtherFile() is { } other) throw new Refusal(other);
         string outDir = PyPath.Str(a.Out!);
         string resolved = PyOrder.Fwd(PyPath.Resolve(outDir));
         // V1-7: the run folder sits under the Output Folder the modder chose, so this is the scan's answer, in the Start tab's words
