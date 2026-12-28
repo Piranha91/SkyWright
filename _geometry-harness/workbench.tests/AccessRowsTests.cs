@@ -214,7 +214,8 @@ public class AccessRowsTests
         Assert.Same(u, row.Words);
         var not = WithNotLost();
         not = not with { NotLostWords = [new AccessNotLostWords(AccessIdentity.Use(Npc(33)), "switched off")] };
-        Assert.Equal([null, null, "switched off (reference 00000A21 in Chairs.esp)", null], AccessRows.Of(not).NotLost.OrderBy(n => n.Target(), StringComparer.Ordinal).Select(n => n.Words));
+        Assert.Contains("switched off (reference 00000A21 in Chairs.esp)", AccessLines.Of(AccessRows.Of(not), new HashSet<string>()).Select(l => l.Text));
+        Assert.Equal([null, null, "switched off", null], AccessRows.Of(not).NotLost.OrderBy(n => n.Target(), StringComparer.Ordinal).Select(n => n.Words));
     }
 
     [Fact]

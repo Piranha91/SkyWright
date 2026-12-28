@@ -40,9 +40,9 @@ internal static class AccessLines
             if (AccessObjects.WithoutIdentity(r) is { } unknown) lines.Add(new(AccessLineKind.View, unknown));
             // each earlier warning with its own interactions under it; then those of none
             foreach (var w in r.Warnings)
-                lines.AddRange(AccessObjects.Rechecked(r, w.FindingId).Select(t => new AccessLine(AccessLineKind.Detail, t, w.FindingId)).Prepend(new(AccessLineKind.View, w.Words, w.FindingId)));
+                lines.AddRange(AccessObjects.Rechecked(r, w.FindingId, v.Names).Select(t => new AccessLine(AccessLineKind.Detail, t, w.FindingId)).Prepend(new(AccessLineKind.View, w.Words, w.FindingId)));
             if (AccessObjects.WithoutWarning(r) is { } apart) lines.Add(new(AccessLineKind.View, apart));
-            lines.AddRange(AccessObjects.Rechecked(r, null).Select(t => new AccessLine(AccessLineKind.Detail, t)));
+            lines.AddRange(AccessObjects.Rechecked(r, null, v.Names).Select(t => new AccessLine(AccessLineKind.Detail, t)));
         }
         return lines;
     }
@@ -66,12 +66,15 @@ internal static class AccessLines
         if (!f.Any) Say(v.Words?.KeepAccess);
         var open = AccessTally.NotSettled(v, f);
         if (open.Words is { Length: > 0 } notSettled) lines.Add(new(AccessLineKind.NotSettled, notSettled));
+        // over the whole view, so that a filter changes no object's identification
+        var ids = AccessWords.Of(v.Names, []).Handles(v.Source?.Rows ?? []);
+        string Said(string use, string words) => v.Names.WithReference(words, ids.GetValueOrDefault(use));
         var shown = part.Warnings.ToDictionary(x => x.Warning.FindingId, StringComparer.Ordinal);
         foreach (var w in v.Warnings.Concat(v.HostedUnder.OrderBy(h => h.Key, StringComparer.Ordinal).SelectMany(h => h.Value)))
-            if (shown.TryGetValue(w.FindingId, out var x)) Warning(x, expanded, decided, lines);
-        foreach (var u in v.NotAttributed.Where(u => f.Keeps(u.Use, u.Cell))) Interaction(u.Words, u.Use.Target, u.Cell, null, null, lines);
+            if (shown.TryGetValue(w.FindingId, out var x)) Warning(x, expanded, decided, Said, lines);
+        foreach (var u in v.NotAttributed.Where(u => f.Keeps(u.Use, u.Cell))) Interaction(u.Words, words => Said(u.UseKey, words), u.Use.Target, u.Cell, null, null, lines);
         foreach (var n in v.NotLost.Where(n => f.Keeps(n.Use, n.Cell)))
-            if (n.Words is { Length: > 0 } said) lines.Add(new(AccessLineKind.Interaction, said, null, n.Use.Target, n.Cell));
+            if (n.Words is { Length: > 0 }) lines.Add(new(AccessLineKind.Interaction, v.Names.WithReference(n.Words, AccessNames.Reference(n.Use.Target)), null, n.Use.Target, n.Cell));
         foreach (var g in open.Groups)
         {
             lines.Add(new(AccessLineKind.NotSettled, g.Words.Text));
@@ -80,7 +83,7 @@ internal static class AccessLines
         foreach (var one in v.CheckViews) View(one, expanded, decided, f, lines);
     }
 
-    static void Warning(AccessFilteredWarning part, IReadOnlySet<string> expanded, Func<AccessFilteredWarning, string?> decided, List<AccessLine> lines)
+    static void Warning(AccessFilteredWarning part, IReadOnlySet<string> expanded, Func<AccessFilteredWarning, string?> decided, Func<string, string, string> named, List<AccessLine> lines)
     {
         var w = part.Warning;
         // a file of this format always has the words; its own id stands in for a hand-made one that has none
@@ -89,14 +92,14 @@ internal static class AccessLines
         if (w.Words is { } said)
             foreach (var t in said.Notes.Prepend(said.Repair)) lines.Add(new(AccessLineKind.Detail, t, w.FindingId));
         bool all = part.Shown.Count <= FoldAt || expanded.Contains(w.FindingId);
-        foreach (var i in all ? part.Shown : part.Shown.Take(FoldAt)) Interaction(i.Words, i.Target, i.Cell, w.FindingId, w.Words?.Repair, lines);
+        foreach (var i in all ? part.Shown : part.Shown.Take(FoldAt)) Interaction(i.Words, words => named(i.UseKey, words), i.Target, i.Cell, w.FindingId, w.Words?.Repair, lines);
         if (!all) lines.Add(new(AccessLineKind.Fold, ShowAll, w.FindingId));
     }
 
     /// <summary>One interaction: what is blocked, then its repair unless the warning above says the same, and its notes.</summary>
-    static void Interaction(AccessImpactWords? words, string target, string? cell, string? finding, string? repairSaid, List<AccessLine> lines)
+    static void Interaction(AccessImpactWords? words, Func<string, string> named, string target, string? cell, string? finding, string? repairSaid, List<AccessLine> lines)
     {
-        lines.Add(new(AccessLineKind.Interaction, words?.Now ?? target, finding, target, cell));
+        lines.Add(new(AccessLineKind.Interaction, named(words?.Now ?? target), finding, target, cell));
         if (words is null) return;
         if (words.Repair.Length > 0 && words.Repair != repairSaid) lines.Add(new(AccessLineKind.Detail, words.Repair, finding));
         foreach (var n in words.Notes) lines.Add(new(AccessLineKind.Detail, n, finding));

@@ -26,12 +26,12 @@ public class AccessLinesTests
             foreach (var i in w.Impacts) all.UnionWith([i.Words!.Now, i.Words.Repair, .. i.Words.Notes]);
         }
         foreach (var x in j.Rows.Where(x => x.Words is not null)) all.UnionWith([x.Words!.Now, x.Words.Repair, .. x.Words.Notes]);
-        all.UnionWith(AccessObjects.NotLost(j).Values);
+        all.UnionWith(AccessObjects.NotLost(j, AccessNames.None).Values);
         all.UnionWith(j.NotSettledGroups.Select(g => g.Words.Text));
         all.UnionWith(j.NotSettledGroups.Select(g => AccessObjects.NotSettled(j, g, AccessNames.None)!));
         if (j.Words is { } v) all.UnionWith([v.Warnings, v.KeepAccess, v.NotSettled]);
         foreach (var one in j.CheckViews) all.UnionWith(Sentences(one));
-        if (r is not null) all.UnionWith([.. r.Warnings.Select(w => w.Words), .. r.Members.Select(AccessObjects.Rechecked)]);
+        if (r is not null) all.UnionWith([.. r.Warnings.Select(w => w.Words), .. r.Members.Select(m => AccessObjects.Rechecked(m, AccessNames.None))]);
         return all;
     }
 
@@ -45,6 +45,9 @@ public class AccessLinesTests
         var known = Sentences(saved.Join, recheck);
         known.UnionWith(saved.Receipts.Select(x => x.Why).OfType<string>());
         known.UnionWith([AccessLines.Heading, AccessLines.ShowAll]);
+        // the fixture's objects have no name in the game, so each interaction's sentence, which calls the object by its plugin, is followed by the object's own reference, without the plugin again
+        static string Line(AccessImpact i) { Assert.Contains($"an object from {i.Use.Target[7..]}", i.Words!.Now); return $"{i.Words.Now} (reference 00{i.Use.Target[..6]})"; }
+        known.UnionWith(saved.Join.CheckViews.Append(saved.Join).SelectMany(j => j.Warnings).SelectMany(w => w.Impacts).Select(Line));
         Assert.Empty(lines.Select(l => l.Text).Where(t => !known.Contains(t)));
         // and what a modder must see is there: each warning's title and repair, each interaction, the count, what is not settled
         var shown = lines.Select(l => l.Text).ToHashSet(StringComparer.Ordinal);
@@ -55,13 +58,13 @@ public class AccessLinesTests
             {
                 Assert.Contains(w.Words!.Title, shown);
                 Assert.Contains(w.Words.Repair, shown);
-                Assert.All(w.Impacts, i => Assert.Contains(lines, l => l.Text == i.Words!.Now && l.Target == i.Use.Target && l.Cell == i.Cell));
+                Assert.All(w.Impacts, i => Assert.Contains(lines, l => l.Text == Line(i) && l.Target == i.Use.Target && l.Cell == i.Cell));
             }
             Assert.Contains(j.Words!.Warnings, shown);
             Assert.All(j.NotSettledGroups, g => Assert.Contains(g.Words.Text, shown));
         }
         if (what == "npc") Assert.Contains(AccessSaved.PlayerSkipped, shown);
-        if (recheck is not null) Assert.All(recheck.Members, m => Assert.Contains(AccessObjects.Rechecked(m), shown));
+        if (recheck is not null) Assert.All(recheck.Members, m => Assert.Contains(AccessObjects.Rechecked(m, AccessNames.None), shown));
     }
 
     /// <summary>Two chairs of one name after a recheck: the app's lines hold no id in a sentence, and each chair's line ends with its own reference.</summary>
@@ -158,6 +161,35 @@ public class AccessLinesTests
             "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared. (reference 00000A02 in Chairs.esp)",
         ], Under(b));
         Assert.Equal(7, lines.Count);
+    }
+
+    /// <summary>Two blocked chairs that read the same are told apart by the reference a modder looks up in xEdit, in the scan's own warning as in a recheck of it; a chair whose sentence is enough has none.</summary>
+    [Fact]
+    public void Two_blocked_chairs_of_one_name_are_told_apart_in_the_warning_as_in_its_recheck()
+    {
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000A02:Chairs.esp"] = new("Noble Chair", null), ["000A03:Chairs.esp"] = new("Stool", null) });
+        var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        AccessCheckFile Of(params string[] lost) => AccessSaved.File(AccessCheckKind.NpcAccess, lost.Aggregate(new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()), (b, id) => b.Lost(ResultBuilder.Npc(id), new Rep([AccessSaved.Wall]))).Build());
+        var saved = AccessJoinStep.Make(Of("000A01", "000A02", "000A03"), player, [], names);
+        var view = AccessRows.Of(saved) with { Names = names };
+        List<string> Rows(string of) => AccessLines.Of(view, Nothing).Where(l => l.Kind == AccessLineKind.Interaction && l.Text.Contains(of, StringComparison.Ordinal)).Select(l => l.Text).ToList();
+        var chairs = Rows("Noble Chair"); string said = saved.Join.Warnings.SelectMany(w => w.Impacts).First(i => i.Use.Target == "000A01:Chairs.esp").Words!.Now;
+        Assert.Equal([said + " (reference 00000A01 in Chairs.esp)", said + " (reference 00000A02 in Chairs.esp)"], chairs);
+        Assert.DoesNotContain("reference", Assert.Single(Rows("Stool")));
+        var later = AccessJoinStep.Recheck(AccessJoinFile.Write(saved), Of("000A01", "000A02", "000A03"), player, names: names).Saved!.Recheck;
+        Assert.Equal(["(reference 00000A01 in Chairs.esp)", "(reference 00000A02 in Chairs.esp)"], later.Members.Where(m => m.Words.Contains("Noble Chair", StringComparison.Ordinal)).Select(m => AccessObjects.Rechecked(m, names)[(m.Words.Length + 1)..]));
+    }
+
+    /// <summary>An object that has no name in the game cannot be found by what is said of it, so its reference stands there with no other like it in the scan; its plugin is said once.</summary>
+    [Fact]
+    public void One_blocked_object_without_a_name_has_its_reference_with_no_other_like_it()
+    {
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null) });
+        var saved = AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).Lost(ResultBuilder.Npc("000A01"), new Rep([AccessSaved.Wall])).Build()),
+            AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped), [], names);
+        string said = Assert.Single(Assert.Single(saved.Join.Warnings).Impacts).Words!.Now;
+        Assert.Contains("an object from Chairs.esp", said);
+        Assert.Equal(said + " (reference 00000A01)", Assert.Single(AccessLines.Of(AccessRows.Of(saved) with { Names = names }, Nothing), l => l.Kind == AccessLineKind.Interaction).Text);
     }
 
     /// <summary>Two named NPCs at one chair, one or both missing from the later scan: each has a line of its own that says whose it is.</summary>

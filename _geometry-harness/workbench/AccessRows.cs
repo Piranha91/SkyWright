@@ -328,7 +328,8 @@ internal static class AccessRows
                          .ToDictionary(g => g.Key, g => (IReadOnlyList<AccessWarningRow>)g.Select(x => x.Row).ToList(), StringComparer.Ordinal);
         var inside = rows.Where(x => x.Finding.InsideOneMod is not null).Select(x => x.Row).ToList();
 
-        var said = AccessObjects.NotLost(r);
+        // the sentence alone: the line that shows it adds the reference, with the names of the results that are open
+        var said = r.NotLostWords.GroupBy(x => x.Use, AccessIdentity.Same).ToDictionary(g => g.Key, g => g.First().Words, AccessIdentity.Same);
         var notLost = r.NotLost.Select(u => new AccessNotLostRow(AccessIdentity.Use(u.Use), u.Use, u.Cell, u.Outcome.Kind, u.Outcome.Mod, u.Outcome.OtherMod)
                                             { Words = said.GetValueOrDefault(AccessIdentity.Use(u.Use)) })
                                .OrderBy(n => n.UseKey, StringComparer.Ordinal).ToList();

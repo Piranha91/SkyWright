@@ -49,6 +49,25 @@ public sealed class AccessNames
     /// a sentence (plan 13.209). Null for a key that is not one.</summary>
     public static string? Reference(string key) => InXEdit("reference", key);
 
+    // the first of the ids beside a sentence: its object's own
+    static readonly Regex ObjectId = new(@"^reference 00(?<id>[0-9A-F]{6}) in (?<plugin>.+?\.es[pml])(?=,|$)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    /// <summary>What a sentence or a name says of an object, and after it, set apart, what a modder finds the object by: the one place that puts the two together. Its plugin is said once: the reference leaves it out where the words already give it for this very object,
+    /// because its record has no name ("an object from Chairs.esp (reference 00000A01)") or because they name the plugin that added it (<paramref name="addedBy"/>: "Crate added by Boxes.esp (reference 00000B02)"). Another object or a room of that plugin in the same words is
+    /// no reason, and neither is a plugin that only changed the object.</summary>
+    /// <param name="reference"><see cref="Reference"/> of the object, or a list that begins with it; null: the words alone.</param>
+    /// <param name="addedBy">The plugin the words say added this object; null: they name none.</param>
+    public string WithReference(string words, string? reference, string? addedBy = null)
+    {
+        if (reference is null) return words;
+        if (ObjectId.Match(reference) is not { Success: true } m) return $"{words} ({reference})";
+        string plugin = m.Groups["plugin"].Value, itself = Object($"{m.Groups["id"].Value}:{plugin}");
+        bool Said(string of) => words.Contains(of, StringComparison.OrdinalIgnoreCase);
+        bool said = string.Equals(itself, Unnamed(AnObject, plugin), StringComparison.OrdinalIgnoreCase) && Said(itself)
+                 || string.Equals(addedBy?.Trim(), plugin, StringComparison.OrdinalIgnoreCase) && Said($"added by {plugin}");
+        return $"{words} ({(said ? $"reference 00{m.Groups["id"].Value}{reference[m.Length..]}" : reference)})";
+    }
+
     /// <summary>A package's id in the same form, "package 00000E01 in People.esp".</summary>
     public static string? Package(string key) => InXEdit("package", key);
 

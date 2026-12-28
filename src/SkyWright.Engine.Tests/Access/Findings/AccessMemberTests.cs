@@ -38,9 +38,9 @@ public class AccessMemberTests
         const string line = "Still blocked: NPCs' walk to Noble Chair in Dengeir's Hall is blocked.";
         // as a recheck was saved before it kept the warning and the reference: nothing in the words tells the two chairs apart
         var older = r with { Members = [.. r.Members.Select(m => m with { FindingId = null, Reference = null, Identity = m.Identity.Replace("CHAIRS.esp", "CHAIRS.ESP") })] }; Assert.Equal((4, 1), (older.Members.Count, older.Members.Count(m => m.Identity.Contains("CHAIRS.ESP", StringComparison.Ordinal))));
-        Assert.Equal([line, line], AccessObjects.Rechecked(older, null));
+        Assert.Equal([line, line], AccessObjects.Rechecked(older, null, AccessNames.None));
         // no whole identity: nothing shows that two lines are about one interaction, so each stays
-        Assert.Equal([line, line, line, line], AccessObjects.Rechecked(older with { Members = [.. older.Members.Select(m => m with { Identity = m.Identity.Replace("|", "/") })] }, null));
+        Assert.Equal([line, line, line, line], AccessObjects.Rechecked(older with { Members = [.. older.Members.Select(m => m with { Identity = m.Identity.Replace("|", "/") })] }, null, AccessNames.None));
     }
 
     /// <summary>A form key, or the six or eight digits of one.</summary>
