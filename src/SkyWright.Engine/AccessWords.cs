@@ -54,7 +54,7 @@ public sealed class AccessWords
     {
         UndoKind.NavmeshBackToBaseline => $"{Its(_names.Mod(u.Plugin))} navmesh edit",
         UndoKind.NavmeshRemoved => $"the navmesh added by {_names.Mod(u.Plugin)}",
-        UndoKind.ReferenceRemoved => $"{_names.Object(u.FormKey)} added by {_names.Mod(u.Plugin)}",
+        UndoKind.ReferenceRemoved => _names.NamedByPlugin(u.FormKey, u.Plugin) ? _names.Object(u.FormKey) : $"{_names.Object(u.FormKey)} added by {_names.Mod(u.Plugin)}",
         UndoKind.ReferencePutBack => $"{_names.Object(u.FormKey)} moved by {_names.Mod(u.Plugin)}",
         UndoKind.ReferenceRestored => $"{Its(_names.Mod(u.Plugin))} removal of {_names.Object(u.FormKey)}",
         UndoKind.EnableParentRestored => $"{Its(_names.Mod(u.Plugin))} change to when {_names.Object(u.FormKey)} is switched on",
@@ -537,7 +537,7 @@ public sealed class AccessWords
     /// <summary>A change as a noun, with its reference where the object has no name in the game or another of these has the same.</summary>
     string Named(RepairUnit u, IReadOnlyList<RepairUnit> beside) =>
         u.Kind == RepairUnitKind.PlacedReference && AccessNames.Reference(u.FormKey) is { } id
-        && (!_names.HasName(u.FormKey) || beside.Any(x => x.Identity != u.Identity && x.Kind == u.Kind && _names.Object(x.FormKey) == _names.Object(u.FormKey))) ? $"{Plain(u)} ({id})" : Change(u);
+        && (!_names.HasName(u.FormKey) || beside.Any(x => x.Identity != u.Identity && x.Kind == u.Kind && _names.Object(x.FormKey) == _names.Object(u.FormKey))) ? u.Undo == UndoKind.ReferenceRemoved ? _names.WithReference(Plain(u), id, u.Plugin) : $"{Plain(u)} ({id})" : Change(u);
 
     /// <summary>"removing A and B together", with the word for what each change was.</summary>
     static string Undoing(IReadOnlyList<RepairUnit> units, Func<RepairUnit, string> name) =>

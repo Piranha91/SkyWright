@@ -78,7 +78,7 @@ public class AccessLinesTests
         var later = AccessJoinStep.Recheck(AccessJoinFile.Write(saved), Later(b => b.Accessible(ResultBuilder.Npc("000A01"))), player, names: names).Saved!.Recheck;
         var view = AccessRows.Of(saved); int before = AccessLines.Of(view, Nothing).Count;
         Assert.Equal([
-            "An object from Wall.esp added by Wall.esp may still block 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is not settled. "
+            "An object from Wall.esp may still block 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is not settled. "
               + "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.",
             "NPCs can walk to Noble Chair in Great Hall again. (reference 00000A01 in Chairs.esp)",
             "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared. (reference 00000A02 in Chairs.esp)",
@@ -100,9 +100,9 @@ public class AccessLinesTests
         var lines = AccessLines.Of(view with { Recheck = recheck }, Nothing).Skip(before).ToList();
         string Id(RepairUnit u) => Assert.Single(saved.Join.Warnings, w => w.Units.Any(x => x.Identity == u.Identity)).FindingId;
         const string none = "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.", blocked = "Still blocked: NPCs' walk to Noble Chair in Great Hall is blocked.";
-        string[] wall = ["An object from Wall.esp added by Wall.esp may still block these interactions. None of the 4 interactions is settled. The later scan has no result for 4 objects named Noble Chair in Great Hall. Whether the approaches are clear is still open.",
+        string[] wall = ["An object from Wall.esp may still block these interactions. None of the 4 interactions is settled. The later scan has no result for 4 objects named Noble Chair in Great Hall. Whether the approaches are clear is still open.",
                          none + " (reference 00000A01 in Chairs.esp)", none + " (reference 00000A02 in Chairs.esp)", none + " (reference 00000A03 in Chairs.esp)", none + " (reference 00000A04 in Chairs.esp)"],
-                 box = ["An object from Boxes.esp added by Boxes.esp still blocks 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is still blocked. " + blocked,
+                 box = ["An object from Boxes.esp still blocks 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is still blocked. " + blocked,
                         blocked + " (reference 00000A05 in Chairs.esp)", "NPCs can walk to Noble Chair in Great Hall again. (reference 00000A06 in Chairs.esp)"];
         Assert.Equal(lines[0].Text == wall[0] ? [.. wall, .. box] : [.. box, .. wall], lines.Select(l => l.Text));
         Assert.Equal(wall, lines.Where(l => l.Finding == Id(AccessSaved.Wall)).Select(l => l.Text)); Assert.Equal(box, lines.Where(l => l.Finding == Id(AccessSaved.BoxA)).Select(l => l.Text));
@@ -147,17 +147,17 @@ public class AccessLinesTests
         var view = AccessRows.Of(saved); int before = AccessLines.Of(view, Nothing).Count; var lines = AccessLines.Of(view with { Recheck = recheck }, Nothing).Skip(before).ToList();
         string[] Under(RepairUnit u) { string id = Assert.Single(saved.Join.Warnings, w => w.Units.Any(x => x.Identity == u.Identity)).FindingId; return [.. lines.Where(l => l.Finding == id).Select(l => l.Text)]; }
         Assert.Equal([
-            "An object from Wall.esp added by Wall.esp still blocks 1 of these 2 interactions and may still block 1 more. Of 2 interactions, 1 is still blocked and 1 is not settled. "
+            "An object from Wall.esp still blocks 1 of these 2 interactions and may still block 1 more. Of 2 interactions, 1 is still blocked and 1 is not settled. "
               + "Still blocked: NPCs' walk to Noble Chair in Great Hall is blocked. The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.",
             "Still blocked: NPCs' walk to Noble Chair in Great Hall is blocked. (reference 00000A01 in Chairs.esp)",
             "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared. (reference 00000A02 in Chairs.esp)",
         ], Under(wall));
         Assert.Equal([
-            "An object from Boxes.esp added by Boxes.esp no longer blocks this interaction. The earlier change no longer blocks Noble Chair in Great Hall, but another one does: NPCs' walk to Noble Chair in Great Hall is blocked.",
+            "An object from Boxes.esp no longer blocks this interaction. The earlier change no longer blocks Noble Chair in Great Hall, but another one does: NPCs' walk to Noble Chair in Great Hall is blocked.",
             "The earlier change no longer blocks Noble Chair in Great Hall, but another one does: NPCs' walk to Noble Chair in Great Hall is blocked. (reference 00000A01 in Chairs.esp)",
         ], Under(a));
         Assert.Equal([
-            "An object from Crates.esp added by Crates.esp may still block this interaction. The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.",
+            "An object from Crates.esp may still block this interaction. The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared.",
             "The later scan holds no result for Noble Chair in Great Hall, which does not show that its approach was cleared. (reference 00000A02 in Chairs.esp)",
         ], Under(b));
         Assert.Equal(7, lines.Count);
@@ -222,7 +222,7 @@ public class AccessLinesTests
                 "Sven can walk to Noble Chair in Great Hall again.")]
     public void A_recheck_of_two_npcs_at_one_chair_has_a_line_for_each(bool both, string counted, string sven)
     {
-        const string wall = "An object from Wall.esp added by Wall.esp may still block ";
+        const string wall = "An object from Wall.esp may still block ";
         AccessUse l = ResultBuilder.Npc("000A01") with { ActorOrClass = "000E01:Skyrim.esm" }, s = l with { ActorOrClass = "000E02:Skyrim.esm" };
         var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null), ["000A01:Chairs.esp"] = new("Noble Chair", null), ["000E01:Skyrim.esm"] = new("Lydia", null), ["000E02:Skyrim.esm"] = new("Sven", null) });
         var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);

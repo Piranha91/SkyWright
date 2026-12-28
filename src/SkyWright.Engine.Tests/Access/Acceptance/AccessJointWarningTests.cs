@@ -31,7 +31,7 @@ public class AccessJointWarningTests
     sealed record Alcoves(AccessCheckResult Before, AccessCheckResult After, string Fix, string[] Chairs, string[] Boxes)
     {
         public string Chair => $"an object from {Plugin(Chairs[0])} in a room from {Plugin(Chairs[0])}";
-        public string Box(int i) => $"an object from {Plugin(Boxes[i])} added by {Plugin(Boxes[i])} ({AccessNames.Reference(Boxes[i])})";
+        public string Box(int i) => $"an object from {Plugin(Boxes[i])} (reference 00{Boxes[i][..6]})";
         static string Plugin(string key) => key[(key.IndexOf(':') + 1)..];
         public (AccessRecheckResult All, WarningRecheck Warning, KeyValuePair<string, RowStatus> Row) Of(int chair, Action<JsonObject>? edit = null)
         {
@@ -231,7 +231,7 @@ public class AccessJointWarningTests
         {
             ["000C01:Chairs.esp"] = new("Dengeir's Hall", null), [Chair.Target] = new("Noble Chair", null), [Crate.FormKey] = new("Crate", null), [Barrel.FormKey] = new("Crate", null),
         });
-        Assert.StartsWith($"The way to {At} is still blocked. Removing Crate added by BoxA.esp (reference 00000B02 in BoxA.esp) and Crate added by BoxB.esp (reference 00000B03 in BoxB.esp) together opens it. ",
+        Assert.StartsWith($"The way to {At} is still blocked. Removing Crate added by BoxA.esp (reference 00000B02) and Crate added by BoxB.esp (reference 00000B03) together opens it. ",
                           One(Pair(), names).Words, StringComparison.Ordinal);
     }
 

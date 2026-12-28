@@ -45,6 +45,10 @@ public sealed class AccessNames
     /// <summary>Whether the record has a name in the game.</summary>
     public bool HasName(string key) => _records.TryGetValue(key.Trim(), out var r) && !string.IsNullOrWhiteSpace(r.Name);
 
+    /// <summary>Whether the words for this very object already give the plugin that added it, because its record has neither a name nor an editor id: "an object from Chairs.esp".</summary>
+    public bool NamedByPlugin(string key, string plugin) => key.IndexOf(':') is > 0 and var colon && string.Equals(key[(colon + 1)..].Trim(), plugin.Trim(), StringComparison.OrdinalIgnoreCase)
+        && !HasName(key) && !(_records.TryGetValue(key.Trim(), out var r) && !string.IsNullOrWhiteSpace(r.EditorId));
+
     /// <summary>A placed object's id as a modder looks it up in xEdit, "reference 00000A01 in Chairs.esp": a field of its own, never part of
     /// a sentence (plan 13.209). Null for a key that is not one.</summary>
     public static string? Reference(string key) => InXEdit("reference", key);
@@ -64,7 +68,7 @@ public sealed class AccessNames
         string plugin = m.Groups["plugin"].Value, itself = Object($"{m.Groups["id"].Value}:{plugin}");
         bool Said(string of) => words.Contains(of, StringComparison.OrdinalIgnoreCase);
         bool said = string.Equals(itself, Unnamed(AnObject, plugin), StringComparison.OrdinalIgnoreCase) && Said(itself)
-                 || string.Equals(addedBy?.Trim(), plugin, StringComparison.OrdinalIgnoreCase) && Said($"added by {plugin}");
+                 || string.Equals(addedBy?.Trim(), plugin, StringComparison.OrdinalIgnoreCase) && string.Equals(Mod(plugin), plugin, StringComparison.OrdinalIgnoreCase);
         return $"{words} ({(said ? $"reference 00{m.Groups["id"].Value}{reference[m.Length..]}" : reference)})";
     }
 
