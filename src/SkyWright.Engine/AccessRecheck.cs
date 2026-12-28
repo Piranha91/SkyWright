@@ -94,7 +94,7 @@ public static class AccessRecheck
             };
             // why nothing was measured where the check gave no later result is said once, in the check's words
             members[row.Identity] = new(row.Identity, state, words.Member(row, check is null && row.LikelyOnly is null ? status with { UseWhy = null } : status, state, now is { Outcome.Kind: not (AccessOutcomeKind.NotAssessed or AccessOutcomeKind.Accessible) } ? now.Outcome : null,
-                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other, sayWho.Contains(useKey))) { Reference = handles.GetValueOrDefault(useKey), FindingId = row.FindingId };
+                                                                         notUsed.GetValueOrDefault(row.Use.Kind), other, sayWho.Contains(useKey), now?.Outcome.Reason)) { Reference = handles.GetValueOrDefault(useKey), FindingId = row.FindingId };
         }
 
         var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words, sayWho, u => (afterUses.GetValueOrDefault(u), repairs.GetValueOrDefault(u)),

@@ -231,6 +231,32 @@ public class AccessWordsTests
         Assert.Equal("6 interactions could not be settled, for 2 reasons listed with them.", j.Words!.NotSettled);
     }
 
+    /// <summary>What is said of a chair behind a cupboard on the way of <paramref name="who"/>, as the group of uses not settled says it.</summary>
+    static string BehindTheCupboard(string who) =>
+        Assert.Single(Join(Open(Npcs(), "000A01", NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", "000B09:Walls.esp"), ("mod", "Walls.esp"), ("depth", "65"), ("target", "NobleChair01 (000A01:Chairs.esp)"), ("actor", who)))).NotSettledGroups).Words.Text;
+
+    /// <summary>An NPC the load order gives neither a name nor an editor id is an NPC, alone or among others; an object without either stays an object, and one with a name or an editor id reads as it did.</summary>
+    [Theory]
+    [InlineData("000801:CbaMaster.esm", "an NPC from CbaMaster.esm")]
+    [InlineData("000801:CbaMaster.esm (000801:CbaMaster.esm)", "an NPC from CbaMaster.esm")]
+    [InlineData("000801:CbaMaster.esm, Guard01 (000802:People.esp) or 000803:Walls.esp", "an NPC from CbaMaster.esm, Guard01 or an NPC from More Walls")]
+    [InlineData("000E01:Skyrim.esm", "Lydia")]
+    [InlineData("HousecarlWhiterun (000E01:Skyrim.esm)", "Lydia")]
+    [InlineData("Guard01 (000802:People.esp)", "Guard01")]
+    public void An_npc_without_a_name_or_an_editor_id_is_called_an_npc(string who, string said)
+    {
+        string text = BehindTheCupboard(who);
+        Assert.Contains($"Whether it stops {said} depends on how the game moves a body of that race and sex", text);
+        Assert.Contains("an object from More Walls from Walls.esp", text);
+    }
+
+    [Fact]
+    public void An_npc_without_a_name_begins_its_sentence_with_a_capital()
+    {
+        var j = Join(Open(Npcs(), "000A01", NotAssessedReason.Of(NotAssessedCode.NpcNotThereAtLoad, ("actor", "00082F:bow.esl"), ("start", "WhiterunDragonsreach"), ("target", "NobleChair01 (000A01:Chairs.esp)"))));
+        Assert.Equal("An NPC from bow.esl is placed in WhiterunDragonsreach and is switched off there when the room loads, so there is no walk to Noble Chair to measure yet.", Assert.Single(j.NotSettledGroups).Words.Established);
+    }
+
     // ---- names (13.116 ruling 1) ----
 
     static readonly Regex RawKey = new(@"[0-9A-Fa-f]{6}:[^|]+\.es[pml]", RegexOptions.CultureInvariant);

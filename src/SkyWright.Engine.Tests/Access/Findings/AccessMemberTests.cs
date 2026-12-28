@@ -88,6 +88,16 @@ public class AccessMemberTests
         Assert.DoesNotContain("gives no reason", m.Words);
     }
 
+    /// <summary>A recheck gives the later scan's reason in full: an NPC of it with neither a name nor an editor id is an NPC there too.</summary>
+    [Fact]
+    public void The_later_scans_reason_calls_an_npc_without_a_name_an_npc()
+    {
+        var why = NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", "000B09:Walls.esp"), ("mod", "Walls.esp"), ("depth", "65"), ("target", "NobleChair01 (000A01:Chairs.esp)"), ("actor", "000801:CbaMaster.esm"));
+        var (m, _, _) = Recheck(Npcs().Add(Chair, new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.OnTheWay, why), []).Accessible(Bench));
+        Assert.Contains("An object from More Walls from Walls.esp, about 65 units deep, stands across", m.Words);
+        Assert.Contains("Whether it stops an NPC from CbaMaster.esm depends on how the game moves a body of that race and sex", m.Words);
+    }
+
     [Fact]
     public void Missing_from_the_later_scan_proves_nothing()
     {

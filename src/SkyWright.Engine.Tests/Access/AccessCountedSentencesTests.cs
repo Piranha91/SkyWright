@@ -34,7 +34,7 @@ public class AccessCountedSentencesTests
     }
 
     [Theory]
-    [InlineData(NotAssessedCode.EntrySideSenseUnmeasured, "Chair lets a sitter in from the sides its entry flags name (Somesides).", "These 2 objects let a sitter in from the sides their entry flags name (Somesides).")]
+    [InlineData(NotAssessedCode.EntrySideSenseUnmeasured, "Chair has entry flags for the sides an NPC approaches from (Somesides).", "These 2 objects have entry flags for the sides an NPC approaches from (Somesides).")]
     [InlineData(NotAssessedCode.NpcUsePointOffWalkingGround, "Chair stands at a spot with no navmesh near its height, in Someplace.", "These 2 objects stand at spots with no navmesh near their height, in Someplace.")]
     [InlineData(NotAssessedCode.OutdoorTarget, "Chair stands outdoors in Someplace, and outdoors this scan follows only the approach to load doors.", "These 2 objects stand outdoors in Someplace, and outdoors this scan follows only the approach to load doors.")]
     [InlineData(NotAssessedCode.ReservationUnmeasured, "Chair is claimed by an NPC, who can no longer reach it in this load order.", "These 2 objects are claimed by an NPC, who can no longer reach them in this load order.")]
@@ -81,13 +81,38 @@ public class AccessCountedSentencesTests
         Assert.Null(AccessWording.Problem(r.Words));
         Assert.Equal(sentence, NotAssessedReason.FromSaved(code.ToString(), r.Parts).Sentence);
         // a result saved before this still reads, in the words it was given
-        Assert.Contains(target == "Bedroll" && code == NotAssessedCode.EntrySideSenseUnmeasured ? "a sitter" : "", NotAssessedReason.Of(code, [.. parts.Where(p => p.Item1 != "furniture")]).Sentence, StringComparison.Ordinal);
+        Assert.Contains(target == "Bedroll" && code == NotAssessedCode.EntrySideSenseUnmeasured ? "the sides an NPC approaches from" : "", NotAssessedReason.Of(code, [.. parts.Where(p => p.Item1 != "furniture")]).Sentence, StringComparison.Ordinal);
+    }
+
+    const string Flags = "Whether those are the sides the game uses depends on which side of ";
+
+    /// <summary>A cooking pot, a forge and a bench carry the same facts in a scan, so one sentence is said of them, and it calls none of them a seat.</summary>
+    [Theory]
+    [InlineData("CraftingCookingPotSm", "Behind", "CraftingCookingPotSm has entry flags for the sides an NPC approaches from (Behind). " + Flags + "the object the game reads each flag as.")]
+    [InlineData("FarmTableBench01", "Behind", "FarmTableBench01 has entry flags for the sides an NPC approaches from (Behind). " + Flags + "the object the game reads each flag as.")]
+    [InlineData("these 233 objects", "Behind", "These 233 objects have entry flags for the sides an NPC approaches from (Behind). " + Flags + "each object the game reads each flag as.")]
+    public void What_an_npc_works_at_is_not_called_a_seat(string target, string sides, string sentence)
+    {
+        var r = NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, ("target", target), ("sides", sides));
+        Assert.Equal(sentence, r.Sentence);
+        Assert.Null(AccessWording.Problem(r.Words));
+    }
+
+    /// <summary>The same of the reason why no way to it was shown: a forge is no seat, and a bed is still a bed.</summary>
+    [Theory]
+    [InlineData("CraftingBlacksmithForge", false, "it is not known which side an NPC approaches from")]
+    [InlineData("CommonBed01R", true, "it is not known which side of the bed an NPC gets in from")]
+    public void A_way_not_shown_to_lead_to_a_work_object_does_not_call_it_a_seat(string target, bool bed, string because)
+    {
+        var r = NotAssessedReason.Of(NotAssessedCode.NpcHeadRoomUnmeasured, ("object", "Beam"), ("mod", "B.esp"), ("height", "130"), ("actor", "Lydia"), ("target", target), ("starter", "Lydia"),
+                                     (NotAssessedReason.ChosenPart, nameof(AccessNpcGround.HeadRoomChoice.AtStart)), ("link", bed ? NotAssessedReason.LinkBedSideUnknown : NotAssessedReason.LinkSideUnknown));
+        Assert.Contains($"This check could not show that the way from there leads to {target}, because {because}.", r.Sentence, StringComparison.Ordinal);
     }
 
     [Fact]
     public void A_name_keeps_its_own_spelling_at_the_start()
     {
-        Assert.StartsWith("dunChair lets", Of(NotAssessedCode.EntrySideSenseUnmeasured, "dunChair").Sentence, StringComparison.Ordinal);
+        Assert.StartsWith("dunChair has", Of(NotAssessedCode.EntrySideSenseUnmeasured, "dunChair").Sentence, StringComparison.Ordinal);
         Assert.StartsWith("An NPC starts at", Of(NotAssessedCode.NpcStartObstructed, "Chair").Sentence, StringComparison.Ordinal);
     }
 }

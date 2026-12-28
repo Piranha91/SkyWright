@@ -81,14 +81,14 @@ public sealed class AccessNames
         return colon < 1 ? null : $"{what} {key[..colon].Trim().ToUpperInvariant().PadLeft(8, '0')} in {key[(colon + 1)..].Trim()}";
     }
 
-    const string AnObject = "an object", ARoom = "a room";
+    const string AnObject = "an object", ARoom = "a room", AnNpc = "an NPC";
 
     /// <summary>What a record without a name or an editor id is called.</summary>
     static string Unnamed(string what, string mod) => $"{what} from {mod}";
 
     public string Object(string key) => Of(key, AnObject);
     public string Place(string key) => Of(key, ARoom);
-    public string Actor(string key) => Of(key, "an NPC");
+    public string Actor(string key) => Of(key, AnNpc);
 
     /// <summary>The mod as a modder knows it: its name, or the plugin's file name.</summary>
     public string Mod(string plugin) => _mods.TryGetValue(plugin.Trim(), out var m) && !string.IsNullOrWhiteSpace(m) ? m : plugin.Trim();
@@ -107,17 +107,27 @@ public sealed class AccessNames
     const string Key = @"[0-9A-Fa-f]{6}:[^:|\r\n]+?\.es[pml]";
     static readonly Regex KeyAndKey = new($@"(?<key>{Key}) \(\k<key>\)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex IdAndKey = new($@"(?<id>[^\s()]+) \((?<key>{Key})\)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    // an NPC of the check's list of them ("A, B or C") with nothing but its key; the key of a faction or a levelled list has words before it
+    static readonly Regex AloneInAList = new($@"(?<=^|, | or )(?<key>{Key})(?: \(\k<key>\))?(?=$|, | or )", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex BareKey = new($@"(?<key>{Key})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex TheLab = new(@"\b(?<i>[Ii])n the lab\b", RegexOptions.CultureInvariant);
 
     /// <summary>A check's own sentence as a modder reads it: "editor id (form key)" becomes the record's name, or the editor id
     /// where it has none; a form key alone becomes the name or the plugin that adds it; "the lab" is SkyWright's test game
     /// (plan 13.116 rulings 1 and 2).</summary>
-    public string Plain(string text)
+    public string Plain(string text) => Plain(text, null);
+
+    /// <summary>A reason's sentence as a modder reads it.</summary>
+    public string Plain(NotAssessedReason why) => Plain(why.Sentence, why);
+
+    /// <summary>As <see cref="Plain(string)"/>, for a text about <paramref name="why"/> or about a use by <paramref name="actor"/>: an NPC whose key stands alone there is called an NPC from the plugin that adds it, and no object.</summary>
+    public string Plain(string text, NotAssessedReason? why, string? actor = null)
     {
+        var npcs = (why?.Parts.GetValueOrDefault("actor") is { } said ? AloneInAList.Matches(said).Select(m => m.Groups["key"].Value) : []).Concat(actor is not null && !AccessActors.IsToken(actor) ? [actor.Trim()] : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         text = KeyAndKey.Replace(text, m => m.Groups["key"].Value);
         text = IdAndKey.Replace(text, m => _records.TryGetValue(m.Groups["key"].Value, out var r) && !string.IsNullOrWhiteSpace(r.Name) ? r.Name.Trim() : m.Groups["id"].Value);
-        text = BareKey.Replace(text, m => Object(m.Groups["key"].Value));
+        text = BareKey.Replace(text, m => !npcs.Contains(m.Groups["key"].Value) ? Object(m.Groups["key"].Value)
+            : Actor(m.Groups["key"].Value) is var npc && m.Index == 0 && npc.StartsWith(Unnamed(AnNpc, ""), StringComparison.Ordinal) ? "An" + npc[2..] : npc);
         return TheLab.Replace(text, m => m.Groups["i"].Value + "n SkyWright's test game");
     }
 }

@@ -2284,7 +2284,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
                     return NotAssessedReason.Of(NotAssessedCode.NpcDeepTopUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin), ("height", Num(high)), ("target", targetName));
             }
         // plan 13.39 (2): the strict reach ends where only a solid the generous body walks under stops it
-        if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, Scored(), OverTheUse, seatRef) is { } edge) return HeadRoomWhy(g, view, (edge.Owner, edge.Height), edge.By, actor, targetName);
+        if (strictNow.Count > 0 && g.HeadRoomAtEdge(strictNow, Scored(), OverTheUse, seatRef) is { } edge)
+            // head room from where no way on is shown says less than an object that stands across the whole of the only way: that one is said first, where there is one
+            return edge.By == AccessNpcGround.HeadRoomChoice.NoRouteShown && ClosedWay(g, view, strictNow, Scored(), seatRef, targetName, actor, standing: true) is { } shut
+                ? shut : HeadRoomWhy(g, view, (edge.Owner, edge.Height), edge.By, actor, targetName);
         // what hangs too low over the body where it stands to enter the use, or on from any ground at the use the walk gets to
         IEnumerable<(int Owner, float Height)> OverTheUse() => stands.SelectMany(a => g.HeadRoomOn(a.Edge, a.Stand, seatRef).Concat(g.HeadRoomOn(a.Stand, new Vector3(a.Marker.X, a.Marker.Y, a.Stand.Z), seatRef))
             .Concat((point is not null ? Scored() : GroundAt(g, a)).Where(strictNow.Contains).SelectMany(k => g.HeadRoomOn(g.Samples[k].P, a.Stand, seatRef))));
@@ -2332,12 +2335,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     }
 
     /// <summary>The one solid the calibration does not settle that closes the whole way from a strict reach to every place of
-    /// <paramref name="goal"/>, with how deep it is along the way; null where no single one does.</summary>
-    NotAssessedReason? ClosedWay(AccessNpcGround g, IAccessArmView view, IReadOnlySet<int> strictNow, HashSet<int> goal, int seatRef, string targetName, string actor)
+    /// <paramref name="goal"/>, with how deep it is along the way; null where no single one does. <paramref name="standing"/>: only by what of it stands in the way, not by what hangs over it.</summary>
+    NotAssessedReason? ClosedWay(AccessNpcGround g, IAccessArmView view, IReadOnlySet<int> strictNow, HashSet<int> goal, int seatRef, string targetName, string actor, bool standing = false)
     {
         if (strictNow.Count == 0 || !AccessNpcGround.MayCutOff(strictNow, goal) || g.CutsOff(-1, strictNow, goal)) return null;
         foreach (var w in g.FrontierSolids(strictNow, AccessPass.Strict, seatRef))
-            if (g.WallFor(w) != AccessWalkAnswer.Blocked && g.DepthAcrossWay(w) is { } depth && g.CutsOff(w, strictNow, goal))
+            if (g.WallFor(w) != AccessWalkAnswer.Blocked && g.DepthAcrossWay(w) is { } depth && g.CutsOff(w, strictNow, goal) && (!standing || g.CutsOff(w, strictNow, goal, standing)))
                 return NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
                     ("depth", Num(depth)), ("target", targetName), ("actor", _walkers ?? actor));
         return null;
