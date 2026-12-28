@@ -186,6 +186,52 @@ public class AccessCountsTests
         Assert.Equal((AccessJoinFile.Damaged, true), (read!.Refusal, read.Saved is null));
     }
 
+    /// <summary>Two reasons this version does not know are counted as one, so their counts are added while the file is read: too large together, they are damage as well.</summary>
+    [Theory]
+    [InlineData("coverage", false)] [InlineData("coverage", true)] [InlineData("totals", false)] [InlineData("totals", true)]
+    public void Counts_of_two_unknown_reasons_too_large_to_add_up_are_refused_as_damage(string where, bool inView)
+    {
+        var saved = TwoOpen(); var code = saved.Join.NotSettled[0].Outcome.Reason!.Code; var node = JsonNode.Parse(AccessJoinFile.Write(saved))!; var join = node["join"]!;
+        join["npcCoverage"] = new JsonArray(new JsonObject { ["population"] = "hall", ["judged"] = 1, ["notAssessed"] = new JsonObject { [code.ToString()] = 2 }, ["setAside"] = new JsonObject() });
+        if (inView) join["checkViews"] = new JsonArray(join.DeepClone());
+        // with counts that add up, the counts this case spoils are read from where it spoils them
+        var good = AccessJoinFile.Read(node.ToJsonString()); Assert.Null(good.Refusal); var part = inView ? Assert.Single(good.Saved!.Join.CheckViews) : good.Saved!.Join;
+        Assert.Equal([KeyValuePair.Create(code, 2)], Assert.Single(part.NpcCoverage).NotAssessed); Assert.Equal([KeyValuePair.Create(code, 2)], part.Totals.NotAssessed);
+        var held = inView ? join["checkViews"]![0]! : join;
+        (where == "coverage" ? held["npcCoverage"]![0]! : held["totals"]!)["notAssessed"] = new JsonObject { ["AReasonOfAnotherVersion"] = int.MaxValue, ["AnotherSuchReason"] = 1 };
+        AccessJoinRead? read = null;
+        Assert.Null(Record.Exception(() => read = AccessJoinFile.Read(node.ToJsonString())));
+        Assert.Equal((AccessJoinFile.Damaged, true), (read!.Refusal, read.Saved is null));
+    }
+
+    /// <summary>A check's own result whose counts are too large to add up is a result that could not be read: the join step says so in its one sentence and goes on with the other check. Counts that can be added up are recounted from the uses.</summary>
+    [Theory]
+    [InlineData("two reasons", 0, "SearchLimit", "NpcWallUnmeasured", 0)]
+    [InlineData("judged and a reason", int.MaxValue, "SearchLimit", null, 0)]
+    [InlineData("two unknown reasons", 0, "AReasonOfAnotherVersion", "AnotherSuchReason", 0)]
+    [InlineData("a sum that comes round to the number of uses", int.MaxValue, "SearchLimit", null, int.MaxValue)]
+    [InlineData("valid", 1, null, null, 0)]
+    public void The_join_step_refuses_a_checks_result_whose_counts_are_too_large_to_add_up(string which, int judged, string? huge, string? one, int setAside)
+    {
+        var config = Cfg("aaaa") with { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Walls", ["Wall.esp"], [])) };
+        var node = JsonNode.Parse(AccessJson.Write(new ResultBuilder(AccessCheckKind.NpcAccess, config).NotAssessedAt(Npc("000A01"), AccessStep.WalkingGroundAtUsePoint).NotAssessedAt(Npc("000A02"), AccessStep.WalkingGroundAtUsePoint).Accessible(Npc("000A03")).Build()))!;
+        bool valid = which == "valid"; var counts = new JsonObject();
+        if (valid) counts["AReasonOfAnotherVersion"] = 2;
+        else if (one is null) counts[huge!] = setAside == 0 ? 1 : 5; else { counts[huge!] = int.MaxValue; counts[one] = 1; }
+        node["coverage"] = new JsonArray(new JsonObject { ["population"] = "hall", ["judged"] = judged, ["notAssessed"] = counts, ["setAside"] = setAside == 0 ? new JsonObject() : new JsonObject { ["Mannequin"] = setAside } });
+        AccessCheckFile File(AccessCheckKind kind, string text) => new(kind, AccessProgramState.Ran, AccessArms.Combined, "inputs-1") { ReceiptId = "r", Program = "p", ProgramSha256 = "11", ResultPath = "npc-access.json", ResultSha256 = "aa", ResultText = text };
+        AccessJoinSaved? made = null;
+        Assert.Null(Record.Exception(() => made = AccessJoinStep.Make(File(AccessCheckKind.NpcAccess, node.ToJsonString()), File(AccessCheckKind.PlayerAccess, AccessJson.Write(new ResultBuilder(AccessCheckKind.PlayerAccess, config).Accessible(Player("000A01")).Build())), [])));
+        var npc = Assert.Single(made!.Receipts, r => r.Kind == AccessCheckKind.NpcAccess);
+        if (valid)
+        {
+            Assert.Equal((AccessProgramState.Ran, null), (npc.State, npc.Why)); Assert.Equal(2, made.Join.NotSettled.Count);
+            Assert.Equal([KeyValuePair.Create(made.Join.NotSettled[0].Outcome.Reason!.Code, 2)], Assert.Single(made.Join.NpcCoverage).NotAssessed); return;
+        }
+        Assert.Equal((AccessProgramState.Failed, "The NPC check's result file npc-access.json could not be read as an access result, so its uses are not in this view."), (npc.State, npc.Why));
+        Assert.Empty(made.Join.NotSettled); Assert.Equal(AccessProgramState.Ran, Assert.Single(made.Receipts, r => r.Kind == AccessCheckKind.PlayerAccess).State);
+    }
+
     /// <summary>Two results that were not joined: each side's counts follow its own uses.</summary>
     [Fact]
     public void An_older_refused_joins_views_each_keep_their_own_counts()

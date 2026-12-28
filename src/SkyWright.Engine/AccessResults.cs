@@ -302,13 +302,17 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
                                        IReadOnlyList<AccessRow> BaseAnswers)
 {
     /// <summary>This result with its counts of reasons taken from its uses as they are read now. An older reason can be read under another code, and which one depends on the values saved with it, so the saved count alone cannot tell.
-    /// Where the line does not account for every use here (a part of a result, or several checks joined), its counts stay as saved.</summary>
+    /// Where the line does not account for every use here (a part of a result, or several checks joined), its counts stay as saved. Counts too large to add up, which no scan wrote, are refused as damage.</summary>
     internal AccessCheckResult Counted()
     {
-        if (Coverage is not [var line] || line.Judged + line.NotAssessed.Values.Sum() + line.SetAside.Values.Sum() != Uses.Count) return this;
+        if (Coverage is not [var line]) return this;
+        int open, all;
+        try { open = line.NotAssessed.Values.Sum(); all = checked(line.Judged + open + line.SetAside.Values.Sum()); }
+        catch (OverflowException) { throw new System.Text.Json.JsonException("The saved access result's counts of uses are too large to add up."); }
+        if (all != Uses.Count) return this;
         var now = Uses.Where(u => u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
         bool same = now.Count == line.NotAssessed.Count && now.All(p => line.NotAssessed.GetValueOrDefault(p.Key) == p.Value);
-        return same || now.Values.Sum() != line.NotAssessed.Values.Sum() ? this : this with { Coverage = [line with { NotAssessed = now }] };
+        return same || now.Values.Sum() != open ? this : this with { Coverage = [line with { NotAssessed = now }] };
     }
 
     /// <summary>The saved measurement table every repair, worked-together and needed proof of this result refers to by id.</summary>
