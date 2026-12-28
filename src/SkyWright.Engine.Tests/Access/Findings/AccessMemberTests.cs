@@ -83,7 +83,7 @@ public class AccessMemberTests
     {
         var (m, _, _) = Recheck(Npcs().NotAssessedAt(Chair, AccessStep.WalkingGroundAtUsePoint).Accessible(Bench));
         Assert.Equal(AccessMemberState.NotMeasured, m.State);
-        Assert.StartsWith("Noble Chair in Dengeir's Hall was not measured to the end this time. ", m.Words);
+        Assert.StartsWith("The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. ", m.Words);
         Assert.Contains("now has a break at ", m.Words);
         Assert.DoesNotContain("gives no reason", m.Words);
     }
@@ -135,8 +135,8 @@ public class AccessMemberTests
                 "Noble Chair in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the chair.")]
     [InlineData(true, "saved", "1 no longer there to use in the same way: Noble Chair in Dengeir's Hall for NPCs.",
                 "Noble Chair in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the chair. Which change had closed its way was never confirmed.")]
-    [InlineData(false, "saved without proof", "Narrow Halls' navmesh edit may still block this interaction. Noble Chair in Dengeir's Hall was not measured to the end this time. This run's own answer for the use holds no result that can be read.",
-                "Noble Chair in Dengeir's Hall was not measured to the end this time. This run's own answer for the use holds no result that can be read.")]
+    [InlineData(false, "saved without proof", "Narrow Halls' navmesh edit may still block this interaction. The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. This run's own answer for the use holds no result that can be read.",
+                "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. This run's own answer for the use holds no result that can be read.")]
     [InlineData(true, "saved without proof", "1 not known whether still lost: Noble Chair in Dengeir's Hall for NPCs.",
                 "Noble Chair in Dengeir's Hall: Whether it is still lost is not known: This run's own answer for the use holds no result that can be read.")]
     public void A_chair_that_is_gone_with_proof_is_counted_so_whether_its_cause_was_proved_or_only_likely(bool likely, string how, string warning, string member)
@@ -300,7 +300,7 @@ public class AccessMemberTests
         var own = Assert.Single(before.Rows) with { Status = new RowStatus(CauseStatus.NotMeasured, UseStatus.NotMeasured, refused) };
         var r = AccessRecheck.Of(before, Npcs().Accessible(Bench).Build([own]), null, AccessWordsTests.Names); var m = Assert.Single(r.Members);
         Assert.Null(r.Refusal); Assert.Equal(own.Status, Assert.Single(r.Rows).Value);
-        Assert.Equal((AccessMemberState.NotMeasured, "Noble Chair in Dengeir's Hall was not measured to the end this time. " + refused), (m.State, m.Words));
+        Assert.Equal((AccessMemberState.NotMeasured, "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. " + refused), (m.State, m.Words));
         Assert.All(r.Warnings, w => Assert.False(w.Cleared));
     }
 
@@ -334,7 +334,7 @@ public class AccessMemberTests
         Assert.Null(r.Refusal); var s = r.Rows[id]; var m = Assert.Single(r.Members, x => x.Identity == id); var w = Assert.Single(r.Warnings);
         // the change is a navmesh edit, so a sentence about an object it had placed is no evidence of it
         Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, useWhy ?? AccessRecheck.AnswerUnread, cause == CauseStatus.Cleared ? NoEvidence : causeWhy), (s.Cause, s.Use, s.UseWhy, s.CauseWhy));
-        string words = "Noble Chair in Dengeir's Hall was not measured to the end this time. " + said;
+        string words = "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. " + said;
         Assert.Equal((AccessMemberState.NotMeasured, words), (m.State, m.Words));
         Assert.Equal("Narrow Halls' navmesh edit may still block 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is not settled. " + words, w.Words);
         Assert.Equal((false, 1, 0, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
@@ -361,7 +361,7 @@ public class AccessMemberTests
         var (status, member, warning) = SavedAnswer(unit, new RowStatus(CauseStatus.Cleared, UseStatus.NotMeasured, why) { CauseWhy = shown == "" ? null : shown }, unread ? [new(Box.FormKey, "Crate", "a lever nobody could read")] : []);
         string open = unread ? "Whether this change still blocks it is not known. " + said : NoEvidence;
         Assert.Equal((cleared ? CauseStatus.Cleared : CauseStatus.NotMeasured, UseStatus.NotMeasured, why, cleared ? shown : open), (status.Cause, status.Use, status.UseWhy, status.CauseWhy));
-        string line = "Noble Chair in Dengeir's Hall was not measured to the end this time. " + (cleared ? $"The earlier change no longer blocks it. {why} {shown}" : $"{why} {open}");
+        string line = "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. " + (cleared ? $"The earlier change no longer blocks the way there. {why} {shown}" : $"{why} {open}");
         Assert.Equal((AccessMemberState.NotMeasured, line), (member.State, member.Words));
         string change = kind switch { "edit" => "Narrow Halls' navmesh edit", "added" => "Crate added by BoxA.esp", _ => "Crate moved by BoxA.esp" };
         Assert.Equal($"{change} {(cleared ? "no longer blocks" : "may still block")} this interaction. {line}", warning.Words);
@@ -371,7 +371,7 @@ public class AccessMemberTests
     /// <summary>That the chair is gone does not show that the change is: with its proof the chair is gone and nothing is said of the change, without it neither is known. An answer that says the change is cleared is not believed in either.</summary>
     [Theory]
     [InlineData("Strip.esp deletes the chair", "Crate added by BoxA.esp is not shown to block this interaction now. ", "Noble Chair in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the chair.")]
-    [InlineData(null, "Crate added by BoxA.esp may still block this interaction. ", "Noble Chair in Dengeir's Hall was not measured to the end this time. This run's own answer for the use holds no result that can be read.")]
+    [InlineData(null, "Crate added by BoxA.esp may still block this interaction. ", "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. This run's own answer for the use holds no result that can be read.")]
     public void A_saved_clearance_of_a_chair_that_is_gone_is_not_believed(string? proof, string heading, string line)
     {
         var (status, member, warning) = SavedAnswer(Box, new RowStatus(CauseStatus.Cleared, UseStatus.NoLongerPresent, proof) { CauseWhy = "The object it had placed is no longer there." }, []); bool gone = proof is not null;
@@ -453,7 +453,7 @@ public class AccessMemberTests
     [Theory]
     [InlineData("both missing", "The later scan holds no result for Lydia at Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.", "The later scan holds no result for Sven at Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.")]
     [InlineData("one missing", "The later scan holds no result for Lydia at Noble Chair in Dengeir's Hall, which does not show that its approach was cleared.", "Sven can walk to Noble Chair in Dengeir's Hall again.")]
-    [InlineData("not measured", "Lydia at Noble Chair in Dengeir's Hall was not measured to the end this time. The chair could not be read.", "Sven at Noble Chair in Dengeir's Hall was not measured to the end this time. The chair could not be read.")]
+    [InlineData("not measured", "The later scan did not settle whether Lydia can walk to Noble Chair in Dengeir's Hall. The chair could not be read.", "The later scan did not settle whether Sven can walk to Noble Chair in Dengeir's Hall. The chair could not be read.")]
     [InlineData("gone", "Noble Chair in Dengeir's Hall is no longer there for Lydia to use in the same way: Strip.esp deletes the chair.", "Noble Chair in Dengeir's Hall is no longer there for Sven to use in the same way: Strip.esp deletes the chair.")]
     [InlineData("another change", "The earlier change no longer blocks Lydia at Noble Chair in Dengeir's Hall, but another one does: There is no room left for Lydia to stand where they step up to Noble Chair in Dengeir's Hall.",
                 "The earlier change no longer blocks Sven at Noble Chair in Dengeir's Hall, but another one does: There is no room left for Sven to stand where they step up to Noble Chair in Dengeir's Hall.")]
@@ -475,6 +475,24 @@ public class AccessMemberTests
         Assert.Equal([lydiaSaid, svenSaid], r.Members.Select(m => m.Words)); Assert.All(r.Members, m => Assert.Null(Beside(m)));
     }
 
+    /// <summary>An interaction the later scan did not settle says whose it is, a walk or the player's reach, then why; where the check was not run again that is why. Nothing is said of the change where nothing is known of it.</summary>
+    [Theory]
+    [InlineData("NPCs", false, "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. The chair could not be read.")]
+    [InlineData("Lydia", false, "The later scan did not settle whether Lydia can walk to Noble Chair in Dengeir's Hall. The chair could not be read.")]
+    [InlineData("player", false, "The later scan did not settle whether the player can reach Noble Chair in Dengeir's Hall. The chair could not be read.")]
+    [InlineData("NPCs", true, "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. The NPC check left no later result to compare, so whether the approach is clear is still open.")]
+    [InlineData("player", true, "The later scan did not settle whether the player can reach Noble Chair in Dengeir's Hall. The player check left no later result to compare, so whether the approach is clear is still open.")]
+    public void An_interaction_not_settled_says_whose_it_is_and_why(string who, bool notRun, string said)
+    {
+        bool player = who == "player"; var use = player ? Player("000A01") : who == "Lydia" ? Chair with { ActorOrClass = "000E01:Skyrim.esm" } : Chair;
+        ResultBuilder Side(bool mine) => new(player == mine ? AccessCheckKind.PlayerAccess : AccessCheckKind.NpcAccess);
+        var lost = Side(true).Lost(use, R(Hall)).Build(); var other = Side(false).Build();
+        var before = AccessJoin.Join(Receipt(player ? other : lost), Receipt(player ? lost : other), [], AccessWordsTests.Names); var row = Assert.Single(before.Rows);
+        var later = notRun ? null : Side(true).Build([row with { Status = new RowStatus(CauseStatus.NotMeasured, UseStatus.NotMeasured, "The chair could not be read.") }]);
+        var r = AccessRecheck.Of(before, player ? null : later, player ? later : null, AccessWordsTests.Names); var m = Assert.Single(r.Members);
+        Assert.Equal((AccessMemberState.NotMeasured, said), (m.State, m.Words)); Assert.EndsWith(said, Assert.Single(r.Warnings).Words, StringComparison.Ordinal);
+    }
+
     /// <summary>A recheck saved before an interaction had anything beside its sentence reads as having nothing there.</summary>
     [Fact]
     public void A_member_saved_without_a_reference_is_read()
@@ -486,11 +504,11 @@ public class AccessMemberTests
     /// <summary>What a recheck calls the chair, from the names of the earlier join and those of the later scan: an earlier name is kept where the later scan has none, a later name goes before it, and an earlier
     /// join that knew no name (it says "an object from Chairs.esp") never stands in for the editor id the later scan gives. Every expected text is written out here.</summary>
     [Theory]
-    [InlineData(true, "none", "Noble Chair in Dengeir's Hall was not measured to the end this time. Noble Chair could not be read.")]
-    [InlineData(true, "listed without a name", "Noble Chair in Dengeir's Hall was not measured to the end this time. Noble Chair could not be read.")]
-    [InlineData(true, "Carved Chair", "Carved Chair in Dengeir's Hall was not measured to the end this time. Carved Chair could not be read.")]
-    [InlineData(false, "none", "An object from Chairs.esp in a room from Chairs.esp was not measured to the end this time. HallChair03 could not be read.")]
-    [InlineData(false, "editor id", "HallChair03 in a room from Chairs.esp was not measured to the end this time. HallChair03 could not be read.")]
+    [InlineData(true, "none", "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. Noble Chair could not be read.")]
+    [InlineData(true, "listed without a name", "The later scan did not settle whether NPCs can walk to Noble Chair in Dengeir's Hall. Noble Chair could not be read.")]
+    [InlineData(true, "Carved Chair", "The later scan did not settle whether NPCs can walk to Carved Chair in Dengeir's Hall. Carved Chair could not be read.")]
+    [InlineData(false, "none", "The later scan did not settle whether NPCs can walk to an object from Chairs.esp in a room from Chairs.esp. HallChair03 could not be read.")]
+    [InlineData(false, "editor id", "The later scan did not settle whether NPCs can walk to HallChair03 in a room from Chairs.esp. HallChair03 could not be read.")]
     public void A_recheck_calls_an_object_by_the_best_name_either_scan_knows(bool namedBefore, string later, string said)
     {
         var before = AccessJoin.Join(Receipt(Npcs().Lost(Chair, R(Hall)).Build()), Receipt(Players().Build()), [], namedBefore ? AccessWordsTests.Names : null);

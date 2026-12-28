@@ -384,7 +384,7 @@ public class AccessLinesTests
         "Counted under another check", "Which change blocks it", "so this is not a blocked approach", "another is still clear",
         "It is not counted as a warning", "No warning lists", "counted under other checks", "with no single change found",
         "outside this filter", "was measured clear for", "could not be settled", "can walk to", "The player can reach", "Still blocked",
-        "no longer blocks", "was not measured to the end", "left no later result", "holds no result for", "no longer there to use", "no longer there for",
+        "no longer blocks", "did not settle whether", "left no later result", "holds no result for", "no longer there to use", "no longer there for",
         "any of these interactions", "all of these interactions", "Neither interaction is settled", "interactions is settled", "may still block", "not shown to block", "without proof that the earlier change", "has no result for", "approaches are clear", "was saved without a record", "was saved without a full record", "was in no warning", "were in no warning", "This is so for", "is listed with it", "are listed with them", "NPC interaction", "player interaction", "in both numbers", "the player check did not run", "was stopped before it finished",
         "one check only", "Neither access check", "warning about the same broken connection", "Whether this is the same problem as",
     ];

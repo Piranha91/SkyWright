@@ -138,7 +138,7 @@ public class AccessBundleTests
         using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessJoinStep.Make(later, off, [], names)), playerRan: false);
         File.WriteAllText(AccessJoinFile.RecheckPathIn(f.Dir), AccessJoinFile.WriteRecheck(AccessJoinStep.Recheck(AccessJoinFile.Write(earlier), later, off, names: names).Saved!));
         var lines = AccessLines.Of(AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!, new HashSet<string>()).Where(l => l.Finding == own.FindingId).Select(l => l.Text).ToList();
-        string line = "Oak Chair in Great Hall was not measured to the end this time. " + (cleared ? $"The earlier change no longer blocks it. {why} {shown}"
+        string line = "The later scan did not settle whether NPCs can walk to Oak Chair in Great Hall. " + (cleared ? $"The earlier change no longer blocks the way there. {why} {shown}"
             : $"{why} Whether this change still blocks it is not known: the later scan did not settle this interaction, and its result does not show that the change is gone.");
         Assert.Equal([$"Shack Wall added by Wall.esp {(cleared ? "no longer blocks" : "may still block")} this interaction. {line}", line], lines);
     }

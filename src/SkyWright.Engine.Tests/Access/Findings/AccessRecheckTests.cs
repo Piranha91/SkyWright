@@ -79,7 +79,7 @@ public class AccessRecheckTests
         Assert.Contains("could not tell whether there is room to stand at the target", row.CauseWhy);
         // the warning says both in the modder's names: why the check stopped, and what is not known of the earlier change
         string warned = Assert.Single(r.Warnings).Words;
-        Assert.Contains("was not measured to the end this time. " + AccessNames.None.Plain(why), warned); Assert.Contains(AccessNames.None.Plain(row.CauseWhy!), warned);
+        Assert.Contains("The later scan did not settle whether NPCs can walk to an object from Chairs.esp in a room from Chairs.esp. " + AccessNames.None.Plain(why), warned); Assert.Contains(AccessNames.None.Plain(row.CauseWhy!), warned);
     }
 
     /// <summary>A scan that holds no answer of its own is told apart from one whose answer cannot be read: the first is judged by what it measured, and says that it held none; the second says so and

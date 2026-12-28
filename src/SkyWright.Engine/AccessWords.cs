@@ -419,8 +419,8 @@ public sealed class AccessWords
             case AccessMemberState.NoLongerPresent: return $"{Cap(place)} is {(sayWho ? $"no longer there for {Who(row.Use)} to use" : "no longer there to use")} in the same way: {Sentence(status.UseWhy!)}{(row.LikelyOnly is null ? "" : " " + AccessRecheck.NeverConfirmed)}";
             case AccessMemberState.MissingFromLaterScan: return $"{NoResult(at)}{(otherPackage ? " " + AccessRecheck.OtherPackage : "")}";
             default:
-                string cleared = status.Cause == CauseStatus.Cleared ? "The earlier change no longer blocks it. " : "";
-                return $"{Cap(at)} was not measured to the end this time. {cleared}{Sentence(status.UseWhy ?? notUsed ?? "The later result gives no reason, so whether the approach is clear is still open.")}{cause}";
+                string cleared = status.Cause == CauseStatus.Cleared ? "The earlier change no longer blocks the way there. " : "";
+                return $"The later scan did not settle whether {(row.Use.Kind == AccessCheckKind.PlayerAccess ? "the player can reach" : Who(row.Use) + " can walk to")} {place}. {cleared}{Sentence(status.UseWhy ?? notUsed ?? "The later result gives no reason, so whether the approach is clear is still open.")}{cause}";
         }
     }
 
