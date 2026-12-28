@@ -98,7 +98,7 @@ public class AccessHeadRoomEarlierTests
     }
 
     [Theory]
-    [InlineData("height", "")] [InlineData("height", "tall")] [InlineData("height", "NaN")] [InlineData("height", " ")]
+    [InlineData("height", "")] [InlineData("height", "tall")] [InlineData("height", "NaN")] [InlineData("height", " ")] [InlineData("height", "1e39")] [InlineData("height", "-1e39")]
     public void An_older_reason_without_a_height_says_that_none_was_saved(string part, string value)
     {
         const string start = "The earlier scan recorded that it did not settle the head room under Beam (000801:B.esp) for ", walk = start + "the walk of Guest (000803:A.esp) to Chair (000802:A.esp).", any = start + "a walk to Chair (000802:A.esp)";
@@ -115,6 +115,31 @@ public class AccessHeadRoomEarlierTests
                 Assert.Equal(value == "" ? null : value, again.Parts.GetValueOrDefault("height")); Assert.Equal(chosen == "" ? null : chosen, again.Parts.GetValueOrDefault("chosen"));
             }
     }
+
+    /// <summary>Parts of the kept code's name and longer ones, without the first of them, with one missing between, or holding a code themselves: each stays as the file held it and the answer is the
+    /// first file's, read straight back and with how far an NPC gets added.</summary>
+    [Theory]
+    [InlineData("was_=another")] [InlineData("was=a was__=b")] [InlineData("was=a was___=b")] [InlineData("was_=NpcHeightUnread")] [InlineData("was=NpcNoneTiedToUse was__=NpcHeightUnread")] [InlineData("was__=NpcListUnread")]
+    public void Every_part_named_like_the_kept_code_stays_and_the_code_is_the_first_files(string said)
+    {
+        var held = Said(said); var first = Read(Code.NpcHeadRoomUnmeasured, [("height", ""), .. held]);
+        void Same(NotAssessedReason r, string reached)
+        {
+            Assert.Equal((Code.EarlierScanWithoutValues, reached + first.Established, NoHeight), (r.Code, r.Established, r.StillOpen));
+            Assert.All(held, h => Assert.Equal(h.Item2, r.Parts.GetValueOrDefault(h.Item1)));
+            Assert.Equal(first.Parts.Count + (reached == "" ? 0 : 1), r.Parts.Count);
+            Assert.Equal(1 + held.Count(h => h.Item2 == nameof(Code.NpcHeadRoomUnmeasured)), r.Parts.Count(p => p.Value == nameof(Code.NpcHeadRoomUnmeasured)));
+        }
+        static NotAssessedReason Again(NotAssessedReason r) => AccessJson.Read<NotAssessedReason>(AccessJson.Write(r));
+        Same(first, ""); Same(Again(first), ""); Same(Again(Again(first)), "");
+        var on = first.WithReached("Guest is home."); Same(on, "Guest is home. "); Same(Again(on), "Guest is home. "); Same(Again(on).WithReached("Guest is home."), "Guest is home. ");
+    }
+
+    /// <summary>A height too large to be said is no measured height, and this version makes no reason of one.</summary>
+    [Theory]
+    [InlineData("1e39")] [InlineData("-1e39")]
+    public void A_height_too_large_to_be_said_is_not_made_into_a_reason(string height) =>
+        Assert.Throws<ArgumentException>(() => NotAssessedReason.Of(Code.NpcHeadRoomUnmeasured, [.. Parts(("height", height), ("chosen", "OnlyHeadRoom")).Select(p => (p.Key, p.Value))]));
 
     /// <summary>A part the file happens to hold under the name this version uses for the code it had is kept beside it, whatever it says, at every writing.</summary>
     [Theory]

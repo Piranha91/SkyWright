@@ -205,7 +205,7 @@ public sealed record NotAssessedReason
         if (HeadRoomCodes.Contains(code))
         {
             dict.Remove(ChosenPart, out chosen); dict.Remove(OwnerPart, out owner); want.Remove(ChosenPart);
-            if (dict.TryGetValue("height", out var high) && !double.IsFinite(double.Parse(high, NumberStyles.Float, CultureInfo.InvariantCulture)))
+            if (dict.TryGetValue("height", out var high) && Height(high) is null)
                 throw new ArgumentException($"the not-assessed reason {code} needs a number for height, and was given '{high}'");
             if (!SaysHowItLies(chosen, dict.ContainsKey))
                 throw new ArgumentException($"the not-assessed reason {code} does not say how its object was chosen, or was given parts that say otherwise ({chosen ?? "nothing"}: {string.Join(", ", dict.Keys)})");
@@ -259,15 +259,21 @@ public sealed record NotAssessedReason
     }
 
     /// <summary>The part an <see cref="NotAssessedCode.EarlierScanWithoutValues"/> made of a saved head-room reason without a height carries: the code the file gave it. Where the file holds a part of
-    /// that name already, that one stays and this one's name is longer by an underscore.</summary>
+    /// that name already, or a longer one with underscores, those stay and this one's name is longer than any of them by an underscore.</summary>
     const string WasPart = "was";
+
+    /// <summary>The longest of <paramref name="names"/> that is <see cref="WasPart"/> with any number of underscores after it.</summary>
+    static string? LastWas(IEnumerable<string> names) => names.Where(n => n.StartsWith(WasPart, StringComparison.Ordinal) && n.AsSpan(WasPart.Length).TrimEnd('_').IsEmpty).MaxBy(n => n.Length);
+
+    /// <summary>A height as a sentence says it; null where the text is no number, or one too large to be said.</summary>
+    static float? Height(string? text) => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && float.IsFinite(h) ? h : null;
 
     /// <summary>The head-room code a reason carries in <see cref="WasPart"/>, with the parts the first file held; null where it carries none.</summary>
     static (NotAssessedCode Code, Dictionary<string, string> Parts)? Was(IEnumerable<KeyValuePair<string, string>> parts)
     {
         var held = parts.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-        string name = WasPart; while (held.ContainsKey(name + "_")) name += "_";
-        if (!held.Remove(name, out var value) || !Enum.TryParse<NotAssessedCode>(value, out var code) || !HeadRoomCodes.Contains(code)) return null;
+        // the longest name of that kind is the one this version wrote, whatever shorter ones the first file held or left out
+        if (LastWas(held.Keys) is not { } name || !held.Remove(name, out var value) || !Enum.TryParse<NotAssessedCode>(value, out var code) || !HeadRoomCodes.Contains(code)) return null;
         return (code, held);
     }
 
@@ -289,10 +295,9 @@ public sealed record NotAssessedReason
         string its = Has("target") ? " {target}" : " The target";   // begins a sentence
         string beside = owner.Length > 0 && !ownerAlone ? its + " belongs to {owner}, and that scan did not list its members." : "";
         var kept = new SortedDictionary<string, string>(parts.ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal);
-        if (!(Has("height") && double.TryParse(parts["height"], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && double.IsFinite(h)))
+        if (Height(parts.GetValueOrDefault("height")) is null)
         {
-            string name = WasPart; while (kept.ContainsKey(name)) name += "_";
-            kept[name] = code.ToString();
+            kept[LastWas(kept.Keys) is { } last ? last + "_" : WasPart] = code.ToString();
             return new NotAssessedReason(NotAssessedCode.EarlierScanWithoutValues, kept,
                 ("The earlier scan recorded that it did not settle the head room under {object} for " + (walk ? "the walk of {actor} to {target}" : "a walk to {target}") + (ownerAlone ? ", which belongs to {actor}." : ".") + beside,
                  "It saved no clearance for it, nor how it lies to a route, so it cannot show whether a route to {target} passes under {object} or whether NPCs fit there."), earlier: true);
@@ -345,7 +350,7 @@ public sealed record NotAssessedReason
 
     // head room is saved as it was measured and rounded only in the sentence: 129 u reads apart from the lab's 128 u
     string Values(string template) => Placeholder.Replace(template, m => m.Groups[1].Value == "height" && Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse or NotAssessedCode.NpcListUnread
-        && float.TryParse(Parts["height"], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) ? MathF.Round(h).ToString(CultureInfo.InvariantCulture)
+        && Height(Parts["height"]) is { } h ? MathF.Round(h).ToString(CultureInfo.InvariantCulture)
         // an NPC with no name of its own is still an NPC to the reader: said by the plugin that adds it, while the part keeps its key
         : earlier && !(Parts.TryGetValue(m.Groups[1].Value, out var held) && !string.IsNullOrWhiteSpace(held)) ? EarlierDefaults.GetValueOrDefault(m.Groups[1].Value, "it")
         : m.Groups[1].Value == "starter" && Mutagen.Bethesda.Plugins.FormKey.TryFactory(Parts["starter"], out var unnamed) ? $"an NPC from {unnamed.ModKey.FileName}" : Parts[m.Groups[1].Value]);
