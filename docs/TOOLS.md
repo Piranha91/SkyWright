@@ -5216,6 +5216,7 @@ Source: [src/SkyWright.Engine.Tests/Access/Acceptance/AccessNpcUseEndsTests.cs](
 Modifiers (do not select a separate mode):
 
 - `--arm-orders` — With --census: an arm-orders file naming the evaluation's previous and candidate arms and the selection; compares those two arms instead of --order.
+- `--base` — With --check: the npc-access.json of an earlier run, outside the output folder; the result also answers each of its rows (still blocks, no longer there, or not known and why) from the rooms judged now and those whose saved result is used. An app scan compared with an earlier scan passes it.
 - `--budget` — With --check: seconds after which the check stops and prints what it did so far; uses not reached are not assessed.
 - `--calibration` — With --check: the access calibration file; default the build's shipped Data\access-calibration.json.
 - `--candidates` — With --write-arm-orders: the run's candidates folder holding candidate-00-baseline.json and candidate-01.json, read only.
@@ -5229,6 +5230,7 @@ Modifiers (do not select a separate mode):
 - `--entry` — With --write-arm-orders: the evaluation entry's entry.json, read only.
 - `--evaluated-rooms` — With --check: judge the rooms the evaluation's own two setups put in question (every room that differs and those behind its doors, in door windows and on named actors' ways), and write footprint.md and rooms.tsv: what the selected mods change, the rooms judged, reused, screened out and left open with why, the uses in each and the seconds each part took; with --cells or --cells-file, a sample of those rooms.
 - `--every-room-outdoors` — With --check: weigh a named NPC's way outdoors through every room the run may read, not only those whose doors can lead to the target; for comparing the answers.
+- `--fix-plugin` — With --base, repeatable: a plugin file added or taken away as the fix since that run; any other difference between the two selections refuses the comparison.
 - `--game` — Skyrim game folder, read only.
 - `--heartbeat` — With --check: seconds between the check's heartbeat lines (default 10).
 - `--help` — Show supported options.
