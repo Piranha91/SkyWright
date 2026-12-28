@@ -423,7 +423,7 @@ public sealed record NotAssessedReason
     /// <summary>The only start is the target door's own arrival.</summary>
     public static readonly (string Name, string Value) OnlyItsOwnDoor = ("only", "it measured no walk there");
     /// <summary>Why no way is shown to lead from a start to the target.</summary>
-    public const string LinkSideUnknown = "it is not known which side of the seat an NPC gets in from", LinkBedSideUnknown = "it is not known which side of the bed an NPC gets in from",
+    public const string LinkSideUnknown = "it is not known which side an NPC approaches from", LinkBedSideUnknown = "it is not known which side of the bed an NPC gets in from",
         LinkNoSide = "the record and the model of the seat name no side an NPC gets in from", LinkBedNoSide = "the record and the model of the bed name no side an NPC gets in from",
         LinkOffNavmesh = "no navmesh was found where that object stands", LinkNoRoom = "no place was found there where an NPC's body fits",
         LinkOutdoors = "the way goes on outdoors, where this check does not follow an NPC", LinkNoStart = "no place was found from which an NPC could set out there", LinkEnds = "every walk this check made from there ended before it";
@@ -784,7 +784,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.ObjectPresenceUnread] = ("that the switch of {object} could not be read", "name of the switch", "which switch it was"),
         [NotAssessedCode.BaselineNotMeasured] = ("that a setup listed under {mod} could not be built: {why}", "description of that setup", "whether {target} was within reach before"),
         [NotAssessedCode.OutdoorTarget] = ("a use outdoors", "name or place", "which use it was"),
-        [NotAssessedCode.EntrySideSenseUnmeasured] = ("the entry sides of {target}", "list of sides", "which sides a sitter can come in from"),
+        [NotAssessedCode.EntrySideSenseUnmeasured] = ("the entry sides of {target}", "list of sides", "which sides an NPC can approach from"),
         [NotAssessedCode.SeatOpenSideUnmeasured] = ("{object} in front of {target}", "side left open", "where the space round the seat is still open"),
     };
 
@@ -1209,8 +1209,9 @@ public sealed record NotAssessedReason
             "{target} [stands|stand] outdoors in {place}, and outdoors this scan follows only the approach to load doors.",
             "Whether {target} can be reached depends on the open ground round [it|them]."),
         [NotAssessedCode.EntrySideSenseUnmeasured] = (
-            "{target} [lets|let] a sitter in from the sides [its|their] entry flags name ({sides}).",
-            "Whether those are the sides the game uses depends on which side of [the|each] seat the game reads each flag as."),
+            // said of every furniture but a bed: the check does not read whether it is a seat or something an NPC works at
+            "{target} [has|have] entry flags for the sides an NPC approaches from ({sides}).",
+            "Whether those are the sides the game uses depends on which side of [the|each] object the game reads each flag as."),
         [NotAssessedCode.SeatOpenSideUnmeasured] = (
             "{object} from {mod} stands in front of {target}, across the [entry its|entries their] markers allow; the space on [its|their] {side} is still open.",
             "Whether a sitter still sits down there depends on how the game places the sitter; " + AccessSentences.LabFrontBox + "."),

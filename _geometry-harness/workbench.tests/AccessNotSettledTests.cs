@@ -34,7 +34,7 @@ public sealed class AccessNotSettledTests
     public void A_room_with_one_of_them_names_that_object(bool reopened)
     {
         var one = Reason(View(reopened), AccessSaved.OneSeatRoom);
-        Assert.StartsWith("UpperChair01LR lets a sitter in", one);
+        Assert.StartsWith("UpperChair01LR has entry flags for the sides an NPC approaches from", one);
         Assert.DoesNotContain("these", one, StringComparison.OrdinalIgnoreCase);
         Assert.Single(AccessTally.NotSettled(View(reopened), new(AccessSaved.OneSeatRoom, null)).Groups.Single().Uses);
     }
@@ -95,7 +95,7 @@ public sealed class AccessNotSettledTests
         // only the first seat of the room is kept: the sentence names it as the scan's names do
         var v = AccessSaved.SeatsReopened();
         var one = v with { Source = v.Source! with { NotSettled = v.Source.NotSettled.Where(u => u.Use.Target != "0821E2:Skyrim.esm").ToList() } };
-        Assert.StartsWith("Oak Chair lets a sitter in", Reason(one, AccessSaved.TwoSeatsRoom));
+        Assert.StartsWith("Oak Chair has entry flags for the sides an NPC approaches from", Reason(one, AccessSaved.TwoSeatsRoom));
     }
 
     [Theory, InlineData(false), InlineData(true)]
