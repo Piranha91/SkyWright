@@ -564,8 +564,12 @@ public sealed partial class AccessNpcGround
     /// <summary>Whether a solid has a part in the body's width on a step that comes down to where the generous body steps up, that height itself with it, or lower: read of this
     /// solid alone, from the feet there, what the strict body steps up on left out. How high a body steps is measured to the top of what it climbs and says nothing of what it walks under:
     /// it only chooses between the words for a thing that stands in the way and for one that hangs over it, the same for every body, and stops no one.</summary>
-    bool Stands(int owner, int from, int to)
+    bool Stands(int owner, int from, int to) => LowPart(owner, from, to) <= Body(AccessPass.Generous).StepUp;
+
+    /// <summary>How far over the feet the lowest part of a solid is in the body's width on a step, what the strict body steps up on left out; null where it has none.</summary>
+    float? LowPart(int owner, int from, int to)
     {
+        float? low = null;
         var (p, q) = (_samples[from].P, _samples[to].P); Vector2 a = new(p.X, p.Y), b = new(q.X, q.Y);
         float feet = MathF.Max(p.Z, q.Z), wide = MathF.Max(Body(AccessPass.Strict).Radius, 1e-3f);
         var along = Vector2.DistanceSquared(a, b) < 1e-8f ? Vector2.UnitX : Vector2.Normalize(b - a);
@@ -574,9 +578,33 @@ public sealed partial class AccessNpcGround
         {
             var t = Scene.Collision.Triangles[h.Triangle];
             if (t.Owner == owner && ClipToPlan([t.A, t.B, t.C], [a - off, b - off, b + off, a + off]) is { Length: > 0 } part
-                && !Body(AccessPass.Strict).StepsUp(part.Max(v => v.Z) - feet) && part.Min(v => v.Z) - feet <= Body(AccessPass.Generous).StepUp) return true;
+                && !Body(AccessPass.Strict).StepsUp(part.Max(v => v.Z) - feet) && part.Min(v => v.Z) - feet is var over && !(low <= over)) low = over;
         }
-        return false;
+        return low;
+    }
+
+    /// <summary>For a solid across every way from <paramref name="inside"/> to <paramref name="to"/> (<see cref="CutsOff"/>): how high its lowest part hangs over the steps on those ways that it crosses and does not
+    /// stand in. A step on such a way starts where this solid alone lets a walk from inside come to, and from its far end the way goes on without coming back there: an opening of the same solid into a dead end is on none. Null where it hangs over none.</summary>
+    public float? HangsOver(int owner, IReadOnlySet<int> inside, IReadOnlyCollection<int> to)
+    {
+        var before = PastSolid(owner, inside, false);
+        var goal = to.ToHashSet(); var leads = new Dictionary<int, bool>(); float? low = null;
+        for (int k = 0; k < before.Length; k++)
+            if (before[k] && Named())
+                foreach (var (n, crossed) in StepsFrom(k))
+                    if (!before[n] && Array.IndexOf(crossed, owner) >= 0 && LowPart(owner, k, n) is { } over && over > Body(AccessPass.Generous).StepUp && !(low <= over) && GoesOn(n)) low = over;
+        return low;
+
+        bool GoesOn(int n)
+        {
+            if (leads.TryGetValue(n, out var known)) return known;
+            var seen = new HashSet<int> { n }; var q = new Queue<int>(seen); bool on = false;
+            while (!on && Named() && q.TryDequeue(out var at))
+                if (goal.Contains(at)) on = true;
+                else foreach (var next in StepsPast(at, owner, true)) if (!before[next] && seen.Add(next)) q.Enqueue(next);
+            return leads[n] = on;
+        }
+        bool Named() => InterruptNaming?.Invoke() == true ? throw new NpcBudgetStop() : true;
     }
 
     /// <summary>For each step the strict walk is stopped at on a way from <paramref name="inside"/> to <paramref name="goal"/>, in order, the solids that stop it, asked
@@ -1215,6 +1243,8 @@ public sealed partial class AccessNpcGround
         AtStart,
         /// <summary>It hangs over such a place, and the way on from there is shown, or the place is the goal itself.</summary>
         StartOnWay,
+        /// <summary>It crosses every way from where the walk ends to the goal and stands in none of them, whatever else is on those ways.</summary>
+        OverEveryWay,
     }
 
     /// <summary>The first of <paramref name="stops"/> (lowest first) whose own step the generous walk takes and whose far end leads on to the goal (null: none). Two steps
@@ -1735,6 +1765,7 @@ public sealed partial class AccessNpcGround
     /// the links and the step allow, or across the step to it, the one met most often first.</summary>
     public IEnumerable<int> FrontierSolids(IReadOnlySet<int> inside, AccessPass pass, int? except)
     {
+        FrontiersRead++;
         var count = new Dictionary<int, int>();
         foreach (var e in EdgeOf(inside, pass))
         {
@@ -1746,6 +1777,12 @@ public sealed partial class AccessNpcGround
         }
         return count.OrderByDescending(c => c.Value).ThenBy(c => c.Key).Select(c => c.Key);
     }
+
+    /// <summary>How many times the solids on the edge of a reach were gathered.</summary>
+    internal int FrontiersRead { get; private set; }
+
+    /// <summary>How many solids had their depth across the way measured (each is measured once and kept).</summary>
+    internal int DepthsRead => _depthAcross.Count;
 
     /// <summary>One step out of a reach that the links and the step allow, with what stands on it (worked out when first asked
     /// for, with nothing left out).</summary>

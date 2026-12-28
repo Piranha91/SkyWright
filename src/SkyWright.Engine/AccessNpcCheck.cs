@@ -2015,11 +2015,22 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             return strict ? SidesOrWay(AccessStep.WalkingGroundAtUsePoint, AccessStep.Start, []) : new(null, last, null, []);
         }
 
-        // which side is used is not known; that one object closes the way to every side of the seat is measured all the same, and is said first
+        // which side is used is not known; that one object closes the way to every side of the seat, or hangs over it, is measured all the same, and is said first
         NpcStepResult SidesOrWay(AccessStep step, AccessStep last, IReadOnlyList<AccessStart> from) =>
             // (where a side has navmesh near only on another storey, the way to it is not known, and nothing is said to close it)
-            Evidence(() => EverySide(g, seat) is { } every && every.All(a => a.Level) ? ClosedWay(g, view, reachWith(AccessPass.Strict, null, false, true), GroundAt(g, every), seatRef, targetName, actor) : null) is { } closed
+            Evidence(() => EverySide(g, seat) is { } every && every.All(a => a.Level) ? ClosedOrOver(reachWith(AccessPass.Strict, null, false, true), GroundAt(g, every)) : null) is { } closed
                 ? new(AccessStep.OnTheWay, AccessStep.Start, closed, from) { Beside = SidesOpen() } : new(step, last, SidesOpen(), from);
+
+        // what stands across the way first; then what crosses all of it only by hanging over it, by its height; an object that is neither keeps the words it had
+        NotAssessedReason? ClosedOrOver(IReadOnlySet<int> inside, HashSet<int> goal)
+        {
+            var across = new List<(int W, float Depth)>();
+            foreach (var x in AcrossTheWay(g, inside, goal, seatRef))
+                if (g.CutsOff(x.W, inside, goal, true)) return Closed(g, view, x, targetName, actor); else across.Add(x);
+            foreach (var (w, _) in across)
+                if (g.HangsOver(w, inside, goal) is { } high) return HeadRoomWhy(g, view, (w, high), AccessNpcGround.HeadRoomChoice.OverEveryWay, actor, targetName);
+            return across.Count > 0 ? Closed(g, view, across[0], targetName, actor) : null;
+        }
 
         NotAssessedReason SideSense() => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, [("target", targetName), ("sides", SidesOf(g, seatRef)), .. NotAssessedReason.ForABed(IsBed(seat))]);
         NotAssessedReason SidesOpen() => senseOpen ? SideSense()
@@ -2322,12 +2333,20 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     /// <paramref name="goal"/>, with how deep it is along the way; null where no single one does. <paramref name="standing"/>: only by what of it stands in the way, not by what hangs over it.</summary>
     NotAssessedReason? ClosedWay(AccessNpcGround g, IAccessArmView view, IReadOnlySet<int> strictNow, HashSet<int> goal, int seatRef, string targetName, string actor, bool standing = false)
     {
-        if (strictNow.Count == 0 || !AccessNpcGround.MayCutOff(strictNow, goal) || g.CutsOff(-1, strictNow, goal)) return null;
-        foreach (var w in g.FrontierSolids(strictNow, AccessPass.Strict, seatRef))
-            if (g.WallFor(w) != AccessWalkAnswer.Blocked && g.DepthAcrossWay(w) is { } depth && g.CutsOff(w, strictNow, goal) && (!standing || g.CutsOff(w, strictNow, goal, standing)))
-                return NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", view.Name(g.Scene.Refs[w].Key)), ("mod", g.Scene.Refs[w].Plugin),
-                    ("depth", Num(depth)), ("target", targetName), ("actor", _walkers ?? actor));
+        foreach (var x in AcrossTheWay(g, strictNow, goal, seatRef))
+            if (!standing || g.CutsOff(x.W, strictNow, goal, standing)) return Closed(g, view, x, targetName, actor);
         return null;
+    }
+
+    NotAssessedReason Closed(AccessNpcGround g, IAccessArmView view, (int W, float Depth) x, string targetName, string actor) =>
+        NotAssessedReason.Of(NotAssessedCode.NpcWayClosedUnmeasured, ("object", view.Name(g.Scene.Refs[x.W].Key)), ("mod", g.Scene.Refs[x.W].Plugin), ("depth", Num(x.Depth)), ("target", targetName), ("actor", _walkers ?? actor));
+
+    /// <summary>The solids <see cref="ClosedWay"/> asks about that cross the whole way, whether they stand in it or hang over it, each with its depth, worked out one at a time as they are asked for.</summary>
+    static IEnumerable<(int W, float Depth)> AcrossTheWay(AccessNpcGround g, IReadOnlySet<int> strictNow, HashSet<int> goal, int seatRef)
+    {
+        if (strictNow.Count == 0 || !AccessNpcGround.MayCutOff(strictNow, goal) || g.CutsOff(-1, strictNow, goal)) yield break;
+        foreach (var w in g.FrontierSolids(strictNow, AccessPass.Strict, seatRef))
+            if (g.WallFor(w) != AccessWalkAnswer.Blocked && g.DepthAcrossWay(w) is { } depth && g.CutsOff(w, strictNow, goal)) yield return (w, depth);
     }
 
     /// <summary>The seat's four sides at each of its entries, whichever of them the game uses; null where an entry is turned by other than a

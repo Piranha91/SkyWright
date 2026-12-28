@@ -267,7 +267,7 @@ public sealed record NotAssessedReason
         string lies = string.Join(" ", HowItLies.Where(has));
         return chosen switch
         {
-            nameof(AccessNpcGround.HeadRoomChoice.OnlyHeadRoom) or nameof(AccessNpcGround.HeadRoomChoice.LastStretch) or nameof(AccessNpcGround.HeadRoomChoice.StartOnWay) => lies == "",
+            nameof(AccessNpcGround.HeadRoomChoice.OnlyHeadRoom) or nameof(AccessNpcGround.HeadRoomChoice.LastStretch) or nameof(AccessNpcGround.HeadRoomChoice.StartOnWay) or nameof(AccessNpcGround.HeadRoomChoice.OverEveryWay) => lies == "",
             nameof(AccessNpcGround.HeadRoomChoice.LeadsOn) => lies == "approach",
             nameof(AccessNpcGround.HeadRoomChoice.NoRouteShown) => lies == "edge",
             nameof(AccessNpcGround.HeadRoomChoice.AtStart) => lies is "starter link" or "door link" or "door only",
