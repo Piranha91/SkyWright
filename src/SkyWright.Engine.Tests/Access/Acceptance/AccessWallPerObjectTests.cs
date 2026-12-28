@@ -408,6 +408,29 @@ public class AccessWallPerObjectTests
         if (secondWay || halves) Assert.Equal(0, cut); else Assert.True(cut > 0, "the premise fails: the wardrobe cuts nothing off");
     }
 
+    /// <summary>The ways kept are in what the room says it holds: eight bytes for each place of the room, once for each place to start from, and they are counted when the room is let go.</summary>
+    [Fact]
+    public void The_ways_kept_are_counted_in_what_the_room_holds()
+    {
+        var (s, chair, mod, _) = Room("Wo18");
+        using var _s = s;
+        var view = new FixtureSceneSource(s, [s.F.Master, mod], []).Build(AccessArms.Combined, []).View!;
+        var g = new AccessNpcGround(view.Scene(chair.Room!.Cell.ToString())!, Scene.Calibration(Cal.Test), (AccessBand?)null);
+        var west = g.Near(new Vector3(200, 150, 0), 24, 64).ToHashSet(); var other = g.Near(new Vector3(800, 100, 0), 24, 64).ToHashSet(); var east = g.Near(new Vector3(900, 256, 0), 24, 64);
+        foreach (var from in new[] { west, other }) g.CutsOff(-1, from, east);
+        long set = g.Samples.Count * 8L, before = g.HeldBytes;
+        g.OnOneWay(west, east); Assert.Equal(before + set, g.HeldBytes);
+        g.OnOneWay(west.ToHashSet(), east); Assert.Equal(before + set, g.HeldBytes);
+        g.OnOneWay(other, east); Assert.Equal(before + 2 * set, g.HeldBytes);
+        Assert.Equal((2, 2 * set), g.WaysHeld);
+        // in a run: the room let go of counts at least what its ground with the ways holds
+        var grounds = new List<AccessNpcGround>();
+        var work = NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]) with { PastHeadRoom = true }, new NpcAccessOptions { GroundBuilt = grounds.Add }).SearchWork;
+        Assert.True(grounds.Sum(x => x.WaysHeld.Bytes) > 0, "the premise fails: the run kept no way");
+        var held = grounds.Where(x => x.WaysHeld.Bytes > 0).Max(x => x.HeldBytes);
+        Assert.True(work.Tables.Max(t => t.BytesReleased) >= held, $"{work.Tables.Max(t => t.BytesReleased)} bytes let go, {held} held by a ground that keeps ways");
+    }
+
     /// <summary>No way leads there at all: nothing is on it.</summary>
     [Fact]
     public void Where_no_way_leads_there_no_solid_is_on_one()

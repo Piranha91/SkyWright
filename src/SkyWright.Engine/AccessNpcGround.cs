@@ -733,6 +733,9 @@ public sealed partial class AccessNpcGround
     }
     readonly Dictionary<int, (int[] By, int[] Order)> _waysFrom = new();
 
+    /// <summary>From how many places to start the ways are kept, and the bytes they take.</summary>
+    internal (int Starts, long Bytes) WaysHeld => (_waysFrom.Count, _waysFrom.Values.Sum(v => (v.By.Length + v.Order.Length) * 4L));
+
     /// <summary>How many walks past one solid were made.</summary>
     internal int WaysWalked { get; private set; }
 
@@ -2103,7 +2106,7 @@ public sealed partial class AccessNpcGround
 
     /// <summary>Roughly how many bytes the room's samples, tables and body tests take (their entries by their sizes; the
     /// scene's own collision and navmesh are not counted).</summary>
-    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L) + WideMovesHeld.Bytes;
+    public long HeldBytes => _samples.Count * 40L + _runsAt.Values.Sum(v => 96L + v.Count * 160L) + _moves.Tables.Values.Sum(t => t.HeldBytes) + _walksOn.Sum(w => w.Order.Count * 32L) + _reach.Values.Sum(v => v.Count * 16L) + WideMovesHeld.Bytes + WaysHeld.Bytes;
 
     /// <summary>The pieces, samples grouped and moves kept of the default rules of a pass in this ground's room table.</summary>
     public (int Pieces, int Samples, long Moves) TableSize(AccessPass pass) =>
