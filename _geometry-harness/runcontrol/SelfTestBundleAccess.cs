@@ -14,6 +14,7 @@ public static partial class SelfTestFinalize
         AccessBundleCase(ka);
         AccessAnswerCases(ka);
         AccessEarlierCases(ka);
+        PlainScanCase(ka);
     }
 
     // The whole bundle command over a run whose NPC access check completed: the known answers' run, with its switch check made
@@ -31,6 +32,28 @@ public static partial class SelfTestFinalize
             ?? (Captured(() => VerifyBundle.Run(dir, quiet: true)).exit == 0 ? null : "the finished bundle does not verify")
             ?? ResultsGiven(dir, saved.Join);
     }));
+
+    // a scan without the order sweep leaves no copies of its load order files under the run
+    static void PlainScanCase(PyDict ka) => Case("bundle: the load order files of a scan without an order sweep are in the bundle, as the plan froze them", () =>
+    {
+        string? kept = null;
+        return AccessBundle(ka, dir =>
+        {
+            foreach (var arm in L(D(PyJson.LoadEvalFile(Path.Combine(dir, "plan.json")))["arms"]).Select(D))
+            {
+                string at = Path.Combine(dir, "candidates", S(arm["candidateFile"]));
+                if ((Same($"the bundle holds {S(arm["candidateFile"])}", File.Exists(at).ToString(), "True") ?? Same("its bytes", Hashing.Sha256File(at), S(arm["candidateSha256"]))) is { } wrong) return wrong;
+            }
+            return Captured(() => VerifyBundle.Run(dir, quiet: true)).exit == 0 ? null : "the bundle does not verify";
+        }, plan: plan =>
+        {
+            foreach (var arm in L(plan["arms"]).Select(D))
+            {
+                string from = Path.GetFullPath(S(arm["candidatePath"])), run = Path.GetDirectoryName(Path.GetDirectoryName(from))!, to = Path.Combine(run, "frozen", S(arm["candidateFile"]));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Move(from, to); arm["candidatePath"] = to; arm["candidateSha256"] = Hashing.Sha256File(to); kept = to;
+            }
+        }) ?? (kept == null ? "no load order file was moved" : null);
+    });
 
     const string LostChair = "NPCs' walk to Other thing in Cell One is blocked.";
 

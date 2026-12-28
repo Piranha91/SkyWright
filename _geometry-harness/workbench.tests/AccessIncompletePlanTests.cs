@@ -27,7 +27,7 @@ public sealed class AccessIncompletePlanTests
 
     static void SaysWhatAndWhatToTry(string said, string candidate)
     {
-        Assert.Contains("can be checked again", said);
+        Assert.Contains("cannot be checked again after a fix", said);
         Assert.Contains("scan again", said);
         Assert.Contains(candidate == "gone.json" ? "gone.json" : "plan.json", said);
         Assert.Equal(1, said.Split(". ").Length);                   // one sentence

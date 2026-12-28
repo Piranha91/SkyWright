@@ -34,7 +34,7 @@ public sealed class BundleSceneOrderTests : IDisposable
         var rest = new List<string> { "--profile", "Test Drive" };
         var (label, missing) = Workbench.Program.SceneOrder(dir, "baseline", rest);
         Assert.Equal("the bundle's profile", label);
-        Assert.Equal("The load order file these results were made from (candidate-00-baseline.json) is not in their candidates folder, so nothing in them can be checked again; put the file back there or scan again.", missing);
+        Assert.Equal("The load order file these results were made from (candidate-00-baseline.json) is not in their candidates folder, so a clash in them cannot be checked again after a fix; what the scan found stands, and its NPC warnings can still be compared with a new scan; put the file back there or scan again.", missing);
         Assert.Equal(new[] { "--profile", "Test Drive" }, rest);
     }
 
@@ -45,7 +45,7 @@ public sealed class BundleSceneOrderTests : IDisposable
         var rest = new List<string>();
         var (label, missing) = Workbench.Program.SceneOrder(dir, "baseline", rest);
         Assert.Equal("the bundle's profile", label);
-        Assert.Equal("These results do not name the load order file they were made from (their plan.json has none for 'baseline'), so nothing in them can be checked again; scan again to make complete results.", missing);
+        Assert.Equal("These results do not name the load order file they were made from (their plan.json has none for 'baseline'), so a clash in them cannot be checked again after a fix; what the scan found stands, and its NPC warnings can still be compared with a new scan; scan again to make complete results.", missing);
         Assert.Empty(rest);
     }
 

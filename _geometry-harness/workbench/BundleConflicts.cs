@@ -412,9 +412,9 @@ internal sealed class BundleConflicts
         static string? Text(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         var arms = plan.RootElement.ValueKind == JsonValueKind.Object && plan.RootElement.TryGetProperty("arms", out var all) && all.ValueKind == JsonValueKind.Array ? all.EnumerateArray().ToList() : [];
         if (arms.Where(a => Text(a, "armId") == arm).Select(a => Text(a, "candidateFile")).FirstOrDefault() is not { Length: > 0 } name)
-            throw new InvalidOperationException($"These results do not name the load order file they were made from (their plan.json has none for '{arm}'), so nothing in them can be checked again; scan again to make complete results.");
+            throw new InvalidOperationException($"These results do not name the load order file they were made from (their plan.json has none for '{arm}'), so a clash in them cannot be checked again after a fix; what the scan found stands, and its NPC warnings can still be compared with a new scan; scan again to make complete results.");
         var cand = Path.Combine(bundleDir, "candidates", name);
-        if (!File.Exists(cand)) throw new InvalidOperationException($"The load order file these results were made from ({Path.GetFileName(cand)}) is not in their candidates folder, so nothing in them can be checked again; put the file back there or scan again.");
+        if (!File.Exists(cand)) throw new InvalidOperationException($"The load order file these results were made from ({Path.GetFileName(cand)}) is not in their candidates folder, so a clash in them cannot be checked again after a fix; what the scan found stands, and its NPC warnings can still be compared with a new scan; put the file back there or scan again.");
         return cand;
     }
 

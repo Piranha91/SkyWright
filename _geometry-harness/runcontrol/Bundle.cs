@@ -359,6 +359,11 @@ public static class Bundle
             foreach (string p in PyOrder.SortedPaths(PyPath.RGlob(folder)))
                 if (File.Exists(p)) CopyIn(p, $"{sub}/{PyPath.RelativeTo(p, folder)}", kind: sub.TrimEnd('s'));
         }
+        // the load order files the plan froze: only an order sweep puts copies under the run, and without one no clash in these results can be checked again
+        foreach (var arm in Ev.Items(plan.Get("arms")).OfType<PyDict>())
+            if (arm.Get("candidateFile") is string { Length: > 0 } name && !copied.ContainsKey($"candidates/{name}") && arm.Get("candidatePath") is string at
+                && File.Exists(at) && Ev.Eq(Hashing.Sha256File(at), arm.Get("candidateSha256")))
+                CopyIn(at, $"candidates/{name}", kind: "candidate");
         foreach (var (_, recRaw) in receipts)
         {
             var rec = PyValue.Dict(recRaw);
