@@ -1,0 +1,353 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace SkyWright.Engine;
+
+/// <summary>What the join knows of one access program's receipt, as the bundle gives it (plan 2.9 "The join", 2.10): its
+/// state, the receipt and program it came from, the result file's path, bytes' SHA-256 and text, the arm and the digest of
+/// the inputs the receipt consumed. <see cref="Why"/> is the one sentence the bundle step states for a state other than ran.</summary>
+public sealed record AccessCheckFile(AccessCheckKind Kind, AccessProgramState State, string Arm, string InputDigest)
+{
+    public string? Why { get; init; }
+
+    /// <summary>This version of SkyWright has no such check, so it could not have been chosen for the run.</summary>
+    public bool NotInThisVersion { get; init; }
+    public string? ReceiptId { get; init; }
+    public string? Program { get; init; }
+    public string? ProgramSha256 { get; init; }
+    public string? ResultPath { get; init; }
+    public string? ResultSha256 { get; init; }
+    public string? ResultText { get; init; }
+}
+
+/// <summary>One program's receipt as the saved join records it: the state the join used, what both results were compared on
+/// (arm, inputs, previous state, movement setup, evidence version; empty where the result names no configuration), where it
+/// came from, and why it is not in the view when it is not.</summary>
+public sealed record AccessJoinReceipt(AccessCheckKind Kind, AccessProgramState State, string Arm, string InputDigest, string Baseline,
+                                       string Setup, string EvidenceVersion, string? ReceiptId, string? Program, string? ProgramSha256,
+                                       string? ResultPath, string? ResultSha256, string? Why);
+
+/// <summary>The saved join (plan 2.10): the only file the app and the reports read for these checks, and never regrouped.
+/// <see cref="CombinedWarnings"/> is the warning total of a verified join and null otherwise; <see cref="CountLabel"/> says
+/// what <see cref="AccessJoinResult.Totals"/> counts in this view (a warning hosted by another check's row is counted by that
+/// row and so is not in <see cref="CombinedWarnings"/>); <see cref="OtherChecksRows"/> says which rows of other
+/// checks were offered to host the warnings.</summary>
+public sealed record AccessJoinSaved(int SchemaVersion, string Kind, AccessJoinResult Join, IReadOnlyList<AccessJoinReceipt> Receipts,
+                                     int? CombinedWarnings, string CountLabel, string OtherChecksRows)
+{
+    /// <summary>The other checks' rows, each with whether its break is new with the selected mods; empty where they were not compared.</summary>
+    public IReadOnlyList<AccessComparedRow> ComparedRows { get; init; } = [];
+}
+
+/// <summary>A saved join read back, or the one sentence that refuses it.</summary>
+public sealed record AccessJoinRead(AccessJoinSaved? Saved, string? Refusal);
+
+/// <summary>A saved recheck of an earlier saved join (plan 2.10): the earlier file's SHA-256, the later receipts and every
+/// earlier row's and warning's answer.</summary>
+public sealed record AccessRecheckSaved(int SchemaVersion, string Kind, string EarlierSha256, IReadOnlyList<AccessJoinReceipt> Receipts,
+                                        AccessRecheckResult Recheck);
+
+/// <summary>A recheck made, or the one sentence that refuses it.</summary>
+public sealed record AccessRecheckRead(AccessRecheckSaved? Saved, string? Refusal);
+
+/// <summary>The saved form of the join and of a recheck: one JSON text per value, the same bytes for the same input in any
+/// order of arrival (every list is ordered where it is built), read back exactly as written (no identity is re-derived and no
+/// list re-sorted on reading), and refused in one sentence when it cannot be read as this version.</summary>
+public static class AccessJoinFile
+{
+    /// <summary>The shape of both files, raised whenever a property is added, removed or read otherwise; a file of any other is refused, never brought forward. 3: what an interaction's outcome rests on is written in full
+    /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for).</summary>
+    public const int SchemaVersion = 3;
+    public const string JoinKind = "ACCESS-JOIN";
+    public const string RecheckKind = "ACCESS-RECHECK";
+    public const string Verified = "warnings";
+    public const string OneCheck = "findings in this check";
+    public const string NoResultLabel = "no count: neither check left a result in this run";
+    public const string EarlierNotJoined = "The earlier saved access findings file holds two results that were not joined, so its warnings are not compared with this run; name the access-join.json of a bundle whose two checks were joined, or that ran one check.";
+    public const string EarlierContradicts = "The earlier scan's saved access findings are damaged or contradict themselves, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
+    public const string EarlierUnread = "SkyWright could not read the earlier scan's saved access findings, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.",
+                        EarlierApart = "The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
+
+    /// <summary>What the results say where the comparison asked for was refused (<paramref name="refusal"/>: the step's own sentence), so that it never looks as if none had been asked for.</summary>
+    public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, OtherVersion => EarlierOtherVersion, _ => EarlierUnread };
+
+    public const string RefusedLabel = "no combined count: the two checks' results were not joined, so each check's findings are listed under its own label";
+
+    public const string CutShort = "The saved access findings file is cut short, so nothing in it is read; make the bundle again to write it whole.";
+    public const string NotJson = "The saved access findings file is not JSON, so nothing in it is read; make the bundle again to write it.";
+    public const string NotThisKind = "The file names no format version and kind of a saved access findings file, so nothing in it is read; name the access-join.json of a bundle.";
+    public const string Damaged = "The saved access findings file has this format version but its contents do not fit it, so nothing in it is read; make the bundle again to write it.";
+    /// <summary>All a modder reads of a scan whose joined file or recheck has another format.</summary>
+    public const string OtherVersion = "These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again.";
+    /// <summary>The same of an earlier scan, said beside the findings of a scan that can be used.</summary>
+    public const string EarlierOtherVersion = "The earlier scan was made by another version of SkyWright, and this version cannot use it, so nothing was compared with it and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
+    public static string CannotOpen(string path, string why) =>
+        $"The saved access findings file {path} could not be opened ({why}); check that it exists and that no other program holds it.";
+
+    /// <summary>What is said of access checks a scan did not run: they were off, or (<paramref name="applied"/> false) nothing in
+    /// the scan was theirs to check. No number and no all-clear.</summary>
+    public static string NotRun(bool npc, bool player, bool applied = true)
+    {
+        string who = npc && player ? "The NPC check and the player check" : player ? "The player check" : "The NPC check";
+        string how = !applied ? "had nothing to check in this scan" : npc && player ? "were off for this scan" : "was off for this scan";
+        return $"{who} {how}, so nothing is said here about {(npc && player ? "NPCs or the player" : player ? "the player" : "NPCs")} getting to chairs, beds and other objects.";
+    }
+
+    /// <summary>Where a bundle holds its saved access findings and its saved recheck, from the bundle's folder.</summary>
+    public const string BundleFile = "enrichment/access-join/access-join.json", BundleRecheckFile = "enrichment/access-join/access-recheck.json";
+
+    /// <summary>The saved access findings file of the bundle in <paramref name="bundle"/>, whether or not it is there.</summary>
+    public static string PathIn(string bundle) => Path.GetFullPath(Path.Combine(bundle, BundleFile));
+
+    /// <summary>The saved recheck file of the bundle in <paramref name="bundle"/>, whether or not it is there.</summary>
+    public static string RecheckPathIn(string bundle) => Path.GetFullPath(Path.Combine(bundle, BundleRecheckFile));
+
+    public static string Write(AccessJoinSaved saved) => AccessJson.Write(saved);
+
+    public static AccessJoinRead Read(string text)
+    {
+        if (Shape(text, JoinKind) is { } refused) return new(null, refused);
+        try
+        {
+            var saved = AccessJson.Read<AccessJoinSaved>(text); var join = JsonNode.Parse(text)!["join"];
+            return saved.Receipts is null || !Whole(saved.Join) || !HoldsLists(join) ? new(null, Damaged)
+                 : NotCountable(saved.Join) is { } why ? new(null, why)
+                 : Counted(saved.Join, join!, out string? wrong) is var counted && wrong is not null ? new(null, wrong) : new(saved with { Join = counted }, null);
+        }
+        // OverflowException: counts too large to add up, which no scan wrote
+        catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException or OverflowException)
+        {
+            return new(null, Damaged);
+        }
+    }
+
+    /// <summary>What of the interactions not settled the file leaves out, so that they cannot be counted, in one sentence, or null.</summary>
+    static string? NotCountable(AccessJoinResult j)
+    {
+        const string Then = ", so nothing in the file is read; make the bundle again to write it.";
+        for (int i = 0; i < j.NotSettled.Count; i++)
+            if (j.NotSettled[i] switch { null => "is empty", { Use: null } => "does not say which object it is with", { Outcome: null } => "has no result", { Outcome.Reason: null } => "gives no reason", _ => null } is { } gap)
+                return $"Interaction {i + 1} of the {j.NotSettled.Count} not settled in the saved access findings file {gap}{Then}";
+        foreach (var (lines, check) in new[] { (j.NpcCoverage, "NPC"), (j.PlayerCoverage, "player") })
+            if (lines is null || lines.Any(l => l?.NotAssessed is null)) return $"The {check} check's counts of interactions not settled are missing from the saved access findings file{Then}";
+        return j.CheckViews.Select(NotCountable).FirstOrDefault(w => w is not null);
+    }
+
+    /// <summary>The join with its counts of reasons under the codes its uses are read with. An older reason can be read under another code, and which one depends on the values saved with it, so each such use moves its own count from the one to the
+    /// other and nothing else changes: counts that did not fit the saved uses are as far off as they were (<see cref="TotalsDisagreement"/>). <paramref name="wrong"/>: the file counts fewer of a reason than it lists, so nothing was moved.</summary>
+    static AccessJoinResult Counted(AccessJoinResult j, JsonNode saved, out string? wrong)
+    {
+        wrong = null; var counts = new Dictionary<NotAssessedCode, int>(j.Totals.NotAssessed); var from = new Dictionary<NotAssessedCode, int>(); var moved = new HashSet<AccessCheckKind>(); var uses = saved["notSettled"]!.AsArray();
+        for (int i = 0; i < j.NotSettled.Count; i++)
+        {
+            if (j.NotSettled[i].Outcome is not { Kind: AccessOutcomeKind.NotAssessed, Reason: { } read } || (string?)uses[i]?["outcome"]?["reason"]?["code"] is not { } code) continue;
+            var was = NotAssessedReason.CountedAs(code); if (was == read.Code) continue;
+            moved.Add(j.NotSettled[i].Use.Kind); from[was] = from.GetValueOrDefault(was) + 1; counts[was] = checked(counts.GetValueOrDefault(was) - 1); counts[read.Code] = checked(counts.GetValueOrDefault(read.Code) + 1);
+        }
+        foreach (var (code, n) in from)
+            if (counts[code] < 0) { wrong = $"The joined access file counts {j.Totals.NotAssessed.GetValueOrDefault(code)} interactions not settled for the reason {code} and lists at least {n}, so its counts are wrong; run the scan again."; return j; }
+            else if (counts[code] == 0) counts.Remove(code);
+        var views = new List<AccessJoinResult>();
+        for (int i = 0; i < j.CheckViews.Count; i++) { views.Add(Counted(j.CheckViews[i], saved["checkViews"]![i]!, out wrong)); if (wrong is not null) return j; }
+        // the line a check's own result kept, where it speaks for just these uses (AccessCheckResult.Counted): recounted from them, as the check's result is when it is read
+        IReadOnlyList<AccessCoverage> Line(IReadOnlyList<AccessCoverage> lines, AccessCheckKind kind)
+        {
+            var now = j.NotSettled.Where(u => u.Use.Kind == kind && u.Outcome.Reason is not null).GroupBy(u => u.Outcome.Reason!.Code).ToDictionary(g => g.Key, g => g.Count());
+            return from.Count == 0 || lines is not [var line] || !moved.Contains(kind) || line.NotAssessed.Values.Sum() != now.Values.Sum() ? lines : [line with { NotAssessed = now }];
+        }
+        return j with { CheckViews = views, NpcCoverage = Line(j.NpcCoverage, AccessCheckKind.NpcAccess), PlayerCoverage = Line(j.PlayerCoverage, AccessCheckKind.PlayerAccess), Totals = from.Count == 0 ? j.Totals : j.Totals with { NotAssessed = new SortedDictionary<NotAssessedCode, int>(counts) } };
+    }
+
+    // a list the text leaves out would read as empty, which is not what an earlier run found
+    static readonly string[] Lists = ["warnings", "totals", "notLost", "refusals", "rows", "notSettled", "npcCoverage", "playerCoverage", "checkViews", "checks", "keepsAccess", "notSettledGroups", "notLostWords"];
+    static bool HoldsLists(JsonNode? join) =>
+        join is JsonObject o && Lists.All(o.ContainsKey) && o["checkViews"] is JsonArray views && views.All(HoldsLists);
+
+    // every list and total a reader counts from is there
+    static bool Whole(AccessJoinResult? j) =>
+        j is { View: not null, Warnings: not null, Totals.NotAssessed: not null, NotLost: not null, Refusals: not null, Rows: not null, NotSettled: not null, CheckViews: not null,
+                  Checks: not null, KeepsAccess: not null, NotSettledGroups: not null, NotLostWords: not null }
+        && j.CheckViews.All(Whole);
+
+    public static AccessJoinRead ReadFile(string path)
+    {
+        try { return Read(File.ReadAllText(path)); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new(null, CannotOpen(path, "it does not exist")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(null, CannotOpen(path, "another program holds it or reading it is not allowed")); }
+    }
+
+    public static string WriteRecheck(AccessRecheckSaved saved) => AccessJson.Write(saved);
+
+    /// <summary>Whether the text is a recheck of another format, which is no damage.</summary>
+    public static bool RecheckOfOtherVersion(string text) => Shape(text, RecheckKind) == OtherVersion;
+
+    /// <summary>A saved recheck read back, or null when the text is not one of this version.</summary>
+    public static AccessRecheckSaved? ReadRecheck(string text)
+    {
+        if (Shape(text, RecheckKind) is not null) return null;
+        try { return AccessJson.Read<AccessRecheckSaved>(text) is { Recheck: not null } r ? r : null; }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException) { return null; }
+    }
+
+    /// <summary>Why the text is not a whole JSON object of this kind and version, in one sentence, or null.</summary>
+    static string? Shape(string text, string kind)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        int end = bytes.Length;
+        while (end > 0 && bytes[end - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') end--;
+        if (end == 0) return CutShort;
+        // a scan that does not treat the end of the text as the end of the document: a document stopped part way is cut short
+        var reader = new Utf8JsonReader(bytes.AsSpan(0, end), isFinalBlock: false, default);
+        try { while (reader.Read()) { } }
+        catch (JsonException) { return NotJson; }
+        if (reader.CurrentDepth > 0 || reader.BytesConsumed < end) return CutShort;
+        try
+        {
+            // only a whole number is a format: anything else there names none, and says nothing of who made the file
+            if (JsonNode.Parse(text) is not JsonObject o || o["kind"] is not JsonValue k || !k.TryGetValue<string>(out var got) || got != kind
+                || o["schemaVersion"] is not JsonValue v || !v.TryGetValue<long>(out var n)) return NotThisKind;
+            return n == SchemaVersion ? null : OtherVersion;
+        }
+        catch (JsonException) { return NotJson; }
+        catch (ArgumentException) { return Damaged; }   // a property written twice, found when the first one is looked up
+    }
+
+    /// <summary>The validator's rule on a saved join (brief S3b turn 2 item 4): its totals equal what its warnings, rows and
+    /// uses not lost give (recomputed by the join's own rule), its rows are those its warnings rest on, and a combined count stands only on a verified join. Null when
+    /// they agree, else one sentence naming the first total that differs.</summary>
+    public static string? TotalsDisagreement(AccessJoinSaved saved)
+    {
+        // a list that is there and empty of anything a reader can use (null) is no form a scan writes
+        try { return Compared(saved); }
+        catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { return "The joined file lacks something that its totals or its warnings rest on."; }
+    }
+
+    static string? Compared(AccessJoinSaved saved)
+    {
+        // a refused join's views of one check each hold their own totals
+        foreach (var v in saved.Join.CheckViews)
+            if (Compared(saved with { Join = v, CombinedWarnings = null }) is { } inView) return inView;
+        var j = saved.Join;
+        var want = AccessJoin.Totals(j.Warnings, j.Rows, [.. j.NotLost, .. j.NotSettled], j.KeepsAccess, j.Checks);
+        var got = j.Totals;
+        string? Diff(string what, object? a, object? b) => Equals(a, b) ? null : $"The joined file counts {a ?? "no number of"} {what} and its rows give {b ?? "none"}.";
+        string Counts(IReadOnlyDictionary<NotAssessedCode, int> d) => string.Join(", ", d.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"));
+        string? Twice(string what, IEnumerable<string> ids) =>
+            ids.GroupBy(x => x, AccessIdentity.Same).FirstOrDefault(g => g.Count() > 1) is { } g ? $"The joined file lists the {what} {g.Key} {g.Count()} times." : null;
+        return Twice("row", j.Rows.Select(r => r.Identity))
+            ?? Twice("interaction that keeps access", j.KeepsAccess)
+            ?? AccessCauses.RowsDisagreement(j.Warnings, j.Rows)
+            ?? Diff("warnings", got.Warnings, want.Warnings)
+            ?? Diff("lost uses", got.LostUses, want.LostUses)
+            ?? Diff("NPC impacts", got.NpcImpacts, want.NpcImpacts)
+            ?? Diff("NPC walks to a load door", got.NpcLoadDoors, want.NpcLoadDoors)
+            ?? Diff("player impacts", got.PlayerImpacts, want.PlayerImpacts)
+            ?? Diff("uses listed under several changes", got.ListedUnderSeveral, want.ListedUnderSeveral)
+            ?? Diff("uses blocked inside one mod", got.InsideOneMod, want.InsideOneMod)
+            ?? Diff("uses not assessed by reason", $"[{Counts(got.NotAssessed)}]", $"[{Counts(want.NotAssessed)}]")
+            ?? Diff("warnings hosted by another check's row", got.HostedElsewhere, want.HostedElsewhere)
+            ?? Diff("NPC uses that keep access", got.NpcAccessible, want.NpcAccessible)
+            ?? Diff("player uses that keep access", got.PlayerAccessible, want.PlayerAccessible)
+            ?? (saved.CombinedWarnings != (j.Verified ? got.Warnings - got.HostedElsewhere : null)
+                ? $"The joined file gives a combined warning count of {saved.CombinedWarnings?.ToString() ?? "none"} on a view that is {(j.Verified ? "" : "not ")}a verified join."
+                : null);
+    }
+}
+
+/// <summary>The join as the bundle step runs it (plan 2.9 "The join"): reads each program's result, joins through
+/// <see cref="AccessJoin"/> (which groups through <see cref="AccessCauses"/>), and rechecks an earlier saved join through
+/// <see cref="AccessRecheck"/>. Nothing here groups, counts or answers a row on its own.</summary>
+public static class AccessJoinStep
+{
+    public const string NoOtherRows = "No other check's warnings were compared with these, so none here is counted under another check's warning.";
+
+    public static string OtherRowsCompared(int n) =>
+        $"{n} {(n == 1 ? "warning" : "warnings")} of the navmesh check {(n == 1 ? "was" : "were")} compared with these; a warning here is counted under one of them only when both name the same broken connection and the same navmesh edit repairs it.";
+
+    static string Name(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? "NPC check" : "player check";
+
+    /// <summary>The receipt the join reads and the summary the file keeps. A program that ran but left no file is absent; a
+    /// file that is not an access result is failed; neither is ever read as a result without losses.</summary>
+    static (AccessReceipt Receipt, AccessJoinReceipt Summary) Receipt(AccessCheckFile f)
+    {
+        var state = f.State;
+        string? why = f.Why;
+        AccessCheckResult? result = null;
+        if (state == AccessProgramState.Ran)
+        {
+            if (f.ResultText is null)
+            {
+                state = AccessProgramState.Absent;
+                why ??= $"The {Name(f.Kind)} left no result file, so its uses are not in this view.";
+            }
+            else
+            {
+                try { result = AccessJson.Read<AccessCheckResult>(f.ResultText); }
+                catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException) { }
+                if (result is not { Implemented: true, Uses: not null, Coverage: not null, BaseAnswers: not null })
+                    why = $"The {Name(f.Kind)}'s result file {f.ResultPath} could not be read as an access result, so its uses are not in this view.";
+                else if (result.Kind != f.Kind)
+                    why = $"The {Name(f.Kind)}'s result file {f.ResultPath} holds the {Name(result.Kind)}'s result, so the {Name(f.Kind)}'s uses are not in this view.";
+                if (why is not null) (state, result) = (AccessProgramState.Failed, null);
+            }
+        }
+        var cfg = result?.Configuration;
+        string baseline = cfg?.Arms is { } arms ? AccessPreviousState.OfArm(arms.PreviousArm).Key : "";
+        string setup = cfg is null ? "" : cfg.Setup.Setup?.Name ?? "a setup that was not identified";
+        string version = cfg?.ModelVersion ?? "";
+        var receipt = new AccessReceipt(f.Kind, state, result, f.Arm, f.InputDigest, baseline, setup, version) { Arms = cfg?.Arms, NotInThisVersion = f.NotInThisVersion };
+        var summary = new AccessJoinReceipt(f.Kind, state, f.Arm, f.InputDigest, baseline, setup, version, f.ReceiptId, f.Program, f.ProgramSha256,
+                                            f.ResultPath, f.ResultSha256, state == AccessProgramState.Ran ? null : why);
+        return (receipt, summary);
+    }
+
+    /// <summary>The saved join of the two results and the other checks' rows. <paramref name="noOtherRows"/>: one sentence saying why
+    /// there are none, when there are none.</summary>
+    public static AccessJoinSaved Make(AccessCheckFile npc, AccessCheckFile player, IReadOnlyList<OtherCheckRow> otherRows, AccessNames? names = null, string? noOtherRows = null)
+    {
+        var (n, ns) = Receipt(npc);
+        var (p, ps) = Receipt(player);
+        var join = AccessJoin.Join(n, p, otherRows, names);
+        return new AccessJoinSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.JoinKind, join, [ns, ps],
+                                   join.Verified ? join.Totals.Warnings - join.Totals.HostedElsewhere : null, join.Verified ? AccessJoinFile.Verified : join.CheckViews.Count > 0 ? AccessJoinFile.RefusedLabel
+                                   : n.State != AccessProgramState.Ran && p.State != AccessProgramState.Ran ? AccessJoinFile.NoResultLabel : AccessJoinFile.OneCheck,
+                                   otherRows.Count == 0 ? noOtherRows ?? NoOtherRows : OtherRowsCompared(otherRows.Select(r => r.Identity).Distinct(StringComparer.Ordinal).Count()))
+        { ComparedRows = AccessRowComparison.Saved(otherRows) };
+    }
+
+    /// <summary>A recheck of an earlier saved join against the checks' later results (plan 2.10): every earlier row and warning
+    /// answered by <see cref="AccessRecheck.Of"/>, which takes the checks' own answers to earlier rows and never reads a repair
+    /// from an absent row; a check that did not run cleanly answers nothing. Refused in one sentence when the earlier file
+    /// cannot be read or contradicts itself.</summary>
+    public static AccessRecheckRead Recheck(string earlierText, AccessCheckFile npc, AccessCheckFile player, string? earlierSha256 = null, AccessNames? names = null,
+                                            IReadOnlyList<string>? fixPlugins = null)
+    {
+        var earlier = AccessJoinFile.Read(earlierText);
+        if (earlier.Saved is null) return new(null, earlier.Refusal);
+        var (n, ns) = Receipt(npc);
+        var (p, ps) = Receipt(player);
+        var before = earlier.Saved.Join;
+        if (before.CheckViews.Count > 0) return new(null, AccessJoinFile.EarlierNotJoined);
+        // an answer rests on the rows of its warning, so a row that is gone or stands under none would be a repair nobody measured
+        if (AccessJoinFile.TotalsDisagreement(earlier.Saved) is not null) return new(null, AccessJoinFile.EarlierContradicts);
+        // a result that names no configuration identity is not compared as if it were the same one (AccessRecheck.Refusal)
+        AccessSentence? unnamed = null;
+        AccessCheckResult? Named(AccessReceipt now, AccessConfigurationIdentity? then)
+        {
+            if (now.State != AccessProgramState.Ran || now.Result is not { } result) return null;
+            if (then is not null && result.Configuration is not null || !before.Rows.Any(x => x.Use.Kind == now.Kind)) return result;
+            unnamed ??= new($"The {(then is null ? "earlier" : "later")} {(now.Kind == AccessCheckKind.NpcAccess ? "NPC" : "player")} result does not name the configuration it ran on.",
+                            AccessConfigurationIdentity.SideBySideOpen);
+            return null;
+        }
+        AccessRecheckResult r;
+        // whatever else the earlier file lacks costs the comparison, never the scan that asked for it
+        try { r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration), names, fixPlugins); }
+        catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { return new(null, AccessJoinFile.EarlierContradicts); }
+        r = r with { Refusal = r.Refusal ?? unnamed };
+        string sha = earlierSha256 ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(earlierText)));
+        return new(new AccessRecheckSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.RecheckKind, sha, [ns, ps], r), null);
+    }
+}

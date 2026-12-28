@@ -145,13 +145,19 @@ public sealed record NpcUseEnd(AccessUseResult Use, NpcUseState State, IReadOnly
     /// <summary>Why the walks and the starts are missing although the use was judged: the run was stopped while it worked them out.
     /// Null: nothing is missing.</summary>
     public string? Unexplained { get; init; }
+    /// <summary>What failed, where naming a reason did: then it was no stop at the time limit that left the walks out.</summary>
+    public string? Fault { get; init; }
+    /// <summary>What failed where a reason could not be named, while the use was judged or while its end was explained (null: nothing did).</summary>
+    public string? NotNamed => Fault ?? (Use.Outcome.Reason is { Code: NotAssessedCode.ReasonNotNamed } r ? r.Parts["why"] : null);
 }
 
 /// <summary>A run of the check with every use's end, and the seconds explaining the ends took after the check was done.</summary>
 public sealed record NpcUseEndsResult(AccessCheckResult Result, IReadOnlyList<NpcUseEnd> Ends, IReadOnlyList<(string Room, NpcStartPlace Place)> Starts, double ExplainSeconds)
 {
-    /// <summary>Whether the budget stopped the run before every use was judged and explained: its rooms are then not finished.</summary>
-    public bool Unfinished => Ends.Any(e => e.Unexplained is not null || e.Use.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached);
+    /// <summary>Whether the budget stopped the run before every use was judged and explained.</summary>
+    public bool AtBudget => Ends.Any(e => e is { Unexplained: not null, Fault: null } || e.Use.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached);
+    /// <summary>Whether a use is left to judge or to explain, by the budget or because a reason could not be named: its rooms are then not finished.</summary>
+    public bool Unfinished => AtBudget || Ends.Any(e => e.NotNamed is not null);
 }
 
 public static class NpcAccessUseEnds
@@ -200,7 +206,7 @@ sealed partial class NpcAccessRun
         var o = u.Outcome;
         string before = AccessPreviousState.OfArm(AccessArms.WithoutSelection).Key;
         bool worksBefore = false;
-        string? unexplained = null;
+        string? unexplained = null, fault = null;
         IReadOnlyList<NpcWalkEnd> walks = []; IReadOnlyList<NpcStartObstacle> starts = [];
         try
         {
@@ -217,7 +223,12 @@ sealed partial class NpcAccessRun
         }
         // the judgement stands; what is missing is said, so that nobody reads an empty list as "nothing ended the walk"
         catch (NpcBudgetStop) { unexplained = "The run reached its time limit while it was working this out, so what ended the walk is not known here; run it again with the same output folder to go on with this room."; }
-        _ends.Add(new(u, NpcAccessUseEnds.StateOf(o, worksBefore), walks, starts) { Unexplained = unexplained });
+        catch (NpcNamingFault e)
+        {
+            fault = Cause(e.Message);
+            unexplained = $"A reason could not be named while this was worked out ({fault}), so what ended the walk is not known here; run it again with the same output folder to go over this room once more.";
+        }
+        _ends.Add(new(u, NpcAccessUseEnds.StateOf(o, worksBefore), walks, starts) { Unexplained = unexplained, Fault = fault });
         _explaining.Stop();
     }
 

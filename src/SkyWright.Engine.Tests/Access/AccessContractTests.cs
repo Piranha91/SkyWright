@@ -391,6 +391,24 @@ public class AccessContractTests
         }
     }
 
+
+    [Fact]
+    public void An_earlier_load_order_is_written_by_what_it_is_and_never_by_the_words_a_sentence_says()
+    {
+        string Written(AccessPreviousState s) => string.Join(", ", System.Text.Json.JsonDocument.Parse(AccessJson.Write(s)).RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("kind, arm, mods, key", Written(AccessPreviousState.OfArm(AccessArms.WithoutSelection)));
+        Assert.Equal("kind, arm, mods, key", Written(AccessPreviousState.ModsOwnArm("A.esp")));
+        Assert.Equal("kind, arm, mods, key", Written(AccessPreviousState.MastersAlone("A.esp")));
+        Assert.Equal("kind, arm, mods, key", Written(AccessPreviousState.BaseGameAlone));
+    }
+
+    [Fact]
+    public void The_base_game_as_an_earlier_load_order_has_its_words()
+    {
+        Assert.Equal("The load order with the base game's own plugins alone", AccessPreviousState.BaseGameAlone.Words);
+        var said = NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", AccessPreviousState.BaseGameAlone.Words), ("target", "Chair01 (000A01:Skyrim.esm)"), ("why", "its plugins could not be read"));
+        Assert.StartsWith("The load order with the base game's own plugins alone could not be built: its plugins could not be read.", said.Sentence);
+    }
 }
 
 /// <summary>The keys of a lost connection and the resolver contract the join uses (Codex's S0 review item 2). The resolver

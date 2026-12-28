@@ -542,7 +542,7 @@ public class AccessLowBoxTests
         var u = r.Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null);
         Assert.StartsWith(line, AccessHeadRoomTests.Line(s, u));
         if (u.Outcome.Reason is { } why)
-            Assert.Contains("Whether NPCs climb onto a top that deep and walk over it depends on how the game moves an NPC up onto it", why.Sentence);
+            Assert.Contains("Whether an NPC climbs it is not known, because the steps NPCs walked over in the lab were all shallow.", why.Sentence);
     }
 
     static readonly (string Name, (string, float?, float?)[] Rows)[] Bodies =

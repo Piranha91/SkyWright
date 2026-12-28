@@ -66,7 +66,8 @@ public static class AccessCensus
         var total = Stopwatch.StartNew();
         var proc = Process.GetCurrentProcess();
         var names = input.Paths.Select(Path.GetFileName).Select(n => n!).ToList();
-        var mods = input.Paths.Select(p => (ISkyrimModGetter)PluginOpen.Open(p, "npcaccessprobe's walk")).ToList();
+        using var opened = PluginOpen.All(input.Paths, "npcaccessprobe's walk");
+        var mods = opened.Mods;
         var read = AccessOrderRead.Walk(mods, names);
         var layers = CollisionLayerTable.Of(mods);
         var rep = new Report { Order = input.Order, PluginCount = names.Count, MarkerTable = input.TableHash, WalkSeconds = total.Elapsed.TotalSeconds };
@@ -204,7 +205,6 @@ public static class AccessCensus
                 rep.Cells.Add(row);
             }
         }
-        foreach (var m in mods) (m as IDisposable)?.Dispose();
         proc.Refresh();
         rep.TotalSeconds = total.Elapsed.TotalSeconds;
         rep.PeakWorkingSetMb = proc.PeakWorkingSet64 >> 20;

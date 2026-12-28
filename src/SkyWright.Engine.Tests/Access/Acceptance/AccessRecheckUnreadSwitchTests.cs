@@ -19,7 +19,7 @@ public class AccessRecheckUnreadSwitchTests
 
     /// <summary>The recheck of the wall's row and of its warning. <paramref name="moved"/>: the wall is the game's own and the mod moved it into the hall. <paramref name="old"/>: the later result was saved before results said which switches were not read.
     /// <paramref name="kept"/>: the answer such a file still holds for the row.</summary>
-    static Asked Ask(string wall, string path, bool moved = false, bool old = false, RowStatus? kept = null)
+    static Asked Ask(string wall, string path, bool moved = false, bool old = false, RowStatus? kept = null, bool capitals = false)
     {
         using var s = new Scene("Aru"); var m = s.F.Master; var hall = s.BuildHall(); var attic = RealShapes.Plain(s, "Attic");
         var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
@@ -39,6 +39,19 @@ public class AccessRecheckUnreadSwitchTests
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, order)); var was = before.Uses.Single(u => u.Use.Target == chair.Key.ToString());
         // the premises: the wall alone made the loss, and the later scan measures the way open wherever the wall is not in the hall
         Assert.Equal((AccessOutcomeKind.Lost, w.Key.ToString()), (was.Outcome.Kind, Assert.Single(Assert.Single(was.Repairs, r => r.Strength == RepairStrength.Proved).Units).FormKey));
+        // the earlier result as another load order spells its plugins: the uses, their repairs and the measurements, and not the setup it ran on
+        if (capitals)
+        {
+            // a key is written with its extension in small letters whatever a file says, so the name alone is in capitals
+            static string Capitals(string file) => Path.GetFileNameWithoutExtension(file).ToUpperInvariant() + Path.GetExtension(file);
+            var spelled = JsonNode.Parse(AccessJson.Write(before))!.AsObject();
+            foreach (string part in new[] { "uses", "measurements" })
+                spelled[part] = JsonNode.Parse(spelled[part]!.ToJsonString().Replace(":" + m.FileName, ":" + Capitals(m.FileName)).Replace(":" + mod.FileName, ":" + Capitals(mod.FileName)));
+            // a measurement names the configuration it ran on by a key, which stays the run's own
+            foreach (var (now, own) in spelled["measurements"]!.AsArray().Zip(JsonNode.Parse(AccessJson.Write(before))!["measurements"]!.AsArray())) now!["configurationKey"] = own!["configurationKey"]!.DeepClone();
+            before = AccessJson.Read<AccessCheckResult>(spelled.ToJsonString()); var again = before.Uses.Single(u => string.Equals(u.Use.Target, was.Use.Target, StringComparison.OrdinalIgnoreCase));
+            Assert.NotEqual(was.Use.Target, again.Use.Target); var proof = new AccessRepairCheck(before).Of(again); Assert.True(proof.Proved.Count == 1, string.Join(" ", proof.Unusable.Select(x => x.Said(again.Use.Target))));
+        }
         var input = s.Input(Cal.Test, then, baseResult: before); var after = NpcAccessCheck.Run(input); var view = input.Scenes!.Build(AccessArms.Combined, []).View!;
         Assert.Null(AccessConfigurationIdentity.RefuseComparison(before.Configuration!, after.Configuration!));
         Assert.Equal(wall == "in the hall" ? AccessOutcomeKind.Lost : AccessOutcomeKind.Accessible, after.Uses.Single(u => u.Use.Equals(was.Use)).Outcome.Kind);
@@ -92,14 +105,35 @@ public class AccessRecheckUnreadSwitchTests
     }
 
     [Theory]
-    [InlineData("unread switch", Fresh, NotKnown + " " + OpenButNotKnown)] [InlineData("unread switch", Reopened, NotKnown + " " + OpenButNotKnown)]
-    [InlineData("deleted", Fresh, "This change no longer blocks any of its uses; 1 work again.")] [InlineData("deleted", Reopened, "This change no longer blocks any of its uses; 1 work again.")]
-    [InlineData("in the hall", Fresh, "This change still blocks, or was not measured again for, some of its uses; 1 still out of reach: ")] [InlineData("in the hall", Reopened, "This change still blocks, or was not measured again for, some of its uses; 1 still out of reach: ")]
+    [InlineData("unread switch", Fresh, OpenButNotKnown + " " + NotKnown)] [InlineData("unread switch", Reopened, OpenButNotKnown + " " + NotKnown)]
+    [InlineData("deleted", Fresh, " no longer blocks this interaction. It is clear again.")] [InlineData("deleted", Reopened, " no longer blocks this interaction. It is clear again.")]
+    [InlineData("in the hall", Fresh, " still blocks this interaction. Still blocked: ")] [InlineData("in the hall", Reopened, " still blocks this interaction. Still blocked: ")]
     public void The_warnings_words_say_which_of_the_three_it_is(string wall, string path, string words)
     {
         var a = Ask(wall, path);
-        Assert.Contains(Said(words, a)!, a.Warning.Words, StringComparison.Ordinal);
-        Assert.Equal(wall == "deleted", a.Warning.Words.Contains("work again", StringComparison.Ordinal));
+        // a warning's words name an object by its editor id alone, and one that no plugin places by the mod whose number it has
+        string said = words.Replace("{wall}", a.Wall[..a.Wall.IndexOf(" (", StringComparison.Ordinal)]).Replace("{switch}", "an object from " + a.Switch[(a.Switch.IndexOf(':') + 1)..]);
+        Assert.Contains(said, a.Warning.Words, StringComparison.Ordinal);
+        Assert.Equal(wall == "deleted", a.Warning.Words.Contains("clear again", StringComparison.Ordinal));
+    }
+
+    /// <summary>The earlier result spells the plugins in capitals and the later scan does not: the later scan finds the chair and the wall it had named, in its own answers and in the recheck of a file that holds none.</summary>
+    [Theory]
+    [InlineData("unread switch", Fresh, CauseStatus.NotMeasured, UseStatus.NotMeasured, NotKnown)] [InlineData("unread switch", Reopened, CauseStatus.NotMeasured, UseStatus.NotMeasured, NotKnown)]
+    [InlineData("deleted", Fresh, CauseStatus.Cleared, UseStatus.WorksAgain, null)] [InlineData("deleted", Reopened, CauseStatus.Cleared, UseStatus.WorksAgain, null)]
+    [InlineData("in the hall", Fresh, CauseStatus.StillBlocks, UseStatus.StillOutOfReach, null)] [InlineData("in the hall", Reopened, CauseStatus.StillBlocks, UseStatus.StillOutOfReach, null)]
+    public void The_answer_is_the_same_where_the_earlier_result_spells_the_plugins_in_capitals(string wall, string path, CauseStatus cause, UseStatus use, string? why)
+    {
+        var a = Ask(wall, path, capitals: true);
+        Assert.Equal((cause, use, Said(why, a)), (a.Row.Cause, a.Row.Use, a.Row.CauseWhy));
+    }
+
+    /// <summary>What the later scan read of the wall names it as the later scan's plugins are spelled (above). Where the later result says nothing of the wall, it is named from the earlier result, as that one spells it.</summary>
+    [Fact]
+    public void A_wall_only_the_earlier_result_names_keeps_that_results_spelling()
+    {
+        var a = Ask("unread switch", Reopened, old: true, capitals: true); Assert.EndsWith(":AruMod.esp)", a.Wall);
+        Assert.Equal(OldFile(a with { Wall = a.Wall.Replace(":AruMod.esp)", ":ARUMOD.esp)", StringComparison.Ordinal) }), a.Row.CauseWhy);
     }
 
     /// <summary>A wall of the game's own that the mod moved into the hall is as unknown on an unread switch as one the mod placed.</summary>

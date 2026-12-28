@@ -16,7 +16,26 @@ internal sealed record RowState(string? Physical, string Summary, string ProbeBu
 
 /// <summary>A modder's decision on one row of one profile.</summary>
 internal sealed record Decision(string Instance, string Profile, string CheckId, string RowKey, string Verdict, string Reason,
-                                DateTimeOffset When, RowState Row, IReadOnlyList<ObjectState> Objects, string ServerBuild);
+                                DateTimeOffset When, RowState Row, IReadOnlyList<ObjectState> Objects, string ServerBuild)
+{
+    /// <summary>An access row's outcome conditions when the decision was made (<see cref="AccessWarningDecisions"/>); null in
+    /// every other decision and in stores written before access decisions existed.</summary>
+    public IReadOnlyList<SkyWright.Engine.AccessCondition>? Conditions { get; init; }
+
+    /// <summary>The broken or blocked places the access warning named when the decision was made (<see cref="AccessMemberRow.Breaks"/>);
+    /// empty when it named none; null in every other decision and in access decisions stored before they were recorded, which
+    /// ask to be confirmed.</summary>
+    public IReadOnlyList<string>? Breaks { get; init; }
+
+    /// <summary>What the access check had read when the decision was made (<see cref="AccessMemberRow.Inputs"/>).</summary>
+    public string? Inputs { get; init; }
+
+    /// <summary>The access warning (finding id) whose group decision wrote this one; null for a decision on one row.</summary>
+    public string? Group { get; init; }
+
+    /// <summary>The row's own earlier decision that this group decision replaced, put back when the group decision is undone.</summary>
+    public Decision? Replaced { get; init; }
+}
 
 internal enum Standing { Undecided, Applies, Reconsider }
 
@@ -43,8 +62,10 @@ internal static class Decisions
     /// <summary>A Conflicts row's key: the detector's row identity.</summary>
     internal static string RowKey(ConflictRow r) => r.Identity.ToLowerInvariant();
 
-    /// <summary>A Findings row's key: its check and its own identity, lower case.</summary>
-    internal static string FindingKey(FindingRow f) => ("finding|" + f.Identity).ToLowerInvariant();
+    /// <summary>A Findings row's key: its check and its own identity, lower case; and the triangle a broken navmesh link starts
+    /// from when another link of the scan has that identity too, so a decision on one is never one on the other.</summary>
+    internal static string FindingKey(FindingRow f) =>
+        ("finding|" + f.Identity + (f.SharesIdentity ? $"|from {f.FromTriangle?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "not recorded"}" : "")).ToLowerInvariant();
 
     static Dictionary<string, string> Map(IEnumerable<FieldValue> fs, bool skipBookkeeping) =>
         fs.Where(f => !skipBookkeeping || !IsBookkeeping(f.Path)).GroupBy(f => f.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.Ordinal);
@@ -55,9 +76,19 @@ internal static class Decisions
         return x.Keys.Union(y.Keys).Where(k => !x.TryGetValue(k, out var u) || !y.TryGetValue(k, out var v) || u != v).OrderBy(k => k, StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>An access warning's decision holds its interactions' conditions, not a row's words or objects, so the row
+    /// comparisons below would always read it as unchanged: they refuse it (<see cref="AccessWarningDecisions.StandingOf(DecisionStore, string, string, AccessWarningRow)"/> compares it).</summary>
+    internal const string AccessDecisionRefused = "This decision is about an interaction under an access warning, which is compared with that interaction and not with a clash row; open the warning to see whether the decision still applies.";
+
+    static void RefuseAccess(Decision stored)
+    {
+        if (AccessRows.IsAccessCheck(stored.CheckId)) throw new InvalidOperationException(AccessDecisionRefused);
+    }
+
     /// <summary>Does the stored decision still apply to this row as read now?</summary>
     internal static DecisionMatch Compare(Decision stored, RowState row, IReadOnlyList<ObjectState> now, string serverBuild)
     {
+        RefuseAccess(stored);
         var why = new List<string>();
         var notes = new List<string>();
         if (!string.Equals(stored.Row.Physical, row.Physical, StringComparison.OrdinalIgnoreCase) || stored.Row.Summary != row.Summary)
@@ -91,10 +122,13 @@ internal static class Decisions
 
     /// <summary>The detector-row half alone (no scene, no server): reconsider when the row reads differently now, else
     /// applies with the objects not compared.</summary>
-    internal static DecisionMatch CompareRow(Decision stored, RowState row) =>
-        !string.Equals(stored.Row.Physical, row.Physical, StringComparison.OrdinalIgnoreCase) || stored.Row.Summary != row.Summary
+    internal static DecisionMatch CompareRow(Decision stored, RowState row)
+    {
+        RefuseAccess(stored);
+        return !string.Equals(stored.Row.Physical, row.Physical, StringComparison.OrdinalIgnoreCase) || stored.Row.Summary != row.Summary
             ? new(Standing.Reconsider, $"reconsider: the detector reads the row differently now ({stored.Row.Physical ?? "unmeasured"}: \"{stored.Row.Summary}\" became {row.Physical ?? "unmeasured"}: \"{row.Summary}\").")
             : new(Standing.Applies, "applies on its detector row; its objects are not compared until its cell is open.");
+    }
 
     /// <summary>The list order with decisions: reconsider, undecided, unsure, real problem, then intentional; the
     /// order within each group is kept.</summary>
@@ -132,18 +166,46 @@ internal sealed class DecisionStore
 
     static bool Same(string a, string b) => string.Equals(a.Replace('\\', '/').TrimEnd('/'), b.Replace('\\', '/').TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>An access row's decision is keyed by its identity exactly as the result gives it and compared by the engine's
+    /// own rule (<see cref="SkyWright.Engine.AccessIdentity.Same"/>, plan 13.117 item 1); every other row keeps its lower-cased
+    /// key compared without regard to case. The two never match each other.</summary>
+    static bool IsExact(Decision x) => AccessRows.IsAccessCheck(x.CheckId);
+
+    static bool SameIdentity(string a, string b) => SkyWright.Engine.AccessIdentity.Same.Equals(a, b);
+
+    static bool SameKey(Decision x, Decision d) =>
+        IsExact(x) || IsExact(d) ? IsExact(x) && IsExact(d) && SameIdentity(x.RowKey, d.RowKey) : Same(x.RowKey, d.RowKey);
+
     internal void Put(Decision d)
     {
-        _all.RemoveAll(x => Same(x.Instance, d.Instance) && Same(x.Profile, d.Profile) && Same(x.RowKey, d.RowKey));
+        _all.RemoveAll(x => Same(x.Instance, d.Instance) && Same(x.Profile, d.Profile) && SameKey(x, d));
         _all.Add(d);
+        Write();
+    }
+
+    void Write()
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var tmp = _path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(_all, Json));
         File.Move(tmp, _path, overwrite: true);
     }
 
+    /// <summary>A decision on a row of any check but the access checks (whose identities are compared exactly, <see cref="FindExact"/>).</summary>
     internal Decision? Find(string instance, string profile, string rowKey) =>
-        _all.LastOrDefault(x => Same(x.Instance, instance) && Same(x.Profile, profile) && Same(x.RowKey, rowKey));
+        _all.LastOrDefault(x => !IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && Same(x.RowKey, rowKey));
+
+    /// <summary>An access row's decision, by its identity as the engine compares identities.</summary>
+    internal Decision? FindExact(string instance, string profile, string identity) =>
+        _all.LastOrDefault(x => IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && SameIdentity(x.RowKey, identity));
+
+    /// <summary>Removes an access row's decision, by its identity as the engine compares identities; whether one was there.</summary>
+    internal bool RemoveExact(string instance, string profile, string identity)
+    {
+        int n = _all.RemoveAll(x => IsExact(x) && Same(x.Instance, instance) && Same(x.Profile, profile) && SameIdentity(x.RowKey, identity));
+        if (n > 0) Write();
+        return n > 0;
+    }
 
     internal IReadOnlyList<Decision> All => _all;
 

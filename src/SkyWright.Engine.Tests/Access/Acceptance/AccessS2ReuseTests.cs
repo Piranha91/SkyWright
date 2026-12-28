@@ -68,8 +68,8 @@ public class AccessS2ReuseTests
             {
                 var (prev, comb) = source.Pair();
                 var rooms = AccessEvaluatedRooms.Of(new AccessArmDifferences(prev.Side(AccessArms.WithoutSelection), comb.Side(AccessArms.Combined)), AccessLimits.Default.DoorFollowDepth);
-                return (rooms.Ways, rooms.Readable);
-            }, judged: judged);
+                return rooms.Ways;
+            }, inputs: judged);
         Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
         return run;
     }
@@ -85,7 +85,12 @@ public class AccessS2ReuseTests
         return then(s, home, inn, shop, Run(s, [s.F.Master, innEdit, homeEdit], store));
     }
 
-    static string Inputs(FixtureRoom room) => $"inputs {AccessArms.Combined} {room.Cell}";
+    static string Inputs(FixtureRoom room) => new AccessKeyPart(AccessKeyPart.Inputs, AccessArms.Combined, room.Cell.ToString()).Name;
+
+    // why a room is judged again, in the words of AccessReuseReason
+    const string OwnChanged = "what the mods place in this room changed", ScanChanged = "the rooms included in the scan or their contents changed",
+                 LimitsChanged = "the check's measured limits changed", SettingsChanged = "the check's settings changed", FileChanged = "the contents of the model file";
+    static void ChangedIn(FixtureRoom room, string? why) { Assert.Contains("what the mods place changed in ", why); Assert.Contains(room.Cell.ToString(), why); }
 
     static AccessUseResult Barmaids(Scene s, AccessCheckResult r) =>
         Assert.Single(r.Uses, u => s.Sub(u.Use.Target) == "inn chair" && u.Use.ActorOrClass != AccessActors.NpcsInRoom && s.Sub(u.Use.ActorOrClass) == "barmaid");
@@ -114,7 +119,7 @@ public class AccessS2ReuseTests
         {
             var at = run.Of(inn.Cell.ToString());
             Assert.False(at.Reused, "the inn's answer was reused after an edit of the barmaid's home");
-            Assert.Contains(Inputs(home), at.Why); Assert.DoesNotContain(Inputs(inn), at.Why);
+            ChangedIn(home, at.Why); Assert.DoesNotContain(OwnChanged, at.Why);
             // the use the refusal concerns is in the result, judged in this run
             Assert.Equal(inn.Cell.ToString(), Barmaids(s, run.Result).Cell);
             return 0;
@@ -125,14 +130,18 @@ public class AccessS2ReuseTests
     public void Case15_two_unrelated_outdoor_doors_lend_each_other_no_route()
     {
         // Only the Inn's crate moves. The barmaid's walk to the Inn and the clerk's walk to the Shop both leave Home by the same
-        // door; neither borrows the other's way in, so the Shop's and Home's answers stand and the Inn's does not.
+        // door; neither borrows the other's way in, so the Shop's own dependencies do not name the Inn. The clerk goes outdoors,
+        // where any door leads on, so the Shop's key rests on every room of the scan too: it is judged again for that alone, and
+        // its answers are the same (Run asserts it).
         using var store = new AccessSavedRunTests.StoreDir();
         InTown(store, 100, 100, (_, _, _, _, _) => 0);
         InTown(store, 100, 140, (_, home, inn, shop, run) =>
         {
             Assert.False(run.Of(inn.Cell.ToString()).Reused);
-            Assert.Contains(Inputs(inn), run.Of(inn.Cell.ToString()).Why); Assert.DoesNotContain(home.Cell.ToString(), run.Of(inn.Cell.ToString()).Why);
-            Assert.True(run.Of(shop.Cell.ToString()).Reused, $"the shop was judged again: {run.Of(shop.Cell.ToString()).Why}");
+            Assert.Contains(OwnChanged, run.Of(inn.Cell.ToString()).Why); Assert.DoesNotContain(home.Cell.ToString(), run.Of(inn.Cell.ToString()).Why);
+            Assert.DoesNotContain(Inputs(inn), AccessSavedResults.LatestParts(store, shop.Cell.ToString())!);
+            var at = run.Of(shop.Cell.ToString());
+            Assert.False(at.Reused); Assert.Contains(ScanChanged, at.Why); Assert.DoesNotContain(inn.Cell.ToString(), at.Why);
             Assert.True(run.Of(home.Cell.ToString()).Reused, $"home was judged again: {run.Of(home.Cell.ToString()).Why}");
             return 0;
         });
@@ -155,7 +164,7 @@ public class AccessS2ReuseTests
         InTown(store, 100, 100, (s, _, inn, _, run) => { Assert.True(run.Of(inn.Cell.ToString()).Reused); Assert.Equal("OutdoorLegUnmeasured", Withheld(s, run)); return 0; });
         InTown(store, 140, 100, (s, home, inn, _, run) =>
         {
-            Assert.False(run.Of(inn.Cell.ToString()).Reused); Assert.Contains(Inputs(home), run.Of(inn.Cell.ToString()).Why);
+            Assert.False(run.Of(inn.Cell.ToString()).Reused); ChangedIn(home, run.Of(inn.Cell.ToString()).Why);
             Assert.Equal("OutdoorLegUnmeasured", Withheld(s, run));
             return 0;
         });
@@ -163,12 +172,12 @@ public class AccessS2ReuseTests
 
     [Theory]
     [InlineData("none", "")]
-    [InlineData(nameof(AccessReuseInputKind.UnitAccessContent), "model")]
-    [InlineData(nameof(AccessReuseInputKind.RecordToken), "inputs")]
-    [InlineData(nameof(AccessReuseInputKind.UseInput), "inputs")]
-    [InlineData(nameof(AccessReuseInputKind.Calibration), "calibration")]
-    [InlineData(nameof(AccessReuseInputKind.ModelVersion), "options")]
-    [InlineData(nameof(AccessReuseInputKind.MovementSetup), "options")]
+    [InlineData(nameof(AccessReuseInputKind.UnitAccessContent), FileChanged)]
+    [InlineData(nameof(AccessReuseInputKind.RecordToken), OwnChanged)]
+    [InlineData(nameof(AccessReuseInputKind.UseInput), OwnChanged)]
+    [InlineData(nameof(AccessReuseInputKind.Calibration), LimitsChanged)]
+    [InlineData(nameof(AccessReuseInputKind.ModelVersion), SettingsChanged)]
+    [InlineData(nameof(AccessReuseInputKind.MovementSetup), SettingsChanged)]
     public void Case17_each_kind_of_single_edit_of_the_reuse_key_refuses_the_saved_answer(string edit, string named)
     {
         // The hall with its chair, a guest with a task on it, and the master's crate (a static of its own model) at (200, 100).
@@ -208,7 +217,8 @@ public class AccessS2ReuseTests
         var at = second.Of(hall.Cell.ToString());
         Assert.Equal(edit == "none", at.Reused);
         // the reason names the kind of input that changed and no other
-        var kinds = new[] { "model ", "inputs ", "calibration", "options", "markers", "build " }.Where(k => at.Why?.Contains(k, StringComparison.Ordinal) == true).Select(k => k.Trim());
+        var kinds = new[] { FileChanged, OwnChanged, "what the mods place changed in", LimitsChanged, SettingsChanged, "the check's list of markers changed",
+            "the version of the check changed", ScanChanged, "something else that the check rests on changed" }.Where(k => at.Why?.Contains(k, StringComparison.Ordinal) == true);
         Assert.Equal(named, string.Join(", ", kinds));
         // the affected uses are in the result, whether they were reused or judged again
         Assert.Contains(second.Result.Uses, u => u.Cell == at.Room && u.Use.Target == chair.Key.ToString());
@@ -218,6 +228,7 @@ public class AccessS2ReuseTests
     /// withheld its room (access-model-5), is measured again, and a room saved by this model is not.</summary>
     [Theory]
     [InlineData("access-model-4")] [InlineData("access-model-5")] [InlineData("access-model-7")] [InlineData("access-model-8")] [InlineData("access-model-9")] [InlineData("access-model-10")] [InlineData("access-model-11")] [InlineData("access-model-12")]
+    [InlineData("access-model-1")] [InlineData("access-model-13")]   // the first of the other branch and the last of this one before the two were put together
     public void A_room_saved_by_the_model_before_the_body_kept_its_width_between_samples_is_judged_afresh(string earlier)
     {
         var s = new Scene("S2old");
@@ -227,7 +238,7 @@ public class AccessS2ReuseTests
         var b = s.F.Plugin("Base"); b.Solid(hall, new Vector3(300, 100, 0), new Vector3(32, 32, 32));
         Run(s, [s.F.Master, b], store, input => input with { ModelVersion = earlier });
         var again = Run(s, [s.F.Master, b], store).Of(hall.Cell.ToString());
-        Assert.False(again.Reused); Assert.Contains("options", again.Why);
+        Assert.False(again.Reused); Assert.Contains(SettingsChanged, again.Why);
         Assert.True(Run(s, [s.F.Master, b], store).Of(hall.Cell.ToString()).Reused);
     }
 

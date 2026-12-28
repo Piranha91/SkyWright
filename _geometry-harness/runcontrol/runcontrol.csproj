@@ -15,6 +15,14 @@
     <!-- the patch layer, for the names read: the in-process binder (HousecarlCalls) and the records tool -->
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Patch\SkyWright.Patch.csproj" />
     <Compile Include="..\_shared\Configuration.cs" Link="Configuration.cs" />
+    <!-- the other checks' saved warnings, read by their own format and words for the access join -->
+    <Compile Include="..\_shared\ConflictReport.cs" Link="ConflictReport.cs" />
+    <Compile Include="..\_shared\DetectorModel.cs" Link="DetectorModel.cs" />
+    <Compile Include="..\_shared\AccessArmOrders.cs" Link="AccessArmOrders.cs" />
+    <Compile Include="..\_shared\NavmeshRowWords.cs" Link="NavmeshRowWords.cs" />
+    <Compile Include="..\_shared\AccessNamesFile.cs" Link="AccessNamesFile.cs" />
+    <Compile Include="..\_shared\AccessEnds.cs" Link="AccessEnds.cs" />
+    <Compile Include="..\_shared\NavmeshJoinRows.cs" Link="NavmeshJoinRows.cs" />
     <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
     <Compile Include="..\_shared\HousecarlLaunch.cs" Link="HousecarlLaunch.cs" />
@@ -31,6 +39,7 @@
     <EmbeddedResource Include="known-answers\finalize.json" LogicalName="finalize.json" />
     <EmbeddedResource Include="known-answers\evaluate.json" LogicalName="evaluate.json" />
     <EmbeddedResource Include="known-answers\bundle.json" LogicalName="bundle.json" />
+    <EmbeddedResource Include="known-answers\access-join\npc-access.dengeir.json" LogicalName="access-join-npc-dengeir.json" />
     <EmbeddedResource Include="known-answers\rows.json" LogicalName="rows.json" />
     <EmbeddedResource Include="known-answers\boundary.json" LogicalName="boundary.json" />
   </ItemGroup>

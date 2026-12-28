@@ -47,18 +47,21 @@ public static class EnrichCommit
     /// bundleenrich.py. A test replaces it.</summary>
     public static Func<List<object?>> Tool = () => [new PyDict { ["file"] = "runcontrol.dll", ["sha256"] = ToolIdentity.DriverSha256() }];
 
-    /// <summary>Writes the enrichment's record and adds its rows to the manifest's evidence, required and enrichment lists.</summary>
-    public static void Commit(string d, PyDict manifest, string kind, List<PyDict> outputs)
+    /// <summary>Writes the enrichment's record and adds its rows to the manifest's evidence, required and enrichment lists. <paramref name="writer"/>: the
+    /// programs that worded the enrichment, for a kind whose sentences a later version may word otherwise.</summary>
+    public static void Commit(string d, PyDict manifest, string kind, List<PyDict> outputs, PyDict? writer = null)
     {
         string recRel = $"enrichment/{kind}/enrichment.json";
-        Write(PyPath.Join(d, recRel), new PyDict
+        var record = new PyDict
         {
             ["schemaVersion"] = (long)Schema, ["kind"] = kind, ["tool"] = Tool(),
             ["baseManifestSha256"] = Hashing.Sha256File(PyPath.Join(d, "manifest.json")),
             ["dispositionSha256"] = Hashing.Sha256File(PyPath.Join(d, "disposition.json")),
             ["outputs"] = outputs.Select(o => o["path"]).ToList(),
             ["note"] = "derived after measurement; changes no result, count or claim",
-        });
+        };
+        if (writer != null) record["writer"] = writer;
+        Write(PyPath.Join(d, recRel), record);
         var rows = new List<PyDict>(outputs) { Row(recRel, d, kind, new PyDict { ["role"] = "record", ["checkId"] = null, ["armId"] = null }) };
         if (!manifest.ContainsKey("evidence")) manifest["evidence"] = new List<object?>();
         var evidence = (List<object?>)manifest["evidence"]!;

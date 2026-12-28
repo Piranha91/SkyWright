@@ -31,6 +31,9 @@ public static class AccessActions
     public const string Sit = "sit", Lean = "lean", Lay = "lay", Open = "open", Idle = "idle", Reach = "reach",
                         Activate = "activate", Harvest = "harvest", Take = "take";
 
+    /// <summary>Whether a use is an NPC's walk to a load door: the one thing NPCs open that this check follows.</summary>
+    public static bool IsLoadDoor(AccessUse use) => use.Kind == AccessCheckKind.NpcAccess && use.Action == Open;
+
     /// <summary>The action for a target kind; furniture by the animation of its first allowed entry (Sit when unknown).</summary>
     public static string For(AccessTargetKind kind, string? animation = null) => kind switch
     {
@@ -96,6 +99,9 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     public bool KnownNpc { get; init; } = true;
     /// <summary>Whether it stands for the members of a faction that owns the target, which are not listed: no NPC, and no body to ask about.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool Faction { get; init; }
+    /// <summary>Whether the actor is there when its room loads rests on an enable chain that could not be read to its end. What it is, is a question of
+    /// its own (<see cref="KnownNpc"/>).</summary>
+    public bool PresenceUnread { get; init; }
     /// <summary>The NPCs a levelled list can put here: the game picks one of them when the room loads, so the actor has no body of its own and every one of theirs is asked about. Null: no list picks it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public AccessPossibleNpcs? Possible { get; init; }
     /// <summary>Why the NPCs a levelled list can put here were not all read (one sentence); null where they were, or where no list picks it.</summary>
@@ -108,6 +114,8 @@ public sealed record AccessUseActor(FormKey Actor, string Name, float? RaceHeigh
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? StartsIn { get; init; }
     /// <summary>Whether its placed record says it starts dead: a dead body walks nowhere, so no way of its own is measured.</summary>
     public bool StartsDead { get; init; }
+    /// <summary>For an actor a record names for a use whose own records say it is no person: a creature or a mannequin. Nothing of it is judged.</summary>
+    public AccessSpokenForKind? NotAPerson { get; init; }
     /// <summary>Its race's record and that record's name, and its sex (null: not read). Equal heights do not make two bodies the same.</summary>
     public FormKey? Race { get; init; }
     public string? RaceName { get; init; }
@@ -219,6 +227,7 @@ public sealed record AccessSpokenFor(string Actor, string Name, string Tie, Acce
         {
             Possible = Possible, ListNotRead = ListNotRead, Owner = Owner, NamedBy = NamedBy, StartsIn = StartsIn, Faction = Faction,
             Body = Body, NotReadWhy = Possible is not null ? null : NotReadWhy ?? Height?.NotReadWhy, KnownNpc = Kind is AccessSpokenForKind.Npc or AccessSpokenForKind.StartsDead, StartsDead = Kind == AccessSpokenForKind.StartsDead,
+            NotAPerson = Kind is AccessSpokenForKind.Creature or AccessSpokenForKind.Mannequin ? Kind : null,
             Race = Kind == AccessSpokenForKind.NotRead ? null : Height?.Race, RaceName = Kind == AccessSpokenForKind.NotRead ? null : Height?.RaceName,
             Sex = Kind == AccessSpokenForKind.NotRead ? null : Height?.Sex,
         };

@@ -4,6 +4,24 @@ using ModelContextProtocol.Protocol;
 
 namespace Workbench;
 
+/// <summary>The clashes to review: <paramref name="Per"/> check, and their <paramref name="Total"/>, each clash once.</summary>
+internal readonly record struct ClashTally(Dictionary<string, int> Per, int Total)
+{
+    /// <summary>Access warnings with NPC and player interactions: on both access checks' lines and once in
+    /// <see cref="Total"/>, so the two lines less these are the access checks' part of the total.</summary>
+    internal int SharedAccess { get; init; }
+
+    /// <summary>Access warnings shown under another check's row: counted there, so on neither access line, not in
+    /// <see cref="SharedAccess"/> and not added to <see cref="Total"/> again.</summary>
+    internal int HostedAccess { get; init; }
+
+    /// <summary>The engine's sentence for the access checks' part, which names a check whose results are not in it; null
+    /// when they have no count.</summary>
+    internal string? AccessWords { get; init; }
+
+    public static implicit operator ClashTally((Dictionary<string, int> Per, int Total) t) => new(t.Per, t.Total);
+}
+
 /// <summary>One mod folder of the open profile, in MO2 priority order (strongest first).</summary>
 internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool Separator)
 {
@@ -188,7 +206,8 @@ internal sealed class Launcher : IAsyncDisposable
                 if (HeldCannotRun(c) is { } cannot) throw new InvalidOperationException($"\"{name}\" cannot be switched on: {cannot}.");
                 if (!on) { HeldOn.Remove(c.Id); return $"\"{name}\" is off."; }
                 HeldOn.Add(c.Id);
-                return $"\"{name}\" is on until SkyWright closes; it is not validated yet: {HeldReasonOf(c.Id)}.";
+                string why = HeldReasonOf(c.Id);
+                return $"\"{name}\" is on until SkyWright closes; {(why.StartsWith(ProbeNames.OffByDefault, StringComparison.Ordinal) ? why[ProbeNames.OffByDefault.Length..] : "it is not validated yet: " + why)}.";
             }
             if (on)
             {
@@ -226,6 +245,10 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Why a held-back check is held, in the modder's words: the one plain reason the page already gives
     /// (<see cref="ProbeNames.HeldWhy"/>), else that it is not confirmed yet.</summary>
     internal static string HeldReasonOf(string id) => ProbeNames.HeldWhy(id) ?? "held back until what it finds has been confirmed";
+
+    /// <summary>A held-back check's reason as the page says it: after <paramref name="lead"/> ("Skipped"), or alone when it is
+    /// a sentence of its own.</summary>
+    internal static string HeldSentence(string lead, string why) => why.StartsWith(ProbeNames.OffByDefault, StringComparison.Ordinal) ? why + "." : $"{lead}: {why}.";
 
     /// <summary>Why a held-back check cannot run from a scan at all, or null when its switch can turn it on: a check with no
     /// program a scan runs has a switch that would do nothing, so it is drawn greyed with this reason.</summary>
@@ -278,7 +301,7 @@ internal sealed class Launcher : IAsyncDisposable
             if (c.Held && !(ran ? RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase) : HeldOn.Contains(c.Id) && WhyNotHere(c) is null))
             {
                 list.Add(new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe, HeldBypass,
-                    "Skipped: " + (ProbeNames.HeldWhy(c.Id) ?? "held back") + "."));
+                    HeldSentence("Skipped", ProbeNames.HeldWhy(c.Id) ?? "held back")));
                 continue;
             }
             string? why = WhyNotHere(c) is null ? null : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : "cannot run here";
@@ -1027,7 +1050,7 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 if (!ProbeKinds.Contains(c.Kind))
                     throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" is not a check a scan runs (it {ProbeNames.NotAProbe(c.Kind)}), so it is not run from here.");
-                if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"'{c.Id}' cannot run here: {why}.");
+                if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"'{c.Id}' cannot run here: {why.TrimEnd('.')}.");
                 picked.Add(c.Id);
             }
         }
@@ -1169,7 +1192,7 @@ internal sealed class Launcher : IAsyncDisposable
         {
             var c = reg.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"'{id}' is not a check of the registry; read workbench_state project launcher for the checks.");
-            if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" cannot run here: {why}.");
+            if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" cannot run here: {why.TrimEnd('.')}.");
             list.Add(c.Id);
         }
         if (list.Contains("state.conditional-geometry") && !list.Contains("state.switch-census")) list.Add("state.switch-census");
@@ -1677,11 +1700,11 @@ internal sealed class Launcher : IAsyncDisposable
 
     /// <summary>The clashes to review per check once this scan's results are open in the window, and their total; null while
     /// they are not (the page then counts from the channel's own words).</summary>
-    internal (Dictionary<string, int> Per, int Total)? Clashes()
+    internal ClashTally? Clashes()
     {
         if (RunBundle is not { } rb || Shell.Bundle is not { } ob
             || !string.Equals(Path.GetFullPath(ob.Dir), Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
-        return ClashCounts(ob.Checks, Shell.HeldNow());
+        return ClashCounts(ob.Checks, Shell.HeldNow(), ob.Access, ob.Findings);
     }
 
     // the checks of this scan's results when they are the ones open in the window
@@ -1698,13 +1721,29 @@ internal sealed class Launcher : IAsyncDisposable
 
     /// <summary>The clashes to review per check and their total: each check's conflicts with the load order (its rows less
     /// the mod's own issues, items 61 (a) and 49, and rows that cannot be sorted, B1) less those held inside another check's row (item 34,
-    /// <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it.</summary>
-    internal static (Dictionary<string, int> Per, int Total) ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held)
+    /// <see cref="ClashMerge.FoldedAway"/>), so a clash two checks find counts once, as the list shows it. The NPC and player
+    /// access checks never count their receipts' rows: their lines and their part of the total come from the joined
+    /// <paramref name="access"/> view alone, in warnings, never interactions; a warning with NPC and player interactions is on
+    /// both lines and once in the total, and <see cref="ClashTally.SharedAccess"/> says how many are; a warning shown under
+    /// another check's row is counted by that row, or counts itself when that row is not among the <paramref name="findings"/>
+    /// counted here (<see cref="AccessTally.CountedAlone"/>); a view with no count (refused, missing, unreadable, or none given) adds no
+    /// line.</summary>
+    internal static ClashTally ClashCounts(IEnumerable<CheckStatus> checks, IReadOnlyDictionary<string, int>? held, AccessView? access = null, IReadOnlyList<FindingRow>? findings = null)
     {
         var away = held ?? new Dictionary<string, int>();
-        var per = checks.Where(c => c.State == "ran" && c.Rows is not null)
-                        .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0) - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
-        return (per, per.Values.Sum());
+        var ran = checks.Where(c => c.State == "ran" && c.Rows is not null).ToList();
+        var per = ran.Where(c => !AccessRows.IsAccessCheck(c.CheckId))
+                     .ToDictionary(c => c.CheckId, c => Math.Max(0, c.Rows!.Value - c.OwnShown - (c.UnsortedListed ? c.Unsorted : 0) - away.GetValueOrDefault(c.CheckId)), StringComparer.OrdinalIgnoreCase);
+        int total = per.Values.Sum();
+        if (access is not null && AccessTally.Of(access) is { } counts)
+        {
+            foreach (var line in AccessTally.PerCheck(access))
+                if (line.Warnings is { } n) per[line.CheckId] = n;
+            int alone = AccessTally.CountedAlone(access, findings).Count;
+            total += counts.Warnings + alone;
+            return new(per, total) { SharedAccess = counts.WithBoth, HostedAccess = counts.HostedElsewhere - alone, AccessWords = string.Join(" ", new[] { AccessTally.CountWords(access), access.Words?.NotSettled }.Where(s => s is { Length: > 0 })) };
+        }
+        return new(per, total);
     }
 
     /// <summary>The checked mod's own issues the open results list (only under "Everything", items 61 (a) and 49), counted
@@ -1744,7 +1783,7 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 var cl = Clashes();
                 var (line, why) = StartPage.Finished(ScanMod ?? "the selected mod", Pipeline(cl?.Per), cl, OwnIssues());
-                return new { line, why, found = cl?.Total, perCheck = cl?.Per };
+                return new { line, why, found = cl?.Total, perCheck = cl?.Per, onBothAccessLines = cl?.SharedAccess, accessUnderOtherRows = cl?.HostedAccess };
             }
             catch (InvalidOperationException) { return null; }
         }

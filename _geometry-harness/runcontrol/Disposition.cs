@@ -112,6 +112,7 @@ public static class Disposition
         var findingsRows = new List<object?>();
         var nullChecks = new List<object?>();
         var catalogues = new List<object?>();
+        var joined = new List<object?>();
         var unknownApp = new List<object?>();
         bool blockingUnknown = false;
         var entries = ledger.Entries;
@@ -196,7 +197,14 @@ public static class Disposition
                             ["kind"] = Ev.OrEmpty(Ev.G(check["adapter"], "result")).Get("kind"),
                         });
                     }
-                    if (!counted) continue;
+                    else if (terminal && detector == null && AccessJoinBundle.Counts(cid))
+                    {
+                        // it ran: its warnings are counted when the bundle joins it, so no number of its own stands here
+                        joined.Add(new PyDict { ["checkId"] = cid, ["armId"] = aid, ["part"] = e.Get("part"), ["countedIn"] = AccessJoinBundle.FileRel });
+                        continue;
+                    }
+                    // an access check that was off is named as off (accessChecks), so it is not listed as missing too
+                    if (!counted || AccessJoinBundle.Counts(cid) && SkyWright.Engine.CheckAsked.Off(status as string)) continue;
                     bool ok = terminal && detector is "finding" or "no-finding" or "catalogue";
                     // an arm-level not-applicable is an answer, not an absence
                     if ((PyValue.Truthy(status) ? (string)status! : "").StartsWith("not-applicable", StringComparison.Ordinal)) ok = true;
@@ -231,7 +239,8 @@ public static class Disposition
             }
         }
 
-        bool complete = missing.Count == 0 && !blockingUnknown;
+        // what a joined check found is not known here, so with one the claim is never that nothing was found
+        bool complete = missing.Count == 0 && !blockingUnknown && (joined.Count == 0 || findingsRows.Count > 0);
         string claim = !complete ? "incomplete" : findingsRows.Count > 0 ? "findings" : "no-findings-in-completed-checks";
 
         var arms = new PyDict();
@@ -336,6 +345,8 @@ public static class Disposition
         var budgets = BudgetsInForce(ledger);
         if (budgets.Count > 0) disposition["budgetsInForce"] = budgets;
         disposition["catalogues"] = catalogues;
+        if (joined.Count > 0) PyValue.Dict(disposition["evaluation"])["completedJoined"] = joined;
+        if (AccessJoinBundle.Said(ledger.Entries) is { } access) PyValue.Dict(disposition["evaluation"])["accessChecks"] = access;
         disposition["ledgerCounts"] = Counts(ledger);
         return disposition;
     }

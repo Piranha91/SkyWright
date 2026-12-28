@@ -318,6 +318,7 @@ public sealed class ReviewSpeedPart2Round2Tests
         Assert.Equal("Clashes after a switch", FindingWords.KindTitle("STATE-CONTACT@2BA380:SurWR.esp@Unknown"));
         Assert.Equal(ProbeNames.Of("state.conditional-geometry"), FindingWords.KindTitle("STATE-ROUTE@2BA380:SurWR.esp@Triggered"));   // item 44: one name on both tabs
         Assert.Equal("Overlap", FindingWords.KindTitle("OVERLAP"));
+        Assert.Equal("Navmesh edges linked to a navmesh that is not there", FindingWords.KindTitle("EDGE-NAV"));
         Assert.Equal("Where NPCs walk, blocking not tested", FindingWords.KindTitle("NoLine"));
         Assert.Equal("Light gone", FindingWords.KindTitle("LIGHT-GONE"));
         // correction 5: a row naming no object and no mods is named by its kind and a short identifier, not its sentence

@@ -12,7 +12,11 @@ using SkyWright.Engine;
 public static class AccessEndStatesRun
 {
     public sealed record Input(string ArmOrders, string Instance, string Profile, string Game, string Output, string Calibration, string MarkerTable,
-                               IReadOnlySet<string>? Cells, string? Readings, TimeSpan? Budget);
+                               IReadOnlySet<string>? Cells, string? Readings, TimeSpan? Budget)
+    {
+        /// <summary>What a test changes in the check of one room (null: nothing).</summary>
+        public Func<string, NpcAccessOptions, NpcAccessOptions>? Options { get; init; }
+    }
 
 
 
@@ -54,15 +58,26 @@ public static class AccessEndStatesRun
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
         var (table, _) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
-        var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, "plugins")) : null);
-        // every room's walking ground is left until the room is asked for, as in the evaluation's own check
-        var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log,
-                                            new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase), ExteriorWhole: true), shared);
-        var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells);
-        var comb = source.Build(AccessArms.Combined, []);
-        if (comb.View is not AccessReadArmView view)
-            throw new InvalidDataException($"The combined setup could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
-        return (source, view, comb, orders, shared);
+        AccessRealScenes? source = null;
+        var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, AccessExtractStore.FolderName), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null) { Use = input.Readings is { } used ? AccessSavedUse.Take(used) : null };
+        try
+        {
+            // every room's walking ground is left until the room is asked for, as in the evaluation's own check
+            var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log,
+                                                new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase), ExteriorWhole: true), shared);
+            source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells);
+            var comb = source.Build(AccessArms.Combined, []);
+            if (comb.View is not AccessReadArmView view)
+                throw new InvalidDataException($"The combined setup could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
+            return (source, view, comb, orders, shared);
+        }
+        catch
+        {
+            // the caller owns both only once it has them
+            source?.Dispose();
+            shared.Dispose();
+            throw;
+        }
     }
 
     public static string Run(Input input, Action<string> log)
@@ -99,11 +114,11 @@ public static class AccessEndStatesRun
         File.WriteAllLines(Path.Combine(input.Output, "named-ways.tsv"), NamedWays(view, footprint.Judged));
         double opened = clock.Elapsed.TotalSeconds;
         var states = new Dictionary<string, int>(StringComparer.Ordinal);
-        int left = 0, judged = 0, stopped = 0, total = 0;
+        var left = new AccessEndStatesLeft(); int judged = 0, stopped = 0, total = 0;
         foreach (var cell in footprint.Judged.Where(c => !done.Contains(c)).OrderBy(c => c, StringComparer.Ordinal))
         {
             var remaining = input.Budget is { } most ? most - clock.Elapsed : (TimeSpan?)null;
-            if (remaining is { } r && r <= TimeSpan.Zero) { left++; continue; }
+            if (remaining is { } r && r <= TimeSpan.Zero) { left.NotBegun(); continue; }
             source.Judge = new HashSet<string>(StringComparer.Ordinal) { cell };
             var was = clock.Elapsed.TotalSeconds;
             string place = view.Place(cell);
@@ -112,12 +127,12 @@ public static class AccessEndStatesRun
             {
                 res = NpcAccessUseEnds.Run(new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha, ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default,
                                                                 footprint.Rooms.Readable([cell]).Where(view.Cells.Contains).ToHashSet(StringComparer.Ordinal)) { Arms = source.Selection, Scenes = source },
-                                           new NpcAccessOptions { Budget = remaining });
+                                           input.Options is { } change ? change(cell, new() { Budget = remaining }) : new() { Budget = remaining });
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { problem = ex.Message; }
-            // a room the budget cut short, while a use was judged or while its end was worked out, is judged whole by the next run: the
-            // uses it got to are written, the room is not marked done
-            bool cut = res?.Unfinished == true;
+            // a room the budget cut short, while a use was judged or while its end was worked out, and one with a use whose reason could not be
+            // named are judged whole by the next run: the uses it got to are written, the room is not marked done
+            bool cut = res is not null && left.Add(res);
             var ofRoom = view.Uses(cell).Where(u => u.Use.Kind == AccessCheckKind.NpcAccess).ToList();
             var useLines = new List<string>(); var walkLines = new List<string>(); var startLines = new HashSet<string>(StringComparer.Ordinal);
             string Named(string key) => FormKey.TryFactory(key, out var k) ? T(view.Name(k)) : key;
@@ -155,15 +170,16 @@ public static class AccessEndStatesRun
             if (problem is not null) { stopped++; log($"   {place} ({cell}): the check stopped: {problem}"); }
             // the room's own line comes last: a run cut off before it judges the room again, and its lines are dropped first
             File.AppendAllLines(uses, useLines); File.AppendAllLines(walks, walkLines); File.AppendAllLines(starts, startLines); File.AppendAllLines(actors, actorLines);
-            if (cut) { left++; source.ForgetRooms(); continue; }
+            if (cut) { source.ForgetRooms(); continue; }
             int listed = res?.Ends.Count ?? ofRoom.Count;
             File.AppendAllLines(rooms, [$"{cell}\t{T(place)}\t{listed}\t{(clock.Elapsed.TotalSeconds - was).ToString("0.0", CultureInfo.InvariantCulture)}\t{(res?.ExplainSeconds ?? 0).ToString("0.0", CultureInfo.InvariantCulture)}\t{T(problem)}"]);
             judged++;
             source.ForgetRooms();
         }
         foreach (var (k, n) in states.OrderByDescending(p => p.Value)) log($"   {n,7:N0}  {k}");
+        foreach (var line in left.Lines()) log("   " + line);
         using var me = Process.GetCurrentProcess();
-        return $"{judged:N0} rooms judged now ({stopped} in which the check stopped), {done.Count:N0} before, {left:N0} left at the budget; {total:N0} uses; opened in {opened:0.0} s, whole run {clock.Elapsed.TotalSeconds:0.0} s; "
+        return $"{judged:N0} rooms judged now ({stopped} in which the check stopped), {done.Count:N0} before, {left.AtBudget:N0} left at the budget; {total:N0} uses; opened in {opened:0.0} s, whole run {clock.Elapsed.TotalSeconds:0.0} s; "
                + $"peak {me.PeakWorkingSet64 >> 20:N0} MB; calibration {calibration.Purpose}; {uses}";
     }
 }

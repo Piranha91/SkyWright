@@ -1,0 +1,100 @@
+using System.Text.RegularExpressions;
+
+namespace SkyWright.Engine;
+
+/// <summary>What the names step read for one record: its name in the game and its editor id (null where it has none).</summary>
+public sealed record AccessNamed(string? Name, string? EditorId);
+
+/// <summary>The names the access sentences use (plan 13.116 ruling 1): records by form key, mods by plugin. A record the names
+/// step could not name falls back to its editor id, then to the plugin that adds it; a form key never reaches a sentence.</summary>
+public sealed class AccessNames
+{
+    /// <summary>No name was read: every record is called by the plugin that adds it.</summary>
+    public static readonly AccessNames None = new(new Dictionary<string, AccessNamed>());
+
+    readonly Dictionary<string, AccessNamed> _records = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, string> _mods = new(StringComparer.OrdinalIgnoreCase);
+
+    public AccessNames(IReadOnlyDictionary<string, AccessNamed> records, IReadOnlyDictionary<string, string>? mods = null)
+    {
+        foreach (var (k, v) in records.OrderBy(p => p.Key, StringComparer.Ordinal)) _records.TryAdd(k.Trim(), v);
+        foreach (var (k, v) in (mods ?? new Dictionary<string, string>()).OrderBy(p => p.Key, StringComparer.Ordinal)) _mods.TryAdd(k.Trim(), v);
+    }
+
+    /// <summary>These names, with the names an earlier saved join gave its objects and rooms where these have none, so a recheck
+    /// calls an object the scan no longer lists by the name it had. What an earlier join said of a record it knew no name of is no name, and is not taken over.</summary>
+    public AccessNames WithEarlier(AccessJoinResult earlier)
+    {
+        var all = new Dictionary<string, AccessNamed>(_records, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, cell, words) in earlier.Warnings.SelectMany(w => w.Impacts).Select(i => (i.Use.Target, i.Cell, i.Words))
+                                                  .Concat(earlier.Rows.Select(r => (r.Use.Target, r.Cell, r.Words))))
+        {
+            if (words is null) continue;
+            Take(key, words.Target, AnObject);
+            if (cell is not null) Take(cell, words.Place, ARoom);
+        }
+        return new(all, _mods);
+
+        void Take(string key, string said, string what)
+        {
+            if (string.IsNullOrWhiteSpace(said) || said.StartsWith(Unnamed(what, ""), StringComparison.OrdinalIgnoreCase)) return;
+            if (!all.TryGetValue(key, out var has) || string.IsNullOrWhiteSpace(has.Name) && string.IsNullOrWhiteSpace(has.EditorId)) all[key] = new(said, null);
+        }
+    }
+
+    /// <summary>Whether the record has a name in the game.</summary>
+    public bool HasName(string key) => _records.TryGetValue(key.Trim(), out var r) && !string.IsNullOrWhiteSpace(r.Name);
+
+    /// <summary>A placed object's id as a modder looks it up in xEdit, "reference 00000A01 in Chairs.esp": a field of its own, never part of
+    /// a sentence (plan 13.209). Null for a key that is not one.</summary>
+    public static string? Reference(string key) => InXEdit("reference", key);
+
+    /// <summary>A package's id in the same form, "package 00000E01 in People.esp".</summary>
+    public static string? Package(string key) => InXEdit("package", key);
+
+    static string? InXEdit(string what, string key)
+    {
+        int colon = key.IndexOf(':');
+        return colon < 1 ? null : $"{what} {key[..colon].Trim().ToUpperInvariant().PadLeft(8, '0')} in {key[(colon + 1)..].Trim()}";
+    }
+
+    const string AnObject = "an object", ARoom = "a room";
+
+    /// <summary>What a record without a name or an editor id is called.</summary>
+    static string Unnamed(string what, string mod) => $"{what} from {mod}";
+
+    public string Object(string key) => Of(key, AnObject);
+    public string Place(string key) => Of(key, ARoom);
+    public string Actor(string key) => Of(key, "an NPC");
+
+    /// <summary>The mod as a modder knows it: its name, or the plugin's file name.</summary>
+    public string Mod(string plugin) => _mods.TryGetValue(plugin.Trim(), out var m) && !string.IsNullOrWhiteSpace(m) ? m : plugin.Trim();
+
+    string Of(string key, string what)
+    {
+        if (_records.TryGetValue(key.Trim(), out var r))
+        {
+            if (!string.IsNullOrWhiteSpace(r.Name)) return r.Name.Trim();
+            if (!string.IsNullOrWhiteSpace(r.EditorId)) return r.EditorId.Trim();
+        }
+        int colon = key.IndexOf(':');
+        return colon < 0 ? what : Unnamed(what, Mod(key[(colon + 1)..]));
+    }
+
+    const string Key = @"[0-9A-Fa-f]{6}:[^:|\r\n]+?\.es[pml]";
+    static readonly Regex KeyAndKey = new($@"(?<key>{Key}) \(\k<key>\)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex IdAndKey = new($@"(?<id>[^\s()]+) \((?<key>{Key})\)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex BareKey = new($@"(?<key>{Key})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex TheLab = new(@"\b(?<i>[Ii])n the lab\b", RegexOptions.CultureInvariant);
+
+    /// <summary>A check's own sentence as a modder reads it: "editor id (form key)" becomes the record's name, or the editor id
+    /// where it has none; a form key alone becomes the name or the plugin that adds it; "the lab" is SkyWright's test game
+    /// (plan 13.116 rulings 1 and 2).</summary>
+    public string Plain(string text)
+    {
+        text = KeyAndKey.Replace(text, m => m.Groups["key"].Value);
+        text = IdAndKey.Replace(text, m => _records.TryGetValue(m.Groups["key"].Value, out var r) && !string.IsNullOrWhiteSpace(r.Name) ? r.Name.Trim() : m.Groups["id"].Value);
+        text = BareKey.Replace(text, m => Object(m.Groups["key"].Value));
+        return TheLab.Replace(text, m => m.Groups["i"].Value + "n SkyWright's test game");
+    }
+}

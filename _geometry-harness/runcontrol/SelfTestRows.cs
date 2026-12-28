@@ -70,6 +70,72 @@ public static partial class SelfTestFinalize
                 return Same("complete", Ev.Str(ev["complete"]), "True") ?? Same("claim", S(ev["claim"]), S(row["claim"]));
             });
         });
+        // the case of a real scan whose completed NPC check stood under "Missing checks" while its joined file was verified
+        Case("a completed check whose warnings the access join counts is not missing, and nothing is claimed about what it found", () =>
+        {
+            using var t = new Temp();
+            var plan = D(PyJson.Loads("{\"planId\": \"pj\", \"registry\": {\"registryVersion\": \"t\", \"sha256\": \"0123456789abcdef\"}, \"explicitDecisions\": {\"select\": null, \"exclude\": null}, "
+                + "\"states\": {\"notExplored\": [], \"selected\": []}, \"budgets\": {\"candidatesHeldBack\": []}, \"scope\": {\"unmeasured\": []}, \"checks\": ["
+                + string.Join(", ", new[] { AccessJoinBundle.NpcCheck, "geometry.x" }.Select(c => $"{{\"checkId\": \"{c}\", \"applicability\": \"yes\", \"applicabilityEvidence\": \"\", "
+                    + "\"required\": true, \"family\": \"functional\", \"arms\": [{\"armId\": \"baseline\"}], \"adapter\": {\"kind\": \"probe-json\"}}"))
+                + "], \"arms\": [{\"armId\": \"baseline\", \"kind\": \"baseline\", \"candidateFile\": null, \"payload\": {\"espOnly\": false, \"staged\": [], \"note\": \"the candidate reorders plugins already present in the configuration\"}, \"loadedInGameNote\": \"\"}]}"));
+            string page = "";
+            PyDict Built(string npcStatus, string other, string detail = "")
+            {
+                // as a plan and a ledger have it: a check left unticked is not required, and the time limit is the recorded cause
+                D(L(plan["checks"])[0])["required"] = npcStatus != "held-back";
+                string cause = npcStatus is "skipped-budget" or "stopped(deadline)" ? "\"budget-exhausted\"" : "null";
+                t.Write("ledger.json", PyJson.Utf8($"{{\"planId\": \"pj\", \"entries\": {{\"n\": {{\"checkId\": \"{AccessJoinBundle.NpcCheck}\", \"armId\": \"baseline\", \"part\": null, "
+                    + $"\"status\": \"{npcStatus}\", \"cause\": {cause}, \"detector\": null, \"validation\": {{\"rejections\": [{{\"detail\": \"{detail}\"}}]}}}}, \"x\": {{\"checkId\": \"geometry.x\", \"armId\": \"baseline\", \"part\": null, \"status\": \"completed\", \"detector\": {other}}}}}}}"));
+                var built = Disposition.Build(t.Root, plan, new Ledger(t.Root, plan), new PyDict(), new PyDict(), new PyDict());
+                page = StatusMd.Build(plan, built);
+                return D(built["evaluation"]);
+            }
+            string Missing(PyDict ev) => string.Join(",", L(ev["missing"]).Select(m => S(D(m)["checkId"])));
+            var ran = Built("completed", "\"no-finding\"");
+            // a scan whose joined file holds one lost use (made by hand) and whose other check found nothing: the page may not say
+            // that no check found anything
+            const string Nothing = "No completed check reported a finding. That is a statement about the completed checks only.";
+            const string Counted = "No completed check counted on this page reported a finding. The NPC check's warnings are counted in " + AccessJoinBundle.FileRel + ", not here.";
+            var file = AccessJoinStep.Make(new(AccessCheckKind.NpcAccess, AccessProgramState.Ran, "baseline", "inputs-1") { ResultPath = "npc-access.json", ResultText = SelfTestAccessJoin.Npc("000A01") },
+                new(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, "", "") { Why = "off" }, []);
+            string withJoin = page;
+            // a resumed scan keeps the row as "reused": the page points to its warnings all the same
+            string? Pointed(PyDict ev) => Ev.Items(Ev.OrEmpty(ev.Get("accessChecks")).Get("counted")).ToList() is { Count: 1 } one ? Ev.Str(one[0]) : "nothing";
+            if ((Same("what a resumed scan's result says of the check", Pointed(Built("reused", "\"no-finding\"")), AccessJoinBundle.CountedElsewhere(AccessJoinBundle.NpcCheck))
+                ?? Same("a resumed scan's page", page.Contains(Counted) ? Counted : "another sentence", Counted)) is { } resumed) return resumed;
+            // what the page says of the check in each state a scan can leave it in, whole lines, so that no two read the same
+            const string Limit = "this run's budget of 12.0 minute(s) was reached 12.0 minutes into this run, before this check launched: it was planned and not evaluated";
+            string Row(string status) => $"| `functional.npc-interaction-access` | baseline | `{status}` | budget-exhausted |";
+            foreach (var (state, status, detail, says) in new[]
+            {
+                ("ran clean", "completed", "", "No completed check counted on this page reported a finding. The NPC check's warnings are counted in enrichment/access-join/access-join.json, not here.\n"
+                    + "- `functional.npc-interaction-access` [baseline] — completed; its warnings are in enrichment/access-join/access-join.json, and this index neither counts them nor says there are none"),
+                ("off", "held-back", "", "- The NPC check was off for this scan, so nothing is said here about NPCs getting to chairs, beds and other objects."),
+                ("ticked, and left out of the selection", "skipped-user", "", "- The NPC check was off for this scan, so nothing is said here about NPCs getting to chairs, beds and other objects."),
+                ("never started", "skipped-budget", Limit, "- The scan reached its 12-minute limit before the NPC check started, so no NPC walk was judged.\n" + Row("skipped-budget")),
+                ("cut short", "stopped(deadline)", "", "- The NPC check did not finish in this run, so its uses are not in this view.\n" + Row("stopped(deadline)")),
+            })
+            {
+                Built(status, "\"no-finding\"", detail);
+                string lines = string.Join("\n", page.Split('\n').Where(l => l.Contains("NPC check") || l.Contains("npc-interaction-access")));
+                if (lines != says) return $"the page of a scan whose NPC check was in the state '{state}' says: {lines}";
+            }
+            Built("held-back", "\"no-finding\"");
+            string off = page;
+            if ((Same("lost uses in the joined file", file.Join.Totals.LostUses.ToString(), "1")
+                ?? Same("the page beside that file", withJoin.Contains(Nothing) ? Nothing : withJoin.Contains(Counted) ? Counted : "neither sentence", Counted)
+                ?? Same("the page of a scan with the check off", off.Contains(Nothing) && !off.Contains(AccessJoinBundle.FileRel) ? Nothing : "another sentence", Nothing)
+                ?? Same("what that page says of the check", off.Split('\n').FirstOrDefault(l => l.Contains("NPC check")) ?? "nothing", "- " + AccessJoinFile.NotRun(npc: true, player: false))) is { } wrong) return wrong;
+            var joined = Ev.Items(ran.Get("completedJoined")).Select(D).ToList();
+            return Same("missing after it completed", Missing(ran), "")
+                ?? Same("listed as counted by the join", string.Join(",", joined.Select(j => S(j["checkId"]))), AccessJoinBundle.NpcCheck)
+                ?? Same("where its warnings are", S(joined[0]["countedIn"]), AccessJoinBundle.FileRel)
+                ?? Same("no number of its own", joined[0].ContainsKey("count") || joined[0].ContainsKey("findings") ? "a number" : "", "")
+                ?? Same("claim", S(ran["claim"]), "incomplete")
+                ?? Same("a check cut short is still missing", Missing(Built("stopped(deadline)", "\"no-finding\"")), AccessJoinBundle.NpcCheck)
+                ?? Same("another check without a detector result is still missing", Missing(Built("completed", "null")), "geometry.x");
+        });
         // case 566, revised when the names read moved in process (step 4): the third choice is houseCARL's records tool
         // compiled in, no longer the build's server program
         Case("case 566 the reader's default order: the flag, the environment, houseCARL in process", () =>

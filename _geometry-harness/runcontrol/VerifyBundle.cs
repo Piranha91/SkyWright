@@ -34,7 +34,9 @@ public static class VerifyBundle
     static PyDict Loaded(string path) => Ev.OrEmpty(PyJson.LoadEvalFile(path));
 
     /// <summary>Verifies the bundle and writes the result. quiet: nothing is printed (bundle's own in-process checks).</summary>
-    public static int Run(string dir, string? outFile = null, bool quiet = false)
+    /// <remarks><paramref name="accessJoinPending"/>: the bundle is still being assembled and its access join step has not run,
+    /// so its joined file is not missing yet.</remarks>
+    public static int Run(string dir, string? outFile = null, bool quiet = false, bool accessJoinPending = false)
     {
         string d = PyPath.Str(dir);
         string At(object? rel) => PyPath.Join(d, Ev.Str(rel));
@@ -69,6 +71,7 @@ public static class VerifyBundle
             if (absent.Count > 0) Defect("manifest-incomplete", "manifest.json", "the manifest does not carry " + string.Join(", ", absent));
         }
 
+        AccessJoinAnswer? joined = null;
         if (schemaSupported)
         {
             // (2) required paths, then every listed evidence row against its recorded hash
@@ -265,8 +268,8 @@ public static class VerifyBundle
                             $"disposition.evaluation.{label} names {key}, which the ledger does not hold as a terminal-ok {wantDetector} entry");
                 }
             // (7) evidence derived after measurement, and the disposition it was derived beside
-            EnrichmentVerify.Verify(d, manifest, plan, Defect, memo.Sha256,
-                e => unjudged.Add((e.Get("path"), $"enrichment {Ev.Str(e.Get("enrichment"))}")));
+            joined = EnrichmentVerify.Verify(d, manifest, plan, Defect, memo.Sha256,
+                e => unjudged.Add((e.Get("path"), $"enrichment {Ev.Str(e.Get("enrichment"))}")), accessJoinPending);
             // (8) rows of kinds this SkyWright does not check: in a bundle whose plan records a registry older than the
             // one the AI-side checks left, they are hashed and chained above and listed, not judged; in any other bundle
             // this SkyWright made none can be there, so an enrichment of such a kind is a defect
@@ -311,6 +314,13 @@ public static class VerifyBundle
             ["note"] = "every path is bundle-relative, so a relocated bundle validates identically; bundle "
                 + "integrity and evaluation completion are two states and both are written here",
         };
+        // from the ledger, so that a bundle made before the disposition said it is answered too
+        if ((AccessJoinBundle.Said(Ev.OrEmpty(Loaded(At("ledger.json")).Get("entries"))) ?? (joined == null ? null : new PyDict())) is { } access)
+        {
+            verify["accessChecks"] = access;
+            // the results themselves only from a bundle that is whole
+            joined?.AddTo(access, complete);
+        }
         // only a bundle that has such rows says so: every other bundle's verify.json is as it was
         if (complete && recordExclusions.Count > 0) verify["recordExclusions"] = recordExclusions;
         if (notChecked.Count > 0) PyValue.Dict(verify["bundle"])["notChecked"] = notChecked;

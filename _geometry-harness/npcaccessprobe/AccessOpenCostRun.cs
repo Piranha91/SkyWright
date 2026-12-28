@@ -21,7 +21,8 @@ public static class AccessOpenCostRun
         var cand = Path.GetFullPath(orders.Candidate.Candidate);
         var cfg = HarnessOrderCli.Resolve(profile, Path.Combine(lay.ProfilesDir, profile), lay.ModsDir, lay.DataDir, lay.OverwriteDir, game, cand, null, null);
         if (cfg.Refused) throw new InvalidDataException($"The candidate arm's order could not be resolved: {cfg.RefusedReason}");
-        var mods = cfg.OrderedPaths.Select(p => PluginOpen.Open(p, "npcaccessprobe --open-cost")).ToList();
+        using var opened = PluginOpen.All(cfg.OrderedPaths, "npcaccessprobe --open-cost");
+        var mods = opened.Mods;
         var rows = new List<(string Pass, double Seconds, long Count, long HeapMb)>();
         long Heap() => GC.GetTotalMemory(true) >> 20;
         void Time(string pass, Func<(long Count, object? Kept)> body)
@@ -99,7 +100,6 @@ public static class AccessOpenCostRun
             foreach (var m in mods) foreach (var r in m.EnumerateMajorRecords<IPlacedObjectGetter>()) { n++; _ = r.Lock; }
             return (n, null);
         });
-        foreach (var m in mods) (m as IDisposable)?.Dispose();
 
         var md = new StringBuilder();
         md.AppendLine("# npcaccessprobe --open-cost\n");

@@ -4,6 +4,31 @@ using SkyWright.Engine;
 
 namespace HarnessShared;
 
+/// <summary>The rooms a run leaves for the next one, by what left them: the time limit and a reason that could not be named are never counted together.</summary>
+public sealed class AccessEndStatesLeft
+{
+    readonly List<string> _faults = [];
+    public int AtBudget { get; private set; }
+
+    /// <summary>A room the time limit left out before it was begun.</summary>
+    public void NotBegun() => AtBudget++;
+
+    /// <summary>Whether <paramref name="room"/> is to be gone over again by the next run.</summary>
+    public bool Add(NpcUseEndsResult room)
+    {
+        if (room.AtBudget) AtBudget++;
+        _faults.AddRange(room.Ends.Select(e => e.NotNamed).OfType<string>());
+        return room.Unfinished;
+    }
+
+    public IReadOnlyList<string> Lines() =>
+        [.. AtBudget == 0 ? Array.Empty<string>() : [$"{Rooms(AtBudget)} left at the time limit; the next run goes on with {(AtBudget == 1 ? "it" : "them")}."],
+         .. _faults.GroupBy(f => f, StringComparer.Ordinal).OrderByDescending(f => f.Count()).ThenBy(f => f.Key, StringComparer.Ordinal)
+                   .Select(f => $"{(f.Count() == 1 ? "1 use" : $"{f.Count():N0} uses")} could not be explained, because a reason could not be named ({f.Key}); the next run checks {(f.Count() == 1 ? "it" : "them")} again.")];
+
+    static string Rooms(int n) => n == 1 ? "1 room was" : $"{n:N0} rooms were";
+}
+
 /// <summary>The tables npcaccessprobe --end-states writes room by room, each by its name and header. A run that goes on with a stopped
 /// one rewrites these and opens no other file of the folder (<see cref="AccessRoomTables.KeepRooms"/>).</summary>
 public static class AccessEndStateTables

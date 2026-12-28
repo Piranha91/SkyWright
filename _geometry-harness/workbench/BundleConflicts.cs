@@ -70,6 +70,9 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
     internal IReadOnlyList<string> Lines { get; init; } = Array.Empty<string>();
     /// <summary>The receipt's own execution status (the scan's reason, as the ledger writes it); "" when it states none.</summary>
     internal string Execution { get; init; } = "";
+    /// <summary>For an access check that ran: its line in the joined file's own words (<see cref="AccessTally.LineWords"/>),
+    /// printed in place of a count of rows, which it has none of.</summary>
+    internal string? Said { get; init; }
     /// <summary>Of <see cref="Rows"/>, the rows that are the checked mod's own issues (listed only under "Everything"; 0 in
     /// the default choice). <see cref="Rows"/> less these are its conflicts with the load order.</summary>
     internal int Own { get; init; }
@@ -167,7 +170,7 @@ internal static class CheckStatusWords
         return [note.Length > 0 ? message + " " + note : message];
     }
 
-    internal static string Rows(CheckStatus c) => Punctuate(c, (c.Before is { } b
+    internal static string Rows(CheckStatus c) => c.Said ?? Punctuate(c, (c.Before is { } b
         ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
         : $"{c.Rows} row(s)") + (c.OwnShown > 0 ? $", {c.OwnShown} of them in the mod itself" : "") + (c.Own > c.OwnShown ? $"; {c.Own - c.OwnShown} {(c.OwnShown > 0 ? "more " : "")}in the mod itself (not listed)" : "") + (c.UnsortedListed && c.Unsorted > 0 ? $", {c.Unsorted} of them not sorted" : "")
         + string.Concat(c.Lines.Select(l => "; " + l)) + (c.ComparedNothing ? "; " + (c.ComparedNothingWhy ?? CheckCoverage.NothingComparedWhy) : ""));
@@ -179,6 +182,7 @@ internal static class CheckStatusWords
     /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
     internal static string Short(CheckStatus c, int held = 0)
     {
+        if (c.Said is { } said) return said;
         if (c.State == "rejected" && c.CheckId == DoorWords.CheckId && c.Lines.Count == 1) return c.Lines[0];
         var summary = Punctuate(c, Counts(c, held));
         if (c.CheckId != StrandedWords.CheckId || c.NotTested == 0 || c.NotTestedWhy is not { Length: > 0 } why)
@@ -264,20 +268,6 @@ internal sealed class BundleConflicts
 {
     /// <summary>Each row's own sentence by its identity (DifferentialRows' keying): two rows on one record, such as two
     /// fields of one record a mod's change lost, each keep theirs. The first row of an identity gives it.</summary>
-    /// <summary>Each row's own record as its conflict names it (its role, such as navmesh or placed-ref, and its label,
-    /// such as "WhiterunPLainsDistrict03 (ext)  1086 tris -> 1115"), by row identity.</summary>
-    internal static Dictionary<string, ConflictRecord> RecordsById(ConflictFile file)
-    {
-        var by = new Dictionary<string, ConflictRecord>(StringComparer.OrdinalIgnoreCase);
-        foreach (var c in file.Conflicts)
-        {
-            string? other = c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null;
-            int? part = c.Alternative is { Count: > 0 } alt2 ? alt2[0].Triangle : null;
-            foreach (var r in c.Necessary) by.TryAdd(ConflictIo.RowIdentity(c.Kind, r.FormKey, other, c.A, part), r);
-        }
-        return by;
-    }
-
     /// <summary>The triangle of the other navmesh a row's edge link names (its first alternative's), by row id: what tells
     /// apart the rows of one navmesh whose links lead to the same other navmesh (item 46's duplicate rows).</summary>
     internal static Dictionary<string, int> LinkTriangleById(ConflictFile file)
@@ -345,6 +335,9 @@ internal sealed class BundleConflicts
     internal IReadOnlyList<PhysicalCoverage> Coverage { get; init; } = [];
     /// <summary>The Findings tab's rows: every other check's accepted receipt outputs on the arm.</summary>
     internal IReadOnlyList<FindingRow> Findings { get; init; } = Array.Empty<FindingRow>();
+    /// <summary>The NPC and player access checks' joined result, read from the bundle's one joined file and never from the
+    /// checks' own results; null when the scan planned neither check.</summary>
+    internal AccessView? Access { get; init; }
     /// <summary>Each ticked check on the arm: ran with its row count, or why it did not (rejected, blocked, not applicable).</summary>
     internal IReadOnlyList<CheckStatus> Checks { get; init; } = Array.Empty<CheckStatus>();
     internal bool OcclusionPending { get; init; }
@@ -368,6 +361,8 @@ internal sealed class BundleConflicts
         static bool Counted(FindingRow f) => f.Role != "counted, not a clash";
         var checks = whole.Checks.Select(c =>
         {
+            // the access checks' warnings come from the joined file, not from rows a choice sorts
+            if (AccessRows.IsAccessCheck(c.CheckId)) return c;
             var untested = whole.Findings.Where(f => f.CheckId == c.CheckId && f.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)
                 .Concat(whole.Rows.Where(r => r.CheckId == c.CheckId && r.Standing == RowScope.NotTested).Select(ScanScope.NotTestedWhy)).ToList();
             var why = untested.Count == 0 ? null : string.Join("; ", untested.GroupBy(w => w).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()}: {g.Key}"));
@@ -392,10 +387,10 @@ internal sealed class BundleConflicts
         return new BundleConflicts
         {
             Dir = whole.Dir, PlanId = whole.PlanId, Arm = whole.Arm, Targets = whole.Targets, Scope = whole.Scope, VerifyPath = whole.VerifyPath,
-            VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Checks = checks, OcclusionPending = whole.OcclusionPending,
+            VerifySummary = whole.VerifySummary, Rows = rows, Findings = findings, Access = whole.Access, Checks = checks, OcclusionPending = whole.OcclusionPending,
             PairResults = whole.PairResults, Manual = whole.Manual, RowsBefore = whole.RowsBefore, FindingsBefore = whole.FindingsBefore, PlacedBefore = whole.PlacedBefore,
             PlacementHistory = whole.PlacementHistory, Coverage = whole.Coverage,
-            Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole, ModeRecorded = recorded,
+            NotAgain = whole.NotAgain, Notes = whole.Notes, EmitsRead = whole.EmitsRead, Mode = mode, Whole = whole, ModeRecorded = recorded,
         };
     }
     internal IReadOnlyList<RecheckPairReuse.Receipt> PairResults { get; init; } = Array.Empty<RecheckPairReuse.Receipt>();
@@ -409,15 +404,26 @@ internal sealed class BundleConflicts
     internal IReadOnlyList<ConflictRow> PlacedBefore { get; init; } = Array.Empty<ConflictRow>();
     internal int FindingsBefore { get; init; }
 
-    /// <summary>The arm's candidate order file the bundle carries (its plugins and mod folders), or one sentence why not.</summary>
+    /// <summary>The arm's candidate order file the bundle carries (its plugins and mod folders). Without it nothing of the bundle
+    /// can be checked again: an <see cref="InvalidOperationException"/> says in one sentence what is missing and what to try.</summary>
     internal static string CandidateFile(string bundleDir, string arm)
     {
         using var plan = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(bundleDir, "plan.json")));
-        var a = plan.RootElement.GetProperty("arms").EnumerateArray().FirstOrDefault(x => x.GetProperty("armId").GetString() == arm);
-        if (a.ValueKind != System.Text.Json.JsonValueKind.Object) throw new InvalidOperationException($"the plan has no arm '{arm}'.");
-        var cand = Path.Combine(bundleDir, "candidates", a.GetProperty("candidateFile").GetString()!);
-        if (!File.Exists(cand)) throw new InvalidOperationException($"the bundle does not carry arm '{arm}''s candidate file {Path.GetFileName(cand)}.");
+        static string? Text(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        var arms = plan.RootElement.ValueKind == JsonValueKind.Object && plan.RootElement.TryGetProperty("arms", out var all) && all.ValueKind == JsonValueKind.Array ? all.EnumerateArray().ToList() : [];
+        if (arms.Where(a => Text(a, "armId") == arm).Select(a => Text(a, "candidateFile")).FirstOrDefault() is not { Length: > 0 } name)
+            throw new InvalidOperationException($"These results do not name the load order file they were made from (their plan.json has none for '{arm}'), so nothing in them can be checked again; scan again to make complete results.");
+        var cand = Path.Combine(bundleDir, "candidates", name);
+        if (!File.Exists(cand)) throw new InvalidOperationException($"The load order file these results were made from ({Path.GetFileName(cand)}) is not in their candidates folder, so nothing in them can be checked again; put the file back there or scan again.");
         return cand;
+    }
+
+    /// <summary>Why nothing in these results can be checked again (<see cref="CandidateFile"/>); null when it can.</summary>
+    internal string? NotAgain { get; init; }
+    static string? WhyNotAgain(string bundleDir, string arm)
+    {
+        try { CandidateFile(bundleDir, arm); return null; }
+        catch (InvalidOperationException ex) { return ex.Message; }
     }
 
     /// <summary>The arm a bundle opens on: the plan's review arm (manual mode), else baseline.</summary>
@@ -466,9 +472,12 @@ internal sealed class BundleConflicts
         var b = v.GetProperty("bundle");
         if (!b.GetProperty("structurallyValid").GetBoolean() || !b.GetProperty("complete").GetBoolean())
         {
-            string why = b.GetProperty("defects").EnumerateArray().Select(d => d.GetProperty("detail").GetString()).FirstOrDefault()
-                         ?? (b.GetProperty("mismatched").GetArrayLength() > 0 ? $"{b.GetProperty("mismatched").GetArrayLength()} file(s) do not hash to what the manifest recorded"
-                         : b.GetProperty("missing").GetArrayLength() > 0 ? $"{b.GetProperty("missing").GetArrayLength()} file(s) the manifest lists are missing" : "it is not structurally valid");
+            // a scan of another format is not damaged: the verifier's sentence is all there is to say, without a folder, a file or a tool
+            if (b.GetProperty("defects").EnumerateArray().FirstOrDefault(d => d.ValueKind == JsonValueKind.Object && d.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String && k.GetString() == "access-join-version") is { ValueKind: JsonValueKind.Object } other)
+                throw new InvalidOperationException(other.GetProperty("detail").GetString());
+            string why = b.GetProperty("defects").EnumerateArray().Select(d => (d.GetProperty("path").ValueKind == JsonValueKind.String ? d.GetProperty("path").GetString() + ": " : "") + d.GetProperty("detail").GetString()).FirstOrDefault()
+                         ?? (b.GetProperty("mismatched").GetArrayLength() > 0 ? $"{b.GetProperty("mismatched").GetArrayLength()} file(s) do not hash to what the manifest recorded, the first {b.GetProperty("mismatched")[0].GetProperty("path").GetString()}"
+                         : b.GetProperty("missing").GetArrayLength() > 0 ? $"{b.GetProperty("missing").GetArrayLength()} file(s) the manifest lists are missing, the first {b.GetProperty("missing")[0].GetString()}" : "it is not structurally valid");
             throw new InvalidOperationException($"the bundle at '{dir}' does not verify ({why}); open a bundle that runcontrol verify-bundle passes.");
         }
         var guarantee = v.GetProperty("toolIdentity").GetProperty("guarantee").GetString();
@@ -640,16 +649,22 @@ internal sealed class BundleConflicts
             .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).ToHashSet(StringComparer.Ordinal);
         listed.ExceptWith(imported);
         var unlisted = Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json")
-            .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).Where(id => !listed.Contains(id)).ToList();
+            .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).Where(id => !listed.Contains(id) && !AccessRows.IsAccessCheck(id)).ToList();
         if (unlisted.Count > 0)
             notes.Add($"{unlisted.Count} receipt(s) are of checks this SkyWright does not list ({string.Join(", ", unlisted.Distinct().OrderBy(x => x, StringComparer.Ordinal))}): an AI-side evaluation's rows, not shown here.");
+        // the NPC and player access checks: one joined file for both, whichever of them ran
+        var accessFile = SkyWright.Engine.AccessJoinFile.PathIn(dir);
+        System.Text.Json.JsonElement? accessSaid = v.TryGetProperty("accessChecks", out var ac) ? ac : null;
+        bool accessPlanned = File.Exists(accessFile) || AccessRows.NamesJoin(accessSaid)
+            || Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json").Any(f => AccessRows.IsAccessCheck(Path.GetFileNameWithoutExtension(f).Split("__")[0]));
+        var access = accessPlanned ? AccessRows.ReadBundle(dir, accessSaid) : null;
         var contacts = new Dictionary<string, CoverageLine?>(StringComparer.OrdinalIgnoreCase);
         var surfaces = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var findings = new List<FindingRow>(lightCounted);
         foreach (var c in plan.GetProperty("checks").EnumerateArray())
         {
             var check = c.GetProperty("checkId").GetString()!;
-            if (PlacedChecks.Contains(check) || !listed.Contains(check)) continue;
+            if (PlacedChecks.Contains(check) || !listed.Contains(check) || AccessRows.IsAccessCheck(check)) continue;
             var key = ReceiptKey(check, arm);
             if (key is null) continue;
             bool conflictFile;
@@ -665,6 +680,7 @@ internal sealed class BundleConflicts
                 read.Add((key, rel));
                 IEnumerable<FindingRow> got;
                 HashSet<string>? before = null;
+                List<DifferentialRows.Row>? rowsWithout = null;
                 if (conflictFile)
                 {
                     var file = ConflictIo.Read(full);
@@ -674,7 +690,7 @@ internal sealed class BundleConflicts
                         surfaces[full] = CheckStatusWords.SurfaceLine(file.Coverage);
                     }
                     config ??= file.Configuration;
-                    if (baseFile is { } bf) before = DifferentialRows.Of(PlacementEvidence.Project(ConflictIo.Read(bf))).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (baseFile is { } bf) rowsWithout = DifferentialRows.Of(PlacementEvidence.Project(ConflictIo.Read(bf)));
                     // a switch-on row says whether its switch is on when a game starts and what flips it: the census of the same arm
                     var censusFile = check == SwitchWords.CheckId && ReceiptKey("state.switch-census", arm) is { } ck ? ArmEmit(ck) : null;
                     var census = censusFile is null ? null : SwitchWords.Census(censusFile);
@@ -708,8 +724,9 @@ internal sealed class BundleConflicts
                     if (baseFile is { } bj)
                         before = FindingReaders.Read(check, bj).Select(x => x.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 }
+                if (conflictFile) got = Found(got.ToList(), rowsWithout);
                 foreach (var f in got)
-                    findings.Add(f with { Arm = arm, Source = rel, EvidenceStrength = ev, NewOnArm = before is null ? null : !before.Contains(f.Identity) });
+                    findings.Add(f with { Arm = arm, Source = rel, EvidenceStrength = ev, NewOnArm = conflictFile ? f.NewOnArm : before is null ? null : !before.Contains(f.Identity) });
             }
         }
         // Only group after comparison. A pre-existing contact and a new one have different owners.
@@ -734,9 +751,9 @@ internal sealed class BundleConflicts
             using var rd = ReceiptJson(f);
             var r = rd.RootElement;
             var check = name.Split("__")[0];
-            if (!listed.Contains(check)) continue;   // said once in the notes
+            if (!listed.Contains(check) && !AccessRows.IsAccessCheck(check)) continue;   // said once in the notes
             var exec = r.TryGetProperty("result", out var res) && res.TryGetProperty("execution", out var ex) && ex.ValueKind == JsonValueKind.String ? ex.GetString()! : "";
-            if (exec is "skipped-user" or "not-opted-in" or "held-back" || checks.Any(c => c.CheckId == check)) continue;   // not ticked, or already listed
+            if (SkyWright.Engine.CheckAsked.Off(exec) || checks.Any(c => c.CheckId == check)) continue;   // not ticked, or already listed
             bool accepted = r.TryGetProperty("validation", out var val) && val.TryGetProperty("accepted", out var acc) && acc.ValueKind == JsonValueKind.True;
             string why = string.Join("; ", (r.TryGetProperty("validation", out var v2) && v2.TryGetProperty("rejections", out var rj) && rj.ValueKind == JsonValueKind.Array
                 ? rj.EnumerateArray().Select(x => $"{x.GetProperty("cause").GetString()}: {(x.TryGetProperty("detail", out var d) ? d.GetString() : "")}") : Enumerable.Empty<string>()));
@@ -776,6 +793,13 @@ internal sealed class BundleConflicts
                         lines.Add($"{Path.GetFileName(path)} — {detail}");
                 lines.AddRange(surfaces.Values);
             }
+            if (AccessRows.IsAccessCheck(check))
+            {
+                // its count and its words are the joined file's (Access), never a number of rows
+                var kind = check == AccessRows.NpcCheckId ? SkyWright.Engine.AccessCheckKind.NpcAccess : SkyWright.Engine.AccessCheckKind.PlayerAccess;
+                checks.Add(new CheckStatus(check, state, null, state == "ran" ? null : why) { Execution = exec, Said = state == "ran" && access is not null ? AccessTally.LineWords(access, kind) : null });
+                continue;
+            }
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, showBefore ? before : null)
                        { Lines = lines, Execution = exec,
                          ExclusionReason = state == "rejected" && v.TryGetProperty("recordExclusions", out var reasons)
@@ -808,10 +832,10 @@ internal sealed class BundleConflicts
         return new BundleConflicts
         {
             Scope = scope, PlacementHistory = history, Coverage = coverage,
-            Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
+            NotAgain = WhyNotAgain(dir, arm), Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
             PlacedBefore = placedBefore,
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
-            Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
+            Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Access = access, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
         };
     }
 
@@ -909,6 +933,30 @@ internal sealed class BundleConflicts
         return new(null, named, "your load order without the mods has no verified result for this check");
     }
 
+    /// <summary>Why a broken link that fits one of the load order without the mods is neither new nor known to be that one.</summary>
+    internal const string LinkNotCompared = "the check did not record which triangle this link or the one without the mods starts from, so whether it is new is not known; scan again to compare them";
+
+    /// <summary>A conflict file's rows, each with whether the load order without the mods (<paramref name="without"/>; null: no
+    /// result of it) has the same problem (<see cref="DifferentialRows.Row.IsAmong"/>).</summary>
+    static List<FindingRow> Found(IReadOnlyList<FindingRow> rows, IReadOnlyList<DifferentialRows.Row>? without)
+    {
+        var old = (without ?? []).ToLookup(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        var from = rows.Where(f => IsLink(f)).Select(f => (Id: f.Identity.ToLowerInvariant(), f.FromTriangle))
+                       .Concat((without ?? []).Where(x => x.Link).Select(x => (Id: x.Id.ToLowerInvariant(), x.FromTriangle))).Distinct()
+                       .GroupBy(x => x.Id, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        return rows.Select(f =>
+        {
+            var fit = old[f.Identity].ToList();
+            bool? there = new DifferentialRows.Row(f.Identity, f.Kind, f.A, f.B, f.RefKey ?? "", f.OtherKey, f.Physical, null) { Link = IsLink(f), FromTriangle = f.FromTriangle }.IsAmong(fit);
+            return f with
+            {
+                NewOnArm = without is null ? null : !there, NotComparedWhy = without is not null && there is null ? LinkNotCompared : null,
+                SharesIdentity = IsLink(f) && from.Contains(f.Identity.ToLowerInvariant()),
+            };
+        }).ToList();
+        static bool IsLink(FindingRow f) => f.Kind.StartsWith("EDGE-", StringComparison.Ordinal);
+    }
+
     /// <summary>The bundle's names enrichment: per reference its winning cell and base, per base its type and EditorID.</summary>
     /// <summary>The Findings rows of a check whose emit is a conflict file (the bundle's findings path): one per differential
     /// row, its cell from the names read.</summary>
@@ -916,18 +964,19 @@ internal sealed class BundleConflicts
         Action<Conflict, ConflictRecord, string>? retain = null)
     {
         file = PlacementEvidence.Project(file, retain);
-        var summaries = SummariesById(file);
-        var records = RecordsById(file);
         var linkTri = LinkTriangleById(file);
-        return DifferentialRows.Of(file).GroupBy(x => x.Id).Select(g => g.First()).Select(x =>
+        // the conflict and record each row was made from, in the rows' own order
+        var made = file.Conflicts.SelectMany(c => c.Necessary.Select(r => (Conflict: c, Record: r)));
+        return DifferentialRows.Of(file).Zip(made).GroupBy(x => (x.First.Id, x.First.FromTriangle)).Select(g => g.First()).Select(row =>
         {
+            var (x, (conflict, record)) = row;
             var rn = names?.Ref(x.FormKey);
             string? why = rn is null ? "the names read did not reach this reference, so its cell is not known" : rn.Value.Cell is null ? "the bundle records no cell for this reference" : null;
-            var summary = summaries.GetValueOrDefault(x.Id) ?? x.Kind;
+            var summary = conflict.Summary ?? x.Kind;
             return new FindingRow(check, x.Kind, x.A ?? "", x.B ?? "", summary, x.FormKey, rn?.Cell, why, "finding", x.Id, x.Physical)
             {
                 BaseType = rn?.BaseType, RefBaseEditorId = rn?.BaseEditorId,
-                RefRole = records.GetValueOrDefault(x.Id)?.Role, RefLabel = records.GetValueOrDefault(x.Id)?.Label,
+                RefRole = record.Role, RefLabel = record.Label, FromTriangle = x.FromTriangle,
                 OtherKey = x.Other, OtherBaseEditorId = x.Other is { } o ? names?.Ref(o)?.BaseEditorId : null,
                 OtherTriangle = linkTri.TryGetValue(x.Id, out var lt) ? lt : null,
                 PairCells = CellRule.PairKey(rn?.Cell, x.Other is { } o2 ? names?.Ref(o2)?.Cell : null),

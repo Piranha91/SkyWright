@@ -46,9 +46,9 @@ public class AccessEvaluatedRoomsTests
             m.Place(Loft, Partition, new(800, 512, 0));
             Lever = m.Solid(Barn, new(200, 900, 0), new(16, 16, 16));
             (GuestBase, _) = S.F.Npc("Guest", DenChairs[0]);
-            var human = new Keyword(m.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" };
+            var human = m.Mod.Keywords.Single();   // the one a person's race has, written with the first NPC
             var race = new Race(m.NewKey(), AccessFixture.Rel) { EditorID = "VillagerRace", Height = new GenderedItem<float>(1f, 1f), Keywords = [new FormLink<IKeywordGetter>(human.FormKey)] };
-            m.Mod.Keywords.Add(human); m.Mod.Races.Add(race);
+            m.Mod.Races.Add(race);
             m.Mod.Npcs.Single(n => n.FormKey == GuestBase).Race.SetTo(race.FormKey); m.Mod.Npcs.Single(n => n.FormKey == GuestBase).Height = 1;
             Guest = m.Actor(Hall, GuestBase, new(300, 300, 0));
             Sel = S.F.Plugin("Sel");
@@ -202,6 +202,16 @@ public class AccessEvaluatedRoomsTests
     static string Told(Village v, AccessCheckResult r, FixtureRoom room) => string.Join("\n", r.Uses.Where(u => u.Cell == room.Cell.ToString())
         .Select(u => $"{u.Use.Target} {u.Use.ActorOrClass}: {u.Outcome.Kind} {u.Outcome.Step} {u.Outcome.Reason} / {string.Join("; ", u.Comparisons)}"));
 
+    /// <summary>What a test of the losses had to look at: the whole check answered for uses in all four rooms, and found a loss in the rooms the change
+    /// is made to cut and in no other. A change that cuts nothing shows that none is made up.</summary>
+    static void Checked(Village v, string change, AccessCheckResult all, IEnumerable<string> lost)
+    {
+        Assert.Equal("Barn,Den,Hall,Loft", Join(v, all.Uses.Select(u => u.Cell).Distinct()));
+        // the wall shuts the guest off from Den's door too, but not from Hall's door outdoors, so its use in Den stays open
+        string named = change switch { Narrowed => "Loft", "a wall in Hall" => "Hall", _ => "" };
+        Assert.True(named == Join(v, lost), $"losses named in '{named}', found in '{Join(v, lost)}'\n{Told(v, all, v.Hall)}\n{Told(v, all, v.Den)}\n{Told(v, all, v.Loft)}\n{Told(v, all, v.Barn)}");
+    }
+
     static AccessEvaluatedRooms Screened(Village v, AccessScreenRule rule)
     {
         var d = v.Compare();
@@ -260,12 +270,16 @@ public class AccessEvaluatedRoomsTests
     [Theory, MemberData(nameof(Changes))]
     public void Every_loss_found_without_the_screen_is_found_with_it(string change, string differ, string judged)
     {
-        _ = (differ, judged);
+        _ = differ;
         using var v = Make(change);
         var all = NpcAccessCheck.Run(v.S.Input(Cal.Test, [v.S.F.Master, v.Sel]));
         var lost = all.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost).Select(u => u.Cell).Distinct().ToList();
         if (change == Narrowed) Assert.True(lost.SequenceEqual([v.Loft.Cell.ToString()]), Told(v, all, v.Loft));
-        Assert.Subset(Screened(v, AccessScreenRule.Shape).NpcRooms.ToHashSet(), lost.ToHashSet());
+        Checked(v, change, all, lost);
+        var screened = Screened(v, AccessScreenRule.Shape).NpcRooms;
+        // the screen drops the two models that close nothing, and no other room a change reaches
+        Assert.Equal(change is Recut or Crested ? "" : Sorted(judged), Join(v, screened));
+        Assert.Subset(screened.ToHashSet(), lost.ToHashSet());
         // control: the screen by outer bounds drops the narrowed doorway, a real loss
         if (change == Narrowed) Assert.Empty(Screened(v, AccessScreenRule.BoundsGrow).NpcRooms);
     }
@@ -307,7 +321,7 @@ public class AccessEvaluatedRoomsTests
     [Theory, MemberData(nameof(Changes))]
     public void Every_answer_that_changes_with_the_selected_mod_lies_in_a_judged_room(string change, string differ, string judged)
     {
-        _ = (differ, judged);
+        _ = differ;
         using var v = Make(change);
         var r = AccessEvaluatedRooms.Of(v.Compare());
         var input = v.S.Input(Cal.Test, [v.S.F.Master, v.Sel]);
@@ -315,6 +329,9 @@ public class AccessEvaluatedRoomsTests
         var some = NpcAccessCheck.Run(input with { Cells = r.Readable(r.NpcRooms) });
         var lost = all.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost).ToList();
         if (change is "a wall in Hall") Assert.True(lost.Any(u => u.Cell == v.Hall.Cell.ToString()), Told(v, all, v.Hall));
+        Checked(v, change, all, lost.Select(u => u.Cell).Distinct());
+        Assert.Equal(Sorted(judged), Join(v, r.NpcRooms));
+        Assert.Equal(judged != "", all.Uses.Any(u => r.NpcRooms.Contains(u.Cell)));
         Assert.All(lost, u => Assert.Contains(u.Cell, r.NpcRooms));
         // and a judged room's answers are the ones the whole check gives it
         Assert.Equal(all.Uses.Where(u => r.NpcRooms.Contains(u.Cell)).Select(u => AccessJson.Write(u)), some.Uses.Where(u => r.NpcRooms.Contains(u.Cell)).Select(u => AccessJson.Write(u)));

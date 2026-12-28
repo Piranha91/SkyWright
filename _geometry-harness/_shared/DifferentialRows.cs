@@ -10,7 +10,26 @@ public static class DifferentialRows
 {
     /// <summary>One row: its identity (what the predicate is about), its attribution (the plugin pair) and its predicate
     /// under the emitting arm.</summary>
-    public sealed record Row(string Id, string Kind, string A, string B, string FormKey, string? Other, PhysicalState? Physical, string? Detail);
+    public sealed record Row(string Id, string Kind, string A, string B, string FormKey, string? Other, PhysicalState? Physical, string? Detail)
+    {
+        /// <summary>One broken link of a navmesh. Links from two triangles to one share an <see cref="Id"/>, so two such rows are
+        /// one break only when both name the triangle they start from (<see cref="FromTriangle"/>) and it is the same.</summary>
+        public bool Link { get; init; }
+
+        /// <summary>For a <see cref="Link"/>, the triangle it starts from; null when the row was saved without it.</summary>
+        public int? FromTriangle { get; init; }
+
+        /// <summary>Whether this row's problem is one of <paramref name="others"/>: true or false, or null when it is a link and the
+        /// rows do not say which triangle each starts from.</summary>
+        public bool? IsAmong(IEnumerable<Row> others)
+        {
+            var fit = others.Where(o => string.Equals(o.Id, Id, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (fit.Count == 0) return false;
+            if (!Link) return true;
+            if (FromTriangle is null) return null;
+            return fit.Any(o => o.FromTriangle == FromTriangle) ? true : fit.Any(o => o.FromTriangle is null) ? null : false;
+        }
+    }
 
     /// <summary>Both emits' rows by identity, the changed emit's base-row predicates, and each row of the union credited.</summary>
     public sealed record Credited(IReadOnlyDictionary<string, Row> Before, IReadOnlyDictionary<string, Row> After,
@@ -24,7 +43,8 @@ public static class DifferentialRows
             string? other = c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null;
             int? part = c.Alternative is { Count: > 0 } alt2 ? alt2[0].Triangle : null;   // an EDGE-IDX row's target triangle
             foreach (var r in c.Necessary)
-                rows.Add(new Row(ConflictIo.RowIdentity(c.Kind, r.FormKey, other, c.A, part), c.Kind, c.A, c.B, r.FormKey, other, r.Physical, r.PhysicalDetail));
+                rows.Add(new Row(ConflictIo.RowIdentity(c.Kind, r.FormKey, other, c.A, part), c.Kind, c.A, c.B, r.FormKey, other, r.Physical, r.PhysicalDetail)
+                { Link = c.Kind.StartsWith("EDGE-", StringComparison.Ordinal), FromTriangle = c.Kind.StartsWith("EDGE-", StringComparison.Ordinal) ? r.Triangle : null });
         }
         return rows;
     }

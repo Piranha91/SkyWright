@@ -27,6 +27,10 @@ public static class AccessKinds
     public const string Player = "PLAYER-ACCESS";
     public static string Of(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? Npc : Player;
     public static ActorClass ClassOf(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? ActorClass.Npc : ActorClass.Player;
+    /// <summary>The registry id of each check, spelled here only.</summary>
+    public const string NpcCheckId = "functional.npc-interaction-access", PlayerCheckId = "functional.player-interaction-access";
+    public static string CheckId(AccessCheckKind k) => k == AccessCheckKind.NpcAccess ? NpcCheckId : PlayerCheckId;
+
     public static AccessCheckKind? Parse(string s) => s switch { Npc => AccessCheckKind.NpcAccess, Player => AccessCheckKind.PlayerAccess, _ => null };
 }
 
@@ -153,12 +157,41 @@ public static class AccessIdentity
     /// is isolated (written <see cref="UnknownCause"/>). The word "unknown" itself is refused as a cause.</summary>
     public static string Row(AccessUse use, string? cause) => Use(use) + "|" + (cause is null ? UnknownCause : Cause(cause));
 
+    /// <summary>The use key a row identity (<see cref="Row"/>) begins with, everything before its last slot, the cause; null when the text is no whole row identity (by <see cref="Same"/>, which also compares two of them: a plugin spelled as another load order spelled it is no fault).</summary>
+    public static string? UseOf(string row) => row.Count(c => c == '|') == 5 && SameIdentity.Whole.IsMatch(row) ? row[..row.LastIndexOf('|')] : null;
+
     static string Cause(string cause)
     {
         if (!cause.StartsWith(MeshCausePrefix, StringComparison.Ordinal)) return Key(cause, "cause");
         string path = RepairUnit.MeshPath(cause[MeshCausePrefix.Length..]);
         if (path.Length == 0 || path.Contains('|')) throw new ArgumentException($"the mesh cause '{cause}' of an access row identity names no path");
         return MeshCausePrefix + path;
+    }
+
+    /// <summary>Whether two row identities, or two use keys, name the same one: the only owner of that question (plan 13.117 (8)).
+    /// The text is stored and read exactly as written; compared, a plugin's file name counts in any case, as the game loads
+    /// it, and every other slot has one spelling. A text that is no whole identity equals only itself.</summary>
+    public static readonly IEqualityComparer<string> Same = new SameIdentity();
+
+    /// <summary>Whether two causes, or the keys of two records, name the same one: <see cref="Same"/>'s rule for one slot alone, which <see cref="Same"/> itself compares exactly because it is no whole identity.</summary>
+    public static readonly IEqualityComparer<string> SameSlot = new SameOneSlot();
+
+    sealed class SameOneSlot : IEqualityComparer<string>
+    {
+        const string Before = "NPC-ACCESS|sit|000000:Skyrim.esm|npcs-in-room|-|";
+        public bool Equals(string? a, string? b) => a is null || b is null ? a == b : Same.Equals(Before + a, Before + b);
+        public int GetHashCode(string s) => StringComparer.OrdinalIgnoreCase.GetHashCode(s);
+    }
+
+    sealed class SameIdentity : IEqualityComparer<string>
+    {
+        internal static readonly System.Text.RegularExpressions.Regex Whole = new(
+            @"^(NPC-ACCESS|PLAYER-ACCESS)\|[a-z]+\|[0-9A-F]{6}:[^|:]+\|(player|npcs-in-room|[0-9A-F]{6}:[^|:]+)\|(-|[0-9A-F]{6}:[^|:]+)(\|(unknown|mesh:[^|]+|[0-9A-F]{6}:[^|:]+))?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        public bool Equals(string? a, string? b) =>
+            string.Equals(a, b, StringComparison.Ordinal)
+            || a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase) && Whole.IsMatch(a) && Whole.IsMatch(b);
+        public int GetHashCode(string s) => StringComparer.OrdinalIgnoreCase.GetHashCode(s);
     }
 
     /// <summary>The class a use key belongs to, or null when the key is not a whole access use key in its canonical form
@@ -565,13 +598,18 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
 
     /// <summary>The first difference between two selections as a sentence without its full stop, naming them
     /// <paramref name="first"/> and <paramref name="second"/>, or null when they agree.</summary>
-    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second)
+    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second) => Difference(a, b, first, second, []);
+
+    /// <summary>The same where <paramref name="fixPlugins"/> are the plugin files named as the fix: they are left out of both
+    /// selections, and a mod only one selection holds is left out with them when it holds no other plugin.</summary>
+    public static string? Difference(AccessArmSelection? a, AccessArmSelection? b, string first, string second, IReadOnlyList<string> fixPlugins)
     {
         if (a is null && b is null) return null;
         if (a is null || b is null) return $"Only {(a is null ? second : first)} records which mods were selected";
         if (a.Entry != b.Entry || a.PreviousArm != b.PreviousArm || a.CandidateArm != b.CandidateArm || a.OwnArm != b.OwnArm)
             return Cap(first) + $" compared {Words(a.PreviousArm)} with {Words(a.CandidateArm)}{(a.OwnArm is null ? "" : $" and measured {Words(a.OwnArm)}")}, " +
                    $"{second} {Words(b.PreviousArm)} with {Words(b.CandidateArm)}{(b.OwnArm is null ? "" : $" and measured {Words(b.OwnArm)}")}";
+        (a, b) = (Without(a, b, fixPlugins), Without(b, a, fixPlugins));
         if (a.Canonical() == b.Canonical()) return null;
         var an = a.Selection.Select(m => m.Mod.Trim()).ToList(); var bn = b.Selection.Select(m => m.Mod.Trim()).ToList();
         var onlyA = an.Where(x => !bn.Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -579,10 +617,26 @@ public sealed record AccessArmSelection(AccessEntryKind Entry, string PreviousAr
         if (onlyA.Count + onlyB.Count > 0)
             return "The selected mods differ: " + string.Join("; ", new[] { onlyB.Count > 0 ? string.Join(", ", onlyB) + " only in " + second : null,
                                                                           onlyA.Count > 0 ? string.Join(", ", onlyA) + " only in " + first : null }.OfType<string>());
-        var changed = a.Selection.First(m => b.Selection.First(n => string.Equals(n.Mod.Trim(), m.Mod.Trim(), StringComparison.OrdinalIgnoreCase)) is { } n
-                                             && new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [m]).Canonical() != new AccessArmSelection(a.Entry, a.PreviousArm, a.CandidateArm, [n]).Canonical());
-        return $"The selected mod {changed.Mod.Trim()} has other plugins or folders in {first} than in {second}";
+        AccessSelectedMod Other(AccessSelectedMod m) => b!.Selection.First(n => SameName(n.Mod, m.Mod));
+        var changed = a.Selection.First(m => !Parts(m).SetEquals(Parts(Other(m))));
+        SortedSet<string> pa = Parts(changed), pb = Parts(Other(changed));
+        return $"The selected mod {changed.Mod.Trim()} has other plugins or folders in {first} than in {second}: "
+             + string.Join("; ", new[] { Only(pb.Except(pa, StringComparer.OrdinalIgnoreCase), second), Only(pa.Except(pb, StringComparer.OrdinalIgnoreCase), first) }.OfType<string>());
 
+        static string? Only(IEnumerable<string> names, string where) => string.Join(", ", names) is { Length: > 0 } x ? $"{x} only in {where}" : null;
+        static bool SameName(string x, string y) => string.Equals(x.Trim(), y.Trim(), StringComparison.OrdinalIgnoreCase);
+        // compared without letter case, and named as the selection writes them
+        static SortedSet<string> Parts(AccessSelectedMod m) =>
+            new(m.Plugins.Select(p => p.Trim()).Concat(m.Folders.Select(d => d.Trim().Replace('/', '\\').TrimEnd('\\'))), StringComparer.OrdinalIgnoreCase);
+        static AccessArmSelection Without(AccessArmSelection of, AccessArmSelection other, IReadOnlyList<string> fix)
+        {
+            bool Fix(string plugin) => fix.Any(f => SameName(f, plugin));
+            return of with
+            {
+                Selection = of.Selection.Where(m => !(m.Plugins.Count > 0 && m.Plugins.All(Fix) && !other.Selection.Any(n => SameName(n.Mod, m.Mod))))
+                                        .Select(m => m with { Plugins = m.Plugins.Where(p => !Fix(p)).ToList() }).ToList(),
+            };
+        }
         static string Cap(string x) => char.ToUpperInvariant(x[0]) + x[1..];
     }
 }
@@ -615,6 +669,17 @@ public sealed record AccessPreviousState(AccessPreviousKind Kind, string? Arm, I
         AccessPreviousKind.ModsOwnArm => "i:" + AccessCanonical.Of("mod", Mods.Select(m => m.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal)),
         AccessPreviousKind.MastersAlone => "ii:" + Mods[0].Trim().ToLowerInvariant(),
         AccessPreviousKind.BaseGame => "base-game",
+        _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
+    };
+
+    /// <summary>The state in the modder's words, at the start of a sentence. A result file names the state by the parts above.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Words => Kind switch
+    {
+        AccessPreviousKind.Arm => Arm == AccessArms.Dependencies ? "The load order with " + AccessArmSelection.Words(Arm) : AccessArmSelection.Words(Arm!) is var w ? char.ToUpperInvariant(w[0]) + w[1..] : "",
+        AccessPreviousKind.ModsOwnArm => $"The load order with {(Mods.Count == 1 ? Mods[0] : string.Join(", ", Mods.SkipLast(1)) + " and " + Mods[^1])} as the only selected {(Mods.Count == 1 ? "mod besides its" : "mods besides their")} masters",
+        AccessPreviousKind.MastersAlone => $"The load order with {Mods[0]} and its masters alone",
+        AccessPreviousKind.BaseGame => "The load order with the base game's own plugins alone",
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "a previous state that does not exist"),
     };
 
@@ -724,6 +789,14 @@ public interface IAccessArmView
     /// <summary>Every load-door arrival into the cell in this arm: the door of this cell the arrival belongs to, the arrival
     /// point, and the cell the far door stands in (null: outside).</summary>
     IReadOnlyList<AccessArrival> Arrivals(string cell);
+
+    /// <summary>The uses of a room as this arm's records have them, whether or not the room is judged: what another setup's use is compared
+    /// with. <see cref="Uses"/> gives those of a judged room alone.</summary>
+    IReadOnlyList<AccessCandidateUse> UsesOf(string cell) => Uses(cell);
+
+    /// <summary>Whether a load door in the room leads outdoors, by the door's own record: a door from outdoors into the room says nothing
+    /// of a way out. Null: not known (the view does not tell, or a door leads to one that no plugin places).</summary>
+    bool? LeadsOutdoors(string cell) => null;
 
     /// <summary>The interior cell a reference stands in in this arm (null: outside or not placed).</summary>
     string? CellOf(FormKey reference);
@@ -1142,6 +1215,10 @@ public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedRe
     /// setup reached, those touching the combined setup's generous reach, then the rest.</summary>
     public IReadOnlyList<RepairUnit> Candidates { get; init; } = [];
 
+    /// <summary>Why the one change in every repair is not said to be needed, when a room behind the doors was not scanned (null: said, or not
+    /// said for another reason).</summary>
+    public string? NeededNotTold { get; init; }
+
     /// <summary>The units in every repair found, where "needed" is not proved for them (plan 2.8): "part of every repair found".</summary>
     public IReadOnlyList<RepairUnit> InEveryRepair { get; init; } = [];
 
@@ -1155,9 +1232,17 @@ public sealed record RepairSearch(bool Complete, int Measurements, NotAssessedRe
 
 /// <summary>The two statuses a row keeps apart after --base or a recheck (plan 2.10).</summary>
 public enum CauseStatus { StillBlocks, Cleared, NotMeasured, Reclassified }
-public enum UseStatus { WorksAgain, StillOutOfReach, NotMeasured }
+public enum UseStatus
+{
+    WorksAgain, StillOutOfReach, NotMeasured,
+    /// <summary>The object is no longer there in the same way; <see cref="RowStatus.UseWhy"/> holds the proof, and an answer
+    /// without one is read as not measured.</summary>
+    NoLongerPresent,
+}
 /// <summary>What a later scan says of a use that was lost with only likely repairs.</summary>
-public enum LikelyAgain { StillUnconfirmed, NowProved, NoneNow, AnotherNow, Unusable, Open, NotKnown, OtherOutcome }
+public enum LikelyAgain { StillUnconfirmed, NowProved, NoneNow, AnotherNow, Unusable, Open, NotKnown, OtherOutcome,
+    /// <summary>The object is no longer there in the same way, with the proof in <see cref="RowStatus.UseWhy"/>.</summary>
+    Gone }
 public sealed record RowStatus(CauseStatus Cause, UseStatus Use, string? UseWhy = null)
 {
     /// <summary>For a use that was lost with only likely repairs: which of the outcomes <see cref="CauseWhy"/> says.</summary>
@@ -1227,8 +1312,18 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
     /// (the stage-S0 stubs); two runs of which only one names it are not compared.</summary>
     public AccessArmSelection? Arms { get; init; }
 
+    /// <summary>Whether the NPC check looked for other obstacles past unmeasured head room (<see cref="AccessCheckInput.PastHeadRoom"/>): it names other steps
+    /// and reasons then. Null for the player check, and in a result saved before it was kept.</summary>
+    public bool? PastHeadRoom { get; init; }
+
+    /// <summary>The model files of a run as a result lists them: each path, provider and content once, by path in one form and then by
+    /// provider. The one owner of that order: a result's text is compared as it stands.</summary>
+    public static List<ShapeDependency> Listed(IEnumerable<ShapeDependency> shapes) =>
+        shapes.OrderBy(x => x.Path, StringComparer.Ordinal).ThenBy(x => x.Provider, StringComparer.Ordinal).ThenBy(x => x.Model, StringComparer.Ordinal)
+              .DistinctBy(x => (x.Path, x.Provider, x.ContentSha256.ToLowerInvariant())).ToList();
+
     /// <summary>The access model's version: raised whenever a rule's meaning changes.</summary>
-    public const string CurrentModelVersion = "access-model-13";
+    public const string CurrentModelVersion = "access-model-14";
 
     /// <summary>The identity's own problem, or null: a shape read twice with different bytes in one run, a setup file listed
     /// twice with different contents, a movement setting stated twice. Shown as two parts (what this run read, and what is
@@ -1262,6 +1357,7 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
         F("markers", MarkerTableSha256.ToLowerInvariant());
         F("model", ModelVersion);
         F("arms", Arms?.Canonical() ?? "");
+        if (PastHeadRoom is { } past) F("past-head-room", past ? "yes" : "no");
         foreach (var s in Shapes.Select(s => (s.Path, s.Provider, Sha: s.ContentSha256.ToLowerInvariant())).Distinct()
                                 .OrderBy(s => s.Path, StringComparer.Ordinal).ThenBy(s => s.Provider, StringComparer.Ordinal))
         { F("shape", s.Path); F("provider", s.Provider); F("sha", s.Sha); }
@@ -1281,7 +1377,11 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
 
     /// <summary>The refusal of a comparison of two runs in two parts: the first difference with its values, then
     /// <see cref="SideBySideOpen"/>; or the run's own fault; or null when every dependency they share agrees.</summary>
-    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b)
+    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b) => RefuseComparison(a, b, []);
+
+    /// <summary>The same refusal where <paramref name="fixPlugins"/>, named one by one, are the fix added or taken away between the
+    /// two runs: those plugins alone may differ between the two selections, and every other difference is still refused.</summary>
+    public static AccessSentence? RefuseComparison(AccessConfigurationIdentity a, AccessConfigurationIdentity b, IReadOnlyList<string> fixPlugins)
     {
         if ((a.Problem() ?? b.Problem()) is { } own) return own;
         string? d =
@@ -1297,7 +1397,10 @@ public sealed record AccessConfigurationIdentity(string CalibrationSha256, Activ
                 ? "The table of collision shapes SkyWright measured differs between the two results" : null;
         d ??= a.ModelVersion != b.ModelVersion
                 ? $"The two results were made by two versions of the access checks ({a.ModelVersion} and {b.ModelVersion})" : null;
-        d ??= AccessArmSelection.Difference(a.Arms, b.Arms, "the first result", "the second");
+        d ??= a.PastHeadRoom == b.PastHeadRoom ? null
+            : a.PastHeadRoom is null || b.PastHeadRoom is null ? "One of the two results does not say whether its NPC check looked for other obstacles past head room the lab has not measured"
+            : $"The NPC check looked for other obstacles past head room the lab has not measured in the {(a.PastHeadRoom == true ? "first" : "second")} result and not in the other";
+        d ??= AccessArmSelection.Difference(a.Arms, b.Arms, "the first result", "the second", fixPlugins);
         d ??= ShapeChange(a, b);
         return d is null ? null : new(d + ".", SideBySideOpen);
 

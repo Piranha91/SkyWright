@@ -9,133 +9,11 @@ namespace HarnessShared;
 
 // THE ACCESS CHECKS' ARMS (plan 2026-12-21 interaction access, section 10R; stage S1b). The access checks compare the
 // evaluation's own arms: the previous arm (in place `without-selection`, lab `dependencies`) against the candidate arm
-// (`combined`). This file holds what the probe needs to see both: the arm-orders file and its refusals (10R.1, 10R.2), the
+// (`combined`). This file holds what the probe needs to see both (the arm-orders file is AccessArmOrders.cs's): the
 // comparison of two arms by content (records by content, model files by the sha-256 of their bytes, never by which folder
 // served them), the door graph of one arm, and the measured set as a closure (10R.3). Each arm is walked on its own
 // (AccessOrderRead.Walk over that arm's files): the previous arm can load another file under a plugin name the candidate also
 // loads, so it is never a subset of the candidate's walk.
-
-/// <summary>One selected mod of the evaluation: the plugins of it the candidate arm loads, and its folders.</summary>
-public sealed record AccessArmSelectionMod(string Mod, IReadOnlyList<string> Plugins, IReadOnlyList<string> Folders);
-
-/// <summary>One arm named in the arm-orders file: its id and its candidate file.</summary>
-public sealed record AccessArmRef(string Arm, string Candidate);
-
-/// <summary>The arm-orders file (`--arm-orders`): the previous arm, the candidate arm, the kind of entry and the selection
-/// record. Paths of candidate files may be relative to the arm-orders file's own folder.</summary>
-public sealed record AccessArmOrders(int Schema, string EntryKind, AccessArmRef Previous, AccessArmRef Candidate,
-                                     IReadOnlyList<AccessArmSelectionMod> Selection)
-{
-    public const int CurrentSchema = 1;
-    public const string InPlace = "in-place", Lab = "lab";
-
-    static readonly JsonSerializerOptions Json = new()
-    {
-        WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
-
-    /// <summary>The previous and candidate arm ids the access checks accept for an entry kind (10R.1).</summary>
-    public static (string Previous, string Candidate)? Pairing(string entryKind) => entryKind switch
-    {
-        InPlace => ("without-selection", "combined"),
-        Lab => ("dependencies", "combined"),
-        _ => null,
-    };
-
-    /// <summary>One sentence when the file cannot be used as it is; null when it can. Checks the schema, the entry kind, the
-    /// pairing of arm ids, the selection record, and that each candidate file exists and names the same arm.</summary>
-    public string? Refusal(string folder)
-    {
-        if (Schema != CurrentSchema)
-            return $"The arm-orders file has schema {Schema}, but this program reads schema {CurrentSchema}; write it again with the current runcontrol.";
-        if (Pairing(EntryKind) is not { } want)
-            return $"The arm-orders file names the entry kind \"{EntryKind}\", which is neither \"{InPlace}\" nor \"{Lab}\"; name one of those two.";
-        if (Previous is null || Candidate is null)
-            return "The arm-orders file must name both the previous arm and the candidate arm; add the one that is missing.";
-        if (!string.Equals(Previous.Arm, want.Previous, StringComparison.Ordinal) || !string.Equals(Candidate.Arm, want.Candidate, StringComparison.Ordinal))
-            return $"The access checks compare {want.Previous} with {want.Candidate} in an {EntryKind} entry, not {Previous.Arm} with {Candidate.Arm}; name those two arms.";
-        if (Selection is null || Selection.Count == 0)
-            return "The arm-orders file names no selected mod, so there is nothing to evaluate; list the mods the entry selects.";
-        foreach (var m in Selection)
-            if (string.IsNullOrWhiteSpace(m.Mod) || (m.Plugins?.Count ?? 0) == 0 && (m.Folders?.Count ?? 0) == 0)
-                return $"The selected mod \"{m.Mod}\" lists neither a plugin nor a folder, so its changes cannot be told apart; list what it holds.";
-        foreach (var (role, arm) in new[] { ("previous", Previous), ("candidate", Candidate) })
-        {
-            string path = PathOf(folder, arm.Candidate);
-            if (!File.Exists(path))
-                return $"The {role} arm's candidate file {path} does not exist; write the arm-orders file again from the evaluation's candidates folder.";
-            string? named;
-            try { named = CandidateArm(CandidateFile.Read(path)); }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException)
-            { return $"The {role} arm's candidate file {path} could not be read ({ex.Message.TrimEnd('.')}); write it again from the evaluation."; }
-            if (named is not null && !string.Equals(named, arm.Arm, StringComparison.Ordinal))
-                return $"The {role} arm's candidate file {path} is the {named} arm, not {arm.Arm}; point the arm-orders file at the {arm.Arm} candidate.";
-        }
-        return null;
-    }
-
-    /// <summary>The arm id a candidate file's provenance records (runcontrol writes it as `arm`); null when it records none.</summary>
-    public static string? CandidateArm(CandidateFile c) =>
-        c.Provenance is { } p && p.TryGetValue("arm", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
-
-    public static string PathOf(string folder, string path) => Path.IsPathRooted(path) ? path : Path.GetFullPath(Path.Combine(folder, path));
-
-    /// <summary>Read and check an arm-orders file; a refusal is thrown as one sentence.</summary>
-    public static AccessArmOrders Read(string path)
-    {
-        AccessArmOrders? a;
-        try { a = JsonSerializer.Deserialize<AccessArmOrders>(File.ReadAllText(path), Json); }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        { throw new InvalidDataException($"The arm-orders file {path} could not be read ({ex.Message.TrimEnd('.')}); write it again with the current runcontrol."); }
-        if (a is null) throw new InvalidDataException($"The arm-orders file {path} is empty; write it again with the current runcontrol.");
-        string folder = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
-        if (a.Refusal(folder) is { } why) throw new InvalidDataException(why);
-        return a with
-        {
-            Previous = a.Previous with { Candidate = PathOf(folder, a.Previous.Candidate) },
-            Candidate = a.Candidate with { Candidate = PathOf(folder, a.Candidate.Candidate) },
-        };
-    }
-
-    public void Write(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
-        File.WriteAllText(path, JsonSerializer.Serialize(this, Json));
-    }
-
-    /// <summary>The arm-orders file of an in-place evaluation already on disk: the entry's selection (`selection.mods`, one
-    /// selected mod per folder, as runcontrol's record of the choice keeps it), the two candidate files of its candidates folder
-    /// (told apart by the arm their provenance records), and per selected mod the plugins its folder holds that the candidate
-    /// arm loads (SkyWright.Core.PluginFile.NamesIn, the rule runcontrol's PluginChoice reads a folder by).</summary>
-    public static AccessArmOrders FromInPlaceRun(string entryPath, string candidatesDir, string modsDir)
-    {
-        using var entry = JsonDocument.Parse(File.ReadAllText(entryPath));
-        if (!entry.RootElement.TryGetProperty("inPlace", out _))
-            throw new InvalidDataException($"{entryPath} is not an in-place entry; this helper writes the arm-orders file of an in-place run only.");
-        var mods = entry.RootElement.GetProperty("selection").GetProperty("mods").EnumerateArray().Select(e => e.GetString()!).ToList();
-        string? prev = null, cand = null; CandidateFile? candFile = null;
-        foreach (var f in Directory.GetFiles(candidatesDir, "*.json").Order(StringComparer.Ordinal))
-        {
-            var c = CandidateFile.Read(f);
-            switch (CandidateArm(c))
-            {
-                case "without-selection": prev = f; break;
-                case "combined": cand = f; candFile = c; break;
-            }
-        }
-        if (prev is null || cand is null || candFile is null)
-            throw new InvalidDataException($"{candidatesDir} does not hold both the without-selection and the combined candidate; point it at the evaluation's candidates folder.");
-        var loads = candFile.Plugins.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var sel = mods.Select(m => new AccessArmSelectionMod(m,
-            PluginFile.NamesIn(Path.Combine(modsDir, m)).Where(loads.Contains).Order(StringComparer.OrdinalIgnoreCase).ToList(), [m])).ToList();
-        return new AccessArmOrders(CurrentSchema, InPlace, new AccessArmRef("without-selection", prev), new AccessArmRef("combined", cand), sel);
-    }
-
-    /// <summary>The selected mod a plugin belongs to (null: none).</summary>
-    public string? ModOfPlugin(string plugin) =>
-        Selection.FirstOrDefault(m => m.Plugins.Contains(plugin, StringComparer.OrdinalIgnoreCase))?.Mod;
-}
 
 /// <summary>What a mesh holds that can change access, as the checks read it (plan 12.7): its solid collision (the triangles
 /// and boxes, their placement in the model and whether the collision read was complete: <see cref="Volume"/>), the layer of
@@ -466,6 +344,10 @@ public sealed record AccessDoorEdge(string From, string To, string Door, AccessL
                                     string Arm = "")
 {
     public const string Outside = "outside";
+    /// <summary>The door this one leads to in the edge's own load order (empty: not stated).</summary>
+    public string Far { get; init; } = "";
+    /// <summary>The door and the one it leads to under one name, whichever way it is taken.</summary>
+    public string Pair => string.CompareOrdinal(Door, Far) < 0 ? $"{Door}|{Far}" : $"{Far}|{Door}";
     /// <summary>A lock that needs a key and cannot be picked: the stored level 255 (Mutagen's RequiresKey).</summary>
     public bool KeyOnly => Lock is { Level: 255 };
 }
@@ -490,11 +372,11 @@ public static class AccessDoorGraph
                     FormKey? w = null; (int, int)? g = null;
                     if (to == AccessDoorEdge.Outside && read.ExteriorRefs.TryGetValue(tp.Door, out var far) && far.R is { } fr)
                     { w = far.World; g = AccessArmCompare.GridOf(fr.Position.X, fr.Position.Y); }
-                    edges.Add(new AccessDoorEdge(v.Cell.ToString(), to, r.Ref.FormKey.ToString(), r.Lock, w, g, arm));
+                    edges.Add(new AccessDoorEdge(v.Cell.ToString(), to, r.Ref.FormKey.ToString(), r.Lock, w, g, arm) { Far = tp.Door.ToString() });
                 }
         foreach (var (k, (p, world, r)) in read.ExteriorRefs)
             if (r?.Teleport is { } tp && MayBeThere(read.PresenceOf(k)) && Node(tp.Door) is { Length: > 0 } to && to != AccessDoorEdge.Outside)
-                edges.Add(new AccessDoorEdge(AccessDoorEdge.Outside, to, k.ToString(), read.LockOf(p, k), world, AccessArmCompare.GridOf(r.Position.X, r.Position.Y), arm));
+                edges.Add(new AccessDoorEdge(AccessDoorEdge.Outside, to, k.ToString(), read.LockOf(p, k), world, AccessArmCompare.GridOf(r.Position.X, r.Position.Y), arm) { Far = tp.Door.ToString() });
         return edges;
     }
 
@@ -719,6 +601,69 @@ public static class AccessMeasuredSet
         Walk(from, depth);
         cut = stop;
         return res;
+    }
+
+    /// <summary>For each room, the rooms some way out of it by one load door and back into it by another passes, no room twice on it.
+    /// <paramref name="edges"/> are the doors of every load order compared, each with the door it leads to there, and taken both ways; outside is one place on such a way and is never listed. A room with one door to such a way is not on it.</summary>
+    public static Dictionary<string, HashSet<string>> RoundWays(IEnumerable<AccessDoorEdge> edges)
+    {
+        var next = new Dictionary<string, List<(string To, string Pair)>>(StringComparer.Ordinal);
+        void Join(string a, string b, string pair) => (next.TryGetValue(a, out var l) ? l : next[a] = new()).Add((b, pair));
+        foreach (var (from, to, pair) in edges.Where(e => e.From != e.To).Select(e => (e.From, e.To, e.Pair)).DistinctBy(l => (string.CompareOrdinal(l.From, l.To) < 0 ? l.From + "|" + l.To : l.To + "|" + l.From, l.Pair)))
+        { Join(from, to, pair); Join(to, from, pair); }
+        var res = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        // Tarjan's biconnected components (blocks) of the door graph: two rooms are on one round way exactly when they share a block
+        // that is more than one door. Depth first without recursion, since a chain of rooms can be long
+        var order = new Dictionary<string, int>(StringComparer.Ordinal); var low = new Dictionary<string, int>(StringComparer.Ordinal);
+        var open = new Stack<string>();
+        foreach (string root in next.Keys)
+        {
+            if (order.ContainsKey(root)) continue;
+            var walk = new Stack<(string At, string Pair, int Next)>();
+            void Enter(string at, string pair) { order[at] = low[at] = order.Count; open.Push(at); walk.Push((at, pair, 0)); }
+            Enter(root, "");
+            while (walk.Count > 0)
+            {
+                var (at, pair, i) = walk.Pop();
+                if (i < next[at].Count)
+                {
+                    walk.Push((at, pair, i + 1));
+                    var (to, by) = next[at][i];
+                    if (by == pair) continue;
+                    if (order.TryGetValue(to, out int o)) low[at] = Math.Min(low[at], o); else Enter(to, by);
+                    continue;
+                }
+                if (walk.Count == 0) { open.Clear(); break; }
+                string up = walk.Peek().At;
+                low[up] = Math.Min(low[up], low[at]);
+                if (low[at] < order[up]) continue;
+                var part = new List<string> { up };
+                string gone; do part.Add(gone = open.Pop()); while (gone != at);
+                if (low[at] > order[up]) continue;   // a bridge: one door, and no other way back
+                foreach (var room in part)
+                    (res.TryGetValue(room, out var s) ? s : res[room] = new(StringComparer.Ordinal)).UnionWith(part.Where(r => r != room && r != AccessDoorEdge.Outside));
+            }
+        }
+        return res;
+    }
+
+    /// <summary>Adds to <paramref name="on"/>, the rooms on the ways from an actor's place to a target's room, the rooms of every round way
+    /// (<see cref="RoundWays"/>) of the actor's room, of the target's and of each room so found, where the doors out to them and on from
+    /// them to the target are together at most <paramref name="limit"/>. Returns the rooms of such ways that lie past the limit.</summary>
+    public static HashSet<string> AddRoundWays(HashSet<string> on, IReadOnlyDictionary<string, HashSet<string>> round, IReadOnlyDictionary<string, List<string>> adj,
+                                               IReadOnlyDictionary<string, List<string>> radj, string from, string to, int limit)
+    {
+        var past = new HashSet<string>(StringComparer.Ordinal);
+        var there = Bounded(adj, from, limit); var home = Bounded(radj, to, limit);
+        if (!there.ContainsKey(to)) return past;
+        var todo = new Queue<string>(on.Append(from).Append(to).Where(r => r != AccessDoorEdge.Outside));
+        var done = new HashSet<string>(StringComparer.Ordinal);
+        while (todo.TryDequeue(out var r))
+            if (done.Add(r))
+                foreach (var x in round.GetValueOrDefault(r) ?? [])
+                    if (there.TryGetValue(x, out int away) && home.TryGetValue(x, out int back) && away + back <= limit) { on.Add(x); todo.Enqueue(x); }
+                    else past.Add(x);
+        return past;
     }
 
     /// <summary>Door distance from <paramref name="from"/> to every place within <paramref name="depth"/> doors over

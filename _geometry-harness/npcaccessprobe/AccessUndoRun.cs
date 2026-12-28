@@ -30,7 +30,7 @@ public static class AccessUndoRun
         var orders = AccessArmOrders.Read(Path.GetFullPath(input.ArmOrders));
         var calibration = AccessCalibration.ReadFile(input.Calibration, allowTest: true);
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
-        using var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, "plugins")) : null);
+        using var shared = new AccessPluginReads(input.Readings is { } st ? new AccessExtractStore(Path.Combine(st, AccessExtractStore.FolderName), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null) { Use = input.Readings is { } used ? AccessSavedUse.Take(used) : null };
         var opener = new AccessMo2ArmOpener(input.Profile, input.Game, AccessArmOpen.Layout.Of(input.Instance, input.Game), Path.Combine(input.Output, "synthesised-arms"), log,
                                             new AccessOrderRead.RoomsScope(new HashSet<string>(StringComparer.OrdinalIgnoreCase), ExteriorWhole: true), shared);
         using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log);
@@ -79,7 +79,7 @@ public static class AccessUndoRun
         static string Word(RepairUnit u) => $"{u.Label ?? u.FormKey} ({u.Undo}, {u.Plugin})";
         foreach (var u in result.Uses.Where(u => u.Outcome.Kind == AccessOutcomeKind.Lost))
             md.AppendLine($"| {view.Place(u.Cell)} | {u.Use.Action} {view.Name(FormKey.Factory(u.Use.Target))} by {u.Use.ActorOrClass} | {u.Outcome.Step} | "
-                          + $"{AccessUndoneRows.Repairs(u, Word)} | {string.Join(" + ", u.Needed.Select(n => Word(n.Unit)))} | "
+                          + $"{AccessUndoneRows.Repairs(u, Word)} | {(u.Search?.NeededNotTold ?? string.Join(" + ", u.Needed.Select(n => Word(n.Unit))))} | "
                           + $"{u.Search?.Candidates.Count} | {u.Search?.Measurements} | {u.Search?.Complete} | {u.Search?.StoppedAt?.Sentence} {u.Search?.StoppedAfterRepairs} {u.Search?.LeftUntried} {string.Join(" ", (u.Search?.UntestedUndos ?? []).Take(3).Select(x => x.Sentence))} |");
 
         // the warnings are made from the result as it reads back from disk, so what is shown is what a reopened result gives

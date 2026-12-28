@@ -24,6 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="fixtures\saved-keys\*.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Update="fixtures\record-pairs.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- The access checks' test calibration files: never shipped (AccessTestCalibrationGuardTests fails if one reaches a
          build's Data folder). -->
@@ -46,8 +47,12 @@
          owners it calls: navedit's link set (NavEdit.UseVersionSet's border matcher) and the walk's own owners. -->
     <ProjectReference Include="..\SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="..\SkyWright.Patch\SkyWright.Patch.csproj" />
+    <!-- AccessSetupOpenFailureTests call the probe's own openers in this process; under an alias, as the _shared files it links are
+         linked here too -->
+    <ProjectReference Include="..\..\_geometry-harness\npcaccessprobe\npcaccessprobe.csproj" Aliases="npcaccessprobe" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderRead.cs" Link="Harness\AccessOrderRead.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessOrderUndo.cs" Link="Harness\AccessOrderUndo.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessArmOrders.cs" Link="Harness\AccessArmOrders.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArms.cs" Link="Harness\AccessArms.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessArmDifferences.cs" Link="Harness\AccessArmDifferences.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessEvaluatedRooms.cs" Link="Harness\AccessEvaluatedRooms.cs" />
@@ -60,6 +65,7 @@
     <Compile Include="..\..\_geometry-harness\_shared\AccessPluginReads.cs" Link="Harness\AccessPluginReads.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessExtractStore.cs" Link="Harness\AccessExtractStore.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedFile.cs" Link="Harness\AccessSavedFile.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\AccessSavedUse.cs" Link="Harness\AccessSavedUse.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessEndStateTables.cs" Link="Harness\AccessEndStateTables.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessModelIdentity.cs" Link="Harness\AccessModelIdentity.cs" />
     <Compile Include="..\..\_geometry-harness\_shared\AccessSavedResults.cs" Link="Harness\AccessSavedResults.cs" />

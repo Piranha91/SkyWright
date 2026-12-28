@@ -54,6 +54,8 @@ public static class AccessNpcCheckRun
         public IReadOnlyList<string>? MemoryAt { get; init; }
         /// <summary>Do both and stop where any answer differs.</summary>
         public bool CompareWalks { get; init; }
+        /// <summary>Look for other obstacles beyond unmeasured head room (AccessCheckInput.PastHeadRoom).</summary>
+        public bool PastHeadRoom { get; init; }
         /// <summary>Allow a calibration that is a test file; every number of the run is then labelled so.</summary>
         public bool Diagnostic { get; init; }
     }
@@ -71,9 +73,14 @@ public static class AccessNpcCheckRun
         if (input.Diagnostic) log("   diagnostic: test calibration. Nothing here says what the game does.");
         var (table, tableSha) = PrimitiveSolidity.ReadFile(input.MarkerTable);
         var lay = AccessArmOpen.Layout.Of(input.Instance, input.Game);
+        // no clean-up runs in the folder of saved results while this run uses it; a run that cannot take its place there keeps off it
+        string engineBuild = AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location), readerBuild = AccessRunParts.FileDigest(typeof(AccessNpcCheckRun).Assembly.Location);
+        using var use = input.SavedResults is { } kept ? AccessSavedUse.Take(kept, engineBuild, readerBuild) : null;
+        string? savedResults = use is { Off: null } ? input.SavedResults : null;
+        foreach (var line in use?.Lines() ?? []) log("   " + line);
         // with saved results each plugin's reading is saved as well, under the plugin file's digest (AccessExtractStore)
         using var shared = input.SharedReads || input.SavedResults is not null
-            ? new AccessPluginReads(input.SavedResults is { } st ? new AccessExtractStore(Path.Combine(st, "plugins")) : null) : null;
+            ? new AccessPluginReads(savedResults is { } st ? new AccessExtractStore(Path.Combine(st, AccessExtractStore.FolderName), new AccessPluginCells(WorldReadSwitch.CacheFolder)) : null) : null;
         var opener = new AccessMo2ArmOpener(input.Profile, input.Game, lay, Path.Combine(input.Output, "synthesised-arms"), log, input.Reading, shared);
         using var source = AccessRealScenes.ForEvaluation(orders, opener, table, input.Cells, log, input.CellOrder);
         var comb = source.Build(AccessArms.Combined, []);
@@ -85,6 +92,7 @@ public static class AccessNpcCheckRun
                 + $"{shared.Reuses} shared between setups; {shared.Saved} saved in {shared.SaveSeconds:0.0} s; plugin files hashed in {shared.DigestSeconds:0.0} s");
             foreach (var m in shared.Refused) log($"   the saved extraction of {m.Plugin} was not used: {m.Why}; it was read again");
             if (shared.SaveProblem is { } sp) log("   " + sp);
+            foreach (var n in shared.NotSaved.Skip(AccessSavedFile.NamedAtMost)) log($"   the reading of {n} was not saved");
         }
         if (!comb.Built || comb.View is not AccessReadArmView view)
             throw new InvalidDataException($"The combined arm could not be read ({comb.Failure}); check that every plugin of its candidate file opens.");
@@ -105,7 +113,7 @@ public static class AccessNpcCheckRun
         {
             footprint = AccessFootprint.Of(source, calibration, input.Screen, AccessLimits.Default.DoorFollowDepth,
                                            input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal),
-                                           input.SavedResults is { } md0 ? new MotionDiskCache(Path.Combine(md0, "models")) : null, log);
+                                           use?.ModelAnswers(), log);
             footprint.OpenSeconds = source.Log.Sum(l => l.Seconds);
             footprint.Write(input.Output, orders, startup, null);
             if (input.RoomsOnly)
@@ -121,14 +129,13 @@ public static class AccessNpcCheckRun
                   : input.Cells is null ? null : view.Cells.Where(view.Judged).ToHashSet(StringComparer.Ordinal);
         var checkInput = new AccessCheckInput(comb.LoadOrder, calibration, comb.Meshes!, table, tableSha,
                                               ActiveSetup.OrdinaryStated("not read by the NPC check"), AccessLimits.Default, asked)
-        { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks };
+        { Arms = source.Selection, Scenes = source, CompareWalks = input.CompareWalks, PastHeadRoom = input.PastHeadRoom };
         var lines = new AccessCheckLines(input.Lines ?? Console.Out);
         AccessSavedRun? saved = null;
         var memory = input.MemoryAt is { } near ? new AccessMemoryPoints(lines.Line, near) : null;
-        if (input.SavedResults is { } store)
+        if (savedResults is { } store)
         {
-            var parts = AccessRunParts.Of(checkInput, input.Calibration, AccessRunParts.FileDigest(typeof(NpcAccessCheck).Assembly.Location),
-                                          AccessRunParts.FileDigest(typeof(AccessNpcCheckRun).Assembly.Location));
+            var parts = AccessRunParts.Of(checkInput, input.Calibration, engineBuild, readerBuild);
             saved = new AccessSavedRun(source, orders, asked, parts, store, input.SavedVerify, footprint is null ? null : footprint.Rooms.Ways);
             log($"   saved results in {store}: keys of {saved.Rooms.Count} rooms made (setups opened {saved.OpenSeconds:0.0} s, inputs {saved.InputSeconds:0.0} s, "
                 + $"model files {saved.ModelSeconds:0.0} s ({opener.ModelsHashed:N0} hashed in {opener.HashSeconds:0.0} s), lookup {saved.LookupSeconds:0.0} s); "
@@ -155,7 +162,7 @@ public static class AccessNpcCheckRun
             }
             log($"   ground of {view.Place(cell)} (combined): {g.Samples.Count:N0} samples, built in {built:0.00} s; {Reach(AccessPass.Strict)}; {Reach(AccessPass.Generous)}");
         }
-        log($"   check: {source.Log.Count} arm(s) open; judging {(footprint is not null ? $"{footprint.Judged.Count:N0} rooms (rooms.tsv)" : input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
+        log($"   check: {source.Log.Count} arm(s) open; judging {(footprint is not null ? $"{saved?.Judge.Count ?? footprint.Judged.Count:N0} of the {footprint.Judged.Count:N0} rooms selected (rooms.tsv)" : input.Cells is null ? "every interior cell" : "in this order: " + string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}");
         var checkClock = Stopwatch.StartNew();
         var narrowed = new List<NpcNarrowing>();
         AccessCheckResult Check(AccessCheckInput ci)
@@ -165,6 +172,9 @@ public static class AccessNpcCheckRun
             File.WriteAllLines(Path.Combine(input.Output, "narrowing.tsv"), narrowed.Select(n => string.Join('\t', n.Arm, n.Target, n.Rooms, n.Leading, n.LettingIn, n.Exits, n.UnreadExits.Count, string.Join(", ", n.UnreadExits.Take(8))))
                 .Prepend("setup\ttarget\trooms read\trooms with a way on to the target\trooms that let one in to those\trooms joined by a door\texits not read\tthe first of them"));
             memory?.At("the check has ended");
+            // the check compares a run without a budget whole and stops at a difference (NpcAccessCheck.Run)
+            if (input.CompareWalks && r.Uses.Count == 0) throw new InvalidDataException("nothing was compared: this scan holds no NPC use; name a room NPCs use something in, or leave out --compare-walks.");
+            if (input.CompareWalks) log(input.Budget is null && input.RoomTable ? $"   room tables and walks compared for {r.Uses.Count} of {r.Uses.Count} uses: the same answers" : $"   room tables and walks compared for 0 of {r.Uses.Count} uses");
             lines.Counters(r.SearchWork, r.Uses.Any(u => u.Outcome.Reason?.Code == NotAssessedCode.RunBudgetReached) ? "stopped at the budget, done so far" : "finished");
             return r;
         }
@@ -174,22 +184,22 @@ public static class AccessNpcCheckRun
         else
         {
             saved.Point = memory is null ? null : memory.AtSave;
-            (result, reuse) = saved.Finish(judge =>
-            {
-                // the rooms judged now, and the other rooms of the scan, which are read where a named NPC's walk needs them and not judged
-                var was = source.Judge; source.Judge = judge;
-                try { return Check(checkInput with { Cells = (footprint?.Rooms.Readable(judge) ?? judge).Concat(saved.Rooms).Where(view.Cells.Contains).ToHashSet(StringComparer.Ordinal) }); }
-                finally { source.Judge = was; }
-            });
+            (result, reuse) = saved.Finish(() => Check(checkInput));
             memory?.At("the results are saved");
             foreach (var r in reuse)
-                log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "nothing was saved for it"))}"
-                    + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use stopped at the budget)")}" : "; not saved")
+                log($"   saved result of {r.Place} ({r.Room}): {(r.Reused ? "reused" : "judged again: " + (r.Why ?? "no saved result that can be read was found for it"))}"
+                    + (r.Reused ? "" : r.Saved ? $"; saved, {(r.Complete ? "complete" : "not complete (a use in it or in a room joined to it stopped at the budget)")}" : "; not saved")
                     + (r.SameAsSaved is { } same ? same ? "; the fresh result is byte-equal to the saved one" : "; THE FRESH RESULT DIFFERS FROM THE SAVED ONE" : ""));
+            // what each room's key names beyond the room and what making the keys read, counted
+            var work = saved.KeyWork; var scopes = saved.KeyScopes;
+            File.WriteAllText(Path.Combine(input.Output, "keys.json"), AccessJson.Write(new { Work = work, Rooms = scopes }));
+            log($"   keys: {work.BaseSetups} base setups; the homes of the named NPCs gone through {work.NamedHomesReads} times, {work.NamedHomes:N0} pairs of a home and a room with a use; rooms' inputs written {work.RoomInputsWritten:N0} times; "
+                + $"{work.RoomsOutsideTheScan:N0} rooms outside the scan read for their doors; {scopes.Count(s => s.OtherRooms.Count > 0):N0} rooms rest on other rooms, {scopes.Count(s => s.DoorsOf.Count > 0):N0} on doors of rooms outside the scan, {scopes.Count(s => (s.EveryRoomSaved ?? s.EveryRoomAtLookup).Count > 0):N0} on every room this scan reads{string.Concat(scopes.SelectMany(s => s.EveryRoomSaved ?? s.EveryRoomAtLookup).GroupBy(x => x).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $" ({g.Key}: {g.Count():N0})"))}, of {work.RoomsWithANamedUse:N0} with a use named for an NPC; {work.DoorListsRead:N0} rooms' doors read, one setup at a time; {work.RoomsWithoutAKey:N0} rooms without a key (keys.json)");
             if (saved.SaveProblem is { } problem) log("   " + problem);
-            if (saved.StaleRemoved > 0) log($"   saved results: {saved.StaleRemoved} temporary file(s) a stopped run left were removed");
-            File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved complete\tsame as saved\twhy" }
-                .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}")));
+            foreach (var none in saved.RoomsWithoutAKey) log("   " + none);
+            if (saved.StaleRemoved > 0) log($"   saved results: {(saved.StaleRemoved == 1 ? "1 temporary file a stopped run left was" : $"{saved.StaleRemoved} temporary files a stopped run left were")} removed");
+            File.WriteAllLines(Path.Combine(input.Output, "reuse.tsv"), new[] { "room\tplace\treused\tsaved\tcomplete\tsame as saved\twhy\tkey parts that changed" }
+                .Concat(reuse.Select(r => $"{r.Room}\t{r.Place}\t{r.Reused}\t{r.Saved}\t{r.Complete}\t{r.SameAsSaved?.ToString() ?? "-"}\t{r.Why ?? "-"}\t{r.Changed ?? "-"}")));
         }
         if (input.ScreenCoverage) return Coverage(input, source, calibration, footprint!, result, total, log);
         string answers = AccessSavedKey.Of(AccessSavedRun.Answers(result));
@@ -207,7 +217,7 @@ public static class AccessNpcCheckRun
         md.AppendLine("# npcaccessprobe --check");
         md.AppendLine();
         md.AppendLine($"Arm orders: `{input.ArmOrders}`; profile `{input.Profile}`; calibration `{input.Calibration}`; marker table `{input.MarkerTable}` ({tableSha[..Math.Min(12, tableSha.Length)]}).");
-        md.AppendLine($"Rooms judged, in this order: {(footprint is not null ? $"the {footprint.Judged.Count:N0} rooms rooms.tsv marks" : input.Cells is null ? "every interior cell of the combined arm, in form key order" : string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}.");
+        md.AppendLine($"{(footprint is not null ? "Rooms selected for the check" : "Rooms judged, in this order")}: {(footprint is not null ? $"the {footprint.Judged.Count:N0} rooms rooms.tsv marks, which also says what became of each in this run" : input.Cells is null ? "every interior cell of the combined arm, in form key order" : string.Join(", ", view.Cells.Where(view.Judged).Select((c, i) => $"{i + 1}. {view.Place(c)} ({c})")))}.");
         if (input.Diagnostic) md.AppendLine("**diagnostic: test calibration.** Nothing here says what the game does; never put these numbers beside a run with the shipped calibration.");
         md.AppendLine("Times were taken beside other work on a shared machine and are provisional.");
         foreach (var line in sharedNames) md.AppendLine(line);
@@ -222,6 +232,11 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| the check itself (s) | {N(checkSeconds)} |");
         md.AppendLine($"| start-up before the run (s) | {N(startup)} |");
         md.AppendLine($"| answers (SHA-256 of the result without its work counters) | {answers} |");
+        if (use is not null)
+        {
+            foreach (var line in use.Ended(WorldReadSwitch.CacheFolder)) { md.AppendLine($"| saved results | {line} |"); log("   " + line); }
+            if (use.Off is null) md.AppendLine($"| clean-up at the start: room folders listed, results seen, results it tried to open | {use.RoomFoldersListed:N0}, {use.RoomResultsSeen:N0}, {use.RoomResultsRead:N0} |");
+        }
         if (saved is not null && reuse is not null)
         {
             md.AppendLine($"| saved results: rooms reused / judged | {reuse.Count(r => r.Reused):N0} / {reuse.Count(r => !r.Reused):N0} |");
@@ -239,7 +254,7 @@ public static class AccessNpcCheckRun
         md.AppendLine($"| whole run (s) | {N(total.Elapsed.TotalSeconds)} |");
         md.AppendLine($"| peak working set (MB) | {peak:N0} |");
         md.AppendLine();
-        md.AppendLine(AccessReasons.Page(result.Uses));
+        md.AppendLine(AccessReasons.Page(result.Uses, result.Configuration));
         if (AccessStanding.Page(result.Uses) is { Length: > 0 } open) md.AppendLine(open);
         md.AppendLine("## Whom each use by the room's NPCs speaks for (combined setup; plan 13.70 (3), (4))\n");
         md.AppendLine("NPCs placed in the room and there when it loads, and NPCs a record names for the use (owner, package, alias), wherever they stand. NPCs who come through a door and whom no record names are not claimed.\n");
@@ -255,6 +270,7 @@ public static class AccessNpcCheckRun
         foreach (var u in result.Uses.Where(u => u.Covers.Count > 0))
             md.AppendLine($"| {u.Cell} | {u.Use.Action} {u.Use.Target} by {u.Use.ActorOrClass} | {string.Join(" ", u.Covers)} |");
         md.AppendLine();
+        if (AccessReasons.Beside(result.Uses) is { } beside) md.AppendLine(beside);
         md.AppendLine("## Arms asked for\n\n| arm | answered | s |\n|---|---|---|");
         foreach (var (arm, how, s) in source.Log) md.AppendLine($"| `{arm}` | {how} | {N(s)} |");
         md.AppendLine();

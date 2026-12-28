@@ -62,6 +62,8 @@ public static partial class SelfTestFinalize
         var commands = D(ka["commands"]);
         foreach (var c in L(commands["cases"]).Select(D)) BundleCommandCase(c, commands);
         DefaultBundleCase(commands);
+        AccessBundleCase(commands);
+        AccessAnswerCases(commands);
         OrderChoiceCases(L(ka["order"]));
         OrderHeaderCases();
         FileVocabularyCases(D(ka["files"]));

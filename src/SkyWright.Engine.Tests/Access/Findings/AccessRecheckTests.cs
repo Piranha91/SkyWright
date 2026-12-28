@@ -32,6 +32,16 @@ public class AccessRecheckTests
         Assert.Null(r.Refusal);
     }
 
+    /// <summary>A warning of an older scan about an actor now known to be a creature is neither cleared nor still out: its use is not measured.</summary>
+    [Fact]
+    public void A_use_now_known_to_be_a_creatures_is_not_measured_and_clears_nothing()
+    {
+        var why = NotAssessedReason.Of(Enum.Parse<NotAssessedCode>("NpcNotAPerson"), ("actor", "Bear"), ("what", "a creature"), ("target", "Den"));
+        var after = Npcs().Add(Chair(1), new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, why), []);
+        var r = AccessRecheck.Of(Before(1), after.Build(), Players().Build());
+        Assert.EndsWith("\nnot cleared, 0 work again, 0 still out, 1 not measured", Render(r));
+    }
+
     [Fact]
     public void A_partial_repair_leaves_the_warning_standing_and_names_the_use_still_out_of_reach()
     {
@@ -40,7 +50,7 @@ public class AccessRecheckTests
         after.Lost(Chair(20), R(Hall));
         var r = AccessRecheck.Of(Before(), after.Build(), Players().Build());
         Assert.Equal("19 x cause Cleared, use WorksAgain\n1 x cause StillBlocks, use StillOutOfReach\nnot cleared, 19 work again, 1 still out, 0 not measured", Render(r));
-        Assert.Contains("19 work again; 1 still out of reach: sit 000A20:Chairs.esp by the room's NPCs", Assert.Single(r.Warnings).Words);
+        Assert.Contains("still blocks 1 of these 20 interactions. Of 20 interactions, 19 are clear again and 1 is still blocked. Still blocked: NPCs' walk to an object from Chairs.esp", Assert.Single(r.Warnings).Words);
     }
 
     [Fact]
@@ -67,7 +77,9 @@ public class AccessRecheckTests
         string why = later.Uses.Single(u => u.Use == Chair(20)).Outcome.Reason!.Sentence;
         Assert.Equal((AccessStep.WalkingGroundAtUsePoint, why), (row.LastFailingStep!.Value, row.UseWhy));
         Assert.Contains("could not tell whether there is room to stand at the target", row.CauseWhy);
-        Assert.Contains(why, Assert.Single(r.Warnings).Words);
+        // the warning says both in the modder's names: why the check stopped, and what is not known of the earlier change
+        string warned = Assert.Single(r.Warnings).Words;
+        Assert.Contains("The later scan did not settle whether NPCs can walk to an object from Chairs.esp in a room from Chairs.esp. " + AccessNames.None.Plain(why), warned); Assert.Contains(AccessNames.None.Plain(row.CauseWhy!), warned);
     }
 
     /// <summary>A scan that holds no answer of its own is told apart from one whose answer cannot be read: the first is judged by what it measured, and says that it held none; the second says so and
@@ -107,7 +119,7 @@ public class AccessRecheckTests
         Assert.Equal("1 x cause NotMeasured, use NotMeasured\nnot cleared, 0 work again, 0 still out, 1 not measured", Render(AccessRecheck.Of(Before(1), null, null)));
         // each says why, on its row and in the warning
         Assert.Equal(AccessRecheck.UseMissing, r.Rows[AccessIdentity.Row(Chair(20), Hall.FormKey)].UseWhy);
-        Assert.Contains(AccessRecheck.UseMissing, Assert.Single(r.Warnings).Words);
+        Assert.Contains("The later scan holds no result for ", Assert.Single(r.Warnings).Words);
         Assert.Equal("This check was not run again.", Assert.Single(AccessRecheck.Of(Before(1), null, null).Rows).Value.UseWhy);
     }
 
@@ -147,12 +159,13 @@ public class AccessRecheckTests
     }
 
     [Fact]
-    public void A_row_the_later_check_answers_itself_takes_that_answer()
+    public void A_row_the_later_check_answers_itself_takes_that_answer_and_a_clearance_only_with_its_evidence()
     {
         var before = Before(1);
         var answer = Assert.Single(before.Rows) with { Status = new RowStatus(CauseStatus.Cleared, UseStatus.NotMeasured, "the crate in its place could not be read") };
         var r = AccessRecheck.Of(before, Npcs().NotAssessedAt(Chair(1), AccessStep.WalkingGroundAtUsePoint).Build([answer]), Players().Build());
-        Assert.Equal("1 x cause Cleared, use NotMeasured\ncleared, 0 work again, 0 still out, 1 not measured", Render(r));
+        Assert.Equal("1 x cause NotMeasured, use NotMeasured\nnot cleared, 0 work again, 0 still out, 1 not measured", Render(r));
+        Assert.Equal("the crate in its place could not be read", Assert.Single(r.Rows).Value.UseWhy);
     }
 
     [Fact]

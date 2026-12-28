@@ -2714,7 +2714,7 @@
      ]
     ],
     "problems": [
-     "geometry.declared-dependencies: only the state and stranded object checks accept adapter.primitiveSolidityFlag"
+     "geometry.declared-dependencies: only the state, stranded object and NPC access checks accept adapter.primitiveSolidityFlag"
     ]
    },
    {

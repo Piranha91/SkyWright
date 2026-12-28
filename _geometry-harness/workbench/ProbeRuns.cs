@@ -38,6 +38,8 @@ internal static class ProbeNames
         "environment.occlusion" => "Wrongly hidden objects (experimental)",
         "geometry.terrain-support" => "Objects on reshaped ground",
         "functional.linked-dependencies" => "Links outside the mod's cells",
+        SkyWright.Engine.AccessKinds.NpcCheckId => "Objects NPCs can no longer reach",
+        SkyWright.Engine.AccessKinds.PlayerCheckId => "Objects the player can no longer reach",
         // the checks no scan runs (worked out from others, done by hand, or not built), titled the same way
         "functional.collective-route-connectivity" => "Pathing impediments",
         "environment.generated-output-regeneration" => "Generated files to rebuild",
@@ -60,6 +62,9 @@ internal static class ProbeNames
         _ => "is not built yet",
     };
 
+    /// <summary>How a reason that is a sentence of its own begins: it is shown as it is, with no lead before it.</summary>
+    internal const string OffByDefault = "Off by default: ";
+
     /// <summary>Why no scan runs a check the registry holds back, in one plain phrase for Details ("Title (why)"); null for a
     /// check with no reason written here, which Details then leaves out. A check that is not a probe at all says
     /// <see cref="NotAProbe"/> instead.</summary>
@@ -68,6 +73,7 @@ internal static class ProbeNames
         "loadability.dangling-references" or "loadability.missing-assets" or "records.registration-and-dialogue"
             => "held back until it has found a real clash between two mods",
         "geometry.stranded-object" => "all 10 earlier confirmations came from the mod pair used to develop the check and none of four new reports was confirmed",
+        SkyWright.Engine.AccessKinds.NpcCheckId => OffByDefault + "its results have not yet been confirmed in the game on a real load order",
         "geometry.load-door" => "held back until how characters arrive through a door has been confirmed in the game",
         "environment.occlusion" => "experimental: held back until it has been tested in the game and on load orders it was not built with; you can try it on its own",
         _ => null,
@@ -202,6 +208,8 @@ internal static class CheckEnds
         // one of the two runs it compares has no result
         ["blocked(no-baseline-measurement)"] = "other-side", ["blocked(no-reverse-measurement)"] = "other-side", ["blocked(baseline-not-accepted)"] = "other-side",
         ["blocked(arm-not-accepted)"] = "other-side", ["blocked(reverse-not-accepted)"] = "other-side",
+        // the two load orders the NPC access check compares could not be written for it (runcontrol's AccessArmsStage)
+        ["blocked(access-arms)"] = "access-orders",
         // SkyWright's own folder
         ["blocked(tool-missing)"] = "missing-program", ["blocked(no-states-file-flag)"] = "setup-fault",
         ["rejected(schema-unsupported)"] = "version", ["rejected(identity-missing)"] = "version",
@@ -321,6 +329,7 @@ internal static class CheckEnds
                 ("failed", var p) => $"{t} needs {p} to pass first, and {p} has no passing result on this load order, so {t} did not run. Deal with how {p} ended (its own line under Details), then check again.",
                 (_, var p) => $"{t} needs {p} to have a passing result on this load order first, and it has none, so {t} did not run. Check again; if it happens again, send {Log}.",
             }),
+            "access-orders" => new("access-orders", "could not set up its comparison", $"{t} compares your load order with and without the ticked mods, and the scan could not give it the two, so it has no result.{own} Check again; if it happens again, send {Log}."),
             "census-unreadable" => new("census-unreadable", "could not read another check", $"{t} could not read what {first} found, so it has no result. Check again; if it happens again, send {Log}."),
             "other-side" => new("other-side", "had nothing to compare", $"{t} compares your load order with and without the ticked mods, and one of those two runs has no result, so there is nothing to compare. Try \"Run only this check\"; if it fails again, send {Log}."),
             "missing-program" => new("missing-program", "found no program to run", $"{t} could not run because its program is missing from this SkyWright folder. Reinstall SkyWright (or rebuild it, if you built it yourself), then check again."),
@@ -718,7 +727,7 @@ internal static class ProbeRuns
                 if (!saidFor.ContainsKey(arm)) saidFor[arm] = ("not applicable", false);
                 continue;
             }
-            if (status is "skipped-user" or "not-opted-in" or "held-back") continue;
+            if (SkyWright.Engine.CheckAsked.Off(status)) continue;
             if (status is not ("completed" or "reused"))
             {
                 failed ??= $"failed {arm}: {status}" + (S(row, "cause") is { } c ? $" ({c})" : "") + (S(row, "detail") is { } d ? $": {d}" : "");

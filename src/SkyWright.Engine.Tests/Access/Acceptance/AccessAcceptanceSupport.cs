@@ -302,7 +302,7 @@ public sealed partial class Scene : IDisposable
         if (show.HasFlag(Show.Totals))
         {
             var t = r.Join.Totals;
-            sb.Append($"totals: warnings {t.Warnings}, lost uses {t.LostUses}, npc impacts {t.NpcImpacts}, player impacts {t.PlayerImpacts}, " +
+            sb.Append($"totals: warnings {t.Warnings}, lost uses {t.LostUses}, npc impacts {t.NpcImpacts}, player impacts {t.PlayerImpacts?.ToString() ?? "none"}, " +
                       $"listed under several {t.ListedUnderSeveral}, with its masters alone {t.InsideOneMod}\n");
         }
         return sb.ToString();
@@ -408,7 +408,7 @@ public sealed partial class Expect
 {
     readonly List<string> _warnings = new(), _rows = new();
     readonly List<(int N, string Line)> _npc = new(), _player = new();
-    int _w; int[]? _totals; bool _npcShown, _playerShown; int _npcCount, _playerCount;
+    int _w; int?[]? _totals; bool _npcShown, _playerShown; int _npcCount, _playerCount;
 
     public Expect Warnings(int n) { _w = n; return this; }
     /// <summary>A finding line (and, for Show.Impacts, its impact lines, each starting with two spaces).</summary>
@@ -430,7 +430,7 @@ public sealed partial class Expect
         if (show.HasFlag(Show.PlayerUses) && _playerShown) Uses(sb, "player", _playerCount, _player);
         if (show.HasFlag(Show.Rows)) foreach (var r in _rows.Order(StringComparer.Ordinal)) sb.Append("row ").Append(r).Append('\n');
         if (show.HasFlag(Show.Totals) && _totals is { } t)
-            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]}, listed under several {t[4]}, with its masters alone {t[5]}\n");
+            sb.Append($"totals: warnings {t[0]}, lost uses {t[1]}, npc impacts {t[2]}, player impacts {t[3]?.ToString() ?? "none"}, listed under several {t[4]}, with its masters alone {t[5]}\n");
         return sb.ToString();
     }
 
@@ -532,4 +532,31 @@ public sealed class FixtureSceneSource(Scene scene, IReadOnlyList<FixturePlugin>
         foreach (var n in named) Add(n);
         return order.Where(closure.Contains).ToList();
     }
+}
+
+/// <summary>A scene source whose views answer as <paramref name="answer"/> says: given the setup, the question's name, what it was asked with, and what asks
+/// the view itself.</summary>
+sealed class ViewsAnswering(IAccessSceneSource inner, Func<string, string, object?[], Func<object?>, object?> answer) : IAccessSceneSource
+{
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo) => Over(arm, inner.Build(arm, undo));
+    public AccessArmBuild Build(string arm, IReadOnlyList<RepairUnit> undo, string baseline) => Over(arm, inner.Build(arm, undo, baseline));
+    AccessArmBuild Over(string arm, AccessArmBuild b) => b.View is { } view ? b with { View = AnsweringView.Over(view, (method, args, ask) => answer(arm, method, args, ask)) } : b;
+}
+
+/// <summary>Made at run time over a view; public because the runtime asks that of the class it derives from.</summary>
+public class AnsweringView : System.Reflection.DispatchProxy
+{
+    IAccessArmView _view = null!; Func<string, object?[], Func<object?>, object?> _answer = null!;
+    internal static IAccessArmView Over(IAccessArmView view, Func<string, object?[], Func<object?>, object?> answer)
+    {
+        var p = Create<IAccessArmView, AnsweringView>(); var its = (AnsweringView)(object)p;
+        its._view = view; its._answer = answer;
+        return p;
+    }
+
+    protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args) => _answer(method!.Name, args ?? [], () =>
+    {
+        try { return method.Invoke(_view, args); }
+        catch (System.Reflection.TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException!).Throw(); throw; }
+    });
 }

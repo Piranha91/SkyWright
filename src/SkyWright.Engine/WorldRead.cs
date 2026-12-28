@@ -183,6 +183,14 @@ public sealed class WorldRead
     public static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Action<int, int>? onPrepared) =>
         Open(orderedPluginPaths, cacheFolder, EngineVersion, onPrepared);
 
+    /// <summary><see cref="Open(IReadOnlyList{string}, string)"/> for plugins the caller holds: they were hashed when they were taken
+    /// hold of and cannot have changed since, so they are not hashed again. Keep them held while this read is used.</summary>
+    public static WorldRead Open(IReadOnlyList<HeldPlugin> orderedPlugins, string cacheFolder) =>
+        Open(orderedPlugins.Select(p => p.Path).ToList(), cacheFolder, EngineVersion, null, orderedPlugins.Select(p => p.ContentSha).ToList());
+
+    /// <summary>The sha256 of the content of the plugin at <paramref name="plugin"/> this read was opened on, lower-case hex.</summary>
+    public string ContentSha(int plugin) => _shas[plugin];
+
     /// <summary>Test seam: called with a plugin's path just before its prepared file is made (between the hash and the
     /// parse), so a test can change the plugin there.</summary>
     internal static Action<string>? BeforePrepare;
@@ -192,7 +200,8 @@ public sealed class WorldRead
     internal static Action<string>? WhilePreparing;
 
     /// <summary><see cref="Open"/> as the Engine build <paramref name="engine"/> would (tests simulate a second build).</summary>
-    internal static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Guid engine, Action<int, int>? onPrepared = null)
+    internal static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Guid engine, Action<int, int>? onPrepared = null,
+                                   IReadOnlyList<string>? known = null)
     {
         var paths = orderedPluginPaths.ToArray();
         foreach (var p in paths)
@@ -202,8 +211,8 @@ public sealed class WorldRead
         { throw new WorldReadException($"The world read's cache folder {cacheFolder} could not be made ({ex.Message}); choose a folder that can be written.", ex); }
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var shas = new string[paths.Length];
-        Parallel.For(0, paths.Length, i =>
+        var shas = known?.ToArray() ?? new string[paths.Length];
+        if (known is null) Parallel.For(0, paths.Length, i =>
         {
             try { shas[i] = WorldReadFile.ContentSha(paths[i]); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -656,11 +665,41 @@ public sealed class WorldRead
         => ReadCell(plugin, row).Select(e => new WorldPlacedRecord(e.Key, e.Ref, e.Persistent, e.Deleted)).ToList();
 
     /// <summary>The cell at <paramref name="row"/> of <see cref="PluginCells"/>, read back as the plugin read gives it.</summary>
-    public CellPlacements PluginCellAt(int plugin, int row)
+    public CellPlacements PluginCellAt(int plugin, int row) => PluginCellAt(plugin, row, referencesOnly: false);
+
+    /// <summary>Every cell of <see cref="PluginCells"/> in its order, read back through one open of the prepared file: whole, or, where
+    /// <paramref name="referencesOnly"/> says so of a cell, as <see cref="PlacementExtract.FromCell(ICellGetter, FormKey, bool)"/>
+    /// gives it for its references alone, whose navmeshes and land are then not read from the file. <paramref name="work"/> is the
+    /// bytes of cells read and the cells whose navmeshes and land were read.</summary>
+    public IReadOnlyList<CellPlacements> PluginCellsRead(int plugin, Func<WorldPluginCell, bool> referencesOnly, out (long Bytes, long CellData) work)
+    {
+        var rows = PluginCells(plugin);
+        var cells = new CellPlacements[rows.Count];
+        var f = _files[plugin];
+        var (bytes, data) = (f.CellBytes, f.CellDataReads);
+        using (var h = f.Bytes is null ? Hold(f.FilePath) : null)
+        {
+            f.Held = h;
+            try { for (int i = 0; i < cells.Length; i++) cells[i] = PluginCellAt(plugin, i, referencesOnly(rows[i])); }
+            finally { f.Held = null; }
+        }
+        work = (f.CellBytes - bytes, f.CellDataReads - data);
+        return cells;
+    }
+
+    /// <summary>A prepared file open for many reads, or null when it cannot be opened (each read then meets that itself, and rebuilds).</summary>
+    static Microsoft.Win32.SafeHandles.SafeFileHandle? Hold(string path)
+    {
+        try { return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    CellPlacements PluginCellAt(int plugin, int row, bool referencesOnly)
     {
         var c = _files[plugin].Cells[row];
         var entries = ReadCell(plugin, row);
-        var data = WithRebuild(plugin, row, (f, r) => f.ReadCellData(r), () => new WorldCellData(new(), null, null, false, new()));
+        var none = new WorldCellData(new(), null, null, false, new());
+        var data = referencesOnly ? none : WithRebuild(plugin, row, (f, r) => f.ReadCellData(r), () => none);
         var refs = entries.Where(e => e.Ref is not null).Select(e => e.Ref!).ToList();
         var deleted = entries.Where(e => e.Ref is null && e.Deleted).Select(e => new DeletedRef(e.Key, e.RecordType ?? "", e.Persistent)).ToList();
         return new CellPlacements(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, refs, data.Navmeshes, data.Land, deleted,

@@ -568,6 +568,8 @@ public class AccessWayRoundTests
         var (o, _, _, target) = Run("Wrl", "RW128", Put.ByTheMod, earlierRefused: "the earlier load order does not open");
         Assert.Equal("NotAssessed at OnTheWay: BaselineNotMeasured", Said(o));
         Assert.Equal((target, "the earlier load order does not open"), (o.Reason!.Parts["target"], o.Reason.Parts["why"]));
+        Assert.Equal(AccessPreviousState.OfArm(AccessArms.WithoutSelection).Words, o.Reason.Parts["setup"]);
+        Assert.Contains(" could not be built: the earlier load order does not open.", o.Reason.Sentence);
     }
 
     [Fact]

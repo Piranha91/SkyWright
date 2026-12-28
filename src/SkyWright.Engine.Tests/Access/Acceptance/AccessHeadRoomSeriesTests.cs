@@ -93,10 +93,10 @@ public class AccessHeadRoomSeriesTests
 
     /// <summary>The room's use for any NPC, judged through the reader that takes the NPC's body from its records: an input made without it judges a
     /// standard Nord man in every NPC's place.</summary>
-    internal static AccessUseResult Judged(Scene s, FixturePlugin bar, AccessCalibration cal, string who, Action<AccessCheckInput>? also = null)
+    internal static AccessUseResult Judged(Scene s, FixturePlugin bar, AccessCalibration cal, string who, Action<AccessCheckInput>? also = null, bool lookPast = false)
     {
         using var store = new AccessSavedRunTests.StoreDir(); int read = 0;
-        var u = Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = cal }, judged: i => { JudgedAs(s, i, who); also?.Invoke(i); read++; }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
+        var u = Assert.Single(AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = cal, PastHeadRoom = lookPast }, judged: i => { JudgedAs(s, i, who); also?.Invoke(i); read++; }).Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass));
         Assert.Equal((int?)1, u.SpeaksFor); Assert.Equal(2, read);
         return u;
     }
@@ -159,9 +159,45 @@ public class AccessHeadRoomSeriesTests
             s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
             var bar = s.F.Plugin("Bar"); bar.Solid(hall, new Vector3(40, 40, 0), new Vector3(16, 16, 16));
             if (beam is { } u) s.L(bar.Solid(hall, new Vector3(500, 256, u), new Vector3(32, 512, 16)), "beam");
-            var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), who).Outcome;
+            var o = Judged(s, bar, AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath), who, lookPast: true).Outcome;
             return [.. (o.Reason is { } first ? new[] { first.Code } : []).Concat(o.AlsoWithheldBy.Select(w => w.Reason.Code))];
         }
+    }
+
+    /// <summary>The Nord woman of the tests here under a beam at 130 u, which is not settled for her. Without the setting the head room is all that is said, the use's own row says that what else blocks the way was not looked for
+    /// and which setting looks, and the count the modder sees, read back from the saved result, holds the use; with it the other reasons are named and nothing is said to be skipped. A result saved without the setting is not used again with it.</summary>
+    [Fact]
+    public void Without_the_setting_a_use_held_at_an_open_height_says_that_what_else_blocks_was_not_looked_for()
+    {
+        using var s = new Scene("Hso");
+        var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440)[0]; s.Focus(chair);
+        var (npc, _) = s.F.Npc("Guest"); Dress(s.F.Master, npc, Body("Nord woman"));
+        s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+        var bar = s.F.Plugin("Bar"); s.L(bar.Solid(hall, new Vector3(500, 256, 130), new Vector3(32, 512, 16)), "beam");
+        var cal = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.ShippedPath);
+        using var store = new AccessSavedRunTests.StoreDir();
+        AccessSavedRunTests.Ran Scan(bool past) => AccessS2ReuseTests.Run(s, [s.F.Master, bar], store, i => i with { Calibration = cal, PastHeadRoom = past }, judged: i => JudgedAs(s, i, "Nord woman"));
+        bool Reused(AccessSavedRunTests.Ran r) => r.Of(hall.Cell.ToString()).Reused;
+        // the use alone, as the saved result gives it back
+        AccessCheckResult One(AccessSavedRunTests.Ran r) => AccessJson.Read<AccessCheckResult>(AccessJson.Write(r.Result with { Uses = [Assert.Single(r.Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass))] }));
+        static AccessJoinResult Join(AccessCheckResult r) => AccessJoin.Join(Scene.Receipt(r, arms: r.Configuration!.Arms), Scene.Receipt(r with { Kind = AccessCheckKind.PlayerAccess, Uses = [] }, AccessProgramState.Skipped), []);
+        static List<NotAssessedCode> Codes(AccessCheckResult r) => [r.Uses[0].Outcome.Reason!.Code, .. r.Uses[0].Outcome.AlsoWithheldBy.Select(w => w.Reason.Code)];
+
+        var first = Scan(false); var again = Scan(false); var looked = Scan(true);
+        Assert.Equal((false, true, false), (Reused(first), Reused(again), Reused(looked)));
+        const string left = "For 1 of them the check skipped the extra walk past the head room, which shows what else blocks the way; the setting \"look past head room\" (--look-past-head-room) turns it on.";
+        foreach (var off in new[] { One(first), One(again) })
+        {
+            Assert.Equal([NotAssessedCode.NpcHeadRoomUnmeasured], Codes(off));
+            Assert.Equal((bool?)false, off.Uses[0].WalkedPastHeadRoom);
+            Assert.EndsWith(" " + left, Join(off).Words!.NotSettled);
+            Assert.Contains(left, AccessReasons.Page(off.Uses, off.Configuration), StringComparison.Ordinal);
+            Assert.Contains("What else blocks the way was not looked for, because the setting \"look past head room\" was off. |", AccessReasons.Page(off.Uses, off.Configuration), StringComparison.Ordinal);
+        }
+        var on = One(looked);
+        Assert.True(Codes(on).Count > 1 && Codes(on).Contains(NotAssessedCode.NpcHeadRoomUnmeasured), string.Join(", ", Codes(on)));
+        Assert.Equal((bool?)true, on.Uses[0].WalkedPastHeadRoom);
+        Assert.DoesNotContain("look past head room", Join(on).Words!.NotSettled + AccessReasons.Page(on.Uses, on.Configuration), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -183,7 +219,7 @@ public class AccessHeadRoomSeriesTests
         {
             foreach (float? under in new float?[] { null, 130 }) Assert.Equal(lowBeam ? "neither" : "chair", Walks(s, hall, i, new(200, 256), under, ("chair", new(960, 400))));
             Assert.Equal("chair", WalksWide(s, hall, i, new(200, 256), true, ("chair", new(960, 400))));
-        }).Outcome;
+        }, lookPast: true).Outcome;
         var codes = o.AlsoWithheldBy.Select(w => w.Reason.Code).Append(o.Reason!.Code).ToList();
         Assert.True(lowBeam == codes.Contains(NotAssessedCode.NpcWallUnmeasured), string.Join(", ", codes));
         // with the other way clear, the beam over this one is not in hers
@@ -380,7 +416,7 @@ public class AccessHeadRoomSeriesTests
         (AccessRoomReuse Room, NotAssessedCode? Reason) Scan(string file)
         {
             var run = AccessSavedRunTests.Go(s, s.Input(Cal.Test, order) with { Calibration = AccessCalibration.ReadFile(file) }, order, store,
-                i => AccessRunParts.Of(i, file, "engine-1", "reader-1"), _ => (null, judged => judged));
+                i => AccessRunParts.Of(i, file, "engine-1", "reader-1"), _ => null);
             Assert.Equal(run.Fresh, AccessSavedRun.Answers(run.Result));
             return (run.Of(hall.Cell.ToString()), Assert.Single(run.Result.Uses, x => s.InFocus(x.Use.Target) && AccessActors.IsToken(x.Use.ActorOrClass)).Outcome.Reason?.Code);
         }
@@ -389,7 +425,7 @@ public class AccessHeadRoomSeriesTests
         Assert.True(Scan(before).Room.Reused, "the same file: the saved answer is used");
         var then = Scan(now);
         Assert.False(then.Room.Reused, "another file: the saved answer is not used");
-        Assert.Contains("calibration", then.Room.Why, StringComparison.Ordinal);
+        Assert.EndsWith(" again because the check's measured limits changed.", then.Room.Why, StringComparison.Ordinal);
         Assert.NotEqual(NotAssessedCode.NpcHeadRoomUnmeasured, then.Reason);
     }
 }

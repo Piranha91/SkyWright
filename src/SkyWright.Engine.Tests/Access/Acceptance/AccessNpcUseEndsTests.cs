@@ -126,6 +126,89 @@ public class AccessNpcUseEndsTests
         return r;
     }
 
+    /// <summary>Two guests of one hall, each sent to a chair of their own. Before the mod a crate stands on the first one's place; the mod moves it away, so both
+    /// get to their chairs now, and only the explanation of the first one's end walks the earlier setup and names what stood there.</summary>
+    static (Scene S, AccessCheckInput Input, FixtureRef[] Guests) CrateOnTheFirstGuestBefore(string prefix)
+    {
+        var s = new Scene(prefix);
+        var hall = s.BuildHall();
+        var m = s.F.Master;
+        var chairs = new[] { s.Chairs(hall, 1, 960, 960, 440)[0], s.Chairs(hall, 1, 960, 960, 200)[0] };
+        var guests = chairs.Select((c, i) => m.Actor(hall, s.F.Npc("Guest" + i, c).Npc, new Vector3(200, 128 + 256 * i, 0))).ToArray();
+        var crate = m.Solid(hall, new Vector3(200, 128, 0), new Vector3(96, 96, 200));
+        var sel = s.F.Plugin("Sel");
+        sel.Move(crate, new Vector3(480, 40, 0));
+        return (s, s.Input(Cal.Test, [m, sel]) with { CompareWalks = false }, guests);
+    }
+
+    /// <summary>A fault while a reason is named for the explanation of an end leaves the judgement as it is and says that the end is missing and why. The
+    /// next use is judged and explained as ever. The room is gone over again by a later run, and is not said to have run out of time.</summary>
+    [Fact]
+    public void A_fault_while_an_end_is_explained_keeps_the_judgement_and_goes_on()
+    {
+        var (s, input, guests) = CrateOnTheFirstGuestBefore("Uef");
+        using var _s = s;
+        var whole = NpcAccessUseEnds.Run(input);
+        int thrown = 0;
+        NpcUseEndsResult? ran = null;
+        var ended = Record.Exception(() => ran = NpcAccessUseEnds.Run(input, new NpcAccessOptions { Naming = use => { if (use.Contains(guests[0].Key.ToString(), StringComparison.Ordinal)) { thrown++; throw new InvalidOperationException("the test's own fault."); } } }));
+        Assert.True(thrown > 0, "no reason was named for the first guest, so nothing was tried");
+        Assert.True(ended is null, $"the fault ended the scan: {ended?.Message}");
+        Assert.Equal(NpcAccessCheck.Answers(whole.Result), NpcAccessCheck.Answers(ran!.Result));
+        var first = ran.Ends.Single(e => e.Use.Use.ActorOrClass == guests[0].Key.ToString()); var next = ran.Ends.Single(e => e.Use.Use.ActorOrClass == guests[1].Key.ToString());
+        Assert.Equal(AccessOutcomeKind.Accessible, first.Use.Outcome.Kind);
+        Assert.StartsWith("A reason could not be named while this was worked out (the test's own fault), so ", first.Unexplained);
+        Assert.Equal((AccessOutcomeKind.Accessible, NpcUseState.WorksBeforeAndAfter, null), (next.Use.Outcome.Kind, next.State, next.Unexplained));
+        Assert.Equal((false, true), (whole.Unfinished, ran.Unfinished));
+    }
+
+    /// <summary>One room stopped at the time limit and one with a reason that could not be named are two lines with a number each.</summary>
+    [Fact]
+    public void A_room_left_for_a_name_is_not_counted_as_left_at_the_time_limit()
+    {
+        var (s, input, guests) = CrateOnTheFirstGuestBefore("Uei"); using var _s = s;
+        var (o, other, _) = TwoPackages("Uej"); using var _o = o;
+        var left = new HarnessShared.AccessEndStatesLeft();
+        Assert.True(left.Add(StoppedWhileExplaining(other, use: 1)));
+        Assert.True(left.Add(NpcAccessUseEnds.Run(input, new NpcAccessOptions { Naming = use => { if (use.Contains(guests[0].Key.ToString(), StringComparison.Ordinal)) throw new InvalidOperationException("the test's own fault."); } })));
+        Assert.False(left.Add(NpcAccessUseEnds.Run(input)));
+        Assert.Equal(["1 room was left at the time limit; the next run goes on with it.", "1 use could not be explained, because a reason could not be named (the test's own fault); the next run checks it again."], left.Lines());
+    }
+
+    [Fact]
+    public void A_stop_asked_for_while_an_end_is_explained_still_stops_the_run()
+    {
+        var (s, input, guests) = CrateOnTheFirstGuestBefore("Ueg");
+        using var _s = s;
+        Assert.Throws<OperationCanceledException>(() => NpcAccessUseEnds.Run(input, new NpcAccessOptions { Naming = use => { if (use.Contains(guests[0].Key.ToString(), StringComparison.Ordinal)) throw new OperationCanceledException(); } }));
+    }
+
+    /// <summary>What names things may be what failed: a use whose reason could not be named is then told of by its keys.</summary>
+    [Fact]
+    public void A_use_whose_names_cannot_be_read_either_is_told_of_by_its_keys()
+    {
+        var s = new Scene("Ueh");
+        using var _s = s;
+        var hall = s.BuildHall();
+        var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+        var strip = s.F.Plugin("Strip");
+        strip.Navmesh(hall, s.HallNavWithDoor((x, _) => x > 512 && x < 576));
+        bool failing = false; int thrown = 0;
+        var input = s.Input(Cal.Test, [s.F.Master, strip]) with { CompareWalks = false };
+        input = input with { Scenes = new ViewsAnswering(input.Scenes!, (_, method, _, ask) =>
+            failing && method is nameof(IAccessArmView.Name) or nameof(IAccessArmView.Place) && failing ? throw new InvalidOperationException("the names cannot be read") : ask()) };
+        AccessCheckResult? r = null;
+        var ended = Record.Exception(() => r = NpcAccessCheck.Run(input, new NpcAccessOptions
+        {
+            Naming = use => { if (use.Contains(chair.Key.ToString(), StringComparison.Ordinal) && thrown++ == 0) { failing = true; throw new InvalidOperationException("the test's own fault"); } },
+            Progress = _ => failing = false,
+        }));
+        Assert.True(thrown > 0, "no reason was named for the chair, so nothing was tried");
+        Assert.True(ended is null, $"the fault ended the scan: {ended?.Message}");
+        var why = Assert.Single(r!.Uses, u => u.Outcome.Reason?.Code == NotAssessedCode.ReasonNotNamed).Outcome.Reason!;
+        Assert.Equal((chair.Key.ToString(), hall.Cell.ToString(), "the test's own fault"), (why.Parts["target"], why.Parts["place"], why.Parts["why"]));
+    }
+
     [Fact]
     public void A_stop_while_the_last_end_is_worked_out_keeps_the_judgement_and_says_what_is_missing()
     {

@@ -1211,6 +1211,13 @@ class Bundle:
 
     def adopt_verdict(self, verify: dict) -> None:
         """The joined bundle's evaluation completeness and claim, as evalcontrol verify stated them (never recomputed)."""
+        # A result saved before the disposition knew of the access join lists a finished access check as one that could not
+        # decide. verify-bundle read that check's ledger entry and its joined file, so its answer stands and the old row goes.
+        counted = set((verify.get("accessChecks") or {}).get("countedChecks") or [])
+        rows = (self.disposition.get("evaluation") or {}).get("missing")
+        if counted and rows:
+            self.disposition["evaluation"]["missing"] = [r for r in rows if not (
+                r.get("checkId") in counted and r.get("status") in ("completed", "reused") and r.get("cause") == "detector-undetermined")]
         if self.overlay is not None:
             v = verify.get("evaluation") or {}
             evaluation = self.disposition["evaluation"]
@@ -11450,7 +11457,13 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
                 "setup": lower_first(arm_subject(arm_)), "why": refused_words(state_)}))
     if refused_lines:
         verdict += " " + " ".join(refused_lines)
-    limitations = []
+    # the access checks' warnings are not rows of this report: verify-bundle, their owner, says where they are counted
+    # and which check was off, never started or did not finish, and its sentences stand here as given
+    access_said = verify.get("accessChecks") or {}
+    access_results = access_said.get("results") or None
+    if access_said.get("counted") and not access_results:
+        verdict += " " + " ".join(access_said["counted"])
+    limitations = ([access_said["off"]] if access_said.get("off") else []) + list(access_said.get("open") or [])
     if missing:
         limitations.append(bind((reader_data.get("prediction") or {}).get("limitationIncomplete")
                                 or "Testing is incomplete; the outstanding areas are listed under \"{heading}\".",
@@ -11712,7 +11725,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
     title = (f"{title_subject} with {', '.join(map(patch_label, supplied))} — patch review" if supplied else
              f"{title_subject} within the measured load order — conflict review")
     reader = {"title": title,
-              "scopeLine": scope_line, "verdict": verdict, "limitations": limitations,
+              "scopeLine": scope_line, "verdict": verdict, "limitations": limitations, "access": access_results,
               "routeCutLeadsWords": (reader_data.get("prediction") or {}).get("routeCutLeads") or {},
               "sectionHeadings": {"regressions": f"Problems introduced by {alternative_subject}",
                                   "changes": f"Changes made by {alternative_subject}"},

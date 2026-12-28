@@ -20,6 +20,8 @@ public enum NotAssessedCode
     /// <summary>The check stopped at the run's budget before it finished measuring this use (coordinator, turn 10): the use is
     /// open, never out of reach.</summary>
     RunBudgetReached,
+    /// <summary>The use was measured as not settled, and naming why failed.</summary>
+    ReasonNotNamed,
     /// <summary>The blame search for one use stopped after its own continuation without a repair (plan 2.8, 11.2).</summary>
     BlameSearchLimit,
     /// <summary>The blame search for one use found only repairs that are not proved, and stopped at its bound on larger combinations.</summary>
@@ -42,13 +44,16 @@ public enum NotAssessedCode
     NpcShortWaysTooMany,
     /// <summary>An object on the navmesh as high as the NPC step row leaves open (turn 6 ruling 4).</summary>
     NpcStepUnmeasured,
-    /// <summary>An object no higher than the step NPCs were seen to take, but too deep to step across: whether an NPC climbs onto
-    /// such a top was not tried.</summary>
+    /// <summary>An object no higher than the step NPCs were seen to take, whose top is too deep to step across: whether an NPC climbs
+    /// onto such a top was not tried.</summary>
     NpcDeepTopUnmeasured,
     /// <summary>A seat that names no side a sitter comes in from, in its record or its model.</summary>
     SeatNamesNoEntrySide,
     /// <summary>A use by the room's NPCs in a room no NPC is placed in and none comes into, and no record names one for.</summary>
     NpcNoStart,
+    /// <summary>A new solid object stands on the way on navmesh that is whole, and another way round it remains (plan 13.168, B3):
+    /// whether the game leads an NPC the other way is not settled.</summary>
+    NpcOtherWayUnmeasured,
     /// <summary>A named NPC who starts in another room and whom no way found through the rooms and doors read brings into the target's
     /// room, before or now: nothing is measured of a walk to the target.</summary>
     NpcRouteNotFound,
@@ -57,6 +62,14 @@ public enum NotAssessedCode
     NpcNotThereAtLoad,
     /// <summary>A named NPC whose placed record says it starts dead: it walks nowhere, unless a script raises it.</summary>
     NpcStartsDead,
+    /// <summary>A use named for an actor whose records say it is a creature or a mannequin: the check judges people only.</summary>
+    NpcNotAPerson,
+    /// <summary>A use named for an actor whose records do not say whether it is a person.</summary>
+    NpcKindUnread,
+    /// <summary>A named actor that is a person now and was none, or none known, in the earlier setup: no person's walk there to set the loss against.</summary>
+    NpcNoPersonBefore,
+    /// <summary>Whether a named NPC is there when its room loads rests on an enable chain that could not be read to its end: what it is, is known.</summary>
+    NpcPresenceUnread,
     /// <summary>An object floating as low over the navmesh as the NPC floating-wall row leaves open (turn 6 ruling 4).</summary>
     NpcFloatWallUnmeasured,
     /// <summary>A solid over the way stops the strict body and the generous body walks under it (plan 13.39 (2)): how much head
@@ -285,7 +298,9 @@ public sealed record NotAssessedReason
 
     /// <summary>A head-room reason from a file that does not say how its object lies to a way to the target, or says it in a way this version cannot read: what that scan measured, and that it is not
     /// recorded whether a way passes under the object. Every part the file held is kept as it stands, so that a file written from this one says no more than the first did; the words are decided anew
-    /// at every reading. Without a height it is an <see cref="NotAssessedCode.EarlierScanWithoutValues"/>.</summary>
+    /// at every reading. Without a height it is an <see cref="NotAssessedCode.EarlierScanWithoutValues"/>.
+    /// Only for results saved without <see cref="ChosenPart"/>, which <see cref="Of"/> no longer lets a check make. It goes, with its fixture, when the head-room rule raises the number of the saved
+    /// format: older files are then refused as another version.</summary>
     static NotAssessedReason Earlier(NotAssessedCode code, IReadOnlyDictionary<string, string> parts)
     {
         bool Has(string name) => parts.TryGetValue(name, out var v) && !string.IsNullOrWhiteSpace(v);
@@ -388,6 +403,9 @@ public sealed record NotAssessedReason
     static HashSet<string> PlaceholdersOf((string Established, string StillOpen) t) =>
         Placeholder.Matches(t.Established + " " + t.StillOpen).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
+    const string OffStart = "Whether {actor} then walks to {target} depends on where the game puts an actor that starts off the navmesh.",
+                 OffArrival = "Whether an NPC then gets to {target} depends on where the game puts it.";
+
     const string Unsized = "The model of {object} from {mod} ({file}) in {place} could not be read ({why}), and {size}, so how far it reaches is not known.";
 
     /// <summary>The parts of a head-room reason whose height was not measured on a way shown to lead to the target: they say where it was measured and what is not known of the way on.
@@ -427,9 +445,20 @@ public sealed record NotAssessedReason
     /// <see cref="NotAssessedCode.LayerUnmeasured"/> for a surface the player would stand on (no {effect}: what is open is
     /// support); <see cref="NotAssessedCode.PlayerBodyUnmeasured"/> where no opening can be named (what is open is the room the
     /// player's body needs).</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)[]> OtherForms = new Dictionary<NotAssessedCode, (string, string)[]>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)[]> OtherForms = new AccessOnceTable<NotAssessedCode, (string, string)[]>
     {
-        [NotAssessedCode.NpcHeadRoomUnmeasured] = Unlinked("", "Whether {actor}, walking there, can get under {object} depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there."),
+        [NotAssessedCode.NpcHeadRoomUnmeasured] =
+        [
+            .. Unlinked("", "Whether {actor}, walking there, can get under {object} depends on how much head room the game's NPCs need; nothing is said here for an NPC that runs there."),
+            // an NPC whose body the lab did not measure (AccessSentences.HeadRoomBodyUnmeasured): the nearest it did, that height on another
+            // body, or a kind of body never measured
+            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
+             "Whether {actor} walks under it is not known, because no NPC of that height was measured in the lab; the nearest in height there were {nearest} (1 is the usual height, race and own height together)."),
+            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
+             "Whether {actor} walks under it is not known, because that height, {scale}, was measured in the lab only on an NPC of another race height or own height setting."),
+            ("{object} from {mod} is {height} units above the navmesh on {actor}'s way to {target}.",
+             "Whether {actor} walks under it is not known, because no {body} was measured in the lab."),
+        ],
         [NotAssessedCode.NpcHeightUnread] = [.. Unlinked(" The height of {actor} could not be read from the load order.",
             "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is; nothing is said here for an NPC that runs there."),
             // the target belongs to a faction, alone or beside NPCs whose height was not read
@@ -449,6 +478,21 @@ public sealed record NotAssessedReason
             "Whether an NPC uses [it|them] from there depends on how far from its navmesh the game lets an NPC go to use [it|them]."), (
             "There is no navmesh near {count} of the {markers} furniture markers of {target}, in {place}, at the markers' own height: at one of them, seen from above, the nearest navmesh is {height} units {way}.",
             "Whether an NPC uses [it|them] from there depends on how far from its navmesh the game lets an NPC go to use [it|them].")],
+        // navmesh lies over or under the place, too far off for an NPC to stand on it there
+        [NotAssessedCode.NpcStartOffWalkingGround] = [(
+            "{actor} starts at {start}, at a spot with no navmesh {searched} above or below it.",
+            OffStart), (
+            "The navmesh nearest to where {actor} starts, at {start}, is {distance} units {side} that spot, in {mod}.",
+            OffStart), (
+            "The navmesh nearest to where {actor} starts, at {start}, lies {distance} units above that spot, in {above}, and as far below it, in {below}.",
+            OffStart)],
+        [NotAssessedCode.NpcDoorArrivalOffNavmesh] = [(
+            "{object} in {place} brings an NPC out at a spot with no navmesh {searched} above or below it.",
+            OffArrival), (
+            "The navmesh nearest to where {object} brings an NPC out in {place} is {distance} units {side} the arrival, in {mod}.",
+            OffArrival), (
+            "The navmesh nearest to where {object} brings an NPC out in {place} lies {distance} units above the arrival, in {above}, and as far below it, in {below}.",
+            OffArrival)],
         // the bounds lie across the entry of a seat; or there are several ways, each past another such object
         [NotAssessedCode.ShapeUnread] = [(
             "The model of {object} from {mod} ({file}) could not be read ({why}); its bounds lie across the {side} entry of {target}.",
@@ -494,6 +538,19 @@ public sealed record NotAssessedReason
             OpenBeside), (
             "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; how much of the navmesh it stands on could not be measured, because {why}. {met}.",
             OpenBeside)],
+        // the same of the load order the use is compared with, which may have the target in another room
+        [NotAssessedCode.RoomNotScanned] = [(
+            "{setup} has {target} in {place}, which this scan did not read because it is not among the rooms the scan was asked to measure.",
+            "Whether {target} [was|were] within reach before depends on what stands in {place} there.")],
+        [NotAssessedCode.NpcPresenceUnread] = [(
+            "{setup} has {actor} in {start}, but whether {actor} is there when the room loads is not known: that rests on an enable chain that could not be read to its end.",
+            "Whether {actor} could get to {target} before depends on that, so its way being cut now is not shown to be a loss.")],
+        [NotAssessedCode.NpcNoStart] = [(
+            "{setup} has {target} in {place}, where nobody this check judges is placed or comes in through a load door.",
+            "Whether anyone could get to {target} before is not known, because that depends on how an NPC gets into {place}, for instance by a script.")],
+        [NotAssessedCode.NpcKindUnread] = [(
+            "{setup} has {target} in {place}, and which NPCs use [it|them] there could not be read.",
+            "Whether anyone could get to {target} before is not known, because that depends on who they are and where they start.")],
         [NotAssessedCode.NpcNavmeshMissing] = [(
             "The navmesh of {place} does not join up on the way to {target}, and how long the break is could not be measured: {why}.",
             "Whether NPCs walk over floor with no navmesh depends on the game's pathfinding.")],
@@ -592,7 +649,7 @@ public sealed record NotAssessedReason
     /// <summary>For the reasons about a measured quantity, the second part used when the calibration row holds a measured
     /// bracket (plan 11.1): what the lab saw at each end, {passed} and {refused}, and that the value lies between them. A
     /// reason given both values reads this form; without them it reads the "depends on" form of <see cref="Templates"/>.</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, string> MeasuredStillOpen = new Dictionary<NotAssessedCode, string>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, string> MeasuredStillOpen = new AccessOnceTable<NotAssessedCode, string>
     {
         [NotAssessedCode.PlayerBodyUnmeasured] = "In the lab the player passed an opening of {passed} units and was refused at {refused}; {width} lies between them.",
         [NotAssessedCode.PlayerStepUnmeasured] = "In the lab the player walked up a step of {passed} units and was stopped by one of {refused}; {height} lies between them.",
@@ -640,11 +697,12 @@ public sealed record NotAssessedReason
     /// <summary>How a reason from an earlier saved file reads when it lacks values this version states (plan 11.1): what was
     /// recorded, the value it saved none of, and what that value would show. Each is filled from the parts the earlier file did
     /// save; a part it lacks reads as a plain noun. A missing value never reads as a result.</summary>
-    static readonly IReadOnlyDictionary<NotAssessedCode, (string Recorded, string Missing, string Question)> EarlierReadings = new Dictionary<NotAssessedCode, (string, string, string)>
+    static readonly IReadOnlyDictionary<NotAssessedCode, (string Recorded, string Missing, string Question)> EarlierReadings = new AccessOnceTable<NotAssessedCode, (string, string, string)>
     {
         [NotAssessedCode.ShapeUnread] = ("an unread collision shape of {object} on the only way to {target}", "file path", "which file could not be read or why"),
         [NotAssessedCode.ShapeUnboundedInCell] = ("an unread collision shape of {object} in {place}", "file path", "which file could not be read or how far the shape reaches"),
         [NotAssessedCode.SearchLimit] = ("that its search for the ways into {place} stopped at a limit", "count of the rooms and doors followed", "how far the search reached"),
+        [NotAssessedCode.ReasonNotNamed] = ("that the way to {target} in {place} is not settled", "reason", "what keeps {target} from being settled"),
         [NotAssessedCode.RunBudgetReached] = ("that it stopped at its budget in {place} before measuring the way to {target}", "budget", "how long the scan ran"),
         [NotAssessedCode.BlameSearchLimit] = ("that its search for what keeps {target} out of reach stopped at a limit", "count of the combinations tried", "how far the search reached"),
         [NotAssessedCode.RepairSearchLimit] = ("that its search for a proved repair for {target} stopped at a limit", "count of the combinations tried", "how far the search reached"),
@@ -662,7 +720,12 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcRouteNotFound] = ("that no way from {start} to {place} was found for {actor}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcNotThereAtLoad] = ("that {actor} is not there when the room loads", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartsDead] = ("that {actor} is dead when the room loads", "starting place", "where {actor} starts"),
+        [NotAssessedCode.NpcNotAPerson] = ("that {actor} is {what}", "actor", "whom the use is named for"),
+        [NotAssessedCode.NpcKindUnread] = ("what {actor} is", "actor", "whether the use is a person's"),
+        [NotAssessedCode.NpcNoPersonBefore] = ("that {actor} is {what} in {setup}", "actor", "whether a person got to {target} before"),
+        [NotAssessedCode.NpcPresenceUnread] = ("that {actor} rests on an enable chain", "end of the chain", "whether {actor} is there when the room loads"),
         [NotAssessedCode.NpcNoStart] = ("{target} in {place}", "NPC starts", "how an NPC gets into the room"),
+        [NotAssessedCode.NpcOtherWayUnmeasured] = ("{object} standing on the way to {target}", "place", "whether NPCs take another way round"),
         [NotAssessedCode.NpcFloatWallUnmeasured] = ("{object} floating over the navmesh on the way to {target}", "height", "whether NPCs get past it"),
         [NotAssessedCode.NpcOnlyCreatures] = ("that only {kinds} are tied to {target}", "NPCs", "whom the use is for"),
         [NotAssessedCode.NpcListEmpty] = ("that {list}, named for {target}, holds no NPC", "NPCs", "whom the use is for"),
@@ -696,11 +759,11 @@ public sealed record NotAssessedReason
         [NotAssessedCode.EntranceUnresolved] = ("that the door {object} leads somewhere no matching door was found", "destination", "where the door leads"),
         [NotAssessedCode.DoorFollowDepth] = ("that its search into {place} stopped at the most doors it follows", "count of doors", "how far the search reached"),
         [NotAssessedCode.OriginNotFollowed] = ("that {actor} starts outside the rooms followed to {target}", "starting place", "where {actor} starts"),
-        [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts where there is no navmesh", "starting place", "where {actor} starts"),
+        [NotAssessedCode.NpcStartOffWalkingGround] = ("that {actor} starts off the navmesh", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartObstructed] = ("that {actor} starts inside {object}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartShutOff] = ("that {object} stands between the place where {actor} starts and the navmesh round it", "starting place", "where {actor} starts"),
-        [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ("that {object} brings an NPC out where there is no navmesh", "name of the place", "where the door brings an NPC out"),
-        [NotAssessedCode.NpcUsePointOffWalkingGround] = ("that {target} stands where there is no navmesh", "name of the place", "where {target} stands"),
+        [NotAssessedCode.NpcDoorArrivalOffNavmesh] = ("that {object} brings an NPC out off the navmesh", "name of the place", "where the door brings an NPC out"),
+        [NotAssessedCode.NpcUsePointOffWalkingGround] = ("that {target} stands off the navmesh", "name of the place", "where {target} stands"),
         [NotAssessedCode.NpcStartBetweenFloors] = ("that {actor} starts halfway between two floors of navmesh at {start}", "distance between them", "which floor {actor} stands on"),
         [NotAssessedCode.NpcWayBackOneWay] = ("that the navmesh links from {object} lead no way back to {target}", "name of the place", "whether an NPC walks back to {target}"),
         [NotAssessedCode.NpcDoorTriangleNoPlace] = ("that the navmesh before {target} gives no place to stand", "name of the place", "where an NPC stands to use {target}"),
@@ -712,7 +775,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.UndoNotPerformed] = ("that undoing {unit} failed", "name of the use", "which use it would have brought back"),
         [NotAssessedCode.UndoLeavesObjects] = ("that undoing {unit} would {left}", "name of the use", "which use it might have brought back"),
         [NotAssessedCode.ObjectPresenceUnread] = ("that the switch of {object} could not be read", "name of the switch", "which switch it was"),
-        [NotAssessedCode.BaselineNotMeasured] = ("that the setup with {mod} and its masters alone could not be built", "name of the use", "whether that use was within reach before"),
+        [NotAssessedCode.BaselineNotMeasured] = ("that a setup listed under {mod} could not be built: {why}", "description of that setup", "whether {target} was within reach before"),
         [NotAssessedCode.OutdoorTarget] = ("a use outdoors", "name or place", "which use it was"),
         [NotAssessedCode.EntrySideSenseUnmeasured] = ("the entry sides of {target}", "list of sides", "which sides a sitter can come in from"),
         [NotAssessedCode.SeatOpenSideUnmeasured] = ("{object} in front of {target}", "side left open", "where the space round the seat is still open"),
@@ -721,6 +784,7 @@ public sealed record NotAssessedReason
     static readonly IReadOnlyDictionary<string, string> EarlierDefaults = new Dictionary<string, string>
     {
         ["object"] = "an object", ["target"] = "the target", ["start"] = "its start", ["place"] = "a place", ["mod"] = "a mod", ["actor"] = "an NPC", ["unit"] = "a change", ["layer"] = "its layer",
+        ["why"] = "the cause was not saved",
     };
 
     /// <summary>The question behind each part an earlier version saved with <see cref="NotAssessedCode.NotImplemented"/>, in a modder's words.</summary>
@@ -755,7 +819,7 @@ public sealed record NotAssessedReason
                 return EarlierQuestions.TryGetValue(parts.GetValueOrDefault("part") ?? "", out var asked)
                     ? Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "that it could not answer " + asked), ("missing", "measured cause"), ("question", "whether this use was lost"))
                     : Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", "that it did not settle this use"), ("missing", "reason for that"), ("question", "what on the way was open"));
-            // the 0 an earlier version saved here also stood for an object it had measured nothing of
+            // the 0 an earlier version saved here stood for an object with no navmesh under the line down its middle, and as well for one it had measured nothing of
             bool zero = c == NotAssessedCode.NpcWallUnmeasured && parts.GetValueOrDefault("width") == "0";
             // a solid saved before the result told on what ground it is named
             bool untold = c == NotAssessedCode.NpcWallUnmeasured && !parts.ContainsKey("met") && !parts.ContainsKey(AtUsePart);
@@ -766,7 +830,7 @@ public sealed record NotAssessedReason
             {
                 string Fill(string t) => Placeholder.Replace(t, m => parts.TryGetValue(m.Groups[1].Value, out var v) && !string.IsNullOrWhiteSpace(v) ? v
                                                                    : EarlierDefaults.GetValueOrDefault(m.Groups[1].Value, "it"));
-                return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", Fill(e.Recorded)), ("missing", Fill(e.Missing)), ("question", Fill(e.Question)));
+                return Of(NotAssessedCode.EarlierScanWithoutValues, ("recorded", Fill(e.Recorded)), ("missing", (zero ? "established " : "") + Fill(e.Missing)), ("question", Fill(e.Question)));
             }
         }
         if (c == NotAssessedCode.EarlierScanWithoutValues && Was(parts) is { } was) return Earlier(was.Code, was.Parts);
@@ -786,12 +850,13 @@ public sealed record NotAssessedReason
 
     /// <summary>For every code, the measured values its first part must state: the numbers and names this scan established
     /// (plan 11.1). The contract test holds each to its template.</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, string[]> MeasuredValues = new Dictionary<NotAssessedCode, string[]>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, string[]> MeasuredValues = new AccessOnceTable<NotAssessedCode, string[]>
     {
         [NotAssessedCode.ShapeUnread] = ["object", "file", "why", "target"],
         [NotAssessedCode.ShapeUnboundedInCell] = ["object", "mod", "file", "why", "size", "place"],
         [NotAssessedCode.SearchLimit] = ["place", "rooms", "doors"],
         [NotAssessedCode.BlameSearchLimit] = ["place", "tried", "changes", "target"],
+        [NotAssessedCode.ReasonNotNamed] = ["place", "target", "why"],
         [NotAssessedCode.RepairSearchLimit] = ["place", "tried", "changes", "target"],
         [NotAssessedCode.RunBudgetReached] = ["seconds", "place"],
         [NotAssessedCode.NpcGapUnmeasured] = ["target", "width", "place"],
@@ -808,7 +873,12 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcRouteNotFound] = ["actor", "start", "place"],
         [NotAssessedCode.NpcNotThereAtLoad] = ["actor", "start", "target"],
         [NotAssessedCode.NpcStartsDead] = ["actor", "start", "target"],
+        [NotAssessedCode.NpcNotAPerson] = ["actor", "what", "target"],
+        [NotAssessedCode.NpcKindUnread] = ["actor", "why", "target"],
+        [NotAssessedCode.NpcNoPersonBefore] = ["actor", "setup", "what", "target"],
+        [NotAssessedCode.NpcPresenceUnread] = ["actor"],
         [NotAssessedCode.NpcNoStart] = ["target", "place"],
+        [NotAssessedCode.NpcOtherWayUnmeasured] = ["object", "mod", "target"],
         [NotAssessedCode.NpcFloatWallUnmeasured] = ["object", "mod", "height", "target"],
         [NotAssessedCode.NpcHeadRoomUnmeasured] = ["object", "mod", "height", "actor"],
         [NotAssessedCode.NpcHeightUnread] = ["object", "mod", "height", "actor"],
@@ -863,7 +933,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.UndoNotPerformed] = ["unit", "target", "why"],
         [NotAssessedCode.UndoLeavesObjects] = ["unit", "mod", "left", "target"],
         [NotAssessedCode.ObjectPresenceUnread] = ["object", "mod", "place", "switch", "setup", "target"],
-        [NotAssessedCode.BaselineNotMeasured] = ["mod", "why"],
+        [NotAssessedCode.BaselineNotMeasured] = ["setup", "why"],
         [NotAssessedCode.OutdoorTarget] = ["target", "place"],
         [NotAssessedCode.EntrySideSenseUnmeasured] = ["target", "sides"],
         [NotAssessedCode.SeatOpenSideUnmeasured] = ["object", "mod", "side", "target"],
@@ -877,7 +947,7 @@ public sealed record NotAssessedReason
     /// {changes} counts, {level} a lock level, {layer} a collision layer's name, {effect} what a layer might stop, {actor} an
     /// NPC's name, {unit} a record a modder can change, {side} or {sides} sides of a seat, {kind} a seat's kind, {start} a
     /// starting place, {destination} where a door leads, {part} a step of the check.</summary>
-    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)> Templates = new Dictionary<NotAssessedCode, (string, string)>
+    public static readonly IReadOnlyDictionary<NotAssessedCode, (string Established, string StillOpen)> Templates = new AccessOnceTable<NotAssessedCode, (string, string)>
     {
         [NotAssessedCode.ShapeUnread] = (
             "The collision shape of {object} ({file}) could not be read ({why}), and the only way to {target} found in this load order passes it.",
@@ -887,6 +957,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.SearchLimit] = (
             "The ways into {place} were followed through {rooms} rooms and {doors} doors, the second time in a larger search of {place} on its own.",
             "Whether {target} can still be reached from further away than that depends on the rooms and doors beyond them."),
+        [NotAssessedCode.ReasonNotNamed] = (
+            "The way to {target} in {place} is not settled, and the reason could not be named: {why}.",
+            "Whether an NPC gets to {target} is not known; the next scan checks it again."),
         [NotAssessedCode.RunBudgetReached] = (
             "The scan stopped at its budget of {seconds} seconds in {place} before it finished measuring the way to {target}.",
             "Whether {target} can be reached depends on the measurement the scan did not finish."),
@@ -925,7 +998,7 @@ public sealed record NotAssessedReason
             "Whether NPCs step up onto it depends on the highest step the game lets an NPC walk up."),
         [NotAssessedCode.NpcDeepTopUnmeasured] = (
             "{object} from {mod} stands {height} units high on the navmesh on the way to {target}, and its top is too deep to step across.",
-            "Whether NPCs climb onto a top that deep and walk over it depends on how the game moves an NPC up onto it; the lab's steps were all shallow."),
+            "Whether an NPC climbs it is not known, because the steps NPCs walked over in the lab were all shallow."),
         [NotAssessedCode.SeatNamesNoEntrySide] = (
             "Neither the record nor the model of {target} names a side a sitter comes in from.",
             "Whether NPCs reach [it|them] depends on where the game sends a sitter to such a seat."),
@@ -938,9 +1011,24 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcStartsDead] = (
             "{actor} is placed dead in {start}, so there is no walk to {target} to measure.",
             "Whether {actor} ever goes to {target} depends on whether a quest or a script brings {actor} back to life, and where {actor} stands then."),
+        [NotAssessedCode.NpcNotAPerson] = (
+            "The records name {actor}, {what}, for {target}, and this check judges people only.",
+            "Whether {actor} gets to {target} was not looked at, because how it walks is not a person's walk."),
+        [NotAssessedCode.NpcKindUnread] = (
+            "The records name {actor} for {target}. {why}.",
+            "Whether {actor} gets to {target} was not looked at, because this check judges people only."),
+        [NotAssessedCode.NpcNoPersonBefore] = (
+            "The records name {actor}, a person now, for {target}. {setup} has it as {what}, and this check judges people only.",
+            "Whether {actor} could get to {target} before was not measured, so its way being cut now is not shown to be a loss."),
+        [NotAssessedCode.NpcPresenceUnread] = (
+            "{actor} is placed in {start}, but whether {actor} is there when the room loads is not known: that rests on an enable chain that could not be read to its end.",
+            "Whether {actor} gets to {target} depends on whether the game puts {actor} there."),
         [NotAssessedCode.NpcNoStart] = (
             "No NPC is placed in {place} or comes into it through a load door, and no record names an NPC for {target}.",
-            "Whether an NPC gets to {target} depends on how one gets into {place}, for instance by a script."),
+            "Whether an NPC ever gets to {target} is not known, because that depends on how one gets into {place}, for instance by a script."),
+        [NotAssessedCode.NpcOtherWayUnmeasured] = (
+            "{object} from {mod} now stands on the way to {target}, and another way round it remains.",
+            "Whether an NPC takes the other way is not known, because that depends on whether the game leads NPCs round an object standing on navmesh that is still whole."),
         [NotAssessedCode.NpcFloatWallUnmeasured] = (
             "{object} from {mod} floats {height} units over the navmesh on the way to {target}.",
             "Whether NPCs get past it depends on how the game treats an object floating that low over the navmesh."),
@@ -1053,7 +1141,7 @@ public sealed record NotAssessedReason
             "{actor} starts at {start}, which lies outside the rooms followed to {target}.",
             "Whether {actor} gets to {target} depends on the way from {start}."),
         [NotAssessedCode.NpcStartOffWalkingGround] = (
-            "{actor} starts at {start}, where there is no navmesh.",
+            "{actor} starts at {start}, at a spot with no navmesh near its height; that scan did not record whether any lies farther above or below.",
             "Whether {actor} then walks to {target} depends on where the game puts an actor that starts off the navmesh."),
         [NotAssessedCode.NpcStartObstructed] = (
             "{actor} starts at {start} with its body reaching into {object} from {mod}, on navmesh that is still there.",
@@ -1062,7 +1150,7 @@ public sealed record NotAssessedReason
             "{actor} starts at {start} with room for its body, and {object} from {mod} stands between that place and the navmesh round it.",
             "Whether {actor} gets out and walks to {target} depends on how the game moves an NPC from a place that tight."),
         [NotAssessedCode.NpcDoorArrivalOffNavmesh] = (
-            "{object} in {place} brings an NPC out where there is no navmesh.",
+            "{object} in {place} brings an NPC out at a spot with no navmesh near its height; that scan did not record whether any lies farther above or below.",
             "Whether an NPC then gets to {target} depends on where the game puts it."),
         [NotAssessedCode.NpcStartBetweenFloors] = (
             "{actor} starts at {start} halfway between two floors of navmesh that lie {apart} units apart.",
@@ -1074,7 +1162,7 @@ public sealed record NotAssessedReason
             "The navmesh triangle in front of {target}, in {place}, is too small to hold a place where an NPC stands.",
             "Whether an NPC reaches {target} depends on where the game lets it stand to use the door."),
         [NotAssessedCode.NpcUsePointOffWalkingGround] = (
-            "{target} [stands|stand] where there is no navmesh, in {place}.",
+            "{target} [stands at a spot|stand at spots] with no navmesh near [its|their] height, in {place}.",
             "Whether an NPC uses [it|them] from the navmesh nearby depends on how far from its navmesh the game lets an NPC go to use [it|them]."),
         [NotAssessedCode.NpcStartOnNarrowNavmesh] = (
             "{actor} starts at {start} where the navmesh is only {across} units across, and nothing stands over it.",
@@ -1104,8 +1192,8 @@ public sealed record NotAssessedReason
             "The way to {target} rests on {place}, where {setup} {object} ({mod}) is switched on and off by {switch}.",
             "Whether {object} is there when that room loads is not known, so whether {target} can be used is not known either."),
         [NotAssessedCode.BaselineNotMeasured] = (
-            "The setup with {mod} and its masters alone could not be built: {why}.",
-            "Whether {target} [was|were] within reach before the other mods were added depends on that setup."),
+            "{setup} could not be built: {why}.",
+            "Whether {target} [was|were] within reach before depends on that load order."),
         [NotAssessedCode.OutdoorTarget] = (
             "{target} [stands|stand] outdoors in {place}, and outdoors this scan follows only the approach to load doors.",
             "Whether {target} can be reached depends on the open ground round [it|them]."),
@@ -1135,11 +1223,11 @@ public static class NotAssessedOrder
     public static readonly IReadOnlyList<NotAssessedCode> Fixed =
     [
         NotAssessedCode.ObjectPresenceUnread, NotAssessedCode.ShapeUnboundedInCell, NotAssessedCode.ShapeUnread, NotAssessedCode.EntranceUnresolved, NotAssessedCode.NavmeshBorderMismatch,
-        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.UndoLeavesObjects, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.BlameSearchLimit, NotAssessedCode.RepairSearchLimit, NotAssessedCode.DoorFollowDepth,
+        NotAssessedCode.BaselineNotMeasured, NotAssessedCode.UndoNotPerformed, NotAssessedCode.UndoLeavesObjects, NotAssessedCode.SearchLimit, NotAssessedCode.RunBudgetReached, NotAssessedCode.ReasonNotNamed, NotAssessedCode.BlameSearchLimit, NotAssessedCode.RepairSearchLimit, NotAssessedCode.DoorFollowDepth,
         NotAssessedCode.SceneTooLarge, NotAssessedCode.DoorSceneUnread, NotAssessedCode.RoomNotScanned, NotAssessedCode.DoorPresenceUnresolved, NotAssessedCode.OutdoorLegUnmeasured, NotAssessedCode.OriginNotFollowed, NotAssessedCode.NpcStartOffWalkingGround, NotAssessedCode.NpcStartObstructed, NotAssessedCode.NpcStartShutOff, NotAssessedCode.NpcStartOnNarrowNavmesh, NotAssessedCode.NpcStartNoPlace, NotAssessedCode.NpcStartBetweenFloors, NotAssessedCode.NpcDoorArrivalOffNavmesh, NotAssessedCode.NpcDoorTriangleNoPlace, NotAssessedCode.NpcWayBackOneWay, NotAssessedCode.NpcUsePointOffWalkingGround, NotAssessedCode.NoProvenRoot, NotAssessedCode.LandingUnmeasured, NotAssessedCode.LockedDoorUnmeasured, NotAssessedCode.SetupNotIdentified,
         NotAssessedCode.ClimbingModNotCalibrated, NotAssessedCode.OutdoorTarget, NotAssessedCode.LayerUnmeasured,
-        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWalkEndsBetweenBodies, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWayRoundUnmeasured, NotAssessedCode.NpcShortWayUnread, NotAssessedCode.NpcShortWaysTooMany, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread, NotAssessedCode.NpcNarrowingUnmeasured,
-        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcOnlyCreatures, NotAssessedCode.NpcListEmpty, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead,
+        NotAssessedCode.NpcGapUnmeasured, NotAssessedCode.RemovedLinkOnly, NotAssessedCode.NpcNavmeshMissing, NotAssessedCode.NpcWalkEndsBetweenBodies, NotAssessedCode.NpcWayClosedUnmeasured, NotAssessedCode.NpcWayRoundUnmeasured, NotAssessedCode.NpcShortWayUnread, NotAssessedCode.NpcShortWaysTooMany, NotAssessedCode.NpcWallUnmeasured, NotAssessedCode.NpcStepUnmeasured, NotAssessedCode.NpcDeepTopUnmeasured, NotAssessedCode.NpcOtherWayUnmeasured, NotAssessedCode.NpcFloatWallUnmeasured, NotAssessedCode.NpcHeadRoomUnmeasured, NotAssessedCode.NpcHeightUnread, NotAssessedCode.NpcNoneTiedToUse, NotAssessedCode.NpcListUnread, NotAssessedCode.NpcNarrowingUnmeasured,
+        NotAssessedCode.NpcNarrowWalkingGroundUnmeasured, NotAssessedCode.NavcutUnresolved, NotAssessedCode.ClosedDoorOnNpcRoute, NotAssessedCode.EntryBandUnmeasured, NotAssessedCode.EntrySideSenseUnmeasured, NotAssessedCode.SeatNamesNoEntrySide, NotAssessedCode.NpcNoStart, NotAssessedCode.NpcOnlyCreatures, NotAssessedCode.NpcListEmpty, NotAssessedCode.NpcPresenceUnread, NotAssessedCode.NpcRouteNotFound, NotAssessedCode.NpcNotThereAtLoad, NotAssessedCode.NpcStartsDead, NotAssessedCode.NpcNotAPerson, NotAssessedCode.NpcKindUnread, NotAssessedCode.NpcNoPersonBefore,
         NotAssessedCode.LastStretchUnmeasured, NotAssessedCode.SeatOpenSideUnmeasured, NotAssessedCode.NpcSeatUseUnmeasured, NotAssessedCode.PlayerStepUnmeasured, NotAssessedCode.PlayerBodyUnmeasured, NotAssessedCode.RunUpUnmeasured,
         NotAssessedCode.PlayerGapWalkUnmeasured, NotAssessedCode.SlopeUnmeasured, NotAssessedCode.JumpLimitsUnmeasured, NotAssessedCode.DropUnmeasured, NotAssessedCode.PickLengthUnmeasured,
         NotAssessedCode.PickLineStopUnmeasured, NotAssessedCode.SmallerOpeningsUnresolved, NotAssessedCode.ReservationUnmeasured, NotAssessedCode.EarlierScanWithoutValues, NotAssessedCode.NotImplemented,
@@ -1272,6 +1360,29 @@ public static class AccessSentences
     /// <summary>The pace an NPC access result speaks for, said once per result (plan 13.111 ruling 4).</summary>
     public const string NpcPace = "These results are for NPCs at a walk; nothing is said here for an NPC that runs.";
 
+    /// <summary>What is said beside an outcome for something no NPC placed in the room, no owner and no package is tied to.</summary>
+    public static AccessSentence NoNpcTied(string target) => new(
+        $"No NPC is tied to {target} in the records read.",
+        $"Whether any NPC comes to {target} is not known, because no record of this load order says who does.");
+
+    /// <summary>The reason head room is open for an NPC whose body the lab did not measure, naming the measured bodies nearest to it as
+    /// <see cref="AccessCalibration.HeadRoomFor"/> gives them; null when that body was measured, whose reason is the row's own.</summary>
+    public static NotAssessedReason? HeadRoomBodyUnmeasured(string thing, string mod, string height, string target, string actor, AccessActorScope body, AccessHeadRoomReading reading, AccessNpcGround.HeadRoomChoice chosen)
+    {
+        // these sentences put the object on the way to the target, which is shown for these three choices alone
+        if (chosen is not (AccessNpcGround.HeadRoomChoice.OnlyHeadRoom or AccessNpcGround.HeadRoomChoice.LastStretch or AccessNpcGround.HeadRoomChoice.StartOnWay))
+            throw new ArgumentException($"no way to the target is shown for a head-room object chosen by {chosen}, and this reason says there is one");
+        if (reading.BodyMeasured) return null;
+        static string Scale(AccessActorScope a) => a.LoadScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        static string? One(string which, IReadOnlyList<AccessActorScope> some) => some.Count == 0 ? null : $"a {which} one of {Scale(some[0])}";
+        // the calibration lists the same bodies on both sides when the height was measured on another body
+        (string, string) why = reading.NearestShorter.Count + reading.NearestTaller.Count == 0
+                ? ("body", body.Body switch { AccessNpcBodyKind.Child => "child", AccessNpcBodyKind.Creature => "creature", _ => body.Gait switch { AccessGait.Run => "running NPC", AccessGait.Fight => "fighting NPC", _ => "NPC under a surface of that shape" } })
+            : reading.NearestShorter.Count > 0 && reading.NearestTaller.Count > 0 && Scale(reading.NearestShorter[0]) == Scale(reading.NearestTaller[0]) ? ("scale", Scale(reading.NearestShorter[0]))
+            : ("nearest", string.Join(" and ", new[] { One("shorter", reading.NearestShorter), One("taller", reading.NearestTaller) }.OfType<string>()));
+        return NotAssessedReason.Of(NotAssessedCode.NpcHeadRoomUnmeasured, ("object", thing), ("mod", mod), ("height", height), ("target", target), ("actor", actor), (NotAssessedReason.ChosenPart, chosen.ToString()), why);
+    }
+
     /// <summary>What the lab saw at its one front-only chair with a box in front (layout F, games useF1 and useF2b), stated
     /// once for every sentence that cites it: the lab's own box, not a fixture's.</summary>
     public const string LabFrontBox =
@@ -1287,11 +1398,6 @@ public static class AccessSentences
     /// <summary>What the lab saw with the chair enclosed on every side.</summary>
     public const string LabEnclosure =
         "inside a 370 by 370 unit box enclosing it the player was offered no use on four approaches and the NPC had not sat down after 30 seconds";
-
-    /// <summary>What an outcome says beside itself for a use no NPC placed in the room, no owner and no package is tied to.</summary>
-    public static AccessSentence NoNpcTied(string target) => new(
-        $"No NPC is tied to {target} in the records read.",
-        $"Whether any NPC comes to {target} is not known, because no record of this load order says who does.");
 
     /// <summary>What a result covers whose only starts are doors NPCs come in by.</summary>
     public static AccessSentence CoversFromDoors(string doors, string target) => new(

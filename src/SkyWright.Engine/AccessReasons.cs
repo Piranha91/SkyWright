@@ -26,22 +26,61 @@ public static class AccessReasons
         static string Said(IEnumerable<(NotAssessedCode Code, int Uses)> of) => string.Join(", ", of.Select(c => FormattableString.Invariant($"{c.Code} {c.Uses:N0}")));
     }
 
-    /// <summary>The page's part: the two counts beside each other, then every unsettled use with each of its reasons on a line of its own.</summary>
-    public static string Page(IReadOnlyList<AccessUseResult> uses)
+    /// <summary>For how many of these uses the check left out the walk past unmeasured head room (<see cref="AccessUseResult.WalkedPastHeadRoom"/>), in words;
+    /// null where it left out none. A result that does not say how it was made says that, where a use of it stopped at such head room.</summary>
+    public static string? NotLookedPast(IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? made)
+    {
+        if (made is { PastHeadRoom: null })
+            return uses.SelectMany(u => Of(u.Outcome)).Any(r => r.Reason.Code is NotAssessedCode.NpcHeadRoomUnmeasured or NotAssessedCode.NpcHeightUnread or NotAssessedCode.NpcNoneTiedToUse)
+                ? "This result does not record whether the check also looked for obstacles past head room the lab has not measured." : null;
+        int n = uses.Count(u => u.WalkedPastHeadRoom == false);
+        return n == 0 ? null : FormattableString.Invariant($"For {n:N0} of them the check skipped the extra walk past the head room, which shows what else blocks the way; the setting \"look past head room\" (--look-past-head-room) turns it on.");
+    }
+
+    /// <summary>What one use left without that walk says of it on its own row.</summary>
+    public const string SkippedPast = "What else blocks the way was not looked for, because the setting \"look past head room\" was off.";
+
+    /// <summary>The page's part: the two counts beside each other, then every unsettled use with each of its reasons on a line of its own.
+    /// <paramref name="made"/>: how the check was made, where the result says.</summary>
+    public static string Page(IReadOnlyList<AccessUseResult> uses, AccessConfigurationIdentity? made = null)
     {
         var page = new System.Text.StringBuilder("## What each unsettled use waits for\n\n");
         var counts = Counts(uses);
         if (counts.Count == 0) return page.Append("Every use was settled.\n").ToString();
         page.Append("| reason | uses with it as first reason | uses with it among all reasons |\n|---|---|---|\n");
         foreach (var c in counts) page.Append(FormattableString.Invariant($"| {c.Code} | {c.First:N0} | {c.All:N0} |\n"));
+        if (NotLookedPast(uses, made) is { } past) page.Append(FormattableString.Invariant($"\nNot settled: {uses.Count(u => Of(u.Outcome).Count > 0):N0} uses. {past}\n"));
         page.Append("\n| room | use | reason | step | said |\n|---|---|---|---|---|\n");
-        foreach (var u in uses)
+        // one actor's packages for one place are one thing to mend: where they are answered alike they are said once, with every package's name
+        foreach (var same in uses.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, u.WalkedPastHeadRoom, Said: string.Join("\n", Of(u.Outcome).Select(r => $"{r.Reason.Code} {r.Step} {r.Reason.Sentence}")))))
         {
+            var u = same.First();
+            string by = By(same);
             var all = Of(u.Outcome);
             for (int i = 0; i < all.Count; i++)
-                page.Append(FormattableString.Invariant($"| {Cell(u.PlaceName ?? "")} {u.Cell} | {u.Use.Action} {Cell(u.TargetName ?? "")} {u.Use.Target} by {u.Use.ActorOrClass} | {i + 1} of {all.Count}: {all[i].Reason.Code} | {all[i].Step} | {Cell(all[i].Reason.Sentence)} |\n"));
+                page.Append(FormattableString.Invariant($"| {Cell(u.PlaceName ?? "")} {u.Cell} | {u.Use.Action} {Cell(u.TargetName ?? "")} {u.Use.Target} by {by} | {i + 1} of {all.Count}: {all[i].Reason.Code} | {all[i].Step} | {Cell(all[i].Reason.Sentence)}{(i == all.Count - 1 && u.WalkedPastHeadRoom == false ? " " + SkippedPast : "")} |\n"));
         }
         return page.ToString();
-        static string Cell(string text) => text.Replace("|", "\\|").Replace("\r", "").Replace("\n", " ");
     }
+
+    /// <summary>The page's part on what was seen beside a use that is lost, or that one mod alone puts out of reach, and explains none of it; null where nothing was.</summary>
+    public static string? Beside(IReadOnlyList<AccessUseResult> uses)
+    {
+        var beside = uses.Where(u => u.Outcome.Kind is AccessOutcomeKind.Lost or AccessOutcomeKind.OutOfReachWithItsMastersAlone && u.Notes is { Count: > 0 }).ToList();
+        if (beside.Count == 0) return null;
+        var page = new System.Text.StringBuilder("## Seen beside a lost use\n\nThat the use is out of reach was measured without these, and they are no repair of it.\n\n| room | use | seen |\n|---|---|---|\n");
+        foreach (var same in beside.GroupBy(u => (u.Cell, u.Use.Action, u.Use.Target, u.Use.ActorOrClass, Said: string.Join(" ", u.Notes))))
+            page.Append($"| {same.Key.Cell} | {same.Key.Action} {same.Key.Target} by {By(same)} | {Cell(same.Key.Said)} |\n");
+        return page.ToString();
+    }
+
+    /// <summary>Whom uses of one actor are by, with the name and the key of every package that names them.</summary>
+    public static string By(IEnumerable<AccessUseResult> same)
+    {
+        var all = same.ToList();
+        var from = all.Select(x => x.Use.OriginOrPackage is { } p ? x.OriginName is { } n ? $"{n} ({p})" : p : null).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        return from.Count == 0 ? all[0].Use.ActorOrClass : $"{all[0].Use.ActorOrClass} for {Cell(string.Join(" and ", from))}";
+    }
+
+    static string Cell(string text) => text.Replace("|", "\\|").Replace("\r", "").Replace("\n", " ");
 }

@@ -122,7 +122,10 @@ public static class AccessJson
             if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("The saved access result's counts of uses not settled are not a list of reasons.");
             foreach (var x in doc.RootElement.EnumerateObject())
             {
-                var code = NotAssessedReason.CountedAs(x.Name); counts[code] = counts.GetValueOrDefault(code) + x.Value.GetInt32();
+                // before counts of one code are added up: a count below nought could hide in the sum
+                var code = NotAssessedReason.CountedAs(x.Name); int n = x.Value.GetInt32(); if (n < 0) throw new JsonException("The saved access result counts fewer than no uses for a reason.");
+                try { counts[code] = checked(counts.GetValueOrDefault(code) + n); }
+                catch (OverflowException) { throw new JsonException("The saved access result's counts of uses not settled are too large to add up."); }
             }
             return counts;
         }

@@ -16,7 +16,27 @@ public static class Plan
     public static readonly HashSet<string> Placeholders = new(new[] { "order", "emit", "json", "base", "out", "run", "arm", "target", "nexusId", "switchMap", "pair" }
         .Concat(GenericRows.OwnPlaceholders.Keys.Select(k => k.Trim('{', '}'))), StringComparer.Ordinal);   // and runcontrol's own fills (the lighting arrangements)
 
+    // filled only where they are a whole argument: inside a longer one they would reach the probe as written
+    static readonly HashSet<string> WholeArguments = new(GenericRows.OwnPlaceholders.Keys.Concat(["{target}", "{switchMap}"]), StringComparer.Ordinal);
+
     static readonly Regex PlaceholderForm = new(@"\{([A-Za-z0-9_]+)\}", RegexOptions.CultureInvariant);
+    /// <summary>Why a registry check's arguments cannot be filled, or null when every placeholder in them can be. Asked of every
+    /// check of the registry, selected or not.</summary>
+    internal static string? Unfillable(PyDict check)
+    {
+        foreach (object? tok in Py.ListOrEmpty(Py.DictOrEmpty(check.Get("adapter")).Get("args")))
+            foreach (Match m in PlaceholderForm.Matches(PyText.Str(tok)))
+                if (!Placeholders.Contains(m.Groups[1].Value))
+                    return $"registry check {check["id"]}: adapter.args uses the placeholder "
+                           + $"{{{m.Groups[1].Value}}}, which this controller cannot fill. Known placeholders: "
+                           + string.Join(", ", PyOrder.SortedByCodePoint(Placeholders))
+                           + ". A placeholder is never passed through to a probe literally.";
+                else if (WholeArguments.Contains(m.Value) && m.Value != PyText.Str(tok))
+                    return $"registry check {check["id"]}: adapter.args has the placeholder {m.Value} inside the longer argument '{PyText.Str(tok)}', "
+                           + "and this controller fills it only where it is a whole argument; make it an argument of its own.";
+        return null;
+    }
+
     static readonly string[] NeverRunKinds = ["unsupported", "manual"];
 
     /// <summary>An input path as the plan stores it: absolute against the current folder, links and mapped drives kept.</summary>
@@ -386,13 +406,7 @@ public static class Plan
         };
 
         foreach (var check in regChecks)
-            foreach (object? tok in Py.ListOrEmpty(Py.DictOrEmpty(check.Get("adapter")).Get("args")))
-                foreach (Match m in PlaceholderForm.Matches(PyText.Str(tok)))
-                    if (!Placeholders.Contains(m.Groups[1].Value))
-                        throw new Refusal($"registry check {check["id"]}: adapter.args uses the placeholder "
-                                          + $"{{{m.Groups[1].Value}}}, which this controller cannot fill. Known placeholders: "
-                                          + string.Join(", ", PyOrder.SortedByCodePoint(Placeholders))
-                                          + ". A placeholder is never passed through to a probe literally.");
+            if (Unfillable(check) is { } unfillable) throw new Refusal(unfillable);
 
         PyDict appMap;
         try { appMap = Registry.Applicability(regDoc, scope, meshReach); }

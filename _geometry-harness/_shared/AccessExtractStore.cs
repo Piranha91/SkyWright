@@ -20,9 +20,11 @@ public sealed partial class AccessOrderRead
 {
     /// <summary>The reading an extraction was made for, as its saved file names it: the content of an extraction depends on
     /// whether the reading is whole, for named rooms, or for named rooms with the outdoors whole, never on which rooms.</summary>
-    public static string ReadingKind(RoomsScope? scope) => scope is null ? "whole" : scope.ExteriorWhole ? "rooms-outdoors-whole" : "rooms";
+    public static string ReadingKind(RoomsScope? scope) => scope is null ? Readings[0] : scope.ExteriorWhole ? Readings[2] : Readings[1];
+    public static readonly string[] Readings = ["whole", "rooms", "rooms-outdoors-whole"];
 
-    /// <summary>Write an extraction's content (everything a walk replays) to <paramref name="w"/>.</summary>
+    /// <summary>Write an extraction's content to <paramref name="w"/>: everything a walk replays but the cells, of which only the
+    /// number is written (the shared world read holds the cells of the same plugin bytes).</summary>
     internal static void WriteExtract(BinaryWriter w, PluginExtract e)
     {
         var body = new MemoryStream();
@@ -76,27 +78,6 @@ public sealed partial class AccessOrderRead
                 default: throw new InvalidDataException($"An extraction of {e.Name} holds a record of a kind the saved file does not know ({rec.GetType().Name}).");
             }
         b.Write(e.Cells.Count);
-        foreach (var (cp, later) in e.Cells)
-        {
-            b.Write(later);
-            Key(cp.Cell); PlacementCodec.WriteStr(b, cp.CellEditorId); b.Write(cp.Interior); Key(cp.Worldspace);
-            b.Write(cp.Grid is not null); if (cp.Grid is { } g) { b.Write(g.X); b.Write(g.Y); }
-            b.Write(cp.Refs.Count);
-            foreach (var r in cp.Refs) { Key(r.FormKey); PlacementCodec.WriteRef(b, r, Key); }
-            b.Write(cp.Navmeshes.Count);
-            foreach (var n in cp.Navmeshes) PlacementCodec.WriteNavmesh(b, n, Key);
-            b.Write(cp.Land is not null);
-            if (cp.Land is { } land)
-            {
-                b.Write(land.GetLength(0)); b.Write(land.GetLength(1));
-                for (int x = 0; x < land.GetLength(0); x++) for (int y = 0; y < land.GetLength(1); y++) b.Write(land[x, y]);
-            }
-            b.Write(cp.DeletedRefs?.Count ?? -1);
-            foreach (var d in cp.DeletedRefs ?? []) { Key(d.FormKey); b.Write(d.RecordType); b.Write(d.Persistent); }
-            PlacementCodec.WriteStr(b, cp.LandUnreadableReason); b.Write(cp.LandDeclaresNoHeights);
-            b.Write(cp.DeletedNavmeshes?.Count ?? -1);
-            foreach (var d in cp.DeletedNavmeshes ?? []) { Key(d.FormKey); b.Write(d.FlaggedDeleted); }
-        }
         b.Write(e.WholeExterior);
         b.Write(e.Terrain.Count);
         foreach (var (sq, token) in e.Terrain) { Key(sq.World); b.Write(sq.X); b.Write(sq.Y); b.Write(token); }
@@ -113,10 +94,11 @@ public sealed partial class AccessOrderRead
 
     const ushort NoKey = 0xFFFF, NullModKey = 0xFFFE;
 
-    /// <summary>Read what <see cref="WriteExtract"/> wrote, as an extraction for <paramref name="scope"/> whose later cells are
+    /// <summary>Read what <see cref="WriteExtract"/> wrote, as an extraction for <paramref name="scope"/> with the plugin's
+    /// <paramref name="cells"/> as that reading reads them (asked for once the rest is read), whose later cells are
     /// read from the plugin through <paramref name="reopen"/>. Throws InvalidDataException or EndOfStreamException when the
     /// content is not whole.</summary>
-    internal static PluginExtract ReadExtract(BinaryReader rd, RoomsScope? scope, Func<int, ICellGetter> reopen)
+    internal static PluginExtract ReadExtract(BinaryReader rd, RoomsScope? scope, Func<int, ICellGetter> reopen, Func<IReadOnlyList<CellPlacements>> cells)
     {
         string name = rd.ReadString();
         var keys = new ModKey[Count(rd, 0xFFFD)];
@@ -161,30 +143,7 @@ public sealed partial class AccessOrderRead
                 7 => new NpcKeywordRecord(Key()),
                 var t => throw new InvalidDataException($"a record of an unknown kind ({t})"),
             });
-        int nc = Count(rd);
-        for (int i = 0; i < nc; i++)
-        {
-            int later = rd.ReadInt32();
-            var cell = Key(); var edid = PlacementCodec.ReadStr(rd); bool interior = rd.ReadBoolean(); var world = Key();
-            (int, int)? grid = rd.ReadBoolean() ? (rd.ReadInt32(), rd.ReadInt32()) : null;
-            int nrf = Count(rd); var refs = new List<PlacedRef>(nrf);
-            for (int j = 0; j < nrf; j++) { var fk = Key(); refs.Add(PlacementCodec.ReadRef(rd, fk, Key, NKey)); }
-            int nn = Count(rd); var navs = new List<NavmeshGeometry>(nn);
-            for (int j = 0; j < nn; j++) navs.Add(PlacementCodec.ReadNavmesh(rd, Key));
-            float[,]? land = null;
-            if (rd.ReadBoolean())
-            {
-                int a = Count(rd, 4096), c = Count(rd, 4096);
-                land = new float[a, c];
-                for (int x = 0; x < a; x++) for (int y = 0; y < c; y++) land[x, y] = rd.ReadSingle();
-            }
-            int nd = rd.ReadInt32(); List<DeletedRef>? dels = nd < 0 ? null : new List<DeletedRef>(nd);
-            for (int j = 0; j < nd; j++) dels!.Add(new DeletedRef(Key(), rd.ReadString(), rd.ReadBoolean()));
-            var landWhy = PlacementCodec.ReadStr(rd); bool landNone = rd.ReadBoolean();
-            int ndn = rd.ReadInt32(); List<DeletedNavmesh>? dnavs = ndn < 0 ? null : new List<DeletedNavmesh>(ndn);
-            for (int j = 0; j < ndn; j++) dnavs!.Add(new DeletedNavmesh(Key(), rd.ReadBoolean()));
-            e.Cells.Add((new CellPlacements(cell, edid, interior, world, grid, refs, navs, land, dels, landWhy, landNone, dnavs), later));
-        }
+        int nc = rd.ReadInt32();
         e.WholeExterior = rd.ReadBoolean();
         int nt = Count(rd);
         for (int i = 0; i < nt; i++) e.Terrain.Add(((Key(), rd.ReadInt32(), rd.ReadInt32()), rd.ReadString()));
@@ -193,6 +152,9 @@ public sealed partial class AccessOrderRead
         int no = Count(rd);
         for (int i = 0; i < no; i++) e.Owners.Add((Key(), Key()));
         if (rd.BaseStream.Position != rd.BaseStream.Length) throw new InvalidDataException("bytes are left after its content");
+        var held = cells();
+        if (held.Count != nc) throw new InvalidDataException($"it was made of {nc:N0} cells and the prepared plugin holds {held.Count:N0}");
+        for (int i = 0; i < nc; i++) e.Cells.Add((held[i], scope is not null && held[i].Interior ? i : -1));
         return e;
     }
 
@@ -204,17 +166,90 @@ public sealed partial class AccessOrderRead
     }
 }
 
+/// <summary>The cells of plugin files as the shared world read keeps them under <paramref name="cacheFolder"/>: one prepared file for
+/// each plugin content and name, which the other checks and the app read too, made from the plugin when it is missing or damaged.
+/// A plugin is asked for by its hold (<see cref="HeldPlugin"/>), so its cells are those of the bytes on disk.</summary>
+public sealed class AccessPluginCells(string cacheFolder)
+{
+    readonly Dictionary<string, (WorldRead Read, int Plugin)> _open = new(StringComparer.OrdinalIgnoreCase);
+    readonly List<string> _order = new();
+    Func<string, HeldPlugin>? _hold;
+
+    /// <summary>Prepared files opened, and those of them made from their plugin in this run.</summary>
+    public int Opened { get; private set; }
+    public int Prepared { get; private set; }
+    /// <summary>Bytes of cells read from prepared files, and the cells whose navmeshes and land were read.</summary>
+    public long BytesRead { get; private set; }
+    public long CellDataReads { get; private set; }
+
+    /// <summary>The plugins of a load order about to be read, so that the first cells asked for open them together, each as
+    /// <paramref name="hold"/> holds it.</summary>
+    public void Order(IEnumerable<string> paths, Func<string, HeldPlugin> hold)
+    {
+        lock (_open) { _order.Clear(); _order.AddRange(paths.Select(Path.GetFullPath)); _hold = hold; }
+    }
+
+    /// <summary>The world read of a plugin and its place in it; one opened for other bytes of the same file is not used. Throws
+    /// WorldReadException when the plugin cannot be read or its prepared file cannot be made.</summary>
+    (WorldRead Read, int Plugin) At(HeldPlugin plugin)
+    {
+        if (_open.TryGetValue(plugin.Path, out var at) && at.Read.ContentSha(at.Plugin) == plugin.ContentSha) return at;
+        var together = _hold is null ? [] : _order.Where(p => !_open.ContainsKey(p) && !p.Equals(plugin.Path, StringComparison.OrdinalIgnoreCase))
+                                                  .Distinct(StringComparer.OrdinalIgnoreCase).Select(_hold).ToList();
+        _order.Clear();
+        // a plugin of the order that cannot be prepared costs the others nothing: the one asked for is then opened by itself
+        try { Open([plugin, .. together]); }
+        catch (WorldReadException) when (together.Count > 0) { Open([plugin]); }
+        return _open[plugin.Path];
+    }
+
+    void Open(List<HeldPlugin> plugins)
+    {
+        var read = WorldRead.Open(plugins, cacheFolder);
+        Opened += plugins.Count; Prepared += read.Prepared;
+        for (int i = 0; i < plugins.Count; i++) _open[plugins[i].Path] = (read, i);
+    }
+
+    /// <summary>Every cell of a plugin in the plugin's own order, as <paramref name="scope"/>'s reading reads it (null: whole).</summary>
+    public IReadOnlyList<CellPlacements> Of(HeldPlugin held, AccessOrderRead.RoomsScope? scope)
+    {
+        lock (_open)
+        {
+            var (read, plugin) = At(held);
+            var cells = read.PluginCellsRead(plugin, c => AccessOrderRead.ReferencesOnly(scope, c.Interior), out var work);
+            BytesRead += work.Bytes; CellDataReads += work.CellData;
+            return cells;
+        }
+    }
+
+    /// <summary>Makes sure the prepared file of a plugin just read is there and holds its <paramref name="cells"/> cells, so that a later
+    /// scan finds them. Throws WorldReadException when it cannot be made or holds another number.</summary>
+    public void Keep(HeldPlugin plugin, int cells)
+    {
+        lock (_open)
+        {
+            var (read, at) = At(plugin);
+            int held = read.PluginCells(at).Count;
+            if (held != cells) throw new WorldReadException($"the prepared file of {Path.GetFileName(plugin.Path)} holds {held:N0} cells and the plugin {cells:N0}", null, plugin.Path);
+        }
+    }
+}
+
 /// <summary>Why a plugin's saved extraction was not used (the plugin is then read again).</summary>
 public sealed record AccessExtractMiss(string Plugin, string Why);
 
 /// <summary>The saved extractions of plugin files, one file per plugin content, plugin name, reading and build, under
-/// <c>&lt;folder&gt;/&lt;build&gt;/</c>. Nothing is trusted by file time or by name alone: the key is the plugin file's SHA-256.</summary>
-public sealed class AccessExtractStore(string folder)
+/// <c>&lt;folder&gt;/&lt;build&gt;/</c>, with the plugins' cells from <paramref name="cells"/>. Nothing is trusted by file time or by name
+/// alone: the key is the plugin file's SHA-256.</summary>
+public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 2;
+    const int Format = 2;   // 2: without the cells, which the world read holds
 
     public string Folder { get; } = Path.GetFullPath(folder);
+    public AccessPluginCells Cells => cells;
+    /// <summary>Bytes of saved extractions read in this run.</summary>
+    public long BytesRead { get; private set; }
 
     /// <summary>The build an extraction depends on: SHA-256 over the libraries that read a plugin into it (the walk's own code,
     /// the engine's placement reading and the plugin library), computed once per process.</summary>
@@ -234,23 +269,46 @@ public sealed class AccessExtractStore(string folder)
     /// <summary>Where the extraction of a plugin of this content and name, for this reading, by this build, is kept.</summary>
     public string PathOf(string digest, string name, string reading, string? build = null)
     {
-        string safe = string.Concat(name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
-        return Path.Combine(Folder, (build ?? Build)[..16], $"{safe}.{reading}.{digest}.extract");
+        return Path.Combine(Folder, (build ?? Build)[..16], FileName(digest, name, reading));
     }
 
-    /// <summary>The saved extraction of the plugin <paramref name="name"/> whose bytes have <paramref name="digest"/>, for
-    /// <paramref name="scope"/>'s reading: the extraction, or null with why not (null why: nothing was saved for it).</summary>
-    public (AccessOrderRead.PluginExtract? Hit, string? Why) Find(string digest, string name, AccessOrderRead.RoomsScope? scope, Func<int, ICellGetter> reopen, string? build = null)
+    /// <summary>The store's folder in the folder of saved results.</summary>
+    public const string FolderName = "plugins";
+
+    static string FileName(string digest, string name, string reading) =>
+        string.Concat(name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_')) + $".{reading}.{digest}.extract";
+
+    /// <summary>Whether <paramref name="file"/> is a name this store gives a plugin's extraction, or its writer's temporary file: the name
+    /// is taken apart and made again, and only one that comes out the same is the store's.</summary>
+    public static bool IsFileName(string file)
     {
+        file = AccessSavedFile.FinalName(file);
+        int digestAt = file.Length - 64 - ".extract".Length;
+        if (digestAt < 1 || !file.EndsWith(".extract", StringComparison.Ordinal)) return false;
+        string digest = file.Substring(digestAt, 64);
+        return AccessSavedKey.IsDigest(digest) && AccessOrderRead.Readings.Any(r =>
+            digestAt - r.Length - 2 is > 0 and var n && Path.GetExtension(file[..n]) is ".esp" or ".esm" or ".esl" && FileName(digest, file[..n], r) == file);
+    }
+
+    /// <summary>Whether <paramref name="name"/> is a folder name of this store: the first 16 digits of a build.</summary>
+    public static bool IsBuildFolder(string name) => name.Length == 16 && AccessSavedKey.IsDigest(name.PadRight(64, '0'));
+
+    /// <summary>The saved extraction of <paramref name="plugin"/>, which the order names <paramref name="name"/>, for
+    /// <paramref name="scope"/>'s reading: the extraction, or null with why not (null why: nothing was saved for it).</summary>
+    public (AccessOrderRead.PluginExtract? Hit, string? Why) Find(HeldPlugin plugin, string name, AccessOrderRead.RoomsScope? scope, Func<int, ICellGetter> reopen, string? build = null)
+    {
+        string digest = plugin.ContentSha;
         string reading = AccessOrderRead.ReadingKind(scope);
-        string path = PathOf(digest, name, reading, build);
+        string file = PathOf(digest, name, reading, build);
         byte[] raw;
         try
         {
-            if (!File.Exists(path)) return (null, null);
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (AccessSavedFile.Redirected(Folder, file) is { } link) return (null, $"its saved extraction was not used ({link})");
+            if (!File.Exists(file)) return (null, null);
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             raw = new byte[fs.Length];
             fs.ReadExactly(raw);
+            BytesRead += raw.Length;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"its saved extraction could not be read ({ex.Message.TrimEnd('.')})"); }
         try
@@ -265,21 +323,26 @@ public sealed class AccessExtractStore(string folder)
                 return (null, "its saved extraction is cut short or not a saved extraction");
             if (!SHA256.HashData(raw.AsSpan((int)at, (int)len)).AsSpan().SequenceEqual(sha)) return (null, "its saved extraction does not match its own checksum");
             var body = new BinaryReader(new MemoryStream(raw, (int)at, (int)len, writable: false), Encoding.UTF8);
-            var e = AccessOrderRead.ReadExtract(body, scope, reopen);
+            var e = AccessOrderRead.ReadExtract(body, scope, reopen, () => cells.Of(plugin, scope));
             if (!string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) return (null, "its saved extraction belongs to another plugin, reading or build");
             return (e, null);
         }
+        catch (WorldReadException ex) { return (null, $"its cells could not be taken from the prepared plugins ({ex.Message.TrimEnd('.')})"); }
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException or FormatException or OverflowException)
         {
             return (null, $"its saved extraction cannot be decoded ({ex.Message.TrimEnd('.')})");
         }
     }
 
-    /// <summary>Save an extraction for the plugin whose bytes have <paramref name="digest"/>: written to a temporary file of this
+    /// <summary>Save an extraction of <paramref name="plugin"/> under its bytes' hash: written to a temporary file of this
     /// writer in the same folder, then put in place in one step, so a reader sees the old file or the new one, never part of one.
-    /// Throws on a store that cannot be written (the caller keeps the extraction and says so).</summary>
-    public string Save(string digest, AccessOrderRead.PluginExtract e, string? build = null)
+    /// The cells are not in it: the plugin's prepared file is made sure of first. Throws on a store that cannot be written (the caller
+    /// keeps the extraction and says so).</summary>
+    public string Save(HeldPlugin plugin, AccessOrderRead.PluginExtract e, string? build = null)
     {
+        string digest = plugin.ContentSha;
+        AccessSavedFile.Refuse(Folder, PathOf(digest, e.Name, AccessOrderRead.ReadingKind(e.Scope), build));
+        cells.Keep(plugin, e.Cells.Count);
         string reading = AccessOrderRead.ReadingKind(e.Scope);
         string path = PathOf(digest, e.Name, reading, build);
         var body = new MemoryStream();
@@ -292,7 +355,7 @@ public sealed class AccessExtractStore(string folder)
             w.Write(body.GetBuffer(), 0, (int)body.Length); w.Write(End);
         }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        AccessSavedFile.Replace(path, file.GetBuffer().AsSpan(0, (int)file.Length));
+        AccessSavedFile.Replace(Folder, path, file.GetBuffer().AsSpan(0, (int)file.Length));
         return path;
     }
 }

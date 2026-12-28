@@ -262,7 +262,7 @@ public sealed partial class AccessOrderRead
         foreach (var (cell, world) in PlacementExtract.CellRecords(mod))
         {
             bool interior = cell.Flags.HasFlag(Cell.Flag.IsInteriorCell);
-            var cp = PlacementExtract.FromCell(cell, world, referencesOnly: interior || !scope.ExteriorWhole);
+            var cp = PlacementExtract.FromCell(cell, world, referencesOnly: ReferencesOnly(scope, interior));
             if (cp.Interior) e.LaterCells[place] = cell;
             e.Cells.Add((cp, cp.Interior ? place : -1));
             place++;
@@ -272,6 +272,10 @@ public sealed partial class AccessOrderRead
         if (scope.ExteriorWhole) ExtractTerrain(e, mod);
         return e;
     }
+
+    /// <summary>Whether <paramref name="scope"/>'s reading reads a cell for its references only: in a named-rooms reading an interior
+    /// one, whose navmeshes are read when its room is looked into, and an outdoor one unless the outdoors is kept whole.</summary>
+    internal static bool ReferencesOnly(RoomsScope? scope, bool interior) => scope is not null && (interior || !scope.ExteriorWhole);
 
     static void ExtractRefRecord(PluginExtract e, IPlacedObjectGetter r)
     {
@@ -1064,6 +1068,7 @@ public sealed partial class AccessOrderRead
     (AccessSpokenForKind Kind, string? Why) KindOf(NpcTraits n, int np, FormKey k, PluginSet set)
     {
         const string end = KindOpen;
+        if (n.Race.IsNull) return (AccessSpokenForKind.NotRead, $"The NPC {n.EditorId ?? k.ToString()} ({k}) from {Names[np]} names no race{end}");
         if (!Last(_races.GetValueOrDefault(n.Race), x => x.P, set, out var race) || race.Deleted)
             return (AccessSpokenForKind.NotRead, $"No plugin of this load order defines the race {n.Race} of the NPC {n.EditorId ?? k.ToString()} ({k}) from {Names[np]}{end}");
         if (string.Equals(race.EditorId, "ManakinRace", StringComparison.OrdinalIgnoreCase)) return (AccessSpokenForKind.Mannequin, null);
@@ -1075,7 +1080,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>One placed actor a use speaks for, with its kind, its heights and its body (<paramref name="why"/>: what keeps
     /// it from being read whatever its records say).</summary>
-    AccessSpokenFor Spoken(PlacedRef r, string tie, AccessActorTie by, PluginSet set, string? why = null)
+    public AccessSpokenFor Spoken(PlacedRef r, string tie, AccessActorTie by, PluginSet set, string? why = null)
     {
         var (kind, kwhy) = KindOf(r, set);
         if (why is not null) (kind, kwhy) = (AccessSpokenForKind.NotRead, why);
@@ -1141,7 +1146,7 @@ public sealed partial class AccessOrderRead
 
     /// <summary>The one actor a named use speaks for, wherever it is placed.</summary>
     AccessUseActor NamedActor(FormKey actor, string origin, PluginSet set) =>
-        PlacedActors(set).TryGetValue(actor, out var r) ? Spoken(r, origin, AccessActorTie.Named, set).ForCheck()
+        PlacedActors(set).TryGetValue(actor, out var r) ? Spoken(r, origin, AccessActorTie.Named, set).ForCheck() with { PresenceUnread = !PresenceOf(actor).Resolved }
             : new AccessUseActor(actor, actor.ToString(), null, null, 1, AccessActorTie.Named)
               { NotReadWhy = $"No plugin of this load order places the actor {actor} that {origin} names, so its height is not read." };
 

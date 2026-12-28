@@ -444,7 +444,7 @@ sealed partial class NpcAccessRun
             var m = Measure(from.Key, c);
             if (m.Unbuilt is { } why)
             {
-                unmeasured ??= NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("target", target), ("mod", from.Mods.Count > 0 ? string.Join(" and ", from.Mods) : from.Arm ?? from.Key), ("why", why));
+                unmeasured ??= NotAssessedReason.Of(NotAssessedCode.BaselineNotMeasured, ("setup", from.Words), ("target", target), ("why", why));
                 continue;
             }
             // what stood on a leg's very way before: null where it did not lie on the linked navmesh of then

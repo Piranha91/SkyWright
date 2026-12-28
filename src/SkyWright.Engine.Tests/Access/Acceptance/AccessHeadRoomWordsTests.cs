@@ -58,7 +58,12 @@ public class AccessHeadRoomWordsTests
     {
         using var s = new Scene(name);
         var hall = s.BuildHall(); var chair = s.Chairs(hall, 1, 960, 960, 440, sides ? null : s.F.Chair("Seat", []))[0]; s.Focus(chair);
-        if (guest) s.L(s.F.Master.Actor(hall, s.F.Npc("Guest").Npc, new Vector3(200, 256, 0)), "guest");
+        if (guest)
+        {
+            var npc = s.F.Npc("Guest").Npc; s.L(s.F.Master.Actor(hall, npc, new Vector3(200, 256, 0)), "guest");
+            // no race: the height is not to be read
+            if (code == NotAssessedCode.NpcHeightUnread) s.F.Master.Mod.Npcs[npc].Race.Clear();
+        }
         if (owned)
         {
             var guild = new Faction(s.F.Master.NewKey(), AccessFixture.Rel) { EditorID = "Guild" }; s.F.Master.Mod.Factions.Add(guild);

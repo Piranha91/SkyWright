@@ -127,7 +127,8 @@ public sealed partial class Expect
             if (t[2] != npcImpacts) throw new InvalidOperationException($"the totals say {t[2]} NPC impacts and the findings {npcImpacts}");
             if (t[5] != 0 && !_npcShown) throw new InvalidOperationException("uses out of reach with their masters alone are counted and not stated");
             int inside = t[5] == 0 ? 0 : _npc.Where(l => l.Line.StartsWith("OutOfReachWithItsMastersAlone ", StringComparison.Ordinal)).Sum(l => l.N);
-            e._totals = [e._w, t[3] == 0 ? t[1] : t[2], t[2], 0, 0, inside];   // with no player impact every lost use stated is an NPC's, also one in no warning
+            // the player check did not run, so the join gives no number for it
+            e._totals = [e._w, t[3] == 0 ? t[1] : t[2], t[2], null, 0, inside];   // with no player impact every lost use stated is an NPC's, also one in no warning
         }
         return e;
     }
@@ -147,7 +148,7 @@ public class AccessTestHalvesTests
         Assert.Equal("warnings: 2\nfinding Alternatives [x by A.esp | y by B.esp] npc 1 player 0\n" +
                      "finding OneUnit [wall by A.esp] npc 2 player 0 hosted by X\n  impact NPC-ACCESS|a: Lost\n" +
                      "npc uses: 4\n  3 x Lost\n  1 x OutOfReachWithItsMastersAlone at AimLine by A.esp\nrow NPC-ACCESS|a|wall\n" +
-                     "totals: warnings 2, lost uses 3, npc impacts 3, player impacts 0, listed under several 0, with its masters alone 1\n",
+                     "totals: warnings 2, lost uses 3, npc impacts 3, player impacts none, listed under several 0, with its masters alone 1\n",
                      joint.NpcShare().Render(Show.Default | Show.Rows));
     }
 

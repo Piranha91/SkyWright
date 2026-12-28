@@ -81,7 +81,7 @@ public class AccessNamedWalkTests
             var npc = h.Person("NordRace o"); if (owned) AccessPossibleNpcsTests.Own(h, npc); var cellar = Cellar(h, door: false); h.M.Actor(cellar, npc, new Vector3(152, 136, 0)); h.AskAll();
             using var store = new AccessSavedRunTests.StoreDir(); IReadOnlyList<FixturePlugin> order = [h.M, h.Bar]; var told = new List<AccessCheckProgress>(); bool stop = false;
             AccessSavedRunTests.Ran Go(NpcAccessOptions? o) => AccessSavedRunTests.Go(h.S, h.S.Input(Cal.Test, order), order, store, i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine-1", "reader-1"),
-                _ => (new Dictionary<string, IReadOnlySet<string>>(), judged => judged), options: o);
+                _ => new Dictionary<string, IReadOnlySet<string>>(), options: o);
             // the cellar holds no use of its own, so its ground is built for the owner's walk alone
             var r = Go(new NpcAccessOptions { Progress = told.Add, Stop = () => stop, GroundBuilt = g => stop |= stopped && g.Scene.Refs.All(x => x.Key != h.Chair.Key) });
             var u = RoomsOwn(h, r.Result);
@@ -186,7 +186,7 @@ public class AccessNamedWalkTests
         {
             var asked = new HashSet<string>(StringComparer.Ordinal) { hall }; if (both) asked.Add(cellar.Cell.ToString());
             var run = AccessSavedRunTests.Go(h.S, h.S.Input(Cal.Test, order), order, store, i => AccessRunParts.Of(i, AccessCalibrationTests.TestPath("test-measured.json"), "engine-1", "reader-1"),
-                _ => (new Dictionary<string, IReadOnlySet<string>>(), judged => judged), only: asked);
+                _ => new Dictionary<string, IReadOnlySet<string>>(), judged: asked, readable: asked);
             said.Add($"{(both ? "both" : "alone")}: {Assert.Single(RoomsOwn(h, run.Result).NamedElsewhere).Why?.Code}{(run.Of(hall).Reused ? ", used again" : "")}");
             // the whole answer, not only the reason, is that of the earlier scan of the same rooms
             string answer = AccessSavedRun.Answers(run.Result); if (answers.TryGetValue(both, out var earlier)) Assert.Equal(earlier, answer); else answers[both] = answer;

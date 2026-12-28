@@ -2283,6 +2283,17 @@ public sealed partial class AccessNpcGround
     /// whether or not the raster put a sample in it (turn 7 ruling 4: a strip narrower than a raster square is still navmesh).</summary>
     public bool GroundUnder(Vector3 p) => Underfoot(p).Tris.Count > 0;
 
+    /// <summary>The navmesh over or under <paramref name="p"/> at any height, nearest to its height first: how far over it lies (under it where negative)
+    /// and whose record it is. Two where one lies as far over the place as another under it; none where no triangle holds the point in plan.</summary>
+    public IReadOnlyList<(float Over, string Plugin)> NavmeshOverOrUnder(Vector3 p)
+    {
+        var holds = _stored.Keys.Where(t => Inside(_stored[t], p.X, p.Y)).Select(t => (T: t, Over: HeightIn(t, p.X, p.Y) - p.Z))
+            .OrderBy(x => MathF.Abs(x.Over)).ThenBy(x => x.T.Mesh.ToString(), StringComparer.Ordinal).ThenBy(x => x.T.Index).ToList();
+        if (holds.Count == 0) return [];
+        var near = holds[0]; int other = holds.FindIndex(x => MathF.Abs(x.Over + near.Over) < 0.01f && x.Over * near.Over < 0);
+        return other < 0 ? [(near.Over, PluginOf(near.T))] : [(near.Over, PluginOf(near.T)), (holds[other].Over, PluginOf(holds[other].T))];
+    }
+
     /// <summary>The navmesh triangles a body at <paramref name="p"/> stands on, one list for every question about a start there (plan 13.232): every
     /// stored triangle that holds the point in plan at the height of the one nearest to it, within four raster squares. Two records that hold the
     /// same triangle are both in it; neither is picked by the order they are read in, and nothing links them. Where one floor lies as far above the
@@ -2458,6 +2469,77 @@ public sealed partial class AccessNpcGround
         if (Tabled && _nearest.TryGetValue(p, out var known)) return known;
         float far = _samples.Min(s => Vector3.Distance(s.P, p)) + Step;
         return _nearest[p] = EverySample().Where(k => Vector3.Distance(_samples[k].P, p) <= far).ToList();
+    }
+
+    readonly Dictionary<(Vector3, AccessPass), List<int>> _nearestStanding = new();
+    /// <summary>The walking ground nearest to <paramref name="p"/> that a body of this pass stands on, the same way. Ground under
+    /// what stands on the place itself is not it: a tall closed box shows only its lid there, and the generous body walks under that.</summary>
+    public List<int> NearestStanding(Vector3 p, AccessPass pass)
+    {
+        if (Tabled && _nearestStanding.TryGetValue((p, pass), out var known)) return known;
+        return _nearestStanding[(p, pass)] = NearestOf(ByDistance(p), StandsBeside(p, pass), float.PositiveInfinity);
+    }
+
+    /// <summary>Of places in the order of their distance, those <paramref name="stands"/> holds for that lie no more than one raster square farther than the nearest
+    /// such one; no place farther than <paramref name="within"/> is asked for.</summary>
+    public static List<int> NearestOf(IEnumerable<(int K, float D)> byDistance, Func<int, bool> stands, float within)
+    {
+        var found = new List<int>(); float far = within;
+        foreach (var (k, d) in byDistance)
+        {
+            if (d > far) break;
+            if (!stands(k)) continue;
+            if (found.Count == 0) far = MathF.Min(far, d + Step);
+            found.Add(k);
+        }
+        found.Sort();
+        return found;
+    }
+
+    IEnumerable<(int K, float D)> ByDistance(Vector3 p) =>
+        Enumerable.Range(0, _samples.Count).Select(k => (K: k, D: Vector3.Distance(_samples[k].P, p))).OrderBy(x => x.D).ThenBy(x => x.K);
+
+    /// <summary>Whether a body of this pass stands on a sample, and not under what stands on <paramref name="p"/> itself.</summary>
+    Func<int, bool> StandsBeside(Vector3 p, AccessPass pass)
+    {
+        var stands = Passable(pass, unread: true);
+        var covers = CoversAt(p);
+        return k => stands[k] && !(covers.Count > 0 && StoppersAt(_samples[k].P, AccessPass.Strict).Any(covers.Contains));
+    }
+
+    readonly Dictionary<Vector3, HashSet<int>> _coversAt = new();
+    /// <summary>What stands on <paramref name="p"/> itself: one answer for both bodies, each place looked for once.</summary>
+    HashSet<int> CoversAt(Vector3 p)
+    {
+        if (Tabled && _coversAt.TryGetValue(p, out var known)) return known;
+        PlacesLookedAbove++;
+        return _coversAt[p] = StandingAt(p, [.. StartPlaces(p).Select(k => _samples[k].P)]).ToHashSet();
+    }
+
+    /// <summary>How often what stands on a place itself was looked for, to leave the ground under it out (<see cref="StandsBeside"/>).</summary>
+    public int PlacesLookedAbove { get; private set; }
+
+    /// <summary>How many places <see cref="AssumedLanding"/> asked the strict body's footing for (not every body test: what stands on the place itself is looked for apart).</summary>
+    public int LandingPlacesTried { get; private set; }
+
+    readonly Dictionary<Vector3, List<int>> _landingStrict = new();
+    /// <summary>The one piece of walking ground an NPC is taken to come to from <paramref name="p"/>, a place it does not stand on itself: the ground
+    /// nearest to it that the generous body stands on, for both bodies. <c>Agreed</c>: the strict body stands on some of it too. Where it does
+    /// not, its own nearest ground is another place, so which of the two the NPC comes to is not known. It is assumed either way, never measured:
+    /// a walk from it may keep a way open and proves none.</summary>
+    public (IReadOnlyList<int> Ground, bool Agreed) AssumedLanding(Vector3 p, AccessPass pass)
+    {
+        var ground = NearestStanding(p, AccessPass.Generous);
+        if (ground.Count == 0) return ([], true);
+        if (!Tabled || !_landingStrict.TryGetValue(p, out var strict))
+        {
+            // the strict body's own nearest ground matters only where it is this ground, so no place farther out than this ground is tried:
+            // a nearer one still decides, and what was found is kept as this landing's answer, never as the strict body's nearest ground
+            float far = ground.Max(k => Vector3.Distance(_samples[k].P, p));
+            var stands = StandsBeside(p, AccessPass.Strict);
+            _landingStrict[p] = strict = ground.Intersect(NearestOf(ByDistance(p), k => { LandingPlacesTried++; return stands(k); }, far)).ToList();
+        }
+        return (pass == AccessPass.Strict ? strict : ground, strict.Count > 0);
     }
 
     /// <summary>Whether <paramref name="reach"/> holds walking ground within <paramref name="band"/> of <paramref name="p"/> in plan and

@@ -20,8 +20,9 @@ namespace SkyWright.Engine;
 /// partial repair, listed under the warnings of that class. Every other class is a warning: one unit; a set of alternatives
 /// named once; or, for one repair of several units, one warning per unit, each impact naming the others it also needs only
 /// where "needed" is proved.</item>
-/// <item>A navmesh record's warning over several uses is one cause only when one lost connection is restored for every
-/// impact; otherwise it is "causes not separated", its impacts kept distinct.</item>
+/// <item>A navmesh record is no cause by itself: each separate break in it is a warning, holding the uses whose repairs restore
+/// a lost connection of that break (a load door and the uses behind it are one break's impacts). Where a use came without a
+/// connection, or breaks share one, they were not shown apart: one warning, "causes not separated", its impacts distinct.</item>
 /// <item>Warnings that share a use and list different uses refer to each other; a use listed under several is counted once.</item>
 /// <item>A lost use with no proved repair keeps one row with the cause "unknown"; with no likely one either it is grouped with nothing.</item>
 /// </list></summary>
@@ -48,23 +49,58 @@ public static class AccessCauses
         var maximal = classes.Where(c => !classes.Any(o => c.Uses.IsProperSubsetOf(o.Uses))).ToList();
         var partials = classes.Except(maximal).ToList();
 
-        // warnings: a unit finding per unit of a one-repair class (merged by unit), a joint finding per class of alternatives
+        // warnings (plan 2.9; codex 18:20): each unit common to every repair of a class gets a unit finding (merged by unit);
+        // what remains of each repair once those are taken out is the class's choice, and classes left with the same choice
+        // share one joint finding. A class of one repair, or whose repairs leave nothing once the common units are out, has none.
         var unitFindings = new SortedDictionary<string, UnitFinding>(StringComparer.Ordinal);
-        var built = new List<Built>();
+        var joints = new SortedDictionary<string, JointFinding>(StringComparer.Ordinal);
         foreach (var c in maximal)
         {
             // what is proved makes the warnings; what is likely for a use is said beside it and never splits or merges one. Several units of one repair are a warning each only where nothing less than all of them
-            // was open to any use: with a likely change beside them, that each is needed is not shown
-            if (c.Repairs.Count > 1 || c.Repairs[0].Units.Count > 1 && c.Uses.Any(u => lost[u].Likely.Count > 0)) { built.Add(Alternatives(c, lost, partials)); continue; }
-            var r = c.Repairs[0];
-            foreach (var unit in r.Units)
+            // was open to any use: with a likely change beside them, that each is needed is not shown, and the repairs stay one warning
+            bool whole = c.Repairs.Any(r => r.Units.Count > 1) && c.Uses.Any(u => lost[u].Likely.Count > 0);
+            var common = whole ? [] : c.Repairs.Skip(1).Aggregate(c.Repairs[0].Units.Select(u => u.Identity).ToHashSet(StringComparer.Ordinal),
+                                                      (s, r) => { s.IntersectWith(r.Units.Select(u => u.Identity)); return s; });
+            foreach (var unit in c.Repairs[0].Units.Where(u => common.Contains(u.Identity)))
             {
                 if (!unitFindings.TryGetValue(unit.Identity, out var f)) unitFindings[unit.Identity] = f = new UnitFinding(unit);
-                foreach (var use in c.Uses) f.Impacts[use] = r;
+                foreach (var use in c.Uses) f.Impacts[use] = c;
                 f.Classes.Add(c);
             }
+            var rest = c.Repairs.Select(r => Sorted(r.Units.Where(u => !common.Contains(u.Identity)))).ToList();
+            if (!whole && c.Repairs.Count < 2 || rest.Any(x => x.Count == 0)) continue;
+            var choice = rest.Select(x => (Key: RepairKey(x), Units: x)).DistinctBy(x => x.Key).OrderBy(x => x.Key, StringComparer.Ordinal).ToList();
+            string key = string.Join("\n--\n", choice.Select(x => x.Key));
+            if (!joints.TryGetValue(key, out var j))
+                joints[key] = j = new JointFinding(key, Sorted(choice.SelectMany(x => x.Units).DistinctBy(u => u.Identity)), choice.Select(x => x.Units).ToList());
+            foreach (var use in c.Uses) j.Impacts[use] = c;
+            j.Classes.Add(c);
         }
-        foreach (var f in unitFindings.Values) built.Add(OneUnit(f, lost, partials));
+        var built = new List<Built>();
+        foreach (var f in unitFindings.Values) built.AddRange(OneUnit(f, lost, partials));
+        foreach (var j in joints.Values) built.Add(Alternatives(j, lost, partials));
+
+        // links (codex 18:20): an impact names every other warning holding part of the same repairs of its use, and, among them,
+        // the warnings of what it also needs: each unit proved needed, and for a common unit the choice that remains
+        built = built.Select(b => b with
+        {
+            Finding = b.Finding with
+            {
+                Impacts = b.Finding.Impacts.Select(i =>
+                {
+                    string use = AccessIdentity.Use(i.Use);
+                    var c = b.ClassOf[use];
+                    var with = built.Where(o => o.Finding.FindingId != b.Finding.FindingId && o.ClassOf.TryGetValue(use, out var oc) && oc == c).ToList();
+                    var needs = with.Where(o => o.Finding.Units.Any(u => i.AlsoNeeds.Any(x => x.Identity == u.Identity))
+                                                || b.Finding.Shape != FindingShape.Alternatives && o.Finding.Shape == FindingShape.Alternatives);
+                    return i with
+                    {
+                        RepairedWith = with.Select(o => o.Finding.FindingId).Order(StringComparer.Ordinal).ToList(),
+                        AlsoNeedsFindings = needs.Select(o => o.Finding.FindingId).Order(StringComparer.Ordinal).ToList(),
+                    };
+                }).ToList(),
+            },
+        }).ToList();
         foreach (var g in lost.Values.Where(u => u.Proved.Count == 0 && u.Likely.Count > 0).GroupBy(LikelyKey, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)) built.Add(LikelyOnly(g.Key, [.. g]));
 
         // where a change that is only likely for one use is proved alone for another, each of the two warnings says so of the other: what they share is not proved, so they stay two
@@ -108,7 +144,7 @@ public static class AccessCauses
             SeeAlso = see.TryGetValue(b.Finding.FindingId, out var also) ? [.. also.OrderBy(x => x.FindingId, StringComparer.Ordinal)] : null,
         }).OrderBy(f => f.FindingId, StringComparer.Ordinal).ToList();
 
-        return new AccessFindings(findings, Rows(lost, findings));
+        return new AccessFindings(findings, Rows(lost, findings)) { Proved = lost.Values.SelectMany(u => u.Proved).ToList() };
     }
 
     /// <summary>Whether a use's outcome is a loss the findings own: lost, closed by each of two mods alone, or a claim of "out of
@@ -186,39 +222,89 @@ public static class AccessCauses
     sealed class UnitFinding(RepairUnit unit)
     {
         public readonly RepairUnit Unit = unit;
-        public readonly SortedDictionary<string, RepairEntry> Impacts = new(StringComparer.Ordinal);
+        public readonly SortedDictionary<string, RepairClass> Impacts = new(StringComparer.Ordinal);
         public readonly List<RepairClass> Classes = new();
     }
 
-    sealed record Built(AccessFinding Finding, IReadOnlySet<string> Uses);
-
-    static Built OneUnit(UnitFinding f, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
+    /// <summary>A choice of repairs left once the common units are out: its canonical key, its units, the uses and their classes.</summary>
+    sealed class JointFinding(string key, IReadOnlyList<RepairUnit> units, IReadOnlyList<IReadOnlyList<RepairUnit>> choice)
     {
-        var impacts = f.Impacts.Select(p => (Use: lost[p.Key], Repair: lost[p.Key].Repair(p.Value.Key))).ToList();
-        var connections = Common(impacts.Select(i => i.Repair.Restores).ToList());
+        public readonly string Key = key;
+        public readonly IReadOnlyList<RepairUnit> Units = units;
+        public readonly IReadOnlyList<IReadOnlyList<RepairUnit>> Choice = choice;
+        public readonly SortedDictionary<string, RepairClass> Impacts = new(StringComparer.Ordinal);
+        public readonly List<RepairClass> Classes = new();
+    }
+
+    sealed record Built(AccessFinding Finding, IReadOnlySet<string> Uses, IReadOnlyDictionary<string, RepairClass> ClassOf);
+
+    // a use's repairs in its class: what repaired it, the lost connections they restore, the units they hold
+    static IReadOnlyList<AccessRepair> RepairsOf(LostUse u, RepairClass c) => c.Repairs.Select(r => u.Repair(r.Key)).ToList();
+
+    static string RepairedBy(IReadOnlyList<AccessRepair> repairs) =>
+        repairs.Count == 1 ? repairs[0].Combination : string.Join(" or ", repairs.Select(r => "[" + r.Combination + "]"));
+
+    static IEnumerable<Built> OneUnit(UnitFinding f, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
+    {
+        var breaks = Breaks(f, lost);
+        if (breaks.Count < 2) return [OneBreak(f, f.Impacts, Id("unit", f.Unit.Identity), lost, partials)];
+        return breaks.Select(b => OneBreak(f, new SortedDictionary<string, RepairClass>(f.Impacts.Where(p => b.Uses.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal),
+                                           Id("break", f.Unit.Identity + "\n" + b.Connections.Select(c => c.Key).Min(StringComparer.Ordinal)), lost, partials));
+    }
+
+    /// <summary>The separate breaks of one navmesh record: its uses parted so that no use of one part restores a connection of
+    /// another part. Only connections of that navmesh count, never an object two ways share. Empty when a use came with none,
+    /// because which break it belongs to is then open.</summary>
+    static List<(List<AccessConnection> Connections, HashSet<string> Uses)> Breaks(UnitFinding f, SortedDictionary<string, LostUse> lost)
+    {
+        if (f.Unit.Kind != RepairUnitKind.NavmeshRecord) return [];
+        bool Own(string record) => string.Equals(record.Trim(), f.Unit.FormKey.Trim(), StringComparison.OrdinalIgnoreCase);
+        var parts = new List<(List<AccessConnection> Connections, HashSet<string> Uses)>();
+        foreach (var (use, c) in f.Impacts)
+        {
+            var at = RepairsOf(lost[use], c).SelectMany(r => r.Restores).Where(x => x.Problem() is null
+                         && (x.Kind == AccessConnectionKind.NavmeshEdge && Own(x.Record) || x.Kind == AccessConnectionKind.NavmeshLink && (Own(x.Record) || Own(x.Transition.Space)))).ToList();
+            if (at.Count == 0) return [];
+            var met = parts.Where(p => p.Connections.Any(x => at.Any(y => y.Same(x)))).ToList();
+            parts.RemoveAll(met.Contains);
+            parts.Add(([.. met.SelectMany(p => p.Connections), .. at], [.. met.SelectMany(p => p.Uses), use]));
+        }
+        return parts;
+    }
+
+    static Built OneBreak(UnitFinding f, SortedDictionary<string, RepairClass> uses, string id, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
+    {
+        var impacts = uses.Select(p => (Use: lost[p.Key], Repairs: RepairsOf(lost[p.Key], p.Value))).ToList();
+        var connections = Common(impacts.Select(i => (IReadOnlyList<AccessConnection>)i.Repairs.SelectMany(r => r.Restores).ToList()).ToList());
         // a change that is likely for every one of the uses is another way to help them all
         bool other = impacts[0].Use.Likely.Any(l => impacts.All(i => i.Use.Likely.Any(x => RepairKey(x.Units) == RepairKey(l.Units))));
         var shape = other ? FindingShape.Alternatives : f.Unit.Kind == RepairUnitKind.NavmeshRecord && impacts.Count > 1 && connections.Count == 0
             ? FindingShape.RecordLevelCausesNotSeparated : FindingShape.OneUnit;
-        var finding = new AccessFinding(Id("unit", f.Unit.Identity), shape, [f.Unit],
-            impacts.Select(i => Impact(i.Use, other ? $"[{i.Repair.Combination}]" : i.Repair.Combination,
-                                       i.Repair.Units.Where(x => x.Identity != f.Unit.Identity && i.Use.Needed.Contains(x.Identity)))).ToList(),
+        var finding = new AccessFinding(id, shape, [f.Unit],
+            impacts.Select(i => Impact(i.Use, other && i.Repairs.Count == 1 ? $"[{RepairedBy(i.Repairs)}]" : RepairedBy(i.Repairs),
+                                       i.Repairs.SelectMany(r => r.Units).DistinctBy(x => x.Identity)
+                                                .Where(x => x.Identity != f.Unit.Identity && i.Use.Needed.Contains(x.Identity)))).ToList(),
             [], null, null)
-        { LostConnections = connections, PartialRepairs = PartialsUnder(f.Classes, partials), LikelyRepairs = LikelyOf([.. impacts.Select(i => i.Use)]) };
-        return new Built(finding, f.Impacts.Keys.ToHashSet(StringComparer.Ordinal));
+        { LostConnections = connections, PartialRepairs = PartialsUnder(f.Classes, partials, uses.Keys), Alternatives = other ? [[f.Unit]] : [], LikelyRepairs = LikelyOf([.. impacts.Select(i => i.Use)]), LoadDoors = LoadDoors(impacts.Select(i => i.Use)) };
+        return new Built(finding, uses.Keys.ToHashSet(StringComparer.Ordinal), uses);
     }
 
-    static Built Alternatives(RepairClass c, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
+    static Built Alternatives(JointFinding j, SortedDictionary<string, LostUse> lost, List<RepairClass> partials)
     {
-        var units = Sorted(c.Repairs.SelectMany(r => r.Units).GroupBy(u => u.Identity).Select(g => g.First()));
-        var impacts = c.Uses.Select(k => lost[k]).ToList();
-        var connections = Common(impacts.Select(u => (IReadOnlyList<AccessConnection>)c.Repairs.SelectMany(r => u.Repair(r.Key).Restores).ToList()).ToList());
-        var finding = new AccessFinding(Id("alternatives", string.Join("\n--\n", c.Repairs.Select(r => r.Key))), FindingShape.Alternatives, units,
-            impacts.Select(u => Impact(u, string.Join(" or ", c.Repairs.Select(r => "[" + u.Repair(r.Key).Combination + "]")), [])).ToList(),
+        var impacts = j.Impacts.Select(p => (Use: lost[p.Key], Repairs: RepairsOf(lost[p.Key], p.Value))).ToList();
+        var connections = Common(impacts.Select(i => (IReadOnlyList<AccessConnection>)i.Repairs.SelectMany(r => r.Restores).ToList()).ToList());
+        var mine = j.Units.Select(u => u.Identity).ToHashSet(StringComparer.Ordinal);
+        var finding = new AccessFinding(Id("alternatives", j.Key), FindingShape.Alternatives, j.Units,
+            // a unit common to every repair of the choice is named as also needed only where the check proved it
+            impacts.Select(i => Impact(i.Use, RepairedBy(i.Repairs),
+                                       i.Repairs.SelectMany(r => r.Units).DistinctBy(x => x.Identity)
+                                                .Where(x => !mine.Contains(x.Identity) && i.Use.Needed.Contains(x.Identity)))).ToList(),
             [], null, null)
-        { LostConnections = connections, PartialRepairs = PartialsUnder([c], partials), LikelyRepairs = LikelyOf(impacts) };
-        return new Built(finding, c.Uses);
+        { LostConnections = connections, PartialRepairs = PartialsUnder(j.Classes, partials, j.Impacts.Keys), Alternatives = j.Choice, LikelyRepairs = LikelyOf([.. impacts.Select(i => i.Use)]), LoadDoors = LoadDoors(impacts.Select(i => i.Use)) };
+        return new Built(finding, j.Impacts.Keys.ToHashSet(StringComparer.Ordinal), j.Impacts);
     }
+
+    static IReadOnlyList<string> LoadDoors(IEnumerable<LostUse> uses) => uses.Where(u => AccessActions.IsLoadDoor(u.Result.Use)).Select(u => u.Key).ToList();
 
     static string Said(IReadOnlyList<LostUse> uses, AccessUseWords words) => AccessUseWords.Listed([.. uses.Select(u => words.Of(u.Result.Use, u.Result.TargetName, u.Result.OriginName))]);
     static string Changes(IEnumerable<AccessRepair> changes, LostUse of) => string.Join(" or ", changes.Select(r => AccessRepairWords.Undoing(r, of.Result.Use.Target, AccessRepairWords.Name)));
@@ -238,12 +324,13 @@ public static class AccessCauses
     static Built LikelyOnly(string likely, IReadOnlyList<LostUse> uses) =>
         new(new AccessFinding(Id("likely", string.Join("\n", uses.Select(u => u.Key)) + "\n==\n" + likely), FindingShape.LikelyOnly, [],
                 [.. uses.Select(u => Impact(u, "", []) with { NotUndone = u.Result.Search?.UntestedUndos is { Count: > 0 } not ? not : null })], [], null, null) { LikelyRepairs = LikelyOf(uses) },
-            uses.Select(u => u.Key).ToHashSet(StringComparer.Ordinal));
+            uses.Select(u => u.Key).ToHashSet(StringComparer.Ordinal), new Dictionary<string, RepairClass>());
 
-    /// <summary>Plan 13.35 (6): a class whose uses are a strict subset of a warning's class is listed under that warning.</summary>
-    static IReadOnlyList<AccessPartialRepair> PartialsUnder(IReadOnlyList<RepairClass> hosts, List<RepairClass> partials) =>
-        partials.Where(p => hosts.Any(h => p.Uses.IsProperSubsetOf(h.Uses)))
-                .SelectMany(p => p.Repairs.Select(r => new AccessPartialRepair(r.Units, p.Uses.ToList())))
+    /// <summary>Plan 13.35 (6): a class whose uses are a strict subset of a warning's class is listed under that warning, with those
+    /// of its uses the warning lists.</summary>
+    static IReadOnlyList<AccessPartialRepair> PartialsUnder(IReadOnlyList<RepairClass> hosts, List<RepairClass> partials, ICollection<string> listed) =>
+        partials.Where(p => hosts.Any(h => p.Uses.IsProperSubsetOf(h.Uses)) && p.Uses.Any(listed.Contains))
+                .SelectMany(p => p.Repairs.Select(r => new AccessPartialRepair(r.Units, p.Uses.Where(listed.Contains).ToList())))
                 .OrderBy(p => RepairKey(p.Units), StringComparer.Ordinal).ToList();
 
     static IReadOnlyList<AccessRow> Rows(SortedDictionary<string, LostUse> lost, IReadOnlyList<AccessFinding> findings)
@@ -256,31 +343,69 @@ public static class AccessCauses
                 string id = AccessIdentity.Row(u.Result.Use, null);
                 rows[id] = new AccessRow(id, u.Result.Use, AccessIdentity.UnknownCause, findings.FirstOrDefault(f => f.Shape == FindingShape.LikelyOnly && f.Impacts.Any(i => AccessIdentity.Use(i.Use) == u.Key))?.FindingId, u.Result.Outcome, null)
                 {
-                    PreviousState = u.Result.PreviousState, NotUndone = Leaving(u), Together = Together(u),
+                    PreviousState = u.Result.PreviousState, Cell = u.Result.Cell, NotUndone = Leaving(u), Together = Together(u),
                     Unusable = u.Unusable.Count == 0 ? null : [.. u.Unusable.Distinct(StringComparer.Ordinal)],
                     LikelyOnly = u.Likely.Count == 0 ? null : [.. u.Likely.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Select(r => Sorted(r.Units))],
                 };
                 continue;
             }
-            // the likely repairs beside a proved one are causes too, said to be likely; a proved set round a likely one adds no cause of its own
-            foreach (var r in u.Own.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Concat(u.Likely.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal)))
-                foreach (var unit in Sorted(r.Units))
-                {
-                    string id = AccessIdentity.Row(u.Result.Use, unit.Cause);
-                    if (rows.ContainsKey(id)) continue;
-                    string? finding = findings.FirstOrDefault(f => f.Units.Any(x => x.Identity == unit.Identity) && f.Impacts.Any(i => AccessIdentity.Use(i.Use) == u.Key))?.FindingId
-                                      ?? findings.FirstOrDefault(f => f.PartialRepairs.Any(p => p.Uses.Contains(u.Key) && p.Units.Any(x => x.Identity == unit.Identity)))?.FindingId
-                                      ?? findings.FirstOrDefault(f => f.LikelyRepairs?.Any(l => l.Uses.Contains(u.Key) && l.Units.Any(x => x.Identity == unit.Identity)) == true)?.FindingId;
-                    rows[id] = new AccessRow(id, u.Result.Use, unit.Cause, finding, u.Result.Outcome, null)
-                    { PreviousState = u.Result.PreviousState, OtherUnits = Sorted(r.Units.Where(x => x.Identity != unit.Identity)), Likely = r.Strength == RepairStrength.Likely ? r.Unknown : null,
-                      ProvedTogether = r.Strength == RepairStrength.Likely && u.Proved.Where(p => Inside(r.Units, p.Units)).OrderBy(p => RepairKey(p.Units), StringComparer.Ordinal).Select(p => Sorted(p.Units)).ToList() is { Count: > 0 } with ? with : null };
-                }
+            foreach (var (r, unit, _) in CausesOf(u.Proved, u.Likely, r => r.Units))
+            {
+                string id = AccessIdentity.Row(u.Result.Use, unit.Cause);
+                if (rows.ContainsKey(id)) continue;
+                rows[id] = new AccessRow(id, u.Result.Use, unit.Cause, UnderOf(findings, u.Key, unit), u.Result.Outcome, null)
+                { PreviousState = u.Result.PreviousState, Cell = u.Result.Cell, OtherUnits = Sorted(r.Units.Where(x => x.Identity != unit.Identity)), Likely = r.Strength == RepairStrength.Likely ? r.Unknown : null,
+                  ProvedTogether = r.Strength == RepairStrength.Likely && u.Proved.Where(p => Inside(r.Units, p.Units)).OrderBy(p => RepairKey(p.Units), StringComparer.Ordinal).Select(p => Sorted(p.Units)).ToList() is { Count: > 0 } with ? with : null };
+            }
         }
         return rows.Values.ToList();
     }
 
+    /// <summary>The changes a use with a proved repair has a row for, in the order the rows are made, each with its repair. The likely repairs beside a proved one are causes too, said to be likely; a proved set round a
+    /// likely one adds no cause of its own.</summary>
+    static IEnumerable<(T Repair, RepairUnit Unit, bool Likely)> CausesOf<T>(IReadOnlyList<T> proved, IReadOnlyList<T> likely, Func<T, IReadOnlyList<RepairUnit>> units) =>
+        proved.Where(p => !likely.Any(l => Inside(units(l), units(p)))).OrderBy(r => RepairKey(units(r)), StringComparer.Ordinal).Select(r => (Repair: r, Likely: false))
+              .Concat(likely.OrderBy(r => RepairKey(units(r)), StringComparer.Ordinal).Select(r => (Repair: r, Likely: true))).SelectMany(x => Sorted(units(x.Repair)).Select(u => (x.Repair, u, x.Likely)));
+
+    /// <summary>The warning a row of this use and change stands under, or null.</summary>
+    static string? UnderOf(IReadOnlyList<AccessFinding> findings, string use, RepairUnit unit) =>
+        (findings.FirstOrDefault(f => f.Units.Any(x => x.Identity == unit.Identity) && f.Impacts.Any(i => AccessIdentity.Use(i.Use) == use))
+         ?? findings.FirstOrDefault(f => f.PartialRepairs.Any(p => p.Uses.Contains(use) && p.Units.Any(x => x.Identity == unit.Identity)))
+         ?? findings.FirstOrDefault(f => f.LikelyRepairs?.Any(l => l.Uses.Contains(use) && l.Units.Any(x => x.Identity == unit.Identity)) == true))?.FindingId;
+
+    /// <summary>What of a saved join's rows is not what its warnings give, in one sentence, or null: every interaction under a warning has the rows <see cref="Rows"/> writes for its repairs, each of the interaction and change its identity names, under the same warning,
+    /// with the changes it was proved together with, as proved or only likely, and lost at the same step; and no other row names a change or a warning. A row of no known cause under no warning is an interaction for which no change was singled out.</summary>
+    internal static string? RowsDisagreement(IReadOnlyList<AccessFinding> warnings, IReadOnlyList<AccessRow> rows)
+    {
+        var expected = new SortedDictionary<string, (string? Under, string Others, bool Likely, AccessOutcome Outcome)>(StringComparer.Ordinal);
+        foreach (var g in warnings.SelectMany(f => f.Impacts.Select(i => (Finding: f, Impact: i, Use: AccessIdentity.Use(i.Use)))).GroupBy(x => x.Use, StringComparer.Ordinal))
+        {
+            var (finding, impact, use) = g.First();
+            if (impact.Repairs.Count == 0) { expected[AccessIdentity.Row(impact.Use, null)] = (finding.FindingId, "", false, impact.Outcome); continue; }
+            var likely = (finding.LikelyRepairs ?? []).Where(l => l.Uses.Contains(use)).Select(l => l.Units).ToList();
+            foreach (var (repair, unit, only) in CausesOf(impact.Repairs, likely, r => r))
+                expected.TryAdd(AccessIdentity.Row(impact.Use, unit.Cause), (UnderOf(warnings, use, unit), RepairKey(repair.Where(x => x.Identity != unit.Identity)), only, impact.Outcome));
+        }
+        if (rows.FirstOrDefault(r => r.Identity != AccessIdentity.Row(r.Use, r.Cause == AccessIdentity.UnknownCause ? null : r.Cause)) is { } renamed)
+            return $"The joined file's row {renamed.Identity} is about another interaction or change, {AccessIdentity.Use(renamed.Use)} and {renamed.Cause}.";
+        var got = rows.ToDictionary(r => r.Identity, StringComparer.Ordinal);
+        foreach (var (id, want) in expected)
+            if (!got.TryGetValue(id, out var row)) return $"The joined file has no row {id}, which its warning {want.Under} rests on.";
+            else if (row.FindingId != want.Under) return $"The joined file puts the row {id} under {row.FindingId ?? "no warning"} and its warnings put it under {want.Under ?? "none"}.";
+            else if (RepairKey(row.OtherUnits) != want.Others) return $"The joined file's row {id} does not name the changes that its warning proves together with it.";
+            else if (row.Likely is not null != want.Likely) return $"The joined file's row {id} and its warning do not agree on whether its change is proved or only likely.";
+            else if (row.Outcome.Kind != want.Outcome.Kind || row.Outcome.Step != want.Outcome.Step) return $"The joined file's row {id} ends at {row.Outcome.Step} and its warning says {want.Outcome.Step}.";
+        return rows.FirstOrDefault(r => !expected.ContainsKey(r.Identity) && (r.FindingId is not null || r.Cause != AccessIdentity.UnknownCause)) is { } stray
+             ? $"The joined file has the row {stray.Identity}, which none of its warnings gives." : null;
+    }
+
     static AccessImpact Impact(LostUse u, string repairedBy, IEnumerable<RepairUnit> alsoNeeds) =>
-        new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1) { BySetup = u.Result.BySetup, NotTried = u.Result.Search?.LeftUntried, NotUndone = Leaving(u), Together = Together(u) };
+        new(u.Result.Use, u.Result.Outcome, repairedBy, Sorted(alsoNeeds), 1)
+        {
+            BySetup = u.Result.BySetup, Cell = u.Result.Cell, ObstacleDepth = u.Result.ObstacleDepth, SeenBeside = u.Result.Notes ?? [], TargetPlugin = u.Result.TargetPlugin,
+            Repairs = u.Proved.OrderBy(r => RepairKey(r.Units), StringComparer.Ordinal).Select(r => Sorted(r.Units)).ToList(),
+            NotTried = u.Result.Search?.LeftUntried, NotUndone = Leaving(u), Together = Together(u),
+        };
 
     /// <summary>The changes not undone because objects hang on them, said beside whatever else was found; null: none.</summary>
     static IReadOnlyList<NotAssessedReason>? Leaving(LostUse u) => u.Result.Search?.UntestedUndos.Where(x => x.Code == NotAssessedCode.UndoLeavesObjects).ToList() is { Count: > 0 } left ? left : null;
@@ -299,7 +424,7 @@ public static class AccessCauses
     /// likely to help or the proof of it does not hold. Neither: the scan found no repair with it.</summary>
     public static (bool Blocks, string? Why) Standing(AccessRepairsFound found, string target, string? cause)
     {
-        bool With(AccessRepair? r) => cause is null || r?.Units?.Any(u => u is not null && u.Cause == cause) == true;
+        bool With(AccessRepair? r) => cause is null || r?.Units?.Any(u => u is not null && AccessIdentity.SameSlot.Equals(u.Cause, cause)) == true;
         return Singly(found.Proved, found.Likely).Any(With) ? (true, null)
             : (false, found.Likely.FirstOrDefault(With)?.Unknown!.Sentence ?? found.Unusable.Where(x => With(x.Repair)).Select(x => x.Said(target)).FirstOrDefault());
     }

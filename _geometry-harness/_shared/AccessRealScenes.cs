@@ -63,7 +63,6 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     /// <summary>Every setup asked for with changes put back, in order.</summary>
     public readonly List<UndoneSetup> Undone = new();
     AccessOpenedArm? _combined, _previousArm;
-    AccessArmBuild? _previous;
 
     /// <summary>Every arm asked for, in order: the key, how it was answered (opened with so many plugins, the same as another
     /// arm, or why it was not built) and the seconds it took.</summary>
@@ -82,7 +81,8 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     {
         foreach (var arm in new[] { AccessArms.Combined, _o.Previous.Arm })
             if (Build(arm, []) is { Built: false } b)
-                throw new InvalidDataException($"The setup {arm} could not be read ({b.Failure}), so the rooms the selected mods change cannot be listed; check that every plugin of its candidate file opens.");
+                throw new InvalidDataException(arm == AccessArms.Combined ? $"The load order with the selected mods could not be opened ({b.Failure}), so there is nothing to check."
+                    : $"{AccessPreviousState.OfArm(arm).Words} could not be opened ({b.Failure}), so there is nothing to compare the load order with.");
         return (_previousArm!, Combined());
     }
 
@@ -127,6 +127,14 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     {
         if (undo.Count > 0) return new(arm, undo, [], null, $"the scan was not told which earlier setup to put {Words(undo)} back to");
         if (_built.TryGetValue(arm, out var b)) return b;
+        // the setup compared with is asked for by two names: one answer for both, that it could not be opened included
+        if (arm != _o.Previous.Arm && AccessPreviousState.Parse(arm) is { Kind: AccessPreviousKind.Arm } p && p.Arm == _o.Previous.Arm)
+        {
+            var one = Build(_o.Previous.Arm, []);
+            if (_opened.TryGetValue(_o.Previous.Arm, out var open)) _opened[arm] = open;
+            Log.Add((arm, $"the same as {_o.Previous.Arm}", 0));
+            return _built[arm] = one with { Arm = arm };
+        }
         var sw = Stopwatch.StartNew();
         string how;
         try { (b, how) = BuildArm(arm); }
@@ -210,13 +218,10 @@ public sealed class AccessRealScenes : IAccessSceneSource, IDisposable
     {
         if (arm == AccessArms.Combined) return Opened(arm, Combined(), $"opened, {Combined().Paths.Count} plugins");
         var prevState = AccessPreviousState.Parse(arm);
-        if (arm == _o.Previous.Arm || prevState is { Kind: AccessPreviousKind.Arm } pa && pa.Arm == _o.Previous.Arm)
+        if (arm == _o.Previous.Arm)
         {
-            if (_previous is { } known) { _opened[arm] = _opened[known.Arm]; return (known with { Arm = arm }, $"the same as {known.Arm}"); }
-            var opened = _previousArm = Keep(_opener.Open(_o.Previous.Arm, _prev.Plugins, _prev.Mods, _o.Previous.Candidate));
-            var r = Opened(arm, opened, $"opened, {opened.Paths.Count} plugins");
-            _previous = r.Item1;
-            return r;
+            var opened = _previousArm = Keep(_opener.Open(arm, _prev.Plugins, _prev.Mods, _o.Previous.Candidate));
+            return Opened(arm, opened, $"opened, {opened.Paths.Count} plugins");
         }
         if (prevState is null || prevState.Problem() is not null || prevState.Kind == AccessPreviousKind.Arm)
             return (Failed(arm, $"the evaluation builds no setup named '{arm}'"), "not built: no such setup");
@@ -404,16 +409,39 @@ public sealed class AccessReadArmView : IAccessArmView
     public IReadOnlyList<AccessCandidateUse> Uses(string cell)
     {
         if (!_cellSet.Contains(cell) || !Judged(cell)) return [];
-        var uses = _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell)).Uses;
+        var uses = UsesOf(cell);
         UsesAsked.Add((cell, uses.Count, Clock.Elapsed));
         Listed[cell] = uses;
         Progress?.Invoke($"{Clock.Elapsed.TotalSeconds:0.0} s: judging {uses.Count} uses in {Place(cell)}");
         return uses;
     }
 
+    public IReadOnlyList<AccessCandidateUse> UsesOf(string cell) =>
+        !_cellSet.Contains(cell) ? [] : _read.Population(View(FormKey.Factory(cell)), _named ??= _read.NamedTargets(_set), StateChange?.Invoke(cell)).Uses;
+
     public IReadOnlyList<AccessUseActor>? ActorsOf(AccessCandidateUse use) =>
         FormKey.TryFactory(use.Use.Target, out var target) && _read.LastOf(target) is { Interior: true } l
             ? _read.ActorsOf(use, View(l.Cell), _named ??= _read.NamedTargets(_set)) : null;
+
+    /// <summary>Every use named for an actor that stands indoors: the actor's room, and the room of the use's target.</summary>
+    public IEnumerable<(string Home, string Room)> NamedHomes()
+    {
+        NamedHomesReads++;
+        foreach (var t in _named ??= _read.NamedTargets(_set))
+            if (_read.LastOf(t.Key) is { Interior: true } at)
+                foreach (var n in t.Value)
+                    if (n.ActorInterior && n.ActorCell is { } home) yield return (home.ToString(), at.Cell.ToString());
+    }
+
+    /// <summary>How many times every named use of the setup was gone through for <see cref="NamedHomes"/>.</summary>
+    public int NamedHomesReads { get; private set; }
+
+    public bool? LeadsOutdoors(string cell)
+    {
+        if (!_cellSet.Contains(cell)) return null;
+        var far = DoorView(FormKey.Factory(cell)).Refs.Where(r => r.Ref.Teleport is not null && AccessDoorGraph.MayBeThere(r.Presence)).Select(r => _read.LastOf(r.Ref.Teleport!.Value.Door)).ToList();
+        return far.Any(l => l is { Interior: false }) ? true : far.Any(l => l is null) ? null : false;
+    }
 
     public IReadOnlyList<AccessArrival> Arrivals(string cell)
     {
