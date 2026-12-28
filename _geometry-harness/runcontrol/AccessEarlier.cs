@@ -154,7 +154,7 @@ internal static class AccessEarlierRun
         PyJson.WritePipelineFile(At(NoteFile), note);
         written.Add(At(NoteFile));
         Report.Line(e.Refusal is { } why ? "earlier scan: " + AccessJoinFile.NotCompared(why)
-            : $"earlier scan: its NPC warnings will be compared. {(e.Added.Count > 0 ? $"Added since that scan: {string.Join(", ", e.Added)}." : "No plugins added.")} {e.Changed.Count} existing plugin(s) changed and will be checked."
+            : $"earlier scan: SkyWright will check whether its NPC warnings can be compared. {(e.Added.Count > 0 ? $"Added since that scan: {string.Join(", ", e.Added)}." : "No plugins added.")} {e.Changed.Count} existing plugin(s) changed and will be checked."
               + (named.Except(e.Added, StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } old ? $" Already in the earlier scan: {string.Join(", ", old)}. SkyWright checks these for changes too." : ""));
         return written;
 

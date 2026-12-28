@@ -85,7 +85,9 @@ public static partial class SelfTestFinalize
             var (said, was) = (new StringWriter(), Report.Out); Report.Out = said;
             try { AccessEarlierRun.Settle(first, ["Other.esp", "Plain.esp"], D(PyJson.LoadEvalFile(Path.Combine(first, "plan.json"))), run); }
             finally { Report.Out = was; }
-            return said.ToString().Contains(" Already in the earlier scan: Other.esp, Plain.esp. SkyWright checks these for changes too.", StringComparison.Ordinal) ? null : "it says: " + said;
+            // before the scan it is not known whether the two can be compared, so the line does not promise it
+            return said.ToString() is var line && line.StartsWith("earlier scan: SkyWright will check whether its NPC warnings can be compared. No plugins added. ", StringComparison.Ordinal)
+                && line.Contains(" Already in the earlier scan: Other.esp, Plain.esp. SkyWright checks these for changes too.", StringComparison.Ordinal) ? null : "it says: " + said;
         }));
 
         Case("access earlier: a plugin named as added that is not in the load order is refused by name before the scan is planned", () =>
