@@ -161,12 +161,19 @@ public class AccessStartPlacesTests
             : "{0} starts at {1}, at a spot with no navmesh near its height; that scan did not record whether any lies farther above or below.", why.Parts[knew[0]], why.Parts[knew[1]]));
     }
 
-    /// <summary>A use saved and opened again says the sentence in the check's page and in the app's list of what is not settled.</summary>
+    /// <summary>A use saved and opened again says the sentence in the check's page and in the app's list of what is not settled.
+    /// With no names read the list calls the door an object and the guest an NPC, each from the plugin that adds it.</summary>
     static void SaidAgain(AccessUseResult use, string sentence)
     {
         var names = new AccessNames(new Dictionary<string, AccessNamed>(), new Dictionary<string, string>());
         var again = AccessJson.Read<AccessUseResult>(AccessJson.Write(use));
-        Assert.Equal(names.Plain(sentence), Assert.Single(AccessWords.NotSettled([again], names)).Words.Established);
+        string said = sentence;
+        if (use.Outcome.Reason!.Parts.GetValueOrDefault("actor") is { } guest)
+        {
+            said = sentence.Replace(guest, "an NPC from " + guest[(guest.IndexOf(':') + 1)..]);
+            if (sentence.StartsWith(guest, StringComparison.Ordinal)) said = "An" + said[2..];
+        }
+        Assert.Equal(names.Plain(said), Assert.Single(AccessWords.NotSettled([again], names)).Words.Established);
         Assert.Contains(sentence, AccessReasons.Page([again]), StringComparison.Ordinal);
     }
 
