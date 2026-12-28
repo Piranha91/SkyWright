@@ -655,6 +655,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             ? NotAssessedReason.Of(NotAssessedCode.NpcOnlyCreatures, ("kinds", c.MannequinsNotJudged > 0 || c.SpeaksFor?.Actors.Any(a => a.OrMannequin) == true ? "animals, monsters or mannequins" : "animals or monsters"), ("target", view.Name(t))) : null;
     }
 
+    AccessUseResult NotJudgedFor(AccessCandidateUse c, NotAssessedReason why) => Unfinished(c, why) with { Covers = CoverOf(c, []) };
+
+    /// <summary>For a room's use nobody is judged for: whether no earlier setup it would be compared with can add a reason to its row (<see cref="Undecided"/>). Each of them is built already and lists no unread
+    /// switch in the room of the use or in the room it has the target in; no setup is built for this question, and where one is not built or does not say, the answer is no. The room of the use is read, as its
+    /// shapes belong to the scan's identity.</summary>
+    bool NothingUnreadBefore(AccessCandidateUse c) =>
+        Ground(AccessArms.Combined, c.Cell) is not null && FormKey.TryFactory(c.Use.Target, out var target) && Before(AccessArms.Combined, c).All(p =>
+            _arms.TryGetValue(p.Key, out var then) && then is { Built: true, View: { SwitchesNotRead: { } unread } view }
+            && !unread.Any(x => !FormKey.TryFactory(x.Reference, out var k) || view.CellOf(k) is not { } room || room == c.Cell || room == view.CellOf(target)));
+
     AccessUseResult Assess(AccessCandidateUse c)
     {
         _restsOn.Clear();
@@ -713,9 +723,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var use = c.Use;
         if (NamedForNoPerson(c) is { } nobodys) return nobodys;
+        // nobody is judged for the use, whatever a walk to it shows: none is measured, unless what the measuring reads of an earlier setup may have a part in the row
+        if (NobodyToJudge(c) is { Code: NotAssessedCode.NpcOnlyCreatures } none && NothingUnreadBefore(c)) return NotJudgedFor(c, none);
         var comb = Measure(AccessArms.Combined, c);
         bool headRoomOpen = _head.Code is not null;
         var proof = Proved(AccessArms.Combined, c, comb).Strict;
+        if (NobodyToJudge(c) is { } apart) return NotJudgedFor(c, apart);
         var basic = Whom(new AccessUseResult(use, c.Cell, null!, [], [], [], null, c.Evidence.ToString(), []) { OriginName = c.OriginName }, c);
         // a use no record ties an NPC to says so, whatever its outcome
         string? nobody = AccessActors.IsToken(c.Use.ActorOrClass) && c.Actors is { Count: 0 } && c.CreaturesNotJudged == 0 && FormKey.TryFactory(c.Use.Target, out var its) && Arm(AccessArms.Combined).View is { } all
@@ -733,7 +746,6 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             bool more = AccessSteps.LastBefore(ActorClass.Npc, o.Step) is { } says && !AccessSteps.AtOrBeyond(ActorClass.Npc, LastOf(p) ?? AccessStep.Start, says);
             return Told(o, prev, cmp) with { WayNotProved = !more ? null : p.Held ?? p.Why ?? NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names why the strict walk stopped")) };
         }
-        if (NobodyToJudge(c) is { } apart) return Told(new AccessOutcome(AccessOutcomeKind.NotAssessed, AccessStep.Start, apart), null, []) with { ReachedFrom = [], Covers = CoverOf(c, []) };
         AccessUseResult Told(AccessOutcome o, AccessPreviousState? prev, IReadOnlyList<AccessComparison> cmp) => basic with
         {
             Outcome = nobody is { } said ? o with { TiedToNobody = said } : o, PreviousState = prev, Comparisons = cmp, ReachedFrom = comb.Strict?.ReachedFrom ?? [],
@@ -995,8 +1007,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         return view.ActorsOf(c) is { Count: > 0 } asked ? asked : c.Actors;
     }
 
+    /// <summary>How often a use was measured in a setup, for a test.</summary>
+    internal int Measured { get; private set; }
+
     NpcUseMeasure Measure(string arm, AccessCandidateUse c, bool headRoomAside = false)
     {
+        Measured++;
         var build = Arm(arm);
         if (!build.Built || build.View is not { } view) return new(null, null, null, build.Failure ?? "its scene source gave no scenes");
         var use = c.Use;
