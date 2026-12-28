@@ -2068,9 +2068,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (frontier.Where(Closes).Concat(there.Count > 0 ? frontier : Joins() ? Towards().SelectMany(x => x).Where(Unsettled) : []).FirstOrDefault(-1) is var across && across >= 0) return Wall(across, onAWay: there.Count == 0);
         }
         if (strictNow.Count > 0 && !Joins()) return NotAssessedReason.Of(NotAssessedCode.NpcNavmeshMissing, ("target", targetName), ("place", place), ("why", NotAssessedReason.WhyNoStraightWay));
-        if (seat && _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null)
-            return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName),
-                                        ("distance", Num(Vector2.Distance(new(stands[0].Edge.X, stands[0].Edge.Y), new(stands[0].Marker.X, stands[0].Marker.Y)))),
+        // how far the navmesh is from the entry, on the marker's storey: its own edge and not the nearest looked-at spot, and never the furniture's clearance round its marker
+        if (seat && _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null
+            && g.PlanDistance(new(stands[0].Edge.X, stands[0].Edge.Y), stands[0].Marker.Z, g.Body(AccessPass.Generous).StepUp) is { } away)
+            return NotAssessedReason.Of(NotAssessedCode.EntryBandUnmeasured, [("side", stands[0].Side), ("target", targetName), .. away >= 0.01f ? [("distance", Wide(away))] : Array.Empty<(string, string)>(),
                                         .. Held(AccessBehaviours.SeatEntryOffWalkingGround), .. NotAssessedReason.ForABed(g.Scene.Seats.FirstOrDefault(x => x.Ref == seatRef) is { } lies && IsBed(lies))]);
         // the solids that stop the wider body on a way the narrower one takes, or that nothing of that kind was found there
         var beside = strictNow.Count == 0 || !Joins() ? [] : Towards().SelectMany(x => x).Distinct().Take(3).Select(Solid).ToList();

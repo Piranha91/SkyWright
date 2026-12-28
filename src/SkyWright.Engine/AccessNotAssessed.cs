@@ -218,7 +218,7 @@ public sealed record NotAssessedReason
         {
             // another form of the code, chosen by exactly the values it was given
             string[] beside = [HeldPart, "passed", "refused", AtUsePart];
-            bool bed = (HeadRoomForm.Any(dict.ContainsKey) || dict.ContainsKey("furniture") || dict.ContainsKey("floor") || dict.ContainsKey(AtUsePart)) && want.Overlaps(beside);
+            bool bed = (HeadRoomForm.Any(dict.ContainsKey) || dict.ContainsKey("furniture") || dict.ContainsKey("floor") || dict.ContainsKey(AtUsePart) || code == NotAssessedCode.EntryBandUnmeasured) && want.Overlaps(beside);
             form = OtherForms.GetValueOrDefault(code, []).Select(f => ((string, string)?)f).FirstOrDefault(f => PlaceholdersOf(f!.Value).SetEquals(bed ? dict.Keys.Except(beside) : dict.Keys));
             if (form is null)
                 throw new ArgumentException($"the not-assessed reason {code} needs {string.Join(", ", want.Order())}, and was given {string.Join(", ", dict.Keys)}");
@@ -511,7 +511,12 @@ public sealed record NotAssessedReason
             "Whether NPCs reach [it|them] depends on where the game sends an NPC to such a {furniture}.")],
         [NotAssessedCode.EntryBandUnmeasured] = [(
             "The nearest navmesh to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s], is {distance} units from [it|them].",
-            "Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding.")],
+            "Whether an NPC walks that far off its navmesh to lie down depends on the game's pathfinding."), (
+            // no distance is given: the navmesh is right there
+            "The navmesh runs up to the {side} entry of {target}.",
+            "Whether an NPC leaves it there to sit down depends on the game's pathfinding."), (
+            "The navmesh runs up to the {side} side of {target}, where an NPC gets into the [{furniture}|{furniture}s].",
+            "Whether an NPC leaves it there to lie down depends on the game's pathfinding.")],
     };
 
     /// <summary>The floor of a <see cref="NotAssessedCode.NpcGapUnmeasured"/> whose floor was read at every unit of the break.</summary>

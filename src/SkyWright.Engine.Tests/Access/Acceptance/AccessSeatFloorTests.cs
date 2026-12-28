@@ -12,7 +12,7 @@ public class AccessSeatFloorTests
     const float Upper = 512;
 
     /// <summary>The chair and the guest that goes to it. <paramref name="cut"/>: the chair's own floor has no navmesh in the 64 u squares round it, so the other floor's is nearer in plan.</summary>
-    static string Use(string id, float chairAt, float guestAt, bool otherFloor, bool otherFirst, bool cut, bool table, Cal cal = Cal.Test, bool words = false)
+    static string Use(string id, float chairAt, float guestAt, bool otherFloor, bool otherFirst, bool cut, bool table, Cal cal = Cal.Test, bool inFront = false)
     {
         using var s = new Scene("Sf" + id); var m = s.F.Master; var room = s.L(s.F.Room("Room"));
         RealShapes.Piece(s, room, "floor", [.. Flat(chairAt)]);   // the other floor is navmesh alone here: solid, it would hang over the start, which is a question of its own
@@ -27,8 +27,8 @@ public class AccessSeatFloorTests
         var chair = s.L(m.Place(room, s.F.Chair(), new Vector3(296, 200, chairAt), MathF.PI), "chair01"); s.Focus(chair);
         s.L(m.Actor(room, s.F.Npc("Guest", chair).Npc, new Vector3(72, 72, guestAt)), "guest");
         var rug = s.F.Plugin("Rug"); s.L(rug.Solid(room, new Vector3(440, 40, 0), new Vector3(16, 16, 16)), "crate");
+        if (inFront) s.L(rug.Solid(room, new Vector3(296, 140, chairAt), new Vector3(8, 8, 100)), "box in front");
         var u = NpcAccessCheck.Run(s.Input(cal, [m, rug]), new NpcAccessOptions { Table = table }).Uses.Single(x => s.InFocus(x.Use.Target) && x.Use.OriginOrPackage is not null);
-        if (words) return u.Outcome.Reason is { Code: NotAssessedCode.EntryBandUnmeasured } band ? band.Parts["distance"] : $"no entry distance: {u.Outcome.Reason?.Sentence}";
         return $"{u.Outcome.Kind} at {u.Outcome.Step}: " + string.Join(" | ", u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason).Select(r => r?.Code.ToString() ?? "no reason"));
     }
 
@@ -48,13 +48,14 @@ public class AccessSeatFloorTests
         Assert.Equal(alone, Use(id + "2", at, at, true, otherFirst, cut, table));
     }
 
-    /// <summary>The chair's own shape is asked at the chair's floor: asked at a floor over it, nothing of the chair stands there and its edge would be at the marker itself.</summary>
+    /// <summary>The chair's own shape is asked at the chair's floor: asked at a floor over it, nothing of the chair stands there and its edge would be at the marker itself.
+    /// The box stands where a body gets into the chair from its real edge, and clear of a body at the marker.</summary>
     [Theory]
     [InlineData(true, true)] [InlineData(true, false)] [InlineData(false, true)] [InlineData(false, false)]
     public void The_edge_of_a_seat_is_measured_at_its_own_floor(bool otherFirst, bool cut)
     {
         string id = $"e{(otherFirst ? "o" : "s")}{(cut ? "c" : "w")}", alone = Use(id + "1", 0, 0, false, false, cut, true, Cal.Shipped, true);
-        Assert.Matches("^[1-9][0-9]*$", alone);
+        Assert.Contains("NpcWallUnmeasured", alone, StringComparison.Ordinal);
         Assert.Equal(alone, Use(id + "2", 0, 0, true, otherFirst, cut, true, Cal.Shipped, true));
     }
 

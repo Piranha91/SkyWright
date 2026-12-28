@@ -2474,6 +2474,44 @@ public sealed partial class AccessNpcGround
         return there.Count == 0 ? null : _samples[there.MinBy(D)].P.Z;
     }
 
+    /// <summary>How far <paramref name="p"/> is in plan from the navmesh itself, of each triangle the part within <paramref name="window"/> of the
+    /// height <paramref name="at"/> (0: over it; null: there is none). The looked-at spots are up to half a square's diagonal farther.</summary>
+    public float? PlanDistance(Vector2 p, float at, float window)
+    {
+        float? best = null;
+        foreach (var n in _stored.Values)
+        {
+            // a slope is cut to the heights asked about before its nearest place is looked for: its nearest place can lie outside them and a place farther along it not
+            var part = Cut(Cut([n.A, n.B, n.C], 1, at - window), -1, -(at + window));
+            if (part.Count == 0) continue;
+            float d = float.MaxValue; bool left = true, right = true;
+            for (int i = 0; i < part.Count; i++)
+            {
+                Vector2 from = new(part[i].X, part[i].Y), along = new Vector2(part[(i + 1) % part.Count].X, part[(i + 1) % part.Count].Y) - from, to = p - from;
+                float l = along.LengthSquared(), t = l <= 1e-12f ? 0 : Math.Clamp(Vector2.Dot(to, along) / l, 0, 1), side = along.X * to.Y - along.Y * to.X;
+                d = MathF.Min(d, Vector2.Distance(to, along * t));
+                left &= side >= 0; right &= side <= 0;
+            }
+            // on the inner side of every edge the point is over it; on the line of all of them at once it is not
+            if (left != right) d = 0;
+            if (!(d >= best)) best = d;
+        }
+        return best;
+
+        // the part of a polygon where way * z is not under least
+        static List<Vector3> Cut(List<Vector3> of, float way, float least)
+        {
+            var kept = new List<Vector3>();
+            for (int i = 0; i < of.Count; i++)
+            {
+                Vector3 a = of[i], b = of[(i + 1) % of.Count]; float ha = way * a.Z - least, hb = way * b.Z - least;
+                if (ha >= 0) kept.Add(a);
+                if (ha >= 0 != hb >= 0) kept.Add(Vector3.Lerp(a, b, ha / (ha - hb)));
+            }
+            return kept;
+        }
+    }
+
     /// <summary>The height of the walking ground nearest a point in plan (0: the room has none).</summary>
     public float NearestHeight(Vector2 p)
     {
