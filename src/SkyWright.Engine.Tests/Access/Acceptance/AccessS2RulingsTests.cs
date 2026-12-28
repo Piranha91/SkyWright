@@ -395,7 +395,7 @@ public class AccessS2RulingsTests
     [Fact]
     public void An_earlier_results_rows_are_answered_still_blocks_no_longer_present_and_not_assessed_with_the_reason()
     {
-        var (s, chairs, _, m, plugins, fix) = Alcoves("Ar9");
+        var (s, chairs, boxes, m, plugins, fix) = Alcoves("Ar9");
         using var _s = s;
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, [m, .. plugins]));
         Assert.Empty(before.BaseAnswers);
@@ -404,6 +404,12 @@ public class AccessS2RulingsTests
         Assert.Equal("boxA: Cleared, WorksAgain", Say(chairs[0]));
         Assert.Equal("boxB: StillBlocks, StillOutOfReach, with a reason", Say(chairs[1]));
         Assert.Equal("boxC: Cleared, NotMeasured, with a reason", Say(chairs[2]));
-        Assert.Equal("boxD: StillBlocks, StillOutOfReach, with a reason", Say(chairs[3]));
+        // taking box D out alone is only likely to open the way: box B stands on a short way to chair D. With box B out as well it is proved.
+        Assert.Equal("boxD: NotMeasured, StillOutOfReach, with a reason", Say(chairs[3]));
+        var ofD = Assert.Single(after.BaseAnswers, a => a.Use.Target == chairs[3].Key.ToString());
+        Assert.StartsWith("It is not shown to block: ", ofD.Status!.CauseWhy);
+        Assert.Contains($"({boxes[1].Key}) stands on a short way over the navmesh to ", ofD.Status.CauseWhy);
+        var d = Assert.Single(after.Uses, u => u.Use.Target == chairs[3].Key.ToString());
+        Assert.Equal(["Likely: boxD", "Proved: boxB + boxD"], d.Repairs.Select(r => $"{r.Strength}: {string.Join(" + ", r.Units.Select(u => s.Sub(u.Cause)).Order(StringComparer.Ordinal))}").Order(StringComparer.Ordinal));
     }
 }
