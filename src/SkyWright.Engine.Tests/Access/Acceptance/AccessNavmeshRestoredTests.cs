@@ -112,7 +112,7 @@ public class AccessNavmeshRestoredTests
     }
 
     /// <summary>The hall with the strip cut out, then with a plugin after it that holds the hall's navmesh in this shape (the master's where none is given) and the crate. The plugin is whole before the first scan: the fixture writes the folder once.</summary>
-    static (string Join, string Later, string Chair20, string Fix) InHall(Func<Scene, NavShape>? shape = null, Func<AccessCheckResult, AccessCheckResult>? earlier = null)
+    static (string Join, string Later, string Chair20, string Fix, string Own) InHall(Func<Scene, NavShape>? shape = null, Func<AccessCheckResult, AccessCheckResult>? earlier = null)
     {
         var (s, hall, chairs, strip) = StrandedHall.Build(); using var _s = s;
         var fix = s.F.Plugin("Fix", s.F.Master, strip);
@@ -120,10 +120,10 @@ public class AccessNavmeshRestoredTests
         fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-48, -8, 0), new Vector3(48, 8, 128))), new Vector3(1664, 296, 0));
         var before = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip])); before = earlier?.Invoke(before) ?? before;
         var later = NpcAccessCheck.Run(s.Input(Cal.Test, [s.F.Master, strip, fix], baseResult: before) with { FixPlugins = [fix.FileName] });
-        return (JoinOf(before), AccessJson.Write(later), chairs[19].Key.ToString(), fix.FileName);
+        return (JoinOf(before), AccessJson.Write(later), chairs[19].Key.ToString(), fix.FileName, AccessJson.Write(before));
     }
 
-    static readonly Lazy<(string Join, string Later, string Chair20, string Fix)> Restored = new(() => InHall());
+    static readonly Lazy<(string Join, string Later, string Chair20, string Fix, string Own)> Restored = new(() => InHall());
 
     static (WarningRecheck Warning, RowStatus Chair20, AccessRecheckResult All) Case24(string join, string later)
     {
@@ -152,7 +152,7 @@ public class AccessNavmeshRestoredTests
     [InlineData("a link severed")] [InlineData("a link made one-way")] [InlineData("a door at another triangle")]
     public void Another_navmesh_than_the_one_before_is_not_put_back(string what)
     {
-        var (join, later, chair20, fix) = InHall(s => what switch
+        var (join, later, chair20, fix, _) = InHall(s => what switch
         {
             "a link severed" => Cut(s.HallNavWithDoor(), both: true),
             "a link made one-way" => Cut(s.HallNavWithDoor(), both: false),
@@ -207,13 +207,24 @@ public class AccessNavmeshRestoredTests
     public void An_earlier_result_without_the_state_earns_nothing_and_its_file_is_read_as_it_was()
     {
         Assert.Equal(4, AccessJoinFile.SchemaVersion);
-        var (join, later, chair20, fix) = InHall(earlier: r => r with { Uses = [.. r.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(x => x with { NavmeshesBefore = null })] })] });
+        var (join, later, chair20, fix, _) = InHall(earlier: r => r with { Uses = [.. r.Uses.Select(u => u with { Repairs = [.. u.Repairs.Select(x => x with { NavmeshesBefore = null })] })] });
         join = Edited(join, o => { foreach (var r in Rows(o)) r.Remove("navmeshesBefore"); });
         Assert.DoesNotContain("navmeshesBefore", join, StringComparison.Ordinal);
         var r = Recheck(join, later, [fix]).Recheck; var chair = Assert.Single(r.Rows, x => x.Key.Contains(chair20, StringComparison.OrdinalIgnoreCase)).Value;
         Assert.Equal((false, 19, 0, 1), Counts(Assert.Single(r.Warnings)));
         Assert.Equal(CauseStatus.NotMeasured, chair.Cause);
         Assert.Contains("The earlier scan did not keep the navmesh as it was before the edit, so nothing shows whether it was put back.", chair.CauseWhy);
+    }
+
+    /// <summary>The states of one row lost from a joined file, all of them, though the check's own result beside it has them: the file is not the one that result gives.</summary>
+    [Fact]
+    public void A_joined_file_that_lost_a_rows_states_does_not_agree_with_the_checks_own_result()
+    {
+        var own = Restored.Value.Own; var npc = File(Npcs().Build()) with { ResultText = own };
+        var remade = AccessJoinStep.Make(npc, NoPlayer, [], AccessWordsTests.Names);
+        string? Said(string join) => AccessJoinCheck.Disagreement(join, remade, new Dictionary<AccessCheckKind, string?> { [npc.Kind] = own }, AccessWordsTests.Names, AccessWriter.Same);
+        string lost = Edited(Restored.Value.Join, o => Assert.True(Rows(o).First().Remove("navmeshesBefore")));
+        Assert.Equal((null, "the joined file, join, rows 1 lacks the property navmeshesBefore"), (Said(Restored.Value.Join), Said(lost)));
     }
 
     [Theory]
