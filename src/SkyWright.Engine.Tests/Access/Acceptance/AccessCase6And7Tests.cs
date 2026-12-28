@@ -185,9 +185,11 @@ public class AccessCase6AlternativesTests
         var run = s.Run(half, Cal.Test, [s.F.Master, close, bridge, block]);
         s.Check(half, new Expect().Warnings(1)
                  .Finding($"finding Alternatives [blocking box by {block.FileName}] or likely [closing box by {close.FileName}] npc 1 player 1")   // after output (turn 20): with the closing box alone gone the blocking box stands on a short way
-                 .Npc(1, (1, Lost(Step.WalkingGroundAtUsePoint) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none"))
+                 .Npc(1, (1, Lost(Step.OnTheWay) + "; repairs: [blocking box] Proved or [closing box] Likely; needed: none"))
                  .Player(1, (1, Lost(Step.StanceReached) + "; repairs: [blocking box] Proved or [closing box] Proved; needed: none")),
                 run, Show.Warnings | Show.Uses | Show.Repairs);
+        // why the closing box is only likely: with it alone gone the blocking box stands on a short way, and whether NPCs walk round it is not measured
+        Assert.Equal(NotAssessedCode.NpcWayRoundUnmeasured, run.Npc!.Uses.Single(u => s.InFocus(u.Use.Target)).Repairs.Single(x => x.Strength == RepairStrength.Likely).Unknown?.Code);
     }
 }
 
