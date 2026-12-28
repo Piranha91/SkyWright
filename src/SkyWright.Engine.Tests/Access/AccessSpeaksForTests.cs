@@ -135,12 +135,13 @@ public class AccessSpeaksForTests
         Assert.EndsWith("NPCs who come through a door and whom no record names are not claimed.", s.Text);
         Assert.DoesNotContain(s.Actors, a => a.Actor == gone.Key.ToString() || a.Actor == dan.Key.ToString());
 
-        // a faction owner is not read, with one sentence naming the faction
+        // a faction owner is one entry; this one is known to have nobody in it, so nothing about it is unread
         var g = Of(guildChair);
-        var fo = Assert.Single(g.NotRead, a => a.Actor == "-");
+        Assert.DoesNotContain(g.NotRead, a => a.Actor == "-");
+        var fo = Assert.Single(g.Actors, a => a.Actor == "-");
         Assert.Equal("owner of the target", fo.Tie);
         Assert.Equal($"the faction SfGuild ({guild.FormKey})", fo.Name);
-        Assert.Equal($"SfChair ({guildChair.Key}) is owned by the faction SfGuild ({guild.FormKey}), whose members the reader does not list, so whom this use speaks for among them is not read.", fo.NotReadWhy);
+        Assert.Null(fo.NotReadWhy); Assert.NotNull(fo.Members); Assert.Empty(fo.Members.Bodies); Assert.Null(fo.Members.Gap);
         Assert.Equal(new[] { ann, goat, dummy, bandit, corpse }.Select(a => a.Key.ToString()).Order(StringComparer.Ordinal), g.Actors.Where(a => a.Actor != "-").Select(a => a.Actor));
 
         // the player's use and the use named for one actor speak for no list

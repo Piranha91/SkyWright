@@ -415,7 +415,9 @@ public sealed record NotAssessedReason
     static readonly string[] HeadRoomLink = ["approach", "edge", "link", "only"];
     /// <summary>With them, the part that says a faction owns the target: a faction has no body, so what is not known is which NPC comes to use it.</summary>
     static readonly string[] HeadRoomForm = [.. HeadRoomLink, "members"];
-    public static readonly (string, string) MembersNotListed = ("members", "this check does not list its members");
+    public static readonly (string, string) MembersNotListed = ("members", "SkyWright didn't read any of its members");
+    /// <summary>Before what keeps the members from being known: the height is enough for the tallest playable adult.</summary>
+    public const string EnoughForAdults = "that is enough room for any playable adult of default height, but ";
     /// <summary>The object hangs over a step that leads on to the target, but every way past it also needs something besides head room.</summary>
     public static readonly (string, string) OnOneApproach = ("approach", "one possible approach");
     /// <summary>The object hangs where the walk ended, and no way from there to the target was found.</summary>
@@ -1371,6 +1373,8 @@ public static class AccessSentences
 {
     /// <summary>The pace an NPC access result speaks for, said once per result (plan 13.111 ruling 4).</summary>
     public const string NpcPace = "These results are for NPCs at a walk; nothing is said here for an NPC that runs.";
+    /// <summary>Whom head room was asked for where a faction owns the object, said once per result.</summary>
+    public const string FactionMembers = "For an object a faction owns, head room was checked against the faction members the plugins name, including any NPC a quest can add; a script or a distribution file (such as SPID's) can add others, which SkyWright does not read.";
 
     /// <summary>What is said beside an outcome for something no NPC placed in the room, no owner and no package is tied to.</summary>
     public static AccessSentence NoNpcTied(string target) => new(

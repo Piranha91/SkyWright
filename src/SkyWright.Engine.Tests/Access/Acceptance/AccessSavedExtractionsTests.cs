@@ -755,7 +755,7 @@ public class AccessSavedExtractionsTests
         var a = AccessOrderRead.Extract(mod, m.FileName, scope);
         var b = AccessOrderRead.Extract(mod, m.FileName, scope);
         // b differs from a by one owner more, so a reader can tell the two whole files apart
-        b.Owners.Add((new FormKey(ModKey.FromFileName(m.FileName), 0xABC), new FormKey(ModKey.FromFileName(m.FileName), 0xABD)));
+        b.Owners.Add((new FormKey(ModKey.FromFileName(m.FileName), 0xABC), new FormKey(ModKey.FromFileName(m.FileName), 0xABD), null));
         static int OwnersOf(AccessOrderRead.PluginExtract e) => e.Owners.Count;
         int na = OwnersOf(a), nb = OwnersOf(b);
         var store = Store(StoreDir());

@@ -563,7 +563,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var named = Arm(AccessArms.Combined).View;
         var here = Judged(c);
         return r with { TargetName = PlainName(named), PlaceName = named?.Place(c.Cell) is { } place && place != c.Cell ? place : null,
-                        SpeaksFor = here?.Count(a => a.KnownNpc && !Unjudged(a)), SpeaksForNotRead = here?.Count(a => !a.KnownNpc && a.Possible is null && !Unjudged(a)), SpeaksForPossible = here?.Count(a => a.Possible is not null) is > 0 and var listed ? listed : null, NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged + Apart(AccessSpokenForKind.Creature),
+                        SpeaksFor = here?.Count(a => a.KnownNpc && !Unjudged(a)), SpeaksForNotRead = here?.Count(a => !a.KnownNpc && a.Possible is null && a.Members is not { Gap: null } && !Unjudged(a)), FactionMembersRead = here?.Any(a => a.Members is { Gap: null }) == true ? true : null, SpeaksForPossible = here?.Count(a => a.Possible is not null) is > 0 and var listed ? listed : null, NotTraced = [.. elsewhere.Select(a => a.Actor.ToString())], CreaturesNotJudged = c.CreaturesNotJudged + Apart(AccessSpokenForKind.Creature),
                         MannequinsNotJudged = c.MannequinsNotJudged + Apart(AccessSpokenForKind.Mannequin), DeadNotJudged = c.DeadNotJudged + (here?.Count(a => a.StartsDead) ?? 0) };
 
         // one the use is named for whose own records say it is no person or is dead: counted as such, and never as an NPC or as one not read
@@ -1070,7 +1070,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         if (cell is not null && NoPerson(c, actors) is { } what && view.CellOf(actors![0].Actor) is not null) return new(null, null, null) { NoPerson = what, Named = actors[0].Name };
         if (cell is not null && PresenceUnread(view, c, actors) is { } mayBe) return new(null, null, null) { Unread = mayBe };
         _head = AccessNpcBody.HeadRoomSpeaksFor(_cal, actors, view.PlayableHeights);
-        _walkers = actors is { Count: > 0 } ? Names([.. actors.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(n => new AccessOpenFor(n))]) : null;
+        // a faction whose members are known asks for room only: it is never whom a way is said to be for
+        var walkers = actors?.Where(a => a.Members is not { Gap: null }).ToList();
+        _walkers = walkers is { Count: > 0 } ? Names([.. walkers.Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(n => new AccessOpenFor(n))]) : null;
         var h = AccessNpcWalker.Of(_cal, actors, _head) with { HeadRoomAside = headRoomAside };
         // the room's own starts are the NPCs the order read lists for the use; one it leaves out (a creature, a mannequin) is no start
         _starters = AccessActors.IsToken(use.ActorOrClass) && actors is not null ? actors.Select(a => a.Actor).ToHashSet() : null;
@@ -2374,7 +2376,10 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         (string, string)[] lies = by switch
         { AccessNpcGround.HeadRoomChoice.LeadsOn => [NotAssessedReason.OnOneApproach], AccessNpcGround.HeadRoomChoice.NoRouteShown => [NotAssessedReason.AtTheEdge], AccessNpcGround.HeadRoomChoice.AtStart => unshown!, _ => [] };
         (string, string)[] whose = code == NotAssessedCode.NpcNoneTiedToUse ? [] : code == NotAssessedCode.NpcDefaultHeightMissing ? [("unread", _head.DefaultsMissing!)] : code == NotAssessedCode.NpcHeadRoomUnmeasured && _head.OpenCode is not null && _head.TallerThanMeasured is { } tall ? AccessHeightInference.Apart(tall.Scale, _head.TallestMeasured) is var (its, most) ? [("actor", tall.Name.Name), ("scale", its), ("tallest", most)] : []
-            : code == NotAssessedCode.NpcListUnread ? [("actor", _head.Outside!.Name), ("why", _head.Outside.ListNotRead!.TrimEnd('.'))] : owner is null ? [("actor", who)] : npcs.Count == 0 ? [("actor", owner), (NotAssessedReason.OwnerPart, owner), NotAssessedReason.MembersNotListed] : [("actor", Names(npcs)), ("faction", owner), (NotAssessedReason.OwnerPart, owner), NotAssessedReason.MembersNotListed];
+            : code == NotAssessedCode.NpcListUnread ? [("actor", _head.Outside!.Name), ("why", _head.Outside.ListNotRead!.TrimEnd('.'))] : owner is null ? [("actor", who)] : npcs.Count == 0 ? [("actor", owner), (NotAssessedReason.OwnerPart, owner), Members()] : [("actor", Names(npcs)), ("faction", owner), (NotAssessedReason.OwnerPart, owner), Members()];
+        // what keeps the members from being known, after what the height is enough for
+        (string, string) Members() => (NotAssessedReason.MembersNotListed.Item1, (_head.Tallest is { } t && (t.Verdict.Band.StrictInclusive ? at.Height >= t.Verdict.Band.Strict : at.Height > t.Verdict.Band.Strict) ? NotAssessedReason.EnoughForAdults : "")
+            + (_head.FactionGap ?? NotAssessedReason.MembersNotListed.Item2));
         return NotAssessedReason.Of(code, [("object", view.Name(o.Key)), ("mod", o.Plugin), ("height", at.Height.ToString("R", CultureInfo.InvariantCulture)), ("target", target), (NotAssessedReason.ChosenPart, by.ToString()), .. whose, .. lies,
                                            .. NotAssessedReason.HeldOpen(_head.Band)]);
     }

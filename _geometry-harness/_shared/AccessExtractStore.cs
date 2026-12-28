@@ -63,6 +63,7 @@ public sealed partial class AccessOrderRead
                     b.Write((byte)1); Key(n.Key); Keys(n.Packages);
                     PlacementCodec.WriteStr(b, n.Traits.EditorId); Key(n.Traits.Race); Key(n.Traits.Template);
                     b.Write(n.Traits.TemplateTraits); b.Write(n.Traits.Female); b.Write(n.Traits.Height); b.Write(n.Traits.Deleted);
+                    b.Write(n.Traits.TemplateFactions); b.Write(n.Traits.Factions.Count); foreach (var (f, rank) in n.Traits.Factions) { Key(f); b.Write(rank); }
                     break;
                 case RaceRecord r:
                     b.Write((byte)2); Key(r.Key); PlacementCodec.WriteStr(b, r.EditorId); b.Write(r.Male); b.Write(r.Female); b.Write(r.Deleted); Keys(r.Keywords); b.Write(r.Child); b.Write(r.Playable);
@@ -71,9 +72,10 @@ public sealed partial class AccessOrderRead
                 case PackageRecord pk: b.Write((byte)4); Key(pk.Key); PlacementCodec.WriteStr(b, pk.EditorId); Keys(pk.Targets); break;
                 case AliasRecord a:
                     b.Write((byte)5); Key(a.Quest); b.Write(a.Id); PlacementCodec.WriteStr(b, a.QuestEditorId); b.Write(a.Name);
-                    Key(a.Forced); Key(a.Unique); Keys(a.Packages);
+                    Key(a.Forced); Key(a.Unique); Keys(a.Packages); Keys(a.Factions);
                     break;
-                case FactionRecord f: b.Write((byte)6); Key(f.Key); PlacementCodec.WriteStr(b, f.EditorId); break;
+                case FactionRecord f: b.Write((byte)6); Key(f.Key); PlacementCodec.WriteStr(b, f.EditorId); b.Write(f.Deleted); break;
+                case QuestRecord q: b.Write((byte)8); Key(q.Key); b.Write(q.Deleted); break;
                 case NpcKeywordRecord k: b.Write((byte)7); Key(k.Key); break;
                 default: throw new InvalidDataException($"An extraction of {e.Name} holds a record of a kind the saved file does not know ({rec.GetType().Name}).");
             }
@@ -84,7 +86,7 @@ public sealed partial class AccessOrderRead
         b.Write(e.Locks.Count);
         foreach (var (r, lk, level) in e.Locks) { Key(r); b.Write(lk.Level); Key(lk.Key); b.Write(lk.Leveled); b.Write(level); }
         b.Write(e.Owners.Count);
-        foreach (var (r, owner) in e.Owners) { Key(r); Key(owner); }
+        foreach (var (r, owner, rank) in e.Owners) { Key(r); Key(owner); b.Write(rank is not null); b.Write(rank ?? 0); }
         b.Flush();
 
         w.Write(e.Name);
@@ -118,6 +120,7 @@ public sealed partial class AccessOrderRead
         List<FormKey?> NKeys() { int n = Count(rd); var l = new List<FormKey?>(n); for (int i = 0; i < n; i++) l.Add(NKey()); return l; }
         Vector3 Vec() => new(rd.ReadSingle(), rd.ReadSingle(), rd.ReadSingle());
 
+        List<(FormKey, sbyte)> Ranks() { int n = Count(rd); var l = new List<(FormKey, sbyte)>(n); for (int i = 0; i < n; i++) l.Add((Key(), rd.ReadSByte())); return l; }
         int nm = Count(rd); var masters = new List<string>(nm); for (int i = 0; i < nm; i++) masters.Add(rd.ReadString());
         var e = new PluginExtract { Name = name, Scope = scope, Masters = masters, Reopen = reopen };
         int nb = Count(rd);
@@ -134,12 +137,13 @@ public sealed partial class AccessOrderRead
         for (int i = 0; i < nr; i++)
             e.Records.Add(rd.ReadByte() switch
             {
-                1 => new NpcRecord(Key(), Keys(), new NpcTraits(PlacementCodec.ReadStr(rd), Key(), NKey(), rd.ReadBoolean(), rd.ReadBoolean(), rd.ReadSingle(), rd.ReadBoolean())),
+                1 => new NpcRecord(Key(), Keys(), new NpcTraits(PlacementCodec.ReadStr(rd), Key(), NKey(), rd.ReadBoolean(), rd.ReadBoolean(), rd.ReadSingle(), rd.ReadBoolean(), rd.ReadBoolean(), Ranks())),
                 2 => new RaceRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadSingle(), rd.ReadSingle(), rd.ReadBoolean(), Keys(), rd.ReadBoolean(), rd.ReadBoolean()),
                 3 => new LeveledNpcRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadBoolean(), NKeys()),
                 4 => new PackageRecord(Key(), PlacementCodec.ReadStr(rd), Keys()),
-                5 => new AliasRecord(Key(), rd.ReadUInt32(), PlacementCodec.ReadStr(rd), rd.ReadString(), NKey(), NKey(), Keys()),
-                6 => new FactionRecord(Key(), PlacementCodec.ReadStr(rd)),
+                5 => new AliasRecord(Key(), rd.ReadUInt32(), PlacementCodec.ReadStr(rd), rd.ReadString(), NKey(), NKey(), Keys(), Keys()),
+                6 => new FactionRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadBoolean()),
+                8 => new QuestRecord(Key(), rd.ReadBoolean()),
                 7 => new NpcKeywordRecord(Key()),
                 var t => throw new InvalidDataException($"a record of an unknown kind ({t})"),
             });
@@ -150,7 +154,7 @@ public sealed partial class AccessOrderRead
         int nl = Count(rd);
         for (int i = 0; i < nl; i++) e.Locks.Add((Key(), new AccessLockRecord(rd.ReadInt32(), NKey(), rd.ReadBoolean()), rd.ReadString()));
         int no = Count(rd);
-        for (int i = 0; i < no; i++) e.Owners.Add((Key(), Key()));
+        for (int i = 0; i < no; i++) { var (r, owner, asks, rank) = (Key(), Key(), rd.ReadBoolean(), rd.ReadInt32()); e.Owners.Add((r, owner, asks ? rank : null)); }
         if (rd.BaseStream.Position != rd.BaseStream.Length) throw new InvalidDataException("bytes are left after its content");
         var held = cells();
         if (held.Count != nc) throw new InvalidDataException($"it was made of {nc:N0} cells and the prepared plugin holds {held.Count:N0}");
@@ -244,7 +248,7 @@ public sealed record AccessExtractMiss(string Plugin, string Why);
 public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 3;   // 2: without the cells, which the world read holds; 3: whether a race is playable
+    const int Format = 4;   // 2: without the cells, which the world read holds; 3: whether a race is playable; 4: who is in a faction, and the rank an owned object asks for
 
     public string Folder { get; } = Path.GetFullPath(folder);
     public AccessPluginCells Cells => cells;

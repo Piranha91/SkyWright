@@ -93,12 +93,20 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // plan 13.90 (2): the claim is for an NPC at a walk; an end whose trials were at another pace (or whose pace was not
         // recorded) is open for it. A row the lab's rule does not govern (a test file's) has no trials to carry a pace
         var pace = cal.Entry(id).UnderLabRule ? AccessPace.Walk : (AccessPace?)null;
-        AccessVerdictBand? band = null;
+        AccessVerdictBand? band = null, owners = null;
         // every NPC of the use is judged for itself; the reason names each one it stays open for
         var outside = new List<(AccessUseActor Who, NotAssessedCode Code, AccessVerdictBand Band, AccessOpenFor Name)>(); var ofList = new Dictionary<string, List<AccessPossibleBody>>(StringComparer.Ordinal);
         foreach (var a in actors)
         {
             if (a.ListNotRead is not null) { outside.Add((a, NotAssessedCode.NpcListUnread, open, new(a.Name))); continue; }
+            // the members of a faction that owns the target ask for room, and are no evidence of a stop
+            if (a.Members is { Gap: null } its)
+            {
+                foreach (var m in its.Bodies)
+                    if (cal.Entry(id).AppliesTo is { Actors.Count: > 0 } row && !row.Actors.Any(x => x.Matches(m.Walking!))) outside.Add((m, NotAssessedCode.NpcHeadRoomUnmeasured, open, new(m.Name)));
+                    else owners = cal.ForScope(id, new AccessScopeClaim(m.Walking!, Pace: pace)) is var needs && owners is null ? needs : Both(owners!, needs);
+                continue;
+            }
             // where a list picks the NPC, every body it can pick is asked about: the way is settled only where all of them settle it alike
             var unmeasured = new List<AccessPossibleBody>(); AccessVerdictBand? first = null; bool unread = false;
             foreach (var one in a.Possible?.Bodies ?? [new AccessPossibleBody(a, [0])])
@@ -110,13 +118,18 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
                 band = band is null ? mine : Both(band, mine);
             }
             if (unread) outside.Add((a, NotAssessedCode.NpcHeightUnread, open, new(a.Name) { Faction = a.Faction }));
-            else if (unmeasured.Count > 0 && a.Possible is { } its && !ofList.TryAdd(its.List, unmeasured)) ofList[its.List].AddRange(unmeasured);
+            else if (unmeasured.Count > 0 && a.Possible is { } listed && !ofList.TryAdd(listed.List, unmeasured)) ofList[listed.List].AddRange(unmeasured);
             else if (unmeasured.Count > 0) outside.Add((a, NotAssessedCode.NpcHeadRoomUnmeasured, first!, a.Possible is { } p ? new(p.List, 0, p.Npcs) : new(a.Name)));
         }
         // lists known to be empty put nobody there
+        if (outside.Count == 0 && owners is not null)
+        {
+            var needs = band is null ? owners.Band : Both(band, owners).Band;
+            return new(new(new AccessBand(band?.Band.Generous, band?.Band.GenerousInclusive ?? false, needs.Strict, needs.StrictInclusive), band?.GenerousHeldOpen, band?.StrictHeldOpen ?? owners.StrictHeldOpen), null, null);
+        }
         if (outside.Count == 0) return band is null ? new(open, null, NotAssessedCode.NpcNoneTiedToUse) : new(band, null, null);
         var at = outside[0];
-        return new(at.Band, at.Who, at.Code) { OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Who.Possible is { } p && o.Name.All > 0 ? OfList(p, ofList[p.List]) : o.Name).Distinct()] };
+        return new(at.Band, at.Who, at.Code) { FactionGap = actors.FirstOrDefault(a => a.Members?.Gap is not null)?.Members!.Gap, OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Who.Possible is { } p && o.Name.All > 0 ? OfList(p, ofList[p.List]) : o.Name).Distinct()] };
     }
 
     // a list placed twice, at two scales, is one list: an NPC of it is open where either placement leaves it open
@@ -183,7 +196,8 @@ public sealed record AccessNpcWalker(AccessBand? HeadRoom, bool StandardBody = f
 
     public static AccessNpcWalker Of(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors, AccessHeadRoomScope head)
     {
-        actors = actors?.SelectMany(a => a.Each).ToList();
+        // the members of a faction that owns the target are not whom the walk is for
+        actors = actors?.Where(a => a.Members is not { Gap: null }).SelectMany(a => a.Each).ToList();
         bool All(Func<AccessActorScope, bool> is_) => actors is { Count: > 0 } && actors.All(a => a.Tie == AccessActorTie.Named && a.Walking is { } body && is_(body));
         var measured = cal.Entry(AccessBehaviours.NpcHeadRoom).AppliesTo?.Actors ?? [];
         return new(head.Code is null ? head.Band.Band : null, All(b => AccessNpcBody.Standard.Matches(b)), All(b => measured.Any(m => m.Matches(b))))
@@ -209,6 +223,8 @@ public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor?
     /// <summary>For a use judged by height: what each body of its NPCs needs, the tallest playable adult beside them, and which of them decides.</summary>
     internal IReadOnlyList<AccessHeadRoomNeed> Needs { get; init; } = [];
     internal AccessHeadRoomNeed? Tallest { get; init; }
+    /// <summary>What keeps the members of a faction that owns the target from all being known, as a clause (null: nothing, or they were not read at all).</summary>
+    internal string? FactionGap { get; init; }
     public AccessHeadRoomBasis? Basis { get; init; }
 
     /// <summary>For a use judged by height: the reason an underside between its two ends is given. It stands beside <see cref="Code"/>, which is null where at least one end is known.</summary>

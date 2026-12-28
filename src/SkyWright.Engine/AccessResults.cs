@@ -159,6 +159,9 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// faction's members, a presence not read). Null beside a <see cref="SpeaksFor"/> of an earlier version, which counted them as NPCs.</summary>
     public int? SpeaksForNotRead { get; init; }
 
+    /// <summary>True where a faction owns the target and its members were read, so that head room was asked for their bodies too. Null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public bool? FactionMembersRead { get; init; }
+
     /// <summary>How many further actors a levelled list picks, every NPC it can pick asked about. Null: none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? SpeaksForPossible { get; init; }
 
@@ -343,6 +346,10 @@ public sealed record AccessCheckResult(AccessCheckKind Kind, bool Implemented, A
     /// <summary>The pace the whole result speaks for, in one sentence, said once (plan 13.111 ruling 4); a single use repeats it
     /// only where head room decided it. Null: the result makes no claim about pace.</summary>
     public string? PaceClaim { get; init; }
+
+    /// <summary>What the answers for objects a faction owns rest on, said once for the whole result. Null where none does: no such object, its members not all known, or a use left open before its head room decided anything.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? FactionClaim => Uses.Any(u => u.FactionMembersRead == true && (u.Outcome.Kind != AccessOutcomeKind.NotAssessed || u.Outcome.Reason?.Code == NotAssessedCode.NpcHeadRoomUnmeasured)) ? AccessSentences.FactionMembers : null;
 
     /// <summary>Earlier setups built and cause searches run (plan 13.2).</summary>
     public AccessWork Work { get; init; } = new(0, 0);
