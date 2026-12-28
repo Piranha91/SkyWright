@@ -32,13 +32,24 @@ public static class AccessObjects
 
     /// <summary>The interactions of one earlier warning at a recheck, or of none (null), each with its line. One interaction that says the same for two changes is listed once; two that read the same are two lines, and so is every one whose record does not say which interaction it is.</summary>
     public static IReadOnlyList<string> Rechecked(AccessRecheckResult r, string? finding, AccessNames names) =>
-        r.Members.Where(m => finding is null ? r.Warnings.All(w => w.FindingId != m.FindingId) : m.FindingId == finding)
+        Answered(r).Where(m => finding is null ? r.Warnings.All(w => w.FindingId != m.FindingId) : m.FindingId == finding)
             .Select((m, i) => (At: i, Use: AccessIdentity.UseOf(m.Identity), Words: Rechecked(m, names))).GroupBy(x => x.Use ?? "", AccessIdentity.Same)
             // one interaction may say two things for its two changes; the case of a plugin's name is no difference
             .SelectMany(g => g.Key.Length == 0 ? g : g.DistinctBy(x => x.Words, StringComparer.OrdinalIgnoreCase)).OrderBy(x => x.At).Select(x => x.Words).ToList();
 
+    /// <summary>The interactions a recheck answers. Where a check's comparison was refused because the two scans were not made alike, its interactions have no answer: the reason is said once (<see cref="NotCompared"/>), not beside each of them. What a check that was compared left open keeps its own reason.</summary>
+    public static IReadOnlyList<AccessMemberRecheck> Answered(AccessRecheckResult r) =>
+        r.Refusal is null ? r.Members : r.Members.Where(m => r.NotCompared?.Any(k => m.Identity.StartsWith(AccessKinds.Of(k) + "|", StringComparison.Ordinal)) != true).ToList();
+
+    /// <summary>The earlier warnings that hold such an interaction, or every one where nothing was refused.</summary>
+    public static IReadOnlyList<WarningRecheck> AnsweredWarnings(AccessRecheckResult r) =>
+        r.Refusal is null ? r.Warnings : r.Warnings.Where(w => Answered(r).Any(m => m.FindingId == w.FindingId)).ToList();
+
+    /// <summary>Why a recheck compared nothing, or not both checks, or null.</summary>
+    public static string? NotCompared(AccessRecheckResult r) => r.Refusal is not { } why ? null : Answered(r).Count == 0 ? $"{AccessJoinFile.NoneCompared} {why.Text}" : why.Text;
+
     /// <summary>What stands over a recheck that holds lines whose record does not say which interaction they are about, or null.</summary>
-    public static string? WithoutIdentity(AccessRecheckResult r) => r.Members.Any(m => AccessIdentity.UseOf(m.Identity) is null)
+    public static string? WithoutIdentity(AccessRecheckResult r) => Answered(r).Any(m => AccessIdentity.UseOf(m.Identity) is null)
         ? "This recheck was saved without a full record of which interaction some of its lines are about, so each of those has its own line here, and two of them may be about the same interaction." : null;
 
     /// <summary>What a recheck says where the earlier scan had neither a warning nor a lost interaction, so that a comparison that was made is never silent. Null: it had one, or was not compared.</summary>

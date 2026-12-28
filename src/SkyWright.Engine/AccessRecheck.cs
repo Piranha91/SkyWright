@@ -97,8 +97,11 @@ public static class AccessRecheck
 
         var warnings = before.Warnings.Select(f => Warning(f, before.Rows, rows, members, words, sayWho, u => (afterUses.GetValueOrDefault(u), repairs.GetValueOrDefault(u)),
             k => afterResults.FirstOrDefault(r => r.Kind == k)?.SwitchesNotRead ?? [])).ToList();
-        return new AccessRecheckResult(rows, warnings) { Refusal = refusal, FixPlugins = fixPlugins ?? [], Members = before.Rows.Select(r => members[r.Identity]).ToList(), Unanswered = unanswered };
+        return new AccessRecheckResult(rows, warnings) { Refusal = refusal, NotCompared = refusal is null ? null : Unused(npc, player), FixPlugins = fixPlugins ?? [], Members = before.Rows.Select(r => members[r.Identity]).ToList(), Unanswered = unanswered };
     }
+
+    /// <summary>The checks that gave a comparison no later result.</summary>
+    internal static IReadOnlyList<AccessCheckKind> Unused(AccessCheckResult? npc, AccessCheckResult? player) => [.. npc is null ? new[] { AccessCheckKind.NpcAccess } : [], .. player is null ? new[] { AccessCheckKind.PlayerAccess } : []];
 
     /// <summary>A check's own answer; "no longer present" without its proof is not measured.</summary>
     static RowStatus Proved(AccessRow row, RowStatus s) =>

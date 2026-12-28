@@ -170,6 +170,18 @@ public static partial class SelfTestFinalize
             return AskedFor(first, opened, $"The earlier scan in {first} changed after you opened it. No NPC warnings were compared or marked fixed. Open those results again, then start a new scan.");
         }));
 
+        // the earlier result is this version's with another model's name on it
+        Case("access earlier: an earlier scan whose access was measured in another way is not answered, and the results say why", () =>
+        {
+            const string Model = AccessConfigurationIdentity.CurrentModelVersion;
+            return AccessBundle(ka, first => AccessBundle(ka, dir =>
+            {
+                var said = Ev.OrEmpty(Ev.OrEmpty(D(PyJson.LoadEvalFile(Path.Combine(dir, "verify.json"))).Get("accessChecks")).Get("recheck"));
+                return Same("what was not compared", Not(dir), $"No NPC warnings were compared or marked fixed. The two results were made by two versions of the access checks (another-model and {Model}). {AccessConfigurationIdentity.SideBySideOpen}")
+                    ?? Same("the answers", Ev.Items(said.Get("lines")).Count().ToString(), "0");
+            }, first), npc: made => made.Contains(Model, StringComparison.Ordinal) ? made.Replace(Model, "another-model") : throw new InvalidOperationException("the result names no model"));
+        });
+
         Case("access earlier: an earlier folder that does not verify is settled as refused, and the check is handed nothing", () => AccessBundle(ka, first =>
         {
             using var t = new Temp("access-earlier-bad"); string run = Path.Combine(t.Root, "evaluation"); Directory.CreateDirectory(run); File.WriteAllText(Path.Combine(run, "plan.json"), "{ \"planId\": \"one\" }");

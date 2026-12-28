@@ -96,6 +96,7 @@ public static class AccessJoinCheck
     public static string? OwnDisagreement(AccessRecheckResult r)
     {
         if (r.Rows is null || r.Members is null || r.Warnings is null) return "the recheck lacks its rows, its answers or its warnings";
+        if ((r.Refusal is null) != (r.NotCompared is null)) return "the recheck does not say both why a check was not compared and which one";
         if (r.Warnings.Any(w => w?.FindingId is null)) return "the recheck has a warning that is empty or has no identity";
         if (r.Members.Any(m => m?.Identity is null) || !r.Members.Select(m => m.Identity).Order(StringComparer.Ordinal).SequenceEqual(r.Rows.Keys.Order(StringComparer.Ordinal))) return "the recheck does not answer each earlier interaction once";
         static UseStatus Use(AccessMemberState s) => s switch { AccessMemberState.ClearAgain => UseStatus.WorksAgain, AccessMemberState.StillBlocked => UseStatus.StillOutOfReach, AccessMemberState.NoLongerPresent => UseStatus.NoLongerPresent, _ => UseStatus.NotMeasured };

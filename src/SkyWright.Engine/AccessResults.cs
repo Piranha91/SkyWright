@@ -746,6 +746,9 @@ public sealed record AccessRecheckResult(IReadOnlyDictionary<string, RowStatus> 
     /// are answered not measured, never cleared.</summary>
     public AccessSentence? Refusal { get; init; }
 
+    /// <summary>Where a comparison was refused: the checks whose later result was not used, so that none of their rows is an answer. Null: nothing was refused.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessCheckKind>? NotCompared { get; init; }
+
     /// <summary>The plugin files named as the fix, which alone were allowed to differ between the two selections.</summary>
     public IReadOnlyList<string> FixPlugins { get; init; } = [];
 

@@ -35,11 +35,11 @@ internal static class AccessLines
         if (v.AnswersSaid is { } said) lines.Add(new(AccessLineKind.View, said));
         if (v.Recheck is { } r && !f.Any)
         {
-            if (r.Refusal is { } refused) lines.Add(new(AccessLineKind.View, refused.Text));
+            if (AccessObjects.NotCompared(r) is { } refused) lines.Add(new(AccessLineKind.View, refused));
             if (AccessObjects.NothingToCompare(r) is { } none) lines.Add(new(AccessLineKind.View, none));
             if (AccessObjects.WithoutIdentity(r) is { } unknown) lines.Add(new(AccessLineKind.View, unknown));
             // each earlier warning with its own interactions under it; then those of none
-            foreach (var w in r.Warnings)
+            foreach (var w in AccessObjects.AnsweredWarnings(r))
                 lines.AddRange(AccessObjects.Rechecked(r, w.FindingId, v.Names).Select(t => new AccessLine(AccessLineKind.Detail, t, w.FindingId)).Prepend(new(AccessLineKind.View, w.Words, w.FindingId)));
             if (AccessObjects.WithoutWarning(r) is { } apart) lines.Add(new(AccessLineKind.View, apart));
             lines.AddRange(AccessObjects.Rechecked(r, null, v.Names).Select(t => new AccessLine(AccessLineKind.Detail, t)));

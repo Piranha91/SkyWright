@@ -421,6 +421,24 @@ internal static partial class SelfTestAccessJoin
             return Require(without == None, "without warnings it says: " + without) ?? Require(with.Length > 0 && !with.Contains(None, StringComparison.Ordinal), "with a warning it says: " + with);
         });
 
+        foreach (bool onlyLikely in new[] { false, true })
+        test($"access join R25: an earlier scan of another model is not answered where its change was {(onlyLikely ? "only likely" : "proved")}, and the reason is given once", () =>
+        {
+            const string Model = AccessConfigurationIdentity.CurrentModelVersion;
+            string? Of(string first)
+            {
+                using var before = Joined(first); string file = PyPath.Join(before.D, AccessJoinBundle.FileRel);
+                if (AccessJoinFile.ReadFile(file).Saved is not { Join.Warnings.Count: > 0 }) return "the earlier scan has no warning";
+                File.WriteAllText(file, File.ReadAllText(file).Replace(Model, "another-model"));
+                using var b = Joined(Repaired(("000A01", [])), earlier: file);
+                var access = new PyDict(); AccessJoinBundle.Verify(b.D, b.Manifest, (_, _, _) => { })!.AddTo(access, complete: true, new Dictionary<string, string>());
+                var said = Ev.OrEmpty(access.Get("recheck")); string lines = string.Join("|", Ev.Items(said.Get("lines")).Select(Ev.Str));
+                return Require(lines.Length == 0, "it answers: " + lines) ?? Require(Ev.Str(said.Get("notChecked") ?? "nothing") is var why
+                    && why == $"No NPC warnings were compared or marked fixed. The two results were made by two versions of the access checks (another-model and {Model}). {AccessConfigurationIdentity.SideBySideOpen}", "the reason is: " + why) ?? Passes(b);
+            }
+            return Of(onlyLikely ? Either(RepairStrength.Likely, "000A01", Crate, Barrel) : Repaired(("000A01", [Crate])));
+        });
+
         // a later result that does not say which switches it could not read, as those saved before that was kept: Repaired says that it read them all, so this is held here
         test("access join R15: a later result's word that a chair works again is not taken where it does not say which switches were read", () =>
         {

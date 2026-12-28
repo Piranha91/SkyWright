@@ -448,6 +448,22 @@ public class AccessJoinFileTests
         Assert.Equal(answer.Status, r.Recheck.Rows[boxRow.Identity]);
     }
 
+    /// <summary>One check's comparison refused, the other's made: the refused one's interactions are not listed, and what the other left open keeps its line.</summary>
+    [Fact]
+    public void Where_one_checks_comparison_is_refused_an_interaction_the_other_check_left_open_is_still_listed()
+    {
+        var open = new ResultBuilder(AccessCheckKind.PlayerAccess, Config()).NotAssessedAt(Player("000A01"), AccessStep.WalkingGroundAtUsePoint).Build();
+        var r = Recheck(NpcResult(wallGone: true, calibration: "bbbb"), open).Recheck;
+        Assert.NotNull(r.Refusal); Assert.NotEmpty(r.Members.Where(m => AccessIdentity.UseOf(m.Identity)!.StartsWith("npc", StringComparison.OrdinalIgnoreCase)));
+        var kept = AccessObjects.Answered(r); Assert.NotEmpty(kept);
+        Assert.Equal(r.Members.Where(m => !AccessIdentity.UseOf(m.Identity)!.StartsWith("npc", StringComparison.OrdinalIgnoreCase)), kept);
+        Assert.All(kept, m => Assert.Equal(AccessMemberState.NotMeasured, m.State));
+        Assert.Equal(r.Refusal.Text, AccessObjects.NotCompared(r));
+        // which check that was belongs to the saved recheck: a file with the reason alone does not fit together
+        Assert.Null(AccessJoinCheck.OwnDisagreement(r));
+        Assert.Equal("the recheck does not say both why a check was not compared and which one", AccessJoinCheck.OwnDisagreement(r with { NotCompared = null }));
+    }
+
     [Fact]
     public void A_recheck_across_configuration_identities_is_refused_with_its_sentence_and_answers_nothing_as_cleared()
     {

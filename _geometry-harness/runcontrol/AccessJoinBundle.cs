@@ -441,9 +441,14 @@ public sealed class AccessJoinAnswer(string dir, AccessWriter writer)
         if (Recheck is { } r)
         {
             files["recheck"] = Checked(r.Path);
-            var said = new PyDict { ["lines"] = r.Remade is { } made ? made.Recheck.Warnings.Select(w => (object?)w.Words).Concat(made.Recheck.Members.Select(m => (object?)m.Words)).Concat(new object?[] { AccessObjects.NothingToCompare(made.Recheck) }.Where(x => x != null)).ToList() : new List<object?>() };
+            var said = new PyDict { ["lines"] = r.Remade is { } made ? AccessObjects.AnsweredWarnings(made.Recheck).Select(w => (object?)w.Words).Concat(AccessObjects.Answered(made.Recheck).Select(m => (object?)m.Words)).Concat(new object?[] { AccessObjects.NothingToCompare(made.Recheck) }.Where(x => x != null)).ToList() : new List<object?>() };
             if (r.Remade == null) said["notChecked"] = r.Notice;
-            else if (r.Notice != null) { said["notice"] = r.Notice; said["display"] = PyJson.Loads(AccessJoinFile.WriteRecheck(r.Remade)); }
+            else
+            {
+                // refused because the two scans were not made alike: the reason, before what the other check did answer
+                if (AccessObjects.NotCompared(r.Remade.Recheck) is { } why) { if (said["lines"] is List<object?> { Count: > 0 } answers) answers.Insert(0, why); else said["notChecked"] = why; }
+                if (r.Notice != null) { said["notice"] = r.Notice; said["display"] = PyJson.Loads(AccessJoinFile.WriteRecheck(r.Remade)); }
+            }
             access["recheck"] = said;
         }
         else if (NotCompared != null) access["recheck"] = new PyDict { ["lines"] = new List<object?>(), ["notChecked"] = NotCompared };

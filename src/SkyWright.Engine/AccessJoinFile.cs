@@ -76,7 +76,7 @@ public static class AccessJoinFile
     public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, OtherVersion => EarlierOtherVersion,
         AccessCheckResult.ComparisonContradictsItself => AccessCheckResult.ComparisonContradictsItself, { } said when said.Contains("othing was compared with", StringComparison.Ordinal) || said.Contains(NoneCompared, StringComparison.Ordinal) => said, _ => EarlierUnread };
 
-    const string NoneCompared = "No NPC warnings were compared or marked fixed.";
+    internal const string NoneCompared = "No NPC warnings were compared or marked fixed.";
     /// <summary>What is said when the earlier scan's folder holds other results than the ones that were opened and chosen.</summary>
     public static string EarlierChanged(string folder) => $"The earlier scan in {folder} changed after you opened it. {NoneCompared} Open those results again, then start a new scan.";
 
@@ -369,11 +369,11 @@ public static class AccessJoinStep
                             AccessConfigurationIdentity.SideBySideOpen);
             return null;
         }
-        AccessRecheckResult r;
+        AccessRecheckResult r; var (npcNow, playerNow) = (Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration));
         // whatever else the earlier file lacks costs the comparison, never the scan that asked for it
-        try { r = AccessRecheck.Of(before, Named(n, before.NpcConfiguration), Named(p, before.PlayerConfiguration), names, fixPlugins); }
+        try { r = AccessRecheck.Of(before, npcNow, playerNow, names, fixPlugins); }
         catch (Exception e) when (AccessJoinCheck.DoesNotFit(e)) { return new(null, AccessJoinFile.EarlierContradicts); }
-        r = r with { Refusal = r.Refusal ?? unnamed };
+        if (r.Refusal is null && unnamed is not null) r = r with { Refusal = unnamed, NotCompared = AccessRecheck.Unused(npcNow, playerNow) };
         string sha = earlierSha256 ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(earlierText)));
         return new(new AccessRecheckSaved(AccessJoinFile.SchemaVersion, AccessJoinFile.RecheckKind, sha, [ns, ps], r), null);
     }

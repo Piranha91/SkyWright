@@ -192,6 +192,24 @@ public class AccessLinesTests
         Assert.Equal(said + " (reference 00000A01)", Assert.Single(AccessLines.Of(AccessRows.Of(saved) with { Names = names }, Nothing), l => l.Kind == AccessLineKind.Interaction).Text);
     }
 
+    /// <summary>An earlier scan whose access was measured in another way: the results give that reason and answer none of its warnings, although every chair is reachable in the later scan. The earlier file is this version's with another model's name in it.</summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void An_earlier_scan_measured_in_another_way_is_not_answered_and_the_results_say_why(bool onlyLikely)
+    {
+        var player = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        AccessJoinSaved Scan(AccessCheckResult r) => AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, r), player, []);
+        var was = onlyLikely ? new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).Lost(ResultBuilder.Npc("000A01"), new Rep([AccessSaved.Wall], Likely: true)).Build() : AccessSaved.NpcResult();
+        var now = AccessSaved.NpcResultClear();
+        string here = was.Configuration!.ModelVersion, saved = AccessJoinFile.Write(Scan(was)); Assert.NotEmpty(AccessJoinFile.Read(saved).Saved!.Join.Warnings);
+        IReadOnlyList<AccessLine> Shown(string earlier) =>
+            AccessLines.Of(AccessRows.Of(Scan(now)) with { Recheck = AccessJoinStep.Recheck(earlier, AccessSaved.File(AccessCheckKind.NpcAccess, now), player).Saved!.Recheck }, Nothing);
+        int alone = AccessLines.Of(AccessRows.Of(Scan(now)), Nothing).Count;
+        Assert.Contains(Shown(saved).Skip(alone), l => l.Text.Contains(onlyLikely ? "No longer lost: its way was measured open. Which change had closed it was never confirmed." : "clear again", StringComparison.Ordinal));   // the same scans, measured alike, are answered
+        Assert.Equal([$"No NPC warnings were compared or marked fixed. The two results were made by two versions of the access checks (another-model and {here}). {AccessConfigurationIdentity.SideBySideOpen}"],
+            Shown(saved.Replace(here, "another-model")).Skip(alone).Select(l => l.Text));
+    }
+
     /// <summary>Two named NPCs at one chair, one or both missing from the later scan: each has a line of its own that says whose it is.</summary>
     [Theory]
     [InlineData(true, "these interactions. Neither interaction is settled. The later scan holds no result for Lydia at Noble Chair in Great Hall, which does not show that its approach was cleared. "
