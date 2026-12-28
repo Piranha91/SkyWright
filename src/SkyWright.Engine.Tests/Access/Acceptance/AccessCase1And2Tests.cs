@@ -75,7 +75,8 @@ public class AccessCase1StrandedChairsTests
         var fix = StrandedHall.Restore(s, hall, strip);
         var before = s.Run(Cal.Test, [s.F.Master, strip]);
         var after = s.Input(Cal.Test, [s.F.Master, strip, fix]);
-        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after));
+        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after), fixPlugins: [fix.FileName]);
+        Assert.Null(rec.Refusal);
         Assert.Equal($"rows: 20\n  20 x cause Cleared, use WorksAgain\nwarning [navmesh Hall by {strip.FileName}]: cleared, 20 work again, 0 still out, 0 not measured\n",
                      s.RenderRecheck(before, rec));
     }
@@ -240,7 +241,8 @@ public class AccessCase2CupboardTests
         var fix = StrandedHall.Restore(s, hall, strip);
         var before = s.Run(Cal.Test, [s.F.Master, strip, cupboard]);
         var after = s.Input(Cal.Test, [s.F.Master, strip, cupboard, fix]);
-        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after));
+        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after), fixPlugins: [fix.FileName]);
+        Assert.Null(rec.Refusal);
         // the cupboard holds no row of its own; the open side beside it earns chair07 no "works again"
         Assert.Equal($"rows: 20\n  1 x cause Cleared, use NotMeasured\n  19 x cause Cleared, use WorksAgain\n" +
                      $"warning [navmesh Hall by {strip.FileName}]: cleared, 19 work again, 0 still out, 1 not measured\n",
@@ -330,7 +332,8 @@ public class AccessCase2bAnd2cSeatTests
         undo.Remove(box);
         var before = s.Run(half, Cal.Test, [s.F.Master, p]);
         var after = s.Input(Cal.Test, [s.F.Master, p, undo]);
-        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), half == Half.Both ? PlayerAccessCheck.Run(after) : null);
+        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), half == Half.Both ? PlayerAccessCheck.Run(after) : null, fixPlugins: [undo.FileName]);
+        Assert.Null(rec.Refusal);
         int uses = half == Half.Both ? 2 : 1;
         Assert.Equal($"rows: {uses}\n  {uses} x cause Cleared, use WorksAgain\nwarning [enclosure by {p.FileName}]: cleared, {uses} work again, 0 still out, 0 not measured\n",
                      s.RenderRecheck(before, rec));

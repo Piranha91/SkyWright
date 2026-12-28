@@ -22,7 +22,8 @@ public class AccessS2EvidenceAndCoverageTests
         s.L(fix.Place(hall, s.F.UnreadStatic("Crate", (new Vector3(-48, -8, 0), new Vector3(48, 8, 128))), new Vector3(1664, 296, 0)), "crate");
         var before = s.Run(Cal.Test, [s.F.Master, strip]);
         var after = s.Input(Cal.Test, [s.F.Master, strip, fix]);
-        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after));
+        var rec = AccessRecheck.Of(before.Join, NpcAccessCheck.Run(after), PlayerAccessCheck.Run(after), fixPlugins: [fix.FileName]);
+        Assert.Null(rec.Refusal);
         var sb = new StringBuilder($"rows: {rec.Rows.Count}\n");
         foreach (var g in rec.Rows.Values.GroupBy(v => $"cause {v.Cause}, use {v.Use}" + (v.Use == UseStatus.NotMeasured ? $", last failing {v.LastFailingStep?.ToString() ?? "not kept"}" : ""))
                                       .OrderBy(g => g.Key, StringComparer.Ordinal))
