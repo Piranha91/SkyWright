@@ -244,6 +244,8 @@ internal static class AccessRows
         else if (AccessJoinFile.Read(display!.Value.GetRawText()) is { Saved: not null } given) view = Read(given, null) with { Notice = notice };
         else return Unreadable(AccessJoinCheck.FindingsNotRecorded);
         view = Named(view);
+        // nothing of these results can be used: the one sentence says so, and a comparison made from them has no other
+        if (view.Banner == AccessBanner.Unreadable) return view;
 
         // there only when the scan was given an earlier joined file to answer
         JsonElement? answers = Part(said, "recheck"), checkedFile = Part(files, "recheck");

@@ -52,6 +52,19 @@ public class AccessBundleTests
         Assert.Empty(v.All);
     }
 
+    /// <summary>A checked scan from before the format was raised holds a comparison of that format too. Both are of another version; the sentence that says to scan again must not be lost to the comparison, which has none.</summary>
+    [Fact]
+    public void An_older_scan_with_its_comparison_opens_and_says_to_scan_again()
+    {
+        static string Older(string text) { var n = JsonNode.Parse(text)!; n["schemaVersion"] = AccessJoinFile.SchemaVersion - 1; return n.ToJsonString(); }
+        using var f = AccessSaved.Bundle(Older(AccessJoinFile.Write(AccessSaved.Both())));
+        File.WriteAllText(AccessJoinFile.RecheckPathIn(f.Dir), Older(AccessJoinFile.WriteRecheck(AccessSaved.Recheck())));
+        AccessView? v = null;
+        Assert.Null(Record.Exception(() => v = AccessSaved.Open(f).Access)?.Message);
+        Assert.Equal((AccessBanner.Unreadable, AccessCountKind.None, "These results were made by another version of SkyWright, and this version cannot use them. Scan the same mods again."), (v!.Banner, v.CountKind, v.Reason));
+        Assert.Empty(v.All); Assert.Null(v.Recheck); Assert.Null(v.AnswersSaid);
+    }
+
     [Fact]
     public void A_file_whose_totals_are_not_what_its_rows_give_is_not_read_as_a_result()
     {
