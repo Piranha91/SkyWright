@@ -1851,6 +1851,13 @@ public sealed partial class AccessNpcGround
 
     (float? Width, float Missing, (int From, int To, float Width, float Step)? At)? Limit(IReadOnlySet<int> before, IReadOnlySet<int> goal, AccessPass pass, bool strips, bool pits)
     {
+        // only a place of the goal ends the search with a way: with none in it nothing is searched. From a walk that holds any place the time is asked about once,
+        // also where the search would have met no new ground and not have asked; time that would run out during the search stops nothing here, as there is none
+        if (goal.Count == 0)
+        {
+            if (before.Count > 0 && Interrupt?.Invoke() == true) throw new NpcBudgetStop();
+            return null;
+        }
         var ok = Passable(pass, true);
         var got = new HashSet<int>(before);
         // the crossing that asks least first: the narrowest gap, the widest strip (its width counted down from none at all)
