@@ -323,8 +323,7 @@ public class AccessMemberTests
     [InlineData(CauseStatus.NotMeasured, UseStatus.NotMeasured, null, null, null)]
     [InlineData(CauseStatus.NotMeasured, UseStatus.NotMeasured, "The way was measured open as if that object were not there.", "Whether the object it had placed is gone was not looked up: whether BoxA is switched on when the room loads could not be read.",
                 "The way was measured open as if that object were not there. Whether the object it had placed is gone was not looked up: whether BoxA is switched on when the room loads could not be read.")]
-    [InlineData(CauseStatus.Cleared, UseStatus.NotMeasured, "The scan gives no reason why the use was not measured.", "The object it had placed is no longer there.",
-                "The earlier change no longer blocks it. The scan gives no reason why the use was not measured. The object it had placed is no longer there.")]
+    [InlineData(CauseStatus.Cleared, UseStatus.NotMeasured, "The scan gives no reason why the use was not measured.", "The object it had placed is no longer there.", "The scan gives no reason why the use was not measured. " + NoEvidence)]
     [InlineData(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, null, null, "This run's own answer for the use holds no result that can be read.")]
     public void A_definite_answer_of_the_scan_itself_is_kept_where_its_uses_lack_the_row(CauseStatus cause, UseStatus use, string? useWhy, string? causeWhy, string? said)
     {
@@ -333,12 +332,61 @@ public class AccessMemberTests
         var own = before.Rows.Single(x => x.Identity == id) with { Status = new RowStatus(cause, use, useWhy) { CauseWhy = causeWhy } };
         var r = AccessRecheck.Of(before, Npcs().Accessible(Bench).Build([own]), null, AccessWordsTests.Names);
         Assert.Null(r.Refusal); var s = r.Rows[id]; var m = Assert.Single(r.Members, x => x.Identity == id); var w = Assert.Single(r.Warnings);
-        Assert.Equal((cause, UseStatus.NotMeasured, useWhy ?? AccessRecheck.AnswerUnread, causeWhy), (s.Cause, s.Use, s.UseWhy, s.CauseWhy));
+        // the change is a navmesh edit, so a sentence about an object it had placed is no evidence of it
+        Assert.Equal((CauseStatus.NotMeasured, UseStatus.NotMeasured, useWhy ?? AccessRecheck.AnswerUnread, cause == CauseStatus.Cleared ? NoEvidence : causeWhy), (s.Cause, s.Use, s.UseWhy, s.CauseWhy));
         string words = "Noble Chair in Dengeir's Hall was not measured to the end this time. " + said;
         Assert.Equal((AccessMemberState.NotMeasured, words), (m.State, m.Words));
-        Assert.Equal("Narrow Halls' navmesh edit " + (cause == CauseStatus.Cleared ? "no longer blocks any of these interactions." : "may still block 1 of these 2 interactions.")
-                     + " Of 2 interactions, 1 is clear again and 1 is not settled. " + words, w.Words);
-        Assert.Equal((cause == CauseStatus.Cleared, 1, 0, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
+        Assert.Equal("Narrow Halls' navmesh edit may still block 1 of these 2 interactions. Of 2 interactions, 1 is clear again and 1 is not settled. " + words, w.Words);
+        Assert.Equal((false, 1, 0, 1), (w.Cleared, w.UsesWorkAgain, w.UsesStillOut, w.UsesNotMeasured));
+    }
+
+    const string NoEvidence = "Whether this change still blocks it is not known: the later scan did not settle this interaction, and its result does not show that the change is gone.";
+
+    /// <summary>A later result says of its own that the change no longer blocks, for a chair it did not settle or that is no longer there. That is believed only where the records of an object the change had added say that it is deleted
+    /// or switched off, and its switch could be read; otherwise it is not known, in the interaction's line, in the warning's heading and in its counts. What it says of the chair itself stays. The same after the result and the recheck are saved and read again.</summary>
+    [Theory]
+    [InlineData("a navmesh edit, nothing shown", "edit", "", false, false)]
+    [InlineData("a navmesh edit, and a sentence about a placed object", "edit", "The object it had placed is no longer there.", false, false)]
+    [InlineData("an added object, nothing shown", "added", "", false, false)]
+    [InlineData("a moved object, and the sentence of an added one", "moved", "The object it had placed is no longer there.", false, false)]
+    [InlineData("an added object whose own switch was not read", "added", "The object it had placed is switched off when the room loads.", true, false)]
+    [InlineData("an added object that is deleted", "added", "The object it had placed is no longer there.", false, true)]
+    [InlineData("an added object that is switched off", "added", "The object it had placed is switched off when the room loads.", false, true)]
+    [InlineData("an added object that is deleted, once only likely", "added", "The object it had placed is no longer there. The earlier scan found it only likely to block the use.", false, true)]
+    public void A_saved_clearance_of_a_chair_not_settled_counts_only_with_the_records_of_the_added_object(string which, string kind, string shown, bool unread, bool cleared)
+    {
+        Assert.NotEmpty(which);
+        const string why = "The scan gives no reason why the use was not measured.", said = "Whether Crate is there when the room loads is not known: it is switched on and off by a lever nobody could read.";
+        var unit = kind switch { "edit" => Hall, "added" => Box, _ => Box with { Undo = UndoKind.ReferencePutBack } };
+        var (status, member, warning) = SavedAnswer(unit, new RowStatus(CauseStatus.Cleared, UseStatus.NotMeasured, why) { CauseWhy = shown == "" ? null : shown }, unread ? [new(Box.FormKey, "Crate", "a lever nobody could read")] : []);
+        string open = unread ? "Whether this change still blocks it is not known. " + said : NoEvidence;
+        Assert.Equal((cleared ? CauseStatus.Cleared : CauseStatus.NotMeasured, UseStatus.NotMeasured, why, cleared ? shown : open), (status.Cause, status.Use, status.UseWhy, status.CauseWhy));
+        string line = "Noble Chair in Dengeir's Hall was not measured to the end this time. " + (cleared ? $"The earlier change no longer blocks it. {why} {shown}" : $"{why} {open}");
+        Assert.Equal((AccessMemberState.NotMeasured, line), (member.State, member.Words));
+        string change = kind switch { "edit" => "Narrow Halls' navmesh edit", "added" => "Crate added by BoxA.esp", _ => "Crate moved by BoxA.esp" };
+        Assert.Equal($"{change} {(cleared ? "no longer blocks" : "may still block")} this interaction. {line}", warning.Words);
+        Assert.Equal((cleared, 0, 0, 1, 0), (warning.Cleared, warning.UsesWorkAgain, warning.UsesStillOut, warning.UsesNotMeasured, warning.UsesGone));
+    }
+
+    /// <summary>That the chair is gone does not show that the change is: with its proof the chair is gone and nothing is said of the change, without it neither is known. An answer that says the change is cleared is not believed in either.</summary>
+    [Theory]
+    [InlineData("Strip.esp deletes the chair", "Crate added by BoxA.esp is not shown to block this interaction now. ", "Noble Chair in Dengeir's Hall is no longer there to use in the same way: Strip.esp deletes the chair.")]
+    [InlineData(null, "Crate added by BoxA.esp may still block this interaction. ", "Noble Chair in Dengeir's Hall was not measured to the end this time. This run's own answer for the use holds no result that can be read.")]
+    public void A_saved_clearance_of_a_chair_that_is_gone_is_not_believed(string? proof, string heading, string line)
+    {
+        var (status, member, warning) = SavedAnswer(Box, new RowStatus(CauseStatus.Cleared, UseStatus.NoLongerPresent, proof) { CauseWhy = "The object it had placed is no longer there." }, []); bool gone = proof is not null;
+        Assert.Equal((CauseStatus.NotMeasured, gone ? UseStatus.NoLongerPresent : UseStatus.NotMeasured, null), (status.Cause, status.Use, status.CauseWhy));
+        Assert.Equal((gone ? AccessMemberState.NoLongerPresent : AccessMemberState.NotMeasured, line), (member.State, member.Words)); Assert.Equal(heading + line, warning.Words);
+        Assert.Equal((false, 0, 0, gone ? 0 : 1, gone ? 1 : 0), (warning.Cleared, warning.UsesWorkAgain, warning.UsesStillOut, warning.UsesNotMeasured, warning.UsesGone));
+    }
+
+    /// <summary>The recheck of one chair lost to one change against a later result that holds its own answer, both read back from their text.</summary>
+    static (RowStatus Status, AccessMemberRecheck Member, WarningRecheck Warning) SavedAnswer(RepairUnit unit, RowStatus answer, IReadOnlyList<AccessSwitchNotRead> notRead)
+    {
+        var before = AccessJoin.Join(Receipt(Npcs().Lost(Chair, R(unit)).Build()), Receipt(Players().Build()), [], AccessWordsTests.Names); var row = Assert.Single(before.Rows); Assert.Equal(unit.Cause, row.Cause);
+        var later = AccessJson.Read<AccessCheckResult>(AccessJson.Write(Npcs().Accessible(Bench).Build([row with { Status = answer }]) with { SwitchesNotRead = notRead })); Assert.Equal(answer, Assert.Single(later.BaseAnswers).Status);
+        var made = AccessRecheck.Of(before, later, null, AccessWordsTests.Names); var r = AccessJson.Read<AccessRecheckResult>(AccessJson.Write(made)); Assert.Equal(AccessJson.Write(made), AccessJson.Write(r));
+        return (Assert.Single(r.Rows).Value, Assert.Single(r.Members), Assert.Single(r.Warnings));
     }
 
     /// <summary>A different package is named only where the later scan lists that very NPC doing the same thing at that very object under one.</summary>

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using SkyWright.Engine;
+using SkyWright.Engine.Tests.Access.Findings;
 using Workbench;
 using Xunit;
 
@@ -121,6 +122,25 @@ public class AccessBundleTests
         using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessSaved.Both()));
         File.WriteAllText(AccessJoinFile.RecheckPathIn(f.Dir), recheck);
         return AccessSaved.Open(f).Access!;
+    }
+
+    /// <summary>The later scan did not settle the chair and says of its own that the wall no longer blocks it. The results list says that only where the scan's records of the wall show it; otherwise that it may still block, in the warning's line and in the chair's.</summary>
+    [Theory]
+    [InlineData(null, false)] [InlineData("The object it had placed is no longer there.", true)]
+    public void The_results_say_that_a_change_no_longer_blocks_an_open_chair_only_with_the_scans_evidence(string? shown, bool cleared)
+    {
+        var chair = ResultBuilder.Npc("000A01"); const string why = "The chair could not be read.";
+        var names = new AccessNames(new Dictionary<string, AccessNamed> { [AccessSaved.Hall] = new("Great Hall", null), [chair.Target] = new("Oak Chair", null), [AccessSaved.Wall.FormKey] = new("Shack Wall", null) });
+        var off = AccessSaved.NotRun(AccessCheckKind.PlayerAccess, AccessProgramState.Skipped, AccessSaved.PlayerSkipped);
+        var earlier = AccessJoinStep.Make(AccessSaved.File(AccessCheckKind.NpcAccess, new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).Lost(chair, ResultBuilder.R(AccessSaved.Wall)).Build()), off, [], names);
+        var own = Assert.Single(earlier.Join.Rows) with { Status = new RowStatus(CauseStatus.Cleared, UseStatus.NotMeasured, why) { CauseWhy = shown } };
+        var later = AccessSaved.File(AccessCheckKind.NpcAccess, new ResultBuilder(AccessCheckKind.NpcAccess, AccessSaved.Config()).NotAssessedAt(chair, AccessStep.WalkingGroundAtUsePoint).Build([own]));
+        using var f = AccessSaved.Bundle(AccessJoinFile.Write(AccessJoinStep.Make(later, off, [], names)), playerRan: false);
+        File.WriteAllText(AccessJoinFile.RecheckPathIn(f.Dir), AccessJoinFile.WriteRecheck(AccessJoinStep.Recheck(AccessJoinFile.Write(earlier), later, off, names: names).Saved!));
+        var lines = AccessLines.Of(AccessSaved.Open(f).In(ReportMode.LoadOrder).Access!, new HashSet<string>()).Where(l => l.Finding == own.FindingId).Select(l => l.Text).ToList();
+        string line = "Oak Chair in Great Hall was not measured to the end this time. " + (cleared ? $"The earlier change no longer blocks it. {why} {shown}"
+            : $"{why} Whether this change still blocks it is not known: the later scan did not settle this interaction, and its result does not show that the change is gone.");
+        Assert.Equal([$"Shack Wall added by Wall.esp {(cleared ? "no longer blocks" : "may still block")} this interaction. {line}", line], lines);
     }
 
     [Fact]

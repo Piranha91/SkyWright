@@ -159,12 +159,13 @@ public class AccessRecheckTests
     }
 
     [Fact]
-    public void A_row_the_later_check_answers_itself_takes_that_answer()
+    public void A_row_the_later_check_answers_itself_takes_that_answer_and_a_clearance_only_with_its_evidence()
     {
         var before = Before(1);
         var answer = Assert.Single(before.Rows) with { Status = new RowStatus(CauseStatus.Cleared, UseStatus.NotMeasured, "the crate in its place could not be read") };
         var r = AccessRecheck.Of(before, Npcs().NotAssessedAt(Chair(1), AccessStep.WalkingGroundAtUsePoint).Build([answer]), Players().Build());
-        Assert.Equal("1 x cause Cleared, use NotMeasured\ncleared, 0 work again, 0 still out, 1 not measured", Render(r));
+        Assert.Equal("1 x cause NotMeasured, use NotMeasured\nnot cleared, 0 work again, 0 still out, 1 not measured", Render(r));
+        Assert.Equal("the crate in its place could not be read", Assert.Single(r.Rows).Value.UseWhy);
     }
 
     [Fact]

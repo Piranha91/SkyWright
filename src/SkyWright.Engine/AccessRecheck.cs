@@ -73,7 +73,7 @@ public static class AccessRecheck
             else if (answers.TryGetValue(row.Identity, out var a))
             {
                 status = a.Status is not { } own ? Answer(row, null, null, AnswerUnread)
-                       : MissedTheProof(own) && now is not null && Changed(row, now, words) is not null ? Answer(row, now, null, words: words) : Saved(before, row, check, Proved(row, own));
+                       : MissedTheProof(own) && now is not null && Changed(row, now, words) is not null ? Answer(row, now, null, words: words) : WithEvidence(before, row, check, Saved(before, row, check, Proved(row, own)));
                 // an older scan saved a list of guessed causes for a use it did not hold; every other reason of its own (a refusal, a switch that could not be read, a proof) stands
                 if (missing is not null && SaysTheSame(status, Answer(row, null, null, GuessedMissing))) status = missing;
             }
@@ -101,13 +101,33 @@ public static class AccessRecheck
 
     /// <summary>A check's own answer; "no longer present" without its proof is not measured.</summary>
     static RowStatus Proved(AccessRow row, RowStatus s) =>
-        s.Use == UseStatus.NoLongerPresent && string.IsNullOrWhiteSpace(s.UseWhy) ? Answer(row, null, null, AnswerUnread) with { Cause = s.Cause } : s;
+        s.Use == UseStatus.NoLongerPresent && string.IsNullOrWhiteSpace(s.UseWhy) ? Answer(row, null, null, AnswerUnread) with { Cause = s.Cause == CauseStatus.Cleared ? CauseStatus.NotMeasured : s.Cause } : s;
+
+    /// <summary>The later result's own answer, with its word that the change no longer blocks taken only where something shows it. An interaction that works again or is still out of reach was measured. One that was not settled shows nothing of the change:
+    /// only the records do, for an object the change had added, whose switch could be read. One whose object is gone shows nothing of the change either way.</summary>
+    static RowStatus WithEvidence(AccessJoinResult before, AccessRow row, AccessCheckResult later, RowStatus s)
+    {
+        if (s.Cause != CauseStatus.Cleared || s.Use is UseStatus.WorksAgain or UseStatus.StillOutOfReach) return s;
+        if (s.Use == UseStatus.NoLongerPresent) return s with { Cause = CauseStatus.NotMeasured, CauseWhy = null };
+        string? unread = later.SwitchesNotRead?.FirstOrDefault(x => AccessIdentity.SameSlot.Equals(x.Reference, row.Cause))?.Said;
+        if (unread is null && FromRecords(s) && Earlier(before, row).FirstOrDefault(u => AccessIdentity.SameSlot.Equals(u.Cause, row.Cause)) is { Kind: RepairUnitKind.PlacedReference, Undo: UndoKind.ReferenceRemoved }) return s;
+        return s with { Cause = CauseStatus.NotMeasured, CauseWhy = $"{ChangeNotKnown}{(unread is null ? ": the later scan did not settle this interaction, and its result does not show that the change is gone." : ". " + unread)}" };
+    }
+
+    /// <summary>Whether the answer rests on the records of the object the change had placed: deleted, or switched off when its room loads.</summary>
+    static bool FromRecords(RowStatus s) => s.CauseWhy is { } why && (why.StartsWith(Absent, StringComparison.Ordinal) || why.StartsWith(SwitchedOff, StringComparison.Ordinal));
+
+    /// <summary>The changes the earlier warnings name, those of the row's own warning first.</summary>
+    static IEnumerable<RepairUnit> Earlier(AccessJoinResult before, AccessRow row) =>
+        before.Warnings.Where(w => w.FindingId == row.FindingId).Concat(before.Warnings).SelectMany(w => w.Units.Concat((w.LikelyRepairs ?? []).SelectMany(r => r.Units)));
+
+    const string ChangeNotKnown = "Whether this change still blocks it is not known";
 
     /// <summary>What a later result keeps of the objects a row names, where the scan gave no answer for the row: which of them hang on a switch that could not be read. A result that does not say which switches could not
     /// be read leaves that open for every placed object it would credit (<paramref name="credited"/>).</summary>
     static AccessCauseNow Kept(AccessJoinResult before, AccessRow row, AccessCheckResult later, bool credited)
     {
-        var known = before.Warnings.Where(w => w.FindingId == row.FindingId).Concat(before.Warnings).SelectMany(w => w.Units.Concat((w.LikelyRepairs ?? []).SelectMany(r => r.Units))).ToList();
+        var known = Earlier(before, row).ToList();
         string? Unknown(string cause)
         {
             if (later.SwitchesNotRead is { } list) return list.FirstOrDefault(x => AccessIdentity.SameSlot.Equals(x.Reference, cause))?.Said;
@@ -127,7 +147,7 @@ public static class AccessRecheck
     /// way was measured, is not repeated; that an object is deleted or switched off was read from the records and stands, and so does everything that still blocks.</summary>
     static RowStatus Saved(AccessJoinResult before, AccessRow row, AccessCheckResult later, RowStatus said)
     {
-        bool again = said.Use == UseStatus.WorksAgain, cleared = said.Cause == CauseStatus.Cleared && !(said.CauseWhy is { } why && (why.StartsWith(Absent, StringComparison.Ordinal) || why.StartsWith(SwitchedOff, StringComparison.Ordinal)));
+        bool again = said.Use == UseStatus.WorksAgain, cleared = said.Cause == CauseStatus.Cleared && !FromRecords(said);
         if (later.SwitchesNotRead is not null || !again && !cleared) return said;
         var kept = Kept(before, row, later, credited: true);
         if ((kept.Unknown ?? kept.Beside) is not { } unknown) return said;
@@ -239,7 +259,7 @@ public static class AccessRecheck
             : "The earlier scan found it only likely to block the use.";
         // a measured absence, whatever became of the use
         if (look.Gone is not null) return As(CauseStatus.Cleared, alone is null ? look.Gone : $"{look.Gone} {alone}");
-        const string open = "Whether this change still blocks it is not known: ";
+        const string open = ChangeNotKnown + ": ";
         if (!settled) return As(CauseStatus.NotMeasured, Both(past ? $"{open}this scan could not tell {Place(o.Step)}, and getting that far does not show the way before it open." : null));
         if (row.Likely is not null) return As(CauseStatus.NotMeasured, Both(null));
         // the later scan proves that undoing only the other changes of the row's repair now clears the way: the row's own change is no longer in it
