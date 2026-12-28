@@ -422,6 +422,19 @@ public class AccessWallPerObjectTests
         Assert.Empty(g.OnOneWay(inside, goal));
     }
 
+    /// <summary>Two halves of a wardrobe stand over most of the way across. A line passes beside them, so neither is on the way taken, and no walk past either is made.</summary>
+    [Fact]
+    public void No_walk_past_a_solid_is_made_for_one_beside_the_way_taken()
+    {
+        var (s, chair, mod, _) = Room("Wo17", halves: true, sides: "Left, Right");
+        using var _s = s;
+        var grounds = new List<AccessNpcGround>();
+        var o = ByRoom(s, NpcAccessCheck.Run(s.Input(Cal.Shipped, [s.F.Master, mod]) with { PastHeadRoom = true }, new NpcAccessOptions { GroundBuilt = grounds.Add })).Outcome;
+        Assert.DoesNotContain(o.AlsoWithheldBy.Select(w => w.Reason).Prepend(o.Reason!), r => r.Code == NotAssessedCode.NpcWayClosedUnmeasured);
+        // the one walk with no solid in the way
+        Assert.Equal(1, grounds.Max(g => g.WaysWalked));
+    }
+
     /// <summary>One set filled again with other samples is another place to start from: the answer for what it held before is not given.</summary>
     [Fact]
     public void A_set_of_samples_filled_again_gets_the_answer_of_what_it_holds_now()
