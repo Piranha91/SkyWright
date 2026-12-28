@@ -206,10 +206,10 @@ public sealed class AccessWords
     public AccessImpactWords Unattributed(AccessUseResult u)
     {
         var likely = u.Repairs.Where(r => r.Strength == RepairStrength.Likely && r.Unknown is not null).OrderBy(r => string.Join("\n", r.Units.Select(x => x.Identity)), StringComparer.Ordinal).FirstOrDefault();
-        string why = likely is not null ? $"The approach may be clear again once you {Condition([likely.Units])}. {_names.Plain(likely.Unknown!.Sentence)}"
-            : u.Search?.StoppedAt is { } stopped ? _names.Plain(stopped.Sentence)
+        string why = likely is not null ? $"The approach may be clear again once you {Condition([likely.Units])}. {_names.Plain(likely.Unknown!)}"
+            : u.Search?.StoppedAt is { } stopped ? _names.Plain(stopped)
             : u.Search?.NotIsolatedAmong is { } n ? $"The scan stopped at its limit before it could tell which of {n} changes on the way blocks it."
-            : u.Search?.UntestedUndos.FirstOrDefault() is { } untested ? _names.Plain(untested.Sentence)
+            : u.Search?.UntestedUndos.FirstOrDefault() is { } untested ? _names.Plain(untested)
             : "Which change blocks it is still open, because undoing changes one by one and together gave no set that was measured to clear it.";
         return new(_names.Object(u.Use.Target), _names.Place(u.Cell), Cap(Who(u.Use)), Now(u.Use, u.Cell, u.Outcome.Step), why,
                    Notes(u.Use, u.Cell, u.Outcome, u.BySetup, [], 1, u.ObstacleDepth, u.Notes));
@@ -315,7 +315,7 @@ public sealed class AccessWords
         var uses = f.Impacts.DistinctBy(i => AccessIdentity.Use(i.Use)).ToDictionary(i => AccessIdentity.Use(i.Use), i => i.Use, AccessIdentity.Same);
         foreach (var l in f.LikelyRepairs ?? [])
             if (l.Uses.Where(uses.ContainsKey).Select(k => uses[k]).ToList() is { Count: > 0 } of)
-                yield return $"The approach to {Whom(of)} may be clear again once you {Condition([l.Units])}; this is not confirmed: {_names.Plain(l.Why.Sentence)}";
+                yield return $"The approach to {Whom(of)} may be clear again once you {Condition([l.Units])}; this is not confirmed: {_names.Plain(l.Why)}";
     }
 
     /// <summary>A warning of lost interactions for which changes are only likely to be the cause: none is named as blocking them.</summary>
@@ -323,7 +323,7 @@ public sealed class AccessWords
     {
         var uses = f.Impacts.Select(i => i.Use).ToList();
         string title = $"The approach to {Whom(uses)} is blocked; what blocks it is likely but not confirmed.";
-        var notes = f.Impacts.SelectMany(i => i.NotUndone ?? []).Select(r => _names.Plain(r.Sentence)).Distinct(StringComparer.Ordinal).ToList();
+        var notes = f.Impacts.SelectMany(i => i.NotUndone ?? []).Select(_names.Plain).Distinct(StringComparer.Ordinal).ToList();
         return new(title, "A likely change", string.Join(" ", LikelyNotes(f)), notes);
     }
 
@@ -394,7 +394,7 @@ public sealed class AccessWords
                     "actor" => One("actor", "each NPC here"),
                     _ => p.Value,
                 })).ToArray()).Words;
-                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, SharedBy(first.Parts, names), new(names.Plain(words.Established), names.Plain(words.StillOpen)),
+                return new AccessNotSettledGroup(g.Key.Kind, g.Key.Code, SharedBy(first.Parts, names), new(names.Plain(words.Established, first), names.Plain(words.StillOpen, first)),
                                                  members.Select(m => AccessIdentity.Use(m.Use)).ToList());
             })
             .OrderByDescending(g => g.Uses.Count).ThenBy(g => g.Uses[0], StringComparer.Ordinal).ToList();
@@ -403,14 +403,15 @@ public sealed class AccessWords
     // ---- a recheck -----------------------------------------------------------------------------------------------------------
 
     /// <summary>One earlier interaction at a recheck. The four ways not to come back are four sentences (13.117 (9)); an earlier
-    /// change that no longer blocks is said apart from what still does, and both reasons stand where they differ. <paramref name="sayWho"/>: the object alone does not tell whose interaction it is.</summary>
-    public string Member(AccessRow row, RowStatus status, AccessMemberState state, AccessOutcome? now, string? notUsed, bool otherPackage = false, bool sayWho = false)
+    /// change that no longer blocks is said apart from what still does, and both reasons stand where they differ. <paramref name="sayWho"/>: the object alone does not tell whose interaction it is. <paramref name="open"/>: the later scan's own reason, where it gives one.</summary>
+    public string Member(AccessRow row, RowStatus status, AccessMemberState state, AccessOutcome? now, string? notUsed, bool otherPackage = false, bool sayWho = false, NotAssessedReason? open = null)
     {
+        string Sentence(string s) => this.Sentence(s, open, row.Use.ActorOrClass);
         string place = At(row.Use, row.Cell), at = sayWho ? $"{Who(row.Use)} at {place}" : place, before = Now(row.Use, row.Cell, row.Outcome.Step);
         // a use lost with only likely repairs has one sentence for each outcome of its own, and no change is said to have blocked it
         if (status.Likely is not null && state != AccessMemberState.NoLongerPresent && status.CauseWhy is { Length: > 0 } itsOwn) return $"{Cap(at)}: {Sentence(itsOwn)}";
         // what is not known of the earlier change, beside what is known of the interaction
-        string cause = status.CauseWhy is { Length: > 0 } open ? " " + Sentence(open) : "";
+        string cause = status.CauseWhy is { Length: > 0 } why ? " " + Sentence(why) : "";
         switch (state)
         {
             case AccessMemberState.ClearAgain: return Again(row.Use, row.Cell) + cause;
@@ -426,7 +427,7 @@ public sealed class AccessWords
         }
     }
 
-    string Sentence(string s) { s = _names.Plain(s.Trim()); return Cap(s.EndsWith('.') ? s : s + "."); }
+    string Sentence(string s, NotAssessedReason? why = null, string? actor = null) { s = _names.Plain(s.Trim(), why, actor); return Cap(s.EndsWith('.') ? s : s + "."); }
 
     /// <summary>One earlier warning at a recheck: what is known of its change, what became of its interactions, and the first of those not clear again with their reasons. The change is said to block still only the
     /// interactions it was proved to block again; one with neither that proof nor a measured clearance it may still block, and an interaction whose object is gone shows nothing of it either way.</summary>
@@ -513,7 +514,7 @@ public sealed class AccessWords
         string Named(RepairUnit u) => this.Named(u, all);
         return l.Unknown is { Code: NotAssessedCode.NpcWayRoundUnmeasured } way && way.Parts.TryGetValue("object", out var o)
             ? $" {Cap(Undoing(l.Units, Named))} alone leaves an untested detour around {(all.FirstOrDefault(u => o.Contains($"({u.FormKey})", StringComparison.OrdinalIgnoreCase)) is { } unit ? Named(unit) : _names.Plain(o))}."
-            : $" Whether {Undoing(l.Units, Named)} alone opens it is not settled: {Sentence(l.Unknown!.Sentence)}";
+            : $" Whether {Undoing(l.Units, Named)} alone opens it is not settled: {Sentence(l.Unknown!.Sentence, l.Unknown)}";
     }
 
     /// <summary>What a later scan shows of these changes, each sentence after a space: what the records say of the objects (<see cref="Standing"/>), and each navmesh edit that is put back, with no more than was compared.</summary>
