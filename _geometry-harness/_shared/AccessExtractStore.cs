@@ -65,7 +65,7 @@ public sealed partial class AccessOrderRead
                     b.Write(n.Traits.TemplateTraits); b.Write(n.Traits.Female); b.Write(n.Traits.Height); b.Write(n.Traits.Deleted);
                     break;
                 case RaceRecord r:
-                    b.Write((byte)2); Key(r.Key); PlacementCodec.WriteStr(b, r.EditorId); b.Write(r.Male); b.Write(r.Female); b.Write(r.Deleted); Keys(r.Keywords); b.Write(r.Child);
+                    b.Write((byte)2); Key(r.Key); PlacementCodec.WriteStr(b, r.EditorId); b.Write(r.Male); b.Write(r.Female); b.Write(r.Deleted); Keys(r.Keywords); b.Write(r.Child); b.Write(r.Playable);
                     break;
                 case LeveledNpcRecord l: b.Write((byte)3); Key(l.Key); PlacementCodec.WriteStr(b, l.EditorId); b.Write(l.Deleted); b.Write(l.Entries.Count); foreach (var x in l.Entries) Key(x); break;
                 case PackageRecord pk: b.Write((byte)4); Key(pk.Key); PlacementCodec.WriteStr(b, pk.EditorId); Keys(pk.Targets); break;
@@ -135,7 +135,7 @@ public sealed partial class AccessOrderRead
             e.Records.Add(rd.ReadByte() switch
             {
                 1 => new NpcRecord(Key(), Keys(), new NpcTraits(PlacementCodec.ReadStr(rd), Key(), NKey(), rd.ReadBoolean(), rd.ReadBoolean(), rd.ReadSingle(), rd.ReadBoolean())),
-                2 => new RaceRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadSingle(), rd.ReadSingle(), rd.ReadBoolean(), Keys(), rd.ReadBoolean()),
+                2 => new RaceRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadSingle(), rd.ReadSingle(), rd.ReadBoolean(), Keys(), rd.ReadBoolean(), rd.ReadBoolean()),
                 3 => new LeveledNpcRecord(Key(), PlacementCodec.ReadStr(rd), rd.ReadBoolean(), NKeys()),
                 4 => new PackageRecord(Key(), PlacementCodec.ReadStr(rd), Keys()),
                 5 => new AliasRecord(Key(), rd.ReadUInt32(), PlacementCodec.ReadStr(rd), rd.ReadString(), NKey(), NKey(), Keys()),
@@ -244,7 +244,7 @@ public sealed record AccessExtractMiss(string Plugin, string Why);
 public sealed class AccessExtractStore(string folder, AccessPluginCells cells)
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWACCEX1"), End = Encoding.ASCII.GetBytes("SWACXEND");
-    const int Format = 2;   // 2: without the cells, which the world read holds
+    const int Format = 3;   // 2: without the cells, which the world read holds; 3: whether a race is playable
 
     public string Folder { get; } = Path.GetFullPath(folder);
     public AccessPluginCells Cells => cells;

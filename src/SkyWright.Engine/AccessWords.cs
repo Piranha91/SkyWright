@@ -483,10 +483,37 @@ public sealed class AccessWords
         var there = j.Units.Where(u => j.Records(u) is { State: AccessUnitState.There, ChangedBy: null }).ToList(); string open = $"whether {(j.Row.Use.Kind == AccessCheckKind.PlayerAccess ? "the player can now reach" : who + " can now walk to")} {place} was not settled. {Sentence(j.Status.UseWhy ?? "The later result gives no reason.")}";
         return (Stand(j.Units.Except(there)) + " " + (there.Count == 0 ? Cap(open) : $"{Stand(there).Trim().TrimEnd('.')}, and {open}")).TrimStart();
 
-        string Alone(AccessRepair l) => l.Unknown is { Code: NotAssessedCode.NpcWayRoundUnmeasured } way && way.Parts.TryGetValue("object", out var o)
+        string Alone(AccessRepair l) => this.Alone(l, all);
+        string Stand(IEnumerable<RepairUnit> units) => Standing([.. units.Select(u => (Named(u), j.Records(u)))]);
+    }
+
+    /// <summary>The line of one change of a warning whose changes were proved only together: what became of that change by its own record, and what it was proved to block with. Null: the row is not one of those changes.</summary>
+    internal string? MemberTogether(AccessFinding f, AccessRecheck.Joint j, AccessRow row, bool sayWho)
+    {
+        if (j.Units.FirstOrDefault(u => AccessIdentity.SameSlot.Equals(u.Cause, row.Cause)) is not { } its) return null;
+        var all = f.Units.Concat(j.Now.Proved.Concat(j.Now.Likely).SelectMany(r => r.Units)).DistinctBy(u => u.Identity).ToList();
+        string at = At(row.Use, row.Cell) + (sayWho ? $" for {Who(row.Use)}" : "");
+        string Name(RepairUnit u) => Named(u, all);
+        var mine = j.Sets.Where(s => s.Count > 1 && s.Any(u => u.Identity == its.Identity)).ToList(); if (mine.Count == 0) return null;
+        // this scan's proof is said only where it proved that very set again
+        var again = j.State != AccessTogetherState.StillBlocked ? [] : mine.Where(s => j.Now.Proved.Any(r => AccessCauses.RepairKey(r.Units) == AccessCauses.RepairKey(s))).ToList();
+        string became = Standing([(Name(its), j.Records(its))]).TrimStart();
+        if (again.Count > 0)
+            return $"{became} This scan proved that it blocks the way to {at} together with {string.Join(", or with ", again.Select(s => And([.. s.Where(u => u.Identity != its.Identity).OrderBy(u => u.Identity, StringComparer.Ordinal).Select(Name)])))}."
+                 + string.Concat(j.Now.Likely.Where(l => l.Units.Count == 1 && l.Units[0].Identity == its.Identity).Select(l => Alone(l, all)));
+        bool aloneOpen = row.Likely is not null || (f.LikelyRepairs ?? []).Any(l => l.Units.Count == 1 && l.Units[0].Identity == its.Identity && l.Uses.Contains(AccessIdentity.Use(row.Use), AccessIdentity.Same));
+        return $"{became} The earlier scan confirmed that {string.Join(", or ", mine.Select(s => Undoing(s, Name)))} opened the way to {at}."
+             + (aloneOpen ? $" It did not establish whether {Undoing([its], Name)} alone would do so." : "")
+             + (j.Status.Use == UseStatus.StillOutOfReach && j.State != AccessTogetherState.OneWayOnly ? " This scan still finds the way blocked." : "");
+    }
+
+    /// <summary>What a later scan could not settle of undoing only some of the changes it proved together.</summary>
+    string Alone(AccessRepair l, IReadOnlyList<RepairUnit> all)
+    {
+        string Named(RepairUnit u) => this.Named(u, all);
+        return l.Unknown is { Code: NotAssessedCode.NpcWayRoundUnmeasured } way && way.Parts.TryGetValue("object", out var o)
             ? $" {Cap(Undoing(l.Units, Named))} alone leaves an untested detour around {(all.FirstOrDefault(u => o.Contains($"({u.FormKey})", StringComparison.OrdinalIgnoreCase)) is { } unit ? Named(unit) : _names.Plain(o))}."
             : $" Whether {Undoing(l.Units, Named)} alone opens it is not settled: {Sentence(l.Unknown!.Sentence)}";
-        string Stand(IEnumerable<RepairUnit> units) => Standing([.. units.Select(u => (Named(u), j.Records(u)))]);
     }
 
     /// <summary>What the records say of these changes, each sentence after a space: gone, switched off, not known, and there.</summary>

@@ -267,7 +267,7 @@ public sealed class AccessSavedRun
         : _whomIn.TryGetValue((v, room), out var had) ? had
         : _whomIn[(v, room)] = _comb.Uses(room) is { Count: > 0 } uses ? " NPCs " + AccessSavedKey.Of(string.Join("\n", uses.Select(u => $"{AccessIdentity.Use(u.Use)} in {(FormKey.TryFactory(u.Use.ActorOrClass, out var actor) ? v.CellOf(actor) : null)} {AccessJson.Write(v.ActorsOf(u))}").Order(StringComparer.Ordinal))) : "";
 
-    string InputsOf(AccessArmBuild build, string room) => RoomIn(build, room) + (build.View is AccessReadArmView v ? WhomIn(v, room) : "");
+    string InputsOf(AccessArmBuild build, string room) => RoomIn(build, room) + (build.View is AccessReadArmView v ? WhomIn(v, room) + (v.PlayableHeights is { } heights ? " playable adults " + heights.Key : "") : "");
 
     string RoomIn(AccessArmBuild build, string room)
     {

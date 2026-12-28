@@ -107,6 +107,10 @@ public sealed record AccessUseResult(AccessUse Use, string Cell, AccessOutcome O
     /// (<see cref="AccessCheckInput.PastHeadRoom"/>). Null: there was no such walk to make, or the result was saved before this was kept.</summary>
     public bool? WalkedPastHeadRoom { get; init; }
 
+    /// <summary>Whom the head room was judged for in the combined setup, and whether that body was measured or its height is inferred. Null: it was not judged by height, or not known.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AccessHeadRoomBasis? HeadRoom { get; init; }
+
     /// <summary>Set where <see cref="Outcome"/> stops at a step whose way there is not shown to be walked: why. The steps before it are then not passed.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NotAssessedReason? WayNotProved { get; init; }

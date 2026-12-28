@@ -224,6 +224,49 @@ public class AccessS2ReuseTests
         Assert.Contains(second.Result.Uses, u => u.Cell == at.Room && u.Use.Target == chair.Key.ToString());
     }
 
+    /// <summary>What the check compares of a navmesh is its stored corners, its links from both sides and the doors its triangles belong to, so a saved room rests on each of them. The same plugin is written twice, the second time with one
+    /// thing changed: a corner by less than a hundredth of a unit, the triangle a door belongs to, or a link that only the navmesh beside this one holds.</summary>
+    [Theory]
+    [InlineData("none")] [InlineData("by 0.004")] [InlineData("door")] [InlineData("incoming")]
+    public void A_saved_room_is_judged_again_where_only_a_corner_a_door_or_a_link_into_the_navmesh_changed(string edit)
+    {
+        using var store = new AccessSavedRunTests.StoreDir();
+        (AccessSavedRunTests.Ran Ran, string Hall, string Corners, string Doors, string Incoming) Once(bool changed)
+        {
+            var s = new Scene("S2nv"); using var _s = s;
+            var hall = s.BuildHall(); var m = s.F.Master;
+            var chair = s.Chairs(hall, 1, 960, 960, 440)[0];
+            var (guest, gp) = s.F.Npc("Guest", chair); s.L(m.Actor(hall, guest, new Vector3(256, 256, 0)), "guest"); s.L(gp[0], "guest task");
+            var b = s.F.Plugin("Base"); b.Solid(hall, new Vector3(300, 100, 0), new Vector3(32, 32, 32));
+            // a second navmesh north of the hall's, whose one link into it the hall's navmesh does not return
+            var shape = s.HallNavWithDoor();
+            if (changed && edit == "door") { shape.DoorTriangles.Clear(); shape.DoorAt(new Vector2(32, 320), s.HallDoor!.Key); }
+            Vector3 p = new(512, Scene.HallY, 0), q = new(576, Scene.HallY, 0);
+            var beside = NavShape.Grid(512, Scene.HallY, 576, Scene.HallY + 64, 0, 64);
+            if (!(changed && edit == "incoming")) beside.LinkTo(p, q, hall.Navmesh, shape.TriangleAt(p, q));
+            var nav = s.F.Plugin("Nav"); nav.Navmesh(hall, shape); var second = nav.Navmesh(hall, beside, nav.NewKey());
+            if (changed && edit == "by 0.004")
+            {
+                var data = nav.Cell(hall).NavigationMeshes.Single(x => x.FormKey == hall.Navmesh).Data!;
+                data.Vertices[0] = new Noggog.P3Float(data.Vertices[0].X + 0.004f, data.Vertices[0].Y, data.Vertices[0].Z);
+            }
+            s.NotSelected.Add(nav);
+            FixturePlugin[] order = [m, nav, b];
+            var ran = Run(s, order, store);
+            // what the check is given of them, after the links are matched
+            var given = AccessRoomsReadingTests.Open(s, order, null).Read is var read ? read.ViewOf(hall.Cell, read.Combined).Navmeshes.ToDictionary(x => x.Geometry.FormKey, x => x.Geometry) : null!;
+            return (ran, hall.Cell.ToString(), string.Join(";", given[hall.Navmesh].Vertices.Select(v => $"{v.X:R} {v.Y:R} {v.Z:R}")), string.Join(";", given[hall.Navmesh].DoorTriangles ?? []), string.Join(";", given[second].EdgeLinks ?? []));
+        }
+        var first = Once(false);
+        Assert.False(first.Ran.Of(first.Hall).Reused); Assert.True(first.Ran.Of(first.Hall).Complete);
+        var then = Once(true);
+        Assert.Equal(edit == "by 0.004", first.Corners != then.Corners);
+        Assert.Equal(edit == "door", first.Doors != then.Doors);
+        Assert.Equal(edit == "incoming", first.Incoming != then.Incoming);
+        Assert.True((edit == "none") == then.Ran.Of(then.Hall).Reused, $"{edit}: reused {then.Ran.Of(then.Hall).Reused}, {then.Ran.Of(then.Hall).Why}");
+        if (edit != "none") Assert.Contains(OwnChanged, then.Ran.Of(then.Hall).Why);
+    }
+
     /// <summary>A room saved before the strict body took its full width between two samples (access-model-4), or before an object of no known size
     /// withheld its room (access-model-5), is measured again, and a room saved by this model is not.</summary>
     [Theory]

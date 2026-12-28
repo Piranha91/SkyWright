@@ -389,7 +389,7 @@ public static class AccessRecheck
     /// <summary>One earlier warning: cleared only when every member row's cause is measured cleared, and of changes proved only together every one (<see cref="Joint"/>); its members' uses counted
     /// once each, and the words give each use that did not come back with its own reason.</summary>
     static WarningRecheck Warning(AccessFinding f, IReadOnlyList<AccessRow> beforeRows, IReadOnlyDictionary<string, RowStatus> rows,
-                                  IReadOnlyDictionary<string, AccessMemberRecheck> answers, AccessWords text, IReadOnlySet<string> sayWho,
+                                  Dictionary<string, AccessMemberRecheck> answers, AccessWords text, IReadOnlySet<string> sayWho,
                                   Func<string, (AccessUseResult? Now, AccessRepairsFound? Found)> later, Func<AccessCheckKind, IReadOnlyList<AccessSwitchNotRead>> unread)
     {
         var members = beforeRows.Where(r => r.FindingId == f.FindingId).ToList();
@@ -418,7 +418,11 @@ public static class AccessRecheck
         string words = !byUse.All(Whole) ? text.RecheckedTogether(f, became, byUse.OrderBy(x => Rank(x.State)).Select(x => (joint.GetValueOrDefault(x.Use), answers[x.Identity], sayWho.Contains(x.Use))).ToList())
             : text.Rechecked(f, cleared, blocking, became, byUse.Where(x => x.State != UseStatus.WorksAgain).OrderBy(x => Rank(x.State)).Select(x => (x.Row, answers[x.Identity], sayWho.Contains(x.Use))).ToList())
               + (cleared ? text.SwitchedOff(f, joint.Values.SelectMany(j => j.Units.Where(u => j.Records(u).State == AccessUnitState.SwitchedOff && !members.Any(r => AccessIdentity.SameSlot.Equals(r.Cause, u.Cause))))) : "");
-        return new WarningRecheck(f.FindingId, cleared, again, still, notMeasured, words) 
+        // the line of one such change speaks of that change alone: whether the way is open is the warning's to say while another of them may stand. One this scan proved to block alone keeps its own line
+        foreach (var row in members)
+            if (joint.TryGetValue(AccessIdentity.Use(row.Use), out var j) && j is { InLater: true, Cleared: false } && rows.GetValueOrDefault(row.Identity) is { Use: not UseStatus.NoLongerPresent, Cause: not CauseStatus.StillBlocks } && text.MemberTogether(f, j, row, sayWho.Contains(AccessIdentity.Use(row.Use))) is { } own)
+                answers[row.Identity] = answers[row.Identity] with { Words = own };
+        return new WarningRecheck(f.FindingId, cleared, again, still, notMeasured, words)
         {
             UsesGone = byUse.Count(x => x.State == UseStatus.NoLongerPresent),
             Together = joint.Count == 0 ? null : [.. joint.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new AccessTogether(x.Key, [.. x.Value.Units.Select(u => u.Identity)], x.Value.State))],

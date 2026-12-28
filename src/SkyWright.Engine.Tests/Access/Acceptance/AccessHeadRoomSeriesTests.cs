@@ -27,7 +27,9 @@ public class AccessHeadRoomSeriesTests
         var test = AccessCalibration.ReadFile(Contracts.AccessCalibrationTests.TestPath(), allowTest: true);
         var rows = new Dictionary<string, AccessCalibrationEntry>(test.Entries, StringComparer.Ordinal) { [AccessBehaviours.NpcHeadRoom] = shipped.Entry(AccessBehaviours.NpcHeadRoom) };
         var make = typeof(AccessCalibration).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Single(c => c.GetParameters().Length == 3);
-        return (AccessCalibration)make.Invoke([test.Sha256 + shipped.Sha256, "test", rows]);
+        var both = (AccessCalibration)make.Invoke([test.Sha256 + shipped.Sha256, "test", rows]);
+        typeof(AccessCalibration).GetProperty(nameof(AccessCalibration.HeadRoomByHeight))!.SetValue(both, shipped.HeadRoomByHeight ?? throw new InvalidOperationException("the shipped file infers nothing by height"));
+        return both;
     }
 
     /// <summary>Writes the race record, and the NPC's race, sex and own height, as the plugins hold them: the check reads the body from there.</summary>
@@ -36,7 +38,7 @@ public class AccessHeadRoomSeriesTests
         var mod = plugin.Mod; var people = mod.Keywords.FirstOrDefault(k => k.EditorID == "ActorTypeNPC");
         if (people is null) mod.Keywords.Add(people = new Keyword(plugin.NewKey(), AccessFixture.Rel) { EditorID = "ActorTypeNPC" });
         var key = FormKey.Factory($"{body.Form:X6}:Skyrim.esm");
-        mod.Races.Add(new Race(key, AccessFixture.Rel) { EditorID = body.Kin, Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(body.Height, body.Height), Keywords = [new FormLink<IKeywordGetter>(people)] });
+        mod.Races.Add(new Race(key, AccessFixture.Rel) { EditorID = body.Kin, Height = new Mutagen.Bethesda.Plugins.Records.GenderedItem<float>(body.Height, body.Height), Keywords = [new FormLink<IKeywordGetter>(people)], Flags = Race.Flag.Playable });
         var r = mod.Npcs.Single(n => n.FormKey == npc); r.Race.SetTo(key); r.Height = 1f;
         if (body.Sex == AccessNpcSex.Female) r.Configuration.Flags |= NpcConfiguration.Flag.Female;
     }
@@ -44,13 +46,13 @@ public class AccessHeadRoomSeriesTests
     [Theory]
     [InlineData(128, "Lost", "Nord woman")] [InlineData(130, "head room", "Nord woman")] [InlineData(131, "Accessible", "Nord woman")]
     [InlineData(130, "head room", "Nord man")] [InlineData(131, "Accessible", "Nord man")]
-    [InlineData(128, "Lost", "Wood Elf man")] [InlineData(131, "head room", "Wood Elf man")] [InlineData(135, "head room", "Wood Elf man")] [InlineData(136, "Accessible", "Wood Elf man")]
-    [InlineData(100, "head room", "Breton woman")] [InlineData(135, "head room", "Breton woman")] [InlineData(136, "Accessible", "Breton woman")]
+    [InlineData(128, "Lost", "Wood Elf man")] [InlineData(130, "head room", "Wood Elf man")] [InlineData(131, "Accessible", "Wood Elf man")] [InlineData(135, "Accessible", "Wood Elf man")] [InlineData(136, "Accessible", "Wood Elf man")]
+    [InlineData(100, "head room", "Breton woman")] [InlineData(130, "head room", "Breton woman")] [InlineData(135, "Accessible", "Breton woman")] [InlineData(136, "Accessible", "Breton woman")]
     [InlineData(128, "head room", "Nord woman", "Breton woman")] [InlineData(128, "head room", "Breton woman", "Nord woman")]
-    [InlineData(131, "head room", "Nord woman", "Breton woman")] [InlineData(131, "head room", "Breton woman", "Nord woman")]
+    [InlineData(131, "Accessible", "Nord woman", "Breton woman")] [InlineData(131, "Accessible", "Breton woman", "Nord woman")]
     [InlineData(136, "Accessible", "Nord woman", "Breton woman")] [InlineData(136, "Accessible", "Breton woman", "Nord woman")]
-    [InlineData(131, "head room", "Nord man", "Wood Elf man")] [InlineData(131, "head room", "Wood Elf man", "Nord man")]
-    [InlineData(200, "head room", "Orc man")] [InlineData(200, "head room", "Nord woman", "Orc man")]
+    [InlineData(131, "Accessible", "Nord man", "Wood Elf man")] [InlineData(131, "Accessible", "Wood Elf man", "Nord man")]
+    [InlineData(135, "head room", "Orc man")] [InlineData(135, "head room", "Nord woman", "Orc man")] [InlineData(200, "Accessible", "Orc man")] [InlineData(200, "Accessible", "Nord woman", "Orc man")]
     public void A_beam_is_judged_by_the_ends_that_hold_for_every_NPC_of_the_use(float underside, string want, string first, string? second = null)
     {
         using var s = new Scene("Hs" + underside + first[..1] + first[^5] + second?[..1]);
@@ -140,8 +142,8 @@ public class AccessHeadRoomSeriesTests
     }
 
     [Theory]
-    [InlineData("Orc man", 100, true)] [InlineData("Orc man", 200, true)]
-    [InlineData("Breton woman", 100, true)] [InlineData("Breton woman", 135, true)] [InlineData("Wood Elf man", 131, true)] [InlineData("Nord woman", 130, true)]
+    [InlineData("Orc man", 100, true)] [InlineData("Orc man", 135, true)] [InlineData("Orc man", 200, false)]
+    [InlineData("Breton woman", 100, true)] [InlineData("Breton woman", 130, true)] [InlineData("Breton woman", 135, false)] [InlineData("Wood Elf man", 130, true)] [InlineData("Wood Elf man", 131, false)] [InlineData("Nord woman", 130, true)]
     [InlineData("Breton woman", 136, false)] [InlineData("Nord woman", 131, false)]
     public void A_height_that_stays_open_hides_no_other_thing_in_the_way(string who, float underside, bool open)
     {
@@ -398,13 +400,13 @@ public class AccessHeadRoomSeriesTests
     [Fact]
     public void Answers_saved_before_a_body_was_measured_at_a_height_are_judged_again_on_the_new_file()
     {
-        // the shipped file, and the same file without the Nord woman's own 131 u, both read from disk as a scan reads them
+        // the shipped file, and the same file without the 131 u of the Nord man and woman, from which any body of that height is judged, both read from disk as a scan reads them
         using var files = new AccessSavedRunTests.StoreDir(); using var store = new AccessSavedRunTests.StoreDir();
         string now = Contracts.AccessCalibrationTests.ShippedPath, before = Path.Combine(files, "before.json");
         var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(now))!;
         var bodies = doc["behaviours"]!.AsArray().Single(b => (string?)b!["id"] == AccessBehaviours.NpcHeadRoom)!["appliesTo"]!["actor"]!.AsArray();
-        var her = bodies.Single(b => (string?)b!["sex"] == "female" && (string?)b["raceName"] == "NordRace")!.AsObject();
-        Assert.True(her.Remove("strict") && her.Remove("strictInclusive"));
+        var own = bodies.Select(b => b!.AsObject()).Where(b => b.ContainsKey("strict")).ToList(); Assert.Equal(["male", "female"], own.Select(b => (string?)b["sex"]));
+        foreach (var b in own) Assert.True(b.Remove("strict") && b.Remove("strictInclusive"));
         Directory.CreateDirectory(files); File.WriteAllText(before, doc.ToJsonString());
 
         using var s = new Scene("Hsk");

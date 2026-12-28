@@ -116,6 +116,7 @@ static class LabRule
     {
         var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.TestPath()))!.AsObject();
         doc["purpose"] = "shipped";
+        doc["inferences"] = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Contracts.AccessCalibrationTests.ShippedPath))!["inferences"]!.DeepClone();   // a shipped file states them
         doc["earlierSourceRows"] = new System.Text.Json.Nodes.JsonArray([.. AccessBehaviours.All.Where(b => b != row).Select(b => (System.Text.Json.Nodes.JsonNode?)b)]);
         foreach (var o in doc["behaviours"]!.AsArray().Select(n => n!.AsObject()))
         {

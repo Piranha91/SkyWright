@@ -81,8 +81,10 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
     /// for and the reason's code: its height could not be read, or its body is not the one measured (the band then carries the
     /// calibration's sentence). No list (the reader gave none) is a height not read; an empty list (only visitors no record
     /// names) is a use no NPC is tied to, judged for no one.</summary>
-    public static AccessHeadRoomScope HeadRoomSpeaksFor(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors)
+    /// <param name="heights">The default heights of the setup's playable adults: the use is then judged by the taller of them and its NPCs (<see cref="AccessHeadRoomByHeight"/>). Null: the view reads no races, and only measured bodies are spoken for.</param>
+    public static AccessHeadRoomScope HeadRoomSpeaksFor(AccessCalibration cal, IReadOnlyList<AccessUseActor>? actors, AccessPlayableHeights? heights = null)
     {
+        if (heights is not null && cal.HeadRoomByHeight is not null) return AccessHeadRoomByHeight.Of(cal, actors, heights);
         const string id = AccessBehaviours.NpcHeadRoom;
         var open = new AccessVerdictBand(new AccessBand(null, false, null, false), null, null);
         if (actors is null) return new(open, null, NotAssessedCode.NpcHeightUnread);
@@ -114,15 +116,15 @@ public sealed record AccessNpcBody(AccessPass Pass, float Radius, float StepUp, 
         // lists known to be empty put nobody there
         if (outside.Count == 0) return band is null ? new(open, null, NotAssessedCode.NpcNoneTiedToUse) : new(band, null, null);
         var at = outside[0];
-        return new(at.Band, at.Who, at.Code) { OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Who.Possible is { } p && o.Name.All > 0 ? Of(p, ofList[p.List]) : o.Name).Distinct()] };
+        return new(at.Band, at.Who, at.Code) { OpenFor = [.. outside.Where(o => o.Code == at.Code).Select(o => o.Who.Possible is { } p && o.Name.All > 0 ? OfList(p, ofList[p.List]) : o.Name).Distinct()] };
+    }
 
-        // a list placed twice, at two scales, is one list: an NPC of it is open where either placement leaves it open
-        // how many of the list's NPCs have a body that was not measured, and which bodies those are
-        static AccessOpenFor Of(AccessPossibleNpcs p, List<AccessPossibleBody> not)
-        {
-            int n = not.SelectMany(b => b.Of).Distinct().Count(); var kinds = not.Select(b => b.Body.Name).Distinct(StringComparer.Ordinal).ToList();
-            return new($"{n:N0} of the {p.Npcs:N0} possible NPCs that {p.List} can place ({string.Join(", ", kinds.Take(4))}{(kinds.Count > 4 ? $" and {kinds.Count - 4:N0} more" : "")})", n, p.Npcs);
-        }
+    // a list placed twice, at two scales, is one list: an NPC of it is open where either placement leaves it open
+    /// <summary>How many of a list's NPCs have a body that is not spoken for, and which bodies those are.</summary>
+    internal static AccessOpenFor OfList(AccessPossibleNpcs p, IReadOnlyList<AccessPossibleBody> not)
+    {
+        int n = not.SelectMany(b => b.Of).Distinct().Count(); var kinds = not.Select(b => b.Body.Name).Distinct(StringComparer.Ordinal).ToList();
+        return new($"{n:N0} of the {p.Npcs:N0} possible NPCs that {p.List} can place ({string.Join(", ", kinds.Take(4))}{(kinds.Count > 4 ? $" and {kinds.Count - 4:N0} more" : "")})", n, p.Npcs);
     }
 
     /// <summary>The ends that hold for both of two NPCs' bodies: the highest strict end, the lowest generous end, and an end open
@@ -203,6 +205,28 @@ public sealed record AccessHeadRoomScope(AccessVerdictBand Band, AccessUseActor?
 {
     /// <summary>The names of every NPC of the use the row does not speak for, for the reason of <see cref="Code"/>.</summary>
     public IReadOnlyList<AccessOpenFor> OpenFor { get; init; } = [];
+
+    /// <summary>For a use judged by height: what each body of its NPCs needs, the tallest playable adult beside them, and which of them decides.</summary>
+    internal IReadOnlyList<AccessHeadRoomNeed> Needs { get; init; } = [];
+    internal AccessHeadRoomNeed? Tallest { get; init; }
+    public AccessHeadRoomBasis? Basis { get; init; }
+
+    /// <summary>For a use judged by height: the reason an underside between its two ends is given. It stands beside <see cref="Code"/>, which is null where at least one end is known.</summary>
+    internal NotAssessedCode? OpenCode { get; init; }
+    /// <summary>The scale of the tallest body measured, and the tallest one of those the use is judged for that is taller still (null: none is): no trial says what room it needs.</summary>
+    internal float TallestMeasured { get; init; }
+    internal AccessHeadRoomNeed? TallerThanMeasured => (Tallest is null ? Needs : Needs.Append(Tallest)).Where(n => n.Verdict.Band.Strict is null && !AccessHeightInference.UpToEnd(n.Scale, TallestMeasured)).MaxBy(n => n.Scale);
+    /// <summary>Why the setup's default heights are not known, as a clause.</summary>
+    internal string? DefaultsMissing { get; init; }
+
+    /// <summary>Whom an underside this high leaves open, by name: the use's own NPCs no height is known for, or where every one of its own walks under it, or none is tied to it, the tallest playable adult. Empty where its own NPCs are open
+    /// between the two ends that are known for them, and where the use is not judged by height.</summary>
+    internal IReadOnlyList<AccessOpenFor> OpenAt(float height)
+    {
+        if (OpenCode is null) return [];
+        if (Needs.Where(n => n.Verdict.Band.Strict is null).Select(n => n.Name).Distinct().ToList() is { Count: > 0 } own) return own;
+        return Tallest is null || Needs.Any(n => !(n.Verdict.Band.StrictInclusive ? height >= n.Verdict.Band.Strict : height > n.Verdict.Band.Strict)) ? [] : [Tallest.Name];
+    }
 }
 
 /// <summary>One NPC a head-room row does not speak for, or one levelled list that can place such NPCs: then how many of its possible NPCs (<paramref name="Open"/> of <paramref name="All"/>); 0 of 0 for an NPC.</summary>
@@ -221,6 +245,9 @@ public sealed record AccessBodyRun(float Underside, float Top, bool Stops, IRead
 {
     /// <summary>The faces of the joined shape, clipped to the body's space, where they were asked for: two shapes of one object that do not touch are two runs.</summary>
     internal IReadOnlyList<AccessRunPiece> Pieces { get; init; } = [];
+
+    /// <summary>Whether its clearance was taken from the higher end of a move and not the lower: it is walked under from the one and not from the other.</summary>
+    internal bool FromHigherEnd { get; init; }
 }
 
 /// <summary>A face of a joined shape in the body's space, and the object it is of.</summary>
@@ -806,13 +833,13 @@ public sealed partial class AccessNpcGround
     /// full width with it: what stands beside the line, between its two ends, stops it as it would at an end. That only ever adds a stop
     /// for the strict body, so whatever it can do the generous body still can.</summary>
     public IReadOnlyList<AccessBodyRun> RunsAlong(Vector3 a, Vector3 b, AccessPass pass, int? except = null) =>
-        RunsOver(a, b, pass, except, pass == AccessPass.Strict ? Body(pass).Radius : 0);
+        RunsOver(a, b, pass, except, pass == AccessPass.Strict ? Body(pass).Radius : 0, walked: true);
 
     /// <summary>The runs on the bare line from <paramref name="a"/> to <paramref name="b"/>, for measuring how far off a solid is: no body is taken
     /// along it, so what stands beside the line is not met.</summary>
     public IReadOnlyList<AccessBodyRun> RunsOnLine(Vector3 a, Vector3 b, AccessPass pass, int? except = null) => RunsOver(a, b, pass, except, 0);
 
-    IReadOnlyList<AccessBodyRun> RunsOver(Vector3 a, Vector3 b, AccessPass pass, int? except, float side, bool pieces = false)
+    IReadOnlyList<AccessBodyRun> RunsOver(Vector3 a, Vector3 b, AccessPass pass, int? except, float side, bool pieces = false, bool walked = false)
     {
         if (NoSolidStops(pass)) return [];
         const float w = 1e-3f;
@@ -821,7 +848,14 @@ public sealed partial class AccessNpcGround
         SpaceSearches++; _work[pass].BodyTests++;
         float wide = MathF.Max(side, w);
         // the whole height of what stands there where its faces are asked for: a body's own height would drop a face, or not, by how the object is cut into triangles
-        var hits = Scene.Collision.Sheet(a2, b2, wide, feet, pieces ? float.MaxValue : MathF.Max(High(feet, Body(AccessPass.Strict)), High(feet, Body(AccessPass.Generous))));
+        float ceiling = pieces ? float.MaxValue : MathF.Max(High(feet, Body(AccessPass.Strict)), High(feet, Body(AccessPass.Generous)));
+        // a strict body going up or down needs its head room from the higher end too: the same search reaches that much higher, and the walk from the lower end is judged on what it met before
+        float upper = MathF.Max(a.Z, b.Z), over = feet + Body(pass).Top;
+        bool rises = walked && pass == AccessPass.Strict && upper > feet && float.IsFinite(over);
+        var hits = Scene.Collision.Sheet(a2, b2, wide, feet, rises ? MathF.Max(ceiling, High(upper, Body(pass))) : ceiling);
+        var above = rises && hits.Any(h => Highest(h) >= over) ? hits : null;
+        if (above is not null) hits = [.. hits.Where(h => Highest(h) <= ceiling || AccessCollisionIndex.SheetMeets(a2, b2, wide, feet, ceiling, Scene.Collision.Triangles[h.Triangle]))];
+        float Highest(AccessHit h) { var t = Scene.Collision.Triangles[h.Triangle]; return MathF.Max(t.A.Z, MathF.Max(t.B.Z, t.C.Z)); }
         var d = b2 - a2;
         Vector2[] strip;
         if (d.LengthSquared() < 1e-8f) strip = [new(a.X - w, a.Y - w), new(a.X + w, a.Y - w), new(a.X + w, a.Y + w), new(a.X - w, a.Y + w)];
@@ -832,9 +866,16 @@ public sealed partial class AccessNpcGround
         }
         Vector3[] stands = [a with { Z = feet }, b with { Z = feet }];
         var runs = Runs(hits, strip, null, feet, pass, except, stands, pieces);
-        if (wide == w || d.LengthSquared() < 1e-8f || runs.Any(r => r.Stops)) return runs;
-        var off = Vector2.Normalize(new Vector2(-d.Y, d.X)) * wide;
-        return [.. runs, .. Runs(hits, [a2 - off, b2 - off, b2 + off, a2 + off], null, feet, pass, except, stands).Where(r => r.Stops)];
+        if (runs.Any(r => r.Stops)) return runs;
+        var space = strip;
+        if (wide != w && d.LengthSquared() >= 1e-8f)
+        {
+            var off = Vector2.Normalize(new Vector2(-d.Y, d.X)) * wide;
+            space = [a2 - off, b2 - off, b2 + off, a2 + off];
+            runs = [.. runs, .. Runs(hits, space, null, feet, pass, except, stands).Where(r => r.Stops)];
+        }
+        if (above is null || runs.Any(r => r.Stops)) return runs;
+        return [.. runs, .. Runs(above, space, null, upper, pass, except, [a with { Z = upper }, b with { Z = upper }]).Where(r => r.Stops && Body(pass).WalksUnder(r.Underside - feet)).Select(r => r with { FromHigherEnd = true })];
     }
 
     /// <summary>How far round a place an object's joined shape is read to tell whether it stands on the floor or floats: the widest
@@ -1043,7 +1084,7 @@ public sealed partial class AccessNpcGround
     /// <summary>The runs a strict body meets moving from <paramref name="a"/> to <paramref name="b"/> (as <see cref="StoppersOn"/>
     /// reads them), each with the feet it was measured from.</summary>
     IEnumerable<(AccessBodyRun, float)> StrictRunsOn(Vector3 a, Vector3 b, int? except) =>
-        RunsAlong(a, b, AccessPass.Strict, except).Select(r => (r, MathF.Min(a.Z, b.Z)))
+        RunsAlong(a, b, AccessPass.Strict, except).Select(r => (r, r.FromHigherEnd ? MathF.Max(a.Z, b.Z) : MathF.Min(a.Z, b.Z)))
             .Concat(RunsAt(a, AccessPass.Strict, except).Select(r => (r, a.Z))).Concat(RunsAt(b, AccessPass.Strict, except).Select(r => (r, b.Z)));
 
     /// <summary>At a start <paramref name="p"/> whose lines to <paramref name="to"/> a strict start needs: the lowest solid that
