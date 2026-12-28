@@ -87,6 +87,9 @@ public sealed class AccessNames
     static string Unnamed(string what, string mod) => $"{what} from {mod}";
 
     public string Object(string key) => Of(key, AnObject);
+
+    /// <summary>As <see cref="Object(string)"/>; an object the scan has no name of is called by <paramref name="saved"/>, the name its check saved with it, where there is one.</summary>
+    public string Object(string key, string? saved) => string.IsNullOrWhiteSpace(saved) || _records.TryGetValue(key.Trim(), out var r) && !(string.IsNullOrWhiteSpace(r.Name) && string.IsNullOrWhiteSpace(r.EditorId)) ? Object(key) : saved.Trim();
     public string Place(string key) => Of(key, ARoom);
     public string Actor(string key) => Of(key, AnNpc);
 
@@ -119,6 +122,10 @@ public sealed class AccessNames
 
     /// <summary>A reason's sentence as a modder reads it.</summary>
     public string Plain(NotAssessedReason why) => Plain(why.Sentence, why);
+
+    /// <summary>A sentence about a named NPC: the check writes the NPC with the id of its base record, and the scan saves its name under the placed reference, so that name is taken first.</summary>
+    public string PlainAbout(string text, AccessNamedElsewhere about) =>
+        Plain(HasName(about.Actor) ? text.Replace(about.Name, _records[about.Actor.Trim()].Name!.Trim(), StringComparison.Ordinal) : text, about.Why, about.Name);
 
     /// <summary>As <see cref="Plain(string)"/>, for a text about <paramref name="why"/> or about a use by <paramref name="actor"/>: an NPC whose key stands alone there is called an NPC from the plugin that adds it, and no object.</summary>
     public string Plain(string text, NotAssessedReason? why, string? actor = null)

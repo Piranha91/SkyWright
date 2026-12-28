@@ -17,7 +17,7 @@ public static class AccessObjects
     }
 
     /// <summary>An interaction that is clear inside its room only: its object with its room and id, then for whom it is clear and what is known of each named NPC's walk.</summary>
-    public static string InRoomOnly(AccessClearInRoom c, AccessNames names) => $"{names.WithReference($"{names.Object(c.Use.Target)} in {names.Place(c.Cell)}", AccessNames.Reference(c.Use.Target))}: {c.Words}";
+    public static string InRoomOnly(AccessClearInRoom c, AccessNames names) => $"{names.WithReference($"{names.Object(c.Use.Target, c.TargetName)} in {names.Place(c.Cell)}", AccessNames.Reference(c.Use.Target))}: {c.Words}";
 
     /// <summary>The objects of one reason's interactions not settled, with their room and id: each counted and named once, however many
     /// interactions it has.</summary>

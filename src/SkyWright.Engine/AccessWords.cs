@@ -15,12 +15,15 @@ public sealed record AccessNotLostWords(string Use, string Words);
 /// <paramref name="OpenBefore"/>: those of the blocked whose walk was open in the load order it was compared with. <paramref name="Words"/>: for whom it is clear, and what is known of each of these walks.</summary>
 public sealed record AccessClearInRoom(AccessUse Use, string Cell, IReadOnlyList<string> Open, IReadOnlyList<string> Blocked, IReadOnlyList<string> OpenBefore, string Words)
 {
+    /// <summary>The object's name as the check saved it, for a scan whose own names lack the object; null: the check saved none.</summary>
+    public string? TargetName { get; init; }
+
     /// <summary>The interaction as it stands, or null where it is a full clearance or none.</summary>
     internal static AccessClearInRoom? Of(AccessUseResult u, AccessWords words)
     {
         var said = AccessStanding.Said(u); if (said.Count == 0) return null;
         IReadOnlyList<string> Who(Func<AccessNamedElsewhere, bool> which) => [.. said.Select(s => s.About).OfType<AccessNamedElsewhere>().Where(which).Select(n => AccessIdentity.Key(n.Actor, "named NPC"))];
-        return new(u.Use, u.Cell, Who(n => n.IsOpen), Who(n => n.IsBlocked), Who(n => n.WasOpenBefore), words.InRoomOnly(said));
+        return new(u.Use, u.Cell, Who(n => n.IsOpen), Who(n => n.IsBlocked), Who(n => n.WasOpenBefore), words.InRoomOnly(said)) { TargetName = u.TargetName };
     }
 }
 
@@ -409,7 +412,7 @@ public sealed class AccessWords
     }
 
     /// <summary>For whom an interaction is clear and what is known of each named NPC's walk, as a modder reads it.</summary>
-    internal string InRoomOnly(IReadOnlyList<(string Text, AccessNamedElsewhere? About)> said) => string.Join(" ", said.Select(s => _names.Plain(s.Text, s.About?.Why, s.About?.Name)));
+    internal string InRoomOnly(IReadOnlyList<(string Text, AccessNamedElsewhere? About)> said) => string.Join(" ", said.Select(s => s.About is { } npc ? _names.PlainAbout(s.Text, npc) : _names.Plain(s.Text)));
 
     /// <summary>What stands behind an answer that the way is open again, or was measured open (<paramref name="state"/>): the answer is that of the room's NPCs, so a named NPC's walk that is open or blocked in the later scan is said with it. Empty where there is none.</summary>
     internal string AlsoInRoomOnly(AccessUseResult? now, AccessMemberState state) =>

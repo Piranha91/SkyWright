@@ -30,6 +30,18 @@ public class AccessNamedWalkJoinTests
         Assert.Equal([$"{Own} 1/0/0: {JulienneOpen}", $"{Alone} 1/0/0: {JulienneOpen}", $"{Blocked} 0/1/1: {FaidaBlocked}", $"{Before} 0/1/0: {FaidaBefore}", $"{Both} 1/1/1: {OpenAndBlocked}"], Listed(Saved()));
     }
 
+    /// <summary>An object is called by the scan's name, else by the one the check saved with it, else by its plugin; an NPC the scan has no name of keeps the editor id the check saved.</summary>
+    [Theory]
+    [InlineData(Alone, "SweepIdleMarker", "SweepIdleMarker in Four Shields Tavern (reference 00054A15 in Skyrim.esm): ")]
+    [InlineData(Both, "BrowseIdleMarker", "BrowseIdleMarker in Four Shields Tavern (reference 00054A22 in Skyrim.esm): ")]
+    [InlineData(Both, null, "an object from Skyrim.esm in Four Shields Tavern (reference 00054A22): ")]
+    public void An_object_the_scan_has_no_name_of_is_called_as_the_check_saved_it(string target, string? saved, string said)
+    {
+        var maro = new AccessNamedElsewhere("044051:Skyrim.esm", "GaiusMaro (044050:Skyrim.esm)", "idle", target, null, true, null, null, null);
+        var j = AccessJoinFile.Read(AccessJoinFile.Write(Saved(Of(InRoom(target, maro) with { TargetName = saved })))).Saved!.Join; string line = AccessObjects.InRoomOnly(Assert.Single(j.ClearInRoom!), Names);
+        Assert.StartsWith(said + "Accessible for the NPC in this room. GaiusMaro owns ", line, StringComparison.Ordinal);
+    }
+
     /// <summary>With none clear for everybody there is no "clear for 0" before them, and the check that is not in the view is still named, also once its receipt says how it ended.</summary>
     [Fact]
     public void With_no_full_clearance_the_line_opens_with_the_interaction_that_is_clear_inside_its_room()

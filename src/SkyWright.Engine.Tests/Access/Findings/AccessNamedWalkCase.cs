@@ -10,11 +10,12 @@ public static class AccessNamedWalkCase
     public const string Inn = "013A7C:Skyrim.esm", Farm = "DragonBridgeFarm (013A7E:Skyrim.esm)";
     public const string Clear = "054A0A:Skyrim.esm", Own = "054A0E:Skyrim.esm", Alone = "054A15:Skyrim.esm", Blocked = "054A20:Skyrim.esm", Before = "054A21:Skyrim.esm", Both = "054A22:Skyrim.esm";
 
+    /// <summary>As the scan's names file holds them: an NPC under its placed reference, not under its base record, and an object that is clear only where something else named it, here not <see cref="Before"/> and <see cref="Both"/>.</summary>
     public static readonly AccessNames Names = new(new Dictionary<string, AccessNamed>
     {
-        [Inn] = new("Four Shields Tavern", null), ["026F0F:Skyrim.esm"] = new("Julienne Lylvieve", "JulienneLylvieve"), ["019A2A:Skyrim.esm"] = new("Faida", "Faida"),
+        [Inn] = new("Four Shields Tavern", null), ["026F13:Skyrim.esm"] = new("Julienne Lylvieve", "JulienneLylvieve"), ["019A2B:Skyrim.esm"] = new("Faida", "Faida"),
         ["013DD2:Skyrim.esm"] = new("Wooden Door", "FarmhouseLDoor01"), ["013A7E:Skyrim.esm"] = new(null, "DragonBridgeFarm"),
-    }.Concat(new[] { Clear, Own, Alone, Blocked, Before, Both }.Select(k => KeyValuePair.Create(k, new AccessNamed(null, "SweepIdleMarker")))).ToDictionary(p => p.Key, p => p.Value));
+    }.Concat(new[] { Clear, Own, Alone, Blocked }.Select(k => KeyValuePair.Create(k, new AccessNamed(null, "SweepIdleMarker")))).ToDictionary(p => p.Key, p => p.Value));
 
     public static AccessUse Use(string target, string who = AccessActors.NpcsInRoom, string? package = null) => new(AccessCheckKind.NpcAccess, "idle", target, who, package);
     public static readonly AccessUse HerOwn = Use(Own, "026F13:Skyrim.esm", "0862F2:Skyrim.esm");
