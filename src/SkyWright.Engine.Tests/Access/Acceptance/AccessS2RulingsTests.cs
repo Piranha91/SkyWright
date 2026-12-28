@@ -131,7 +131,7 @@ public class AccessS2RulingsTests
 
     /// <summary>The hall with its west door, a chair at x 800 and a second load door in the east wall; an evaluated plugin's
     /// navmesh makes the links across x = 576 lead east only (or leaves them both ways).</summary>
-    static (Scene S, AccessCheckResult R, FixtureRef West, FixtureRef East, FixtureRef Chair, string? Guest) TwoDoors(string prefix, bool oneWay, bool guest = false)
+    static (Scene S, AccessCheckResult R, FixtureRef West, FixtureRef East, FixtureRef Chair, string? Guest) TwoDoors(string prefix, bool oneWay, bool guest = false, float up = 34)
     {
         var s = new Scene(prefix);
         var m = s.F.Master;
@@ -141,7 +141,7 @@ public class AccessS2RulingsTests
         var (east, _) = m.LoadDoors(hall, new Vector3(1016, 256, 0), Scene.FacingYaw(new Vector2(-1, 0)), new Vector3(950, 256, 0),
                                     annex, new Vector3(8, 256, 0), Scene.FacingYaw(new Vector2(1, 0)), new Vector3(64, 256, 0));
         s.L(east, "east door");
-        var chair = s.Chairs(hall, 1, 800, 800, 440)[0];
+        var chair = s.Chairs(hall, 1, 800, 800, 440, s.F.Chair("Chair", [new FixtureEntry(new Vector3(0, -2, up), 0, "Sit", "Front")]))[0];
         s.Focus(chair, east, s.HallDoor!);
         string? cook = null;
         if (guest)
@@ -176,6 +176,15 @@ public class AccessS2RulingsTests
                      s.Sub(r.Uses.Single(u => u.Use.Target == west.Key.ToString()).Outcome.Reason!.Sentence));
         Assert.Equal("Accessible", Line(s, r, east));
         Assert.Equal("Accessible", Line(s, r, chair));
+    }
+
+    /// <summary>A seat far over the navmesh is no place an NPC has walked to, so it is not named as one with no way back to the door.</summary>
+    [Fact]
+    public void A_seat_far_over_the_navmesh_is_not_named_as_a_place_with_no_way_back()
+    {
+        var (s, r, west, _, _, _) = TwoDoors("Ar9", oneWay: true, up: 400);
+        using var _s = s;
+        Assert.DoesNotContain("NpcWayBackOneWay", Line(s, r, west), StringComparison.Ordinal);
     }
 
     [Fact]

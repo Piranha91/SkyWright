@@ -952,6 +952,19 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         // the actors placed in it
         bool senseOpen = false;
         var stands = point is null ? Stands(ground, seat!, out senseOpen) : new List<SeatApproach>();
+        // the places the seat is used from with navmesh near them only more than a step over or under: a walk on that navmesh neither gets to the seat nor shows that nobody does.
+        // A place at the walk's own height is measured as ever, but a seat with both is not lost: how an NPC comes to the other place is not known
+        NotAssessedReason? otherLevel = null;
+        if (stands.Where(a => !a.Level).ToList() is { Count: > 0 } off)
+        {
+            // several sides of one marker are one place; a marker whose side is not known is on no list of places, and is counted; the height said is from a marker to the navmesh nearest to that marker seen from above, at the marker where the two are closest
+            var (markers, all) = (off.Select(a => a.Marker).Distinct().ToList(), seat!.Entries.Where(e => e.Allowed != 0).Select(e => e.Point).Distinct().Count());
+            float gap = markers.Select(m => ground.NearestHeight(new Vector2(m.X, m.Y)) - m.Z).MinBy(MathF.Abs);
+            (string, string)[] where = [("target", view.Name(target)), ("place", view.Place(cell!)), ("height", Num(MathF.Abs(gap))), ("way", gap < 0 ? NotAssessedReason.Lower : NotAssessedReason.Higher)];
+            otherLevel = NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, all == 1 ? where : markers.Count == all ? [.. where, ("markers", Num(all))] : [.. where, ("count", Num(markers.Count)), ("markers", Num(all))]);
+            if (off.Count < stands.Count) stands = stands.Where(a => a.Level).ToList();
+        }
+        bool offLevel = otherLevel is not null && !stands.Any(a => a.Level);
         IReadOnlySet<int>? UseAt(AccessPass pass) => point is null ? UsePoint(ground, stands, pass) : point.Of(pass).ToHashSet();
         List<(AccessStart Start, IReadOnlyList<int> Samples, AccessPass? Only)> starts = new();
         HashSet<AccessStart> noPlace = [], covered = [];
@@ -960,7 +973,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         NotAssessedReason? offGround = null, neverCameIn = null;
         // why no way from a start is shown to lead to the use: where it is used from is not known, or no walk from there gets to it
         string? unplaced = point is null
-            ? stands.Count > 0 ? null : IsBed(seat!) ? senseOpen ? NotAssessedReason.LinkBedSideUnknown : NotAssessedReason.LinkBedNoSide : senseOpen ? NotAssessedReason.LinkSideUnknown : NotAssessedReason.LinkNoSide
+            ? offLevel ? NotAssessedReason.LinkOffNavmesh : stands.Count > 0 ? null : IsBed(seat!) ? senseOpen ? NotAssessedReason.LinkBedSideUnknown : NotAssessedReason.LinkBedNoSide : senseOpen ? NotAssessedReason.LinkSideUnknown : NotAssessedReason.LinkNoSide
             // for a place that has no navmesh the generous walk counts any at its height, wherever in the room; that is no way to the place itself
             : !point.OnNavmesh ? NotAssessedReason.LinkOffNavmesh : point.Of(AccessPass.Generous).Any() ? null : NotAssessedReason.LinkNoRoom;
         string? LinkFrom(IReadOnlyList<int> from) => followStopped.Values.Any(s => s.Code == NotAssessedCode.OutdoorLegUnmeasured) ? NotAssessedReason.LinkOutdoors : unplaced
@@ -1070,8 +1083,12 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             var r = mine.All(s => s.Samples.Count == 0)
                 ? new NpcStepResult(AccessStep.Start, AccessStep.Start, pass != AccessPass.Strict ? null : Evidence(() => StrictStartWhy(arm, view, ground, cell!, target, use, UseAt(AccessPass.Generous) is not { } wideAt || reach[AccessPass.Generous].Any(x => x.Reach.Overlaps(wideAt)), LinkFrom, point?.Kind == AccessTargetKind.LoadDoor)), [])
                 : point is not null ? PointSteps(ground, view, target, point, reach, pass, ReachWith, actorWord)
+                // no place at any walk's height: whatever a walk met on the way to a spot far over or under the marker says nothing of the way to the marker
+                : offLevel ? pass == AccessPass.Generous ? new(null, AccessStep.Start, null, []) : new(AccessStep.WalkingGroundAtUsePoint, AccessStep.WalkingGroundAtUsePoint, otherLevel, [])
                 : SeatSteps();
             NpcStepResult SeatSteps() { var at = new List<(Vector3, IReadOnlyList<int>)>(); return Steps(ground, view, target, seat!, stands, senseOpen, reach, pass, ReachWith, actorWord, at) with { UsedAt = at }; }
+            // one place at the walk's height among others: a walk that gets to it counts, one that does not is no loss
+            if (otherLevel is not null) r = pass == AccessPass.Generous ? r with { Failed = null } : r.Failed is null ? r : r with { Why = r.Why ?? otherLevel };
             // plan 13.21 (1): a walk the depth budget stopped leaves a failed use open in both passes, whatever arrivals the
             // search found (a sealed pocket among them): the generous pass may still get there, and the strict pass says why
             // a way back that is gone is what the row says wherever the strict pass speaks; a loss is still the generous pass's
@@ -1081,7 +1098,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             // there is the calibration's to say, so it is no measured loss
             // (at a seat whose entry distance is not measured the strict pass knows no ground, so there it is asked too)
             bool noBand = pass == AccessPass.Strict && r.Failed == AccessStep.WalkingGroundAtUsePoint && _cal.ForVerdict(AccessBehaviours.SeatEntryOffWalkingGround).Band.Strict is null;
-            if ((r.Failed == AccessStep.OnTheWay || noBand) && followStopped.Count == 0 && MissingNavmesh() is { } missing)
+            if ((r.Failed == AccessStep.OnTheWay || noBand) && followStopped.Count == 0 && !offLevel && MissingNavmesh() is { } missing)
                 return pass == AccessPass.Generous ? r with { Failed = null } : r with { Why = missing };
             if (offGround is not null) return pass == AccessPass.Generous ? r with { Failed = null } : r with { Why = offGround };
             if (pass == AccessPass.Generous) return followStopped.ContainsKey(AccessPass.Generous) ? r with { Failed = null } : r;
@@ -1114,7 +1131,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
         var wide = One(AccessPass.Generous);
         return new(null, ClearOfUnsized(One(AccessPass.Strict)) with
         {
-            OffNavmesh = point is { OnNavmesh: false } ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", view.Name(target)), ("place", view.Place(ground.Scene.Cell.ToString()))) : null,
+            OffNavmesh = point is { OnNavmesh: false } ? NotAssessedReason.Of(NotAssessedCode.NpcUsePointOffWalkingGround, ("target", view.Name(target)), ("place", view.Place(ground.Scene.Cell.ToString()))) : otherLevel,
             NeverCameIn = neverCameIn, NoPlace = noPlace, NoPlaceWhy = wide.Failed is not null && noPlace.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), noPlace, LinkFrom)) : null,
             Covered = covered, CoveredWhy = wide.Failed is not null && covered.Count > 0 ? Evidence(() => NoPlaceWhy(ground, view, cell!, view.Name(target), covered, LinkFrom)) : null,
         }, wide);
@@ -1593,7 +1610,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (!FormKey.TryFactory(u.Use.Target, out var t) || g.Scene.Refs.FirstOrDefault(r => r.Key == t) is not { } placed) continue;
             var seat = g.Scene.Seats.FirstOrDefault(s => s.Ref == placed.Index);
             IEnumerable<int> at = u.TargetKind is AccessTargetKind.IdleMarker or AccessTargetKind.NamedReference ? PointOf(g, u.TargetKind, placed.Index, t).Strict
-                : seat is null ? [] : UsePoint(g, Stands(g, seat, out _), AccessPass.Strict) ?? (IEnumerable<int>)[];
+                : seat is null ? [] : Stands(g, seat, out _) is var stands && stands.All(a => a.Level) ? UsePoint(g, stands, AccessPass.Strict) ?? (IEnumerable<int>)[] : [];
             var here = at.Where(reached.Contains).ToList();
             if (here.Count > 0 && !here.Any(returns.Contains))
                 return _wayBack[(g, door)] = new(NotAssessedReason.Of(NotAssessedCode.NpcWayBackOneWay, ("object", view.Name(t)), ("target", view.Name(door)), ("place", view.Place(cell))));
@@ -1636,8 +1653,9 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     }
 
     /// <summary>One way into a seat from one side: the side's word, whether a marker allows it, the point at the seat's own
-    /// edge, where a strict body stands clear of the seat, and the marker it sweeps to.</summary>
-    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker);
+    /// edge, where a strict body stands clear of the seat, and the marker it sweeps to; and whether the navmesh those two were
+    /// put on is at the marker's height (<see cref="Approach"/>).</summary>
+    sealed record SeatApproach(string Side, bool Allowed, Vector3 Edge, Vector3 Stand, Vector3 Marker, bool Level = true);
 
     /// <summary>From <paramref name="from"/> out along <paramref name="dir"/>: the first point clear of the seat's own collision
     /// (its edge), and the first where the strict body is clear of it (plan 2.5 step 4).</summary>
@@ -1645,9 +1663,16 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
     {
         var own = g.TrianglesOf(seatRef);
         float radius = MathF.Max(g.Body(AccessPass.Strict).Radius, 1e-3f);
-        float floor = NearestGround(g, new Vector2(from.X, from.Y));
         // beyond the seat's farthest corner plus the body's radius the body is clear of the seat
         float far = own.Count == 0 ? 0 : own.Max(x => MathF.Max(Vector3.Distance(x.A, from), MathF.Max(Vector3.Distance(x.B, from), Vector3.Distance(x.C, from)))) + radius + 1;
+        // the floor the seat is used from, before its shape is asked at that floor: the navmesh nearest in plan can be another storey's. Where that is more than a step from
+        // the marker's height and other navmesh as near the seat as a body stands to use it is not, that other navmesh is the seat's floor. With none there, no floor is shown to be the seat's
+        float step = g.Body(AccessPass.Generous).StepUp;
+        bool Level(float z) => MathF.Abs(z - marker.Z) <= step;
+        float nearest = NearestGround(g, new Vector2(from.X, from.Y));
+        float? storey = Level(nearest) ? nearest : g.NearestHeight(new Vector2(from.X, from.Y), marker.Z, step, far + AccessNpcGround.Step);
+        float floor = storey ?? nearest;
+        float Under(Vector3 p) => NearestGround(g, new(p.X, p.Y)) is var z && (storey is null || Level(z)) ? z : g.NearestHeight(new Vector2(p.X, p.Y), marker.Z, step, float.PositiveInfinity) ?? z;
         Vector3? edge = null, stand = null;
         for (float t = 0; t <= far && stand is null; t += 1)
         {
@@ -1657,7 +1682,7 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
             if (!Meets(radius)) stand = p;
         }
         var e = edge ?? from; var st = stand ?? e;
-        return new(side, allowed, e with { Z = NearestGround(g, new(e.X, e.Y)) }, st with { Z = NearestGround(g, new(st.X, st.Y)) }, marker);
+        return new(side, allowed, e with { Z = Under(e) }, st with { Z = Under(st) }, marker, storey is not null || g.Samples.Count == 0);
     }
 
     /// <summary>Each allowed entry side of the seat (plan 2.5 step 4). A side other than an unturned front needs the declared
@@ -1760,7 +1785,8 @@ sealed partial class NpcAccessRun(AccessCheckInput input)
 
         // which side is used is not known; that one object closes the way to every side of the seat is measured all the same, and is said first
         NpcStepResult SidesOrWay(AccessStep step, AccessStep last, IReadOnlyList<AccessStart> from) =>
-            Evidence(() => EverySide(g, seat) is { } every ? ClosedWay(g, view, reachWith(AccessPass.Strict, null, false, true), GroundAt(g, every), seatRef, targetName, actor) : null) is { } closed
+            // (where a side has navmesh near only on another storey, the way to it is not known, and nothing is said to close it)
+            Evidence(() => EverySide(g, seat) is { } every && every.All(a => a.Level) ? ClosedWay(g, view, reachWith(AccessPass.Strict, null, false, true), GroundAt(g, every), seatRef, targetName, actor) : null) is { } closed
                 ? new(AccessStep.OnTheWay, AccessStep.Start, closed, from) { Beside = SidesOpen() } : new(step, last, SidesOpen(), from);
 
         NotAssessedReason SideSense() => NotAssessedReason.Of(NotAssessedCode.EntrySideSenseUnmeasured, [("target", targetName), ("sides", SidesOf(g, seatRef)), .. NotAssessedReason.ForABed(IsBed(seat))]);

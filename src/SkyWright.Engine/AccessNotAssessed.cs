@@ -235,6 +235,8 @@ public sealed record NotAssessedReason
     /// <summary>The part of a head-room reason that says by which rule its object was chosen (<see cref="AccessNpcGround.HeadRoomChoice"/>): what may be said of the way past it depends on that.
     /// A file saved before the rule was kept lacks it.</summary>
     public const string ChosenPart = "chosen";
+    /// <summary>Which way another storey's navmesh lies from the height a seat is used from.</summary>
+    public const string Lower = "lower", Higher = "higher";
     /// <summary>The part of a head-room reason that names the faction the target belongs to, for a reader of the file.</summary>
     public const string OwnerPart = "owner";
     /// <summary>The reasons that name an object an NPC may be too tall for.</summary>
@@ -439,6 +441,14 @@ public sealed record NotAssessedReason
             "Head room was judged for no one, so whether an NPC walks under {object} depends on which NPCs come to use {target}."),
         [NotAssessedCode.NpcListUnread] = Unlinked(" Who {actor} is comes from a levelled list. {why}.",
             "Whether {actor}, walking there, can get under {object} depends on which NPC the game picks and how tall that one is; nothing is said here for an NPC that runs there."),
+        // furniture whose only near navmesh is more than a step over or under its markers
+        [NotAssessedCode.NpcUsePointOffWalkingGround] = [(
+            "There is no navmesh near the furniture marker of {target}, in {place}, at the marker's own height: seen from above, the nearest navmesh is {height} units {way}.",
+            "Whether an NPC uses [it|them] from there depends on how far from its navmesh the game lets an NPC go to use [it|them]."), (
+            "There is no navmesh near any of the {markers} furniture markers of {target}, in {place}, at the markers' own height: at one of them, seen from above, the nearest navmesh is {height} units {way}.",
+            "Whether an NPC uses [it|them] from there depends on how far from its navmesh the game lets an NPC go to use [it|them]."), (
+            "There is no navmesh near {count} of the {markers} furniture markers of {target}, in {place}, at the markers' own height: at one of them, seen from above, the nearest navmesh is {height} units {way}.",
+            "Whether an NPC uses [it|them] from there depends on how far from its navmesh the game lets an NPC go to use [it|them].")],
         // the bounds lie across the entry of a seat; or there are several ways, each past another such object
         [NotAssessedCode.ShapeUnread] = [(
             "The model of {object} from {mod} ({file}) could not be read ({why}); its bounds lie across the {side} entry of {target}.",

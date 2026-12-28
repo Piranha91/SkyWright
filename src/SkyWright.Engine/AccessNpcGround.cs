@@ -2465,6 +2465,15 @@ public sealed partial class AccessNpcGround
     public bool Reaches(IReadOnlySet<int> reach, Vector3 p, float band, float window) =>
         Tabled && float.IsPositiveInfinity(band) && reach is AccessNpcReach r ? r.AtHeight(p.Z, window, _samples) : Near(p, band, window).Any(reach.Contains);
 
+    /// <summary>The height of the walking ground nearest <paramref name="p"/> in plan of that within <paramref name="window"/> of the height <paramref name="at"/>
+    /// and no farther than <paramref name="within"/> in plan (null: there is none).</summary>
+    public float? NearestHeight(Vector2 p, float at, float window, float within)
+    {
+        float D(int k) => Vector2.Distance(new(_samples[k].P.X, _samples[k].P.Y), p);
+        var there = (Tabled ? AtHeight(at, window) : EverySample().Where(k => MathF.Abs(_samples[k].P.Z - at) <= window)).Where(k => D(k) <= within).ToList();
+        return there.Count == 0 ? null : _samples[there.MinBy(D)].P.Z;
+    }
+
     /// <summary>The height of the walking ground nearest a point in plan (0: the room has none).</summary>
     public float NearestHeight(Vector2 p)
     {
