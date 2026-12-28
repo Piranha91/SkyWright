@@ -538,6 +538,9 @@ public sealed record AccessRow(string Identity, AccessUse Use, string Cause, str
     /// <summary>For a use with likely repairs and no proved one: the sets of changes of all of them; null: it has none, or a proved one stands beside them.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<IReadOnlyList<RepairUnit>>? LikelyOnly { get; init; }
 
+    /// <summary>For each navmesh edit in each proved repair of this very use, whether or not it has a row of its own: the navmesh as that proof walked it. A recheck takes it from this row alone. Null: no proved repair of the use undoes one, or the scan kept none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<AccessNavmeshBefore>? NavmeshesBefore { get; init; }
+
     /// <summary>For a use whose saved repairs hold none that is proved: those that could not be used, each said with why; null: there was none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<string>? Unusable { get; init; }
 

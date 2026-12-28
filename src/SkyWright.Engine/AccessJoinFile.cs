@@ -57,7 +57,7 @@ public sealed record AccessRecheckRead(AccessRecheckSaved? Saved, string? Refusa
 /// list re-sorted on reading), and refused in one sentence when it cannot be read as this version.</summary>
 public static class AccessJoinFile
 {
-    /// <summary>The shape of both files, raised whenever a property is added, removed or read otherwise; a file of any other is refused, never brought forward. 3: what an interaction's outcome rests on is written in full
+    /// <summary>The shape of both files, raised whenever a file of the version before would be read to another answer, or credited with something it does not show, without saying so; a property whose absence is itself refused in words needs no new version. A file of any other version is refused, never brought forward. 3: what an interaction's outcome rests on is written in full
     /// (the head room walked past, the names of its object and place, what was not traced and who it speaks for). 4: a recheck holds the record of each change that was proved only together with others; one without
     /// them could call such a warning cleared while one of the changes still stood.</summary>
     public const int SchemaVersion = 4;

@@ -100,6 +100,10 @@ public static class AccessJoinCheck
         if (r.Members.Any(m => m?.Identity is null) || !r.Members.Select(m => m.Identity).Order(StringComparer.Ordinal).SequenceEqual(r.Rows.Keys.Order(StringComparer.Ordinal))) return "the recheck does not answer each earlier interaction once";
         static UseStatus Use(AccessMemberState s) => s switch { AccessMemberState.ClearAgain => UseStatus.WorksAgain, AccessMemberState.StillBlocked => UseStatus.StillOutOfReach, AccessMemberState.NoLongerPresent => UseStatus.NoLongerPresent, _ => UseStatus.NotMeasured };
         if (r.Members.FirstOrDefault(m => r.Rows[m.Identity]?.Use != Use(m.State)) is { } other) return $"the recheck gives two states for the interaction {other.Identity}";
+        // without the earlier file: a navmesh called put back has two states that agree, of the navmesh its row or its record names
+        bool Badly(string identity, RowStatus s) => AccessRecheck.SaysPutBack(s) && (s.Cause != CauseStatus.Cleared || s.Navmesh is not { Earlier: { Digest.Length: > 0 } was, Later: { } now } || was != now || !identity.EndsWith("|" + was.Navmesh, StringComparison.OrdinalIgnoreCase))
+            || s.Units?.Any(u => u is { State: AccessUnitState.PutBack } && !AccessNavmeshProof.Agrees(u.Unit, u.Navmesh)) == true;
+        if (r.Rows.FirstOrDefault(x => x.Value is not null && Badly(x.Key, x.Value)).Key is { } badly) return $"the recheck calls a navmesh put back for the interaction {badly}, and its evidence does not show that";
         if (r.Warnings.GroupBy(w => w.FindingId, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice) return $"the recheck lists the warning {twice.Key} {twice.Count()} times";
         if (r.Warnings.FirstOrDefault(w => w.UsesWorkAgain < 0 || w.UsesStillOut < 0 || w.UsesNotMeasured < 0 || w.UsesGone < 0) is { } less) return $"the recheck counts fewer than no interactions for the warning {less.FindingId}";
         // before the answers' warnings are asked for: a clearance is not taken at its word for lack of them

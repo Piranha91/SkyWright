@@ -14,7 +14,9 @@ namespace SkyWright.Engine;
 /// that check is not measured. Only the plugins named as the fix may differ between the two selections.</item>
 /// </list></summary>
 /// <summary>What a scan's own records say now of the object a cause had placed: that it is gone, in a sentence, or why that was not looked up. <c>Unknown</c>: the sentence that says it may be there and why that is not known. <c>Beside</c>: the same of a change the row names beside its cause.</summary>
-readonly record struct AccessCauseNow(string? Gone, string? NotLooked) { public string? Unknown { get; init; } public string? Beside { get; init; } }
+readonly record struct AccessCauseNow(string? Gone, string? NotLooked) { public string? Unknown { get; init; } public string? Beside { get; init; }
+    /// <summary>Of a navmesh edit: the evidence that it was put back, or the sentence that says why that is not shown.</summary>
+    public AccessNavmeshMatch? Navmesh { get; init; } public string? NotShown { get; init; } }
 
 public static class AccessRecheck
 {
@@ -108,6 +110,16 @@ public static class AccessRecheck
     /// only the records do, for an object the change had added, whose switch could be read. One whose object is gone shows nothing of the change either way.</summary>
     static RowStatus WithEvidence(AccessJoinResult before, AccessRow row, AccessCheckResult later, RowStatus s)
     {
+        // a navmesh called put back is one only by the state this row itself kept: two states of the later result that agree with each other show nothing
+        if (s.Units?.Any(u => u is { State: AccessUnitState.PutBack } && !AccessNavmeshProof.Holds(before.Warnings, row, u.Unit, u.Navmesh)) == true)
+            s = s with { Units = [.. s.Units.Select(u => u is { State: AccessUnitState.PutBack } && !AccessNavmeshProof.Holds(before.Warnings, row, u.Unit, u.Navmesh) ? new AccessUnitNow(u.Unit, AccessUnitState.NotKnown) { Why = AccessNavmeshProof.NotTheEarlier } : u)] };
+        if (SaysPutBack(s))
+        {
+            var edit = before.Warnings.FirstOrDefault(w => w.FindingId == row.FindingId)?.Impacts.Where(i => AccessIdentity.Same.Equals(AccessIdentity.Use(i.Use), AccessIdentity.Use(row.Use))).SelectMany(i => i.Repairs).SelectMany(r => r)
+                             .FirstOrDefault(u => AccessNavmeshProof.IsEdit(u) && AccessIdentity.SameSlot.Equals(u.Cause, row.Cause));
+            if (s is { Cause: CauseStatus.Cleared, Use: not UseStatus.NoLongerPresent } && edit is not null && AccessNavmeshProof.Holds(before.Warnings, row, edit.Identity, s.Navmesh)) return s;
+            return s with { Cause = s.Cause == CauseStatus.Cleared ? CauseStatus.NotMeasured : s.Cause, CauseWhy = AccessNavmeshProof.NotTheEarlier, Navmesh = null };
+        }
         if (s.Cause != CauseStatus.Cleared || s.Use is UseStatus.WorksAgain or UseStatus.StillOutOfReach) return s;
         if (s.Use == UseStatus.NoLongerPresent) return s with { Cause = CauseStatus.NotMeasured, CauseWhy = null };
         string? unread = later.SwitchesNotRead?.FirstOrDefault(x => AccessIdentity.SameSlot.Equals(x.Reference, row.Cause))?.Said;
@@ -116,7 +128,10 @@ public static class AccessRecheck
     }
 
     /// <summary>Whether the answer rests on the records of the object the change had placed: deleted, or switched off when its room loads.</summary>
-    static bool FromRecords(RowStatus s) => s.CauseWhy is { } why && (why.StartsWith(Absent, StringComparison.Ordinal) || why.StartsWith(SwitchedOff, StringComparison.Ordinal));
+    static bool FromRecords(RowStatus s) => s.CauseWhy is { } why && (why.StartsWith(Absent, StringComparison.Ordinal) || why.StartsWith(SwitchedOff, StringComparison.Ordinal) || why.StartsWith(AccessNavmeshProof.PutBack, StringComparison.Ordinal));
+
+    /// <summary>Whether the answer says that a navmesh edit was put back, by its sentence or by the evidence beside it.</summary>
+    internal static bool SaysPutBack(RowStatus s) => s.Navmesh is not null || s.CauseWhy?.StartsWith(AccessNavmeshProof.PutBack, StringComparison.Ordinal) == true;
 
     /// <summary>The changes the earlier warnings name, those of the row's own warning first.</summary>
     static IEnumerable<RepairUnit> Earlier(AccessJoinResult before, AccessRow row) =>
@@ -237,7 +252,7 @@ public static class AccessRecheck
         // the object itself changed: no change is credited with clearing the way
         if (Changed(row, now, words) is { } changed)
             return new(CauseStatus.NotMeasured, UseStatus.NoLongerPresent, changed) { LastFailingStep = row.Outcome.Step };
-        string? looked = look.Unknown ?? (look.NotLooked is null ? null : $"Whether the object it had placed is gone was not looked up: {look.NotLooked}.");
+        string? looked = look.Unknown ?? (look.NotLooked is null ? null : $"Whether the object it had placed is gone was not looked up: {look.NotLooked}.") ?? look.NotShown;
         // an object that may stand there is not in the way that was measured, so that way shows nothing of it
         if (o.Kind == AccessOutcomeKind.Accessible)
             return (look.Unknown ?? look.Beside) is { } there ? new(CauseStatus.NotMeasured, UseStatus.NotMeasured, OpenNotKnown) { CauseWhy = there, LastFailingStep = row.Outcome.Step } : new(CauseStatus.Cleared, UseStatus.WorksAgain);
@@ -259,7 +274,7 @@ public static class AccessRecheck
             : row.ProvedTogether is { Count: > 0 } sets ? $"The earlier scan proved only that it blocks the use together with {string.Join(", or with ", sets.Select(set => string.Join(" and ", set.Where(x => !AccessIdentity.SameSlot.Equals(x.Cause, row.Cause)).Select(x => AccessRepairWords.Name(x, set)))))}; alone it was only likely to."
             : "The earlier scan found it only likely to block the use.";
         // a measured absence, whatever became of the use
-        if (look.Gone is not null) return As(CauseStatus.Cleared, alone is null ? look.Gone : $"{look.Gone} {alone}");
+        if (look.Gone is not null) return As(CauseStatus.Cleared, alone is null ? look.Gone : $"{look.Gone} {alone}") with { Navmesh = look.Navmesh };
         const string open = ChangeNotKnown + ": ";
         if (!settled) return As(CauseStatus.NotMeasured, Both(past ? $"{open}this scan could not tell {Place(o.Step)}, and getting that far does not show the way before it open." : null));
         if (row.Likely is not null) return As(CauseStatus.NotMeasured, Both(null));
@@ -342,8 +357,8 @@ public static class AccessRecheck
         return sets.Any(p => likely.Any(l => AccessCauses.Inside(l.Units, p))) ? sets : null;
     }
 
-    /// <summary>Whether a change (<see cref="RepairUnit.Identity"/>) is shown gone for a use: only by its own record, an added object's that is deleted or switched off, which no answer of the use's rows contradicts.</summary>
-    internal static bool Gone(string change, IReadOnlyList<(string Identity, RowStatus Status)> rows) => RecordOf(change, rows).State is AccessUnitState.Deleted or AccessUnitState.SwitchedOff;
+    /// <summary>Whether a change (<see cref="RepairUnit.Identity"/>) is shown gone for a use: only by its own record, an added object's that is deleted or switched off or a navmesh's that is put back, which no answer of the use's rows contradicts.</summary>
+    internal static bool Gone(string change, IReadOnlyList<(string Identity, RowStatus Status)> rows) => RecordOf(change, rows).State is AccessUnitState.Deleted or AccessUnitState.SwitchedOff or AccessUnitState.PutBack;
 
     /// <summary>Why a record is not taken: another, or the change's own answer, says something else.</summary>
     internal const string TwoThings = "the later result says two different things of it";
@@ -351,16 +366,20 @@ public static class AccessRecheck
     static AccessUnitNow RecordOf(string change, IReadOnlyList<(string Identity, RowStatus Status)> rows)
     {
         var said = rows.SelectMany(r => r.Status.Units ?? []).Where(u => string.Equals(u?.Unit, change, StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
-        if (said.Count == 0 || !change.StartsWith(RepairUnitKind.PlacedReference + "|", StringComparison.Ordinal) || !change.EndsWith("|" + UndoKind.ReferenceRemoved, StringComparison.Ordinal)) return new(change, AccessUnitState.NotKnown);
+        bool navmesh = AccessNavmeshProof.IsEdit(change);
+        if (said.Count == 0 || !navmesh && (!change.StartsWith(RepairUnitKind.PlacedReference + "|", StringComparison.Ordinal) || !change.EndsWith("|" + UndoKind.ReferenceRemoved, StringComparison.Ordinal))) return new(change, AccessUnitState.NotKnown);
         // the change's own row: one that calls it gone, by its records, says which of the two ways; any other answer than cleared does not go with a change that is gone
         var own = rows.Where(r => r.Identity.EndsWith("|" + change.Split('|')[1], StringComparison.OrdinalIgnoreCase)).Select(r => r.Status).ToList(); var one = said[0];
         bool Agrees(RowStatus s) => one.State switch
         {
             AccessUnitState.Deleted => s.Cause == CauseStatus.Cleared && (!FromRecords(s) || s.CauseWhy!.StartsWith(Absent, StringComparison.Ordinal)),
             AccessUnitState.SwitchedOff => s.Cause == CauseStatus.Cleared && (!FromRecords(s) || s.CauseWhy!.StartsWith(SwitchedOff, StringComparison.Ordinal)),
+            AccessUnitState.PutBack => s.Cause == CauseStatus.Cleared && (!FromRecords(s) || s.CauseWhy!.StartsWith(AccessNavmeshProof.PutBack, StringComparison.Ordinal)),
             _ => s.Cause != CauseStatus.Cleared || !FromRecords(s),
         };
-        return said.Count == 1 && own.All(Agrees) ? one : new(change, AccessUnitState.NotKnown) { Why = TwoThings };
+        // each kind of change has its own ways to be gone, and one that is put back brings its evidence
+        bool fits = one.State == AccessUnitState.NotKnown || navmesh == (one.State == AccessUnitState.PutBack) && (!navmesh || AccessNavmeshProof.Agrees(change, one.Navmesh));
+        return fits && said.Count == 1 && own.All(Agrees) ? one : new(change, AccessUnitState.NotKnown) { Why = TwoThings };
     }
 
     /// <summary>What a later scan shows of changes proved only together, for one use. The same set proved again blocks still; another one is another repair. The loss is cleared where the use is measured open, whichever of the changes still stands, or where each

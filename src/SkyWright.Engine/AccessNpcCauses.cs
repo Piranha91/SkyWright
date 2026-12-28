@@ -213,7 +213,7 @@ sealed partial class NpcAccessRun
                 if (own && (us.AsWalked ?? us).Failed is not null) { }
                 else if (entry.Item3)
                     repairs.Add(new AccessRepair(useKey, setup, lostAt, units, RepairStrength.Proved, entry.Item1, subs)
-                    { Restores = Restored(c, arm, units), AsBefore = larger && onlyThese && units.Count == cands.Count });
+                    { Restores = Restored(c, arm, units), NavmeshesBefore = NavmeshesIn(arm, units), AsBefore = larger && onlyThese && units.Count == cands.Count });
                 else if (entry.Item4 && !larger)
                     repairs.Add(new AccessRepair(useKey, setup, lostAt, units, RepairStrength.Likely, entry.Item2, subs,
                                                  us.Why ?? NotAssessedReason.Of(NotAssessedCode.NotImplemented, ("part", "that names why the strict pass stopped with these changes undone")),
@@ -444,6 +444,7 @@ sealed partial class NpcAccessRun
                    && Near(y.Ground, y.Reach[pass], new Vector3(nm.Geometry.Min.X, nm.Geometry.Min.Y, nm.Geometry.Min.Z), new Vector3(nm.Geometry.Max.X, nm.Geometry.Max.Y, nm.Geometry.Max.Z));
             foreach (var (k, ma) in na)
             {
+                _navmeshRoom[k] = cell;
                 bool before = NavTouch(ga, k, prevReach, AccessPass.Strict), now = NavTouch(ga, k, combReach, AccessPass.Generous);
                 if (!nb.TryGetValue(k, out var mb))
                     Add(new RepairUnit(RepairUnitKind.NavmeshRecord, k.ToString(), ma.Plugin, UndoKind.NavmeshRemoved, "navmesh " + comb.Place(cell)), before, now);
@@ -456,6 +457,13 @@ sealed partial class NpcAccessRun
         }
         return found.Values.OrderBy(f => f.Tier).ThenBy(f => f.Unit.Identity, StringComparer.Ordinal).Select(f => f.Unit).ToList();
     }
+
+    readonly Dictionary<FormKey, string> _navmeshRoom = new();
+
+    /// <summary>The navmeshes these changes put back, as they are in the setup <paramref name="arm"/> that the proof walked; null: none, or none that a later scan could compare.</summary>
+    IReadOnlyList<AccessNavmeshState>? NavmeshesIn(string arm, IReadOnlyList<RepairUnit> units) =>
+        units.Where(AccessNavmeshProof.IsEdit).Select(u => FormKey.TryFactory(u.FormKey, out var k) && _navmeshRoom.TryGetValue(k, out var cell) && Arm(arm).View?.Scene(cell) is { } scene ? AccessNavmeshState.Of(scene, k).State : null)
+             .OfType<AccessNavmeshState>().ToList() is { Count: > 0 } kept ? kept : null;
 
     /// <summary>Whether a reached sample of <paramref name="g"/> lies within a body's radius and one raster step of the box (in
     /// plan view, at heights the body spans).</summary>
