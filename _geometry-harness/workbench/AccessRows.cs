@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SkyWright.Engine;
 
 namespace Workbench;
@@ -130,6 +131,12 @@ internal sealed record AccessView(AccessBanner Banner, AccessCountKind CountKind
     /// warning and interaction with its state and sentence; null when the scan was no recheck.</summary>
     public AccessRecheckResult? Recheck { get; init; }
 
+    /// <summary>Whose sentences these are, where another version of SkyWright wrote the saved findings; null when this one did.</summary>
+    public string? Notice { get; init; }
+
+    /// <summary>The same of the answers to an earlier scan, or why they are not shown.</summary>
+    public string? AnswersSaid { get; init; }
+
     /// <summary>The interactions not settled, grouped by the one reason each group shares, as the joined file groups them.</summary>
     public IReadOnlyList<AccessNotSettledGroup> NotSettled { get; init; } = [];
 
@@ -198,15 +205,10 @@ internal static class AccessRows
     /// <summary>A joined result that could not be read: no warning, no count, the reader's reason.</summary>
     internal static AccessView Unreadable(string why) => new(AccessBanner.Unreadable, AccessCountKind.None, why, [], [], NoHosts, [], [], []);
 
-    /// <summary>The joined file at <paramref name="path"/>. A file that is not there, is of another format version, is damaged
-    /// or whose totals are not what its own rows give lists nothing and counts nothing: the engine's one sentence says why.
+    /// <summary>The joined file as it was read. One of another format version, a damaged one or one whose totals are not what its own rows give lists nothing and counts nothing: the engine's one sentence says why.
     /// <paramref name="dir"/>: the bundle it is in, whose receipts say how a check without a result ended.</summary>
-    internal static AccessView Read(string path, string? dir = null)
-    {
-        var read = AccessJoinFile.ReadFile(path);
-        if (read.Saved is { } saved) return AccessJoinFile.TotalsDisagreement(saved) is { } wrong ? Unreadable(wrong) : Of(dir is null ? saved : Ended(dir, saved));
-        return File.Exists(path) ? Unreadable(read.Refusal!) : Missing(read.Refusal!);
-    }
+    static AccessView Read(AccessJoinRead read, string? dir) => read.Saved is not { } saved ? Unreadable(read.Refusal!)
+        : AccessJoinFile.TotalsDisagreement(saved) is { } wrong ? Unreadable(wrong) : Of(dir is null ? saved : Ended(dir, saved));
 
     /// <summary><paramref name="saved"/> with a check it calls stopped said as the check's own receipt records it: earlier versions
     /// called a check that never started stopped. The receipt is the one the joined file was made from, or it says nothing here.</summary>
@@ -223,19 +225,56 @@ internal static class AccessRows
         return saved;
     }
 
-    /// <summary>A bundle's access view: its joined file, with the recheck beside it when there is one.</summary>
-    internal static AccessView ReadBundle(string dir)
+    /// <summary>A bundle's access view, as the verdict on the bundle (<paramref name="said"/>: what verify.json holds of the access checks) allows: the joined file itself only where the verdict names this very file and
+    /// says that this version wrote it; what the verdict gives in its place where another version did, under its notice; else no finding and one sentence that says why. The recheck beside it likewise, apart from the findings.</summary>
+    internal static AccessView ReadBundle(string dir, JsonElement? said)
     {
         var names = HarnessShared.AccessNamesFile.In(dir);
-        string path = AccessJoinFile.PathIn(dir);
-        var view = File.Exists(path) ? Read(path, dir) : WithoutJoin(dir, path);
-        view = view with { Names = names, CheckViews = view.CheckViews.Select(v => v with { Names = names }).ToList() };
+        AccessView Named(AccessView v) => v with { Names = names, CheckViews = v.CheckViews.Select(c => c with { Names = names }).ToList() };
+        string path = AccessJoinFile.PathIn(dir), recheck = AccessJoinFile.RecheckPathIn(dir);
+        if (!NamesJoin(said) && !File.Exists(path)) return Named(WithoutJoin(dir, path));
+
+        JsonElement? files = Part(said, "files"), results = Part(said, "results"), join = Part(files, "join"), display = Part(results, "display");
+        string? writer = Text(said, "writer"), notice = Text(results, "notice");
+        bool own = writer == "same" && notice is null && display is null, other = writer is "another" or "unknown" && notice is not null && display is not null;
+        if (join is null || !own && !other) return Unreadable(AccessJoinCheck.FindingsNotRecorded);
+        if (Confirmed(dir, join, path) is not { } text) return Unreadable(AccessJoinCheck.FindingsNotVerified);
+        AccessView view;
+        if (own) view = Read(AccessJoinFile.Read(text), dir);
+        else if (AccessJoinFile.Read(display!.Value.GetRawText()) is { Saved: not null } given) view = Read(given, null) with { Notice = notice };
+        else return Unreadable(AccessJoinCheck.FindingsNotRecorded);
+        view = Named(view);
+
         // there only when the scan was given an earlier joined file to answer
-        string recheck = AccessJoinFile.RecheckPathIn(dir);
-        if (!File.Exists(recheck)) return view;
-        if (AccessJoinFile.ReadRecheck(File.ReadAllText(recheck)) is not { } saved)
-            throw new InvalidOperationException($"the bundle's answer to an earlier scan's access warnings ({AccessJoinFile.BundleRecheckFile}) is not readable by this SkyWright; make the bundle again to write it.");
-        return view with { Recheck = saved.Recheck };
+        JsonElement? answers = Part(said, "recheck"), checkedFile = Part(files, "recheck");
+        if (Text(answers, "notChecked") is { } notChecked) return view with { AnswersSaid = notChecked };
+        if (checkedFile is null) return File.Exists(recheck) ? view with { AnswersSaid = AccessJoinCheck.AnswersNotMatched } : view;
+        if (Confirmed(dir, checkedFile, recheck) is not { } answered) return view with { AnswersSaid = AccessJoinCheck.AnswersNotMatched };
+        if (own)
+            return AccessJoinFile.ReadRecheck(answered) is { } saved ? view with { Recheck = saved.Recheck }
+                 : throw new InvalidOperationException($"the bundle's answer to an earlier scan's access warnings ({AccessJoinFile.BundleRecheckFile}) is not readable by this SkyWright; make the bundle again to write it.");
+        return Text(answers, "notice") is { } whose && Part(answers, "display") is { } shown && AccessJoinFile.ReadRecheck(shown.GetRawText()) is { } made
+             ? view with { Recheck = made.Recheck, AnswersSaid = whose } : view with { AnswersSaid = AccessJoinCheck.AnswersNotRecorded };
+    }
+
+    /// <summary>Whether the verdict names a joined file that it checked.</summary>
+    internal static bool NamesJoin(JsonElement? said) => Part(Part(said, "files"), "join") is not null;
+
+    static JsonElement? Part(JsonElement? of, string name) => of is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Object ? p : null;
+    static string? Text(JsonElement? of, string name) => of is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String && p.GetString() is { Length: > 0 } s ? s : null;
+
+    /// <summary>The text of <paramref name="path"/> where it is the file the verdict names, byte for byte; null when it is another, a changed one or not there.</summary>
+    static string? Confirmed(string dir, JsonElement? named, string path)
+    {
+        if (Text(named, "path") is not { } rel || Text(named, "sha256") is not { } sha || !string.Equals(Path.GetFullPath(Path.Combine(dir, rel)), path, StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            var bytes = File.ReadAllBytes(path);
+            if (!string.Equals(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), sha, StringComparison.OrdinalIgnoreCase)) return null;
+            using var read = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8);
+            return read.ReadToEnd();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>A saved join: its result, and the checks not in it with why, from the file's own receipts. A check the file

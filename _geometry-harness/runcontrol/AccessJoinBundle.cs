@@ -354,6 +354,7 @@ public static class AccessJoinBundle
         AccessCheckFile npcNow = found[0] ?? npc, playerNow = found[1] ?? player;
         answer.Join = (rel, writer == AccessWriter.Same ? read.Saved : npcNow == npc && playerNow == player ? again : AccessJoinStep.Make(npcNow, playerNow, others, names, whyNone));
         if (Role("recheck") is { } recheck) Recheck(Ev.Str(recheck["path"]));
+        else if (Ev.OrEmpty(Ev.OrEmpty(manifest.Get("enrichmentStatus")).Get(RecheckStatusKey)) is var asked && Ev.Eq(asked.Get("status"), "refused")) answer.NotCompared = AccessJoinFile.NotCompared(Ev.Str(asked.Get("sentence")));
         return answer;
 
         // the sentence that says why a check is not in the view is worded by the version that wrote it
@@ -409,6 +410,9 @@ public sealed class AccessJoinAnswer(string dir, AccessWriter writer)
     /// <summary>The recheck that passed, made again where the earlier scan's file is in the bundle, with whose sentences these are; else with what could not be checked.</summary>
     internal (string Path, AccessRecheckSaved? Remade, string? Notice)? Recheck { get; set; }
 
+    /// <summary>Why the comparison with an earlier scan that was asked for was not made; null: it was made, or none was asked for.</summary>
+    internal string? NotCompared { get; set; }
+
     /// <summary>Adds "writer", and for a bundle that is <paramref name="complete"/> "results", "recheck" and "files": each file with the bytes that were checked.</summary>
     public void AddTo(PyDict access, bool complete)
     {
@@ -425,6 +429,7 @@ public sealed class AccessJoinAnswer(string dir, AccessWriter writer)
             else if (r.Notice != null) { said["notice"] = r.Notice; said["display"] = PyJson.Loads(AccessJoinFile.WriteRecheck(r.Remade)); }
             access["recheck"] = said;
         }
+        else if (NotCompared != null) access["recheck"] = new PyDict { ["lines"] = new List<object?>(), ["notChecked"] = NotCompared };
         access["files"] = files;
     }
 }

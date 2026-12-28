@@ -21,6 +21,13 @@ public static class AccessJoinCheck
     /// <summary>What was not checked of a recheck whose earlier file is not there: without the warnings of its answers (saved before they were kept), the counts of a warning neither.</summary>
     public static string NotChecked(AccessRecheckResult r) => r.Warnings.Count > 0 && r.Members.All(m => m.FindingId is null) ? NoEarlierFileOrLinks : NoEarlierFile;
 
+    /// <summary>What is said in place of findings, or of the answers to an earlier scan, that no check of the results speaks for: what went wrong, and what to try. A file that is not the one that was checked can be made again by another scan; a check too old to say
+    /// what it found would leave that out of another scan as well.</summary>
+    public const string FindingsNotVerified = "SkyWright could not verify the saved access findings file, so it hid the NPC and player access findings. Scanning the same mods again may help.",
+                        AnswersNotMatched = "SkyWright could not match the saved answers to the earlier scan's warnings to the files it verified, so it hid them. Scanning again with that earlier scan selected may help.",
+                        FindingsNotRecorded = "The check of these results did not record which version of SkyWright wrote the saved access findings file or which file it confirmed, so SkyWright hid the NPC and player access findings. Open this scan with the latest SkyWright and its matching tools.",
+                        AnswersNotRecorded = "The check of these results did not record whether the saved answers to the earlier scan's warnings agree with this scan, so SkyWright hid those answers. Open this scan with the latest SkyWright and its matching tools.";
+
     public static string? AnswersNotice(AccessWriter writer) => writer switch { AccessWriter.Another => AnswersByAnother, AccessWriter.Unknown => AnswersByUnknown, _ => null };
 
     public static string? Notice(AccessWriter writer) => writer switch { AccessWriter.Another => ByAnother, AccessWriter.Unknown => ByUnknown, _ => null };

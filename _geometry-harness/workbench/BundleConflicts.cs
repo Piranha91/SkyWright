@@ -651,9 +651,10 @@ internal sealed class BundleConflicts
             notes.Add($"{unlisted.Count} receipt(s) are of checks this SkyWright does not list ({string.Join(", ", unlisted.Distinct().OrderBy(x => x, StringComparer.Ordinal))}): an AI-side evaluation's rows, not shown here.");
         // the NPC and player access checks: one joined file for both, whichever of them ran
         var accessFile = SkyWright.Engine.AccessJoinFile.PathIn(dir);
-        bool accessPlanned = File.Exists(accessFile)
+        System.Text.Json.JsonElement? accessSaid = v.TryGetProperty("accessChecks", out var ac) ? ac : null;
+        bool accessPlanned = File.Exists(accessFile) || AccessRows.NamesJoin(accessSaid)
             || Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json").Any(f => AccessRows.IsAccessCheck(Path.GetFileNameWithoutExtension(f).Split("__")[0]));
-        var access = accessPlanned ? AccessRows.ReadBundle(dir) : null;
+        var access = accessPlanned ? AccessRows.ReadBundle(dir, accessSaid) : null;
         var contacts = new Dictionary<string, CoverageLine?>(StringComparer.OrdinalIgnoreCase);
         var surfaces = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var findings = new List<FindingRow>(lightCounted);

@@ -66,6 +66,12 @@ public static class AccessJoinFile
     public const string NoResultLabel = "no count: neither check left a result in this run";
     public const string EarlierNotJoined = "The earlier saved access findings file holds two results that were not joined, so its warnings are not compared with this run; name the access-join.json of a bundle whose two checks were joined, or that ran one check.";
     public const string EarlierContradicts = "The earlier scan's saved access findings are damaged or contradict themselves, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
+    public const string EarlierUnread = "SkyWright could not read the earlier scan's saved access findings, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.",
+                        EarlierApart = "The NPC and player checks of the earlier scan did not measure the same thing, so nothing was compared with that scan and none of its warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
+
+    /// <summary>What the results say where the comparison asked for was refused (<paramref name="refusal"/>: the step's own sentence), so that it never looks as if none had been asked for.</summary>
+    public static string NotCompared(string? refusal) => refusal switch { EarlierContradicts => EarlierContradicts, EarlierNotJoined => EarlierApart, _ => EarlierUnread };
+
     public const string RefusedLabel = "no combined count: the two checks' results were not joined, so each check's findings are listed under its own label";
 
     public const string CutShort = "The saved access findings file is cut short, so nothing in it is read; make the bundle again to write it whole.";

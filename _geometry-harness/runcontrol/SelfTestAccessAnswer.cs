@@ -82,6 +82,24 @@ public static partial class SelfTestFinalize
                 ?? Same("its checks", said["results"]!["display"]?["join"]?["checks"]?.ToJsonString() ?? "no display", "[]") ?? Listed(dir, said, "join", Join);
         }, ran: false));
 
+        const string Contradicts = "The earlier scan's saved access findings are damaged or contradict themselves, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.",
+                     Unread = "SkyWright could not read the earlier scan's saved access findings, so nothing was compared with them and none of their warnings is called fixed; scan that earlier setup again, then compare with the new scan.";
+        foreach (var (what, sentence, damage) in new (string, string, Func<string, string>)[]
+        {
+            ("contradicts itself", Contradicts, text => { var n = JsonNode.Parse(text)!; n["join"]!["rows"]![0]!["use"]!["target"] = "0FFFFF:Chairs.esp"; return n.ToJsonString(); }),
+            ("cannot be read", Unread, text => text[..(text.Length / 2)]),
+        })
+            Case($"access answer: a comparison asked for with an earlier scan that {what} is said not to have been made, and this scan's findings are given", () =>
+            {
+                string? first = null; AccessBundle(ka, dir => { first = File.ReadAllText(Path.Combine(dir, Join)); return null; });
+                return first == null ? "the earlier scan left no joined file" : AccessBundle(ka, dir =>
+                {
+                    var (exit, said, defects) = Verified(dir);
+                    return Same("the defects", defects, "[]") ?? Same("the exit", exit, "0") ?? Is("what was not compared", said["recheck"]?["notChecked"], sentence) ?? Same("the lines", said["recheck"]!["lines"]!.ToJsonString(), "[]")
+                        ?? Listed(dir, said, "join", Join) ?? Listed(dir, said, "recheck", null) ?? Same("the lost chair in the results", said["results"]!["found"]!.AsArray().Count(x => x!.ToString().Contains(LostChair, StringComparison.Ordinal)).ToString(), "1");
+                }, damage(first));
+            });
+
         Case("access answer: a recheck is given in this version's sentences where the earlier file is there, and not at all where it is not", () => WithEarlier(dir =>
         {
             var mine = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, Recheck)))!; string sentence = mine["recheck"]!["warnings"]!.AsArray().Concat(mine["recheck"]!["members"]!.AsArray()).First()!["words"]!.ToString();

@@ -173,5 +173,31 @@ static class AccessSaved
         return f;
     }
 
-    public static BundleConflicts Open(FindingsBundle f) => BundleConflicts.Read(f.Dir, "candidate-01", f.Verify, "verify: fixture verdict");
+    /// <summary>What the verifier says of the joined file and the recheck that lie in the bundle where this version wrote both: the two files with their bytes.</summary>
+    public static JsonObject SameWriter(FindingsBundle f)
+    {
+        var files = new JsonObject();
+        foreach (var (key, rel) in new[] { ("join", AccessJoinFile.BundleFile), ("recheck", AccessJoinFile.BundleRecheckFile) })
+            if (System.IO.File.Exists(Path.Combine(f.Dir, rel)))
+                files[key] = new JsonObject { ["path"] = rel, ["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(Path.Combine(f.Dir, rel)))) };
+        return new JsonObject { ["writer"] = "same", ["files"] = files };
+    }
+
+    /// <summary>Puts <paramref name="checks"/> into the bundle's verdict as what it says of the access checks; null: a verdict that says nothing of them.</summary>
+    public static void Verdict(FindingsBundle f, JsonObject? checks)
+    {
+        var v = JsonNode.Parse(System.IO.File.ReadAllText(f.Verify))!.AsObject();
+        v.Remove("accessChecks"); if (checks is not null) v["accessChecks"] = checks;
+        System.IO.File.WriteAllText(f.Verify, v.ToJsonString());
+    }
+
+    /// <summary>The bundle opened with the verdict it would get now, from the version that wrote its joined file.</summary>
+    public static BundleConflicts Open(FindingsBundle f)
+    {
+        if (System.IO.File.Exists(AccessJoinFile.PathIn(f.Dir))) Verdict(f, SameWriter(f));
+        return OpenAsJudged(f);
+    }
+
+    /// <summary>The bundle opened with the verdict that lies there.</summary>
+    public static BundleConflicts OpenAsJudged(FindingsBundle f) => BundleConflicts.Read(f.Dir, "candidate-01", f.Verify, "verify: fixture verdict");
 }

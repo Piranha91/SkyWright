@@ -29,7 +29,10 @@ internal static class AccessLines
     {
         var lines = new List<AccessLine> { new(AccessLineKind.Heading, Heading) };
         var f = filter ?? AccessFilter.None;
+        if (v.Notice is { } notice) lines.Add(new(AccessLineKind.View, notice));
         View(v, expanded, decided ?? (_ => null), f, lines);
+        // whose sentences these are, or why the answers are not shown, is no number of the scan: it stands under a filter too
+        if (v.AnswersSaid is { } said) lines.Add(new(AccessLineKind.View, said));
         if (v.Recheck is { } r && !f.Any)
         {
             if (r.Refusal is { } refused) lines.Add(new(AccessLineKind.View, refused.Text));
