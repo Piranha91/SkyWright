@@ -30,6 +30,12 @@ public static class AccessEarlierResult
         try { text = File.ReadAllText(path); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return (null, Lead + "its result file is no longer there."); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (null, Lead + "its result file could not be opened."); }
+        return Of(text);
+    }
+
+    /// <summary>The same for a file whose text has been read already.</summary>
+    public static (AccessCheckResult? Result, string? Why) Of(string text)
+    {
         AccessCheckResult? r;
         try { r = AccessJson.Read<AccessCheckResult>(text); }
         catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or FormatException or NullReferenceException) { return (null, Lead + "its result file is damaged or in another format."); }

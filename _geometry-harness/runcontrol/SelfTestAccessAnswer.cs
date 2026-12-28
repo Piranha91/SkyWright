@@ -113,7 +113,7 @@ public static partial class SelfTestFinalize
         {
             ("contradicts itself", Contradicts, InJoin(Node(n => n["join"]!["rows"]![0]!["use"]!["target"] = "0FFFFF:Chairs.esp"))),
             ("another version made", OtherEarlier, dir => Change(dir, Join, n => n["schemaVersion"] = 2)),
-            ("holds a property twice", Unread, InJoin(text => "{ \"schemaVersion\": 3," + text[(text.IndexOf('{') + 1)..])),
+            ("holds a property twice", Unread, InJoin(text => $"{{ \"schemaVersion\": {AccessJoinFile.SchemaVersion}," + text[(text.IndexOf('{') + 1)..])),
             ("names no whole number as its format", Unread, InJoin(Node(n => n["schemaVersion"] = "broken"))),
             ("cannot be read", Unread, InJoin(text => text[..(text.Length / 2)])),
             ("has lost its manifest", Unread, dir => File.Delete(Path.Combine(dir, "manifest.json"))),

@@ -77,7 +77,9 @@ public static class AccessJoinFile
 
     const string NoneCalledFixed = "so nothing was compared with that scan and none of its warnings is called fixed; ";
     public const string EarlierNoNpcCheck = "The NPC check did not finish in the earlier scan, " + NoneCalledFixed + "scan that earlier setup again with the check on, then compare with the new scan.",
-                        EarlierNoLoadOrder = "The load order of one of the two scans was not recorded, " + NoneCalledFixed + "scan the earlier setup again, then compare with the new scan.";
+                        EarlierNoLoadOrder = "The earlier scan did not record its load order, " + NoneCalledFixed + "scan that earlier setup again, then compare with the new scan.",
+                        ThisNoLoadOrder = "This scan did not record its load order, " + NoneCalledFixed + "scan these mods again, then compare with the earlier scan.",
+                        NeitherLoadOrder = "Neither scan recorded its load order, " + NoneCalledFixed + "scan the earlier setup and these mods again, then compare the two.";
 
     /// <summary>What is said when plugins of the earlier scan's load order are in this one no more: what their going means for its warnings is not guessed.</summary>
     public static string EarlierPluginsGone(IReadOnlyList<string> gone) =>

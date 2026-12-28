@@ -12,7 +12,7 @@ namespace RunControl;
 public static partial class SelfTest
 {
     // A run-log record that writes nothing: a test's run is not a run of this machine.
-    static Run QuietRun(string mode)
+    internal static Run QuietRun(string mode)
     {
         bool was = RunLog.Enabled;
         RunLog.Enabled = false;
@@ -21,7 +21,7 @@ public static partial class SelfTest
     }
 
     // One driver run with its lines captured: (exit code, standard output, standard error).
-    static (int exit, string stdout, string stderr) Drive(Driver driver, PipelineArgs args)
+    internal static (int exit, string stdout, string stderr) Drive(Driver driver, PipelineArgs args)
     {
         TextWriter o = Report.Out, e = Report.Err;
         var stdout = new StringWriter();

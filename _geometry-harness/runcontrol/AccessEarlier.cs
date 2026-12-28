@@ -56,6 +56,8 @@ public sealed class AccessEarlier
             // which file is the check's own result is said by the joined file just held, and its digest too
             if (AccessJoinFile.Read(System.Text.Encoding.UTF8.GetString(join)).Saved?.Receipts.FirstOrDefault(r => r is { Kind: AccessCheckKind.NpcAccess, State: AccessProgramState.Ran, ResultPath: not null }) is not { } own) return Refused(AccessJoinFile.EarlierNoNpcCheck);
             if (Bytes(own.ResultPath) is not { } npc || Hashing.Sha256Bytes(npc) != own.ResultSha256 || Bytes("plan.json") is not { } earlierPlan) return Refused(AccessJoinFile.EarlierContradicts);
+            // the check's own reader says whether that result can be compared with at all, before any byte of it is taken
+            if (AccessEarlierResult.Of(System.Text.Encoding.UTF8.GetString(npc)).Why is { } unusable) return Refused(unusable);
             var (then, now) = (OrderOf(PyValue.Dict(PyJson.Loads(System.Text.Encoding.UTF8.GetString(earlierPlan)))), OrderOf(plan));
             if (Unlike(then, now) is { } why) return Refused(why);
             var had = then!.ToDictionary(p => p.Name, p => p.Sha, StringComparer.OrdinalIgnoreCase);
@@ -82,7 +84,7 @@ public sealed class AccessEarlier
     /// <summary>Why two load orders are not compared: one was not recorded, a plugin is gone, or two that both hold changed places. Null: this one is the earlier one with plugins added, or the same.</summary>
     internal static string? Unlike(IReadOnlyList<(string Name, string Sha)>? then, IReadOnlyList<(string Name, string Sha)>? now)
     {
-        if (then is null || now is null) return AccessJoinFile.EarlierNoLoadOrder;
+        if (then is null || now is null) return then is not null ? AccessJoinFile.ThisNoLoadOrder : now is not null ? AccessJoinFile.EarlierNoLoadOrder : AccessJoinFile.NeitherLoadOrder;
         var at = now.Select((p, i) => (p.Name, i)).ToDictionary(x => x.Name, x => x.i, StringComparer.OrdinalIgnoreCase);
         if (then.Where(p => !at.ContainsKey(p.Name)).Select(p => p.Name).ToList() is { Count: > 0 } gone) return AccessJoinFile.EarlierPluginsGone(gone);
         for (int i = 1; i < then.Count; i++)
@@ -131,7 +133,7 @@ internal static class AccessEarlierRun
     {
         var there = order.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (named.Where(n => !there.Contains(n)).ToList() is { Count: > 0 } missing)
-            throw new Refusal($"{string.Join(", ", missing)} {(missing.Count == 1 ? "was" : "were")} named as added since the earlier scan but {(missing.Count == 1 ? "is" : "are")} not in the load order; turn {(missing.Count == 1 ? "it" : "them")} on in Mod Organizer 2, then scan again.");
+            throw new Refusal($"{string.Join(", ", missing)} {(missing.Count == 1 ? "isn't" : "aren't")} in this load order. Check the plugin {(missing.Count == 1 ? "name or enable it" : "names or enable them")} in Mod Organizer 2, then scan again.");
     }
 
     /// <summary>Settles the comparison for the evaluation at <paramref name="run"/> and returns the files it wrote.</summary>
@@ -151,7 +153,7 @@ internal static class AccessEarlierRun
         written.Add(At(NoteFile));
         Report.Line(e.Refusal is { } why ? "earlier scan: " + AccessJoinFile.NotCompared(why)
             : $"earlier scan: its NPC warnings will be compared. {(e.Added.Count > 0 ? $"Added since that scan: {string.Join(", ", e.Added)}." : "No plugins added.")} {e.Changed.Count} existing plugin(s) changed and will be checked."
-              + (named.Except(e.Added, StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } old ? $" {string.Join(", ", old)} was in that load order already, so it is checked like any other plugin." : ""));
+              + (named.Except(e.Added, StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } old ? $" Already in the earlier scan: {string.Join(", ", old)}. SkyWright checks these for changes too." : ""));
         return written;
 
         static List<object?> Names(IEnumerable<string> x) => x.Select(n => (object?)n).ToList();
@@ -186,9 +188,8 @@ internal static class AccessEarlierRun
     /// <summary>The names the NPC check gives the arguments it takes an earlier result by: its own earlier npc-access.json, and one plugin that may differ.</summary>
     internal sealed record CheckArguments(string Earlier, string Added);
 
-    /// <summary>The one place that says whether npcaccessprobe takes an earlier result. Null: the one built here takes none and stops at an argument it does
-    /// not know, so it is given nothing; the join then answers each earlier warning from this scan's own results, and leaves open what only the check could answer.</summary>
-    internal static readonly CheckArguments? Taken = null;
+    /// <summary>The one place that says by which names npcaccessprobe takes an earlier result.</summary>
+    internal static readonly CheckArguments? Taken = new("--base", "--fix-plugin");
 
     /// <summary>Adds the settled comparison to the NPC check's command line; every other command line, and that of a scan with nothing to compare, stays as it was.</summary>
     internal static (string status, string why)? Arguments(Executor ex, PyDict plan, PyDict check, PyDict arm, List<string> args)

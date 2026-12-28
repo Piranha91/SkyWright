@@ -36,7 +36,7 @@ public static partial class SelfTestFinalize
 
     /// <summary>Makes that bundle and hands its folder on. <paramref name="earlier"/>: an earlier scan's results folder to answer; <paramref name="ran"/> false: the run's one access check had nothing to
     /// check, so its joined file is made for that answer and is empty. <paramref name="plan"/>: a change to this scan's plan.</summary>
-    static string? AccessBundle(PyDict ka, Func<string, string?> then, string? earlier = null, bool ran = true, Action<PyDict>? plan = null)
+    static string? AccessBundle(PyDict ka, Func<string, string?> then, string? earlier = null, bool ran = true, Action<PyDict>? plan = null, Func<string, string>? npc = null)
     {
         const string from = "s.switch";
         var c = L(ka["cases"]).Select(D).Single(c => S(c["name"]) == "names: every object and base read (enriched)");
@@ -58,8 +58,9 @@ public static partial class SelfTestFinalize
         AccessUseResult Of(string id, AccessOutcome o) => new(Use(id), "000C01:Base.esm", o, [], [], [], null, "self-test", []) { PreviousState = AccessPreviousState.OfArm(AccessArms.WithoutSelection) };
         var config = new AccessConfigurationIdentity("aaaa", ActiveSetup.OrdinaryStated("self-test"), [], "markers", AccessConfigurationIdentity.CurrentModelVersion)
         { Arms = AccessArmSelection.InPlace(new AccessSelectedMod("Target", ["Target.esp"], [])) };
-        t.Write(output, PyJson.Utf8(AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config,
-            [Of("000D08", new(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint)), Of("000D03", new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Target.esp")), Of("000D09", new(AccessOutcomeKind.Accessible, AccessStep.Completion))], [], []))));
+        string made = AccessJson.Write(new AccessCheckResult(AccessCheckKind.NpcAccess, true, config,
+            [Of("000D08", new(AccessOutcomeKind.Lost, AccessStep.WalkingGroundAtUsePoint)), Of("000D03", new(AccessOutcomeKind.StateChanged, AccessStep.Start, Mod: "Target.esp")), Of("000D09", new(AccessOutcomeKind.Accessible, AccessStep.Completion))], [], []));
+        t.Write(output, PyJson.Utf8(npc?.Invoke(made) ?? made));
         var r = D(PyJson.LoadEvalFile(t.At(receipt)));
         var o = D(L(r["outputs"])[0]);
         o["sha256"] = Hashing.Sha256File(t.At(output)); o["bytes"] = new FileInfo(t.At(output)).Length;

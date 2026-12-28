@@ -58,12 +58,12 @@ public sealed class Driver
         if (resolved.Length > MaxPath - 80)
             throw new ChoiceRefusal($"the scan's folder {resolved} is {resolved.Length} characters long; the checks write deeper files there and "
                                     + "Windows refuses paths past 260 characters, so choose an Output Folder with a shorter path.");
-        Directory.CreateDirectory(outDir);
         string runlog = PyOrder.Fwd(PyPath.Join(outDir, "runlog"));
         if (SetsRunLogFolder && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR")))
             Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", runlog);
         var ctx = MakeContext(a);
         if (AccessEarlierRun.Asked(Py.DictOrEmpty(ctx.Entry.Get("evaluation"))) is { } asked && AccessEarlier.Overlap(asked.Results, outDir) is { } overlap) throw new Refusal(overlap);
+        Directory.CreateDirectory(outDir);   // after the check: an empty folder left inside the earlier scan would change it too
         if (SetsRunLogFolder && ctx.InPlace != null)
             Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", runlog);   // a manual run's log stays in its work folder
         var ledger = new StageLedger(outDir);
