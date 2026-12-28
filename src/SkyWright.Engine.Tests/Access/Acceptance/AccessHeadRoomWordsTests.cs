@@ -13,7 +13,7 @@ namespace SkyWright.Engine.Tests.Access.Acceptance;
 /// where an NPC starts from which no way is shown.</summary>
 public class AccessHeadRoomWordsTests
 {
-    const string Sides = "the record and the model of the seat name no side an NPC gets in from";
+    const string Sides = "the record and the model of that furniture name no side an NPC approaches from";
 
     /// <summary>The sentence without the keys its names carry.</summary>
     static string Plain(NotAssessedReason r, string? text = null) => Regex.Replace(text ?? r.Sentence, @" \([0-9A-Fa-f]{6}:[^)]+\)", "");

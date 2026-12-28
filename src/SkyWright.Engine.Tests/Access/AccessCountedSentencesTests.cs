@@ -98,6 +98,17 @@ public class AccessCountedSentencesTests
         Assert.Null(AccessWording.Problem(r.Words));
     }
 
+    /// <summary>Where neither the record nor the model names a side, the same: a spider's ambush place is no seat.</summary>
+    [Theory]
+    [InlineData("DweFurnitureBench01", "Neither the record nor the model of DweFurnitureBench01 names a side an NPC approaches from. Whether NPCs reach it depends on where the game sends an NPC to use such an object.")]
+    [InlineData("these 354 objects", "Neither the record nor the model of these 354 objects names a side an NPC approaches from. Whether NPCs reach them depends on where the game sends an NPC to use such an object.")]
+    public void What_names_no_side_is_not_called_a_seat(string target, string sentence)
+    {
+        var r = NotAssessedReason.Of(NotAssessedCode.SeatNamesNoEntrySide, ("target", target));
+        Assert.Equal(sentence, r.Sentence);
+        Assert.Null(AccessWording.Problem(r.Words));
+    }
+
     /// <summary>The same of the reason why no way to it was shown: a forge is no seat, and a bed is still a bed.</summary>
     [Theory]
     [InlineData("CraftingBlacksmithForge", false, "it is not known which side an NPC approaches from")]

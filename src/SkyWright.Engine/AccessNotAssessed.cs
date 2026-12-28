@@ -424,7 +424,7 @@ public sealed record NotAssessedReason
     public static readonly (string Name, string Value) OnlyItsOwnDoor = ("only", "it measured no walk there");
     /// <summary>Why no way is shown to lead from a start to the target.</summary>
     public const string LinkSideUnknown = "it is not known which side an NPC approaches from", LinkBedSideUnknown = "it is not known which side of the bed an NPC gets in from",
-        LinkNoSide = "the record and the model of the seat name no side an NPC gets in from", LinkBedNoSide = "the record and the model of the bed name no side an NPC gets in from",
+        LinkNoSide = "the record and the model of that furniture name no side an NPC approaches from", LinkBedNoSide = "the record and the model of the bed name no side an NPC gets in from",
         LinkOffNavmesh = "no navmesh was found where that object stands", LinkNoRoom = "no place was found there where an NPC's body fits",
         LinkOutdoors = "the way goes on outdoors, where this check does not follow an NPC", LinkNoStart = "no place was found from which an NPC could set out there", LinkEnds = "every walk this check made from there ended before it";
 
@@ -723,7 +723,7 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcWayClosedUnmeasured] = ("{object} standing across the whole of the only way to {target}", "depth", "how deep it is along the way"),
         [NotAssessedCode.NpcStepUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs step up it"),
         [NotAssessedCode.NpcDeepTopUnmeasured] = ("{object} standing on the navmesh on the way to {target}", "height", "whether NPCs climb onto its top"),
-        [NotAssessedCode.SeatNamesNoEntrySide] = ("{target}", "entry side", "from which side a sitter comes in"),
+        [NotAssessedCode.SeatNamesNoEntrySide] = ("{target}", "entry side", "from which side an NPC approaches"),
         [NotAssessedCode.NpcRouteNotFound] = ("that no way from {start} to {place} was found for {actor}", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcNotThereAtLoad] = ("that {actor} is not there when the room loads", "starting place", "where {actor} starts"),
         [NotAssessedCode.NpcStartsDead] = ("that {actor} is dead when the room loads", "starting place", "where {actor} starts"),
@@ -1008,8 +1008,8 @@ public sealed record NotAssessedReason
             "{object} from {mod} stands {height} units high on the navmesh on the way to {target}, and its top is too deep to step across.",
             "Whether an NPC climbs it is not known, because the steps NPCs walked over in the lab were all shallow."),
         [NotAssessedCode.SeatNamesNoEntrySide] = (
-            "Neither the record nor the model of {target} names a side a sitter comes in from.",
-            "Whether NPCs reach [it|them] depends on where the game sends a sitter to such a seat."),
+            "Neither the record nor the model of {target} names a side an NPC approaches from.",
+            "Whether NPCs reach [it|them] depends on where the game sends an NPC to use such an object."),
         [NotAssessedCode.NpcRouteNotFound] = (
             "{actor} starts in {start}, and no way from there into {place} was found through the rooms and doors read, with or without these mods.",
             "Whether {actor} gets to {target} depends on how the game brings {actor} into the room; the last stretch, from the door to {target}, was not measured for {actor}."),
