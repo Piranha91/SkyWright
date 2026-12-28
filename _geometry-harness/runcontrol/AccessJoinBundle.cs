@@ -441,7 +441,8 @@ public sealed class AccessJoinAnswer(string dir, AccessWriter writer)
         if (Recheck is { } r)
         {
             files["recheck"] = Checked(r.Path);
-            var said = new PyDict { ["lines"] = r.Remade is { } made ? AccessObjects.AnsweredWarnings(made.Recheck).Select(w => (object?)w.Words).Concat(AccessObjects.Answered(made.Recheck).Select(m => (object?)m.Words)).Concat(new object?[] { AccessObjects.NothingToCompare(made.Recheck) }.Where(x => x != null)).ToList() : new List<object?>() };
+            var names = AccessNamesFile.In(dir);   // read once for all the lines
+            var said = new PyDict { ["lines"] = r.Remade is { } made ? AccessObjects.AnsweredWarnings(made.Recheck).Select(w => (object?)w.Words).Concat(AccessObjects.Answered(made.Recheck).Select(m => (object?)AccessObjects.Rechecked(m, names))).Concat(new object?[] { AccessObjects.NothingToCompare(made.Recheck) }.Where(x => x != null)).ToList() : new List<object?>() };
             if (r.Remade == null) said["notChecked"] = r.Notice;
             else
             {

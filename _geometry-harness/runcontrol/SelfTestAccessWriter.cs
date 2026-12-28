@@ -421,6 +421,18 @@ internal static partial class SelfTestAccessJoin
             return Require(without == None, "without warnings it says: " + without) ?? Require(with.Length > 0 && !with.Contains(None, StringComparison.Ordinal), "with a warning it says: " + with);
         });
 
+        test("access join R27: two objects called alike each have their reference in the lines given, as in the app", () =>
+        {
+            string? Lines(string first, string later, params string[] want)
+            {
+                using var before = Joined(first); using var b = Joined(later, earlier: PyPath.Join(before.D, AccessJoinBundle.FileRel));
+                var access = new PyDict(); AccessJoinBundle.Verify(b.D, b.Manifest, (_, _, _) => { })!.AddTo(access, complete: true, new Dictionary<string, string>());
+                var lines = Ev.Items(Ev.OrEmpty(access.Get("recheck")).Get("lines")).Select(Ev.Str).Skip(1).ToList();   // the warning's own sentence stands first
+                return Require(lines.Count == want.Length && lines.Zip(want).All(x => x.First.EndsWith(x.Second, StringComparison.Ordinal)), "the lines are: " + string.Join("|", lines));
+            }
+            return Lines(Repaired(("000A01", [Crate]), ("000A02", [Crate])), Repaired(("000A01", []), ("000A02", [])), "again. (reference 00000A01)", "again. (reference 00000A02)");
+        });
+
         test("access join R26: why an earlier scan was not compared is given as the bundle holds it, also where this version does not know the reason", () =>
         {
             const string Given = "The two scans were made on two computers.";
