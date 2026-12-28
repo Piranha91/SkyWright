@@ -690,7 +690,7 @@ public class AccessStartPlacesTests
         var read = AccessJson.Read<AccessOutcome>(AccessJson.Write(o)).Reason!;
         Assert.Equal(NotAssessedCode.NpcWallUnmeasured, read.Code);
         Assert.Contains(post, read.Parts["object"], StringComparison.Ordinal);
-        if (under) { Assert.Contains(" now stands across 60 units of the navmesh on the way to ", read.Sentence, StringComparison.Ordinal); return; }
+        if (under) { Assert.Contains(" stands across 60 units of the navmesh on the way to ", read.Sentence, StringComparison.Ordinal); return; }
         Assert.Contains(" reaches into the room this check keeps free for an NPC on the way to ", read.Sentence, StringComparison.Ordinal);
         Assert.Contains("; no navmesh was found under the line down its middle. Whether NPCs pass beside it", read.Sentence, StringComparison.Ordinal);
         Assert.DoesNotContain("still there", read.Sentence, StringComparison.Ordinal);

@@ -61,6 +61,23 @@ public class AccessNavmeshBreakTests
         Assert.DoesNotContain("no longer", said.Sentence, StringComparison.Ordinal);
     }
 
+    /// <summary>The room's own wall stands across the navmesh with and without the mod: a sentence that it now does would claim a change.</summary>
+    [Fact]
+    public void A_wall_that_always_stood_across_the_navmesh_is_not_said_to_stand_there_now()
+    {
+        using var s = new Scene("Nb12");
+        var hall = s.BuildHall();
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+        var wall = s.L(s.F.Master.Wall(hall, new Vector2(512, 0), new Vector2(512, Scene.HallY)), "wall");
+        var mod = s.F.Plugin("Mod");
+        mod.Solid(hall, new Vector3(200, 100, 0), new Vector3(16, 16, 16));
+        var u = RoomsOwn(s, Cal.Shipped, mod).Use;
+        var said = u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason).First(r => r?.Parts.GetValueOrDefault("object")?.Contains(s.Name(wall), StringComparison.Ordinal) == true)!;
+        Assert.Contains("stands across", said.Sentence, StringComparison.Ordinal);
+        Assert.DoesNotContain(" now ", said.Sentence, StringComparison.Ordinal);
+        Assert.DoesNotContain(" still there", said.Sentence, StringComparison.Ordinal);
+    }
+
     /// <summary>The two pieces lie corner to corner over a floor that has a pit between them, so no floor leads from one to the other and no straight line crosses the pit.
     /// A crate stands beside what NPCs walk, on no way to the chair: what is said is that the navmesh does not lead there, and nothing of the crate.</summary>
     [Fact]

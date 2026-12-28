@@ -295,7 +295,7 @@ public class AccessLowBoxTests
         foreach (var two in new[] { new[] { Wall("met"), Wall("at") }, new[] { Wall("at"), Wall("met") } })
         {
             var one = Assert.Single(NotAssessedOrder.Sort(ActorClass.Npc, two.Select(r => (AccessStep.OnTheWay, r)))).Reason;
-            Assert.Contains("the navmesh under it is still there. It is also in the way right where the use is entered. This check met it on one way there. It looked at that way with every object in place, ",
+            Assert.Contains("there is navmesh under it. It is also in the way right where the use is entered. This check met it on one way there. It looked at that way with every object in place, ",
                             one.Sentence, StringComparison.Ordinal);
             Assert.Equal(one, NotAssessedReason.FromSaved("NpcWallUnmeasured", one.Parts));
         }
@@ -383,7 +383,7 @@ public class AccessLowBoxTests
         // a result of today says which of the two it is, and reads back as it was written
         saved["at"] = "the use";
         string here = NotAssessedReason.FromSaved("NpcWallUnmeasured", saved).Sentence;
-        Assert.Equal("Crate from B.esp now stands across 96 units of the navmesh on the way to Chair, and the navmesh under it is still there. "
+        Assert.Equal("Crate from B.esp stands across 96 units of the navmesh on the way to Chair, and there is navmesh under it. "
                      + "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid.", here);
     }
 
@@ -393,8 +393,8 @@ public class AccessLowBoxTests
         // crate b stands in the opening nearer the chair, crate a in the other: with either gone there is a way, and this sentence claims neither
         var (said, outcome) = Hall("Lbyb", a: true, b: true);
         Assert.Equal(NotAssessedCode.NpcWallUnmeasured, outcome.Reason!.Code);
-        Assert.True(said.Contains("(crate b) from LbybB.esp now stands across 96 units of the navmesh on the way to ", StringComparison.Ordinal)
-                    && said.EndsWith("and the navmesh under it is still there. This check met it on one way there. It looked at that way with every object in place, so something else could still block it if this one were moved. "
+        Assert.True(said.Contains("(crate b) from LbybB.esp stands across 96 units of the navmesh on the way to ", StringComparison.Ordinal)
+                    && said.EndsWith("and there is navmesh under it. This check met it on one way there. It looked at that way with every object in place, so something else could still block it if this one were moved. "
                                      + "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid.", StringComparison.Ordinal), said);
     }
 
@@ -414,8 +414,8 @@ public class AccessLowBoxTests
         Assert.Equal(AccessOutcomeKind.Accessible, open.Outcome.Kind);
         Assert.True(shut.Outcome.Kind != AccessOutcomeKind.Accessible && shut.Outcome.Reason is null, shut.Outcome.ToString());
         var shipped = Hall("Lcp" + (int)thick, a: false, b: false, oneOpening: true, sheet: (608, thick));
-        Assert.Contains("(sheet) from Lcp" + (int)thick + "A.esp now stands across 96 units of the navmesh on the way to ", shipped.Said, StringComparison.Ordinal);
-        Assert.Contains(", and the navmesh under it is still there. This check met it on one way there. It looked at that way with every object in place, so something else could still block it if this one were moved. ", shipped.Said, StringComparison.Ordinal);
+        Assert.Contains("(sheet) from Lcp" + (int)thick + "A.esp stands across 96 units of the navmesh on the way to ", shipped.Said, StringComparison.Ordinal);
+        Assert.Contains(", and there is navmesh under it. This check met it on one way there. It looked at that way with every object in place, so something else could still block it if this one were moved. ", shipped.Said, StringComparison.Ordinal);
     }
 
     [Fact]

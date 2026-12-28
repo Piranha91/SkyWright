@@ -485,7 +485,7 @@ public sealed record NotAssessedReason
             OpenBeside), (
             "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; how much of the navmesh it stands on could not be measured, because {why}.",
             OpenBeside), (
-            "{object} from {mod} now stands across {width} units of the navmesh on the way to {target}, and the navmesh under it is still there. {met}.",
+            "{object} from {mod} stands across {width} units of the navmesh on the way to {target}, and there is navmesh under it. {met}.",
             OpenPast), (
             "{object} from {mod} reaches into the room this check keeps free for an NPC on the way to {target}; no navmesh was found under the line down its middle. {met}.",
             OpenBeside), (
@@ -898,10 +898,10 @@ public sealed record NotAssessedReason
             "The navmesh of {place} does not join up on the way to {target}, and there is open floor between its pieces.",
             "Whether NPCs walk over floor with no navmesh depends on the game's pathfinding."),
         [NotAssessedCode.NpcWallUnmeasured] = (
-            "{object} from {mod} now stands across {width} units of the navmesh on the way to {target}, and the navmesh under it is still there.",
+            "{object} from {mod} stands across {width} units of the navmesh on the way to {target}, and there is navmesh under it.",
             "Whether NPCs find a way past it depends on how the game steers them round an object their navmesh does not avoid."),
         [NotAssessedCode.NpcWayClosedUnmeasured] = (
-            "{object} from {mod}, about {depth} units deep, now stands across the whole of the only way to {target}, and the navmesh under it is still there.",
+            "{object} from {mod}, about {depth} units deep, stands across the whole of the only way to {target}, and there is navmesh under it.",
             "Whether it stops {actor} depends on how the game moves a body of that race and sex at an object that deep; the lab has tried no object of that depth and kind across the whole way with such a body."),
         [NotAssessedCode.NpcShortWaysTooMany] = (
             "NPCs get to {target} over the navmesh, and there are more than {ways} short ways there, too many for this check to look at each.",
