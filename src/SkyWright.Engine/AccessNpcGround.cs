@@ -1937,7 +1937,7 @@ public sealed partial class AccessNpcGround
             }
             if (!strips)
             {
-                foreach (var k in ground) foreach (var (n, width, gone, step) in Crossings(k, pass, true, any: pits, pits)) if (!got.Contains(n)) To(n, width, gone, k, step);
+                foreach (var k in ground) foreach (var (n, width, gone, step) in Crossings(k, pass, true, any: pits, pits, n => !got.Contains(n))) To(n, width, gone, k, step);
                 return;
             }
             foreach (var strip in ground.SelectMany(k => StripsAt(k).Select(id => (K: k, Id: id))).GroupBy(x => x.Id, x => x.K).OrderBy(x => x.Key))
@@ -2133,8 +2133,9 @@ public sealed partial class AccessNpcGround
         Crossings(k, pass, unread, any, pits: false).Select(x => (x.To, x.Width));
 
     /// <summary>The same, and with <paramref name="pits"/> also those over a missing floor, each with the units of it that have none (used only
-    /// to name what stops a walk: no body crosses there). <c>Step</c> is the height within which navmesh, floor and landing were looked for.</summary>
-    IEnumerable<(int To, float Width, float Missing, float Step)> Crossings(int k, AccessPass pass, bool unread, bool any, bool pits)
+    /// to name what stops a walk: no body crosses there). <c>Step</c> is the height within which navmesh, floor and landing were looked for.
+    /// Only the crossings to places <paramref name="wanted"/> (null: all): a place that is not wanted ends the line as ever, and the line to it is not measured.</summary>
+    IEnumerable<(int To, float Width, float Missing, float Step)> Crossings(int k, AccessPass pass, bool unread, bool any, bool pits, Func<int, bool>? wanted = null)
     {
         var s = _samples[k];
         var ok = Passable(pass, unread);
@@ -2155,7 +2156,7 @@ public sealed partial class AccessNpcGround
                 var land = _at.TryGetValue(cell, out var there) ? there.Where(n => body.StepsUp(MathF.Abs(_samples[n].P.Z - s.P.Z))).ToList() : [];
                 foreach (int n in land)
                 {
-                    if (!ok[n]) continue;
+                    if (wanted?.Invoke(n) == false || !ok[n]) continue;
                     var t = _samples[n];
                     float width = 0, missing = 0;
                     float len = Vector2.Distance(new(s.P.X, s.P.Y), new(t.P.X, t.P.Y));
