@@ -54,6 +54,13 @@ public class AccessHeadRoomEarlierTests
         ClaimsNoWay(r);
     }
 
+    /// <summary>The same of an older height that several objects share.</summary>
+    [Theory]
+    [InlineData("129.6", "For a walk to these 3 objects, the earlier scan measured 130 units between the navmesh and Beam (000801:B.esp) from B.esp. These 3 objects belong to the faction Guild (000805:A.esp), and that scan did not list its members.")]
+    [InlineData("", "The earlier scan recorded that it did not settle the head room under Beam (000801:B.esp) for a walk to these 3 objects, which belong to the faction Guild (000805:A.esp).")]
+    public void An_older_height_of_several_objects_is_said_in_their_number(string height, string established) =>
+        Assert.Equal(established, Read(Code.NpcHeightUnread, ("actor", Guild), ("target", "these 3 objects"), ("height", height)).Established);
+
     /// <summary>What a file may say of how the object lies to a way that this version cannot use: nothing, a rule it does not know, and a rule its other parts contradict.</summary>
     public static TheoryData<string> Unusable() => new(
         "", "edge=e", "chosen=Sideways", "chosen=Sideways edge=e",

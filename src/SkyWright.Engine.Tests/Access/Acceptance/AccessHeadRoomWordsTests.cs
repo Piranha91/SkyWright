@@ -51,6 +51,22 @@ public class AccessHeadRoomWordsTests
         Assert.Contains("on Guest's way to Chair, and the height of Guest could not be read", Plain(Of(NotAssessedCode.NpcHeightUnread, ("actor", "Guest (000803:A.esp)"))), StringComparison.Ordinal);
     }
 
+    /// <summary>One object, two and many of one faction: the sentence that says whose they are begins with a capital and agrees with their number. Where nobody is tied to them it reads the same for any number.</summary>
+    [Theory]
+    [InlineData("Chair", "Chair belongs")]
+    [InlineData("these 2 objects", "These 2 objects belong")]
+    [InlineData("these 17 objects", "These 17 objects belong")]
+    public void What_several_objects_share_is_said_in_their_number(string target, string belong)
+    {
+        const string Guild = "the faction Guild (000805:A.esp)", low = "The lowest part of Beam from B.esp over an NPC's width is 130 units above the navmesh on the way to ";
+        NotAssessedReason Made(NotAssessedCode code, params (string, string)[] parts) =>
+            NotAssessedReason.Of(code, [("object", "Beam (000801:B.esp)"), ("mod", "B.esp"), ("height", "129.6"), ("target", target), ("chosen", "OnlyHeadRoom"), .. parts]);
+        string who = belong + " to the faction Guild, and this check does not list its members.", comes = $" can get under Beam depends on which NPC that is and how much head room it needs; nothing is said here for an NPC that runs there.";
+        Assert.Equal($"{low}{target}. {who} Whether an NPC who comes to use {target}{comes}", Plain(Made(NotAssessedCode.NpcHeightUnread, ("actor", Guild), NotAssessedReason.MembersNotListed)));
+        Assert.Contains($". {who} Whether ", Plain(Made(NotAssessedCode.NpcHeightUnread, ("actor", "Guest (000803:A.esp)"), ("faction", Guild), NotAssessedReason.MembersNotListed)), StringComparison.Ordinal);
+        Assert.Contains($", and no NPC is tied to {target} in the records read.", Plain(Made(NotAssessedCode.NpcNoneTiedToUse)), StringComparison.Ordinal);
+    }
+
     static IEnumerable<NotAssessedReason> Reasons(AccessUseResult u) => u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason!);
 
     /// <summary>The hall with one seat by its east wall and, where asked, the guest by its west door; a beam at 130 u across the only way.</summary>

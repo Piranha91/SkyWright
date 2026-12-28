@@ -312,16 +312,16 @@ public sealed record NotAssessedReason
         bool unclear = !nobody && !ownerAlone && owner.Length == 0 && actor.Contains("the faction ", StringComparison.OrdinalIgnoreCase);
         bool walk = !nobody && !ownerAlone && !unclear;
         string its = Has("target") ? " {target}" : " The target";   // begins a sentence
-        string beside = owner.Length > 0 && !ownerAlone ? its + " belongs to {owner}, and that scan did not list its members." : "";
+        string beside = owner.Length > 0 && !ownerAlone ? its + " [belongs|belong] to {owner}, and that scan did not list its members." : "";
         var kept = new SortedDictionary<string, string>(parts.ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal);
         if (Height(parts.GetValueOrDefault("height")) is null)
         {
             kept[LastWas(kept.Keys) is { } last ? last + "_" : WasPart] = code.ToString();
             return new NotAssessedReason(NotAssessedCode.EarlierScanWithoutValues, kept,
-                ("The earlier scan recorded that it did not settle the head room under {object} for " + (walk ? "the walk of {actor} to {target}" : "a walk to {target}") + (ownerAlone ? ", which belongs to {actor}." : ".") + beside,
+                ("The earlier scan recorded that it did not settle the head room under {object} for " + (walk ? "the walk of {actor} to {target}" : "a walk to {target}") + (ownerAlone ? ", which [belongs|belong] to {actor}." : ".") + beside,
                  "It saved no clearance for it, nor how it lies to a route, so it cannot show whether a route to {target} passes under {object} or whether NPCs fit there."), earlier: true);
         }
-        string whose = ownerAlone ? its + " belongs to {actor}, and that scan did not list its members."
+        string whose = ownerAlone ? its + " [belongs|belong] to {actor}, and that scan did not list its members."
             : unclear ? " Which NPCs use {target} is not clear from what that scan saved."
             : nobody ? " No NPC is tied to {target} in the records it read."
             : code == NotAssessedCode.NpcHeightUnread ? " It could not read the height of {actor} from the load order."
@@ -362,6 +362,7 @@ public sealed record NotAssessedReason
     {
         bool several = Parts.TryGetValue("target", out var target) && target.StartsWith("these ", StringComparison.Ordinal);
         string said = Values(OneOrSeveral.Replace(template, several ? "$2" : "$1"));
+        if (several) said = said.Replace($". {target}", $". {char.ToUpperInvariant(target![0])}{target[1..]}", StringComparison.Ordinal);
         // a name keeps its own spelling at the start of a sentence; words of this file's own begin with a capital
         return said.StartsWith("these ", StringComparison.Ordinal) || said.StartsWith("an NPC ", StringComparison.Ordinal) || said.StartsWith("each NPC ", StringComparison.Ordinal) || said.StartsWith("the faction ", StringComparison.Ordinal)
             ? char.ToUpperInvariant(said[0]) + said[1..] : said;
@@ -467,9 +468,9 @@ public sealed record NotAssessedReason
         [NotAssessedCode.NpcHeightUnread] = [.. Unlinked(" The height of {actor} could not be read from the load order.",
             "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is; nothing is said here for an NPC that runs there."),
             // the target belongs to a faction, alone or beside NPCs whose height was not read
-            .. Unlinked(" {target} belongs to {actor}, and {members}.",
+            .. Unlinked(" {target} [belongs|belong] to {actor}, and {members}.",
             "Whether an NPC who comes to use {target} can get under {object} depends on which NPC that is and how much head room it needs; nothing is said here for an NPC that runs there.", withLinked: true),
-            .. Unlinked(" The height of {actor} could not be read from the load order. {target} belongs to {faction}, and {members}.",
+            .. Unlinked(" The height of {actor} could not be read from the load order. {target} [belongs|belong] to {faction}, and {members}.",
             "Whether {actor}, walking there, can get under {object} depends on how tall {actor} is, and for any other NPC who comes to use {target} on which NPC that is; nothing is said here for an NPC that runs there.", withLinked: true)],
         [NotAssessedCode.NpcNoneTiedToUse] = Unlinked(" No NPC is tied to {target} in the records read.",
             "Head room was judged for no one, so whether an NPC walks under {object} depends on which NPCs come to use {target}."),
