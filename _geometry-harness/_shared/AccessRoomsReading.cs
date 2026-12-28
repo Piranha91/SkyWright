@@ -31,6 +31,8 @@ public static class AccessRoomsReading
         foreach (var r in v.Refs) if (read.HangingOn(r.Ref.FormKey) is { Count: > 0 } hang) lines.Add($"switch {r.Ref.FormKey} of {string.Join(" ", hang)}");
         foreach (var was in read.EarlierSwitches(key)) lines.Add("earlier switch of " + was);
         foreach (var n in v.Navmeshes) lines.Add($"navmesh {n.Geometry.FormKey} {n.Plugin} {AccessOrderRead.NavToken(n.Geometry)}");
+        // beside the token, which rounds the corners and leaves the doors out: what the check compares a navmesh by (AccessNavmeshState) reads the stored corners and the triangle each door belongs to
+        foreach (var n in v.Navmeshes) lines.Add($"navmesh {n.Geometry.FormKey} corners {Corners(n.Geometry)} doors {string.Join(" ", (n.Geometry.DoorTriangles ?? []).Select(d => $"{d.Door}:{d.TriangleBeforeDoor}"))}");
         foreach (var why in v.BorderMismatch) lines.Add("border " + why);
         foreach (var u in view.Uses(cell))
         {
@@ -46,6 +48,10 @@ public static class AccessRoomsReading
         lines.Sort(1, lines.Count - 1, StringComparer.Ordinal);
         return lines;
     }
+
+    /// <summary>A navmesh's corners as they are stored, digested.</summary>
+    static string Corners(NavmeshGeometry g) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
+        string.Join(";", g.Vertices.Select(v => string.Create(CultureInfo.InvariantCulture, $"{v.X:R},{v.Y:R},{v.Z:R}"))))))[..16];
 
     /// <summary>The targets and the NPCs that the uses of a room name in one setup.</summary>
     public static IEnumerable<FormKey> NamedIn(AccessReadArmView view, string cell) =>
