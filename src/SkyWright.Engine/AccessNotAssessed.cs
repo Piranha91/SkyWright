@@ -895,7 +895,7 @@ public sealed record NotAssessedReason
             "{mod} removed the stored link between two navmesh triangles at {place} on the way to {target}; the two triangles still touch and the floor under them is still there.",
             "Whether NPCs going about their own routines still cross there depends on whether the game's pathfinding needs that link; in the lab a removed link alone did not stop an NPC sent across by command."),
         [NotAssessedCode.NpcNavmeshMissing] = (
-            "The navmesh of {place} no longer joins up on the way to {target}, and there is open floor between its pieces.",
+            "The navmesh of {place} does not join up on the way to {target}, and there is open floor between its pieces.",
             "Whether NPCs walk over floor with no navmesh depends on the game's pathfinding."),
         [NotAssessedCode.NpcWallUnmeasured] = (
             "{object} from {mod} now stands across {width} units of the navmesh on the way to {target}, and the navmesh under it is still there.",

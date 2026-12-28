@@ -46,6 +46,21 @@ public class AccessNavmeshBreakTests
         Assert.Contains("which of the two an NPC already in the room resembles is being measured", said, StringComparison.Ordinal);
     }
 
+    /// <summary>The room's own plugin made the two pieces that do not meet, so nothing ever joined them: a sentence that they no longer do would claim a change.</summary>
+    [Fact]
+    public void Pieces_of_navmesh_that_never_joined_are_not_said_to_have_come_apart()
+    {
+        using var s = new Scene("Nb10");
+        var hall = s.BuildHall(omitNav: (x, y) => !(x < 512 && y < 320 || x > 512 && y > 384));
+        s.Focus(s.Chairs(hall, 1, 960, 960, 440)[0]);
+        var mod = s.F.Plugin("Mod");
+        mod.Solid(hall, new Vector3(200, 100, 0), new Vector3(16, 16, 16));
+        var u = RoomsOwn(s, Cal.Shipped, mod).Use;
+        var said = u.Outcome.AlsoWithheldBy.Select(w => w.Reason).Prepend(u.Outcome.Reason).Single(r => r?.Code == NotAssessedCode.NpcNavmeshMissing)!;
+        Assert.Contains(" does not join up on the way to ", said.Sentence, StringComparison.Ordinal);
+        Assert.DoesNotContain("no longer", said.Sentence, StringComparison.Ordinal);
+    }
+
     /// <summary>The two pieces lie corner to corner over a floor that has a pit between them, so no floor leads from one to the other and no straight line crosses the pit.
     /// A crate stands beside what NPCs walk, on no way to the chair: what is said is that the navmesh does not lead there, and nothing of the crate.</summary>
     [Fact]
